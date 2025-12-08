@@ -192,13 +192,59 @@ class AssistantController:
         """Send a verbose log message to the UI."""
         self._send_result("assistant_log", {"message": message})
 
-    def _send_task(self, task_id: str, name: str, status: str) -> None:
-        """Send a task status update to the UI."""
-        self._send_result("assistant_task", {"id": task_id, "name": name, "status": status})
+    def _send_task(self, task_id: str, name: str, status: str,
+                   parent_id: str = None, description: str = "") -> None:
+        """Send a task status update to the UI.
+
+        Args:
+            task_id: Unique identifier for the task
+            name: Display name of the task
+            status: Task status (PENDING, IN_PROGRESS, COMPLETE, FAILED)
+            parent_id: Optional parent task ID for hierarchical tasks
+            description: Optional task description
+        """
+        self._send_result("assistant_task", {
+            "id": task_id,
+            "name": name,
+            "status": status,
+            "parent_id": parent_id,
+            "description": description
+        })
 
     def _send_status(self, text: str) -> None:
         """Send a status label update to the UI."""
         self._send_result("assistant_status", {"text": text})
+
+    def _send_reasoning(self, phase: str, content: str, confidence: float = 1.0,
+                        details: dict = None) -> None:
+        """Send a reasoning step to the UI for transparency display."""
+        self._send_result("assistant_reasoning", {
+            "phase": phase,
+            "content": content,
+            "confidence": confidence,
+            "details": details or {}
+        })
+
+    def _send_tool_call(self, call_id: str, tool_name: str, args: dict,
+                        status: str = "executing") -> None:
+        """Send a tool call notification to the UI."""
+        self._send_result("assistant_tool_call", {
+            "call_id": call_id,
+            "tool_name": tool_name,
+            "args": args,
+            "status": status
+        })
+
+    def _send_tool_result(self, call_id: str, status: str, result: dict = None,
+                          error: str = None, duration_ms: int = None) -> None:
+        """Send a tool call result to the UI."""
+        self._send_result("assistant_tool_result", {
+            "call_id": call_id,
+            "status": status,
+            "result": result,
+            "error": error,
+            "duration_ms": duration_ms
+        })
 
     def _inject_context_primer(self, context_primer: str) -> None:
         """Inject project context primer into the assistant's conversation history.
@@ -304,6 +350,9 @@ I'm ready to help you with this project. What would you like to do?"""
         try:
             augmented_message = message
 
+            # Send intent reasoning step
+            self._send_reasoning("intent", f"Analyzing user request: {message[:100]}...")
+
             # Context engine snapshot
             if self.assistant and self.assistant.has_context_engine():
                 self._send_task("context", "Context retrieval", "IN_PROGRESS")
@@ -311,6 +360,8 @@ I'm ready to help you with this project. What would you like to do?"""
                 if snapshot and snapshot.get("summary"):
                     self._send_log("📚 Context Engine found relevant files:")
                     self._send_log(snapshot["summary"])
+                    self._send_reasoning("context", f"Found relevant context",
+                                         details={"files": snapshot.get("files", [])})
                     augmented_message = f"{message}\n\n[Project Context]\n{snapshot['summary']}"
                 self._send_task("context", "Context retrieval", "COMPLETE")
 
@@ -321,12 +372,17 @@ I'm ready to help you with this project. What would you like to do?"""
                 if signals:
                     self._send_log("🕸️ Omni-Mind related tags:")
                     self._send_log(signals)
+                    self._send_reasoning("context", f"Omni-Mind found related tags",
+                                         details={"signals": signals[:200]})
                     augmented_message = f"{augmented_message}\n\n[Omni-Mind Signals]\n{signals}"
                 self._send_task("omni", "Omni-Mind scan", "COMPLETE")
 
             self._send_task("intent", "Intent analysis", "COMPLETE")
             self._send_task("llm", "Model response", "IN_PROGRESS")
             self._send_status("Working on response...")
+
+            # Send planning reasoning step
+            self._send_reasoning("planning", "Determining best approach and tools to use...")
 
             # Call the assistant
             response = self.assistant.chat(augmented_message)
@@ -345,6 +401,9 @@ I'm ready to help you with this project. What would you like to do?"""
                 trace = self.assistant.get_last_trace()
                 for item in trace:
                     self._send_log(f"• {item}")
+                    # Also send as execution reasoning
+                    if "Calling" in item or "Tool" in item:
+                        self._send_reasoning("execution", item)
 
                 summary = self.assistant.get_reasoning_summary()
                 if summary.get("enabled"):
@@ -352,6 +411,10 @@ I'm ready to help you with this project. What would you like to do?"""
                         f"💭 Reasoning steps: {summary.get('total_steps', 0)} | "
                         f"Confidence ~{summary.get('avg_confidence', 0):.2f}"
                     )
+                    # Send reflection
+                    self._send_reasoning("reflection",
+                        f"Completed with {summary.get('total_steps', 0)} reasoning steps",
+                        confidence=summary.get('avg_confidence', 1.0))
 
             self._send_task("llm", "Model response", "COMPLETE")
             self._send_status("Ready")
@@ -362,6 +425,7 @@ I'm ready to help you with this project. What would you like to do?"""
                 "error": str(e)
             })
             self._send_task("llm", "Model response", "FAILED")
+            self._send_reasoning("reflection", f"Error occurred: {str(e)}", confidence=0.0)
     
     def new_conversation(self) -> Conversation:
         """Start a new conversation.

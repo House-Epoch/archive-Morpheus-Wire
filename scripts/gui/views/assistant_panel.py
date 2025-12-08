@@ -24,6 +24,21 @@ from project_config import ProjectConfig
 from gui.controllers.assistant_controller import AssistantController
 from gui.models.chat_history import Conversation, Message
 
+# Import new transparency panels
+try:
+    from gui.views.reasoning_panel import ReasoningBoxPanel, ReasoningPhase
+    from gui.views.tool_call_display import ToolCallPanel, ToolCallStatus
+    HAS_TRANSPARENCY_PANELS = True
+except ImportError:
+    HAS_TRANSPARENCY_PANELS = False
+
+# Import hierarchical task panel
+try:
+    from gui.views.hierarchical_task_panel import HierarchicalTaskPanel, TaskStatus as HierTaskStatus
+    HAS_HIERARCHICAL_TASKS = True
+except ImportError:
+    HAS_HIERARCHICAL_TASKS = False
+
 
 class SpinnerWidget(ctk.CTkFrame):
     """Animated spinner widget for thinking state."""
@@ -431,6 +446,32 @@ class AssistantPanel(ctk.CTkFrame):
         )
         self.btn_versions_tab.grid(row=0, column=2, padx=2)
 
+        # Reasoning tab (new transparency feature)
+        self.btn_reasoning_tab = ctk.CTkButton(
+            tab_frame, text="🧠 Reasoning", width=80, height=24,
+            command=lambda: self._show_panel("reasoning"),
+            corner_radius=4, border_width=1,
+            border_color=("gray70", "gray40"),
+            fg_color=("gray85", "gray25"),
+            hover_color=("gray75", "gray35"),
+            text_color=("gray10", "gray90"),
+            font=ctk.CTkFont(size=10)
+        )
+        self.btn_reasoning_tab.grid(row=0, column=3, padx=2)
+
+        # Tools tab (new transparency feature)
+        self.btn_tools_tab = ctk.CTkButton(
+            tab_frame, text="🔧 Tools", width=60, height=24,
+            command=lambda: self._show_panel("tools"),
+            corner_radius=4, border_width=1,
+            border_color=("gray70", "gray40"),
+            fg_color=("gray85", "gray25"),
+            hover_color=("gray75", "gray35"),
+            text_color=("gray10", "gray90"),
+            font=ctk.CTkFont(size=10)
+        )
+        self.btn_tools_tab.grid(row=0, column=4, padx=2)
+
         # Content frame
         self.panels_content = ctk.CTkFrame(self.panels_container, fg_color="transparent")
         self.panels_content.grid(row=1, column=0, sticky="nsew", padx=0, pady=0)
@@ -440,8 +481,11 @@ class AssistantPanel(ctk.CTkFrame):
         self.verbose_panel = VerboseOutputPanel(self.panels_content, height=120)
         self.verbose_panel.grid(row=0, column=0, sticky="nsew")
 
-        # Task planning panel
-        self.task_panel = TaskCreationPanel(self.panels_content, height=120)
+        # Task planning panel - use hierarchical if available
+        if HAS_HIERARCHICAL_TASKS:
+            self.task_panel = HierarchicalTaskPanel(self.panels_content, height=150)
+        else:
+            self.task_panel = TaskCreationPanel(self.panels_content, height=120)
         self.task_panel.grid(row=0, column=0, sticky="nsew")
         self.task_panel.grid_remove()
 
@@ -449,6 +493,20 @@ class AssistantPanel(ctk.CTkFrame):
         self.versions_panel = self._create_versions_panel(self.panels_content)
         self.versions_panel.grid(row=0, column=0, sticky="nsew")
         self.versions_panel.grid_remove()
+
+        # Reasoning panel (new transparency feature)
+        if HAS_TRANSPARENCY_PANELS:
+            self.reasoning_panel = ReasoningBoxPanel(self.panels_content, height=150)
+            self.reasoning_panel.grid(row=0, column=0, sticky="nsew")
+            self.reasoning_panel.grid_remove()
+
+            # Tool calls panel (new transparency feature)
+            self.tools_panel = ToolCallPanel(self.panels_content, height=150)
+            self.tools_panel.grid(row=0, column=0, sticky="nsew")
+            self.tools_panel.grid_remove()
+        else:
+            self.reasoning_panel = None
+            self.tools_panel = None
 
         # Hide by default
         self.panels_container.grid_remove()
@@ -707,14 +765,20 @@ class AssistantPanel(ctk.CTkFrame):
         return panel
 
     def _show_panel(self, panel_name: str) -> None:
-        """Show a specific panel (verbose, tasks, or versions)."""
+        """Show a specific panel (verbose, tasks, versions, reasoning, or tools)."""
         # Hide all panels
         self.verbose_panel.grid_remove()
         self.task_panel.grid_remove()
         self.versions_panel.grid_remove()
+        if self.reasoning_panel:
+            self.reasoning_panel.grid_remove()
+        if self.tools_panel:
+            self.tools_panel.grid_remove()
 
         # Reset button colors
-        for btn in [self.btn_verbose_tab, self.btn_task_tab, self.btn_versions_tab]:
+        all_buttons = [self.btn_verbose_tab, self.btn_task_tab, self.btn_versions_tab,
+                       self.btn_reasoning_tab, self.btn_tools_tab]
+        for btn in all_buttons:
             btn.configure(fg_color=("gray85", "gray25"))
 
         # Show selected panel and highlight button
@@ -728,6 +792,12 @@ class AssistantPanel(ctk.CTkFrame):
             self.versions_panel.grid()
             self.btn_versions_tab.configure(fg_color=("gray75", "gray35"))
             self._refresh_versions_list()
+        elif panel_name == "reasoning" and self.reasoning_panel:
+            self.reasoning_panel.grid()
+            self.btn_reasoning_tab.configure(fg_color=("gray75", "gray35"))
+        elif panel_name == "tools" and self.tools_panel:
+            self.tools_panel.grid()
+            self.btn_tools_tab.configure(fg_color=("gray75", "gray35"))
 
         self.current_panel = panel_name
 
@@ -764,14 +834,84 @@ class AssistantPanel(ctk.CTkFrame):
             name = data.get("name", "")
             status = data.get("status", "PENDING")
 
+            parent_id = data.get("parent_id")
+            description = data.get("description", "")
+
             if task_id and name and task_id not in self.task_panel.tasks:
-                self.add_task(task_id, name, status)
+                # Use hierarchical add if available
+                if HAS_HIERARCHICAL_TASKS and hasattr(self.task_panel, 'add_task'):
+                    self.task_panel.add_task(task_id, name, status, parent_id, description)
+                else:
+                    self.add_task(task_id, name, status)
             elif task_id:
                 self.update_task(task_id, status)
         elif callback_type == "assistant_status":
             status_text = data.get("text", "")
             if status_text:
                 self.status_label.configure(text=status_text)
+        elif callback_type == "assistant_reasoning":
+            # Handle reasoning step for transparency panel
+            self._handle_reasoning_step(data)
+        elif callback_type == "assistant_tool_call":
+            # Handle tool call notification
+            self._handle_tool_call(data)
+        elif callback_type == "assistant_tool_result":
+            # Handle tool call result
+            self._handle_tool_result(data)
+
+    def _handle_reasoning_step(self, data: Dict) -> None:
+        """Handle a reasoning step from the controller."""
+        if not self.reasoning_panel:
+            return
+
+        phase = data.get("phase", "intent")
+        content = data.get("content", "")
+        confidence = data.get("confidence", 1.0)
+        details = data.get("details", {})
+
+        # Map phase string to enum
+        phase_map = {
+            "intent": ReasoningPhase.INTENT,
+            "context": ReasoningPhase.CONTEXT,
+            "planning": ReasoningPhase.PLANNING,
+            "execution": ReasoningPhase.EXECUTION,
+            "reflection": ReasoningPhase.REFLECTION
+        }
+        phase_enum = phase_map.get(phase, ReasoningPhase.INTENT)
+
+        self.reasoning_panel.add_step(phase_enum, content, confidence, details)
+
+    def _handle_tool_call(self, data: Dict) -> None:
+        """Handle a tool call notification from the controller."""
+        if not self.tools_panel:
+            return
+
+        call_id = data.get("call_id", "")
+        tool_name = data.get("tool_name", "")
+        args = data.get("args", {})
+
+        self.tools_panel.add_call(tool_name, args, call_id)
+
+    def _handle_tool_result(self, data: Dict) -> None:
+        """Handle a tool call result from the controller."""
+        if not self.tools_panel:
+            return
+
+        call_id = data.get("call_id", "")
+        status_str = data.get("status", "success")
+        result = data.get("result")
+        error = data.get("error")
+        duration_ms = data.get("duration_ms")
+
+        # Map status string to enum
+        status_map = {
+            "success": ToolCallStatus.SUCCESS,
+            "error": ToolCallStatus.ERROR,
+            "validation_failed": ToolCallStatus.VALIDATION_FAILED
+        }
+        status = status_map.get(status_str, ToolCallStatus.SUCCESS)
+
+        self.tools_panel.update_call(call_id, status, result, error, duration_ms)
 
     def _handle_chat_result(self, data: Dict) -> None:
         """Handle chat response from assistant."""

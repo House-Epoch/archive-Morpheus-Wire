@@ -91,6 +91,13 @@ try:
 except ImportError:
     HAS_CONTEXT_ENGINE = False
 
+# Import capability checker for tool validation
+try:
+    from capability_checker import CapabilityChecker, ValidationStatus
+    HAS_CAPABILITY_CHECKER = True
+except ImportError:
+    HAS_CAPABILITY_CHECKER = False
+
 # Import chunking infrastructure for large document handling
 try:
     from chunk_manager import ChunkManager, ChunkMetadata, ChunkStatus, DocumentType
@@ -892,11 +899,15 @@ TOOL_CUE_PATTERNS = {
 # ============================================================================
 
 class ToolExecutor:
-    """Executes tool calls with project sandboxing."""
+    """Executes tool calls with project sandboxing and capability validation."""
 
     def __init__(self, project: ProjectConfig):
         self.project = project
         self.project_root = project.project_dir.resolve()
+        # Initialize capability checker for tool validation
+        self.capability_checker = CapabilityChecker() if HAS_CAPABILITY_CHECKER else None
+        # Execution trace for transparency
+        self.last_validation_result = None
 
     def _validate_path(self, relative_path: str) -> Path:
         """Validate and resolve a path, ensuring it's within the project."""
@@ -915,6 +926,20 @@ class ToolExecutor:
 
     def execute(self, function_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         """Execute a tool function and return the result."""
+        # Validate capabilities before execution
+        if self.capability_checker:
+            validation = self.capability_checker.validate(function_name, args)
+            self.last_validation_result = validation
+
+            if not validation.can_execute:
+                error_msg = self.capability_checker.format_capability_error(validation)
+                return {
+                    "success": False,
+                    "error": error_msg,
+                    "validation_status": validation.status.value,
+                    "alternatives": validation.alternatives
+                }
+
         try:
             if function_name == "list_directory":
                 return self._list_directory(args.get("path", "."))
