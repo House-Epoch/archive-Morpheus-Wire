@@ -25,6 +25,8 @@ import re
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 
+from tag_system import TagParser, TagValidator, correct_tags
+
 if TYPE_CHECKING:
     from project_config import ProjectConfig
 
@@ -87,7 +89,7 @@ class CharacterManager:
         Returns list of character IDs found (e.g., ['marcus', 'anything_katy'])
 
         Detection methods:
-        1. Explicit tags: [MARCUS], [KATY], etc.
+        1. Explicit tags: [MARCUS], [KATY], etc. (using canonical TagParser)
         2. Name mentions: "Marcus", "Anything Katy", "Katy", etc.
         3. Keyword detection: character-specific keywords from config
         """
@@ -95,12 +97,12 @@ class CharacterManager:
         prompt_upper = prompt.upper()
         prompt_lower = prompt.lower()
 
-        # Method 1: Explicit [TAG] markers
-        tag_pattern = re.compile(r'\[([A-Z_]+)\]')
-        found_tags = tag_pattern.findall(prompt)
+        # Method 1: Explicit [TAG] markers using canonical TagParser
+        parser = TagParser()
+        found_tags = parser.extract_tags(prompt)
 
         for tag in found_tags:
-            char_id = self.tag_aliases.get(tag)
+            char_id = self.tag_aliases.get(tag.name)
             if char_id and char_id not in char_ids:
                 char_ids.append(char_id)
 
@@ -489,10 +491,12 @@ class CharacterManager:
 
         Returns dict with keys: characters, locations, props, branding, style
         Each value is a list of character IDs (lowercase) that were detected.
+
+        Uses canonical TagParser for consistent tag extraction.
         """
-        # Find all [TAG] patterns
-        tag_pattern = re.compile(r'\[([A-Z][A-Z0-9_]+)\]')
-        found_tags = tag_pattern.findall(prompt)
+        # Find all [TAG] patterns using canonical TagParser
+        parser = TagParser()
+        found_tags = parser.extract_tags(prompt)
 
         categorized = {
             'characters': [],
@@ -503,8 +507,8 @@ class CharacterManager:
         }
 
         for tag in found_tags:
-            tag_upper = tag.upper()
-            tag_lower = tag.lower()
+            tag_upper = tag.name.upper()
+            tag_lower = tag.name.lower()
 
             # Check if this tag exists in our config
             char_id = self.tag_aliases.get(tag_upper, tag_lower)

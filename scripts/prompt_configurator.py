@@ -41,6 +41,7 @@ from config_manager import ConfigManager
 from api_response_handler import APIResponseHandler
 from prometheus_exceptions import APIError
 from llm_selector import LLMConfig, generate_text as llm_generate_text
+from tag_system import TagValidator, validate_tags, correct_tags, count_tags
 
 
 # =============================================================================
@@ -901,13 +902,27 @@ Ensure:
 
         result = header + self._shots_to_text(validated_shots)
 
-        # Programmatic validation - count tags
-        char_tags = len(re.findall(r'\[CHAR_[A-Z_]+\]', result))
-        loc_tags = len(re.findall(r'\[LOC_[A-Z_]+\]', result))
-        prop_tags = len(re.findall(r'\[PROP_[A-Z_]+\]', result))
+        # Unified tag validation and correction using TagValidator
+        validation_result = validate_tags(result)
 
-        print(f"  ✓ Tag validation complete: {char_tags} character tags, "
-              f"{loc_tags} location tags, {prop_tags} prop tags")
+        if not validation_result.is_valid:
+            print(f"  ⚠ Found {len(validation_result.errors)} tag syntax errors")
+            for error in validation_result.errors:
+                print(f"    - {error}")
+
+            # Auto-correct malformed tags
+            if validation_result.corrections:
+                print(f"  ✓ Auto-correcting {len(validation_result.corrections)} tags...")
+                result = correct_tags(result)
+
+        # Count tags by type using unified validator
+        tag_counts = count_tags(result)
+        char_count = tag_counts.get('character', 0)
+        loc_count = tag_counts.get('location', 0)
+        prop_count = tag_counts.get('prop', 0)
+
+        print(f"  ✓ Tag validation complete: {char_count} character tags, "
+              f"{loc_count} location tags, {prop_count} prop tags")
         return result
 
     def run_refinement_pipeline(

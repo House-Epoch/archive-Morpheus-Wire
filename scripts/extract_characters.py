@@ -37,9 +37,10 @@ from urllib import request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from project_config import ProjectConfig
+from tag_system import TagParser
 
-# Tag pattern for extraction
-TAG_PATTERN = re.compile(r'\[([A-Z][A-Z0-9_]*)\]')
+# Use canonical TagParser for tag extraction
+_tag_parser = TagParser()
 
 # Prefixes that indicate environment/location (not character)
 ENVIRONMENT_PREFIXES = ('LOC_', 'ENV_', 'LOCATION_', 'ENVIRONMENT_')
@@ -205,13 +206,13 @@ def extract_tags_from_prompts(prompts_path: Path) -> Dict[str, List[str]]:
         if shot_match:
             current_shot = shot_match.group(1)
             continue
-        
-        # Extract tags from this line
-        for match in TAG_PATTERN.finditer(line):
-            tag = match.group(1)
-            if current_shot and current_shot not in tag_shots[tag]:
-                tag_shots[tag].append(current_shot)
-    
+
+        # Extract tags from this line using canonical TagParser
+        tags = _tag_parser.extract_tags(line)
+        for tag in tags:
+            if current_shot and current_shot not in tag_shots[tag.name]:
+                tag_shots[tag.name].append(current_shot)
+
     return dict(tag_shots)
 
 

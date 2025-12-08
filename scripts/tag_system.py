@@ -26,7 +26,7 @@ Usage:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -266,6 +266,150 @@ class TagRegistry:
         return registry
 
 
+@dataclass
+class ValidationResult:
+    """Result of tag validation."""
+    is_valid: bool
+    errors: List[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+    corrections: Dict[str, str] = field(default_factory=dict)  # malformed -> corrected
+    corrected_text: Optional[str] = None
+
+
+class TagValidator:
+    """Unified tag validation, normalization, and correction system.
+
+    Centralizes all tag syntax checking to prevent malformed tags from
+    flowing through the pipeline. Provides automated correction suggestions.
+    """
+
+    # Canonical pattern - used everywhere
+    VALID_TAG_PATTERN = re.compile(r'\[([A-Z][A-Z0-9_]*)\]')
+
+    # Detect all bracket patterns (valid and malformed)
+    ALL_BRACKET_PATTERN = re.compile(r'\[([^\]]*)\]')
+
+    def __init__(self, parser: Optional[TagParser] = None):
+        """Initialize validator with optional parser for context.
+
+        Args:
+            parser: TagParser instance for character name context
+        """
+        self.parser = parser or TagParser()
+
+    def validate_text(self, text: str) -> ValidationResult:
+        """Validate all tags in text.
+
+        Args:
+            text: Text containing [TAG] markers
+
+        Returns:
+            ValidationResult with errors, warnings, and corrections
+        """
+        result = ValidationResult(is_valid=True)
+        corrected = text
+
+        # Find all bracket patterns
+        for match in self.ALL_BRACKET_PATTERN.finditer(text):
+            content = match.group(1)
+            full_tag = match.group(0)
+
+            # Check if it's valid
+            if not self._is_valid_tag(content):
+                result.is_valid = False
+                result.errors.append(f"Invalid tag syntax: {full_tag}")
+
+                # Try to correct it
+                correction = self._suggest_correction(content)
+                if correction:
+                    result.corrections[full_tag] = correction
+                    corrected = corrected.replace(full_tag, correction)
+
+        if result.corrections:
+            result.corrected_text = corrected
+
+        return result
+
+    def _is_valid_tag(self, content: str) -> bool:
+        """Check if tag content is valid.
+
+        Valid format: [A-Z][A-Z0-9_]*
+        """
+        if not content:
+            return False
+
+        # Must start with uppercase letter
+        if not content[0].isupper():
+            return False
+
+        # Rest must be uppercase letters, digits, or underscores
+        return all(c.isupper() or c.isdigit() or c == '_' for c in content)
+
+    def _suggest_correction(self, content: str) -> Optional[str]:
+        """Suggest a correction for malformed tag content.
+
+        Args:
+            content: The malformed tag content (without brackets)
+
+        Returns:
+            Corrected tag with brackets, or None if uncorrectable
+        """
+        if not content:
+            return None
+
+        # Remove leading/trailing spaces
+        content = content.strip()
+        if not content:
+            return None
+
+        # Convert to uppercase
+        corrected = content.upper()
+
+        # Replace spaces and hyphens with underscores
+        corrected = re.sub(r'[\s\-]+', '_', corrected)
+
+        # Remove invalid characters
+        corrected = re.sub(r'[^A-Z0-9_]', '', corrected)
+
+        # Ensure starts with letter
+        if corrected and not corrected[0].isalpha():
+            corrected = 'TAG_' + corrected
+
+        # If we have something valid, return it
+        if corrected and self._is_valid_tag(corrected):
+            return f'[{corrected}]'
+
+        return None
+
+    def correct_text(self, text: str) -> str:
+        """Correct all malformed tags in text.
+
+        Args:
+            text: Text containing tags
+
+        Returns:
+            Text with corrected tags
+        """
+        result = self.validate_text(text)
+        return result.corrected_text or text
+
+    def count_tags_by_type(self, text: str) -> Dict[str, int]:
+        """Count tags by type in text.
+
+        Args:
+            text: Text containing tags
+
+        Returns:
+            Dict with tag type counts
+        """
+        tags = self.parser.extract_tags(text)
+        counts = {}
+        for tag in tags:
+            tag_type = tag.type.value
+            counts[tag_type] = counts.get(tag_type, 0) + 1
+        return counts
+
+
 # Convenience functions
 def extract_tags(text: str) -> List[Tag]:
     """Extract all tags from text using default parser."""
@@ -280,3 +424,30 @@ def extract_character_tags(text: str) -> List[str]:
 def format_tag(name: str, tag_type: TagType = None) -> str:
     """Format a name as a proper tag."""
     return TagParser().format_tag(name, tag_type)
+
+
+# Validator convenience functions
+_default_validator: Optional[TagValidator] = None
+
+
+def get_validator() -> TagValidator:
+    """Get or create the default validator instance."""
+    global _default_validator
+    if _default_validator is None:
+        _default_validator = TagValidator()
+    return _default_validator
+
+
+def validate_tags(text: str) -> ValidationResult:
+    """Validate all tags in text using default validator."""
+    return get_validator().validate_text(text)
+
+
+def correct_tags(text: str) -> str:
+    """Correct all malformed tags in text."""
+    return get_validator().correct_text(text)
+
+
+def count_tags(text: str) -> Dict[str, int]:
+    """Count tags by type in text."""
+    return get_validator().count_tags_by_type(text)

@@ -15,6 +15,8 @@ import re
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
+from tag_system import TagParser, TagValidator, correct_tags
+
 # Character detection patterns - maps regex patterns to their canonical tag
 # Order matters: more specific patterns should come first
 CHARACTER_PATTERNS: Dict[str, List[str]] = {
@@ -65,39 +67,49 @@ CHARACTER_PATTERNS: Dict[str, List[str]] = {
 
 def detect_characters_in_text(text: str) -> Set[str]:
     """Detect which characters are mentioned in a text block.
-    
+
     Returns set of character tags found.
     """
     found = set()
-    
+
     for tag, patterns in CHARACTER_PATTERNS.items():
         for pattern in patterns:
             if re.search(pattern, text, re.IGNORECASE):
                 found.add(tag)
                 break  # Found this character, move to next
-    
+
     return found
 
 
 def extract_existing_tags(text: str) -> Set[str]:
-    """Extract any existing [TAG] markers from text."""
-    tag_pattern = re.compile(r'\[([A-Z_]+)\]')
-    return set(tag_pattern.findall(text))
+    """Extract any existing [TAG] markers from text using TagParser.
+
+    Uses the canonical TagParser pattern for consistency.
+    """
+    parser = TagParser()
+    tags = parser.extract_tags(text)
+    return {tag.name for tag in tags}
 
 
 def add_tags_to_prompt(prompt: str, tags: Set[str]) -> str:
-    """Add missing tags to the beginning of a prompt."""
-    existing = extract_existing_tags(prompt)
+    """Add missing tags to the beginning of a prompt.
+
+    Also validates and corrects any malformed tags in the prompt.
+    """
+    # First, correct any malformed tags in the prompt
+    corrected_prompt = correct_tags(prompt)
+
+    existing = extract_existing_tags(corrected_prompt)
     missing = tags - existing
-    
+
     if not missing:
-        return prompt  # All tags already present
-    
+        return corrected_prompt  # All tags already present
+
     # Build tag string
     tag_str = " ".join(f"[{tag}]" for tag in sorted(missing))
-    
+
     # Add tags at the beginning of the prompt
-    return f"{tag_str} {prompt}"
+    return f"{tag_str} {corrected_prompt}"
 
 
 def process_storyboard_file(filepath: Path, dry_run: bool = False) -> Tuple[int, int]:
