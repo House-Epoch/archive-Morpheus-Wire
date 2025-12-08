@@ -463,6 +463,52 @@ Returns counts and breakdowns of tags, resources, and relationships.""",
         }
     },
     {
+        "name": "omni_find_frames_by_tag",
+        "description": """Find all frames/shots where a specific tag appears using Omni-Mind.
+Fast frame-aware lookup for constant-time queries.
+
+Use this tool when:
+- User asks "which frames have [CHARACTER]?"
+- User wants to see all shots featuring a location
+- Planning edits and need to know affected frames
+- Building shot lists for specific characters/locations
+
+Returns list of frame IDs (e.g., 1.1, 1.1a, 1.2) where the tag appears.""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "tag": {
+                    "type": "string",
+                    "description": "The tag to search for (e.g., 'MARCUS', 'LOC_OFFICE')"
+                }
+            },
+            "required": ["tag"]
+        }
+    },
+    {
+        "name": "omni_find_tags_by_frame",
+        "description": """Find all tags mentioned in a specific frame/shot using Omni-Mind.
+Fast frame-to-tags lookup.
+
+Use this tool when:
+- User asks "what characters/locations are in frame 1.1?"
+- Building context for a specific shot
+- Understanding all elements in a frame
+- Planning frame edits
+
+Returns list of all tags (characters, locations, props, etc.) in that frame.""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "frame_id": {
+                    "type": "string",
+                    "description": "The frame ID to search for (e.g., '1.1', '1.1a', '2.3')"
+                }
+            },
+            "required": ["frame_id"]
+        }
+    },
+    {
         "name": "omni_scan_project",
         "description": """Scan the project to update Omni-Mind with current tags and resources.
 This refreshes the omni-mind database by scanning all project files.
@@ -764,8 +810,13 @@ class ToolExecutor:
             elif function_name == "omni_search_tags":
                 return self._omni_search_tags(
                     query=args.get("query", ""),
-                    tag_type=args.get("tag_type")
+                    tag_type=args.get("tag_type"),
+                    search_mode=args.get("search_mode", "substring")
                 )
+            elif function_name == "omni_find_frames_by_tag":
+                return self._omni_find_frames_by_tag(args["tag"])
+            elif function_name == "omni_find_tags_by_frame":
+                return self._omni_find_tags_by_frame(args["frame_id"])
             elif function_name == "omni_get_summary":
                 return self._omni_get_summary()
             elif function_name == "omni_scan_project":
@@ -1489,7 +1540,7 @@ class ToolExecutor:
         return get_omni_mind(self.project.project_name)
 
     def _omni_find_related(self, tag: str) -> Dict[str, Any]:
-        """Find all resources and relationships for a tag."""
+        """Find all resources and relationships for a tag with weighted relationships."""
         mind = self._get_omni_mind()
         if not mind:
             return {"error": "Omni-Mind module not available"}
@@ -1497,10 +1548,10 @@ class ToolExecutor:
         # Normalize tag (uppercase)
         tag = tag.upper().strip()
 
-        # Get related info
-        related = mind.find_related(tag)
+        # Get related info (sorted by strength)
+        related = mind.find_related(tag, sort_by_strength=True)
 
-        if not related:
+        if not related or not mind.log.tags.get(tag):
             return {
                 "tag": tag,
                 "found": False,
@@ -1509,6 +1560,9 @@ class ToolExecutor:
 
         # Get tag entry for more details
         tag_entry = mind.log.tags.get(tag, {})
+
+        # Get frames where this tag appears
+        frames = mind.find_frames_by_tag(tag)
 
         return {
             "tag": tag,
@@ -1519,80 +1573,56 @@ class ToolExecutor:
             "resources": related.get("resources", []),
             "resource_count": len(related.get("resources", [])),
             "related_tags": related.get("related_tags", []),
+            "related_tags_weighted": related.get("related_tags_weighted", {}),
+            "frames": frames,
+            "frame_count": len(frames),
             "mentions": related.get("mentions", [])[:10],  # Limit to 10 most recent
             "reference_path": tag_entry.get("reference_path")
         }
 
     def _omni_get_affected_resources(self, tag: str) -> Dict[str, Any]:
-        """Get all resources that would be affected by changes to a tag."""
+        """Get all resources that would be affected by changes to a tag with lineage."""
         mind = self._get_omni_mind()
         if not mind:
             return {"error": "Omni-Mind module not available"}
 
         tag = tag.upper().strip()
-        affected = mind.get_affected_resources(tag)
+        affected = mind.get_affected_resources(tag, include_lineage=True)
 
         return {
             "tag": tag,
-            "affected_resources": affected,
-            "count": len(affected),
-            "message": f"Found {len(affected)} resources that reference '{tag}'"
+            "direct_resources": affected.get("direct", []),
+            "transitive_resources": affected.get("transitive", []),
+            "lineage": affected.get("lineage", {}),
+            "total_affected": affected.get("total", 0),
+            "message": f"Found {affected.get('total', 0)} resources affected by changes to '{tag}'"
         }
 
-    def _omni_search_tags(self, query: str = "", tag_type: str = None) -> Dict[str, Any]:
-        """Search for tags by name pattern or type."""
+    def _omni_search_tags(self, query: str = "", tag_type: str = None, search_mode: str = "substring") -> Dict[str, Any]:
+        """Search for tags by name pattern or type with multiple search modes."""
         mind = self._get_omni_mind()
         if not mind:
             return {"error": "Omni-Mind module not available"}
 
-        results = []
-        query_lower = query.lower() if query else ""
-
-        for tag_name, tag_data in mind.log.tags.items():
-            # Filter by type if specified
-            if tag_type and tag_data.get("tag_type") != tag_type:
-                continue
-
-            # Filter by query if specified
-            if query_lower and query_lower not in tag_name.lower():
-                continue
-
-            results.append({
-                "tag": tag_name,
-                "type": tag_data.get("tag_type", "unknown"),
-                "mention_count": tag_data.get("mention_count", 0),
-                "resource_count": len(tag_data.get("resources", [])),
-                "related_tags": tag_data.get("related_tags", [])[:5]  # Top 5 related
-            })
-
-        # Sort by mention count (most mentioned first)
-        results.sort(key=lambda x: x["mention_count"], reverse=True)
+        # Use the new search_tags method with support for prefix/regex
+        results = mind.search_tags(query=query, tag_type=tag_type, mode=search_mode)
 
         return {
             "query": query or "(all)",
             "tag_type_filter": tag_type,
+            "search_mode": search_mode,
             "results": results,
             "count": len(results)
         }
 
     def _omni_get_summary(self) -> Dict[str, Any]:
-        """Get a summary of the Omni-Mind database."""
+        """Get a summary of the Omni-Mind database using cached aggregates."""
         mind = self._get_omni_mind()
         if not mind:
             return {"error": "Omni-Mind module not available"}
 
-        # Count tags by type
-        tags_by_type = {}
-        for tag_data in mind.log.tags.values():
-            t = tag_data.get("tag_type", "unknown")
-            tags_by_type[t] = tags_by_type.get(t, 0) + 1
-
-        # Get top tags by mention count
-        top_tags = sorted(
-            [(name, data.get("mention_count", 0)) for name, data in mind.log.tags.items()],
-            key=lambda x: x[1],
-            reverse=True
-        )[:10]
+        # Use cached aggregates for fast summary
+        summary = mind.get_summary()
 
         return {
             "project": mind.project_name,
@@ -1600,12 +1630,11 @@ class ToolExecutor:
             "total_tags": mind.log.total_tags,
             "total_resources": mind.log.total_resources,
             "total_relationships": mind.log.total_relationships,
-            "tags_by_type": tags_by_type,
-            "top_tags": [{"tag": t[0], "mentions": t[1]} for t in top_tags],
-            "resource_types": list(set(
-                r.get("resource_type", "unknown")
-                for r in mind.log.resources.values()
-            ))
+            "tags_by_type": summary.get("tags_by_type", {}),
+            "top_tags": summary.get("top_tags", []),
+            "resource_types": summary.get("resource_types", {}),
+            "total_frames": len(mind.log.frame_to_tags),
+            "tag_registry_size": len(mind.log.tag_registry)
         }
 
     def _omni_scan_project(self) -> Dict[str, Any]:
@@ -1628,6 +1657,49 @@ class ToolExecutor:
             }
         except Exception as e:
             return {"error": f"Scan failed: {str(e)}"}
+
+    def _omni_find_frames_by_tag(self, tag: str) -> Dict[str, Any]:
+        """Find all frames where a tag appears."""
+        mind = self._get_omni_mind()
+        if not mind:
+            return {"error": "Omni-Mind module not available"}
+
+        tag = tag.upper().strip()
+        frames = mind.find_frames_by_tag(tag)
+
+        return {
+            "tag": tag,
+            "frames": frames,
+            "frame_count": len(frames),
+            "message": f"Found {len(frames)} frames containing '{tag}'"
+        }
+
+    def _omni_find_tags_by_frame(self, frame_id: str) -> Dict[str, Any]:
+        """Find all tags in a specific frame."""
+        mind = self._get_omni_mind()
+        if not mind:
+            return {"error": "Omni-Mind module not available"}
+
+        frame_id = frame_id.lower().strip()
+        tags = mind.find_tags_by_frame(frame_id)
+
+        # Get details for each tag
+        tag_details = []
+        for tag in tags:
+            tag_entry = mind.log.tags.get(tag, {})
+            tag_details.append({
+                "tag": tag,
+                "type": tag_entry.get("tag_type", "unknown"),
+                "mention_count": tag_entry.get("mention_count", 0)
+            })
+
+        return {
+            "frame_id": frame_id,
+            "tags": tags,
+            "tag_details": tag_details,
+            "tag_count": len(tags),
+            "message": f"Found {len(tags)} tags in frame '{frame_id}'"
+        }
 
     # =========================================================================
     #  PROMETHEUS PIPELINE TOOLS
