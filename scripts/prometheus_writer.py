@@ -2119,6 +2119,12 @@ Focus especially on the lowest-scoring dimensions.
                 ]
             )
 
+            # Perform initial analysis
+            analysis = self.reasoning.analyze(
+                content,
+                goal="Understand the story pitch/script and identify key elements for development"
+            )
+
             # Store analysis in memory for later phases
             self.memory.input_analysis = analysis.metadata
 
