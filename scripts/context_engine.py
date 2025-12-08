@@ -202,6 +202,165 @@ Context Engine Summary:
 """
         return summary
 
+    # =========================================================================
+    # CHUNK-AWARE RETRIEVAL METHODS
+    # =========================================================================
+
+    def get_chunk_context(
+        self,
+        query: str,
+        chunk_id: str,
+        section: str = "",
+        max_tokens: int = 1500,
+        include_previous_chunks: bool = True
+    ) -> Dict[str, Any]:
+        """Get context scoped to a specific chunk's needs.
+
+        Provides smaller, focused context slices for chunk-based document building.
+
+        Args:
+            query: The context query
+            chunk_id: ID of the chunk being generated
+            section: Document section being worked on
+            max_tokens: Maximum tokens for context (smaller for chunks)
+            include_previous_chunks: Whether to include context from previous chunks
+
+        Returns:
+            Context dictionary with chunk-scoped results
+        """
+        cache_key = f"chunk_context:{chunk_id}:{query}:{max_tokens}"
+        cached = self.cache.get(cache_key)
+        if cached:
+            return cached
+
+        # Build section-aware query
+        section_query = f"{section}: {query}" if section else query
+
+        # Get fewer results for chunk context (smaller scope)
+        results = self.search_code(section_query, top_k=5)
+
+        # Estimate tokens and trim if needed
+        context_items = []
+        current_tokens = 0
+
+        for result in results:
+            item_tokens = self._estimate_result_tokens(result)
+            if current_tokens + item_tokens <= max_tokens:
+                context_items.append(result.to_dict())
+                current_tokens += item_tokens
+            else:
+                break
+
+        context = {
+            "query": query,
+            "chunk_id": chunk_id,
+            "section": section,
+            "timestamp": datetime.now().isoformat(),
+            "results": context_items,
+            "total_results": len(context_items),
+            "token_estimate": current_tokens,
+            "max_tokens": max_tokens
+        }
+
+        self.cache.put(cache_key, context)
+        return context
+
+    def get_section_context(
+        self,
+        section: str,
+        document_type: str = "",
+        max_tokens: int = 2000
+    ) -> Dict[str, Any]:
+        """Get context for an entire document section.
+
+        Retrieves relevant context for building a specific section of a document.
+
+        Args:
+            section: Section name (e.g., "characters", "locations", "plot")
+            document_type: Type of document being built
+            max_tokens: Maximum tokens for context
+
+        Returns:
+            Section-scoped context dictionary
+        """
+        cache_key = f"section_context:{section}:{document_type}:{max_tokens}"
+        cached = self.cache.get(cache_key)
+        if cached:
+            return cached
+
+        # Build section-specific query
+        query = f"{document_type} {section}" if document_type else section
+
+        # Get results
+        results = self.search_code(query, top_k=8)
+
+        # Build context with token budgeting
+        context_items = []
+        current_tokens = 0
+
+        for result in results:
+            item_tokens = self._estimate_result_tokens(result)
+            if current_tokens + item_tokens <= max_tokens:
+                context_items.append(result.to_dict())
+                current_tokens += item_tokens
+
+        context = {
+            "section": section,
+            "document_type": document_type,
+            "timestamp": datetime.now().isoformat(),
+            "results": context_items,
+            "total_results": len(context_items),
+            "token_estimate": current_tokens,
+            "max_tokens": max_tokens
+        }
+
+        self.cache.put(cache_key, context)
+        return context
+
+    def get_previous_chunk_context(
+        self,
+        chunk_ids: List[str],
+        max_tokens: int = 1000
+    ) -> Dict[str, Any]:
+        """Get context from previously generated chunks.
+
+        Enables continuity between chunks by providing context from earlier chunks.
+
+        Args:
+            chunk_ids: List of previous chunk IDs to retrieve context from
+            max_tokens: Maximum tokens for context
+
+        Returns:
+            Context from previous chunks
+        """
+        cache_key = f"prev_chunks:{':'.join(chunk_ids[:5])}:{max_tokens}"
+        cached = self.cache.get(cache_key)
+        if cached:
+            return cached
+
+        # This would integrate with ChunkManager to retrieve actual chunk content
+        # For now, return a placeholder structure
+        context = {
+            "previous_chunk_ids": chunk_ids,
+            "timestamp": datetime.now().isoformat(),
+            "chunk_summaries": [],  # Would be populated by ChunkManager
+            "token_estimate": 0,
+            "max_tokens": max_tokens
+        }
+
+        self.cache.put(cache_key, context)
+        return context
+
+    def _estimate_result_tokens(self, result: SearchResult) -> int:
+        """Estimate token count for a search result."""
+        # Rough estimate: ~4 chars per token
+        text_length = (
+            len(result.code_element.name) +
+            len(result.code_element.docstring) +
+            len(str(result.code_element.file_path))
+        )
+        return text_length // 4 + 10  # Add buffer for formatting
+
 
 # Example usage
 if __name__ == "__main__":

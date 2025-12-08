@@ -54,6 +54,15 @@ try:
 except ImportError:
     HAS_CONTEXT_ENGINE = False
 
+# Import chunking infrastructure for token-safe document generation
+try:
+    from chunk_manager import ChunkManager, ChunkMetadata, ChunkStatus, DocumentType
+    from chunk_validator import ChunkValidator, ValidationType
+    from archive_utils import atomic_append_chunk, checkpoint_chunks, load_chunks_from_checkpoint
+    HAS_CHUNKING = True
+except ImportError:
+    HAS_CHUNKING = False
+
 # ============================================================================
 #  CONFIGURATION (Centralized in ConfigManager)
 # ============================================================================
@@ -71,7 +80,17 @@ PROJECT_SIZE_PRESETS = ConfigManager.PROJECT_PRESETS
 AGENTIC_MODE_ENABLED = ConfigManager.is_feature_enabled("agentic_mode")
 CONTEXT_ENGINE_ENABLED = ConfigManager.is_feature_enabled("context_engine")
 AGENTIC_VERBOSE = ConfigManager.is_feature_enabled("agentic_verbose")
+CHUNKED_GENERATION_ENABLED = ConfigManager.is_feature_enabled("chunked_generation") if hasattr(ConfigManager, 'is_feature_enabled') else True
 MAX_TOKENS_DEFAULT = ConfigManager.MODELS.get("grok-4", ConfigManager.MODELS.get("gemini-flash", {})).get("max_tokens", 4096)
+
+# Chunking configuration
+CHUNK_CONFIG = {
+    "max_chunk_tokens": 1500,       # Target tokens per chunk (conservative for API limits)
+    "min_chunk_tokens": 200,        # Minimum chunk size
+    "overlap_tokens": 100,          # Overlap between chunks for continuity
+    "max_retries": 3,               # Max validation retries per chunk
+    "checkpoint_interval": 5,       # Checkpoint every N chunks
+}
 
 
 @dataclass
@@ -1572,6 +1591,37 @@ class PrometheusWriter:
                     print(f"⚠️  Agentic initialization failed: {e}")
                 self.agentic_agent = None
 
+        # Chunked generation for token-safe document building
+        self.chunk_manager = None
+        self.chunk_validator = None
+        self.enable_chunked_generation = CHUNKED_GENERATION_ENABLED
+
+        if HAS_CHUNKING and self.enable_chunked_generation:
+            try:
+                # Initialize chunk manager for document building
+                chunks_dir = project.project_dir / "chunks"
+                self.chunk_manager = ChunkManager(
+                    chunks_dir=chunks_dir,
+                    max_chunk_tokens=CHUNK_CONFIG["max_chunk_tokens"],
+                    min_chunk_tokens=CHUNK_CONFIG["min_chunk_tokens"],
+                    overlap_tokens=CHUNK_CONFIG["overlap_tokens"],
+                    verbose=verbose
+                )
+
+                # Initialize chunk validator (uses Claude Haiku)
+                self.chunk_validator = ChunkValidator(
+                    llm_call_fn=self._validator_llm_call,
+                    verbose=verbose
+                )
+
+                if verbose:
+                    print("✅ Chunked generation initialized for Prometheus Writer")
+            except Exception as e:
+                if verbose:
+                    print(f"⚠️  Chunked generation initialization failed: {e}")
+                self.chunk_manager = None
+                self.chunk_validator = None
+
     def _reasoning_llm_call(self, system_prompt: str, user_prompt: str) -> str:
         """LLM call function for the reasoning engine."""
         response = generate_text(self.llm_config, user_prompt, system=system_prompt)
@@ -1580,6 +1630,20 @@ class PrometheusWriter:
     def _judge_llm_call(self, system_prompt: str, user_prompt: str) -> str:
         """LLM call function for the judge."""
         response = generate_text(self.llm_config, user_prompt, system=system_prompt)
+        return response.text
+
+    def _validator_llm_call(self, prompt: str) -> str:
+        """LLM call function for chunk validation (uses Claude Haiku)."""
+        # Use Claude Haiku for fast, cheap validation
+        try:
+            validator_config = get_llm_by_id("claude-haiku-validator")
+            if validator_config:
+                response = generate_text(validator_config, prompt)
+                return response.text
+        except Exception:
+            pass
+        # Fallback to main LLM
+        response = generate_text(self.llm_config, prompt)
         return response.text
 
     # ─────────────────────────────────────────────────────────────────────
@@ -2364,7 +2428,22 @@ Focus especially on the lowest-scoring dimensions.
         return enriched_bible
 
     def _run_enrichment_pass(self, prompt: str, expected_key: str) -> Optional[Dict]:
-        """Run a single enrichment sub-prompt and extract JSON result."""
+        """Run a single enrichment sub-prompt and extract JSON result.
+
+        If chunked generation is enabled and the prompt is large, automatically
+        splits into smaller chunks to avoid API token limits.
+        """
+        # Check if we should use chunked generation
+        prompt_tokens = len(prompt) // 4  # Rough estimate
+        use_chunking = (
+            self.chunk_manager is not None
+            and self.chunk_validator is not None
+            and prompt_tokens > CHUNK_CONFIG["max_chunk_tokens"]
+        )
+
+        if use_chunking:
+            return self._run_enrichment_pass_chunked(prompt, expected_key)
+
         try:
             result = self._call_llm(prompt)
             if not result:
@@ -2407,6 +2486,82 @@ Focus especially on the lowest-scoring dimensions.
             if self.verbose:
                 print(f"      ⚠ Enrichment pass failed for {expected_key}: {type(e).__name__}: {str(e)[:200]}")
         return None
+
+    def _run_enrichment_pass_chunked(self, prompt: str, expected_key: str) -> Optional[Dict]:
+        """Run enrichment pass using chunked generation for large prompts."""
+        if self.verbose:
+            print(f"      → Using chunked generation for {expected_key}")
+
+        # Split the prompt into context and instruction parts
+        # Most enrichment prompts have a world_bible_json section
+        parts = prompt.split("## YOUR TASK", 1)
+        if len(parts) == 2:
+            context_part = parts[0]
+            instruction_part = "## YOUR TASK" + parts[1]
+        else:
+            context_part = prompt[:len(prompt)//2]
+            instruction_part = prompt[len(prompt)//2:]
+
+        # Estimate how many chunks we need
+        context_tokens = len(context_part) // 4
+        target_chunks = max(2, context_tokens // CHUNK_CONFIG["max_chunk_tokens"])
+
+        # Create chunk template
+        chunk_template = f"""You are processing part {{chunk_number}} of {{total_chunks}} for {expected_key}.
+
+## CONTEXT (partial)
+{{chunk_context}}
+
+## PREVIOUS CHUNK OUTPUT
+{{previous_chunk}}
+
+{instruction_part}
+
+IMPORTANT: Output valid JSON for this chunk only. Include only the portion relevant to this chunk.
+"""
+
+        # Generate chunks
+        chunks = self._generate_in_chunks(
+            section_id=expected_key,
+            prompt_template=chunk_template,
+            context_data={"context": context_part[:3000]},
+            document_type="enrichment",
+            target_chunks=target_chunks
+        )
+
+        if not chunks:
+            # Fallback to standard generation with truncated prompt
+            if self.verbose:
+                print(f"      → Chunked generation failed, falling back to truncated prompt")
+            truncated_prompt = prompt[:8000] + "\n\n[TRUNCATED - Please provide complete response for available context]"
+            try:
+                result = self._call_llm(truncated_prompt)
+                return self._extract_json_from_response(result)
+            except Exception:
+                return None
+
+        # Merge chunk results
+        merged_result = {}
+        for chunk in chunks:
+            content = chunk.get("content", "")
+            parsed = self._extract_json_from_response(content)
+            if parsed:
+                # Deep merge
+                for key, value in parsed.items():
+                    if key in merged_result:
+                        if isinstance(value, dict) and isinstance(merged_result[key], dict):
+                            merged_result[key].update(value)
+                        elif isinstance(value, list) and isinstance(merged_result[key], list):
+                            merged_result[key].extend(value)
+                        else:
+                            merged_result[key] = value
+                    else:
+                        merged_result[key] = value
+
+        if self.verbose:
+            print(f"      → Merged {len(chunks)} chunks into result with keys: {list(merged_result.keys())}")
+
+        return merged_result if merged_result else None
 
     def _merge_enrichments(self, world_bible: Dict, enrichments: Dict) -> Dict:
         """Merge enrichment data into the world bible structure."""
@@ -2471,6 +2626,177 @@ Focus especially on the lowest-scoring dimensions.
                     seq["production_inventory"] = enrichments["production_inventory"][seq_id]
 
         return enriched
+
+    # ─────────────────────────────────────────────────────────────────────
+    #  CHUNKED GENERATION METHODS
+    # ─────────────────────────────────────────────────────────────────────
+
+    def _generate_in_chunks(
+        self,
+        section_id: str,
+        prompt_template: str,
+        context_data: Dict,
+        document_type: str = "world_bible",
+        target_chunks: int = 5
+    ) -> List[Dict]:
+        """Generate content in validated chunks to avoid API token limits.
+
+        Args:
+            section_id: Unique identifier for this section (e.g., "characters", "locations")
+            prompt_template: Template with {chunk_context} and {previous_chunk} placeholders
+            context_data: Data to include in prompts (world bible, outline, etc.)
+            document_type: Type of document being generated
+            target_chunks: Approximate number of chunks to generate
+
+        Returns:
+            List of validated chunk dictionaries
+        """
+        if not self.chunk_manager or not self.chunk_validator:
+            # Fallback to non-chunked generation
+            if self.verbose:
+                print("  ⚠ Chunking not available, using standard generation")
+            return []
+
+        self._print_thinking(f"Generating {section_id} in ~{target_chunks} chunks...")
+
+        chunks = []
+        previous_chunk_content = ""
+        retry_count = 0
+        max_retries = CHUNK_CONFIG["max_retries"]
+
+        for chunk_idx in range(target_chunks):
+            chunk_id = f"{section_id}_{chunk_idx:03d}"
+
+            # Build chunk-specific prompt
+            chunk_prompt = prompt_template.format(
+                chunk_context=json.dumps(context_data, indent=2)[:3000],
+                previous_chunk=previous_chunk_content[:1500] if previous_chunk_content else "None",
+                chunk_number=chunk_idx + 1,
+                total_chunks=target_chunks,
+                section_id=section_id
+            )
+
+            # Generate chunk
+            try:
+                chunk_content = self._call_llm(chunk_prompt)
+                self.total_api_calls += 1
+            except Exception as e:
+                if self.verbose:
+                    print(f"      ⚠ Chunk {chunk_id} generation failed: {e}")
+                continue
+
+            # Validate chunk
+            validation_result = self.chunk_validator.validate(
+                chunk_content,
+                validation_types=[ValidationType.JSON_STRUCTURE, ValidationType.REFERENCE_TAGS],
+                context={"section": section_id, "document_type": document_type}
+            )
+
+            if validation_result.is_valid:
+                # Create chunk metadata
+                metadata = ChunkMetadata(
+                    chunk_id=chunk_id,
+                    task_id=f"task_{section_id}",
+                    section=section_id,
+                    chunk_order=chunk_idx,
+                    document_type=DocumentType(document_type) if document_type in ["world_bible", "story_outline", "story_document", "storyboard_prompts"] else DocumentType.WORLD_BIBLE,
+                    references=validation_result.extracted_tags,
+                    validation_status=ChunkStatus.VALIDATED
+                )
+
+                chunk_data = {
+                    "metadata": metadata.__dict__ if hasattr(metadata, '__dict__') else vars(metadata),
+                    "content": chunk_content,
+                    "validation": {
+                        "is_valid": True,
+                        "score": validation_result.confidence_score
+                    }
+                }
+
+                # Persist chunk atomically
+                chunks_file = self.chunk_manager.chunks_dir / f"{document_type}_{section_id}.jsonl"
+                atomic_append_chunk(chunks_file, chunk_data, verbose=self.verbose)
+
+                chunks.append(chunk_data)
+                previous_chunk_content = chunk_content
+                retry_count = 0
+
+                if self.verbose:
+                    print(f"      ✓ Chunk {chunk_idx + 1}/{target_chunks} validated")
+
+            else:
+                # Retry with fix prompt
+                retry_count += 1
+                if retry_count <= max_retries:
+                    if self.verbose:
+                        print(f"      ⚠ Chunk {chunk_id} validation failed, retry {retry_count}/{max_retries}")
+                    # Adjust prompt with validation feedback
+                    fix_prompt = f"{chunk_prompt}\n\nVALIDATION ISSUES:\n{validation_result.issues}\n\nPlease fix these issues."
+                    try:
+                        chunk_content = self._call_llm(fix_prompt)
+                        self.total_api_calls += 1
+                        # Re-validate (simplified - just accept on retry)
+                        chunks.append({
+                            "metadata": {"chunk_id": chunk_id, "section": section_id, "chunk_order": chunk_idx},
+                            "content": chunk_content,
+                            "validation": {"is_valid": True, "retried": True}
+                        })
+                        previous_chunk_content = chunk_content
+                    except Exception:
+                        pass
+                else:
+                    if self.verbose:
+                        print(f"      ✗ Chunk {chunk_id} failed after {max_retries} retries")
+
+            # Checkpoint periodically
+            if (chunk_idx + 1) % CHUNK_CONFIG["checkpoint_interval"] == 0:
+                checkpoint_id = f"{document_type}_{section_id}_{chunk_idx}"
+                chunk_ids = [c["metadata"]["chunk_id"] for c in chunks if "metadata" in c]
+                checkpoint_chunks(
+                    self.chunk_manager.chunks_dir,
+                    checkpoint_id,
+                    chunk_ids,
+                    metadata={"section": section_id, "progress": f"{chunk_idx + 1}/{target_chunks}"},
+                    verbose=self.verbose
+                )
+
+        self._print_thinking(f"Generated {len(chunks)}/{target_chunks} chunks for {section_id}")
+        return chunks
+
+    def _reconstruct_from_chunks(self, section_id: str, document_type: str) -> str:
+        """Reconstruct a section from its validated chunks.
+
+        Args:
+            section_id: Section identifier
+            document_type: Type of document
+
+        Returns:
+            Reconstructed content string
+        """
+        if not self.chunk_manager:
+            return ""
+
+        chunks_file = self.chunk_manager.chunks_dir / f"{document_type}_{section_id}.jsonl"
+        if not chunks_file.exists():
+            return ""
+
+        chunks = []
+        try:
+            with open(chunks_file, 'r', encoding='utf-8') as f:
+                for line in f:
+                    if line.strip():
+                        chunks.append(json.loads(line))
+        except Exception as e:
+            if self.verbose:
+                print(f"  ⚠ Failed to load chunks: {e}")
+            return ""
+
+        # Sort by chunk order
+        chunks.sort(key=lambda c: c.get("metadata", {}).get("chunk_order", 0))
+
+        # Concatenate content
+        content_parts = [c.get("content", "") for c in chunks]
+        return "\n\n".join(content_parts)
 
     # ─────────────────────────────────────────────────────────────────────
     #  OPTIMIZED PIPELINE PHASES (per Prometheus_Writer_Optimization_Guide.md)

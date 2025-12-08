@@ -275,8 +275,8 @@ def parse_storyboard(path: Path) -> List[Shot]:
                 prompt_lines = []
                 continue
 
-            # Skip aspect ratio lines - always use 16:9
-            if stripped.startswith("Aspect Ratio:"):
+            # Skip metadata lines - these are for reference only, not for image generation
+            if stripped.startswith(("Aspect Ratio:", "Mood:", "Colors:", "Style:")):
                 collecting_prompt = False
                 continue
 

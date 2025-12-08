@@ -193,6 +193,8 @@ class ConfigManager:
         "context_engine": True,
         "quality_check": True,
         "reasoning_engine": True,
+        "chunked_generation": True,  # Enable chunked document building for token safety
+        "agentic_verbose": False,    # Verbose logging for agentic components
     }
     
     # =========================================================================

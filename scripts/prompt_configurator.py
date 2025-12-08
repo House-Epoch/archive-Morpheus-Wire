@@ -40,8 +40,27 @@ from reasoning_engine import ReasoningEngine, ReasoningStep, ReasoningContext
 from config_manager import ConfigManager
 from api_response_handler import APIResponseHandler
 from prometheus_exceptions import APIError
-from llm_selector import LLMConfig, generate_text as llm_generate_text
+from llm_selector import LLMConfig, generate_text as llm_generate_text, get_llm_by_id
 from tag_system import TagValidator, validate_tags, correct_tags, count_tags
+
+# Import chunking infrastructure for token-safe prompt generation
+try:
+    from chunk_manager import ChunkManager, ChunkMetadata, ChunkStatus, DocumentType
+    from chunk_validator import ChunkValidator, ValidationType
+    from archive_utils import atomic_append_chunk, checkpoint_chunks, load_chunks_from_checkpoint
+    HAS_CHUNKING = True
+except ImportError:
+    HAS_CHUNKING = False
+
+# Chunking configuration for prompt generation
+CHUNK_CONFIG = {
+    "max_chunk_tokens": 1500,       # Target tokens per chunk
+    "min_chunk_tokens": 200,        # Minimum chunk size
+    "overlap_tokens": 50,           # Overlap for continuity
+    "max_retries": 3,               # Max validation retries
+    "checkpoint_interval": 3,       # Checkpoint every N chunks
+    "shots_per_chunk": 3,           # Target shots per chunk
+}
 
 
 # =============================================================================
@@ -525,6 +544,43 @@ class PromptConfigurator:
             verbose=True
         )
 
+        # Chunked generation for token-safe prompt building
+        self.chunk_manager = None
+        self.chunk_validator = None
+        self.enable_chunked_generation = HAS_CHUNKING
+
+        if HAS_CHUNKING and self.enable_chunked_generation:
+            try:
+                chunks_dir = project.project_dir / "chunks"
+                self.chunk_manager = ChunkManager(
+                    chunks_dir=chunks_dir,
+                    max_chunk_tokens=CHUNK_CONFIG["max_chunk_tokens"],
+                    min_chunk_tokens=CHUNK_CONFIG["min_chunk_tokens"],
+                    overlap_tokens=CHUNK_CONFIG["overlap_tokens"],
+                    verbose=True
+                )
+                self.chunk_validator = ChunkValidator(
+                    llm_call_fn=self._validator_llm_call,
+                    verbose=True
+                )
+                print("  ✓ Chunked generation initialized")
+            except Exception as e:
+                print(f"  ⚠ Chunked generation init failed: {e}")
+                self.chunk_manager = None
+                self.chunk_validator = None
+
+    def _validator_llm_call(self, prompt: str) -> str:
+        """LLM call for chunk validation (uses Claude Haiku)."""
+        try:
+            validator_config = get_llm_by_id("claude-haiku-validator")
+            if validator_config:
+                response = llm_generate_text(validator_config, prompt)
+                return response.text
+        except Exception:
+            pass
+        # Fallback to main LLM
+        return self._call_llm("", prompt)
+
     def _get_api_key(self) -> Optional[str]:
         """Get the appropriate API key."""
         if self.llm_config is not None:
@@ -982,6 +1038,169 @@ Ensure:
 
         return result
 
+    def _generate_prompts_chunked(
+        self,
+        system_prompt: str,
+        story_content: str,
+        beat_content: str,
+        wb_context: str,
+        char_config: str
+    ) -> str:
+        """Generate storyboard prompts in validated chunks to avoid API token limits.
+
+        Processes shots in small batches (3-5 shots per chunk) with validation
+        and checkpoint support for recovery.
+
+        Args:
+            system_prompt: The system prompt for prompt generation
+            story_content: Full story document content
+            beat_content: Beat outline with shot list
+            wb_context: World bible context string
+            char_config: Character config string
+
+        Returns:
+            Complete Storyboard_Prompts.txt content
+        """
+        if not self.chunk_manager or not self.chunk_validator:
+            print("  ⚠ Chunking not available, falling back to standard generation")
+            return ""
+
+        print("\n  📦 Using chunked generation for token safety...")
+
+        # Parse shots from beat content
+        shot_pattern = r'(\d+\.\d+[a-z]?)\s*[-–—:]\s*(.+?)(?=\n\d+\.\d+|\n##|\Z)'
+        shots = re.findall(shot_pattern, beat_content, re.DOTALL)
+
+        if not shots:
+            print("  ⚠ Could not parse shots from beat content")
+            return ""
+
+        total_shots = len(shots)
+        shots_per_chunk = CHUNK_CONFIG["shots_per_chunk"]
+        num_chunks = (total_shots + shots_per_chunk - 1) // shots_per_chunk
+
+        print(f"  → {total_shots} shots → {num_chunks} chunks ({shots_per_chunk} shots/chunk)")
+
+        # Build sequence context (for color/style consistency)
+        sequence_context = self._extract_sequence_context(beat_content)
+
+        all_prompts = []
+        previous_prompts = ""
+
+        for chunk_idx in range(num_chunks):
+            start_idx = chunk_idx * shots_per_chunk
+            end_idx = min(start_idx + shots_per_chunk, total_shots)
+            chunk_shots = shots[start_idx:end_idx]
+
+            chunk_id = f"prompts_chunk_{chunk_idx:03d}"
+            print(f"\n  📝 Chunk {chunk_idx + 1}/{num_chunks}: Shots {start_idx + 1}-{end_idx}...")
+
+            # Build chunk-specific prompt
+            shots_text = "\n".join([f"{s[0]}: {s[1].strip()}" for s in chunk_shots])
+
+            chunk_user_prompt = f"""Generate storyboard prompts for shots {start_idx + 1} to {end_idx} only.
+
+## SHOTS TO PROCESS:
+{shots_text}
+
+## SEQUENCE CONTEXT (for color/style consistency):
+{sequence_context}
+
+## WORLD BIBLE CONTEXT:
+{wb_context[:2000]}
+
+{char_config}
+
+## PREVIOUS PROMPTS (for continuity reference only):
+{previous_prompts[-1500:] if previous_prompts else "None - this is the first chunk"}
+
+## STORY CONTEXT (excerpt):
+{story_content[:3000]}
+
+Generate ONLY the prompts for shots {start_idx + 1} to {end_idx}. Each prompt must be stateless and self-contained.
+Use the sequence color palette consistently. Include full character descriptions."""
+
+            # Generate chunk
+            try:
+                chunk_response = self._call_llm(system_prompt, chunk_user_prompt)
+            except Exception as e:
+                print(f"    ⚠ Chunk generation failed: {e}")
+                continue
+
+            if not chunk_response:
+                print(f"    ⚠ Empty response for chunk {chunk_idx + 1}")
+                continue
+
+            # Validate chunk
+            validation_result = self.chunk_validator.validate(
+                chunk_response,
+                validation_types=[ValidationType.REFERENCE_TAGS],
+                context={"section": "storyboard_prompts", "shots": [s[0] for s in chunk_shots]}
+            )
+
+            if validation_result.is_valid:
+                print(f"    ✓ Chunk validated (score: {validation_result.confidence_score:.2f})")
+            else:
+                print(f"    ⚠ Validation issues: {validation_result.issues[:100]}...")
+                # Attempt fix
+                fix_prompt = f"{chunk_user_prompt}\n\nVALIDATION ISSUES:\n{validation_result.issues}\n\nPlease fix these issues."
+                try:
+                    chunk_response = self._call_llm(system_prompt, fix_prompt)
+                except Exception:
+                    pass
+
+            # Persist chunk
+            chunk_data = {
+                "chunk_id": chunk_id,
+                "chunk_order": chunk_idx,
+                "shots": [s[0] for s in chunk_shots],
+                "content": chunk_response,
+                "validation": {
+                    "is_valid": validation_result.is_valid,
+                    "score": validation_result.confidence_score
+                }
+            }
+
+            chunks_file = self.chunk_manager.chunks_dir / "storyboard_prompts.jsonl"
+            atomic_append_chunk(chunks_file, chunk_data, verbose=False)
+
+            all_prompts.append(chunk_response)
+            previous_prompts = chunk_response
+
+            # Checkpoint periodically
+            if (chunk_idx + 1) % CHUNK_CONFIG["checkpoint_interval"] == 0:
+                checkpoint_id = f"prompts_{chunk_idx}"
+                chunk_ids = [f"prompts_chunk_{i:03d}" for i in range(chunk_idx + 1)]
+                checkpoint_chunks(
+                    self.chunk_manager.chunks_dir,
+                    checkpoint_id,
+                    chunk_ids,
+                    metadata={"progress": f"{chunk_idx + 1}/{num_chunks}"},
+                    verbose=False
+                )
+                print(f"    💾 Checkpoint saved")
+
+        # Combine all chunks
+        combined = "\n\n---\n\n".join(all_prompts)
+        print(f"\n  ✓ Generated {len(all_prompts)} chunks, {len(combined)} chars total")
+
+        return combined
+
+    def _extract_sequence_context(self, beat_content: str) -> str:
+        """Extract sequence-level context for color/style consistency."""
+        # Look for sequence headers
+        seq_pattern = r'##\s*SEQUENCE\s*(\d+)[:\s]*([^\n]+)?'
+        sequences = re.findall(seq_pattern, beat_content, re.IGNORECASE)
+
+        if not sequences:
+            return "No explicit sequences found. Maintain consistent visual style throughout."
+
+        context_parts = ["Sequence visual identities:"]
+        for seq_num, seq_title in sequences:
+            context_parts.append(f"- Sequence {seq_num}: {seq_title.strip() if seq_title else 'Untitled'}")
+
+        return "\n".join(context_parts)
+
     def run(self) -> bool:
         """Run the full prompt configurator pipeline with reasoning."""
         print("\n" + "=" * 60)
@@ -1120,10 +1339,32 @@ A reader should understand each shot without seeing any other prompts.
 Generate the complete Storyboard_Prompts.txt with detailed prompts for each shot.
 Remember: Sequence consistency is more important than shot-to-shot variation."""
 
-        # Generate prompts
+        # Generate prompts - use chunked generation if available and content is large
         llm_name = self.llm_config.name if self.llm_config else self.api_mode
         print(f"\n  🎬 Step 3: Generating prompts with {llm_name}...")
-        response = self._call_llm(system_prompt, user_message)
+
+        # Estimate if we need chunked generation (large content or many shots)
+        content_size = len(story_content) + len(beat_content) + len(wb_context)
+        use_chunking = (
+            self.chunk_manager is not None
+            and self.chunk_validator is not None
+            and (content_size > 15000 or shot_count > 15)
+        )
+
+        if use_chunking:
+            print(f"  → Content size: {content_size} chars, {shot_count} shots - using chunked generation")
+            response = self._generate_prompts_chunked(
+                system_prompt,
+                story_content,
+                beat_content,
+                wb_context,
+                char_config
+            )
+            if not response:
+                print("  ⚠ Chunked generation failed, falling back to standard...")
+                response = self._call_llm(system_prompt, user_message)
+        else:
+            response = self._call_llm(system_prompt, user_message)
 
         if not response:
             print("  ❌ ERROR: No response from API")

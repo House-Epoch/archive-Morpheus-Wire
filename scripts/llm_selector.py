@@ -281,6 +281,31 @@ LLM_REGISTRY: Dict[str, LLMInfo] = {
         supports_system_prompt=True,
         supports_streaming=True
     ),
+
+    # =========================================================================
+    # VALIDATION PROFILES
+    # Specialized configurations for chunk validation tasks
+    # Uses Claude Haiku for fast, cost-effective validation
+    # =========================================================================
+    "claude-haiku-validator": LLMInfo(
+        id="claude-haiku-validator",
+        name="Claude Haiku Validator",
+        provider="anthropic",
+        model="claude-haiku-4-5-20251001",
+        description="Claude Haiku optimized for chunk validation - strict JSON, low temperature",
+        env_key="ANTHROPIC_API_KEY",
+        alt_env_keys=["CLAUDE_API_KEY"],
+        capabilities=["text", "validation", "json"],
+        context_window=200000,
+        max_output_tokens=500,  # Small output for validation responses
+        default_temperature=0.0,  # Deterministic for consistent validation
+        supports_system_prompt=True,
+        api_version="2023-06-01",
+        extra_params={
+            "validation_mode": True,
+            "strict_json": True
+        }
+    ),
 }
 
 

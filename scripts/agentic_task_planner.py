@@ -190,3 +190,321 @@ class TaskPlanner:
                 task.completed_at = datetime.now().isoformat()
                 self.logger.error(f"Task {task.name} failed: {error}")
 
+
+# =============================================================================
+# CHUNKED DOCUMENT TASK PLANNING
+# =============================================================================
+
+class ChunkTaskType(Enum):
+    """Types of chunk-related tasks."""
+    GENERATE_CHUNK = "generate_chunk"
+    VALIDATE_CHUNK = "validate_chunk"
+    RETRY_CHUNK = "retry_chunk"
+    MERGE_CHUNKS = "merge_chunks"
+    CHECKPOINT = "checkpoint"
+
+
+@dataclass
+class ChunkTask(Task):
+    """A task specifically for chunk generation/validation."""
+    chunk_id: str = ""
+    section: str = ""
+    chunk_order: int = 0
+    chunk_type: ChunkTaskType = ChunkTaskType.GENERATE_CHUNK
+    token_budget: int = 2000
+    validation_required: bool = True
+    retry_count: int = 0
+    max_retries: int = 3
+    previous_chunk_ids: List[str] = field(default_factory=list)
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        base = super().to_dict()
+        base.update({
+            "chunk_id": self.chunk_id,
+            "section": self.section,
+            "chunk_order": self.chunk_order,
+            "chunk_type": self.chunk_type.value,
+            "token_budget": self.token_budget,
+            "validation_required": self.validation_required,
+            "retry_count": self.retry_count,
+            "max_retries": self.max_retries,
+            "previous_chunk_ids": self.previous_chunk_ids
+        })
+        return base
+
+
+@dataclass
+class ChunkedTaskGraph(TaskGraph):
+    """Task graph specifically for chunked document generation."""
+    document_type: str = ""
+    sections: List[str] = field(default_factory=list)
+    chunk_size: int = 2000  # Target tokens per chunk
+    total_chunks: int = 0
+    completed_chunks: int = 0
+    failed_chunks: int = 0
+
+    def get_section_tasks(self, section: str) -> List[ChunkTask]:
+        """Get all chunk tasks for a section."""
+        return [
+            t for t in self.tasks.values()
+            if isinstance(t, ChunkTask) and t.section == section
+        ]
+
+    def get_pending_chunks(self) -> List[ChunkTask]:
+        """Get all pending chunk generation tasks."""
+        return [
+            t for t in self.tasks.values()
+            if isinstance(t, ChunkTask)
+            and t.chunk_type == ChunkTaskType.GENERATE_CHUNK
+            and t.status in (TaskStatus.PENDING, TaskStatus.READY)
+        ]
+
+    def get_validation_tasks(self) -> List[ChunkTask]:
+        """Get all pending validation tasks."""
+        return [
+            t for t in self.tasks.values()
+            if isinstance(t, ChunkTask)
+            and t.chunk_type == ChunkTaskType.VALIDATE_CHUNK
+            and t.status in (TaskStatus.PENDING, TaskStatus.READY)
+        ]
+
+    def get_progress(self) -> Dict[str, Any]:
+        """Get progress summary."""
+        chunk_tasks = [t for t in self.tasks.values() if isinstance(t, ChunkTask)]
+        gen_tasks = [t for t in chunk_tasks if t.chunk_type == ChunkTaskType.GENERATE_CHUNK]
+
+        completed = len([t for t in gen_tasks if t.status == TaskStatus.COMPLETED])
+        failed = len([t for t in gen_tasks if t.status == TaskStatus.FAILED])
+        pending = len([t for t in gen_tasks if t.status in (TaskStatus.PENDING, TaskStatus.READY)])
+
+        return {
+            "total_chunks": len(gen_tasks),
+            "completed": completed,
+            "failed": failed,
+            "pending": pending,
+            "progress_pct": (completed / len(gen_tasks) * 100) if gen_tasks else 0,
+            "sections": {
+                section: len(self.get_section_tasks(section))
+                for section in self.sections
+            }
+        }
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary."""
+        base = super().to_dict()
+        base.update({
+            "document_type": self.document_type,
+            "sections": self.sections,
+            "chunk_size": self.chunk_size,
+            "progress": self.get_progress()
+        })
+        return base
+
+
+class ChunkedDocumentPlanner(TaskPlanner):
+    """Plans chunked document generation with micro-tasks."""
+
+    # Default section configurations for different document types
+    DOCUMENT_SECTIONS = {
+        "world_bible": ["characters", "locations", "props", "timeline", "themes"],
+        "story_document": ["setup", "rising_action", "climax", "falling_action", "resolution"],
+        "storyboard_prompts": ["sequence_1", "sequence_2", "sequence_3"],
+        "character_bible": ["background", "personality", "relationships", "arc"],
+        "research_doc": ["overview", "analysis", "findings", "recommendations"]
+    }
+
+    # Default chunk sizes per document type
+    CHUNK_SIZES = {
+        "world_bible": 1500,
+        "story_document": 2000,
+        "storyboard_prompts": 1000,
+        "character_bible": 1500,
+        "research_doc": 2000
+    }
+
+    def __init__(self, verbose: bool = False):
+        super().__init__(verbose=verbose)
+        self.logger = VerboseLogger("ChunkedDocumentPlanner", verbose=verbose)
+        self.chunked_graphs: Dict[str, ChunkedTaskGraph] = {}
+
+    def create_chunked_document_plan(
+        self,
+        document_type: str,
+        sections: List[str] = None,
+        chunks_per_section: int = 3,
+        chunk_size: int = None,
+        goal: str = ""
+    ) -> ChunkedTaskGraph:
+        """Create a task graph for chunked document generation.
+
+        Args:
+            document_type: Type of document to generate
+            sections: List of sections (uses defaults if None)
+            chunks_per_section: Number of chunks per section
+            chunk_size: Target tokens per chunk
+            goal: High-level goal description
+
+        Returns:
+            ChunkedTaskGraph with all chunk tasks
+        """
+        self.logger.log('planning', f"Creating chunked plan for {document_type}")
+
+        # Get sections
+        if sections is None:
+            sections = self.DOCUMENT_SECTIONS.get(document_type, ["content"])
+
+        # Get chunk size
+        if chunk_size is None:
+            chunk_size = self.CHUNK_SIZES.get(document_type, 2000)
+
+        # Create graph
+        graph = ChunkedTaskGraph(
+            goal=goal or f"Generate {document_type} in chunks",
+            document_type=document_type,
+            sections=sections,
+            chunk_size=chunk_size
+        )
+
+        # Create tasks for each section
+        previous_section_last_chunk = None
+
+        for section_idx, section in enumerate(sections):
+            section_chunk_ids = []
+
+            for chunk_idx in range(chunks_per_section):
+                chunk_id = f"{section}_{chunk_idx}"
+
+                # Create generation task
+                gen_task = ChunkTask(
+                    name=f"Generate {section} chunk {chunk_idx + 1}",
+                    description=f"Generate chunk {chunk_idx + 1} of {chunks_per_section} for section '{section}'",
+                    goal=f"Generate content for {section}",
+                    chunk_id=chunk_id,
+                    section=section,
+                    chunk_order=chunk_idx,
+                    chunk_type=ChunkTaskType.GENERATE_CHUNK,
+                    token_budget=chunk_size,
+                    previous_chunk_ids=section_chunk_ids.copy(),
+                    priority=TaskPriority.NORMAL
+                )
+
+                # Add dependency on previous chunk in section
+                if section_chunk_ids:
+                    gen_task.dependencies.add(section_chunk_ids[-1])
+
+                # Add dependency on previous section's last chunk (for continuity)
+                if previous_section_last_chunk and chunk_idx == 0:
+                    gen_task.dependencies.add(previous_section_last_chunk)
+
+                graph.add_task(gen_task)
+                section_chunk_ids.append(gen_task.id)
+
+                # Create validation task
+                val_task = ChunkTask(
+                    name=f"Validate {section} chunk {chunk_idx + 1}",
+                    description=f"Validate chunk {chunk_idx + 1} using Claude Haiku",
+                    chunk_id=chunk_id,
+                    section=section,
+                    chunk_order=chunk_idx,
+                    chunk_type=ChunkTaskType.VALIDATE_CHUNK,
+                    priority=TaskPriority.HIGH
+                )
+                val_task.dependencies.add(gen_task.id)
+                graph.add_task(val_task)
+
+            # Track last chunk of section for next section dependency
+            if section_chunk_ids:
+                previous_section_last_chunk = section_chunk_ids[-1]
+
+        # Add final merge task
+        merge_task = ChunkTask(
+            name=f"Merge all {document_type} chunks",
+            description="Merge all validated chunks into final document",
+            chunk_type=ChunkTaskType.MERGE_CHUNKS,
+            priority=TaskPriority.HIGH
+        )
+        # Depend on all validation tasks
+        for task in graph.tasks.values():
+            if isinstance(task, ChunkTask) and task.chunk_type == ChunkTaskType.VALIDATE_CHUNK:
+                merge_task.dependencies.add(task.id)
+        graph.add_task(merge_task)
+
+        # Calculate execution order
+        graph.execution_order = self._calculate_execution_order(graph)
+        graph.total_chunks = len(sections) * chunks_per_section
+
+        # Store graph
+        self.chunked_graphs[graph.id] = graph
+        self.graphs[graph.id] = graph
+
+        self.logger.success(f"Created plan with {len(graph.tasks)} tasks for {graph.total_chunks} chunks")
+
+        return graph
+
+    def _calculate_execution_order(self, graph: ChunkedTaskGraph) -> List[str]:
+        """Calculate topological execution order."""
+        order = []
+        visited = set()
+
+        def visit(task_id: str):
+            if task_id in visited:
+                return
+            visited.add(task_id)
+            task = graph.tasks.get(task_id)
+            if task:
+                for dep_id in task.dependencies:
+                    visit(dep_id)
+                order.append(task_id)
+
+        for task_id in graph.tasks:
+            visit(task_id)
+
+        return order
+
+    def schedule_retry(self, graph_id: str, task_id: str) -> Optional[ChunkTask]:
+        """Schedule a retry for a failed chunk task.
+
+        Args:
+            graph_id: Graph ID
+            task_id: Failed task ID
+
+        Returns:
+            New retry task or None if max retries exceeded
+        """
+        if graph_id not in self.chunked_graphs:
+            return None
+
+        graph = self.chunked_graphs[graph_id]
+        original_task = graph.tasks.get(task_id)
+
+        if not isinstance(original_task, ChunkTask):
+            return None
+
+        if original_task.retry_count >= original_task.max_retries:
+            self.logger.error(f"Max retries exceeded for {original_task.name}")
+            return None
+
+        # Create retry task
+        retry_task = ChunkTask(
+            name=f"Retry {original_task.section} chunk {original_task.chunk_order + 1}",
+            description=f"Retry attempt {original_task.retry_count + 1} for failed chunk",
+            chunk_id=original_task.chunk_id,
+            section=original_task.section,
+            chunk_order=original_task.chunk_order,
+            chunk_type=ChunkTaskType.RETRY_CHUNK,
+            token_budget=original_task.token_budget,
+            retry_count=original_task.retry_count + 1,
+            previous_chunk_ids=original_task.previous_chunk_ids,
+            priority=TaskPriority.HIGH
+        )
+
+        graph.add_task(retry_task)
+        self.logger.log('info', f"Scheduled retry for {original_task.name}")
+
+        return retry_task
+
+    def get_chunked_graph(self, graph_id: str) -> Optional[ChunkedTaskGraph]:
+        """Get a chunked task graph by ID."""
+        return self.chunked_graphs.get(graph_id)
+
