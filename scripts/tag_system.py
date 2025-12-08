@@ -451,3 +451,49 @@ def correct_tags(text: str) -> str:
 def count_tags(text: str) -> Dict[str, int]:
     """Count tags by type in text."""
     return get_validator().count_tags_by_type(text)
+
+
+def tag_to_folder_name(tag_name: str) -> str:
+    """Convert a tag name to a consistent folder name.
+
+    This function ensures that tags are converted to folder names consistently
+    across the entire application (extract_characters, character_manager, etc).
+
+    Rules:
+    - Remove brackets if present: [TAG] -> TAG
+    - Uppercase the tag name
+    - Remove type prefixes (LOC_, ENV_, PROP_, BRAND_, STYLE_)
+    - Lowercase the result
+    - Replace spaces with underscores
+
+    Examples:
+        "[CHAR_MEI]" -> "char_mei"
+        "[LOC_FLOWER_SHOP]" -> "flower_shop"
+        "[ENV_PAVILION]" -> "pavilion"
+        "[PROP_LANTERN]" -> "lantern"
+        "[BRAND_LOGO]" -> "logo"
+        "MARCUS" -> "marcus"
+        "loc_garden" -> "garden"
+
+    Args:
+        tag_name: The tag name (with or without brackets)
+
+    Returns:
+        Normalized folder name (lowercase, no prefixes)
+    """
+    # Remove brackets if present
+    clean_tag = tag_name.strip("[]").upper()
+
+    # Remove type prefixes
+    prefixes_to_remove = ("LOC_", "ENV_", "LOCATION_", "ENVIRONMENT_",
+                         "PROP_", "ITEM_", "BRAND_", "LOGO_", "PRODUCT_",
+                         "STYLE_")
+    for prefix in prefixes_to_remove:
+        if clean_tag.startswith(prefix):
+            clean_tag = clean_tag[len(prefix):]
+            break
+
+    # Lowercase and replace spaces with underscores
+    folder_name = clean_tag.lower().replace(" ", "_")
+
+    return folder_name

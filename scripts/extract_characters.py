@@ -37,7 +37,7 @@ from urllib import request
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from project_config import ProjectConfig
-from tag_system import TagParser
+from tag_system import TagParser, tag_to_folder_name
 
 # Use canonical TagParser for tag extraction
 _tag_parser = TagParser()
@@ -242,42 +242,39 @@ def create_reference_folders(
     environments: Dict[str, List[str]]
 ) -> Tuple[List[Path], List[Path]]:
     """Create folders for each tag in the appropriate directory.
-    
+
+    Uses unified tag_to_folder_name() to ensure consistent folder naming
+    across extract and generate workflows.
+
     Returns (created_char_folders, created_env_folders).
     """
     created_chars = []
     created_envs = []
-    
-    # Create character folders
+
+    # Create character folders using unified naming
     for tag in characters:
-        folder_name = tag.lower()
+        folder_name = tag_to_folder_name(tag)
         folder_path = project.characters_dir / folder_name
-        
+
         if not folder_path.exists():
             folder_path.mkdir(parents=True, exist_ok=True)
             created_chars.append(folder_path)
             print(f"  [NEW] Created character folder: {folder_name}/")
         else:
             print(f"  [EXISTS] Character folder: {folder_name}/")
-    
-    # Create environment folders
+
+    # Create environment folders using unified naming
     for tag in environments:
-        # Remove prefix for folder name
-        folder_name = tag.lower()
-        for prefix in ENVIRONMENT_PREFIXES:
-            if folder_name.startswith(prefix.lower()):
-                folder_name = folder_name[len(prefix):]
-                break
-        
+        folder_name = tag_to_folder_name(tag)
         folder_path = project.environment_dir / folder_name
-        
+
         if not folder_path.exists():
             folder_path.mkdir(parents=True, exist_ok=True)
             created_envs.append(folder_path)
             print(f"  [NEW] Created environment folder: {folder_name}/")
         else:
             print(f"  [EXISTS] Environment folder: {folder_name}/")
-    
+
     return created_chars, created_envs
 
 
@@ -638,13 +635,8 @@ def save_tag_descriptions_to_config(
 
     # Update characters with descriptions
     for tag, desc in descriptions.items():
-        tag_lower = tag.lower()
-        # Remove prefixes for folder name
-        folder_name = tag_lower
-        for prefix in ENVIRONMENT_PREFIXES:
-            if folder_name.startswith(prefix.lower()):
-                folder_name = folder_name[len(prefix):]
-                break
+        # Use unified tag_to_folder_name for consistent naming
+        folder_name = tag_to_folder_name(tag)
 
         if folder_name not in config["characters"]:
             config["characters"][folder_name] = {}
@@ -661,7 +653,8 @@ def save_tag_descriptions_to_config(
             "type": desc.get("type", "character"),
         })
 
-        # Add tag alias
+        # Add tag alias - map uppercase tag to folder name
+        # tag is already uppercase from TagParser (e.g., "MARCUS", "LOC_FLOWER_SHOP")
         config["tag_aliases"][tag] = folder_name
 
     # Save updated config
