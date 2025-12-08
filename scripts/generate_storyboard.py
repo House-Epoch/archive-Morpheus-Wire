@@ -227,6 +227,36 @@ def confirm_generation(project: ProjectConfig, shots: list, skip_confirm: bool =
         return False
 
 
+def group_shots_by_sequence(shots: list[Shot]) -> dict[int, list[Shot]]:
+    """Group shots by sequence number for sequence-level concurrent generation.
+
+    Shots are grouped by their first number (e.g., 1.1, 1.2, 1.3 → sequence 1).
+    This allows each sequence to maintain visual consistency while sequences
+    can be processed concurrently.
+
+    Args:
+        shots: List of Shot objects
+
+    Returns:
+        Dictionary mapping sequence number to list of shots in that sequence
+    """
+    sequences = {}
+    for shot in shots:
+        # Extract sequence number from shot ID (e.g., "1.1a" → 1)
+        try:
+            seq_num = int(shot.id.split('.')[0])
+            if seq_num not in sequences:
+                sequences[seq_num] = []
+            sequences[seq_num].append(shot)
+        except (ValueError, IndexError):
+            # If shot ID doesn't follow pattern, put in sequence 0
+            if 0 not in sequences:
+                sequences[0] = []
+            sequences[0].append(shot)
+
+    return sequences
+
+
 def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str = None,
                    archive_existing: bool = True, refresh_config: bool = True,
                    skip_confirm: bool = False, cancel_token: CancellationToken = None,
@@ -302,49 +332,70 @@ def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str
     # Print heads-up forecast
     IMAGE_MONITOR.print_heads_up(total_shots, "shots", avg_requests_per_task=1.0)
 
+    # Group shots by sequence for sequence-level consistency
+    sequences = group_shots_by_sequence(shots)
+    sequence_order = sorted(sequences.keys())
+
+    print(f"\n[GEN] Processing {len(sequence_order)} sequence(s) with {total_shots} total shots")
+    print(f"[GEN] Sequence order: {sequence_order}")
+    print(f"[GEN] Each sequence processes linearly to maintain visual consistency\n")
+
     try:
-        for idx, shot in enumerate(shots, 1):
-            # Check for cancellation BEFORE starting the request
+        # Process sequences sequentially (each sequence maintains its visual identity)
+        for seq_num in sequence_order:
+            sequence_shots = sequences[seq_num]
+            print(f"\n{'='*60}")
+            print(f"[GEN] SEQUENCE {seq_num}: {len(sequence_shots)} shots")
+            print(f"{'='*60}")
+
+            # Process shots within sequence linearly
+            for shot_idx, shot in enumerate(sequence_shots, 1):
+                # Check for cancellation BEFORE starting the request
+                if cancel_token.is_cancelled:
+                    print(f"\n[CANCELLED] Stopping before SHOT {shot.id}")
+                    print(f"[CANCELLED] Completed {completed_shots}/{total_shots} shots")
+                    cancelled = True
+                    break
+
+                idx = completed_shots + shot_idx  # Overall progress counter
+                print(f"\n[GEN] Processing SHOT {shot.id} ({idx}/{total_shots})")
+
+                start_time = datetime.now()
+                success = False
+                error_msg = None
+
+                try:
+                    saved_paths = generate_shot(
+                        shot, project, char_manager,
+                        api_key=api_key, rate_limiter=None,
+                        generator=generator
+                    )
+
+                    for path in saved_paths:
+                        print(f"[GEN] Saved: {path.name}")
+
+                    success = len(saved_paths) > 0
+                    if success:
+                        completed_shots += 1
+                    print(f"[GEN] ✓ SHOT {shot.id} complete ({idx}/{total_shots})")
+
+                except Exception as e:
+                    error_msg = str(e)
+                    print(f"[ERROR] Failed to generate SHOT {shot.id}: {e}")
+
+                finally:
+                    response_time = (datetime.now() - start_time).total_seconds()
+                    IMAGE_MONITOR.log_request(success=success, response_time=response_time, error=error_msg)
+
+                # Print checkpoint every 10 shots
+                if idx % 10 == 0:
+                    IMAGE_MONITOR.print_checkpoint(f"After shot {shot.id}")
+
+                # No artificial delay needed - requests are sequential (wait for response before next)
+
+            # Break outer loop if cancelled
             if cancel_token.is_cancelled:
-                print(f"\n[CANCELLED] Stopping before SHOT {shot.id}")
-                print(f"[CANCELLED] Completed {completed_shots}/{total_shots} shots")
-                cancelled = True
                 break
-
-            print(f"\n[GEN] Processing SHOT {shot.id} ({idx}/{total_shots})")
-
-            start_time = datetime.now()
-            success = False
-            error_msg = None
-
-            try:
-                saved_paths = generate_shot(
-                    shot, project, char_manager,
-                    api_key=api_key, rate_limiter=None,
-                    generator=generator
-                )
-
-                for path in saved_paths:
-                    print(f"[GEN] Saved: {path.name}")
-
-                success = len(saved_paths) > 0
-                if success:
-                    completed_shots += 1
-                print(f"[GEN] ✓ SHOT {shot.id} complete ({idx}/{total_shots})")
-
-            except Exception as e:
-                error_msg = str(e)
-                print(f"[ERROR] Failed to generate SHOT {shot.id}: {e}")
-
-            finally:
-                response_time = (datetime.now() - start_time).total_seconds()
-                IMAGE_MONITOR.log_request(success=success, response_time=response_time, error=error_msg)
-
-            # Print checkpoint every 10 shots
-            if idx % 10 == 0:
-                IMAGE_MONITOR.print_checkpoint(f"After shot {shot.id}")
-
-            # No artificial delay needed - requests are sequential (wait for response before next)
 
     finally:
         # Restore original signal handler

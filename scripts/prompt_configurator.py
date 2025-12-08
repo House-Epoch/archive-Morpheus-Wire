@@ -153,12 +153,22 @@ Prompt:
 [TAGS] [4-8 sentence detailed prompt. Include FULL character appearance on first introduction. Describe setting with specific details. Specify camera angle, shot type, composition. Include lighting direction and quality. Describe action/expression. Add atmosphere and mood.]
 
 Aspect Ratio: [16:9 / 9:16 / 2.35:1 / 1:1]
-Mood: [3-5 emotional descriptors]
-Colors: [Specific color palette]
-Style: [LIVE-ACTION / ANIMATED / HYBRID / VFX]
 
 --------------------------------------------------------------------------------
 ```
+
+## SEQUENCE-LEVEL COLOR & STYLE CONSISTENCY
+
+CRITICAL: All shots within the SAME SEQUENCE must share a consistent visual identity:
+- **Sequence 1 (ACT ONE)**: Establish ONE dominant color palette and lighting approach. ALL shots 1.1-1.X use this palette.
+- **Sequence 2 (ACT TWO)**: Establish a DIFFERENT color palette and lighting approach. ALL shots 2.1-2.X use this palette.
+- **Sequence 3+ (if present)**: Each sequence gets its own distinct visual identity.
+
+Example:
+- Sequence 1: Warm ambers, reds, candlelight, oppressive shadows → ALL shots 1.1-1.4 follow this
+- Sequence 2: Cool blues, moonlight, natural light, open spaces → ALL shots 2.1-2.4 follow this
+
+DO NOT vary colors dramatically within a sequence. Consistency creates visual coherence.
 
 ## QUALITY REQUIREMENTS
 
@@ -168,11 +178,11 @@ For EACH prompt verify:
 - [ ] Camera angle and shot type specified
 - [ ] Lighting described (direction, quality, color temperature)
 - [ ] Action or expression included
-- [ ] Mood and atmosphere conveyed
+- [ ] Mood and atmosphere conveyed through descriptive language
 - [ ] All [TAGS] used for characters/locations/props
 - [ ] Aspect ratio assigned
-- [ ] Color palette specified
-- [ ] Style treatment indicated
+- [ ] Consistent with Style Reference and STYLE RULES defined at top
+- [ ] **SEQUENCE CONSISTENCY**: Colors and lighting match other shots in same sequence
 - [ ] Prompt is STATELESS (stands alone without context)
 """
 
@@ -1080,19 +1090,35 @@ Tags drive automatic reference folder creation. Use CONSISTENT tags throughout:
 
 CRITICAL: Same entity = same tag everywhere. Never abbreviate or add suffixes.
 
+## SEQUENCE-LEVEL COLOR & STYLE CONSISTENCY:
+
+CRITICAL: Each SEQUENCE must have a distinct, consistent visual identity:
+
+1. **Analyze the story structure** - Identify act/sequence boundaries
+2. **Assign a color palette per sequence** - Define the dominant colors, lighting approach, and mood for each sequence
+3. **Apply consistently** - ALL shots within a sequence use that palette. Do NOT vary colors dramatically within a sequence.
+
+Example approach:
+- Sequence 1 (ACT ONE): Warm, oppressive, candlelit → amber, reds, deep shadows
+- Sequence 2 (ACT TWO): Cool, open, moonlit → blues, silvers, natural light
+- Sequence 3 (ACT THREE): Transitional → blend of both palettes
+
+This ensures each sequence has visual coherence and identity.
+
 ## STATELESSNESS REQUIREMENT:
 
 Each prompt MUST be completely self-contained. Include ALL visual details in EVERY prompt:
 - Full character appearance (not "same as before")
 - Complete setting description
 - Camera, lighting, composition
-- Mood and color palette
+- Mood and color palette (consistent with sequence identity)
 
 A reader should understand each shot without seeing any other prompts.
 
 ---
 
-Generate the complete Storyboard_Prompts.txt with detailed prompts for each shot."""
+Generate the complete Storyboard_Prompts.txt with detailed prompts for each shot.
+Remember: Sequence consistency is more important than shot-to-shot variation."""
 
         # Generate prompts
         llm_name = self.llm_config.name if self.llm_config else self.api_mode
