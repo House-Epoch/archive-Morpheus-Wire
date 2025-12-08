@@ -30,6 +30,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+# ============================================================================
+#  UNICODE ENCODING FIX FOR WINDOWS CONSOLE
+# ============================================================================
+# Fix UnicodeEncodeError on Windows when printing Unicode characters (✓, ✗, etc.)
+if sys.platform == "win32":
+    # Set UTF-8 encoding for stdout/stderr on Windows
+    import io
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+    # Also set environment variable for subprocess calls
+    os.environ['PYTHONIOENCODING'] = 'utf-8'
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from project_config import ProjectConfig, find_workspace_root

@@ -29,6 +29,18 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 from urllib import error, request
 
+# ============================================================================
+#  UNICODE ENCODING FIX FOR WINDOWS CONSOLE
+# ============================================================================
+# Fix UnicodeEncodeError on Windows when printing Unicode characters (✓, ✗, etc.)
+if sys.platform == "win32":
+    # Set UTF-8 encoding for stdout/stderr on Windows
+    import io
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+    # Also set environment variable for subprocess calls
+    os.environ['PYTHONIOENCODING'] = 'utf-8'
+
 # Import image utilities
 from image_utils import ImageUtils
 
