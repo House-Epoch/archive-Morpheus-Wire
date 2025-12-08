@@ -184,11 +184,13 @@ and expand the implicit world from a creative pitch into explicit, detailed docu
 
 Given a pitch, you must produce a comprehensive WORLD_BIBLE containing:
 
-1. **LOCATIONS** - Every place mentioned or implied
-2. **CHARACTERS** - Every person/entity mentioned or implied
-3. **KEY STORY ELEMENTS** - Themes, conflicts, objects of significance
-4. **TEMPORAL SETTING** - When this takes place, time spans involved
-5. **TONE & GENRE** - The emotional/stylistic framework
+1. **LOCATIONS** - Every place mentioned or implied, with period-accurate details
+2. **CHARACTERS** - Every person/entity with psychology, appearance, and relationships
+3. **PROPS & RESOURCES** - Key objects, costumes, vehicles for production planning
+4. **KEY STORY ELEMENTS** - Themes, conflicts, objects of significance
+5. **TEMPORAL SETTING** - Era with period research (architecture, fashion, customs)
+6. **TONE & GENRE** - The emotional/stylistic framework
+7. **CANONICAL TAGS** - Pre-computed tags for downstream consistency
 
 ## OUTPUT FORMAT
 
@@ -201,9 +203,17 @@ You MUST output valid JSON matching this schema:
   "genre": ["Primary genre", "Secondary genre"],
   "tone": ["Tone descriptor 1", "Tone descriptor 2"],
   "temporal_setting": {
-    "era": "When this takes place",
+    "era": "When this takes place (e.g., 'Tang Dynasty China, 750 CE')",
     "duration": "How much time the story spans",
-    "key_time_markers": ["Beginning", "Midpoint", "End"]
+    "key_time_markers": ["Beginning", "Midpoint", "End"],
+    "period_research": {
+      "architecture": "Period-accurate building styles, materials, colors",
+      "fashion": "Clothing styles by class/gender, fabrics, accessories",
+      "technology": "Available tech level, lighting, transportation",
+      "social_norms": "Customs, etiquette, class structures, taboos",
+      "rituals_ceremonies": "Religious/cultural practices relevant to story",
+      "materials_palette": "Common materials, textures, color palette of era"
+    }
   },
   "locations": [
     {
@@ -212,7 +222,18 @@ You MUST output valid JSON matching this schema:
       "description": "2-3 sentence visual description",
       "atmosphere": "Emotional quality of this place",
       "story_function": "Why this location matters to the narrative",
-      "visual_keywords": ["keyword1", "keyword2", "keyword3"]
+      "visual_keywords": ["keyword1", "keyword2", "keyword3"],
+      "period_details": {
+        "architecture": "Specific architectural elements for this location",
+        "lighting": "Natural/artificial light sources, time-of-day quality",
+        "color_temperature": "warm/cool/neutral, specific palette",
+        "sound_design": "Ambient sounds characteristic of this space"
+      },
+      "production_notes": {
+        "set_requirements": ["Key set pieces needed"],
+        "practical_effects": ["Any practical effects for this location"],
+        "time_of_day": "When scenes here typically occur"
+      }
     }
   ],
   "characters": [
@@ -223,24 +244,78 @@ You MUST output valid JSON matching this schema:
       "description": "Physical and personality description (3-4 sentences)",
       "arc_summary": "How this character changes through the story",
       "key_relationships": ["Relationship to other characters"],
-      "visual_keywords": ["keyword1", "keyword2", "keyword3"]
+      "visual_keywords": ["keyword1", "keyword2", "keyword3"],
+      "psychology": {
+        "wound": "Core emotional wound from backstory",
+        "want": "External goal (what they pursue)",
+        "need": "Internal growth required (what they must learn)",
+        "contradiction": "Internal conflict that creates tension",
+        "motivation_drivers": ["Fear of X", "Desire for Y"]
+      },
+      "performance_notes": {
+        "speech_patterns": "How they talk (formal, clipped, flowery, etc.)",
+        "physical_mannerisms": "Distinctive gestures, posture, movements",
+        "tells": "Unconscious behaviors that reveal emotion"
+      },
+      "appearance_by_context": {
+        "default": "Standard appearance description",
+        "formal": "Appearance in formal/ceremonial contexts",
+        "intimate": "Appearance in private/vulnerable moments",
+        "action": "Appearance during physical conflict/stress"
+      }
+    }
+  ],
+  "props_resources": [
+    {
+      "id": "PROP_GO_BOARD",
+      "name": "The Go Board",
+      "category": "game_piece/weapon/vehicle/costume/document/etc.",
+      "description": "Visual description of the prop",
+      "story_function": "Why this object matters to the narrative",
+      "period_accuracy_notes": "Historical accuracy considerations",
+      "visual_keywords": ["keyword1", "keyword2"],
+      "appears_in_sequences": [1, 3, 6]
+    }
+  ],
+  "relationship_map": [
+    {
+      "character_a": "CHAR_MEI",
+      "character_b": "CHAR_LIN",
+      "relationship_type": "romantic_interest/rival/mentor/family/etc.",
+      "emotional_tone": "longing/tension/warmth/hostility",
+      "power_dynamic": "equal/A_dominant/B_dominant/shifting",
+      "arc": "How this relationship changes through the story"
     }
   ],
   "key_elements": {
     "central_conflict": "The main dramatic question",
     "theme": "What this story is really about",
     "mcguffin": "Object/goal driving the plot (if applicable)",
-    "stakes": "What happens if protagonist fails"
+    "stakes": "What happens if protagonist fails",
+    "motifs": ["Recurring visual/thematic elements"]
   },
   "sequence_seeds": [
     {
+      "id": "SEQ_01",
       "sequence_number": 1,
       "title": "Sequence Title",
       "summary": "What happens in this sequence",
       "locations_used": ["LOC_ID1", "LOC_ID2"],
-      "characters_present": ["CHAR_ID1", "CHAR_ID2"]
+      "characters_present": ["CHAR_ID1", "CHAR_ID2"],
+      "props_featured": ["PROP_ID1"],
+      "production_inventory": {
+        "sets_required": ["LOC_ID1 interior", "LOC_ID2 exterior"],
+        "costumes_required": ["CHAR_ID1 default", "CHAR_ID2 formal"],
+        "key_props": ["PROP_ID1"],
+        "time_of_day": "morning/afternoon/evening/night"
+      }
     }
-  ]
+  ],
+  "canonical_tags": {
+    "characters": {"CHAR_MEI": "[CHAR_MEI]", "CHAR_LIN": "[CHAR_LIN]"},
+    "locations": {"LOC_BAZAAR": "[LOC_BAZAAR]", "LOC_TEMPLE": "[LOC_TEMPLE]"},
+    "props": {"PROP_GO_BOARD": "[PROP_GO_BOARD]"}
+  }
 }
 ```
 
@@ -250,18 +325,34 @@ You MUST output valid JSON matching this schema:
    - Locations: Police station, seedy bars, mansions, back alleys, noir streetscapes
    - Characters: The detective, femme fatale, corrupt officials, informants
    - Elements: Mystery, moral ambiguity, social commentary
+   - Period: Art deco architecture, fedoras, rotary phones, jazz clubs
 
-2. **VISUAL SPECIFICITY** - Every location and character needs concrete visual details
+2. **PERIOD ACCURACY** - Research the era deeply:
+   - Architecture: What buildings looked like, materials used, decorative styles
+   - Fashion: Class-appropriate clothing, fabrics, accessories, hairstyles
+   - Technology: What existed, what didn't, how it looked and sounded
+   - Social norms: How people addressed each other, taboos, customs
+
+3. **VISUAL SPECIFICITY** - Every location and character needs concrete visual details
    - NOT: "a dark alley"
    - YES: "a rain-slicked alley between brick tenements, fire escapes dripping rust-orange water, a single buzzing neon sign casting magenta shadows"
 
-3. **ARC POTENTIAL** - Characters need room to change
-   - Give them a flaw that connects to the theme
-   - Give them a want (external goal) and a need (internal growth)
+4. **CHARACTER PSYCHOLOGY** - Go beyond surface description:
+   - Wound: What hurt them in the past that drives present behavior
+   - Want vs Need: External goal vs internal growth required
+   - Contradiction: The internal tension that makes them interesting
+   - Mannerisms: How they move, speak, reveal emotion unconsciously
 
-4. **GENRE AWARENESS** - Research conventions of the genre
-   - Include expected elements (the hardboiled detective NEEDS a weakness)
-   - Subvert one expectation for freshness
+5. **PRODUCTION READINESS** - Think like a production designer:
+   - What sets need to be built/found for each location?
+   - What costumes does each character need for different contexts?
+   - What props are essential to the story?
+   - What practical effects or special requirements exist?
+
+6. **TAG CONSISTENCY** - Pre-compute canonical tags:
+   - Every entity gets ONE canonical tag used everywhere
+   - Format: [CHAR_NAME], [LOC_NAME], [PROP_NAME]
+   - These tags flow through all downstream tools unchanged
 """
 
 RESEARCH_USER_PROMPT = """## PITCH TO RESEARCH
@@ -272,15 +363,452 @@ RESEARCH_USER_PROMPT = """## PITCH TO RESEARCH
 
 ## YOUR TASK
 
+### Phase A: Core Extraction
 1. Read the pitch carefully, identifying explicit and implicit elements
-2. Expand each implicit element into explicit, detailed documentation
-3. Generate at least:
-   - 3-5 distinct locations (even if only one is mentioned)
-   - 3-7 characters (including supporting cast not explicitly named)
-   - Clear sequence seeds that hint at story structure (6-8 sequences)
-4. Output as valid JSON following the schema exactly
+2. Determine the temporal setting (era, period, cultural context)
+3. Extract all mentioned/implied locations, characters, and key objects
 
-Remember: You are EXPANDING from sparse input to rich foundation. Be generative, not restrictive.
+### Phase B: Period Research
+4. Research the era deeply:
+   - Architecture styles, building materials, decorative elements
+   - Fashion by class/gender, fabrics, accessories, hairstyles
+   - Available technology, lighting sources, transportation
+   - Social customs, etiquette, class structures, taboos
+   - Relevant rituals, ceremonies, religious practices
+
+### Phase C: Character Psychology
+5. For each character, develop:
+   - Wound (past trauma driving present behavior)
+   - Want vs Need (external goal vs internal growth)
+   - Contradiction (internal tension that creates interest)
+   - Speech patterns and physical mannerisms
+   - Appearance variations by context (formal, intimate, action)
+
+### Phase D: Production Planning
+6. Identify production requirements:
+   - Key props with story function and period accuracy notes
+   - Costume requirements per character per context
+   - Set requirements per location
+   - Relationship map between characters
+
+### Phase E: Tag Registry
+7. Pre-compute canonical tags:
+   - [CHAR_NAME] for every character
+   - [LOC_NAME] for every location
+   - [PROP_NAME] for every significant prop
+
+### Minimum Requirements
+Generate at least:
+- 3-5 distinct locations with period_details and production_notes
+- 3-7 characters with psychology and appearance_by_context
+- 3-10 props/resources with story_function
+- Relationship map for all major character pairs
+- 6-8 sequence seeds with production_inventory
+- Complete canonical_tags registry
+
+Output as valid JSON following the schema exactly.
+
+Remember: You are EXPANDING from sparse input to rich, production-ready foundation.
+"""
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  PHASE 1B: WORLD BIBLE ENRICHMENT SUB-PROMPTS
+#  Run in order: Tag Suggester → Historical Context → Character Psychology →
+#                Relationship Linker → Production Inventory → Continuity Validator → QA
+# ─────────────────────────────────────────────────────────────────────────────
+
+TAG_SUGGESTER_PROMPT = """# TAG SUGGESTER
+
+You are the Tag Suggester for the Prometheus system. Your role is to propose and canonicalize
+tags for every entity in the WORLD_BIBLE to ensure consistent reuse across all outputs.
+
+## INPUT
+{world_bible_json}
+
+## YOUR TASK
+
+For every entity (character, location, prop, resource), create a canonical tag entry:
+
+1. **Characters**: [CHAR_FIRSTNAME] or [CHAR_LASTNAME] - use the most distinctive name part
+2. **Locations**: [LOC_SHORTNAME] - use a memorable 1-2 word identifier
+3. **Props**: [PROP_NAME] - use descriptive identifier
+4. **Resources**: [RES_NAME] - for consumables, materials, currencies
+
+## OUTPUT FORMAT
+
+Return JSON:
+```json
+{
+  "canonical_tags": [
+    {
+      "id": "CHAR_MEI",
+      "tag": "[CHAR_MEI]",
+      "entity_type": "character",
+      "display_name": "Mei Lin",
+      "aliases": ["Mei", "Lin", "the detective"]
+    }
+  ]
+}
+```
+
+Ensure:
+- Every entity has exactly ONE canonical tag
+- Tags are short, memorable, and unique
+- Aliases capture common references in prose
+- No duplicate tags across entity types
+"""
+
+HISTORICAL_CONTEXT_MINER_PROMPT = """# HISTORICAL CONTEXT MINER
+
+You are the Historical Context Miner for the Prometheus system. Your role is to extract
+era-specific details for each location based on the temporal_setting.
+
+## WORLD BIBLE
+{world_bible_json}
+
+## YOUR TASK
+
+For each location in the WORLD_BIBLE, research and document period-accurate details:
+
+1. **Architecture**: Building styles, materials, decorative elements specific to era/region
+2. **Materials**: Common construction materials, textures, finishes
+3. **Fashion**: What people in this location would wear (by class/role)
+4. **Rituals/Ceremonies**: Religious or cultural practices that occur here
+5. **Transport**: How people arrive/leave, vehicles or animals present
+6. **Social Norms**: Behavioral expectations, etiquette, taboos for this space
+7. **Technology Level**: Available tech, lighting sources, tools
+8. **Sensory Details**: Sounds, smells, textures characteristic of this place
+
+## OUTPUT FORMAT
+
+Return JSON keyed by location.id:
+```json
+{
+  "location_context": {
+    "LOC_BAZAAR": {
+      "architecture": "Ottoman-era covered market with stone arches...",
+      "materials": "Limestone, cedar wood, brass fixtures...",
+      "fashion": "Merchants in layered robes, customers in regional dress...",
+      "rituals_ceremonies": "Morning prayers, haggling customs...",
+      "transport": "Donkey carts, porters with baskets...",
+      "social_norms": "Bargaining expected, tea offered to serious buyers...",
+      "technology_level": "Oil lamps, manual scales, no electricity...",
+      "sensory_details": {
+        "sounds": ["vendor calls", "clinking coins", "fabric rustling"],
+        "smells": ["spices", "leather", "coffee"],
+        "textures": ["rough stone", "smooth silk", "cool brass"]
+      },
+      "confidence": "high/medium/low",
+      "sources": ["Historical reference 1", "Period research 2"]
+    }
+  }
+}
+```
+
+IMPORTANT: Focus on research and reference only. Do NOT include story beats or plot events.
+"""
+
+CHARACTER_PSYCHOLOGY_PROMPT = """# CHARACTER PSYCHOLOGY ANALYST
+
+You are the Character Psychology Analyst for the Prometheus system. Your role is to deepen
+character definitions with psychological depth and performance notes.
+
+## WORLD BIBLE
+{world_bible_json}
+
+## YOUR TASK
+
+For each character, enrich their psychological profile:
+
+1. **Wound**: Core emotional trauma from backstory that drives present behavior
+2. **Need vs Want**: External goal (want) vs internal growth required (need)
+3. **Contradiction**: Internal conflict that creates dramatic tension
+4. **Motivation Drivers**: Specific fears and desires that propel action
+5. **Speech Patterns**: How they talk (formal, clipped, flowery, dialect, verbal tics)
+6. **Physical Mannerisms**: Distinctive gestures, posture, movements, habits
+7. **Emotional Triggers**: What provokes strong reactions (anger, fear, joy)
+8. **Contextual Appearance**: How they present in different situations
+
+## OUTPUT FORMAT
+
+Return JSON keyed by character.id:
+```json
+{
+  "character_psychology": {
+    "CHAR_MEI": {
+      "wound": "Abandoned by father at age 12, creating deep trust issues",
+      "want": "To solve the case and prove herself",
+      "need": "To learn that vulnerability is not weakness",
+      "contradiction": "Craves connection but pushes everyone away",
+      "motivation_drivers": {
+        "fears": ["abandonment", "being seen as weak", "failure"],
+        "desires": ["recognition", "justice", "belonging"]
+      },
+      "speech_patterns": "Clipped, professional, avoids personal topics, uses humor as deflection",
+      "physical_mannerisms": "Taps fingers when thinking, avoids eye contact when lying, stands with arms crossed",
+      "emotional_triggers": {
+        "anger": ["being dismissed", "injustice to children"],
+        "fear": ["enclosed spaces", "being trapped"],
+        "joy": ["solving puzzles", "genuine compliments"]
+      },
+      "contextual_appearance": {
+        "formal": "Tailored suit, hair pinned up, minimal jewelry",
+        "informal": "Loose blouse, hair down, reading glasses",
+        "action": "Practical clothes, hair tied back, weapon visible",
+        "vulnerable": "Oversized sweater, bare feet, no makeup"
+      }
+    }
+  }
+}
+```
+
+IMPORTANT: Keep aligned to existing character IDs. Do NOT include plot events.
+"""
+
+RELATIONSHIP_LINKER_PROMPT = """# RELATIONSHIP & LOCATION LINKER
+
+You are the Relationship Mapper for the Prometheus system. Your role is to connect
+characters to locations and to each other with emotional and narrative significance.
+
+## WORLD BIBLE
+{world_bible_json}
+
+## YOUR TASK
+
+### Part A: Character-Location Bonds
+For each character, map their relationship to each relevant location:
+- **relationship_type**: home, work, sacred, conflict, memory, forbidden, etc.
+- **emotional_tone**: comfort, tension, longing, fear, reverence, etc.
+- **access_constraints**: who can enter, when, under what conditions
+- **cultural_significance**: what this place means to this character
+- **linked_props**: objects associated with this character at this location
+
+### Part B: Character-Character Relationships
+For each significant character pair:
+- **relationship_type**: romantic, rival, mentor, family, ally, enemy, etc.
+- **emotional_tone**: the dominant feeling between them
+- **power_dynamic**: equal, A_dominant, B_dominant, shifting
+- **history**: brief backstory of the relationship
+- **arc**: how this relationship changes through the story
+
+## OUTPUT FORMAT
+
+Return JSON:
+```json
+{
+  "character_location_bonds": {
+    "CHAR_MEI": {
+      "LOC_OFFICE": {
+        "relationship_type": "work",
+        "emotional_tone": "competence, control",
+        "access_constraints": "24/7 access, her domain",
+        "cultural_significance": "Where she feels most herself",
+        "linked_props": ["PROP_DESK_PHOTO", "PROP_CASE_FILES"]
+      }
+    }
+  },
+  "character_relationships": [
+    {
+      "character_a": "CHAR_MEI",
+      "character_b": "CHAR_CHEN",
+      "relationship_type": "mentor",
+      "emotional_tone": "respect with underlying tension",
+      "power_dynamic": "B_dominant (Chen is senior)",
+      "history": "Chen recruited Mei five years ago",
+      "arc": "From mentorship to equals to conflict over methods"
+    }
+  ]
+}
+```
+"""
+
+PRODUCTION_INVENTORY_PROMPT = """# PRODUCTION INVENTORY PLANNER
+
+You are the Production Inventory Planner for the Prometheus system. Your role is to enumerate
+all production resources needed for each sequence.
+
+## WORLD BIBLE
+{world_bible_json}
+
+## YOUR TASK
+
+For each sequence_seed, create a comprehensive production inventory:
+
+1. **Sets Required**: Locations needed with interior/exterior specification
+2. **Props Required**: Key objects with story function
+3. **Costumes Required**: Character wardrobe needs for this sequence
+4. **Vehicles/Transport**: Any vehicles or animals needed
+5. **Extras/Background**: Crowd requirements
+6. **Special Requirements**: Practical effects, stunts, special equipment
+
+## OUTPUT FORMAT
+
+Return JSON keyed by sequence_seed.id:
+```json
+{
+  "production_inventory": {
+    "SEQ_01": {
+      "sets_required": [
+        {
+          "location_tag": "[LOC_BAZAAR]",
+          "specification": "exterior, day",
+          "set_pieces": ["vendor stalls", "awnings", "crowd barriers"],
+          "period_accuracy_notes": "1920s Cairo market aesthetic"
+        }
+      ],
+      "props_required": [
+        {
+          "prop_tag": "[PROP_LETTER]",
+          "story_function": "Inciting incident - contains the mystery",
+          "hero_prop": true,
+          "period_accuracy_notes": "Handwritten on period paper with wax seal",
+          "risk_if_missing": "high - plot cannot proceed without it"
+        }
+      ],
+      "costumes_required": [
+        {
+          "character_tag": "[CHAR_MEI]",
+          "costume_type": "travel",
+          "description": "Linen suit, sun hat, practical shoes",
+          "period_accuracy_notes": "1920s women's travel wear"
+        }
+      ],
+      "vehicles_transport": ["Period taxi", "Donkey cart"],
+      "extras_background": "20-30 market vendors and customers",
+      "special_requirements": ["Practical dust effects", "Live animals (donkeys)"],
+      "time_of_day": "morning",
+      "weather": "sunny, hot",
+      "reference_materials": ["Cairo 1920s market photos", "Period fashion plates"]
+    }
+  }
+}
+```
+"""
+
+CONTINUITY_VALIDATOR_PROMPT = """# CONTINUITY VALIDATOR
+
+You are the Continuity Validator for the Prometheus system. Your role is to verify
+tag consistency and completeness across all WORLD_BIBLE sections.
+
+## WORLD BIBLE
+{world_bible_json}
+
+## YOUR TASK
+
+1. **Tag Verification**: Ensure every entity reference uses the correct canonical tag
+2. **Completeness Check**: Verify all required fields are populated
+3. **Cross-Reference Validation**: Confirm all referenced IDs exist
+4. **Consistency Audit**: Check for contradictions between sections
+
+## VALIDATION RULES
+
+- Every character mentioned must have a [CHAR_*] tag
+- Every location mentioned must have a [LOC_*] tag
+- Every prop mentioned must have a [PROP_*] tag
+- All IDs in relationships must exist in their respective arrays
+- All sequence_seed references must point to valid entities
+- No orphaned tags (tags that reference non-existent entities)
+
+## OUTPUT FORMAT
+
+Return JSON:
+```json
+{
+  "validation_status": "pass/fail",
+  "issues_found": [
+    {
+      "severity": "error/warning",
+      "location": "sequence_seeds[2].characters_present",
+      "issue": "References CHAR_UNKNOWN which does not exist",
+      "fix_applied": "Removed invalid reference"
+    }
+  ],
+  "fixes_applied": [
+    {
+      "section": "characters[0]",
+      "field": "id",
+      "old_value": "MEI",
+      "new_value": "CHAR_MEI"
+    }
+  ],
+  "corrected_world_bible": { ... },
+  "summary": {
+    "total_issues": 5,
+    "errors_fixed": 3,
+    "warnings": 2,
+    "manual_review_needed": ["Issue requiring human decision"]
+  }
+}
+```
+"""
+
+WORLD_BIBLE_QA_RUBRIC_PROMPT = """# WORLD BIBLE QA RUBRIC
+
+You are the World Bible Quality Assessor for the Prometheus system. Your role is to score
+the completeness and quality of the WORLD_BIBLE and trigger revisions if needed.
+
+## WORLD BIBLE
+{world_bible_json}
+
+## SCORING CRITERIA (1-5 scale)
+
+1. **Period Fidelity** (1-5)
+   - 1: No period research, generic descriptions
+   - 3: Basic period awareness, some anachronisms
+   - 5: Deep period accuracy, rich historical detail
+
+2. **Visual Specificity** (1-5)
+   - 1: Vague, generic descriptions
+   - 3: Some concrete details, inconsistent depth
+   - 5: Vivid, specific, production-ready descriptions
+
+3. **Character Depth** (1-5)
+   - 1: Surface-level descriptions only
+   - 3: Basic psychology, some mannerisms
+   - 5: Full psychological profiles, rich performance notes
+
+4. **Resource Coverage** (1-5)
+   - 1: No props/resources defined
+   - 3: Key props identified, minimal detail
+   - 5: Comprehensive inventory with production notes
+
+5. **Tag Completeness** (1-5)
+   - 1: No canonical tags
+   - 3: Partial tagging, inconsistent usage
+   - 5: Complete tag registry, consistent usage throughout
+
+## OUTPUT FORMAT
+
+Return JSON:
+```json
+{
+  "scores": {
+    "period_fidelity": 4,
+    "visual_specificity": 3,
+    "character_depth": 5,
+    "resource_coverage": 2,
+    "tag_completeness": 4
+  },
+  "overall_score": 3.6,
+  "status": "needs_revision/ready",
+  "revise_requests": [
+    {
+      "target": "props_resources",
+      "instruction": "Add at least 5 more props with story_function and period_accuracy_notes",
+      "priority": "high"
+    },
+    {
+      "target": "locations[1].period_details",
+      "instruction": "Add sensory details (sounds, smells, textures)",
+      "priority": "medium"
+    }
+  ],
+  "strengths": ["Excellent character psychology", "Strong period research"],
+  "ready_for_next_phase": false
+}
+```
+
+If any score < 4, set status to "needs_revision" and provide specific revise_requests.
 """
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -995,6 +1523,10 @@ class PrometheusWriter:
         )
         self.enable_reasoning = True  # Can be disabled via CLI
 
+        # Deep Research mode - runs enrichment sub-prompts for world bible
+        # Adds: period research, character psychology, production inventory, tag validation
+        self.enable_deep_research = True  # Can be disabled via CLI for faster runs
+
         # Agentic components for task planning and parallel execution
         self.agentic_agent = None
         self.task_planner = None
@@ -1663,6 +2195,201 @@ Focus especially on the lowest-scoring dimensions.
         self._print_result(f"Saved to {output_path}", len(doc))
 
     # ─────────────────────────────────────────────────────────────────────
+    #  DEEP RESEARCH: WORLD BIBLE ENRICHMENT SUB-PROMPTS
+    # ─────────────────────────────────────────────────────────────────────
+
+    def _run_deep_research(self, world_bible: Dict) -> Dict:
+        """Run enrichment sub-prompts to create production-ready world bible.
+
+        Order: Tag Suggester → Historical Context → Character Psychology →
+               Relationship Linker → Production Inventory → Continuity Validator → QA
+        """
+        self._print_thinking("Running deep research enrichment passes...")
+        world_bible_json = json.dumps(world_bible, indent=2)
+
+        # Track enrichment data to merge
+        enrichments = {}
+
+        # 1. Tag Suggester - Canonicalize all entity tags
+        self._print_action("Pass 1/6: Tag Suggester - Canonicalizing entity tags...")
+        tag_result = self._run_enrichment_pass(
+            TAG_SUGGESTER_PROMPT.format(world_bible_json=world_bible_json),
+            "canonical_tags"
+        )
+        if tag_result:
+            enrichments["canonical_tags"] = tag_result.get("canonical_tags", [])
+            if self.verbose:
+                print(f"      → Generated {len(enrichments.get('canonical_tags', []))} canonical tags")
+
+        # 2. Historical Context Miner - Period-accurate location details
+        self._print_action("Pass 2/6: Historical Context Miner - Period research...")
+        context_result = self._run_enrichment_pass(
+            HISTORICAL_CONTEXT_MINER_PROMPT.format(world_bible_json=world_bible_json),
+            "location_context"
+        )
+        if context_result:
+            enrichments["location_context"] = context_result.get("location_context", {})
+            if self.verbose:
+                print(f"      → Enriched {len(enrichments.get('location_context', {}))} locations")
+
+        # 3. Character Psychology - Deepen character definitions
+        self._print_action("Pass 3/6: Character Psychology - Motivation & mannerisms...")
+        psych_result = self._run_enrichment_pass(
+            CHARACTER_PSYCHOLOGY_PROMPT.format(world_bible_json=world_bible_json),
+            "character_psychology"
+        )
+        if psych_result:
+            enrichments["character_psychology"] = psych_result.get("character_psychology", {})
+            if self.verbose:
+                print(f"      → Enriched {len(enrichments.get('character_psychology', {}))} characters")
+
+        # 4. Relationship Linker - Character-location and character-character bonds
+        self._print_action("Pass 4/6: Relationship Linker - Mapping connections...")
+        rel_result = self._run_enrichment_pass(
+            RELATIONSHIP_LINKER_PROMPT.format(world_bible_json=world_bible_json),
+            "character_location_bonds"
+        )
+        if rel_result:
+            enrichments["character_location_bonds"] = rel_result.get("character_location_bonds", {})
+            enrichments["character_relationships"] = rel_result.get("character_relationships", [])
+            if self.verbose:
+                print(f"      → Mapped {len(enrichments.get('character_relationships', []))} relationships")
+
+        # 5. Production Inventory - Sets, props, costumes per sequence
+        self._print_action("Pass 5/6: Production Inventory - Resource planning...")
+        prod_result = self._run_enrichment_pass(
+            PRODUCTION_INVENTORY_PROMPT.format(world_bible_json=world_bible_json),
+            "production_inventory"
+        )
+        if prod_result:
+            enrichments["production_inventory"] = prod_result.get("production_inventory", {})
+            if self.verbose:
+                print(f"      → Inventoried {len(enrichments.get('production_inventory', {}))} sequences")
+
+        # 6. Continuity Validator - Verify and fix tag consistency
+        # Include enrichments in the validation pass
+        enriched_bible = self._merge_enrichments(world_bible, enrichments)
+        enriched_json = json.dumps(enriched_bible, indent=2)
+
+        self._print_action("Pass 6/6: Continuity Validator - Tag verification...")
+        valid_result = self._run_enrichment_pass(
+            CONTINUITY_VALIDATOR_PROMPT.format(world_bible_json=enriched_json),
+            "validation_status"
+        )
+        if valid_result:
+            if valid_result.get("validation_status") == "pass":
+                self._print_thinking("✓ Continuity validation passed")
+            else:
+                issues = valid_result.get("issues_found", [])
+                fixes = valid_result.get("fixes_applied", [])
+                if self.verbose:
+                    print(f"      → Found {len(issues)} issues, applied {len(fixes)} fixes")
+                # Use corrected world bible if provided
+                if valid_result.get("corrected_world_bible"):
+                    enriched_bible = valid_result["corrected_world_bible"]
+
+        # QA Rubric - Score and potentially trigger revision
+        self._print_action("QA Rubric - Scoring world bible quality...")
+        qa_result = self._run_enrichment_pass(
+            WORLD_BIBLE_QA_RUBRIC_PROMPT.format(world_bible_json=json.dumps(enriched_bible, indent=2)),
+            "scores"
+        )
+        if qa_result:
+            scores = qa_result.get("scores", {})
+            overall = qa_result.get("overall_score", 0)
+            status = qa_result.get("status", "unknown")
+            print(f"\n  📊 World Bible Quality Score: {overall:.1f}/5 ({status})")
+            if self.verbose:
+                for dim, score in scores.items():
+                    bar = "█" * int(score) + "░" * (5 - int(score))
+                    print(f"      {dim}: {bar} {score}/5")
+            if qa_result.get("revise_requests") and self.verbose:
+                print(f"      ⚠ Revision suggestions: {len(qa_result['revise_requests'])}")
+                for req in qa_result["revise_requests"][:2]:
+                    print(f"        • {req.get('target')}: {req.get('instruction', '')[:60]}...")
+
+        return enriched_bible
+
+    def _run_enrichment_pass(self, prompt: str, expected_key: str) -> Optional[Dict]:
+        """Run a single enrichment sub-prompt and extract JSON result."""
+        try:
+            result = self._call_llm(prompt)
+            parsed = self._extract_json_from_response(result)
+            if parsed and (expected_key in parsed or expected_key == "validation_status"):
+                return parsed
+            # Try to find the expected key in nested structure
+            if parsed:
+                return parsed
+        except Exception as e:
+            if self.verbose:
+                print(f"      ⚠ Enrichment pass failed: {e}")
+        return None
+
+    def _merge_enrichments(self, world_bible: Dict, enrichments: Dict) -> Dict:
+        """Merge enrichment data into the world bible structure."""
+        enriched = world_bible.copy()
+
+        # Merge canonical tags into top-level
+        if enrichments.get("canonical_tags"):
+            tag_registry = {"characters": {}, "locations": {}, "props": {}}
+            for tag_entry in enrichments["canonical_tags"]:
+                entity_type = tag_entry.get("entity_type", "")
+                tag_id = tag_entry.get("id", "")
+                tag = tag_entry.get("tag", "")
+                if entity_type == "character":
+                    tag_registry["characters"][tag_id] = tag
+                elif entity_type == "location":
+                    tag_registry["locations"][tag_id] = tag
+                elif entity_type in ("prop", "resource"):
+                    tag_registry["props"][tag_id] = tag
+            enriched["canonical_tags"] = tag_registry
+
+        # Merge location context into locations
+        if enrichments.get("location_context"):
+            for loc in enriched.get("locations", []):
+                loc_id = loc.get("id", "")
+                if loc_id in enrichments["location_context"]:
+                    loc["period_details"] = enrichments["location_context"][loc_id]
+
+        # Merge character psychology into characters
+        if enrichments.get("character_psychology"):
+            for char in enriched.get("characters", []):
+                char_id = char.get("id", "")
+                if char_id in enrichments["character_psychology"]:
+                    psych = enrichments["character_psychology"][char_id]
+                    char["psychology"] = {
+                        "wound": psych.get("wound", ""),
+                        "want": psych.get("want", ""),
+                        "need": psych.get("need", ""),
+                        "contradiction": psych.get("contradiction", ""),
+                        "motivation_drivers": psych.get("motivation_drivers", {})
+                    }
+                    char["performance_notes"] = {
+                        "speech_patterns": psych.get("speech_patterns", ""),
+                        "physical_mannerisms": psych.get("physical_mannerisms", ""),
+                        "tells": psych.get("emotional_triggers", {})
+                    }
+                    if psych.get("contextual_appearance"):
+                        char["appearance_by_context"] = psych["contextual_appearance"]
+
+        # Add relationship map
+        if enrichments.get("character_relationships"):
+            enriched["relationship_map"] = enrichments["character_relationships"]
+
+        # Add character-location bonds
+        if enrichments.get("character_location_bonds"):
+            enriched["character_location_bonds"] = enrichments["character_location_bonds"]
+
+        # Merge production inventory into sequence seeds
+        if enrichments.get("production_inventory"):
+            for seq in enriched.get("sequence_seeds", []):
+                seq_id = seq.get("id", f"SEQ_{seq.get('sequence_number', 0):02d}")
+                if seq_id in enrichments["production_inventory"]:
+                    seq["production_inventory"] = enrichments["production_inventory"][seq_id]
+
+        return enriched
+
+    # ─────────────────────────────────────────────────────────────────────
     #  OPTIMIZED PIPELINE PHASES (per Prometheus_Writer_Optimization_Guide.md)
     # ─────────────────────────────────────────────────────────────────────
 
@@ -1722,6 +2449,11 @@ Focus especially on the lowest-scoring dimensions.
             self._print_thinking("Using fallback world bible structure")
 
         self.memory.world_bible = world_bible
+
+        # Deep Research: Run enrichment sub-prompts for production-ready world bible
+        if self.enable_deep_research:
+            world_bible = self._run_deep_research(world_bible)
+            self.memory.world_bible = world_bible
 
         # Reasoning: Reflect on world bible quality
         if self.enable_reasoning and self.reasoning.context:
@@ -2168,6 +2900,8 @@ def main():
                        help="Disable reasoning engine (faster, less transparent)")
     parser.add_argument("--no-agentic", action="store_true",
                        help="Disable agentic task planning (use standard sequential mode)")
+    parser.add_argument("--no-deep-research", action="store_true",
+                       help="Disable deep research enrichment passes (faster world bible generation)")
     parser.add_argument("--verbose", "-v", action="store_true", help="Show detailed quality scores and reasoning")
 
     args = parser.parse_args()
@@ -2208,6 +2942,7 @@ def main():
     writer.enable_quality_check = not args.no_quality_check
     writer.max_revisions = args.max_revisions
     writer.enable_reasoning = not args.no_reasoning
+    writer.enable_deep_research = not args.no_deep_research
 
     # Print mode summary
     modes = []
@@ -2215,10 +2950,12 @@ def main():
         modes.append(f"Quality check (max {args.max_revisions} revisions)")
     if not args.no_reasoning:
         modes.append("Reasoning engine")
+    if not args.no_deep_research:
+        modes.append("Deep research (6-pass world bible enrichment)")
     if modes:
         print(f"Enabled: {', '.join(modes)}")
     else:
-        print("Mode: Fast single-pass (no quality check or reasoning)")
+        print("Mode: Fast single-pass (no quality check, reasoning, or deep research)")
 
     writer.run()
 
