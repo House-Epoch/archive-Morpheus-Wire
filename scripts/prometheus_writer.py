@@ -2207,64 +2207,109 @@ Focus especially on the lowest-scoring dimensions.
         self._print_thinking("Running deep research enrichment passes...")
         world_bible_json = json.dumps(world_bible, indent=2)
 
+        # Check if world bible is too large for enrichment passes
+        if len(world_bible_json) > 30000:
+            if self.verbose:
+                print(f"      ⚠ World Bible is large ({len(world_bible_json)} chars), may cause token issues")
+            # Create a condensed version for enrichment passes
+            condensed = {
+                "title": world_bible.get("title", ""),
+                "logline": world_bible.get("logline", ""),
+                "characters": world_bible.get("characters", []),
+                "locations": world_bible.get("locations", []),
+                "props": world_bible.get("props", []),
+                "sequence_seeds": world_bible.get("sequence_seeds", [])[:3]  # Limit to first 3 sequences
+            }
+            world_bible_json = json.dumps(condensed, indent=2)
+            if self.verbose:
+                print(f"      → Using condensed World Bible ({len(world_bible_json)} chars)")
+
         # Track enrichment data to merge
         enrichments = {}
 
         # 1. Tag Suggester - Canonicalize all entity tags
         self._print_action("Pass 1/6: Tag Suggester - Canonicalizing entity tags...")
-        tag_result = self._run_enrichment_pass(
-            TAG_SUGGESTER_PROMPT.format(world_bible_json=world_bible_json),
-            "canonical_tags"
-        )
-        if tag_result:
-            enrichments["canonical_tags"] = tag_result.get("canonical_tags", [])
+        try:
+            tag_result = self._run_enrichment_pass(
+                TAG_SUGGESTER_PROMPT.format(world_bible_json=world_bible_json),
+                "canonical_tags"
+            )
+            if tag_result:
+                enrichments["canonical_tags"] = tag_result.get("canonical_tags", [])
+                if self.verbose:
+                    print(f"      → Generated {len(enrichments.get('canonical_tags', []))} canonical tags")
+            else:
+                if self.verbose:
+                    print(f"      ⚠ Tag Suggester returned no results, skipping...")
+        except Exception as e:
+            error_msg = str(e)
             if self.verbose:
-                print(f"      → Generated {len(enrichments.get('canonical_tags', []))} canonical tags")
+                print(f"      ⚠ Tag Suggester failed: {error_msg[:200]}, continuing...")
+            # Log full error for debugging
+            import traceback
+            if self.verbose:
+                print(f"      📋 Traceback: {traceback.format_exc()[:300]}")
 
         # 2. Historical Context Miner - Period-accurate location details
         self._print_action("Pass 2/6: Historical Context Miner - Period research...")
-        context_result = self._run_enrichment_pass(
-            HISTORICAL_CONTEXT_MINER_PROMPT.format(world_bible_json=world_bible_json),
-            "location_context"
-        )
-        if context_result:
-            enrichments["location_context"] = context_result.get("location_context", {})
+        try:
+            context_result = self._run_enrichment_pass(
+                HISTORICAL_CONTEXT_MINER_PROMPT.format(world_bible_json=world_bible_json),
+                "location_context"
+            )
+            if context_result:
+                enrichments["location_context"] = context_result.get("location_context", {})
+                if self.verbose:
+                    print(f"      → Enriched {len(enrichments.get('location_context', {}))} locations")
+        except Exception as e:
             if self.verbose:
-                print(f"      → Enriched {len(enrichments.get('location_context', {}))} locations")
+                print(f"      ⚠ Historical Context Miner failed: {str(e)[:100]}, continuing...")
 
         # 3. Character Psychology - Deepen character definitions
         self._print_action("Pass 3/6: Character Psychology - Motivation & mannerisms...")
-        psych_result = self._run_enrichment_pass(
-            CHARACTER_PSYCHOLOGY_PROMPT.format(world_bible_json=world_bible_json),
-            "character_psychology"
-        )
-        if psych_result:
-            enrichments["character_psychology"] = psych_result.get("character_psychology", {})
+        try:
+            psych_result = self._run_enrichment_pass(
+                CHARACTER_PSYCHOLOGY_PROMPT.format(world_bible_json=world_bible_json),
+                "character_psychology"
+            )
+            if psych_result:
+                enrichments["character_psychology"] = psych_result.get("character_psychology", {})
+                if self.verbose:
+                    print(f"      → Enriched {len(enrichments.get('character_psychology', {}))} characters")
+        except Exception as e:
             if self.verbose:
-                print(f"      → Enriched {len(enrichments.get('character_psychology', {}))} characters")
+                print(f"      ⚠ Character Psychology failed: {str(e)[:100]}, continuing...")
 
         # 4. Relationship Linker - Character-location and character-character bonds
         self._print_action("Pass 4/6: Relationship Linker - Mapping connections...")
-        rel_result = self._run_enrichment_pass(
-            RELATIONSHIP_LINKER_PROMPT.format(world_bible_json=world_bible_json),
-            "character_location_bonds"
-        )
-        if rel_result:
-            enrichments["character_location_bonds"] = rel_result.get("character_location_bonds", {})
-            enrichments["character_relationships"] = rel_result.get("character_relationships", [])
+        try:
+            rel_result = self._run_enrichment_pass(
+                RELATIONSHIP_LINKER_PROMPT.format(world_bible_json=world_bible_json),
+                "character_location_bonds"
+            )
+            if rel_result:
+                enrichments["character_location_bonds"] = rel_result.get("character_location_bonds", {})
+                enrichments["character_relationships"] = rel_result.get("character_relationships", [])
+                if self.verbose:
+                    print(f"      → Mapped {len(enrichments.get('character_relationships', []))} relationships")
+        except Exception as e:
             if self.verbose:
-                print(f"      → Mapped {len(enrichments.get('character_relationships', []))} relationships")
+                print(f"      ⚠ Relationship Linker failed: {str(e)[:100]}, continuing...")
 
         # 5. Production Inventory - Sets, props, costumes per sequence
         self._print_action("Pass 5/6: Production Inventory - Resource planning...")
-        prod_result = self._run_enrichment_pass(
-            PRODUCTION_INVENTORY_PROMPT.format(world_bible_json=world_bible_json),
-            "production_inventory"
-        )
-        if prod_result:
-            enrichments["production_inventory"] = prod_result.get("production_inventory", {})
+        try:
+            prod_result = self._run_enrichment_pass(
+                PRODUCTION_INVENTORY_PROMPT.format(world_bible_json=world_bible_json),
+                "production_inventory"
+            )
+            if prod_result:
+                enrichments["production_inventory"] = prod_result.get("production_inventory", {})
+                if self.verbose:
+                    print(f"      → Inventoried {len(enrichments.get('production_inventory', {}))} sequences")
+        except Exception as e:
             if self.verbose:
-                print(f"      → Inventoried {len(enrichments.get('production_inventory', {}))} sequences")
+                print(f"      ⚠ Production Inventory failed: {str(e)[:100]}, continuing...")
 
         # 6. Continuity Validator - Verify and fix tag consistency
         # Include enrichments in the validation pass
@@ -2272,41 +2317,49 @@ Focus especially on the lowest-scoring dimensions.
         enriched_json = json.dumps(enriched_bible, indent=2)
 
         self._print_action("Pass 6/6: Continuity Validator - Tag verification...")
-        valid_result = self._run_enrichment_pass(
-            CONTINUITY_VALIDATOR_PROMPT.format(world_bible_json=enriched_json),
-            "validation_status"
-        )
-        if valid_result:
-            if valid_result.get("validation_status") == "pass":
-                self._print_thinking("✓ Continuity validation passed")
-            else:
-                issues = valid_result.get("issues_found", [])
-                fixes = valid_result.get("fixes_applied", [])
-                if self.verbose:
-                    print(f"      → Found {len(issues)} issues, applied {len(fixes)} fixes")
-                # Use corrected world bible if provided
-                if valid_result.get("corrected_world_bible"):
-                    enriched_bible = valid_result["corrected_world_bible"]
+        try:
+            valid_result = self._run_enrichment_pass(
+                CONTINUITY_VALIDATOR_PROMPT.format(world_bible_json=enriched_json),
+                "validation_status"
+            )
+            if valid_result:
+                if valid_result.get("validation_status") == "pass":
+                    self._print_thinking("✓ Continuity validation passed")
+                else:
+                    issues = valid_result.get("issues_found", [])
+                    fixes = valid_result.get("fixes_applied", [])
+                    if self.verbose:
+                        print(f"      → Found {len(issues)} issues, applied {len(fixes)} fixes")
+                    # Use corrected world bible if provided
+                    if valid_result.get("corrected_world_bible"):
+                        enriched_bible = valid_result["corrected_world_bible"]
+        except Exception as e:
+            if self.verbose:
+                print(f"      ⚠ Continuity Validator failed: {str(e)[:100]}, continuing...")
 
         # QA Rubric - Score and potentially trigger revision
         self._print_action("QA Rubric - Scoring world bible quality...")
-        qa_result = self._run_enrichment_pass(
-            WORLD_BIBLE_QA_RUBRIC_PROMPT.format(world_bible_json=json.dumps(enriched_bible, indent=2)),
-            "scores"
-        )
-        if qa_result:
-            scores = qa_result.get("scores", {})
-            overall = qa_result.get("overall_score", 0)
-            status = qa_result.get("status", "unknown")
-            print(f"\n  📊 World Bible Quality Score: {overall:.1f}/5 ({status})")
+        try:
+            qa_result = self._run_enrichment_pass(
+                WORLD_BIBLE_QA_RUBRIC_PROMPT.format(world_bible_json=json.dumps(enriched_bible, indent=2)),
+                "scores"
+            )
+            if qa_result:
+                scores = qa_result.get("scores", {})
+                overall = qa_result.get("overall_score", 0)
+                status = qa_result.get("status", "unknown")
+                print(f"\n  📊 World Bible Quality Score: {overall:.1f}/5 ({status})")
+                if self.verbose:
+                    for dim, score in scores.items():
+                        bar = "█" * int(score) + "░" * (5 - int(score))
+                        print(f"      {dim}: {bar} {score}/5")
+                    if qa_result.get("revise_requests"):
+                        print(f"      ⚠ Revision suggestions: {len(qa_result['revise_requests'])}")
+                        for req in qa_result["revise_requests"][:2]:
+                            print(f"        • {req.get('target')}: {req.get('instruction', '')[:60]}...")
+        except Exception as e:
             if self.verbose:
-                for dim, score in scores.items():
-                    bar = "█" * int(score) + "░" * (5 - int(score))
-                    print(f"      {dim}: {bar} {score}/5")
-            if qa_result.get("revise_requests") and self.verbose:
-                print(f"      ⚠ Revision suggestions: {len(qa_result['revise_requests'])}")
-                for req in qa_result["revise_requests"][:2]:
-                    print(f"        • {req.get('target')}: {req.get('instruction', '')[:60]}...")
+                print(f"      ⚠ QA Rubric failed: {str(e)[:100]}, continuing...")
 
         return enriched_bible
 
@@ -2314,15 +2367,45 @@ Focus especially on the lowest-scoring dimensions.
         """Run a single enrichment sub-prompt and extract JSON result."""
         try:
             result = self._call_llm(prompt)
+            if not result:
+                if self.verbose:
+                    print(f"      ⚠ No response from LLM for {expected_key}")
+                return None
+
+            if self.verbose:
+                print(f"      → LLM response length: {len(result)} chars")
+                print(f"      → Response starts with: {result[:100]}")
+
+            # Check if response looks like an error (contains only key name)
+            if result.strip().startswith('"') and result.strip().endswith('"'):
+                if self.verbose:
+                    print(f"      ⚠ LLM returned quoted string instead of JSON: {result[:100]}")
+                return None
+
             parsed = self._extract_json_from_response(result)
-            if parsed and (expected_key in parsed or expected_key == "validation_status"):
+            if not parsed:
+                if self.verbose:
+                    print(f"      ⚠ Failed to extract JSON for {expected_key}")
+                    print(f"         Response preview: {result[:300]}")
+                return None
+
+            if self.verbose:
+                print(f"      → Parsed JSON keys: {list(parsed.keys())}")
+
+            # Check if expected key is in parsed result
+            if expected_key in parsed or expected_key == "validation_status":
                 return parsed
+
             # Try to find the expected key in nested structure
             if parsed:
                 return parsed
+
+            if self.verbose:
+                print(f"      ⚠ Expected key '{expected_key}' not found in response")
+
         except Exception as e:
             if self.verbose:
-                print(f"      ⚠ Enrichment pass failed: {e}")
+                print(f"      ⚠ Enrichment pass failed for {expected_key}: {type(e).__name__}: {str(e)[:200]}")
         return None
 
     def _merge_enrichments(self, world_bible: Dict, enrichments: Dict) -> Dict:
@@ -2478,11 +2561,25 @@ Focus especially on the lowest-scoring dimensions.
 
     def _extract_json_from_response(self, response: str) -> Optional[Dict]:
         """Extract JSON from an LLM response that may contain markdown or extra text."""
+        if not response:
+            return None
+
+        # Check if response looks like an error (just a key name)
+        stripped = response.strip()
+        if stripped.startswith('"') and stripped.endswith('"') and len(stripped) < 100:
+            if self.verbose:
+                print(f"      ⚠ Response looks like a quoted key, not JSON: {stripped[:80]}")
+            return None
+
         # Try direct parse first
         try:
-            return json.loads(response.strip())
-        except json.JSONDecodeError:
-            pass
+            parsed = json.loads(stripped)
+            if self.verbose:
+                print(f"      ✓ Direct JSON parse successful")
+            return parsed
+        except json.JSONDecodeError as e:
+            if self.verbose:
+                print(f"      ⚠ Direct parse failed: {str(e)[:80]}")
 
         # Try to find JSON in code blocks
         json_patterns = [
@@ -2491,15 +2588,40 @@ Focus especially on the lowest-scoring dimensions.
             r'\{[\s\S]*\}'
         ]
 
-        for pattern in json_patterns:
+        for i, pattern in enumerate(json_patterns):
             match = re.search(pattern, response)
             if match:
                 try:
                     json_str = match.group(1) if '```' in pattern else match.group(0)
-                    return json.loads(json_str.strip())
-                except (json.JSONDecodeError, IndexError):
+                    # Clean up the JSON string
+                    json_str = json_str.strip()
+                    if self.verbose:
+                        print(f"      ✓ Pattern {i+1} matched, extracted {len(json_str)} chars")
+                    # Try to parse
+                    parsed = json.loads(json_str)
+                    return parsed
+                except (json.JSONDecodeError, IndexError, ValueError) as e:
+                    if self.verbose:
+                        print(f"      ⚠ Pattern {i+1} parse error: {str(e)[:80]}")
                     continue
 
+        # Last resort: try to find any valid JSON object
+        try:
+            # Find the first { and last } and try to parse
+            start = response.find('{')
+            end = response.rfind('}')
+            if start >= 0 and end > start:
+                json_str = response[start:end+1]
+                if self.verbose:
+                    print(f"      ✓ Fallback: found JSON from char {start} to {end}")
+                parsed = json.loads(json_str)
+                return parsed
+        except (json.JSONDecodeError, ValueError) as e:
+            if self.verbose:
+                print(f"      ⚠ Fallback parse error: {str(e)[:80]}")
+
+        if self.verbose:
+            print(f"      ⚠ All JSON extraction methods failed")
         return None
 
     def _phase_outline(self, content: str, world_bible: Dict) -> str:
