@@ -37,6 +37,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from project_config import ProjectConfig
+from tag_system import tag_to_folder_name
 from gui.views.world_bible_editor import WorldBibleEditorModal
 
 
@@ -1095,8 +1096,8 @@ class ReferencesTab(ctk.CTkFrame):
         for char in world_bible.get("characters", []):
             char_id = char.get("id", "")
             char_name = char.get("name", "")
-            # Convert CHAR_MEI to mei (folder name)
-            folder_name = char_id.replace("CHAR_", "").lower()
+            # Convert CHAR_MEI to mei (folder name) using unified function
+            folder_name = tag_to_folder_name(char_id)
             if folder_name:
                 characters.append((folder_name, char_name))
 
@@ -1104,8 +1105,8 @@ class ReferencesTab(ctk.CTkFrame):
         for loc in world_bible.get("locations", []):
             loc_id = loc.get("id", "")
             loc_name = loc.get("name", "")
-            # Convert LOC_PAVILION to pavilion (folder name)
-            folder_name = loc_id.replace("LOC_", "").lower()
+            # Convert LOC_PAVILION to pavilion (folder name) using unified function
+            folder_name = tag_to_folder_name(loc_id)
             if folder_name:
                 locations.append((folder_name, loc_name))
 
