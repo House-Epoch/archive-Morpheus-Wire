@@ -91,6 +91,15 @@ try:
 except ImportError:
     HAS_CONTEXT_ENGINE = False
 
+# Import chunking infrastructure for large document handling
+try:
+    from chunk_manager import ChunkManager, ChunkMetadata, ChunkStatus, DocumentType
+    from chunk_validator import ChunkValidator, ValidationType
+    from archive_utils import atomic_append_chunk, checkpoint_chunks, load_chunks_from_checkpoint
+    HAS_CHUNKING = True
+except ImportError:
+    HAS_CHUNKING = False
+
 
 # ============================================================================
 #  CONFIGURATION
@@ -674,6 +683,129 @@ Options:
             },
             "required": []
         }
+    },
+    # ============================================================================
+    #  CHUNKING TOOLS - Large Document Handling
+    # ============================================================================
+    {
+        "name": "chunk_document",
+        "description": """Break a large document into validated chunks for token-safe processing.
+
+This tool splits large documents (world bibles, story documents, storyboard prompts) into
+smaller chunks that avoid API token limits. Each chunk is validated before persistence.
+
+Use this tool when:
+- User wants to process a very large document
+- Document generation is hitting token limits
+- User wants to build documents incrementally
+- User needs resumable document generation
+
+Options:
+- document_type: Type of document (world_bible, story_document, storyboard_prompts, etc.)
+- max_chunk_tokens: Maximum tokens per chunk (default: 1500)
+- validate: Whether to validate chunks with Claude Haiku (default: true)""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "document_path": {
+                    "type": "string",
+                    "description": "Path to the document to chunk (relative to project root)"
+                },
+                "document_type": {
+                    "type": "string",
+                    "enum": ["world_bible", "story_document", "storyboard_prompts", "character_bible", "research_doc"],
+                    "description": "Type of document being chunked"
+                },
+                "max_chunk_tokens": {
+                    "type": "integer",
+                    "description": "Maximum tokens per chunk. Default: 1500"
+                },
+                "validate": {
+                    "type": "boolean",
+                    "description": "Whether to validate chunks. Default: true"
+                }
+            },
+            "required": ["document_path", "document_type"]
+        }
+    },
+    {
+        "name": "reconstruct_document",
+        "description": """Reconstruct a complete document from stored chunks.
+
+This tool reassembles a document that was previously split into chunks.
+Useful for viewing the complete document or exporting it.
+
+Use this tool when:
+- User wants to see the complete chunked document
+- User wants to export a document built from chunks
+- User needs to verify document integrity
+- User wants to merge chunks into a single file""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "document_type": {
+                    "type": "string",
+                    "enum": ["world_bible", "story_document", "storyboard_prompts", "character_bible", "research_doc"],
+                    "description": "Type of document to reconstruct"
+                },
+                "output_path": {
+                    "type": "string",
+                    "description": "Optional: path to save reconstructed document. If not provided, returns content."
+                }
+            },
+            "required": ["document_type"]
+        }
+    },
+    {
+        "name": "get_chunk_status",
+        "description": """Get status of chunks for a document type.
+
+Shows which chunks have been created, validated, and persisted.
+
+Use this tool when:
+- User wants to check progress on chunked document generation
+- User wants to see which chunks are complete
+- User needs to understand chunk dependencies
+- User wants to resume interrupted generation""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "document_type": {
+                    "type": "string",
+                    "enum": ["world_bible", "story_document", "storyboard_prompts", "character_bible", "research_doc"],
+                    "description": "Type of document to check"
+                }
+            },
+            "required": ["document_type"]
+        }
+    },
+    {
+        "name": "clear_chunks",
+        "description": """Clear all chunks for a document type.
+
+Removes all stored chunks and checkpoints for a specific document type.
+Use with caution - this cannot be undone.
+
+Use this tool when:
+- User wants to restart document generation
+- User wants to clear failed chunks
+- User needs to free up space
+- User explicitly asks to clear chunks""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "document_type": {
+                    "type": "string",
+                    "enum": ["world_bible", "story_document", "storyboard_prompts", "character_bible", "research_doc"],
+                    "description": "Type of document chunks to clear"
+                },
+                "confirm": {
+                    "type": "boolean",
+                    "description": "Must be true to confirm deletion. Default: false"
+                }
+            },
+            "required": ["document_type", "confirm"]
+        }
     }
 ]
 
@@ -729,6 +861,28 @@ TOOL_CUE_PATTERNS = {
         r"(?:tag|mark) (?:the )?(?:characters?|prompts?)",
         r"(?:ensure|make sure) (?:characters? )?(?:are )?(?:tagged|detected)",
         r"(?:add|insert) \[TAG\] markers?",
+    ],
+    # Chunking cues
+    "chunk_document": [
+        r"(?:chunk|split|break) (?:the )?(?:document|file|content)",
+        r"(?:process|handle) (?:large|big) documents?",
+        r"(?:avoid|prevent) token limits?",
+        r"(?:incremental|piecewise) (?:document|generation)",
+    ],
+    "reconstruct_document": [
+        r"(?:reconstruct|reassemble|merge) (?:the )?(?:document|chunks?)",
+        r"(?:combine|join) chunks? (?:into|to) (?:a )?(?:complete )?document",
+        r"(?:export|save) (?:the )?(?:complete )?document",
+    ],
+    "get_chunk_status": [
+        r"(?:check|show|get) (?:chunk|progress) status",
+        r"(?:what|which) chunks? (?:are )?(?:complete|done|pending)",
+        r"(?:progress|status) (?:on|of) (?:document )?generation",
+    ],
+    "clear_chunks": [
+        r"(?:clear|delete|remove) (?:all )?chunks?",
+        r"(?:restart|reset) (?:document )?generation",
+        r"(?:clean up|cleanup) chunks?",
     ],
 }
 
@@ -843,6 +997,28 @@ class ToolExecutor:
             elif function_name == "add_character_tags":
                 return self._add_character_tags(
                     dry_run=args.get("dry_run", False)
+                )
+            # Chunking tools
+            elif function_name == "chunk_document":
+                return self._chunk_document(
+                    document_path=args["document_path"],
+                    document_type=args["document_type"],
+                    max_chunk_tokens=args.get("max_chunk_tokens", 1500),
+                    validate=args.get("validate", True)
+                )
+            elif function_name == "reconstruct_document":
+                return self._reconstruct_document(
+                    document_type=args["document_type"],
+                    output_path=args.get("output_path")
+                )
+            elif function_name == "get_chunk_status":
+                return self._get_chunk_status(
+                    document_type=args["document_type"]
+                )
+            elif function_name == "clear_chunks":
+                return self._clear_chunks(
+                    document_type=args["document_type"],
+                    confirm=args.get("confirm", False)
                 )
             else:
                 return {"error": f"Unknown function: {function_name}"}
@@ -1838,6 +2014,182 @@ class ToolExecutor:
             return {"error": "Character tagging timed out after 1 minute"}
         except Exception as e:
             return {"error": f"Failed to add character tags: {str(e)}"}
+
+    # ========================================================================
+    #  CHUNKING METHODS - Large Document Handling
+    # ========================================================================
+
+    def _chunk_document(self, document_path: str, document_type: str,
+                       max_chunk_tokens: int = 1500, validate: bool = True) -> Dict[str, Any]:
+        """Break a large document into validated chunks."""
+        if not HAS_CHUNKING:
+            return {"error": "Chunking module not available"}
+
+        try:
+            file_path = self._validate_path(document_path)
+            if not file_path.exists():
+                return {"error": f"Document not found: {document_path}"}
+
+            # Read document content
+            content = file_path.read_text(encoding="utf-8")
+
+            # Initialize chunk manager
+            chunks_dir = self.project.project_dir / "chunks"
+            chunk_manager = ChunkManager(
+                chunks_dir=chunks_dir,
+                max_chunk_tokens=max_chunk_tokens,
+                verbose=True
+            )
+
+            # Create chunks from content
+            chunk_validator = ChunkValidator(verbose=True) if validate else None
+            chunks_created = 0
+
+            # Simple chunking: split by sections or size
+            lines = content.split('\n')
+            current_chunk = []
+            current_tokens = 0
+
+            for line in lines:
+                line_tokens = len(line.split())
+                if current_tokens + line_tokens > max_chunk_tokens and current_chunk:
+                    # Save current chunk
+                    chunk_content = '\n'.join(current_chunk)
+                    chunk = chunk_manager.create_chunk(
+                        content=chunk_content,
+                        section=document_type,
+                        task_id=f"chunk_{chunks_created}"
+                    )
+                    if validate and chunk_validator:
+                        result = chunk_validator.validate(chunk)
+                        if not result.is_valid:
+                            return {"error": f"Chunk validation failed: {result.errors}"}
+                    chunk_manager.add_chunk(chunk)
+                    chunks_created += 1
+                    current_chunk = [line]
+                    current_tokens = line_tokens
+                else:
+                    current_chunk.append(line)
+                    current_tokens += line_tokens
+
+            # Save final chunk
+            if current_chunk:
+                chunk_content = '\n'.join(current_chunk)
+                chunk = chunk_manager.create_chunk(
+                    content=chunk_content,
+                    section=document_type,
+                    task_id=f"chunk_{chunks_created}"
+                )
+                if validate and chunk_validator:
+                    result = chunk_validator.validate(chunk)
+                    if not result.is_valid:
+                        return {"error": f"Chunk validation failed: {result.errors}"}
+                chunk_manager.add_chunk(chunk)
+                chunks_created += 1
+
+            return {
+                "success": True,
+                "document_path": document_path,
+                "document_type": document_type,
+                "chunks_created": chunks_created,
+                "total_content_size": len(content),
+                "message": f"Successfully created {chunks_created} chunks"
+            }
+        except Exception as e:
+            return {"error": f"Failed to chunk document: {str(e)}"}
+
+    def _reconstruct_document(self, document_type: str, output_path: str = None) -> Dict[str, Any]:
+        """Reconstruct a complete document from stored chunks."""
+        if not HAS_CHUNKING:
+            return {"error": "Chunking module not available"}
+
+        try:
+            chunks_dir = self.project.project_dir / "chunks"
+            chunk_manager = ChunkManager(chunks_dir=chunks_dir, verbose=True)
+
+            # Reconstruct document
+            reconstructed = chunk_manager.reconstruct_document()
+
+            if output_path:
+                output_file = self._validate_path(output_path)
+                output_file.parent.mkdir(parents=True, exist_ok=True)
+                output_file.write_text(reconstructed, encoding="utf-8")
+                return {
+                    "success": True,
+                    "document_type": document_type,
+                    "output_path": output_path,
+                    "content_size": len(reconstructed),
+                    "message": f"Document reconstructed and saved to {output_path}"
+                }
+            else:
+                return {
+                    "success": True,
+                    "document_type": document_type,
+                    "content": reconstructed[:1000] + "..." if len(reconstructed) > 1000 else reconstructed,
+                    "content_size": len(reconstructed),
+                    "message": "Document reconstructed successfully"
+                }
+        except Exception as e:
+            return {"error": f"Failed to reconstruct document: {str(e)}"}
+
+    def _get_chunk_status(self, document_type: str) -> Dict[str, Any]:
+        """Get status of chunks for a document type."""
+        if not HAS_CHUNKING:
+            return {"error": "Chunking module not available"}
+
+        try:
+            chunks_dir = self.project.project_dir / "chunks"
+            chunk_manager = ChunkManager(chunks_dir=chunks_dir, verbose=False)
+
+            # Get chunk buffer status
+            chunks = chunk_manager.buffer.chunks
+            section_chunks = chunk_manager.buffer.get_section_chunks(document_type)
+
+            return {
+                "document_type": document_type,
+                "total_chunks": len(chunks),
+                "section_chunks": len(section_chunks),
+                "chunks": [
+                    {
+                        "id": c.id,
+                        "section": c.metadata.section,
+                        "size": len(c.content),
+                        "status": c.metadata.status.value if hasattr(c.metadata.status, 'value') else str(c.metadata.status)
+                    }
+                    for c in section_chunks
+                ],
+                "message": f"Found {len(section_chunks)} chunks for {document_type}"
+            }
+        except Exception as e:
+            return {"error": f"Failed to get chunk status: {str(e)}"}
+
+    def _clear_chunks(self, document_type: str, confirm: bool = False) -> Dict[str, Any]:
+        """Clear all chunks for a document type."""
+        if not HAS_CHUNKING:
+            return {"error": "Chunking module not available"}
+
+        if not confirm:
+            return {"error": "Must set confirm=true to clear chunks"}
+
+        try:
+            chunks_dir = self.project.project_dir / "chunks"
+            chunk_manager = ChunkManager(chunks_dir=chunks_dir, verbose=True)
+
+            # Clear chunks for this document type
+            section_chunks = chunk_manager.buffer.get_section_chunks(document_type)
+            cleared_count = len(section_chunks)
+
+            for chunk in section_chunks:
+                chunk_manager.buffer.chunks.pop(chunk.id, None)
+
+            return {
+                "success": True,
+                "document_type": document_type,
+                "chunks_cleared": cleared_count,
+                "message": f"Cleared {cleared_count} chunks for {document_type}"
+            }
+        except Exception as e:
+            return {"error": f"Failed to clear chunks: {str(e)}"}
 
 
 # ============================================================================
