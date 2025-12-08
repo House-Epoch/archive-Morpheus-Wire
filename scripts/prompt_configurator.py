@@ -1,23 +1,34 @@
 #!/usr/bin/env python3
-"""Prompt Configurator - Storyboard Prompt Generation with Reasoning Engine.
+"""Prompt Configurator - Safety & Enhancement Pass for Storyboard Prompts.
 
-Pipeline Step 4: Beat_Up.md → Storyboard_Prompts.txt
+Pipeline Step: Director_Expanded.md → Storyboard_Prompts.txt
 
-This is the final and most critical step in the Prometheus Writer pipeline.
-It transforms shot outlines into production-quality, stateless image prompts.
+This script acts as the final safety and enhancement pass in the Prometheus pipeline.
+It validates and enhances the cinematic prompts from Prometheus Director.
 
-Workflow (Agentic Steps):
-1. Parse Inputs → Extract setting/era, characters, objectives, key beats, style
-2. Map Beats → Draft shot outline covering establish → build → climax → resolve
-3. Visual Expansion → Define physical actions, locations, props, emotional cues
-4. Prompt Authoring → Write stateless prompts with full visual details
-5. Reference Injection → Integrate reference image descriptions
-6. QA Pass → Verify consistency, standalone quality, constraint compliance
+Pipeline Flow:
+    Beat Writer → Beat_Up.md
+    Prometheus Director → Director_Expanded.md (comprehensive cinematic prompts)
+    Prompt Configurator → Storyboard_Prompts.txt (validated, enhanced, final output)
+
+Modes:
+1. DIRECTOR MODE (preferred): If Director_Expanded.md exists, validates and enhances
+   the Director's output with safety checks, tag validation, and completeness checks.
+
+2. LEGACY MODE: If no Director output exists, generates prompts from Beat_Up.md
+   (full generation mode for backward compatibility).
+
+Workflow (Director Mode):
+1. Safety Validation → Check for inappropriate content, policy violations
+2. Tag Validation → Verify [CHARACTER], [LOC_*], [PROP_*] tags are complete
+3. Completeness Check → Ensure prompts are stateless and fully detailed
+4. Enhancement → Light-touch improvements while preserving Director's vision
 
 Usage:
     python prompt_configurator.py <project_name>
     python prompt_configurator.py <project_name> --api claude
     python prompt_configurator.py <project_name> --no-reasoning
+    python prompt_configurator.py <project_name> --refine-only
 """
 
 from __future__ import annotations
@@ -132,6 +143,7 @@ From the provided materials, produce a chronological storyboard of shots that fu
 3. **Fidelity**: Preserve user-specified facts exactly; add only coherent, non-contradictory detail
 4. **Cinematic specificity**: Include shot type, lens/camera feel, composition, lighting, atmosphere, action, props, color palette, style tag
 5. **Reference integration**: When character/location descriptions are provided, explicitly include their visual elements
+6. **NO SYMBOLIC LANGUAGE** Change all symbolism into visually physical descriptions to avoid confusing that may be taken literally. 
 
 ## SHOT PROMPT ANATOMY (Include ALL applicable fields)
 
@@ -534,6 +546,7 @@ class PromptConfigurator:
         # Paths
         self.story_path = project.script_dir / "STORY_DOCUMENT.md"
         self.beat_up_path = project.script_dir / "Beat_Up.md"
+        self.director_expanded_path = project.script_dir / "Director_Expanded.md"  # From prometheus_director.py
         self.output_path = project.storyboard_prompts_path
         self.world_bible_path = project.script_dir / "WORLD_BIBLE.json"
 
@@ -1202,10 +1215,23 @@ Use the sequence color palette consistently. Include full character descriptions
         return "\n".join(context_parts)
 
     def run(self) -> bool:
-        """Run the full prompt configurator pipeline with reasoning."""
+        """Run the prompt configurator pipeline.
+
+        Pipeline modes:
+        1. If Director_Expanded.md exists: Safety/enhancement pass on Director output
+        2. If no Director output: Full generation from Beat_Up.md (legacy mode)
+        """
+        # Check if Director output exists (preferred pipeline)
+        has_director_output = self.director_expanded_path.exists()
+
         print("\n" + "=" * 60)
         print("  PROMPT CONFIGURATOR")
-        print("  Beat_Up.md → Storyboard_Prompts.txt")
+        if has_director_output:
+            print("  Director_Expanded.md → Storyboard_Prompts.txt")
+            print("  Mode: SAFETY & ENHANCEMENT PASS")
+        else:
+            print("  Beat_Up.md → Storyboard_Prompts.txt")
+            print("  Mode: FULL GENERATION (no Director output found)")
         print("=" * 60)
 
         # Validate inputs
@@ -1213,9 +1239,9 @@ Use the sequence color palette consistently. Include full character descriptions
             print("  ❌ ERROR: No STORY_DOCUMENT.md found.")
             return False
 
-        if not self.beat_up_path.exists():
-            print("  ❌ ERROR: No Beat_Up.md found.")
-            print("  Run Beat Writer first (Step 2).")
+        if not has_director_output and not self.beat_up_path.exists():
+            print("  ❌ ERROR: No Beat_Up.md or Director_Expanded.md found.")
+            print("  Run Beat Writer (Step 2) or Prometheus Director first.")
             return False
 
         if not self.api_key:
@@ -1226,13 +1252,23 @@ Use the sequence color palette consistently. Include full character descriptions
         # Load inputs
         print("\n  📖 Loading inputs...")
         story_content = self.story_path.read_text(encoding="utf-8")
-        beat_content = self.beat_up_path.read_text(encoding="utf-8")
         world_bible = self._load_world_bible()
         char_config = self._load_character_config()
 
-        shot_count = self._count_shots(beat_content)
+        # Load Director output if available, otherwise use Beat_Up
+        if has_director_output:
+            director_content = self.director_expanded_path.read_text(encoding="utf-8")
+            print(f"  ✓ Director Expanded loaded ({len(director_content)} chars)")
+            # Count shots from director output
+            shot_count = len(re.findall(r'#### SHOT \d+\.\d+', director_content))
+            beat_content = ""  # Not needed when using Director output
+        else:
+            beat_content = self.beat_up_path.read_text(encoding="utf-8")
+            director_content = ""
+            shot_count = self._count_shots(beat_content)
+            print(f"  ✓ Beat outline loaded ({shot_count} shots)")
+
         print(f"  ✓ Story document loaded")
-        print(f"  ✓ Beat outline loaded ({shot_count} shots)")
         if world_bible:
             print(f"  ✓ World bible loaded")
 
@@ -1242,8 +1278,10 @@ Use the sequence color palette consistently. Include full character descriptions
         # Start reasoning session
         if self.enable_reasoning:
             print("\n  🧠 Starting reasoning session...")
+            goal = (f"Enhance and validate {shot_count} Director prompts" if has_director_output
+                    else f"Generate {shot_count} production-quality storyboard prompts")
             self.reasoning.start_session(
-                goal=f"Generate {shot_count} production-quality storyboard prompts",
+                goal=goal,
                 constraints=[
                     "Each prompt must be stateless (standalone)",
                     "Include full character descriptions on first appearance",
@@ -1255,21 +1293,22 @@ Use the sequence color palette consistently. Include full character descriptions
 
             # Step 1: Analyze inputs
             print("\n  📊 Step 1: Analyzing story materials...")
+            input_desc = (f"Director output: {len(director_content)} chars, {shot_count} shots" if has_director_output
+                          else f"Story: {len(story_content)} chars, Beat outline: {shot_count} shots")
             analysis = self.reasoning.analyze(
-                f"Story: {len(story_content)} chars, Beat outline: {shot_count} shots, "
-                f"World Bible: {'Yes' if world_bible else 'No'}",
+                f"{input_desc}, World Bible: {'Yes' if world_bible else 'No'}",
                 goal="Extract visual style, characters, locations, and key beats"
             )
             print(f"  ✓ Analysis: {analysis.conclusion[:80]}...")
 
-            # Step 2: Plan prompt generation
-            print("\n  📋 Step 2: Planning prompt generation...")
+            # Step 2: Plan prompt generation/enhancement
+            print("\n  📋 Step 2: Planning prompt enhancement...")
             plan = self.reasoning.plan(
-                analysis,  # Pass the full ReasoningStep, not just conclusion
+                analysis,
                 constraints=[
-                    f"Generate prompts for all {shot_count} shots",
-                    "Establish → Build → Climax → Resolve arc",
-                    "Maintain visual consistency across all prompts"
+                    f"Process all {shot_count} shots",
+                    "Validate safety and content guidelines",
+                    "Ensure tag consistency and completeness"
                 ]
             )
             print(f"  ✓ Plan: {plan.conclusion[:80]}...")
@@ -1278,8 +1317,76 @@ Use the sequence color palette consistently. Include full character descriptions
         print("\n  📝 Loading system prompt...")
         system_prompt = load_prompt_configurator_prompt()
 
-        # Build comprehensive user message
-        user_message = f"""Init PC
+        # Build user message based on input mode
+        if has_director_output:
+            # SAFETY/ENHANCEMENT MODE: Process Director output
+            user_message = f"""## PROMPT CONFIGURATOR - SAFETY & ENHANCEMENT PASS
+
+You are receiving pre-expanded cinematic prompts from Prometheus Director.
+Your role is to VALIDATE and ENHANCE, not regenerate from scratch.
+
+## DIRECTOR EXPANDED OUTPUT:
+
+{director_content}
+
+---
+
+## WORLD BIBLE CONTEXT:
+
+{wb_context}
+
+---
+
+## YOUR TASKS:
+
+### 1. SAFETY VALIDATION
+- Check for inappropriate content, violence levels, or policy violations
+- Flag or modify any problematic elements
+- Ensure prompts are suitable for image generation APIs
+
+### 2. TAG VALIDATION
+- Verify all characters have [CHARACTER_NAME] tags
+- Verify all locations have [LOC_*] or [ENV_*] tags
+- Verify all props have [PROP_*] tags
+- Add missing tags based on World Bible entities
+
+### 3. COMPLETENESS CHECK
+- Ensure each prompt is stateless (fully self-contained)
+- Verify camera, lighting, composition are specified
+- Check that character appearances are complete (not "same as before")
+
+### 4. ENHANCEMENT (Light Touch)
+- Add missing visual details if prompts are sparse
+- Ensure sequence color/style consistency is maintained
+- Do NOT dramatically rewrite prompts - preserve Director's vision
+
+## OUTPUT FORMAT:
+
+Generate the final Storyboard_Prompts.txt in this format:
+
+```
+================================================================================
+              [STORY TITLE]
+                    STORYBOARD PROMPTS
+================================================================================
+
+SHOT X.Y | TITLE
+--------------------------------------------------------------------------------
+Prompt:
+[Enhanced prompt with all tags and details]
+
+Aspect Ratio: [ratio]
+Mood: [mood]
+Colors: [palette]
+Style: [style]
+
+--------------------------------------------------------------------------------
+```
+
+Preserve the Director's cinematic vision while ensuring safety and completeness."""
+        else:
+            # LEGACY MODE: Full generation from Beat_Up.md
+            user_message = f"""Init PC
 
 ## STORY_DOCUMENT.md:
 
@@ -1339,16 +1446,18 @@ A reader should understand each shot without seeing any other prompts.
 Generate the complete Storyboard_Prompts.txt with detailed prompts for each shot.
 Remember: Sequence consistency is more important than shot-to-shot variation."""
 
-        # Generate prompts - use chunked generation if available and content is large
+        # Generate/enhance prompts
         llm_name = self.llm_config.name if self.llm_config else self.api_mode
-        print(f"\n  🎬 Step 3: Generating prompts with {llm_name}...")
+        action = "Enhancing" if has_director_output else "Generating"
+        print(f"\n  🎬 Step 3: {action} prompts with {llm_name}...")
 
         # Estimate if we need chunked generation (large content or many shots)
-        content_size = len(story_content) + len(beat_content) + len(wb_context)
+        content_size = len(story_content) + len(director_content if has_director_output else beat_content) + len(wb_context)
         use_chunking = (
             self.chunk_manager is not None
             and self.chunk_validator is not None
             and (content_size > 15000 or shot_count > 15)
+            and not has_director_output  # Don't chunk Director enhancement pass
         )
 
         if use_chunking:
@@ -1371,17 +1480,20 @@ Remember: Sequence consistency is more important than shot-to-shot variation."""
             return False
 
         # Step 4: QA Pass
+        # For Director mode, use director_content for shot counting; otherwise use beat_content
+        qa_reference = director_content if has_director_output else beat_content
         print("\n  🔍 Step 4: Quality assessment...")
-        qa_result = self._score_prompts(response, beat_content)
+        qa_result = self._score_prompts(response, qa_reference)
         print(f"  ✓ Quality Score: {qa_result['total_score']}/100")
         print(f"    - Coverage: {qa_result['coverage_score']}/25 ({qa_result['generated_shots']}/{qa_result['expected_shots']} shots)")
         print(f"    - Specificity: {qa_result['specificity_score']}/25")
         print(f"    - Statelessness: {qa_result['statelessness_score']}/25")
         print(f"    - Tag Consistency: {qa_result['tag_consistency_score']}/25")
 
-        # Revision loop if needed
+        # Revision loop if needed (skip for Director mode - trust Director's output)
         iteration = 1
-        while qa_result["revision_needed"] and iteration <= MAX_REVISION_ITERATIONS:
+        max_revisions = 1 if has_director_output else MAX_REVISION_ITERATIONS  # Fewer revisions for Director mode
+        while qa_result["revision_needed"] and iteration <= max_revisions:
             print(f"\n  🔄 Revision {iteration}: Improving {qa_result['weakest_dimension']}...")
 
             if self.enable_reasoning:
@@ -1419,7 +1531,7 @@ Generate the COMPLETE revised Storyboard_Prompts.txt with all issues fixed."""
             response = self._call_llm(system_prompt, revision_prompt)
 
             if response:
-                qa_result = self._score_prompts(response, beat_content)
+                qa_result = self._score_prompts(response, qa_reference)
                 print(f"  ✓ Revised Score: {qa_result['total_score']}/100")
 
             iteration += 1
@@ -1436,7 +1548,7 @@ Generate the COMPLETE revised Storyboard_Prompts.txt with all issues fixed."""
 
             # Re-score after refinement
             print("\n  🔍 Post-refinement quality assessment...")
-            qa_result = self._score_prompts(response, beat_content)
+            qa_result = self._score_prompts(response, qa_reference)
             print(f"  ✓ Refined Quality Score: {qa_result['total_score']}/100")
 
         # Save output
@@ -1455,7 +1567,12 @@ Generate the COMPLETE revised Storyboard_Prompts.txt with all issues fixed."""
 
         # Final summary
         print("\n" + "=" * 60)
-        print(f"  ✅ Storyboard prompts generated!")
+        if has_director_output:
+            print(f"  ✅ Director prompts enhanced and validated!")
+            print(f"  📥 Input: Director_Expanded.md")
+        else:
+            print(f"  ✅ Storyboard prompts generated!")
+            print(f"  📥 Input: Beat_Up.md")
         print(f"  📄 Output: {self.output_path}")
         print(f"  📊 Final Score: {qa_result['total_score']}/100")
         if self.enable_refinement:
@@ -1485,7 +1602,11 @@ def run_prompt_configurator(
     refine_step3: bool = True,
     llm_config: Optional[LLMConfig] = None
 ) -> bool:
-    """Run Prompt Configurator - combine STORY + Beat_Up into Storyboard_Prompts.
+    """Run Prompt Configurator - safety/enhancement pass for storyboard prompts.
+
+    Pipeline modes:
+    1. If Director_Expanded.md exists: Validate and enhance Director output
+    2. If no Director output: Full generation from Beat_Up.md (legacy mode)
 
     Args:
         project: Project configuration
