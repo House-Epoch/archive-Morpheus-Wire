@@ -37,6 +37,13 @@ from typing import Dict, List, Optional, Tuple
 # Add scripts directory to path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+# Import Unicode utilities for safe console output
+try:
+    from unicode_utils import safe_print
+except ImportError:
+    # Fallback if unicode_utils not available
+    safe_print = print
+
 from project_config import (
     ProjectConfig, SeriesConfig, SeriesChildConfig,
     ProjectType, find_workspace_root, detect_project_type, list_all_projects
@@ -147,7 +154,7 @@ def print_status_line(label: str, status: str, status_type: str = "info"):
         "complete": "●"
     }
     indicator = indicators.get(status_type, "○")
-    print(f"    {indicator} {label}: {status}")
+    safe_print(f"    {indicator} {label}: {status}")
 
 
 # ============================================================================
@@ -1191,11 +1198,11 @@ def run_extract_characters(config):
     try:
         from extract_characters import extract_characters
         extract_characters(config, generate_sheets=generate_sheets)
-        print("\n✓ Character extraction complete!")
+        safe_print("\n✓ Character extraction complete!")
         if generate_sheets:
-            print("  Reference sheets are now available for storyboard generation.")
+            safe_print("  Reference sheets are now available for storyboard generation.")
     except Exception as e:
-        print(f"\n✗ Error: {e}")
+        safe_print(f"\n✗ Error: {e}")
         import traceback
         traceback.print_exc()
 

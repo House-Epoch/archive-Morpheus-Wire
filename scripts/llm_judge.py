@@ -24,6 +24,13 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Any, Callable
 from enum import Enum
 
+# Import Unicode utilities for safe console output
+try:
+    from unicode_utils import safe_print
+except ImportError:
+    # Fallback if unicode_utils not available
+    safe_print = print
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 

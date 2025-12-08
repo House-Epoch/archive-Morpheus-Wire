@@ -11,6 +11,13 @@ With centralized logging:
 from datetime import datetime
 from typing import Optional
 
+# Import Unicode utilities for safe console output
+try:
+    from unicode_utils import safe_print
+except ImportError:
+    # Fallback if unicode_utils not available
+    safe_print = print
+
 
 class VerboseLogger:
     """Unified verbose logging with emoji-based output."""
@@ -48,7 +55,7 @@ class VerboseLogger:
     
     def log(self, level: str, message: str, **kwargs) -> None:
         """Log a message with emoji prefix.
-        
+
         Args:
             level: Log level (planning, execution, success, error, etc.)
             message: Message to log
@@ -56,48 +63,48 @@ class VerboseLogger:
         """
         if not self.verbose:
             return
-        
+
         emoji = self.EMOJIS.get(level, '•')
         timestamp = datetime.now().strftime("%H:%M:%S")
-        print(f"[{timestamp}] {emoji} [{self.component}] {message}")
+        safe_print(f"[{timestamp}] {emoji} [{self.component}] {message}")
     
     def step(self, name: str) -> None:
         """Log a numbered step.
-        
+
         Args:
             name: Step name/description
         """
         if not self.verbose:
             return
-        
+
         self.step_count += 1
-        print(f"\n📍 [STEP {self.step_count}] {name}")
-    
+        safe_print(f"\n📍 [STEP {self.step_count}] {name}")
+
     def section(self, title: str) -> None:
         """Log a section header.
-        
+
         Args:
             title: Section title
         """
         if not self.verbose:
             return
-        
-        print(f"\n{'='*60}")
-        print(f"  {title}")
-        print(f"{'='*60}")
-    
+
+        safe_print(f"\n{'='*60}")
+        safe_print(f"  {title}")
+        safe_print(f"{'='*60}")
+
     def subsection(self, title: str) -> None:
         """Log a subsection header.
-        
+
         Args:
             title: Subsection title
         """
         if not self.verbose:
             return
-        
-        print(f"\n{'-'*60}")
-        print(f"  {title}")
-        print(f"{'-'*60}")
+
+        safe_print(f"\n{'-'*60}")
+        safe_print(f"  {title}")
+        safe_print(f"{'-'*60}")
     
     def success(self, message: str) -> None:
         """Log a success message."""
