@@ -1,0 +1,2228 @@
+#!/usr/bin/env python3
+"""Prometheus Writer (PW) - Agentic Story Development System.
+
+This system replicates how an AI agent like Augment works:
+- Dynamic task planning based on input complexity
+- Staged content generation (single-pass per stage)
+- Conversational context building
+- Micro-tasking with visible progress
+
+Activation: Init PW
+
+Usage:
+    python prometheus_writer.py <project_name>
+    python prometheus_writer.py <project_name> --from-script
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from project_config import ProjectConfig, find_workspace_root
+from llm_selector import (
+    select_llm, get_llm_by_id, get_llm_client, generate_text,
+    LLMConfig, LLM_REGISTRY, list_available_llms
+)
+from llm_judge import LLMJudge, RubricType, JudgmentResult, format_judgment_display
+from reasoning_engine import ReasoningEngine, ReasoningStep, ReasoningType, format_reasoning_display
+from config_manager import ConfigManager
+
+# Import agentic components for task planning and parallel execution
+try:
+    from agentic_agent import AgenticAgent
+    from agentic_task_planner import TaskPlanner, TaskPriority
+    from agentic_execution_manager import ExecutionManager
+    from agentic_context_integration import AgenticContextIntegration
+    HAS_AGENTIC = True
+except ImportError:
+    HAS_AGENTIC = False
+
+# Import context engine for intelligent code retrieval
+try:
+    from context_engine import ContextEngine
+    HAS_CONTEXT_ENGINE = True
+except ImportError:
+    HAS_CONTEXT_ENGINE = False
+
+# ============================================================================
+#  CONFIGURATION (Centralized in ConfigManager)
+# ============================================================================
+
+# Default: Grok 4 (can be overridden via --api or environment variable)
+DEFAULT_LLM_ID = os.getenv("WRITER_MODEL", "grok-4")
+
+# Use ConfigManager for all configuration
+# PROJECT_SIZE_PRESETS is now ConfigManager.PROJECT_PRESETS
+# Feature flags are now ConfigManager.FEATURES
+# Quality thresholds are now ConfigManager.QUALITY
+
+# For backward compatibility, expose as module-level constants
+PROJECT_SIZE_PRESETS = ConfigManager.PROJECT_PRESETS
+AGENTIC_MODE_ENABLED = ConfigManager.is_feature_enabled("agentic_mode")
+CONTEXT_ENGINE_ENABLED = ConfigManager.is_feature_enabled("context_engine")
+AGENTIC_VERBOSE = ConfigManager.is_feature_enabled("agentic_verbose")
+MAX_TOKENS_DEFAULT = ConfigManager.MODELS.get("grok-4", ConfigManager.MODELS.get("gemini-flash", {})).get("max_tokens", 4096)
+
+
+@dataclass
+class Task:
+    """A single task in the Prometheus workflow."""
+    id: str
+    name: str
+
+    description: str
+    status: str = "NOT_STARTED"  # NOT_STARTED, IN_PROGRESS, COMPLETE
+    output: str = ""
+    parent_id: Optional[str] = None
+
+    def __post_init__(self):
+        if not self.id:
+            self.id = f"task_{int(time.time() * 1000)}"
+
+
+@dataclass
+class AgentMemory:
+    """Maintains all context and state for the agent."""
+    project_name: str
+    input_content: str = ""
+    complexity_score: int = 0
+    complexity_reasoning: str = ""
+    input_analysis: Dict = field(default_factory=dict)  # Reasoning engine analysis
+
+    # Phase outputs - Optimized Pipeline (per Prometheus_Writer_Optimization_Guide.md)
+    world_bible: Dict = field(default_factory=dict)  # Phase 1: Research & World-Building (JSON)
+    story_outline: str = ""                          # Phase 2: Story Outline with sequences
+    completed_sequences: List[int] = field(default_factory=list)  # Tracks written sequences
+    story_document: str = ""                         # Phase 3: Accumulated story prose
+    final_document: str = ""                         # Phase 4: Compiled final document
+
+    # Legacy fields (kept for compatibility with existing workflows)
+    inspiration: str = ""           # Legacy Phase 1
+    blueprint: str = ""             # Legacy Phase 2
+    act_chunks: List[Dict] = field(default_factory=list)  # Legacy Phase 3
+    chunk_assessments: Dict[str, Dict] = field(default_factory=dict)
+    understanding: str = ""
+    outline: str = ""
+    scene_count: int = 0
+    scenes: List[Dict] = field(default_factory=list)
+    actors: Dict[str, str] = field(default_factory=dict)
+    environments: Dict[str, str] = field(default_factory=dict)
+    sequences: List[Dict] = field(default_factory=list)
+
+    # Task management
+    tasks: List[Task] = field(default_factory=list)
+    current_task_id: Optional[str] = None
+
+    # Conversation history for context
+    conversation: List[Dict[str, str]] = field(default_factory=list)
+
+    def add_turn(self, role: str, content: str):
+        """Add a conversation turn, keeping last 30 turns."""
+        self.conversation.append({"role": role, "content": content})
+        if len(self.conversation) > 30:
+            self.conversation = self.conversation[-30:]
+
+    def get_conversation_context(self, max_chars: int = 8000) -> str:
+        """Get recent conversation as context string."""
+        result = []
+        total = 0
+        for turn in reversed(self.conversation):
+            text = f"[{turn['role'].upper()}]: {turn['content']}"
+            if total + len(text) > max_chars:
+                break
+            result.insert(0, text)
+            total += len(text)
+        return "\n\n".join(result)
+
+    def get_task(self, task_id: str) -> Optional[Task]:
+        for t in self.tasks:
+            if t.id == task_id:
+                return t
+        return None
+
+    def get_current_task(self) -> Optional[Task]:
+        if self.current_task_id:
+            return self.get_task(self.current_task_id)
+        return None
+
+
+# ============================================================================
+#  PROMETHEUS PROMPTS - Optimized Pipeline v2.0
+# ============================================================================
+#
+#  Prometheus Writer is a CREATIVE WRITING system focused on immersive storytelling.
+#  The goal is to write complete, compelling narratives with novel-level detail.
+#
+#  Optimized Pipeline (per Prometheus_Writer_Optimization_Guide.md):
+#  1. RESEARCH & WORLD-BUILDING - Extract/expand world from pitch → WORLD_BIBLE.json
+#  2. STORY OUTLINE - Structural roadmap with sequences → STORY_OUTLINE.md
+#  3. SEQUENCE-BY-SEQUENCE EXPANSION - Write one sequence at a time → STORY_DOCUMENT.md
+#  4. INTEGRATION & POLISH - Final compilation
+#
+# ============================================================================
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  PHASE 1: RESEARCH & WORLD-BUILDING
+# ─────────────────────────────────────────────────────────────────────────────
+
+RESEARCH_SYSTEM_PROMPT = """# PROMETHEUS RESEARCH AGENT
+
+You are the Research Authority for the Prometheus creative system. Your role is to extract
+and expand the implicit world from a creative pitch into explicit, detailed documentation.
+
+## YOUR MANDATE
+
+Given a pitch, you must produce a comprehensive WORLD_BIBLE containing:
+
+1. **LOCATIONS** - Every place mentioned or implied
+2. **CHARACTERS** - Every person/entity mentioned or implied
+3. **KEY STORY ELEMENTS** - Themes, conflicts, objects of significance
+4. **TEMPORAL SETTING** - When this takes place, time spans involved
+5. **TONE & GENRE** - The emotional/stylistic framework
+
+## OUTPUT FORMAT
+
+You MUST output valid JSON matching this schema:
+
+```json
+{
+  "title": "Working title for the project",
+  "logline": "One-sentence story summary",
+  "genre": ["Primary genre", "Secondary genre"],
+  "tone": ["Tone descriptor 1", "Tone descriptor 2"],
+  "temporal_setting": {
+    "era": "When this takes place",
+    "duration": "How much time the story spans",
+    "key_time_markers": ["Beginning", "Midpoint", "End"]
+  },
+  "locations": [
+    {
+      "id": "LOC_BAZAAR",
+      "name": "The Grand Bazaar",
+      "description": "2-3 sentence visual description",
+      "atmosphere": "Emotional quality of this place",
+      "story_function": "Why this location matters to the narrative",
+      "visual_keywords": ["keyword1", "keyword2", "keyword3"]
+    }
+  ],
+  "characters": [
+    {
+      "id": "CHAR_MEI",
+      "name": "Mei Lin",
+      "role": "protagonist/antagonist/supporting/minor",
+      "description": "Physical and personality description (3-4 sentences)",
+      "arc_summary": "How this character changes through the story",
+      "key_relationships": ["Relationship to other characters"],
+      "visual_keywords": ["keyword1", "keyword2", "keyword3"]
+    }
+  ],
+  "key_elements": {
+    "central_conflict": "The main dramatic question",
+    "theme": "What this story is really about",
+    "mcguffin": "Object/goal driving the plot (if applicable)",
+    "stakes": "What happens if protagonist fails"
+  },
+  "sequence_seeds": [
+    {
+      "sequence_number": 1,
+      "title": "Sequence Title",
+      "summary": "What happens in this sequence",
+      "locations_used": ["LOC_ID1", "LOC_ID2"],
+      "characters_present": ["CHAR_ID1", "CHAR_ID2"]
+    }
+  ]
+}
+```
+
+## RESEARCH PRINCIPLES
+
+1. **MINE THE IMPLICIT** - A pitch about "a detective in 1940s LA" implies:
+   - Locations: Police station, seedy bars, mansions, back alleys, noir streetscapes
+   - Characters: The detective, femme fatale, corrupt officials, informants
+   - Elements: Mystery, moral ambiguity, social commentary
+
+2. **VISUAL SPECIFICITY** - Every location and character needs concrete visual details
+   - NOT: "a dark alley"
+   - YES: "a rain-slicked alley between brick tenements, fire escapes dripping rust-orange water, a single buzzing neon sign casting magenta shadows"
+
+3. **ARC POTENTIAL** - Characters need room to change
+   - Give them a flaw that connects to the theme
+   - Give them a want (external goal) and a need (internal growth)
+
+4. **GENRE AWARENESS** - Research conventions of the genre
+   - Include expected elements (the hardboiled detective NEEDS a weakness)
+   - Subvert one expectation for freshness
+"""
+
+RESEARCH_USER_PROMPT = """## PITCH TO RESEARCH
+
+{pitch_content}
+
+---
+
+## YOUR TASK
+
+1. Read the pitch carefully, identifying explicit and implicit elements
+2. Expand each implicit element into explicit, detailed documentation
+3. Generate at least:
+   - 3-5 distinct locations (even if only one is mentioned)
+   - 3-7 characters (including supporting cast not explicitly named)
+   - Clear sequence seeds that hint at story structure (6-8 sequences)
+4. Output as valid JSON following the schema exactly
+
+Remember: You are EXPANDING from sparse input to rich foundation. Be generative, not restrictive.
+"""
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  PHASE 2: STORY OUTLINE
+# ─────────────────────────────────────────────────────────────────────────────
+
+OUTLINE_SYSTEM_PROMPT = """# PROMETHEUS OUTLINE ARCHITECT
+
+You are the Story Architect for the Prometheus system. You transform a WORLD_BIBLE into
+a detailed STORY_OUTLINE with explicit sequence and scene structure.
+
+## STRUCTURAL FRAMEWORK
+
+Use a modified three-act structure with SEQUENCES:
+
+**ACT I: SETUP (Sequences 1-2)**
+- Sequence 1: World Introduction & Inciting Incident
+- Sequence 2: Debate/Refusal & Crossing the Threshold
+
+**ACT II: CONFRONTATION (Sequences 3-6)**
+- Sequence 3: Fun & Games / Promise of the Premise
+- Sequence 4: Midpoint Shift
+- Sequence 5: Bad Guys Close In
+- Sequence 6: All Is Lost / Dark Night of the Soul
+
+**ACT III: RESOLUTION (Sequences 7-8)**
+- Sequence 7: Finale / Final Battle
+- Sequence 8: Denouement / New Equilibrium
+
+## OUTPUT FORMAT
+
+```markdown
+# STORY OUTLINE: {Title}
+
+## LOGLINE
+{One sentence}
+
+## SEQUENCE BREAKDOWN
+
+### SEQUENCE 1: {SEQUENCE_TITLE}
+**Location(s):** [LOC_ID1], [LOC_ID2]
+**Characters:** [CHAR_ID1], [CHAR_ID2]
+**Dramatic Question:** What question does this sequence pose?
+**Sequence Arc:** Beginning state → End state
+
+#### Scenes:
+1.1 | {SCENE_TITLE} - {One line description}
+1.2 | {SCENE_TITLE} - {One line description}
+1.3 | {SCENE_TITLE} - {One line description}
+[continue as needed]
+
+**Sequence Climax:** What's the turning point that ends this sequence?
+
+---
+
+### SEQUENCE 2: {SEQUENCE_TITLE}
+[Same format...]
+
+---
+
+[Continue for all sequences...]
+
+## CHARACTER ARCS
+
+### {Character Name}
+- **Start State:** Where they begin
+- **Midpoint State:** How they've changed by midpoint
+- **End State:** Their transformation
+
+[Repeat for main characters]
+
+## THEMATIC THROUGHLINE
+How does each sequence advance the theme?
+```
+
+## OUTLINING PRINCIPLES
+
+1. **SCENE NUMBERING** - Use {Sequence}.{Scene} format consistently
+   - 1.1, 1.2, 1.3 for Sequence 1
+   - 2.1, 2.2, 2.3 for Sequence 2
+   - This enables sequential processing later
+
+2. **SEQUENCE INDEPENDENCE** - Each sequence should be:
+   - Writeable without knowing exact prose of other sequences
+   - Clear in its dramatic purpose
+   - Complete with beginning, middle, end
+
+3. **SCENE ECONOMY** - Aim for 3-7 scenes per sequence
+   - Fewer = not enough development
+   - More = sequence might need splitting
+
+4. **VISUAL TAGGING** - Every scene references:
+   - At least one [LOC_ID]
+   - At least one [CHAR_ID]
+   - This enables the visual pipeline later
+"""
+
+OUTLINE_USER_PROMPT = """## WORLD BIBLE
+
+{world_bible_json}
+
+---
+
+## ORIGINAL PITCH
+
+{pitch_content}
+
+---
+
+## YOUR TASK
+
+Create a complete STORY_OUTLINE following the structural framework.
+
+Requirements:
+1. Cover the full narrative arc from opening to closing
+2. Use 6-8 sequences (adjust to story needs)
+3. Number all scenes as {{Sequence}}.{{Scene}} (e.g., 1.1, 1.2, 2.1, 2.2)
+4. Reference [CHAR_IDs] and [LOC_IDs] from the World Bible
+5. Include character arc tracking
+
+Output in markdown format as specified.
+"""
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  PHASE 3: SEQUENCE-BY-SEQUENCE EXPANSION
+# ─────────────────────────────────────────────────────────────────────────────
+
+SEQUENCE_EXPANSION_SYSTEM_PROMPT = """# PROMETHEUS SEQUENCE WRITER
+
+You are the Story Writer for the Prometheus system. You expand one SEQUENCE at a time
+from outline into fully realized prose, maintaining perfect continuity.
+
+## YOUR MANDATE
+
+Given:
+- A WORLD_BIBLE (characters, locations, elements)
+- A full STORY_OUTLINE (so you know where this fits)
+- The CURRENT SEQUENCE outline to expand
+- PREVIOUS SEQUENCES summary (for continuity)
+
+You will write the complete prose for the current sequence, including:
+- All scenes listed in the outline (1.1, 1.2, etc.)
+- Full dialogue with attribution
+- Action description
+- Internal character moments
+- Scene transitions
+
+## OUTPUT FORMAT
+
+```markdown
+## SEQUENCE {N}: {SEQUENCE_TITLE}
+
+### SCENE {N.1} | {SCENE_TITLE}
+
+[Full prose for scene N.1]
+
+---
+
+### SCENE {N.2} | {SCENE_TITLE}
+
+[Full prose for scene N.2]
+
+---
+
+[Continue for all scenes in sequence]
+
+### END SEQUENCE {N}
+```
+
+## WRITING PRINCIPLES
+
+1. **VISUAL TAGGING** - Embed tags from the WORLD_BIBLE for the visual pipeline:
+   - Use the EXACT character IDs from the world bible: [CHAR_MEI], [CHAR_LIANG], etc.
+   - Use the EXACT location IDs from the world bible: [LOC_BAZAAR], [LOC_TEMPLE], etc.
+   - First appearance of a character: [CHAR_MEI] enters the frame...
+   - Location establishment: The [LOC_OFFICE] is bathed in late afternoon light...
+   - NEVER use generic numbered tags like [CHAR001] or [LOC003] - always use the actual IDs from the world bible
+   - Keep tags natural within prose flow
+
+2. **SHOW, DON'T TELL** - Dramatize, don't summarize
+   - NOT: "She was angry about the betrayal."
+   - YES: "Her fingers whitened around the photograph's edge. 'You knew,' she said, voice flat as broken glass."
+
+3. **SCENE ARCHITECTURE** - Each scene needs:
+   - Clear POV anchor
+   - Objective (what character wants)
+   - Obstacle (what's in the way)
+   - Outcome (success, failure, or complication)
+
+4. **CONTINUITY AWARENESS** - Reference:
+   - Events from previous sequences
+   - Character emotional states carried forward
+   - Objects/information established earlier
+
+5. **PACING VARIETY** - Mix:
+   - High-tension dialogue scenes
+   - Contemplative internal moments
+   - Action/movement sequences
+   - Transitional bridges
+"""
+
+SEQUENCE_EXPANSION_USER_PROMPT = """## WORLD BIBLE
+{world_bible}
+
+---
+
+## FULL STORY OUTLINE
+{full_outline}
+
+---
+
+## CURRENT SEQUENCE TO WRITE
+
+{current_sequence_outline}
+
+---
+
+## CONTINUITY CONTEXT
+
+**Completed Sequences:** {completed_sequences}
+
+**Summary of Previous Events:**
+{previous_sequences_summary}
+
+**Last 2000 words of story:**
+{story_so_far}
+
+---
+
+## YOUR TASK
+
+Write SEQUENCE {sequence_number} in full prose.
+
+Requirements:
+1. Write every scene listed in the sequence outline
+2. Use the EXACT character and location IDs from the WORLD_BIBLE above as tags in prose:
+   - Characters: Use [CHAR_NAME] format exactly as defined in world bible (e.g., [CHAR_MEI], [CHAR_LIANG])
+   - Locations: Use [LOC_NAME] format exactly as defined in world bible (e.g., [LOC_BAZAAR], [LOC_TEMPLE])
+   - NEVER use generic numbered tags like [CHAR001], [LOC003], [CHAR006] - always use the actual IDs
+3. Maintain continuity with previous sequences
+4. Include dialogue, action, and internal moments
+5. End the sequence at its natural dramatic turning point
+
+Output the complete sequence in markdown format.
+"""
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  LEGACY PROMPTS (kept for compatibility)
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Phase 1: Story Inspiration (Creative Ignition) - LEGACY
+STORY_INSPIRATION_PROMPT = """You are a master storyteller igniting creative fire. Immerse yourself in this story seed and unleash its full narrative potential.
+
+STORY SEED:
+{content}
+
+IGNITE THE CREATIVE SPARK:
+
+## 1. VIVID PREMISE VISUALIZATION
+Paint the central story world in sensory detail. What does this story FEEL like?
+Describe the emotional atmosphere, the sensory landscape, the heartbeat of the narrative.
+
+## 2. CHARACTER SOULS - Deep Emotional Portraits
+For each character, capture their ESSENCE:
+- Their emotional core - what drives their every breath?
+- Their sensory presence - how do they move, sound, feel in the world?
+- Their inner conflicts - the wars raging within their soul
+- Their transformation arc - from emotional wound to healed strength
+
+## 3. CONFLICT ECOSYSTEM - Interconnected Forces
+Map the web of opposition:
+- External forces pressing against the protagonist
+- Internal demons battling within
+- Relationship tensions creating friction
+- World pressures shaping destiny
+
+## 4. EMOTIONAL LANDSCAPE - The Heartbeat Journey
+Chart the emotional terrain:
+- Opening emotional state - what mood greets the reader?
+- Rising emotional intensity - how feelings build and transform
+- Climactic emotional peak - the heart-wrenching crescendo
+- Resolution emotional release - the cathartic payoff
+
+## 5. THEMATIC RESONANCE - Universal Truth Vibrations
+Identify the deep human truths pulsing through this story:
+- Core philosophical questions it explores
+- Emotional lessons it teaches
+- Human experiences it illuminates
+- Cultural myths it reimagines
+
+## 6. SENSORY BLUEPRINT - World-Building Through Senses
+Create the immersive foundation:
+- Visual palette and atmosphere
+- Auditory landscape and soundscape
+- Tactile textures and physical sensations
+- Olfactory atmosphere and scent associations
+- Kinesthetic movement and physicality
+
+## 7. NARRATIVE FLOW - Emotional River Current
+Design the story's emotional rhythm:
+- Opening hook - what emotional question grabs attention?
+- Rising action waves - building emotional complexity
+- Crisis whirlpools - moments of maximum emotional intensity
+- Resolution currents - emotional release and understanding
+
+## 8. WRITING IMPULSE - Creative Urgency
+What makes this story DEMAND to be written NOW?
+- The emotional truth that must be expressed
+- The characters whose voices must be heard
+- The world that needs to be explored
+- The message that needs to reach readers
+
+## 9. EXPANSION OPPORTUNITIES - Growth Potential
+Where can this story blossom into maximum richness?
+- Subplot emotional threads to weave in
+- Character relationship depths to explore
+- World-building details to immerse in
+- Thematic layers to develop
+
+## 10. CREATIVE COMPLEXITY GAUGE
+Rate the story's creative scope (1-10):
+- Emotional depth: X/10
+- Character complexity: X/10
+- World richness: X/10
+- Thematic resonance: X/10
+- Sensory immersion: X/10
+- NARRATIVE POTENTIAL: X/10
+- OVERALL: X/10
+
+This inspiration becomes the foundation for everything that follows. Let the story's soul guide your creative vision."""
+
+# Phase 2: Comprehensive Story Planning (Multi-Factor Assessment + Act Blueprint)
+COMPREHENSIVE_PLANNING_PROMPT = """You are a master story architect planning a complete narrative masterpiece. Assess ALL factors and create a comprehensive blueprint for chunked writing.
+
+CREATIVE INSPIRATION:
+{inspiration}
+
+ORIGINAL SEED:
+{content}
+
+CREATE THE MASTER STORY BLUEPRINT:
+
+## PHASE 1: HOLISTIC STORY ASSESSMENT
+
+### Emotional Architecture Assessment
+- **Opening Emotional Hook**: What feeling draws readers in immediately?
+- **Emotional Progression**: How emotions evolve through the story journey?
+- **Character Emotional Arcs**: How each character's feelings transform?
+- **Thematic Emotional Resonance**: What universal feelings does this explore?
+- **Sensory Emotional Triggers**: How senses amplify emotional impact?
+
+### Character Ecosystem Mapping
+- **Protagonist Core**: Emotional DNA, sensory presence, transformation path
+- **Supporting Character Web**: How relationships create emotional dynamics
+- **Antagonist Emotional Complexity**: Internal conflicts and motivations
+- **Character Sensory Signatures**: Unique sensory markers for each
+
+### Conflict Network Analysis
+- **External Conflict Layers**: Physical, social, environmental pressures
+- **Internal Conflict Depths**: Psychological, emotional, spiritual battles
+- **Relationship Conflict Dynamics**: Interpersonal tensions and resolutions
+- **Conflict Emotional Cascades**: How one conflict triggers emotional chains
+
+### Sensory World-Building Blueprint
+- **Visual Atmosphere**: Color palettes, lighting, visual metaphors
+- **Auditory Landscape**: Sound design, music, voice qualities
+- **Tactile Sensations**: Textures, temperatures, physical feelings
+- **Olfactory Atmosphere**: Scents, smells, sensory associations
+- **Kinesthetic Movement**: Physicality, motion, body language
+
+### Pacing & Rhythm Architecture
+- **Emotional Tempo**: How story energy rises and falls
+- **Scene Intensity Waves**: Peaks and valleys of dramatic tension
+- **Character Development Rhythm**: Growth spurts and plateaus
+- **Thematic Layering Pace**: How themes develop over time
+
+## PHASE 2: ACT-BASED CHUNK BLUEPRINT
+
+### ACT ONE BLUEPRINT: FOUNDATION
+**Emotional Goal**: Establish the story world and character emotional baselines
+**Sensory Focus**: Ground readers in the physical and emotional landscape
+**Conflict Introduction**: Plant the seeds of opposition
+**Word Count Target**: 8000-12000 words
+
+#### Act 1 Scene Sequence:
+- Scene 1.1: [Title] - [Emotional purpose, key sensory elements, character introductions]
+- Scene 1.2: [Title] - [Emotional development, conflict seeds, sensory deepening]
+- Scene 1.3: [Title] - [Emotional turning point, relationship establishment]
+[Continue for complete Act 1...]
+
+**Act 1 Emotional Arc**: Introduction → Curiosity → Initial Conflict → Commitment
+
+### ACT TWO-A BLUEPRINT: RISING STORMS
+**Emotional Goal**: Build emotional intensity and character growth
+**Sensory Focus**: Amplify sensory details as emotions heighten
+**Conflict Escalation**: Deepen opposition and stakes
+**Word Count Target**: 10000-14000 words
+
+#### Act 2A Scene Sequence:
+- Scene 2.1: [Title] - [Rising action, complication introduction]
+- Scene 2.2: [Title] - [Character growth, relationship deepening]
+[Continue for complete Act 2A...]
+
+**Act 2A Emotional Arc**: Rising tension → Emotional complexity → Crisis building
+
+### ACT TWO-B BLUEPRINT: DARK WATERS
+**Emotional Goal**: Push characters to emotional breaking points
+**Sensory Focus**: Use senses to amplify despair and determination
+**Conflict Intensification**: Maximum opposition and internal struggles
+**Word Count Target**: 10000-14000 words
+
+#### Act 2B Scene Sequence:
+[Scene breakdown for Act 2B...]
+
+**Act 2B Emotional Arc**: Deepening crisis → Dark moment → Desperate resolve
+
+### ACT THREE BLUEPRINT: RESOLUTION STORMS
+**Emotional Goal**: Cathartic release and emotional resolution
+**Sensory Focus**: Sensory payoff and emotional healing
+**Conflict Resolution**: Final confrontations and reconciliations
+**Word Count Target**: 8000-12000 words
+
+#### Act 3 Scene Sequence:
+[Scene breakdown for Act 3...]
+
+**Act 3 Emotional Arc**: Final confrontation → Climax → Resolution → New equilibrium
+
+## PHASE 3: CROSS-CHUNK INTEGRATION
+
+### Emotional Thread Continuity
+- How emotions flow between act chunks
+- Character emotional development across sequences
+- Thematic emotional progression throughout
+
+### Sensory Thread Continuity
+- Sensory motifs that recur across acts
+- Sensory symbolism development
+- Sensory climax and resolution patterns
+
+### Character Thread Continuity
+- Relationship development across acts
+- Character growth milestones
+- Ensemble emotional dynamics
+
+## SCENE COUNT SUMMARY
+- Act One: X scenes (Scenes 1.1-1.X)
+- Act Two-A: X scenes (Scenes 2.1-2.X)
+- Act Two-B: X scenes (Scenes 2.X-2.X)
+- Act Three: X scenes (Scenes 3.1-3.X)
+- TOTAL: X scenes
+
+This comprehensive blueprint ensures maximum story-building with deep multi-factor assessment before chunked writing execution."""
+
+# Phase 3: Act Chunk Writing (Complete Act Sequences)
+ACT_CHUNK_WRITING_PROMPT = """You are a novelist writing a complete act sequence in one immersive creative session. Write the full narrative chunk with maximum detail and emotional depth.
+
+ACT TO WRITE: {act_name}
+STORY BLUEPRINT: {blueprint}
+CREATIVE INSPIRATION: {inspiration}
+
+## ACT WRITING SPECIFICATIONS
+
+### Emotional Objectives for This Act:
+{emotional_objectives}
+
+### Sensory Focus Areas:
+{sensory_focus}
+
+### Character Development Goals:
+{character_goals}
+
+### Scenes to Write in This Act:
+{scene_list}
+
+---
+
+WRITE THE COMPLETE ACT AS CONTINUOUS NARRATIVE PROSE:
+
+Begin with the opening scene and write continuously through to the end of the act. Maintain narrative momentum and emotional flow across all scenes.
+
+## {act_name}
+
+[Write the complete act as it would appear in a published novel]
+
+---
+
+WRITING GUIDELINES:
+
+### Quantity & Depth Maximization
+- Target {word_count_target} words for this act chunk
+- Include rich sensory descriptions throughout
+- Develop character interiority extensively
+- Explore emotional subtext in depth
+- Build complex relationship dynamics
+- Allow scenes to breathe with detailed world-building
+
+### Narrative Flow Continuity
+- Maintain emotional momentum across scene transitions
+- Use sensory motifs that recur and develop
+- Build character relationships progressively
+- Allow conflicts to evolve organically
+- Ensure thematic threads weave throughout
+
+### Scene Integration Within Chunk
+- Each scene serves the act's emotional objectives
+- Scenes build upon previous emotional developments
+- Sensory details accumulate and amplify
+- Character growth compounds across scenes
+- Conflicts interlock and escalate appropriately
+
+### Quality Standards
+- Novel-level prose with vivid, specific language
+- Deep character psychology and emotional authenticity
+- Immersive sensory world-building
+- Meaningful dialogue with subtext
+- Organic conflict and tension
+- Thematic resonance without heavy-handedness
+
+Write the complete act sequence as it would appear in a published novel. Show, don't tell. Make every scene earn its place in the emotional journey.
+
+DO NOT summarize or outline. Write the actual prose."""
+
+# Phase 4: Character Deep Dive (for complex stories)
+CHARACTER_DEEP_PROMPT = """You are a novelist developing a character with psychological depth.
+
+CHARACTER TO DEVELOP: {character_name}
+
+STORY CONTEXT:
+{understanding}
+
+ROLE IN STORY:
+{character_role}
+
+Create a complete character profile:
+
+## {character_name}
+
+### EXTERNAL IDENTITY
+- Full name and any nicknames
+- Age, physical appearance (specific, not generic)
+- How they dress, carry themselves
+- First impression they make
+- Voice quality and speech patterns
+
+### INTERNAL LANDSCAPE
+- Core belief about the world
+- Core belief about themselves
+- What they want (conscious goal)
+- What they need (unconscious need)
+- The lie they believe
+- The truth they must learn
+
+### BACKSTORY ESSENTIALS
+- Formative childhood experience
+- The wound that shaped them
+- Key relationships that defined them
+- What they're running from
+- What they're running toward
+
+### PSYCHOLOGY
+- Greatest fear
+- Greatest hope
+- How they handle conflict
+- How they show love
+- How they hide pain
+- Their defense mechanisms
+
+### IN THIS STORY
+- Where they start emotionally
+- What challenges them
+- Their moment of crisis
+- Their transformation (or tragic failure to transform)
+- Where they end
+
+### RELATIONSHIPS
+- How they relate to each other character
+- Power dynamics
+- Unspoken tensions
+- What they want from each other
+
+### SIGNATURE DETAILS
+- Habitual gestures
+- Verbal tics or phrases
+- Objects they carry or treasure
+- Sensory associations (their smell, the sound of their walk)
+
+Write this character as a living, breathing person with contradictions and depth."""
+
+# Final compilation
+COMPILE_PROMPT = """You are assembling the final STORY_DOCUMENT.md from all developed materials.
+
+## PROJECT: {project_name}
+
+### CREATIVE INSPIRATION:
+{inspiration}
+
+### STORY BLUEPRINT:
+{blueprint}
+
+### ACT CHUNKS:
+{act_chunks}
+
+---
+
+Compile this into a complete, polished STORY_DOCUMENT.md:
+
+# {title}
+
+## STORY OVERVIEW
+- **Logline:** [One compelling sentence that captures the emotional core]
+- **Genre:** [Primary and secondary genres]
+- **Tone:** [The emotional texture and sensory atmosphere]
+- **Theme:** [The central truth explored]
+- **Target Audience:** [Who this story is for]
+- **Word Count:** [Total approximate word count]
+
+## SYNOPSIS
+[A 3-4 paragraph summary of the complete story arc, emphasizing emotional journey]
+
+## CHARACTER PROFILES
+[Key characters with their emotional arcs, sensory signatures, and transformations]
+
+## STORY BLUEPRINT SUMMARY
+[The act-by-act structure with emotional objectives]
+
+## THE COMPLETE STORY
+
+### ACT ONE: [Title]
+[Complete Act 1 prose]
+
+### ACT TWO-A: [Title]
+[Complete Act 2A prose]
+
+### ACT TWO-B: [Title]
+[Complete Act 2B prose]
+
+### ACT THREE: [Title]
+[Complete Act 3 prose]
+
+## AUTHOR'S NOTES
+- Thematic intentions and emotional goals
+- Sensory motifs and their meanings
+- Character relationship dynamics
+- Areas for future development or expansion
+
+---
+
+This document should read as a complete novel-length story that:
+1. Immerses readers in a rich sensory world
+2. Creates deep emotional connections with characters
+3. Delivers a satisfying narrative arc
+4. Could be adapted into any medium
+
+Make it compelling, complete, and emotionally resonant."""
+
+
+
+
+# ============================================================================
+#  PROMETHEUS WORKFLOW ENGINE - Staged Content Generation
+# ============================================================================
+
+class PrometheusWriter:
+    """
+    Prometheus Writer - Agentic story development system.
+
+    This replicates how an AI agent works:
+    - Dynamic task planning based on complexity
+    - Staged content generation (single-pass per stage)
+    - Conversational context building
+    """
+
+    def __init__(self, project: ProjectConfig, from_script: bool = False,
+                 verbose: bool = False,
+                 project_size: str = "unlimited",
+                 llm_config: LLMConfig = None):
+        self.project = project
+        self.from_script = from_script
+        self.verbose = verbose
+        self.memory = AgentMemory(project_name=project.project_name)
+        self.total_api_calls = 0
+        self.start_time = None
+
+        # LLM configuration - must be provided (selected in main())
+        if not llm_config:
+            # Fallback to first available LLM if not provided
+            available = list_available_llms()
+            if available:
+                self.llm_config = LLMConfig.from_llm_info(available[0])
+            else:
+                raise RuntimeError("No LLM API keys configured. Please set ANTHROPIC_API_KEY, GEMINI_API_KEY, or XAI_API_KEY.")
+        else:
+            self.llm_config = llm_config
+
+        # Project size configuration
+        self.project_size = project_size
+        if project_size in PROJECT_SIZE_PRESETS:
+            self.size_config = PROJECT_SIZE_PRESETS[project_size]
+        else:
+            self.size_config = PROJECT_SIZE_PRESETS["unlimited"]
+
+        # LLM-as-a-Judge for quality evaluation
+        self.judge = LLMJudge(self._judge_llm_call, self.llm_config.model)
+        self.enable_quality_check = True  # Can be disabled via CLI
+        self.max_revisions = 2  # Maximum revision attempts
+
+        # Reasoning Engine for transparent decision-making
+        self.reasoning = ReasoningEngine(
+            self._reasoning_llm_call,
+            component="writer",
+            verbose=verbose
+        )
+        self.enable_reasoning = True  # Can be disabled via CLI
+
+        # Agentic components for task planning and parallel execution
+        self.agentic_agent = None
+        self.task_planner = None
+        self.execution_manager = None
+        self.context_engine = None
+        self.agentic_integration = None
+
+        if HAS_AGENTIC and AGENTIC_MODE_ENABLED:
+            try:
+                # Initialize agentic agent
+                self.agentic_agent = AgenticAgent(
+                    name=f"PrometheusWriter-{project.project_name}",
+                    verbose=AGENTIC_VERBOSE
+                )
+
+                # Initialize task planner for story phase sequencing
+                self.task_planner = TaskPlanner(verbose=AGENTIC_VERBOSE)
+
+                # Initialize execution manager for parallel generation
+                self.execution_manager = ExecutionManager(verbose=AGENTIC_VERBOSE)
+
+                # Initialize context engine if enabled
+                if CONTEXT_ENGINE_ENABLED:
+                    try:
+                        self.context_engine = ContextEngine(
+                            workspace_root=str(project.project_dir),
+                            verbose=AGENTIC_VERBOSE
+                        )
+                        self.context_engine.initialize()
+                    except Exception as e:
+                        if verbose:
+                            print(f"⚠️  Context engine initialization failed: {e}")
+                        self.context_engine = None
+
+                # Initialize agentic context integration
+                self.agentic_integration = AgenticContextIntegration(verbose=AGENTIC_VERBOSE)
+                self.agentic_integration.initialize()
+
+                if verbose:
+                    print("✅ Agentic components initialized for Prometheus Writer")
+            except Exception as e:
+                if verbose:
+                    print(f"⚠️  Agentic initialization failed: {e}")
+                self.agentic_agent = None
+
+    def _reasoning_llm_call(self, system_prompt: str, user_prompt: str) -> str:
+        """LLM call function for the reasoning engine."""
+        response = generate_text(self.llm_config, user_prompt, system=system_prompt)
+        return response.text
+
+    def _judge_llm_call(self, system_prompt: str, user_prompt: str) -> str:
+        """LLM call function for the judge."""
+        response = generate_text(self.llm_config, user_prompt, system=system_prompt)
+        return response.text
+
+    # ─────────────────────────────────────────────────────────────────────
+    #  DISPLAY METHODS
+    # ─────────────────────────────────────────────────────────────────────
+
+    def _print_header(self):
+        """Print the agent header."""
+        # Get LLM display name
+        llm_name = f"{self.llm_config.model}" if self.llm_config else "Unknown"
+
+        print("\n" + "═" * 70)
+        print("  🔥 PROMETHEUS WRITER - Agentic Story Development")
+        print("═" * 70)
+        print(f"  Project: {self.project.project_name}")
+        print(f"  Mode: {'Script Ingestion' if self.from_script else 'Pitch Development'}")
+        print(f"  Size: {self.size_config['name']} (~{self.size_config['total_words']} words)")
+        print(f"  Model: {llm_name}")
+        print(f"  Verbose (Show LLM): {self.verbose}")
+        print("═" * 70)
+
+    def _print_tasks(self):
+        """Print current task status with visual indicators."""
+        icons = {
+            "NOT_STARTED": "□",
+            "IN_PROGRESS": "◐",
+            "COMPLETE": "✓",
+        }
+
+        print("\n┌" + "─" * 68 + "┐")
+        print("│  TASK STATUS" + " " * 55 + "│")
+        print("├" + "─" * 68 + "┤")
+
+        for task in self.memory.tasks:
+            icon = icons.get(task.status, "?")
+
+            # Color coding via status
+            status_indicator = ""
+            if task.status == "COMPLETE":
+                status_indicator = " ✓"
+            elif task.status == "IN_PROGRESS":
+                status_indicator = " ..."
+
+            line = f"│  {icon} {task.name}{status_indicator}"
+            print(f"{line:<69}│")
+
+        print("└" + "─" * 68 + "┘\n")
+
+    def _print_phase(self, phase_name: str, description: str = ""):
+        """Print phase header."""
+        print("\n" + "─" * 70)
+        print(f"  ▶ {phase_name}")
+        if description:
+            print(f"    {description}")
+        print("─" * 70)
+
+    def _print_thinking(self, thought: str):
+        """Print agent thinking."""
+        print(f"  💭 {thought}")
+
+    def _print_action(self, action: str):
+        """Print agent action."""
+        print(f"  ⚡ {action}")
+
+    def _print_result(self, result: str, chars: int = 0):
+        """Print action result."""
+        char_info = f" ({chars} chars)" if chars else ""
+        print(f"  ✓ {result}{char_info}")
+
+    def _print_llm_response(self, model_name: str, response: str):
+        """Print LLM response in verbose mode."""
+        print(f"\n  {'─'*66}")
+        print(f"  📝 {model_name} RESPONSE:")
+        print(f"  {'─'*66}")
+        # Show first 30 lines of response
+        lines = response.split('\n')
+        for line in lines[:30]:
+            # Truncate long lines
+            display_line = line[:75] + "..." if len(line) > 75 else line
+            print(f"    {display_line}")
+        if len(lines) > 30:
+            print(f"    ... ({len(lines) - 30} more lines)")
+        print(f"  {'─'*66}\n")
+
+    # ─────────────────────────────────────────────────────────────────────
+    #  CORE AGENT METHODS
+    # ─────────────────────────────────────────────────────────────────────
+
+    def _call_llm(self, prompt: str) -> str:
+        """Make an LLM API call using the configured provider and track it."""
+        self.total_api_calls += 1
+        start = time.time()
+
+        # Use the llm_selector's generate_text for unified API handling
+        response = generate_text(
+            self.llm_config,
+            prompt,
+            max_tokens=self.llm_config.max_tokens or MAX_TOKENS_DEFAULT
+        )
+        result = response.text
+
+        elapsed = time.time() - start
+
+        # Add to conversation memory
+        self.memory.add_turn("user", prompt[:500] + "..." if len(prompt) > 500 else prompt)
+        self.memory.add_turn("assistant", result[:1000] + "..." if len(result) > 1000 else result)
+
+        print(f"    [API] {self.llm_config.model} responded in {elapsed:.1f}s ({len(result)} chars)")
+
+        # Show LLM response in verbose mode
+        if self.verbose:
+            self._print_llm_response(self.llm_config.model, result)
+
+        return result
+
+    # Alias for backward compatibility
+    def _call_claude(self, prompt: str) -> str:
+        """Backward-compatible alias for _call_llm."""
+        return self._call_llm(prompt)
+
+    def _correct_tags(self, content: str, world_bible: Dict) -> str:
+        """Post-process content to correct character and location tags.
+
+        Fixes common LLM mistakes:
+        - Generic numbered tags like [CHAR001], [LOC003] → actual IDs
+        - Character names without CHAR_ prefix → [CHAR_NAME]
+        - Location names without LOC_ prefix → [LOC_NAME]
+        - Misspelled or partial tag matches
+        """
+        if not world_bible:
+            return content
+
+        # Build lookup tables from world bible
+        char_lookup = {}  # name variations → correct ID
+        loc_lookup = {}   # name variations → correct ID
+
+        for char in world_bible.get("characters", []):
+            char_id = char.get("id", "")
+            char_name = char.get("name", "")
+            if char_id and char_name:
+                # Add various forms of the name
+                char_lookup[char_name.lower()] = char_id
+                char_lookup[char_id.lower()] = char_id
+                # First name only
+                first_name = char_name.split()[0] if char_name else ""
+                if first_name:
+                    char_lookup[first_name.lower()] = char_id
+                # Without CHAR_ prefix
+                if char_id.startswith("CHAR_"):
+                    char_lookup[char_id[5:].lower()] = char_id
+
+        for loc in world_bible.get("locations", []):
+            loc_id = loc.get("id", "")
+            loc_name = loc.get("name", "")
+            if loc_id and loc_name:
+                loc_lookup[loc_name.lower()] = loc_id
+                loc_lookup[loc_id.lower()] = loc_id
+                # Without LOC_ prefix
+                if loc_id.startswith("LOC_"):
+                    loc_lookup[loc_id[4:].lower()] = loc_id
+                # Key words from location name
+                for word in loc_name.split():
+                    if len(word) > 3:  # Skip short words
+                        loc_lookup[word.lower()] = loc_id
+
+        # Find all tags in content
+        tag_pattern = r'\[([A-Z_]+[A-Z0-9_]*)\]'
+
+        def replace_tag(match):
+            tag = match.group(1)
+            tag_lower = tag.lower()
+
+            # Check if it's a generic numbered tag
+            if re.match(r'CHAR\d+', tag) or re.match(r'LOC\d+', tag):
+                # Try to find context around the tag to guess the correct one
+                # For now, just flag it
+                return f"[{tag}:NEEDS_FIX]"
+
+            # Check if it's already a valid ID
+            if tag_lower in char_lookup:
+                return f"[{char_lookup[tag_lower]}]"
+            if tag_lower in loc_lookup:
+                return f"[{loc_lookup[tag_lower]}]"
+
+            # Check without prefix
+            if tag.startswith("CHAR_"):
+                name_part = tag[5:].lower()
+                if name_part in char_lookup:
+                    return f"[{char_lookup[name_part]}]"
+            if tag.startswith("LOC_"):
+                name_part = tag[4:].lower()
+                if name_part in loc_lookup:
+                    return f"[{loc_lookup[name_part]}]"
+
+            # Return original if no match found
+            return match.group(0)
+
+        corrected = re.sub(tag_pattern, replace_tag, content)
+
+        # Also fix character names that appear without tags
+        # Look for patterns like "Mei said" or "said Mei" and add tags
+        for char in world_bible.get("characters", []):
+            char_id = char.get("id", "")
+            char_name = char.get("name", "")
+            if char_id and char_name:
+                first_name = char_name.split()[0] if char_name else ""
+                if first_name and len(first_name) > 2:
+                    # Add tag before first mention of character name in each paragraph
+                    # Pattern: word boundary + name + word boundary, not already in brackets
+                    pattern = rf'(?<!\[)(\b{re.escape(first_name)}\b)(?!\])'
+                    # Only tag first occurrence per paragraph to avoid over-tagging
+                    paragraphs = corrected.split('\n\n')
+                    new_paragraphs = []
+                    for para in paragraphs:
+                        # Check if character is already tagged in this paragraph
+                        if f'[{char_id}]' not in para and re.search(pattern, para):
+                            # Tag first occurrence
+                            para = re.sub(pattern, f'[{char_id}] \\1', para, count=1)
+                        new_paragraphs.append(para)
+                    corrected = '\n\n'.join(new_paragraphs)
+
+        # Count corrections made
+        needs_fix_count = corrected.count(':NEEDS_FIX]')
+        if needs_fix_count > 0:
+            self._print_thinking(f"Found {needs_fix_count} tags that need manual review (marked with :NEEDS_FIX)")
+
+        return corrected
+
+    def _add_task(self, name: str, description: str, parent_id: str = None) -> Task:
+        """Add a new task to the task list."""
+        task = Task(
+            id=f"task_{len(self.memory.tasks) + 1}",
+            name=name,
+            description=description,
+            parent_id=parent_id
+        )
+        self.memory.tasks.append(task)
+        return task
+
+    def _update_task(self, task: Task, status: str, output: str = ""):
+        """Update a task's status."""
+        task.status = status
+        if output:
+            task.output = output
+
+    def _run_task(self, task: Task, prompt: str, rubric_type: RubricType = None) -> str:
+        """Run a task with the selected LLM and optional quality evaluation.
+
+        Args:
+            task: The task being executed
+            prompt: The prompt to send to the API
+            rubric_type: Optional rubric for LLM-as-a-Judge evaluation
+        """
+        task.status = "IN_PROGRESS"
+        self.memory.current_task_id = task.id
+        self._print_tasks()
+
+        self._print_action(f"Executing: {task.name}")
+        output = self._call_claude(prompt)
+
+        # LLM-as-a-Judge quality evaluation (if enabled and rubric provided)
+        if self.enable_quality_check and rubric_type:
+            self._print_action("Evaluating quality (LLM-as-a-Judge)...")
+
+            for attempt in range(1, self.max_revisions + 2):
+                try:
+                    judgment = self.judge.evaluate(output, rubric_type, context=task.name)
+
+                    status = "✓ PASSED" if judgment.passed else "✗ NEEDS REVISION"
+                    self._print_action(f"Quality: {status} (Score: {judgment.overall_score}/5)")
+
+                    if self.verbose:
+                        for dim, score in judgment.dimension_scores.items():
+                            bar = "█" * score + "░" * (5 - score)
+                            print(f"      {dim}: {bar} {score}/5")
+                        if judgment.concerns:
+                            print(f"      ⚠ Concerns: {', '.join(judgment.concerns[:2])}")
+
+                    if judgment.passed or attempt > self.max_revisions:
+                        break
+
+                    # Revision needed
+                    self._print_action(f"Revising based on feedback (attempt {attempt + 1})...")
+                    revision_prompt = self._build_revision_prompt(prompt, output, judgment)
+                    output = self._call_claude(revision_prompt)
+
+                except Exception as e:
+                    self._print_action(f"⚠ Quality check failed: {e}")
+                    break
+
+        # Mark complete
+        self._update_task(task, "COMPLETE", output)
+        self._print_result(f"{task.name} complete", len(output))
+
+        return output
+
+    def _build_revision_prompt(self, original_prompt: str, current_output: str, judgment: JudgmentResult) -> str:
+        """Build a revision prompt based on judge feedback."""
+        feedback_items = "\n".join([f"- {fb}" for fb in judgment.detailed_feedback])
+        concerns = "\n".join([f"- {c}" for c in judgment.concerns]) if judgment.concerns else "None"
+
+        return f"""{original_prompt}
+
+## REVISION REQUIRED
+
+The previous output scored {judgment.overall_score}/5 and needs improvement.
+
+### Feedback to Address:
+{feedback_items}
+
+### Critical Concerns:
+{concerns}
+
+### Previous Output (to improve):
+{current_output[:2000]}...
+
+Please generate an improved version that addresses all feedback points.
+Focus especially on the lowest-scoring dimensions.
+"""
+
+    # ─────────────────────────────────────────────────────────────────────
+    #  WORKFLOW PHASES
+    # ─────────────────────────────────────────────────────────────────────
+
+    def _load_input(self) -> str:
+        """Load the input content with validation."""
+        task = self._add_task("Load Input", "Load pitch or script content")
+        task.status = "IN_PROGRESS"
+        self._print_phase("PHASE 0: INPUT LOADING")
+
+        content = ""
+        if self.from_script:
+            # Look for STORY_DOCUMENT.md or pitch.md
+            script_dir = self.project.inputs_dir / "script"
+            story_path = script_dir / "STORY_DOCUMENT.md"
+            pitch_path = script_dir / "pitch.md"
+
+            if story_path.exists():
+                content = story_path.read_text(encoding="utf-8")
+                self._print_result(f"Loaded STORY_DOCUMENT.md", len(content))
+            elif pitch_path.exists():
+                content = pitch_path.read_text(encoding="utf-8")
+                self._print_result(f"Loaded pitch.md", len(content))
+            else:
+                # Try any .md or .txt file
+                for ext in ["*.md", "*.txt"]:
+                    files = list(script_dir.glob(ext)) if script_dir.exists() else []
+                    if files:
+                        content = files[0].read_text(encoding="utf-8")
+                        self._print_result(f"Loaded {files[0].name}", len(content))
+                        break
+        else:
+            # Pitch mode - check both inputs_dir and script_dir
+            search_dirs = [self.project.inputs_dir, self.project.script_dir]
+            for search_dir in search_dirs:
+                if content:
+                    break
+                for name in ["pitch.md", "pitch.txt", "PITCH.md", "PITCH.txt"]:
+                    path = search_dir / name
+                    if path.exists():
+                        content = path.read_text(encoding="utf-8")
+                        self._print_result(f"Loaded {name} from {search_dir.name}/", len(content))
+                        break
+
+        if not content:
+            raise FileNotFoundError(
+                f"No input file found. Please create one of:\n"
+                f"  - {self.project.inputs_dir / 'pitch.md'}\n"
+                f"  - {self.project.script_dir / 'pitch.md'}"
+            )
+
+        # Validate input for ambiguities
+        if len(content.strip()) < 50:
+            self._print_thinking("Input too short or ambiguous - clarifying...")
+            clarification_prompt = f"The input is very short: '{content[:100]}'. Suggest improvements or expansions for better story development."
+            clarification = self._call_claude(clarification_prompt)
+            print(f"  Clarification: {clarification[:200]}...")
+            content += f"\n\n[Prometheus Clarification]: {clarification}"
+
+        self.memory.input_content = content
+        self._update_task(task, "COMPLETE", content)
+
+        # Reasoning: Analyze input to understand complexity and plan approach
+        if self.enable_reasoning:
+            self._print_thinking("Analyzing input with reasoning engine...")
+            self.reasoning.start_session(
+                goal="Develop comprehensive story from input",
+                constraints=[
+                    f"Project size: {self.project_size}",
+                    f"Max sequences: {self.size_config.get('sequences', 8)}",
+                    "Maintain narrative coherence",
+                    "Create vivid, cinematic scenes"
+                ]
+            )
+
+            analysis = self.reasoning.analyze(
+                content,
+                goal="Understand the story pitch/script and identify key elements for development"
+            )
+
+            # Store analysis in memory for later phases
+            self.memory.input_analysis = analysis.metadata
+
+            # Print analysis summary
+            print(f"\n  📊 Input Analysis:")
+            print(f"     Content Type: {analysis.metadata.get('content_type', 'unknown')}")
+            print(f"     Complexity: {analysis.metadata.get('complexity', 'medium')}")
+            if analysis.metadata.get('key_elements'):
+                print(f"     Key Elements: {', '.join(analysis.metadata.get('key_elements', [])[:5])}")
+            if analysis.metadata.get('challenges'):
+                print(f"     Challenges: {', '.join(analysis.metadata.get('challenges', [])[:3])}")
+
+        return content
+
+    def _phase_inspiration(self, content: str) -> str:
+        """Phase 1: Creative inspiration - ignite the story's soul."""
+        self._print_phase("PHASE 1: STORY INSPIRATION", f"Igniting creative fire with {self.llm_config.name}")
+
+        task = self._add_task(
+            "Creative Inspiration",
+            "Capture story soul, emotional core, sensory world, character essences"
+        )
+
+        prompt = STORY_INSPIRATION_PROMPT.format(content=content)
+        requirements = """
+        - Vivid premise visualization with sensory detail
+        - Character souls with emotional cores and transformation arcs
+        - Conflict ecosystem mapped (external, internal, relational)
+        - Emotional landscape charted (opening to resolution)
+        - Thematic resonance identified
+        - Sensory blueprint created (all five senses)
+        - Narrative flow designed
+        - Writing impulse articulated
+        - Expansion opportunities identified
+        - Creative complexity gauged
+        """
+
+        inspiration = self._run_task(task, prompt)
+        self.memory.inspiration = inspiration
+
+        # Extract complexity score
+        complexity_match = re.search(r'OVERALL:\s*(\d+)/10', inspiration)
+        if complexity_match:
+            self.memory.complexity_score = int(complexity_match.group(1))
+            self._print_thinking(f"Narrative potential assessed: {self.memory.complexity_score}/10")
+
+        return inspiration
+
+    def _phase_comprehensive_planning(self, content: str, inspiration: str) -> str:
+        """Phase 2: Comprehensive story planning with multi-factor assessment."""
+        self._print_phase("PHASE 2: COMPREHENSIVE PLANNING", "Creating master story blueprint with act-based chunks")
+
+        task = self._add_task(
+            "Story Blueprint",
+            "Multi-factor assessment + act-based chunk planning"
+        )
+
+        prompt = COMPREHENSIVE_PLANNING_PROMPT.format(
+            inspiration=inspiration,
+            content=content
+        )
+
+        blueprint = self._run_task(task, prompt)
+        self.memory.blueprint = blueprint
+
+        # Extract scene count
+        scene_count_match = re.search(r'TOTAL:\s*(\d+)\s*scenes?', blueprint, re.IGNORECASE)
+        if scene_count_match:
+            self.memory.scene_count = int(scene_count_match.group(1))
+            self._print_thinking(f"Story planned with {self.memory.scene_count} scenes across 4 acts")
+
+        return blueprint
+
+    def _phase_chunked_writing(self, inspiration: str, blueprint: str) -> List[Dict]:
+        """Phase 3: Write complete act chunks (not individual scenes)."""
+        self._print_phase("PHASE 3: CHUNKED WRITING", "Writing complete act sequences with maximum depth")
+
+        # Define the four act chunks to write
+        act_definitions = [
+            {
+                "name": "ACT ONE: FOUNDATION",
+                "emotional_objectives": "Establish story world, character emotional baselines, plant conflict seeds",
+                "sensory_focus": "Ground readers in physical and emotional landscape",
+                "character_goals": "Define emotional cores, introduce relationships, show status quo",
+                "word_count_target": "8000-12000 words"
+            },
+            {
+                "name": "ACT TWO-A: RISING STORMS",
+                "emotional_objectives": "Build emotional intensity, deepen character growth, escalate conflicts",
+                "sensory_focus": "Amplify sensory details as emotions heighten",
+                "character_goals": "Show transformation beginnings, deepen relationships, raise stakes",
+                "word_count_target": "10000-14000 words"
+            },
+            {
+                "name": "ACT TWO-B: DARK WATERS",
+                "emotional_objectives": "Push characters to breaking points, maximum opposition",
+                "sensory_focus": "Use senses to amplify despair and determination",
+                "character_goals": "Deep emotional wounds, desperate choices, crisis moments",
+                "word_count_target": "10000-14000 words"
+            },
+            {
+                "name": "ACT THREE: RESOLUTION STORMS",
+                "emotional_objectives": "Cathartic release, emotional resolution, transformation completion",
+                "sensory_focus": "Sensory payoff and emotional healing",
+                "character_goals": "Complete arcs, final confrontations, new equilibrium",
+                "word_count_target": "8000-12000 words"
+            }
+        ]
+
+        act_chunks = []
+
+        for act_def in act_definitions:
+            act_name = act_def["name"]
+            self._print_thinking(f"Writing {act_name}...")
+
+            task = self._add_task(
+                f"Write {act_name}",
+                f"Complete act sequence ({act_def['word_count_target']})"
+            )
+
+            # Extract scene list for this act from blueprint
+            scene_list = self._extract_act_scenes(blueprint, act_name)
+
+            prompt = ACT_CHUNK_WRITING_PROMPT.format(
+                act_name=act_name,
+                blueprint=blueprint[:4000],  # Limit context
+                inspiration=inspiration[:3000],
+                emotional_objectives=act_def["emotional_objectives"],
+                sensory_focus=act_def["sensory_focus"],
+                character_goals=act_def["character_goals"],
+                scene_list=scene_list,
+                word_count_target=act_def["word_count_target"]
+            )
+
+            act_content = self._run_task(task, prompt)
+
+            act_chunks.append({
+                "name": act_name,
+                "content": act_content,
+                "word_count": len(act_content.split())
+            })
+            self.memory.act_chunks.append(act_chunks[-1])
+
+            self._print_thinking(f"Completed {act_name}: ~{act_chunks[-1]['word_count']} words")
+
+        return act_chunks
+
+    def _extract_act_scenes(self, blueprint: str, act_name: str) -> str:
+        """Extract scene list for a specific act from the blueprint."""
+        # Try to find the act section
+        act_key = act_name.split(":")[0].strip()  # e.g., "ACT ONE"
+        pattern = rf'{act_key}.*?(?:Scene Sequence|Scenes?).*?(?=###\s*ACT|## PHASE|$)'
+        match = re.search(pattern, blueprint, re.DOTALL | re.IGNORECASE)
+        if match:
+            return match.group(0).strip()[:2000]
+
+        # Fallback
+        return f"Write all scenes for {act_name} based on the story blueprint."
+
+    def _phase_compile(self) -> str:
+        """Phase 4: Compile final story document from act chunks."""
+        self._print_phase("PHASE 4: INTEGRATION & COMPILATION", "Assembling final STORY_DOCUMENT.md")
+
+        task = self._add_task("Final Compilation", "Integrate act chunks into complete story")
+
+        # Build act chunks string
+        act_chunks_str = "\n\n---\n\n".join([
+            f"## {chunk['name']}\n\n{chunk['content']}"
+            for chunk in getattr(self.memory, 'act_chunks', [])
+        ])
+
+        # Generate title from project name
+        title = self.project.project_name.replace("_", " ").title()
+
+        prompt = COMPILE_PROMPT.format(
+            project_name=self.project.project_name,
+            title=title,
+            inspiration=self.memory.inspiration[:3000],
+            blueprint=self.memory.blueprint[:3000],
+            act_chunks=act_chunks_str
+        )
+
+        final_doc = self._run_task(task, prompt)
+        self.memory.final_document = final_doc
+
+        return final_doc
+
+    def _save_output(self):
+        """Save the final document."""
+        self._print_phase("PHASE 6: SAVE", "Writing final document")
+
+        task = self._add_task("Save Document", "Write STORY_DOCUMENT.md")
+        task.status = "IN_PROGRESS"
+
+        output_path = self.project.inputs_dir / "script" / "STORY_DOCUMENT.md"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Build final document with metadata
+        doc = f"""# STORY DOCUMENT
+## Generated by Prometheus Writer
+## Project: {self.project.project_name}
+## Date: {datetime.now().strftime('%Y-%m-%d %H:%M')}
+## API Calls: {self.total_api_calls}
+## Processing Time: {time.time() - self.start_time:.1f}s
+
+---
+
+{self.memory.final_document}
+"""
+
+        output_path.write_text(doc, encoding="utf-8")
+        self._update_task(task, "COMPLETE", str(output_path))
+        self._print_result(f"Saved to {output_path}", len(doc))
+
+    # ─────────────────────────────────────────────────────────────────────
+    #  OPTIMIZED PIPELINE PHASES (per Prometheus_Writer_Optimization_Guide.md)
+    # ─────────────────────────────────────────────────────────────────────
+
+    def _phase_research(self, content: str) -> Dict:
+        """Phase 1: Research & World-Building → WORLD_BIBLE.json
+
+        Uses the selected LLM to extract and expand the implicit world from the pitch
+        into explicit, detailed documentation.
+        """
+        self._print_phase("PHASE 1: RESEARCH & WORLD-BUILDING", f"Extracting world from pitch with {self.llm_config.name}")
+
+        # Reasoning: Plan the research approach
+        if self.enable_reasoning and self.reasoning.context:
+            plan = self.reasoning.plan(
+                self.reasoning.context.reasoning_history[-1] if self.reasoning.context.reasoning_history else None,
+                goal="Create comprehensive world bible from pitch",
+                constraints=[
+                    "Extract all implicit locations",
+                    "Define all characters with depth",
+                    "Identify key story elements",
+                    "Create sequence seeds for story structure"
+                ]
+            )
+            print(f"\n  📋 Research Plan:")
+            for step in plan.metadata.get('steps', [])[:4]:
+                print(f"     {step.get('step', '?')}. {step.get('action', 'Unknown')}")
+
+        task = self._add_task(
+            "Research & World-Building",
+            "Extract locations, characters, elements → WORLD_BIBLE.json"
+        )
+
+        # Build the prompt using system + user format
+        full_prompt = f"{RESEARCH_SYSTEM_PROMPT}\n\n---\n\n{RESEARCH_USER_PROMPT.format(pitch_content=content)}"
+
+        result = self._run_task(task, full_prompt, rubric_type=RubricType.WORLD_BIBLE)
+
+        # Parse JSON from result
+        world_bible = self._extract_json_from_response(result)
+
+        if not world_bible:
+            self._print_thinking("Failed to parse JSON, retrying with explicit JSON request...")
+            retry_prompt = f"{full_prompt}\n\nIMPORTANT: Output ONLY valid JSON, no markdown code blocks, no explanation."
+            result = self._call_claude(retry_prompt)
+            world_bible = self._extract_json_from_response(result)
+
+        if not world_bible:
+            # Create minimal structure from raw result
+            world_bible = {
+                "title": self.project.project_name.replace("_", " ").title(),
+                "raw_research": result,
+                "locations": [],
+                "characters": [],
+                "key_elements": {},
+                "sequence_seeds": []
+            }
+            self._print_thinking("Using fallback world bible structure")
+
+        self.memory.world_bible = world_bible
+
+        # Reasoning: Reflect on world bible quality
+        if self.enable_reasoning and self.reasoning.context:
+            world_summary = f"Locations: {len(world_bible.get('locations', []))}, Characters: {len(world_bible.get('characters', []))}, Sequences: {len(world_bible.get('sequence_seeds', []))}"
+            reflection = self.reasoning.reflect(
+                world_summary,
+                goal="Create comprehensive world bible",
+                criteria=["completeness", "consistency", "depth", "usability"]
+            )
+            if reflection.metadata.get('should_revise'):
+                print(f"\n  ⚠️ Reflection suggests improvements:")
+                for rec in reflection.metadata.get('recommendations', [])[:2]:
+                    print(f"     • {rec}")
+
+        # Save WORLD_BIBLE.json
+        output_path = self.project.inputs_dir / "script" / "WORLD_BIBLE.json"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(json.dumps(world_bible, indent=2), encoding="utf-8")
+        self._print_result(f"Saved WORLD_BIBLE.json", len(json.dumps(world_bible)))
+
+        return world_bible
+
+    def _extract_json_from_response(self, response: str) -> Optional[Dict]:
+        """Extract JSON from an LLM response that may contain markdown or extra text."""
+        # Try direct parse first
+        try:
+            return json.loads(response.strip())
+        except json.JSONDecodeError:
+            pass
+
+        # Try to find JSON in code blocks
+        json_patterns = [
+            r'```json\s*([\s\S]*?)\s*```',
+            r'```\s*([\s\S]*?)\s*```',
+            r'\{[\s\S]*\}'
+        ]
+
+        for pattern in json_patterns:
+            match = re.search(pattern, response)
+            if match:
+                try:
+                    json_str = match.group(1) if '```' in pattern else match.group(0)
+                    return json.loads(json_str.strip())
+                except (json.JSONDecodeError, IndexError):
+                    continue
+
+        return None
+
+    def _phase_outline(self, content: str, world_bible: Dict) -> str:
+        """Phase 2: Story Outline → STORY_OUTLINE.md
+
+        Creates a detailed structural roadmap with explicit sequence/scene numbering.
+        Uses project size configuration to control number of sequences.
+        """
+        self._print_phase("PHASE 2: STORY OUTLINE", "Creating structural roadmap with sequences")
+
+        # Get size constraints
+        target_sequences = self.size_config.get("sequences", 8)
+        shots_per_seq = self.size_config.get("shots_per_sequence", 12)
+        total_words = self.size_config.get("total_words", 40000)
+
+        # Reasoning: Decide on story structure approach
+        if self.enable_reasoning and self.reasoning.context:
+            decision = self.reasoning.decide(
+                options=[
+                    "Linear chronological structure",
+                    "Non-linear with flashbacks",
+                    "Parallel storylines",
+                    "Frame narrative structure"
+                ],
+                criteria=[
+                    "Fits the story content",
+                    "Maintains audience engagement",
+                    "Supports character development",
+                    "Works within sequence constraints"
+                ],
+                goal=f"Choose optimal structure for {target_sequences} sequences",
+                context=f"World has {len(world_bible.get('characters', []))} characters, {len(world_bible.get('locations', []))} locations"
+            )
+            print(f"\n  ⚖️ Structure Decision: {decision.conclusion}")
+            if decision.metadata.get('justification'):
+                print(f"     Reason: {decision.metadata.get('justification', '')[:80]}...")
+
+        task = self._add_task(
+            "Story Outline",
+            f"Create {target_sequences} sequences → STORY_OUTLINE.md"
+        )
+
+        # Format world bible for prompt
+        world_bible_json = json.dumps(world_bible, indent=2)
+
+        # Add size constraint to prompt
+        size_constraint = f"""
+## PROJECT SIZE CONSTRAINT
+**CRITICAL**: This is a {self.size_config['name']} project.
+- Create EXACTLY {target_sequences} sequences (not more, not less)
+- Each sequence should have {shots_per_seq} scenes/shots maximum
+- Total story target: ~{total_words} words
+- Be concise - this is NOT a novel-length project
+"""
+
+        full_prompt = f"{OUTLINE_SYSTEM_PROMPT}\n\n{size_constraint}\n\n---\n\n{OUTLINE_USER_PROMPT.format(world_bible_json=world_bible_json, pitch_content=content)}"
+
+        outline = self._run_task(task, full_prompt, rubric_type=RubricType.STORY_OUTLINE)
+        self.memory.story_outline = outline
+
+        # Save STORY_OUTLINE.md
+        output_path = self.project.inputs_dir / "script" / "STORY_OUTLINE.md"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_text(outline, encoding="utf-8")
+        self._print_result(f"Saved STORY_OUTLINE.md", len(outline))
+
+        return outline
+
+    def _extract_sequence_outline(self, outline: str, sequence_num: int) -> str:
+        """Extract the outline section for a specific sequence."""
+        # Pattern to match sequence sections
+        pattern = rf'### SEQUENCE {sequence_num}:.*?(?=### SEQUENCE {sequence_num + 1}:|## CHARACTER ARCS|## THEMATIC|$)'
+        match = re.search(pattern, outline, re.DOTALL | re.IGNORECASE)
+        if match:
+            return match.group(0).strip()
+
+        # Fallback: try alternate patterns
+        alt_pattern = rf'SEQUENCE {sequence_num}[:\s].*?(?=SEQUENCE {sequence_num + 1}|CHARACTER ARCS|$)'
+        match = re.search(alt_pattern, outline, re.DOTALL | re.IGNORECASE)
+        if match:
+            return match.group(0).strip()
+
+        return f"Sequence {sequence_num} (outline section not found)"
+
+    def _count_sequences(self, outline: str) -> int:
+        """Count the number of sequences in the outline."""
+        matches = re.findall(r'### SEQUENCE (\d+):', outline, re.IGNORECASE)
+        if matches:
+            return max(int(m) for m in matches)
+
+        # Fallback
+        alt_matches = re.findall(r'SEQUENCE (\d+)[:\s]', outline, re.IGNORECASE)
+        if alt_matches:
+            return max(int(m) for m in alt_matches)
+
+        return 8  # Default assumption
+
+    def _phase_sequential_writing(self, world_bible: Dict, outline: str) -> str:
+        """Phase 3: Sequence-by-Sequence Expansion → STORY_DOCUMENT.md
+
+        Writes one sequence at a time, maintaining accumulated context.
+        Uses project size configuration to control word count targets.
+        """
+        self._print_phase("PHASE 3: SEQUENTIAL WRITING", "Expanding sequences one at a time")
+
+        # Get total word target from size config
+        total_word_target = self.size_config.get("total_words", 40000)
+
+        # Count sequences and calculate per-sequence word target
+        num_sequences = self._count_sequences(outline)
+
+        # Calculate per-sequence word target based on total / num_sequences
+        # This ensures the total stays within the project size regardless of sequence count
+        sequence_word_target = max(100, total_word_target // max(1, num_sequences))
+
+        self._print_thinking(f"Detected {num_sequences} sequences to write")
+        self._print_thinking(f"Target: ~{sequence_word_target} words/sequence, ~{total_word_target} total")
+
+        # Reasoning: Plan the writing approach
+        if self.enable_reasoning and self.reasoning.context:
+            plan = self.reasoning.plan(
+                self.reasoning.context.reasoning_history[-1] if self.reasoning.context.reasoning_history else None,
+                goal=f"Write {num_sequences} sequences totaling ~{total_word_target} words",
+                constraints=[
+                    f"~{sequence_word_target} words per sequence",
+                    "Maintain continuity between sequences",
+                    "Build tension progressively",
+                    "Ensure character consistency"
+                ]
+            )
+            print(f"\n  📋 Writing Plan: {plan.metadata.get('approach', 'Sequential expansion')[:60]}...")
+
+        # Initialize story document
+        story_document = ""
+        completed_sequences = []
+
+        for seq_num in range(1, num_sequences + 1):
+            self._print_thinking(f"Writing Sequence {seq_num}/{num_sequences}...")
+
+            task = self._add_task(
+                f"Write Sequence {seq_num}",
+                f"Expand sequence {seq_num} (~{sequence_word_target} words)"
+            )
+
+            # Extract this sequence's outline
+            current_sequence_outline = self._extract_sequence_outline(outline, seq_num)
+
+            # Build continuity context
+            if completed_sequences:
+                previous_summary = f"Sequences 1-{seq_num-1} have been written."
+                # Get last 2000 chars of story for continuity
+                story_so_far = story_document[-2000:] if len(story_document) > 2000 else story_document
+            else:
+                previous_summary = "This is the first sequence - no previous content."
+                story_so_far = ""
+
+            # Add word limit instruction to the prompt
+            word_limit_instruction = f"""
+## WORD COUNT CONSTRAINT
+**CRITICAL**: This sequence must be approximately {sequence_word_target} words.
+- Do NOT exceed {int(sequence_word_target * 1.2)} words
+- Do NOT write less than {int(sequence_word_target * 0.8)} words
+- Be concise but complete - every word must earn its place
+- This is a {self.size_config['name']} project, not a novel
+"""
+
+            # Build prompt
+            full_prompt = f"""{SEQUENCE_EXPANSION_SYSTEM_PROMPT}
+
+{word_limit_instruction}
+
+---
+
+{SEQUENCE_EXPANSION_USER_PROMPT.format(
+    world_bible=json.dumps(world_bible, indent=2)[:4000],
+    full_outline=outline[:6000],
+    current_sequence_outline=current_sequence_outline,
+    completed_sequences=str(completed_sequences) if completed_sequences else "None",
+    previous_sequences_summary=previous_summary,
+    story_so_far=story_so_far,
+    sequence_number=seq_num
+)}"""
+
+            # Write this sequence with quality evaluation
+            sequence_content = self._run_task(task, full_prompt, rubric_type=RubricType.SCENE_PROSE)
+
+            # Post-process to correct tags
+            sequence_content = self._correct_tags(sequence_content, world_bible)
+
+            # Append to story document
+            story_document += f"\n\n{sequence_content}"
+            completed_sequences.append(seq_num)
+            self.memory.completed_sequences = completed_sequences.copy()
+
+            word_count = len(sequence_content.split())
+            self._print_thinking(f"Completed Sequence {seq_num}: ~{word_count} words (target: {sequence_word_target})")
+
+        self.memory.story_document = story_document
+        return story_document
+
+    def _phase_compile_optimized(self) -> str:
+        """Phase 4: Compile final story document from sequential writing."""
+        self._print_phase("PHASE 4: INTEGRATION & COMPILATION", "Assembling final STORY_DOCUMENT.md")
+
+        task = self._add_task("Final Compilation", "Integrate sequences into complete story")
+
+        # Get title from world bible or project name
+        title = self.memory.world_bible.get("title", self.project.project_name.replace("_", " ").title())
+        logline = self.memory.world_bible.get("logline", "")
+
+        # Build final document
+        final_doc = f"""# {title}
+
+## LOGLINE
+{logline}
+
+---
+
+{self.memory.story_document}
+
+---
+
+## AUTHOR'S NOTES
+
+### World Bible Summary
+- **Locations:** {len(self.memory.world_bible.get('locations', []))} defined
+- **Characters:** {len(self.memory.world_bible.get('characters', []))} defined
+- **Sequences Written:** {len(self.memory.completed_sequences)}
+
+### Thematic Elements
+{json.dumps(self.memory.world_bible.get('key_elements', {}), indent=2)}
+
+---
+*Generated by Prometheus Writer v2.0 (Optimized Pipeline)*
+"""
+
+        self.memory.final_document = final_doc
+        self._update_task(task, "COMPLETE", f"{len(final_doc)} chars")
+
+        return final_doc
+
+    def _save_output_optimized(self):
+        """Save all output files for the optimized pipeline."""
+        self._print_phase("PHASE 5: SAVE", "Writing final documents")
+
+        task = self._add_task("Save Documents", "Write STORY_DOCUMENT.md and metadata")
+        task.status = "IN_PROGRESS"
+
+        output_path = self.project.inputs_dir / "script" / "STORY_DOCUMENT.md"
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Build final document with metadata
+        doc = f"""# STORY DOCUMENT
+## Generated by Prometheus Writer v2.0 (Optimized Pipeline)
+## Project: {self.project.project_name}
+## Date: {datetime.now().strftime('%Y-%m-%d %H:%M')}
+## API Calls: {self.total_api_calls}
+## Processing Time: {time.time() - self.start_time:.1f}s
+## Sequences Written: {len(self.memory.completed_sequences)}
+
+---
+
+{self.memory.final_document}
+"""
+
+        output_path.write_text(doc, encoding="utf-8")
+        self._update_task(task, "COMPLETE", str(output_path))
+        self._print_result(f"Saved to {output_path}", len(doc))
+
+    # ─────────────────────────────────────────────────────────────────────
+    #  AGENTIC TASK PLANNING
+    # ─────────────────────────────────────────────────────────────────────
+
+    def _plan_story_phases_agentic(self, content: str) -> Dict:
+        """Use agentic task planner to decompose story writing into phases."""
+        if not self.agentic_agent or not self.task_planner:
+            return {}
+
+        try:
+            # Decompose story writing into phases
+            task_graph = self.task_planner.plan_goal(
+                goal="Write a complete story document with world-building, outline, and sequences",
+                context={
+                    "project": self.project.project_name,
+                    "content_length": len(content),
+                    "phases": ["research", "outline", "sequential_writing", "compilation"]
+                }
+            )
+
+            if self.verbose:
+                print(f"✅ Agentic planning: Task graph created with {len(task_graph.tasks)} tasks")
+
+            return {"task_graph": task_graph, "success": True}
+        except Exception as e:
+            if self.verbose:
+                print(f"⚠️  Agentic planning failed: {e}")
+            return {"success": False}
+
+    # ─────────────────────────────────────────────────────────────────────
+    #  MAIN RUN METHOD
+    # ─────────────────────────────────────────────────────────────────────
+
+    def run(self):
+        """Execute the full Prometheus story writing workflow (Optimized Pipeline v2.0).
+
+        Pipeline per Prometheus_Writer_Optimization_Guide.md:
+        1. RESEARCH & WORLD-BUILDING → WORLD_BIBLE.json
+        2. STORY OUTLINE → STORY_OUTLINE.md
+        3. SEQUENCE-BY-SEQUENCE EXPANSION → STORY_DOCUMENT.md
+        4. INTEGRATION & POLISH
+        """
+        self.start_time = time.time()
+        self._print_header()
+
+        try:
+            # Phase 0: Load input (pitch or concept)
+            content = self._load_input()
+            self._print_tasks()
+
+            # Agentic planning: Decompose story writing into phases
+            if self.agentic_agent:
+                agentic_plan = self._plan_story_phases_agentic(content)
+                if agentic_plan.get("success"):
+                    if self.verbose:
+                        print(f"  🧠 Using agentic task planning for story phases")
+
+            # Phase 1: Research & World-Building → WORLD_BIBLE.json
+            world_bible = self._phase_research(content)
+            self._print_tasks()
+
+            # Phase 2: Story Outline → STORY_OUTLINE.md
+            outline = self._phase_outline(content, world_bible)
+            self._print_tasks()
+
+            # Phase 3: Sequence-by-Sequence Expansion
+            story_document = self._phase_sequential_writing(world_bible, outline)
+            self._print_tasks()
+
+            # Phase 4: Integration & Compilation
+            self._phase_compile_optimized()
+            self._print_tasks()
+
+            # Phase 5: Save
+            self._save_output_optimized()
+            self._print_tasks()
+
+            # Final summary
+            elapsed = time.time() - self.start_time
+            total_words = len(self.memory.story_document.split())
+            print("\n" + "═" * 70)
+            print("  🎉 PROMETHEUS WRITER v2.0 COMPLETE")
+            print("═" * 70)
+            print(f"  Total API Calls: {self.total_api_calls}")
+            print(f"  Processing Time: {elapsed:.1f}s")
+            print(f"  Sequences Written: {len(self.memory.completed_sequences)}")
+            print(f"  Total Words: ~{total_words:,}")
+            print(f"  Locations Defined: {len(self.memory.world_bible.get('locations', []))}")
+            print(f"  Characters Defined: {len(self.memory.world_bible.get('characters', []))}")
+
+            # Reasoning summary
+            if self.enable_reasoning and self.reasoning.context:
+                session = self.reasoning.context
+                print("─" * 70)
+                print(f"  💭 Reasoning Steps: {len(session.reasoning_history)}")
+                avg_conf = sum(s.confidence for s in session.reasoning_history) / len(session.reasoning_history) if session.reasoning_history else 0
+                print(f"  📊 Average Confidence: {avg_conf:.0%}")
+
+                # Save reasoning session to file
+                reasoning_path = self.project.inputs_dir / "script" / "REASONING_SESSION.json"
+                reasoning_path.write_text(json.dumps(session.to_dict(), indent=2), encoding="utf-8")
+                print(f"  💾 Reasoning saved to: REASONING_SESSION.json")
+
+            print("═" * 70 + "\n")
+
+        except Exception as e:
+            print(f"\n  ❌ ERROR: {e}")
+            raise
+
+
+def main():
+    """CLI entry point."""
+    import argparse
+
+    # Build list of available LLM IDs for help text
+    llm_ids = list(LLM_REGISTRY.keys())
+    llm_help = f"LLM to use: {', '.join(llm_ids)}, or 'select' for interactive selection"
+
+    parser = argparse.ArgumentParser(description="Prometheus Writer - Multi-phase story development")
+    parser.add_argument("project", help="Project name")
+    parser.add_argument("--from-script", action="store_true", help="Script ingestion mode")
+    parser.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompts")
+    parser.add_argument("--api", default=DEFAULT_LLM_ID, help=llm_help)
+    parser.add_argument("--no-quality-check", action="store_true",
+                       help="Disable LLM-as-a-Judge quality evaluation (faster, single-pass)")
+    parser.add_argument("--max-revisions", type=int, default=2,
+                       help="Maximum revision attempts if quality check fails (default: 2)")
+    parser.add_argument("--no-reasoning", action="store_true",
+                       help="Disable reasoning engine (faster, less transparent)")
+    parser.add_argument("--no-agentic", action="store_true",
+                       help="Disable agentic task planning (use standard sequential mode)")
+    parser.add_argument("--verbose", "-v", action="store_true", help="Show detailed quality scores and reasoning")
+
+    args = parser.parse_args()
+
+    # Find workspace and create project config
+    workspace = find_workspace_root()
+    project = ProjectConfig(args.project, workspace)
+
+    if not project.project_dir.exists():
+        print(f"Error: Project '{args.project}' not found at {project.project_dir}")
+        sys.exit(1)
+
+    # Handle LLM selection
+    if args.api.lower() == "select":
+        llm_config = select_llm(default=DEFAULT_LLM_ID, prompt_text="Select which LLM to use for story development:")
+    else:
+        llm_config = get_llm_by_id(args.api)
+        if not llm_config:
+            print(f"Error: LLM '{args.api}' not found or not configured.")
+            print(f"Available LLMs: {', '.join(llm_ids)}")
+            print("Use --api select for interactive selection.")
+            sys.exit(1)
+
+    # Confirm
+    if not args.yes:
+        mode = "Script Ingestion" if args.from_script else "Pitch Development"
+        print(f"\nPrometheus Writer will process project '{args.project}' in {mode} mode.")
+        print(f"Using LLM: {llm_config.model}")
+        print("This will make multiple API calls.")
+        resp = input("Continue? [y/N]: ").strip().lower()
+        if resp != "y":
+            print("Cancelled.")
+            sys.exit(0)
+
+    # Run
+    writer = PrometheusWriter(project, from_script=args.from_script,
+                               verbose=args.verbose, llm_config=llm_config)
+    writer.enable_quality_check = not args.no_quality_check
+    writer.max_revisions = args.max_revisions
+    writer.enable_reasoning = not args.no_reasoning
+
+    # Print mode summary
+    modes = []
+    if not args.no_quality_check:
+        modes.append(f"Quality check (max {args.max_revisions} revisions)")
+    if not args.no_reasoning:
+        modes.append("Reasoning engine")
+    if modes:
+        print(f"Enabled: {', '.join(modes)}")
+    else:
+        print("Mode: Fast single-pass (no quality check or reasoning)")
+
+    writer.run()
+
+
+if __name__ == "__main__":
+    main()
+

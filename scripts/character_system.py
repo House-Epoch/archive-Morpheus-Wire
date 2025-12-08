@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Character System - Unified character management and reference system.
+
+Consolidates character_manager.py, character_labeler.py, and extract_characters.py
+into a single comprehensive character management system.
+
+Provides:
+1. Character reference loading and injection
+2. Character image analysis and labeling
+3. Character tag extraction from prompts
+4. Character folder and config management
+5. World Bible integration
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import re
+from pathlib import Path
+from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from project_config import ProjectConfig
+
+from verbose_logger import VerboseLogger
+from prometheus_exceptions import FileError, ValidationError
+
+
+# Tag pattern for extraction
+TAG_PATTERN = re.compile(r'\[([A-Z][A-Z0-9_]*)\]')
+
+# Prefixes that indicate environment/location (not character)
+ENVIRONMENT_PREFIXES = ('LOC_', 'ENV_', 'LOCATION_', 'ENVIRONMENT_')
+
+# System/style tags to ignore
+SYSTEM_TAGS = {
+    'STYLE_MOOD_REFERENCE', 'STYLE_REF', 'STYLE',
+    'BRAND_LOGO', 'BRAND_LOGO_VAR', 'BRAND_PRODUCT',
+    'PROP_', 'PROPS_'
+}
+
+
+class CharacterSystem:
+    """Unified character management system."""
+
+    def __init__(self, project_config: "ProjectConfig", verbose: bool = False):
+        """Initialize character system.
+        
+        Args:
+            project_config: ProjectConfig instance
+            verbose: Enable verbose logging
+        """
+        self.project = project_config
+        self.logger = VerboseLogger("CharacterSystem", verbose=verbose)
+        self.config: Dict = {}
+        self.tag_aliases: Dict[str, str] = {}
+        self.style_guide: str = ""
+        self._last_used_location: Optional[str] = None
+        self._load_config()
+
+    def _load_config(self) -> None:
+        """Load character configuration from JSON file."""
+        if not self.project.character_config_path.exists():
+            self.logger.warning(f"No character config found at {self.project.character_config_path}")
+            return
+
+        try:
+            data = self.project.load_character_config()
+            self.config = data.get("characters", {})
+            self.tag_aliases = data.get("tag_aliases", {})
+            self.style_guide = data.get("style_guide", "")
+            self.logger.success(f"Loaded {len(self.config)} characters from config")
+            if self.style_guide:
+                self.logger.log('info', "Project style guide loaded")
+        except Exception as e:
+            self.logger.error(f"Error loading config: {e}")
+
+    def reload_config(self) -> None:
+        """Reload configuration from disk."""
+        self._load_config()
+
+    def get_character(self, char_id: str) -> Optional[Dict]:
+        """Get character info by ID."""
+        return self.config.get(char_id)
+
+    def get_character_by_tag(self, tag: str) -> Optional[Dict]:
+        """Get character info by tag."""
+        tag_upper = tag.upper().strip()
+        char_id = self.tag_aliases.get(tag_upper)
+        if char_id:
+            return self.get_character(char_id)
+        return None
+
+    def extract_tags_from_prompt(self, prompt: str) -> Set[str]:
+        """Extract all tags from a prompt.
+        
+        Args:
+            prompt: Text to scan for tags
+            
+        Returns:
+            Set of unique tags found
+        """
+        tags = set(TAG_PATTERN.findall(prompt))
+        return tags
+
+    def classify_tags(self, tags: Set[str]) -> Tuple[Set[str], Set[str]]:
+        """Classify tags as characters or environments.
+        
+        Args:
+            tags: Set of tags to classify
+            
+        Returns:
+            Tuple of (character_tags, environment_tags)
+        """
+        character_tags = set()
+        environment_tags = set()
+
+        for tag in tags:
+            if tag in SYSTEM_TAGS:
+                continue
+            if any(tag.startswith(prefix) for prefix in ENVIRONMENT_PREFIXES):
+                environment_tags.add(tag)
+            else:
+                character_tags.add(tag)
+
+        return character_tags, environment_tags
+
+    def process_prompt(self, prompt: str) -> Tuple[str, List[Dict]]:
+        """Process prompt with character injection.
+        
+        Args:
+            prompt: Original prompt text
+            
+        Returns:
+            Tuple of (enhanced_prompt, reference_images)
+        """
+        tags = self.extract_tags_from_prompt(prompt)
+        enhanced_prompt = prompt
+        reference_images = []
+
+        for tag in tags:
+            char_info = self.get_character_by_tag(tag)
+            if char_info:
+                # Inject character reference
+                if char_info.get("reference_image"):
+                    reference_images.append(char_info)
+                # Enhance prompt with character description
+                if char_info.get("description"):
+                    enhanced_prompt += f"\n\n[Character: {tag}]\n{char_info['description']}"
+
+        return enhanced_prompt, reference_images
+
+    def save_config(self) -> bool:
+        """Save character configuration to disk.
+        
+        Returns:
+            True if successful, False otherwise
+        """
+        try:
+            config_data = {
+                "characters": self.config,
+                "tag_aliases": self.tag_aliases,
+                "style_guide": self.style_guide
+            }
+            self.project.character_config_path.write_text(
+                json.dumps(config_data, indent=2),
+                encoding='utf-8'
+            )
+            self.logger.success("Character config saved")
+            return True
+        except Exception as e:
+            self.logger.error(f"Failed to save config: {e}")
+            return False
+

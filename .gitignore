@@ -1,0 +1,100 @@
+# ============================================================================
+# PROMETHEUS DIRECTOR - GITIGNORE
+# ============================================================================
+
+# User Projects (all project folders in /projects directory)
+projects/
+!projects/.gitkeep
+
+# Python Cache and Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+venv/
+ENV/
+env/
+.venv
+
+# IDE and Editor Files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.sublime-project
+*.sublime-workspace
+
+# OS Files
+Thumbs.db
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Logs
+*.log
+logs/
+scripts/logs/
+
+# API Keys and Secrets
+.env
+.env.local
+.env.*.local
+secrets.json
+api_keys.txt
+
+# Temporary Files
+*.tmp
+*.temp
+*.bak
+*.backup
+*.swp
+*.swo
+
+# Documentation Files (Phase/Optimization docs - these are reference only)
+scripts/PHASE_*.md
+scripts/OPTIMIZATION_*.md
+scripts/OPTIMIZATION_COMPLETE_SUMMARY.md
+scripts/OPTIMIZATION_PHASES_*.md
+scripts/AGENTIC_COMPONENTS_LOGGING_STATUS.md
+scripts/ARCHIVE_AND_DRAGDROP_IMPLEMENTATION.md
+scripts/ARCHIVING_GUARANTEE_AND_DRAGDROP.md
+scripts/CHAT_BOX_*.md
+scripts/GUI_*.md
+scripts/LEGACY_CODE_REMOVED.md
+scripts/MESSAGE_BUBBLE_WIDTH_FIX.md
+scripts/NEW_UTILITIES_QUICK_START.md
+scripts/REFERENCES_AND_CHAT_IMPROVEMENTS.md
+scripts/SPINNER_GEOMETRY_MANAGER_FIX.md
+scripts/UI_VERIFICATION_COMPLETE.md
+
+# Image Files (templates and references)
+scripts/*.png
+scripts/*.jpg
+scripts/*.jpeg
+
+# Keep actual source code and tests
+!scripts/*.py
+!scripts/gui/
+!scripts/tests/
+

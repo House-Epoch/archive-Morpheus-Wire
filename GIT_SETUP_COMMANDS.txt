@@ -1,0 +1,81 @@
+# Git Setup Commands for Prometheus Director
+
+## Step 1: Install Git
+Download and install from: https://git-scm.com/download/win
+(Choose "Use Git from the Windows Command Prompt" during installation)
+
+## Step 2: Configure Git (First Time Only)
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "your.email@example.com"
+```
+
+## Step 3: Initialize Repository
+```bash
+cd "C:\Users\Nikoles\Documents\Prometheus Director"
+git init
+```
+
+## Step 4: Add Remote Repository
+```bash
+git remote add origin https://github.com/YellowjacketXVI/Prometheus-Editor.git
+```
+
+## Step 5: Add All Files (respecting .gitignore)
+```bash
+git add .
+```
+
+## Step 6: Create Initial Commit
+```bash
+git commit -m "Initial commit: Prometheus Director with agentic components and GUI"
+```
+
+## Step 7: Rename Branch to Main
+```bash
+git branch -M main
+```
+
+## Step 8: Push to GitHub
+```bash
+git push -u origin main
+```
+
+## Subsequent Pushes
+After the initial setup, use:
+```bash
+git add .
+git commit -m "Your commit message"
+git push
+```
+
+## What Gets Ignored
+The .gitignore file excludes:
+- /projects/ directory (user project files)
+- scripts/PHASE_*.md (documentation)
+- scripts/OPTIMIZATION_*.md (documentation)
+- scripts/*.png, *.jpg (template images)
+- __pycache__/ (Python cache)
+- .env (API keys)
+- logs/ (runtime logs)
+
+## What Gets Included
+- All Python source files (scripts/*.py)
+- GUI components (scripts/gui/)
+- Tests (scripts/test_*.py)
+- README.md, SETUP.md, LICENSE
+- requirements.txt
+
+## Verify Setup
+```bash
+git status          # Check what will be committed
+git log --oneline   # View commit history
+git remote -v       # Verify remote URL
+```
+
+## Notes
+- The .gitignore file is already created in the root directory
+- User projects in /projects/ will NOT be uploaded
+- Documentation files (PHASE_4, OPTIMIZATION_*) will NOT be uploaded
+- All source code and tests WILL be uploaded
+
