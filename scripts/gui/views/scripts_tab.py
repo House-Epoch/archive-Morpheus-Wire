@@ -196,10 +196,10 @@ class ScriptsTab(ctk.CTkFrame):
         self.context_menu.add_command(label="🔄 Regenerate Image...", command=self._on_regenerate_image)
 
     def _create_world_view(self, parent) -> None:
-        """Create the world bible table view with characters, locations, and props."""
+        """Create the world bible view with parsed text sections."""
         import json
 
-        # Header with tabs for different entity types
+        # Header
         header = ctk.CTkFrame(parent, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=10, pady=10)
         header.grid_columnconfigure(0, weight=1)
@@ -210,23 +210,23 @@ class ScriptsTab(ctk.CTkFrame):
         )
         title.grid(row=0, column=0, sticky="w")
 
-        # Entity type selector
-        self.world_type_tabs = ctk.CTkSegmentedButton(
+        # Section selector
+        self.world_section_tabs = ctk.CTkSegmentedButton(
             header,
-            values=["Characters", "Locations", "Props"],
-            command=self._on_world_type_changed,
+            values=["Overview", "Characters", "Locations", "Props", "Elements"],
+            command=self._on_world_section_changed,
             corner_radius=6
         )
-        self.world_type_tabs.set("Characters")
-        self.world_type_tabs.grid(row=0, column=1, sticky="e", padx=(10, 0))
+        self.world_section_tabs.set("Overview")
+        self.world_section_tabs.grid(row=0, column=1, sticky="e", padx=(10, 0))
 
-        # Scrollable table frame
-        self.world_table_frame = ctk.CTkScrollableFrame(parent)
-        self.world_table_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
-        self.world_table_frame.grid_columnconfigure(0, weight=1)
+        # Scrollable content frame
+        self.world_content_frame = ctk.CTkScrollableFrame(parent)
+        self.world_content_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
+        self.world_content_frame.grid_columnconfigure(0, weight=1)
 
         self.world_data = {}  # Store loaded world bible data
-        self.world_current_type = "characters"
+        self.world_current_section = "overview"
 
     def _create_footer(self) -> None:
         """Create footer with save button."""
@@ -381,12 +381,12 @@ Write your story concept here. Include:
         import json
 
         # Clear previous data
-        for widget in self.world_table_frame.winfo_children():
+        for widget in self.world_content_frame.winfo_children():
             widget.destroy()
 
         if not self.current_project:
             label = ctk.CTkLabel(
-                self.world_table_frame, text="No project loaded",
+                self.world_content_frame, text="No project loaded",
                 text_color="gray"
             )
             label.pack(padx=10, pady=10)
@@ -395,7 +395,7 @@ Write your story concept here. Include:
         world_bible_path = self.current_project.script_dir / "WORLD_BIBLE.json"
         if not world_bible_path.exists():
             label = ctk.CTkLabel(
-                self.world_table_frame,
+                self.world_content_frame,
                 text="No WORLD_BIBLE.json found.\n\nRun Prometheus Writer to generate the world bible.",
                 text_color="gray"
             )
@@ -407,139 +407,251 @@ Write your story concept here. Include:
             with open(world_bible_path, 'r', encoding='utf-8') as f:
                 self.world_data = json.load(f)
             self.status_label.configure(text="🌍 WORLD_BIBLE.json", text_color="gray")
-            self._display_world_table()
+            self._display_world_section()
         except Exception as e:
             label = ctk.CTkLabel(
-                self.world_table_frame,
+                self.world_content_frame,
                 text=f"Error loading WORLD_BIBLE.json:\n{e}",
                 text_color="red"
             )
             label.pack(padx=10, pady=10)
 
-    def _on_world_type_changed(self, value: str) -> None:
-        """Handle world entity type change."""
-        type_map = {"Characters": "characters", "Locations": "locations", "Props": "props"}
-        self.world_current_type = type_map.get(value, "characters")
-        self._display_world_table()
+    def _on_world_section_changed(self, value: str) -> None:
+        """Handle world section change."""
+        section_map = {
+            "Overview": "overview",
+            "Characters": "characters",
+            "Locations": "locations",
+            "Props": "props",
+            "Elements": "elements"
+        }
+        self.world_current_section = section_map.get(value, "overview")
+        self._display_world_section()
 
-    def _display_world_table(self) -> None:
-        """Display the world bible table for current entity type."""
+    def _display_world_section(self) -> None:
+        """Display the world bible section as formatted text."""
         # Clear previous widgets
-        for widget in self.world_table_frame.winfo_children():
+        for widget in self.world_content_frame.winfo_children():
             widget.destroy()
 
         if not self.world_data:
             return
 
-        entities = self.world_data.get(self.world_current_type, [])
-        if not entities:
+        if self.world_current_section == "overview":
+            self._display_overview()
+        elif self.world_current_section == "characters":
+            self._display_characters()
+        elif self.world_current_section == "locations":
+            self._display_locations()
+        elif self.world_current_section == "props":
+            self._display_props()
+        elif self.world_current_section == "elements":
+            self._display_elements()
+
+    def _display_overview(self) -> None:
+        """Display overview section."""
+        # Title
+        if self.world_data.get("title"):
+            title_label = ctk.CTkLabel(
+                self.world_content_frame,
+                text=self.world_data["title"],
+                font=ctk.CTkFont(size=16, weight="bold")
+            )
+            title_label.pack(anchor="w", padx=10, pady=(10, 5))
+
+        # Logline
+        if self.world_data.get("logline"):
+            logline_label = ctk.CTkLabel(
+                self.world_content_frame,
+                text="Logline:",
+                font=ctk.CTkFont(size=12, weight="bold")
+            )
+            logline_label.pack(anchor="w", padx=10, pady=(10, 2))
+
+            logline_text = ctk.CTkLabel(
+                self.world_content_frame,
+                text=self.world_data["logline"],
+                wraplength=600,
+                justify="left"
+            )
+            logline_text.pack(anchor="w", padx=20, pady=(0, 10))
+
+        # Genre
+        if self.world_data.get("genre"):
+            genre_label = ctk.CTkLabel(
+                self.world_content_frame,
+                text="Genre:",
+                font=ctk.CTkFont(size=12, weight="bold")
+            )
+            genre_label.pack(anchor="w", padx=10, pady=(10, 2))
+
+            genre_text = ctk.CTkLabel(
+                self.world_content_frame,
+                text=", ".join(self.world_data["genre"]) if isinstance(self.world_data["genre"], list) else str(self.world_data["genre"]),
+                wraplength=600,
+                justify="left"
+            )
+            genre_text.pack(anchor="w", padx=20, pady=(0, 10))
+
+        # Tone
+        if self.world_data.get("tone"):
+            tone_label = ctk.CTkLabel(
+                self.world_content_frame,
+                text="Tone:",
+                font=ctk.CTkFont(size=12, weight="bold")
+            )
+            tone_label.pack(anchor="w", padx=10, pady=(10, 2))
+
+            tone_text = ctk.CTkLabel(
+                self.world_content_frame,
+                text=", ".join(self.world_data["tone"]) if isinstance(self.world_data["tone"], list) else str(self.world_data["tone"]),
+                wraplength=600,
+                justify="left"
+            )
+            tone_text.pack(anchor="w", padx=20, pady=(0, 10))
+
+        # Temporal Setting
+        if self.world_data.get("temporal_setting"):
+            temporal = self.world_data["temporal_setting"]
+            temporal_label = ctk.CTkLabel(
+                self.world_content_frame,
+                text="Temporal Setting:",
+                font=ctk.CTkFont(size=12, weight="bold")
+            )
+            temporal_label.pack(anchor="w", padx=10, pady=(10, 2))
+
+            if isinstance(temporal, dict):
+                if temporal.get("era"):
+                    era_text = ctk.CTkLabel(
+                        self.world_content_frame,
+                        text=f"Era: {temporal['era']}",
+                        wraplength=600,
+                        justify="left"
+                    )
+                    era_text.pack(anchor="w", padx=20, pady=2)
+                if temporal.get("duration"):
+                    duration_text = ctk.CTkLabel(
+                        self.world_content_frame,
+                        text=f"Duration: {temporal['duration']}",
+                        wraplength=600,
+                        justify="left"
+                    )
+                    duration_text.pack(anchor="w", padx=20, pady=2)
+
+    def _display_characters(self) -> None:
+        """Display characters section."""
+        characters = self.world_data.get("characters", [])
+        if not characters:
             label = ctk.CTkLabel(
-                self.world_table_frame,
-                text=f"No {self.world_current_type} defined",
+                self.world_content_frame,
+                text="No characters defined",
                 text_color="gray"
             )
             label.pack(padx=10, pady=10)
             return
 
-        # Create table header
-        self._create_world_table_header()
+        for char in characters:
+            self._create_entity_box(char, "character")
 
-        # Create rows for each entity
-        for entity in entities:
-            self._create_world_table_row(entity)
+    def _display_locations(self) -> None:
+        """Display locations section."""
+        locations = self.world_data.get("locations", [])
+        if not locations:
+            label = ctk.CTkLabel(
+                self.world_content_frame,
+                text="No locations defined",
+                text_color="gray"
+            )
+            label.pack(padx=10, pady=10)
+            return
 
-    def _create_world_table_header(self) -> None:
-        """Create the table header row."""
-        header_frame = ctk.CTkFrame(self.world_table_frame, fg_color=("gray85", "gray25"))
-        header_frame.pack(fill="x", padx=5, pady=(0, 5))
-        header_frame.grid_columnconfigure(0, weight=1)
-        header_frame.grid_columnconfigure(1, weight=2)
-        header_frame.grid_columnconfigure(2, weight=3)
+        for loc in locations:
+            self._create_entity_box(loc, "location")
 
-        # ID column
-        id_label = ctk.CTkLabel(
-            header_frame, text="ID",
-            font=ctk.CTkFont(size=11, weight="bold"),
-            text_color=("gray10", "gray90")
+    def _display_props(self) -> None:
+        """Display props section."""
+        props = self.world_data.get("props", [])
+        if not props:
+            label = ctk.CTkLabel(
+                self.world_content_frame,
+                text="No props defined",
+                text_color="gray"
+            )
+            label.pack(padx=10, pady=10)
+            return
+
+        for prop in props:
+            self._create_entity_box(prop, "prop")
+
+    def _display_elements(self) -> None:
+        """Display key elements section."""
+        elements = self.world_data.get("key_elements", {})
+        if not elements:
+            label = ctk.CTkLabel(
+                self.world_content_frame,
+                text="No key elements defined",
+                text_color="gray"
+            )
+            label.pack(padx=10, pady=10)
+            return
+
+        for key, value in elements.items():
+            section_label = ctk.CTkLabel(
+                self.world_content_frame,
+                text=key.replace("_", " ").title(),
+                font=ctk.CTkFont(size=12, weight="bold")
+            )
+            section_label.pack(anchor="w", padx=10, pady=(10, 2))
+
+            value_text = ctk.CTkLabel(
+                self.world_content_frame,
+                text=str(value),
+                wraplength=600,
+                justify="left"
+            )
+            value_text.pack(anchor="w", padx=20, pady=(0, 10))
+
+    def _create_entity_box(self, entity: dict, entity_type: str) -> None:
+        """Create a text box for an entity (character, location, or prop)."""
+        # Entity header with name and ID
+        header_text = f"{entity.get('name', 'Unknown')} [{entity.get('id', 'N/A')}]"
+        header_label = ctk.CTkLabel(
+            self.world_content_frame,
+            text=header_text,
+            font=ctk.CTkFont(size=12, weight="bold")
         )
-        id_label.grid(row=0, column=0, padx=10, pady=8, sticky="w")
+        header_label.pack(anchor="w", padx=10, pady=(10, 5))
 
-        # Name column
-        name_label = ctk.CTkLabel(
-            header_frame, text="Name",
-            font=ctk.CTkFont(size=11, weight="bold"),
-            text_color=("gray10", "gray90")
-        )
-        name_label.grid(row=0, column=1, padx=10, pady=8, sticky="w")
+        # Description
+        if entity.get("description"):
+            desc_label = ctk.CTkLabel(
+                self.world_content_frame,
+                text=entity["description"],
+                wraplength=600,
+                justify="left"
+            )
+            desc_label.pack(anchor="w", padx=20, pady=(0, 5))
 
-        # Description column
-        desc_label = ctk.CTkLabel(
-            header_frame, text="Description",
-            font=ctk.CTkFont(size=11, weight="bold"),
-            text_color=("gray10", "gray90")
-        )
-        desc_label.grid(row=0, column=2, padx=10, pady=8, sticky="w")
+        # Visual keywords
+        if entity.get("visual_keywords"):
+            keywords_text = "Visual Keywords: " + ", ".join(entity["visual_keywords"])
+            keywords_label = ctk.CTkLabel(
+                self.world_content_frame,
+                text=keywords_text,
+                wraplength=600,
+                justify="left",
+                text_color=("gray40", "gray60")
+            )
+            keywords_label.pack(anchor="w", padx=20, pady=(0, 5))
 
-    def _create_world_table_row(self, entity: dict) -> None:
-        """Create a single table row for an entity."""
-        row_frame = ctk.CTkFrame(self.world_table_frame, fg_color=("gray95", "gray15"))
-        row_frame.pack(fill="x", padx=5, pady=2)
-        row_frame.grid_columnconfigure(0, weight=1)
-        row_frame.grid_columnconfigure(1, weight=2)
-        row_frame.grid_columnconfigure(2, weight=3)
-
-        # ID
-        entity_id = entity.get("id", "")
-        id_label = ctk.CTkLabel(
-            row_frame, text=entity_id,
-            font=ctk.CTkFont(size=10),
-            text_color=("gray20", "gray80")
-        )
-        id_label.grid(row=0, column=0, padx=10, pady=8, sticky="w")
-
-        # Name
-        name = entity.get("name", "")
-        name_label = ctk.CTkLabel(
-            row_frame, text=name,
-            font=ctk.CTkFont(size=10, weight="bold"),
-            text_color=("gray10", "gray90")
-        )
-        name_label.grid(row=0, column=1, padx=10, pady=8, sticky="w")
-
-        # Description (truncated)
-        description = entity.get("description", "")
-        if len(description) > 100:
-            description = description[:97] + "..."
-        desc_label = ctk.CTkLabel(
-            row_frame, text=description,
-            font=ctk.CTkFont(size=10),
-            text_color=("gray40", "gray60")
-        )
-        desc_label.grid(row=0, column=2, padx=10, pady=8, sticky="w")
-
-        # Make row clickable to show full details
-        row_frame.bind("<Button-1>", lambda e: self._show_entity_details(entity))
-        for child in row_frame.winfo_children():
-            child.bind("<Button-1>", lambda e: self._show_entity_details(entity))
-
-    def _show_entity_details(self, entity: dict) -> None:
-        """Show detailed view of an entity."""
-        from tkinter import messagebox
-
-        details = f"ID: {entity.get('id', 'N/A')}\n"
-        details += f"Name: {entity.get('name', 'N/A')}\n\n"
-        details += f"Description:\n{entity.get('description', 'N/A')}\n\n"
-
-        # Add visual keywords if available
-        if entity.get('visual_keywords'):
-            details += f"Visual Keywords:\n{', '.join(entity['visual_keywords'])}\n\n"
-
-        # Add role if available
-        if entity.get('role'):
-            details += f"Role: {entity['role']}\n\n"
-
-        # Show in a simple dialog
-        messagebox.showinfo(f"{entity.get('name', 'Entity')} Details", details)
+        # Role (for characters)
+        if entity_type == "character" and entity.get("role"):
+            role_label = ctk.CTkLabel(
+                self.world_content_frame,
+                text=f"Role: {entity['role']}",
+                text_color=("gray40", "gray60")
+            )
+            role_label.pack(anchor="w", padx=20, pady=(0, 10))
 
     def _on_save(self) -> None:
         """Save the current document."""
