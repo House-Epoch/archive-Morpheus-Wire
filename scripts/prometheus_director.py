@@ -1287,7 +1287,7 @@ Focus especially on the lowest-scoring dimensions.
         self.sequence_styles = self._analyze_sequence_styles(shots)
         print(f"    ✓ Defined styles for {len(self.sequence_styles)} sequences")
 
-        # Start reasoning session for the batch
+        # Start reasoning session for the batch (once at start)
         if self.enable_reasoning:
             # Analyze the shot batch
             shot_types = {}
@@ -1306,11 +1306,13 @@ Focus especially on the lowest-scoring dimensions.
                 ]
             )
 
-            # Analyze the batch
-            analysis = self.reasoning.analyze(
-                f"Batch of {len(shots)} shots: {shot_summary}",
-                goal="Understand shot distribution and plan expansion strategy"
-            )
+        # Responsive reasoning: Analyze shot distribution for expansion strategy
+        if self.enable_reasoning:
+            self._reason_batch_responsive(shots)
+
+        # Agentic planning: Plan shot expansion strategy
+        if self.agentic_agent and self.task_planner:
+            self._plan_shot_expansion_agentic(shots)
             print(f"\n  🔍 Batch Analysis: {analysis.conclusion[:80]}...")
 
         # STEP 2: Process shots with context-aware chunking
@@ -1325,6 +1327,72 @@ Focus especially on the lowest-scoring dimensions.
 
         elapsed = time.time() - start_time
         self.print_summary(elapsed)
+
+    def _reason_batch_responsive(self, shots: List[Shot]) -> Dict:
+        """Responsive reasoning: Analyze shot batch for expansion strategy.
+
+        Called before processing to understand shot distribution and plan approach.
+        """
+        if not self.enable_reasoning or not self.reasoning.context:
+            return {}
+
+        try:
+            # Analyze shot composition
+            shot_types = {}
+            sequences = set()
+            for s in shots:
+                shot_types[s.shot_type] = shot_types.get(s.shot_type, 0) + 1
+                sequences.add(s.sequence_id)
+
+            shot_summary = ", ".join([f"{v} {k}" for k, v in shot_types.items()])
+
+            analysis = self.reasoning.analyze(
+                f"Batch of {len(shots)} shots: {shot_summary} across {len(sequences)} sequences",
+                goal="Understand shot distribution and plan expansion strategy"
+            )
+
+            if self.verbose:
+                print(f"\n  💭 Reasoning for shot batch:")
+                print(f"     ✅ Analysis complete - Confidence: {analysis.confidence:.0%}")
+                print(f"     Shot types: {shot_summary}")
+                print(f"     Sequences: {len(sequences)}")
+
+            return {"analysis": analysis, "success": True}
+        except Exception as e:
+            if self.verbose:
+                print(f"  ⚠️  Batch reasoning failed: {e}")
+            return {"success": False}
+
+    def _plan_shot_expansion_agentic(self, shots: List[Shot]) -> Dict:
+        """Agentic planning: Plan shot expansion strategy based on batch composition."""
+        if not self.agentic_agent or not self.task_planner:
+            return {}
+
+        try:
+            # Analyze shot composition for planning
+            shot_types = {}
+            for s in shots:
+                shot_types[s.shot_type] = shot_types.get(s.shot_type, 0) + 1
+
+            goal = f"Expand {len(shots)} shots into detailed storyboard prompts"
+
+            task_graph = self.task_planner.plan_goal(goal=goal, context={
+                "num_shots": len(shots),
+                "shot_types": shot_types,
+                "project": self.project_path.name
+            })
+
+            if self.verbose:
+                print(f"\n  🧠 Agentic planning for shot expansion:")
+                print(f"     ✅ Task graph created with {len(task_graph.tasks)} tasks")
+                for task in list(task_graph.tasks.values())[:3]:
+                    print(f"     • {task.name}")
+
+            return {"task_graph": task_graph, "success": True}
+        except Exception as e:
+            if self.verbose:
+                print(f"  ⚠️  Shot expansion planning failed: {e}")
+            return {"success": False}
 
     def _process_shots_sequential(self, shots: List[Shot], total_shots: int):
         """Process shots one at a time with prior frame context for continuity."""

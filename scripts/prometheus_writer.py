@@ -2106,6 +2106,7 @@ Focus especially on the lowest-scoring dimensions.
         self._update_task(task, "COMPLETE", content)
 
         # Reasoning: Analyze input to understand complexity and plan approach
+        # This is called once at the start to establish the reasoning context
         if self.enable_reasoning:
             self._print_thinking("Analyzing input with reasoning engine...")
             self.reasoning.start_session(
@@ -2116,11 +2117,6 @@ Focus especially on the lowest-scoring dimensions.
                     "Maintain narrative coherence",
                     "Create vivid, cinematic scenes"
                 ]
-            )
-
-            analysis = self.reasoning.analyze(
-                content,
-                goal="Understand the story pitch/script and identify key elements for development"
             )
 
             # Store analysis in memory for later phases
@@ -3322,6 +3318,50 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
     #  AGENTIC TASK PLANNING
     # ─────────────────────────────────────────────────────────────────────
 
+    def _reason_phase_responsive(self, phase_name: str, context: Dict) -> Dict:
+        """Responsive reasoning: Analyze current phase based on input/state.
+
+        This is called as a pre-step before each phase to understand the current
+        state and plan the reasoning approach for that specific phase.
+        """
+        if not self.reasoning or not self.reasoning.context:
+            return {}
+
+        try:
+            # Create phase-specific analysis based on current context
+            if "content" in context:
+                analysis = self.reasoning.analyze(
+                    context["content"][:500],  # First 500 chars of content
+                    goal=f"Understand input for {phase_name} phase"
+                )
+            elif "world_bible" in context:
+                world_summary = f"Locations: {len(context['world_bible'].get('locations', []))}, Characters: {len(context['world_bible'].get('characters', []))}"
+                analysis = self.reasoning.analyze(
+                    world_summary,
+                    goal=f"Plan {phase_name} based on world bible"
+                )
+            elif "outline" in context:
+                seq_count = context.get("num_sequences", 0)
+                analysis = self.reasoning.analyze(
+                    f"Story outline with {seq_count} sequences",
+                    goal=f"Plan {phase_name} for {seq_count} sequences"
+                )
+            else:
+                return {}
+
+            if self.verbose:
+                print(f"\n  💭 Reasoning for {phase_name}:")
+                print(f"     ✅ Analysis complete - Confidence: {analysis.confidence:.0%}")
+                if analysis.metadata.get('key_insights'):
+                    for insight in analysis.metadata.get('key_insights', [])[:2]:
+                        print(f"     • {insight}")
+
+            return {"analysis": analysis, "success": True}
+        except Exception as e:
+            if self.verbose:
+                print(f"  ⚠️  Reasoning failed: {e}")
+            return {"success": False}
+
     def _plan_phase_agentic(self, phase_name: str, context: Dict) -> Dict:
         """Responsive agentic planning: Plan a specific phase based on current input/state.
 
@@ -3375,6 +3415,9 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
             self._print_tasks()
 
             # Phase 1: Research & World-Building → WORLD_BIBLE.json
+            # Pre-step: Responsive reasoning for research phase
+            if self.enable_reasoning:
+                self._reason_phase_responsive("Research & World-Building", {"content": content})
             # Pre-step: Plan research phase based on pitch content
             if self.agentic_agent:
                 self._plan_phase_agentic("Research & World-Building", {"content": content})
@@ -3382,6 +3425,9 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
             self._print_tasks()
 
             # Phase 2: Story Outline → STORY_OUTLINE.md
+            # Pre-step: Responsive reasoning for outline phase
+            if self.enable_reasoning:
+                self._reason_phase_responsive("Story Outline", {"world_bible": world_bible, "content": content})
             # Pre-step: Plan outline phase based on world bible
             if self.agentic_agent:
                 self._plan_phase_agentic("Story Outline", {"world_bible": world_bible, "content": content})
@@ -3389,6 +3435,10 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
             self._print_tasks()
 
             # Phase 3: Sequence-by-Sequence Expansion
+            # Pre-step: Responsive reasoning for sequential writing
+            if self.enable_reasoning:
+                num_sequences = len(outline.get("sequences", []))
+                self._reason_phase_responsive("Sequential Writing", {"outline": outline, "num_sequences": num_sequences})
             # Pre-step: Plan sequential writing based on outline
             if self.agentic_agent:
                 num_sequences = len(outline.get("sequences", []))

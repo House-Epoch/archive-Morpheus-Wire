@@ -1795,6 +1795,65 @@ class BeatWriterV2:
             self._safe_print(f"    Unresolved issues: {', '.join(best_coverage.issues[:2])}")
         return (scene.id, best_output or raw_output)
     
+    def _reason_story_responsive(self, scenes: List[Scene]) -> Dict:
+        """Responsive reasoning: Analyze story structure for shot breakdown strategy.
+
+        Called before processing to understand pacing and plan approach.
+        """
+        if not self.enable_reasoning or not self.reasoning.context:
+            return {}
+
+        try:
+            # Analyze story structure
+            char_count = len(set(c for s in scenes for c in s.characters))
+            loc_count = len(set(l for s in scenes for l in s.locations))
+
+            analysis = self.reasoning.analyze(
+                f"Story with {len(scenes)} scenes, {char_count} characters, {loc_count} locations",
+                goal="Understand story pacing and plan shot breakdown strategy"
+            )
+
+            if self.verbose:
+                print(f"\n  💭 Reasoning for story breakdown:")
+                print(f"     ✅ Analysis complete - Confidence: {analysis.confidence:.0%}")
+                print(f"     Scenes: {len(scenes)}, Characters: {char_count}, Locations: {loc_count}")
+
+            return {"analysis": analysis, "success": True}
+        except Exception as e:
+            if self.verbose:
+                print(f"  ⚠️  Story reasoning failed: {e}")
+            return {"success": False}
+
+    def _plan_scene_breakdown_agentic(self, scenes: List[Scene]) -> Dict:
+        """Agentic planning: Plan scene breakdown strategy based on story structure."""
+        if not self.agentic_agent:
+            return {}
+
+        try:
+            # Analyze scene composition for planning
+            char_count = len(set(c for s in scenes for c in s.characters))
+            loc_count = len(set(l for s in scenes for l in s.locations))
+
+            goal = f"Break down {len(scenes)} scenes into cinematic shot sequences"
+
+            # Use task planner if available
+            if hasattr(self, 'task_planner') and self.task_planner:
+                task_graph = self.task_planner.plan_goal(goal=goal, context={
+                    "num_scenes": len(scenes),
+                    "characters": char_count,
+                    "locations": loc_count
+                })
+
+                if self.verbose:
+                    print(f"\n  🧠 Agentic planning for scene breakdown:")
+                    print(f"     ✅ Task graph created with {len(task_graph.tasks)} tasks")
+
+            return {"success": True}
+        except Exception as e:
+            if self.verbose:
+                print(f"  ⚠️  Scene breakdown planning failed: {e}")
+            return {"success": False}
+
     def process_all_scenes(self, target_sequence: Optional[int] = None) -> str:
         """Process all scenes (or specific sequence) into beat breakdown."""
         story_content = self._load_story()
@@ -1811,7 +1870,7 @@ class BeatWriterV2:
 
         total_scenes = len(scenes)
 
-        # Start reasoning session for the batch
+        # Start reasoning session for the batch (once at start)
         if self.enable_reasoning and not self.dry_run:
             # Analyze the story structure
             char_count = len(set(c for s in scenes for c in s.characters))
@@ -1827,12 +1886,13 @@ class BeatWriterV2:
                 ]
             )
 
-            # Analyze the story structure
-            analysis = self.reasoning.analyze(
-                f"Story with {total_scenes} scenes, {char_count} characters, {loc_count} locations",
-                goal="Understand story pacing and plan shot breakdown strategy"
-            )
-            print(f"\n  🔍 Story Analysis: {analysis.conclusion[:80]}...")
+        # Responsive reasoning: Analyze story structure for shot breakdown strategy
+        if self.enable_reasoning and not self.dry_run:
+            self._reason_story_responsive(scenes)
+
+        # Agentic planning: Plan scene breakdown strategy
+        if self.agentic_agent:
+            self._plan_scene_breakdown_agentic(scenes)
 
         # Build scene context (prev/next) for each scene
         scene_contexts = []
