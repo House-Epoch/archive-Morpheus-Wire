@@ -360,9 +360,142 @@ def get_style_notes(style: str, char_name: str) -> str:
         return f"Hybrid style for {char_name}"
 
 
+def label_character_reference(project: ProjectConfig, char_id: str, char_name: str, api_key: str, force: bool = True) -> bool:
+    """Label and analyze a single character reference image.
+
+    This is called after generate_characters.process_character() to:
+    1. Analyze the generated reference sheet with Gemini
+    2. Create a labeled version with the character name
+    3. Update character_config.json
+    4. Update WORLD_BIBLE.json with visual description
+
+    Args:
+        project: ProjectConfig instance
+        char_id: Character folder name (e.g., "mei", "lin")
+        char_name: Human-readable character name (e.g., "Mei Lin")
+        api_key: Gemini API key
+        force: If True, re-analyze even if already done
+
+    Returns:
+        True if successful, False otherwise
+    """
+    char_dir = project.characters_dir / char_id
+    if not char_dir.exists():
+        print(f"[WARN] Character folder not found: {char_dir}")
+        return False
+
+    # Find reference image with priority order
+    ref_image = None
+
+    # Priority 1: User-provided reference.*
+    for ext in [".jpg", ".jpeg", ".png", ".webp"]:
+        candidate = char_dir / f"reference{ext}"
+        if candidate.is_file():
+            ref_image = candidate
+            break
+
+    # Priority 2: Generated multi-angle shot
+    if not ref_image:
+        multi_angle_path = char_dir / f"{char_id}_multi_angle.png"
+        if multi_angle_path.exists():
+            ref_image = multi_angle_path
+
+    # Priority 3: Legacy character reference sheet
+    if not ref_image:
+        char_sheet_path = char_dir / f"{char_id}_character_reference_sheet.png"
+        if char_sheet_path.exists():
+            ref_image = char_sheet_path
+
+    # Priority 4: Fallback to input_1.* (from extract_characters)
+    if not ref_image:
+        for ext in [".jpg", ".jpeg", ".png", ".webp"]:
+            candidate = char_dir / f"input_1{ext}"
+            if candidate.is_file():
+                ref_image = candidate
+                break
+
+    # Priority 5: Any image in folder
+    if not ref_image:
+        for ext in [".jpg", ".jpeg", ".png", ".webp"]:
+            for img in char_dir.glob(f"*{ext}"):
+                if "_labeled" not in img.stem:  # Skip already labeled
+                    ref_image = img
+                    break
+            if ref_image:
+                break
+
+    if not ref_image:
+        print(f"[WARN] No reference image found for {char_id}")
+        return False
+
+    print(f"  [INFO] Found reference image: {ref_image.name}")
+
+    # Load existing config or create new
+    if project.character_config_path.exists():
+        config = project.load_character_config()
+    else:
+        config = {"characters": {}, "tag_aliases": {}}
+
+    characters = config.get("characters", {})
+    tag_aliases = config.get("tag_aliases", {})
+
+    # Analyze with Gemini
+    existing = characters.get(char_id, {})
+    if force or not existing.get("analysis"):
+        print(f"  [INFO] Analyzing reference image with Gemini...")
+        analysis = analyze_image_with_gemini(api_key, ref_image, char_name)
+    else:
+        analysis = existing.get("analysis")
+
+    # Determine style
+    style = "photorealistic"
+    if analysis:
+        style = analysis.get("rendering_style", "photorealistic")
+
+    # Create labeled image
+    labeled_path = char_dir / f"reference_labeled.png"
+    label_color = (255, 0, 0)  # Red background with black text
+    if create_labeled_image(ref_image, char_name.upper(), labeled_path, label_color):
+        print(f"  [OK] Created labeled reference: {labeled_path.name}")
+    else:
+        print(f"  [WARN] Failed to create labeled image")
+        return False
+
+    # Build character entry
+    char_entry = {
+        "name": char_name,
+        "full_name": f"{char_name}",
+        "tags": [char_id.upper()],
+        "style": style,
+        "style_notes": get_style_notes(style, char_name),
+        "description": analysis.get("full_prompt_description", f"{char_name} - reference image provided") if analysis else f"{char_name}",
+        "reference_image": str(labeled_path.relative_to(project.characters_dir)),
+        "labeled_image": str(labeled_path.relative_to(project.characters_dir)),
+        "source_image": str(ref_image.relative_to(project.characters_dir)),
+        "analysis": analysis,
+        "label_color": list(label_color)
+    }
+
+    characters[char_id] = char_entry
+    tag_aliases[char_id.upper()] = char_id
+
+    # Update WORLD_BIBLE.json with the image analysis
+    if analysis and (force or not existing.get("analysis")):
+        if update_world_bible_from_character_analysis(project, char_id, analysis, char_name):
+            print(f"  [OK] Updated WORLD_BIBLE.json with visual description")
+
+    # Save updated config
+    config["characters"] = characters
+    config["tag_aliases"] = tag_aliases
+    project.character_config_path.write_text(json.dumps(config, indent=2, ensure_ascii=False), encoding='utf-8')
+    print(f"  [OK] Updated character_config.json")
+
+    return True
+
+
 def process_project(project: ProjectConfig, force: bool = False) -> None:
     """Process all characters and environments in a project."""
-    
+
     api_key = project.get_api_key()
     
     # Load existing config or create new

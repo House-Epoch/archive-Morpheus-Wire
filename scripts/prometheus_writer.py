@@ -36,6 +36,7 @@ from llm_selector import (
 from llm_judge import LLMJudge, RubricType, JudgmentResult, format_judgment_display
 from reasoning_engine import ReasoningEngine, ReasoningStep, ReasoningType, format_reasoning_display
 from config_manager import ConfigManager
+from json_configurator import JSONConfigurator, repair_json_response
 
 # Import agentic components for task planning and parallel execution
 try:
@@ -637,6 +638,61 @@ Return JSON:
       "arc": "From mentorship to equals to conflict over methods"
     }
   ]
+}
+```
+"""
+
+PROPS_ENRICHMENT_PROMPT = """# PROPS ENRICHMENT SPECIALIST
+
+You are the Props Enrichment Specialist for the Prometheus system. Your role is to enrich
+all props in the WORLD_BIBLE with visual keywords, production notes, and character/location links.
+
+## WORLD BIBLE
+{world_bible_json}
+
+## YOUR TASK
+
+For each prop in the world bible, enrich with:
+
+1. **Visual Keywords**: 3-5 specific visual descriptors (color, material, style, condition)
+2. **Production Notes**: Size, weight, durability, special handling requirements
+3. **Character Links**: Which characters interact with this prop and how
+4. **Location Links**: Which locations feature this prop prominently
+5. **Visual Consistency**: Distinctive features that must remain consistent across all shots
+6. **Reference Materials**: Historical/visual references for accurate reproduction
+
+## OUTPUT FORMAT
+
+Return JSON:
+```json
+{
+  "props_enrichment": {
+    "PROP_ANCIENT_BOOK": {
+      "visual_keywords": ["leather-bound", "brass clasps", "aged parchment", "mysterious symbols", "ornate spine"],
+      "production_notes": {
+        "size": "12\" x 8\" x 2\"",
+        "weight": "3-4 lbs",
+        "material": "Leather cover, aged paper pages",
+        "durability": "Fragile - handle with care, use prop replica for action scenes",
+        "special_handling": "Pages must be turnable, symbols must be readable in close-ups"
+      },
+      "character_links": {
+        "CHAR_MEI": "Discovers and studies the book - primary handler",
+        "CHAR_CHEN": "Recognizes the symbols - examines briefly"
+      },
+      "location_links": {
+        "LOC_LIBRARY": "Stored on shelf, discovered here",
+        "LOC_OFFICE": "Studied at desk with magnifying glass"
+      },
+      "visual_consistency": [
+        "Brass clasps must be tarnished but functional",
+        "Symbols on cover must be identical in all shots",
+        "Pages must show wear consistent with age",
+        "Wax seal on bookmark must remain unbroken until key scene"
+      ],
+      "reference_materials": ["Ancient Chinese manuscripts", "Period book binding techniques", "Calligraphy references"]
+    }
+  }
 }
 ```
 """
@@ -2266,7 +2322,7 @@ Focus especially on the lowest-scoring dimensions.
         """Run enrichment sub-prompts to create production-ready world bible.
 
         Order: Tag Suggester → Historical Context → Character Psychology →
-               Relationship Linker → Production Inventory → Continuity Validator → QA
+               Relationship Linker → Props Enrichment → Production Inventory → Continuity Validator → QA
         """
         self._print_thinking("Running deep research enrichment passes...")
         world_bible_json = json.dumps(world_bible, indent=2)
@@ -2360,8 +2416,23 @@ Focus especially on the lowest-scoring dimensions.
             if self.verbose:
                 print(f"      ⚠ Relationship Linker failed: {str(e)[:100]}, continuing...")
 
-        # 5. Production Inventory - Sets, props, costumes per sequence
-        self._print_action("Pass 5/6: Production Inventory - Resource planning...")
+        # 5. Props Enrichment - Visual keywords, production notes, character/location links
+        self._print_action("Pass 5/7: Props Enrichment - Visual consistency & production details...")
+        try:
+            props_result = self._run_enrichment_pass(
+                PROPS_ENRICHMENT_PROMPT.format(world_bible_json=world_bible_json),
+                "props_enrichment"
+            )
+            if props_result:
+                enrichments["props_enrichment"] = props_result.get("props_enrichment", {})
+                if self.verbose:
+                    print(f"      → Enriched {len(enrichments.get('props_enrichment', {}))} props")
+        except Exception as e:
+            if self.verbose:
+                print(f"      ⚠ Props Enrichment failed: {str(e)[:100]}, continuing...")
+
+        # 6. Production Inventory - Sets, props, costumes per sequence
+        self._print_action("Pass 6/7: Production Inventory - Resource planning...")
         try:
             prod_result = self._run_enrichment_pass(
                 PRODUCTION_INVENTORY_PROMPT.format(world_bible_json=world_bible_json),
@@ -2375,12 +2446,12 @@ Focus especially on the lowest-scoring dimensions.
             if self.verbose:
                 print(f"      ⚠ Production Inventory failed: {str(e)[:100]}, continuing...")
 
-        # 6. Continuity Validator - Verify and fix tag consistency
+        # 7. Continuity Validator - Verify and fix tag consistency
         # Include enrichments in the validation pass
         enriched_bible = self._merge_enrichments(world_bible, enrichments)
         enriched_json = json.dumps(enriched_bible, indent=2)
 
-        self._print_action("Pass 6/6: Continuity Validator - Tag verification...")
+        self._print_action("Pass 7/7: Continuity Validator - Tag verification...")
         try:
             valid_result = self._run_enrichment_pass(
                 CONTINUITY_VALIDATOR_PROMPT.format(world_bible_json=enriched_json),
@@ -2617,6 +2688,31 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
         # Add character-location bonds
         if enrichments.get("character_location_bonds"):
             enriched["character_location_bonds"] = enrichments["character_location_bonds"]
+
+        # Merge props enrichment into props
+        if enrichments.get("props_enrichment"):
+            for prop in enriched.get("props", []):
+                prop_id = prop.get("id", "")
+                if prop_id in enrichments["props_enrichment"]:
+                    enrichment = enrichments["props_enrichment"][prop_id]
+                    # Add visual keywords if not present
+                    if "visual_keywords" not in prop and enrichment.get("visual_keywords"):
+                        prop["visual_keywords"] = enrichment["visual_keywords"]
+                    # Add production notes
+                    if enrichment.get("production_notes"):
+                        prop["production_notes"] = enrichment["production_notes"]
+                    # Add character links
+                    if enrichment.get("character_links"):
+                        prop["character_links"] = enrichment["character_links"]
+                    # Add location links
+                    if enrichment.get("location_links"):
+                        prop["location_links"] = enrichment["location_links"]
+                    # Add visual consistency notes
+                    if enrichment.get("visual_consistency"):
+                        prop["visual_consistency"] = enrichment["visual_consistency"]
+                    # Add reference materials
+                    if enrichment.get("reference_materials"):
+                        prop["reference_materials"] = enrichment["reference_materials"]
 
         # Merge production inventory into sequence seeds
         if enrichments.get("production_inventory"):
@@ -2886,7 +2982,14 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
         return world_bible
 
     def _extract_json_from_response(self, response: str) -> Optional[Dict]:
-        """Extract JSON from an LLM response that may contain markdown or extra text."""
+        """Extract JSON from an LLM response that may contain markdown or extra text.
+
+        Uses JSONConfigurator for robust repair of malformed JSON including:
+        - Trailing commas
+        - Incomplete structures
+        - Quote normalization
+        - Nested structure repair
+        """
         if not response:
             return None
 
@@ -2897,57 +3000,19 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
                 print(f"      ⚠ Response looks like a quoted key, not JSON: {stripped[:80]}")
             return None
 
-        # Try direct parse first
-        try:
-            parsed = json.loads(stripped)
-            if self.verbose:
-                print(f"      ✓ Direct JSON parse successful")
-            return parsed
-        except json.JSONDecodeError as e:
-            if self.verbose:
-                print(f"      ⚠ Direct parse failed: {str(e)[:80]}")
+        # Use JSONConfigurator for robust parsing
+        configurator = JSONConfigurator(verbose=False)
+        result = configurator.repair_and_parse(response)
 
-        # Try to find JSON in code blocks
-        json_patterns = [
-            r'```json\s*([\s\S]*?)\s*```',
-            r'```\s*([\s\S]*?)\s*```',
-            r'\{[\s\S]*\}'
-        ]
-
-        for i, pattern in enumerate(json_patterns):
-            match = re.search(pattern, response)
-            if match:
-                try:
-                    json_str = match.group(1) if '```' in pattern else match.group(0)
-                    # Clean up the JSON string
-                    json_str = json_str.strip()
-                    if self.verbose:
-                        print(f"      ✓ Pattern {i+1} matched, extracted {len(json_str)} chars")
-                    # Try to parse
-                    parsed = json.loads(json_str)
-                    return parsed
-                except (json.JSONDecodeError, IndexError, ValueError) as e:
-                    if self.verbose:
-                        print(f"      ⚠ Pattern {i+1} parse error: {str(e)[:80]}")
-                    continue
-
-        # Last resort: try to find any valid JSON object
-        try:
-            # Find the first { and last } and try to parse
-            start = response.find('{')
-            end = response.rfind('}')
-            if start >= 0 and end > start:
-                json_str = response[start:end+1]
-                if self.verbose:
-                    print(f"      ✓ Fallback: found JSON from char {start} to {end}")
-                parsed = json.loads(json_str)
-                return parsed
-        except (json.JSONDecodeError, ValueError) as e:
+        if result.success:
             if self.verbose:
-                print(f"      ⚠ Fallback parse error: {str(e)[:80]}")
+                print(f"      ✓ JSON parsed using: {result.repair_strategy}")
+                if result.repairs_applied:
+                    print(f"        Repairs: {', '.join(result.repairs_applied)}")
+            return result.data
 
         if self.verbose:
-            print(f"      ⚠ All JSON extraction methods failed")
+            print(f"      ⚠ JSON repair failed: {result.original_error}")
         return None
 
     def _phase_outline(self, content: str, world_bible: Dict) -> str:

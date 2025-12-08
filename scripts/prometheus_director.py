@@ -40,6 +40,7 @@ from llm_selector import (
 from llm_judge import LLMJudge, RubricType, JudgmentResult, format_judgment_display
 from reasoning_engine import ReasoningEngine, ReasoningStep, ReasoningContext
 from config_manager import ConfigManager
+from json_configurator import JSONConfigurator, repair_json_response
 
 # Import agentic components for parallel prompt generation
 try:
@@ -394,6 +395,10 @@ def load_project_context(project_path: Path) -> Dict:
                         "id": prop.get("id", ""),
                         "name": prop.get("name", prop_id),
                         "description": prop.get("description", ""),
+                        "visual_keywords": prop.get("visual_keywords", []),
+                        "story_function": prop.get("story_function", ""),
+                        "character_links": prop.get("character_links", {}),
+                        "location_links": prop.get("location_links", {}),
                     }
 
             # Extract global style settings
@@ -540,7 +545,19 @@ def build_system_prompt(context: Dict) -> str:
                 tag = prop_data.get("id", f"PROP_{prop_id.upper()}")
                 name = prop_data.get("name", prop_id)
                 desc = prop_data.get("description", "")
-                context_section += f"- **[{tag}]** {name}: {desc}\n"
+                context_section += f"- **[{tag}]** {name}: {desc}"
+
+                # Add visual keywords if available
+                visual_kw = prop_data.get("visual_keywords", [])
+                if visual_kw:
+                    context_section += f" | Visual: {', '.join(visual_kw)}"
+
+                # Add story function if available
+                story_func = prop_data.get("story_function", "")
+                if story_func:
+                    context_section += f" | Story: {story_func}"
+
+                context_section += "\n"
             else:
                 context_section += f"- **[PROP_{prop_id.upper()}]**: {prop_data}\n"
         context_section += "\n"

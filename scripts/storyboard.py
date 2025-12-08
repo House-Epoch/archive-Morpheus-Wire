@@ -232,12 +232,19 @@ def archive_existing_storyboard(project: "ProjectConfig") -> bool:
     return True
 
 
-# Parsing regex - matches "SHOT 1.1a | Title" or "SHOT 1.1 | Title"
+# Parsing regex - matches multiple formats:
+# Format 1: "SHOT 1.1a | Title" or "SHOT 1.1 | Title"
+# Format 2: "## Shot 1.1" or "## Shot 1.1a" (markdown style)
 SHOT_HEADER_RE = re.compile(r"^SHOT\s+(\d+)\.(\d+[a-z]?)\s*\|\s*(.+)$", re.IGNORECASE)
+SHOT_HEADER_MD_RE = re.compile(r"^##\s*Shot\s+(\d+)\.(\d+[a-z]?)\s*$", re.IGNORECASE)
 
 
 def parse_storyboard(path: Path) -> List[Shot]:
     """Parse Storyboard_Prompts.txt into a list of Shot objects.
+
+    Supports two formats:
+    1. "SHOT 1.1 | Title" with prompt on following lines
+    2. "## Shot 1.1" (markdown) with "Prompt: ..." on following line
 
     NOTE: All shots use 16:9 aspect ratio. Aspect ratio parsing is ignored.
     """
@@ -250,6 +257,8 @@ def parse_storyboard(path: Path) -> List[Shot]:
     with path.open("r", encoding="utf-8") as f:
         for raw_line in f:
             line = raw_line.rstrip("\n")
+
+            # Try Format 1: "SHOT 1.1 | Title"
             header_match = SHOT_HEADER_RE.match(line)
             if header_match:
                 if current_id is not None:
@@ -266,17 +275,38 @@ def parse_storyboard(path: Path) -> List[Shot]:
                 collecting_prompt = False
                 continue
 
+            # Try Format 2: "## Shot 1.1" (markdown style)
+            md_match = SHOT_HEADER_MD_RE.match(line)
+            if md_match:
+                if current_id is not None:
+                    prompt = " ".join(prompt_lines).strip()
+                    shots.append(Shot(
+                        id=current_id,
+                        title=current_title,
+                        prompt=prompt,
+                        aspect_ratio="16:9",  # Always 16:9
+                    ))
+                current_id = f"{md_match.group(1)}.{md_match.group(2)}"
+                current_title = f"Shot {current_id}"  # Use shot ID as title for markdown format
+                prompt_lines = []
+                collecting_prompt = False
+                continue
+
             if current_id is None:
                 continue
 
             stripped = line.strip()
+
+            # Handle "Prompt: <content>" - extract content after "Prompt:"
             if stripped.startswith("Prompt:"):
                 collecting_prompt = True
-                prompt_lines = []
+                # Extract any content on the same line as "Prompt:"
+                prompt_content = stripped[7:].strip()  # Remove "Prompt:" prefix
+                prompt_lines = [prompt_content] if prompt_content else []
                 continue
 
             # Skip metadata lines - these are for reference only, not for image generation
-            if stripped.startswith(("Aspect Ratio:", "Mood:", "Colors:", "Style:")):
+            if stripped.startswith(("Aspect Ratio:", "Mood:", "Colors:", "Style:", "Characters:", "Framing:", "Action:")):
                 collecting_prompt = False
                 continue
 

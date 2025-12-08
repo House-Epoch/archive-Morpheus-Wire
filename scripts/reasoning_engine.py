@@ -34,6 +34,12 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+try:
+    from json_configurator import JSONConfigurator
+    HAS_JSON_CONFIGURATOR = True
+except ImportError:
+    HAS_JSON_CONFIGURATOR = False
+
 logger = logging.getLogger(__name__)
 
 
@@ -331,6 +337,14 @@ class ReasoningEngine:
         # Clean up common issues
         response = response.strip()
 
+        # Use JSONConfigurator if available for robust parsing
+        if HAS_JSON_CONFIGURATOR:
+            configurator = JSONConfigurator(verbose=False)
+            result = configurator.repair_and_parse(response)
+            if result.success:
+                return result.data
+
+        # Fallback to legacy parsing if JSONConfigurator not available
         # Remove any leading/trailing text before/after JSON
         # Find the first { and last }
         first_brace = response.find('{')

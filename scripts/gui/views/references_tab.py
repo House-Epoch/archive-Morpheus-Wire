@@ -889,6 +889,7 @@ class ReferencesTab(ctk.CTkFrame):
 
         def run_single_generation():
             from generate_characters import process_character, get_aspect_template_path, get_character_reference_template_path, load_world_bible_style, load_world_bible
+            from character_labeler import label_character_reference
             from dotenv import load_dotenv
 
             load_dotenv()
@@ -906,10 +907,27 @@ class ReferencesTab(ctk.CTkFrame):
             world_bible = load_world_bible(self.current_project.project_dir)
 
             try:
+                # Step 1: Generate reference sheet
                 success = process_character(
                     self.current_folder, api_key, aspect_template, char_ref_template,
                     force=True, style_info=style_info, world_bible=world_bible
                 )
+
+                if success:
+                    # Step 2: Label and name the reference
+                    print(f"\n  📝 Labeling reference for '{folder_name}'...")
+                    char_id = self.current_folder.name
+                    char_name = char_id.replace("_", " ").title()
+
+                    label_success = label_character_reference(
+                        self.current_project, char_id, char_name, api_key
+                    )
+
+                    if label_success:
+                        print(f"  ✓ Successfully labeled reference for '{folder_name}'")
+                    else:
+                        print(f"  ⚠ Reference generated but labeling failed (non-critical)")
+
                 self.after(0, lambda: self._show_single_generation_result(folder_name, success))
             except Exception as e:
                 print(f"[ERROR] Failed to generate {folder_name}: {e}")

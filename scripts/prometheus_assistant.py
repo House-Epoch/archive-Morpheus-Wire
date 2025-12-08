@@ -98,6 +98,13 @@ try:
 except ImportError:
     HAS_CAPABILITY_CHECKER = False
 
+# Import JSON configurator for robust JSON repair
+try:
+    from json_configurator import JSONConfigurator
+    HAS_JSON_CONFIGURATOR = True
+except ImportError:
+    HAS_JSON_CONFIGURATOR = False
+
 # Import chunking infrastructure for large document handling
 try:
     from chunk_manager import ChunkManager, ChunkMetadata, ChunkStatus, DocumentType
@@ -1077,6 +1084,45 @@ Use this tool when:
             "properties": {},
             "required": []
         }
+    },
+    {
+        "name": "repair_json",
+        "description": """Repair malformed JSON using progressive repair strategies.
+
+This tool can fix common JSON issues like:
+- Trailing commas
+- Single quotes instead of double quotes
+- Unquoted keys
+- Missing braces or brackets
+- Incomplete structures
+- Embedded text or comments
+
+Can repair from either a JSON string or a file path. If a file path is provided
+and auto_fix is true, the repaired JSON will be saved back to the file.
+
+Use this tool when:
+- JSON files have syntax errors
+- LLM responses contain malformed JSON
+- Validating configuration files (character_config.json, WORLD_BIBLE.json)
+- Fixing JSON parsing errors""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "json_string": {
+                    "type": "string",
+                    "description": "The malformed JSON string to repair. Either this or file_path must be provided."
+                },
+                "file_path": {
+                    "type": "string",
+                    "description": "Path to a JSON file to repair. Either this or json_string must be provided."
+                },
+                "auto_fix": {
+                    "type": "boolean",
+                    "description": "If true and file_path is provided, save the repaired JSON back to the file. Default: true"
+                }
+            },
+            "required": []
+        }
     }
 ]
 
@@ -1394,6 +1440,13 @@ class ToolExecutor:
                 )
             elif function_name == "get_task_plan":
                 return self._get_task_plan()
+            # JSON repair tool
+            elif function_name == "repair_json":
+                return self._repair_json(
+                    json_string=args.get("json_string"),
+                    file_path=args.get("file_path"),
+                    auto_fix=args.get("auto_fix", True)
+                )
             else:
                 return {"error": f"Unknown function: {function_name}"}
         except PermissionError as e:
@@ -3134,6 +3187,61 @@ class ToolExecutor:
         except Exception as e:
             return {"error": f"Failed to clear chunks: {str(e)}"}
 
+    # ========================================================================
+    #  JSON REPAIR METHODS
+    # ========================================================================
+
+    def _repair_json(self, json_string: str = None, file_path: str = None, auto_fix: bool = True) -> Dict[str, Any]:
+        """Repair malformed JSON using progressive repair strategies.
+
+        Can repair from either a JSON string or a file path.
+        Uses 6 progressive strategies to fix common JSON issues.
+        """
+        if not HAS_JSON_CONFIGURATOR:
+            return {"error": "JSON Configurator module not available"}
+
+        try:
+            # Get the JSON content
+            if file_path:
+                file_path_obj = self._validate_path(file_path)
+                if not file_path_obj.exists():
+                    return {"error": f"File not found: {file_path}"}
+                json_string = file_path_obj.read_text(encoding="utf-8")
+            elif not json_string:
+                return {"error": "Must provide either json_string or file_path"}
+
+            # Initialize JSON configurator
+            configurator = JSONConfigurator()
+
+            # Attempt to repair the JSON
+            result = configurator.repair_json(json_string)
+
+            if result["success"]:
+                response = {
+                    "success": True,
+                    "repaired_json": result["json"],
+                    "strategy_used": result.get("strategy", "unknown"),
+                    "message": f"JSON repaired successfully using {result.get('strategy', 'unknown')} strategy"
+                }
+
+                # If auto_fix and file_path provided, save the repaired JSON
+                if auto_fix and file_path:
+                    file_path_obj.write_text(result["json"], encoding="utf-8")
+                    response["file_updated"] = True
+                    response["file_path"] = file_path
+
+                return response
+            else:
+                return {
+                    "success": False,
+                    "error": result.get("error", "Failed to repair JSON"),
+                    "details": result.get("details"),
+                    "message": "Could not repair JSON with available strategies"
+                }
+
+        except Exception as e:
+            return {"error": f"Failed to repair JSON: {str(e)}"}
+
 
 # ============================================================================
 #  GEMINI API CLIENT WITH FUNCTION CALLING
@@ -3367,14 +3475,26 @@ ALL file paths you use are RELATIVE to the project root.
 4. Create new directories
 5. Search for files by pattern
 6. Provide project structure information
-7. **Analyze images** - Use the analyze_image tool to get detailed information about any image in the project:
+7. **Repair and validate JSON** - Use the repair_json tool to fix malformed JSON files:
+   - Handles trailing commas, single quotes, unquoted keys
+   - Fixes missing braces, incomplete structures, embedded text
+   - Validates JSON syntax and structure
+   - Returns repaired JSON or detailed error information
+
+   **When to use Repair JSON:**
+   - When JSON files have syntax errors
+   - When LLM responses contain malformed JSON
+   - When validating configuration files
+   - When fixing character_config.json or WORLD_BIBLE.json issues
+
+8. **Analyze images** - Use the analyze_image tool to get detailed information about any image in the project:
    - Scene content and environment details
    - Character/person descriptions (physical appearance, clothing, pose, expression)
    - Visual style analysis (lighting, composition, color palette)
    - Mood, atmosphere, and implied narrative
    - Suggested tags for cataloging
 
-8. **Story Analysis Protocol** - Use the story_analysis_protocol tool for comprehensive storyboard review:
+9. **Story Analysis Protocol** - Use the story_analysis_protocol tool for comprehensive storyboard review:
    - Analyzes up to 6 images at a time as a narrative sequence
    - Cross-references with Storyboard_Prompts.txt to verify prompt accuracy
    - Loads WORLD_BIBLE.json for character and story context
@@ -3392,20 +3512,20 @@ ALL file paths you use are RELATIVE to the project root.
    - When learning about narrative flow and story progression
    - When the user asks to analyze multiple storyboard images together
 
-9. **Edit Image** - Use the edit_image tool to modify a single storyboard image with Nano Banana Pro:
-   - Provide an edit prompt describing what to change
-   - Optionally include character IDs for reference consistency
-   - Original image is archived before editing (can be reverted)
-   - Supports 16:9 or 9:16 aspect ratios
+10. **Edit Image** - Use the edit_image tool to modify a single storyboard image with Nano Banana Pro:
+    - Provide an edit prompt describing what to change
+    - Optionally include character IDs for reference consistency
+    - Original image is archived before editing (can be reverted)
+    - Supports 16:9 or 9:16 aspect ratios
 
-   **When to use Edit Image:**
-   - When user asks to fix or modify a specific image
-   - Correcting character appearance issues
-   - Adjusting scene elements (lighting, composition, props)
-   - Regenerating a shot with specific changes
-   - Fixing errors identified in story analysis
+    **When to use Edit Image:**
+    - When user asks to fix or modify a specific image
+    - Correcting character appearance issues
+    - Adjusting scene elements (lighting, composition, props)
+    - Regenerating a shot with specific changes
+    - Fixing errors identified in story analysis
 
-10. **Edit Images Batch** - Use edit_images_batch for modifying multiple images:
+11. **Edit Images Batch** - Use edit_images_batch for modifying multiple images:
     - Apply the same or different edits to multiple images
     - Each image can have its own edit prompt and character references
     - All originals are archived before editing
@@ -3415,7 +3535,7 @@ ALL file paths you use are RELATIVE to the project root.
     - Fixing recurring issues (e.g., character consistency across a sequence)
     - Batch correcting issues identified in story analysis
 
-11. **OMNI-MIND** - Fast tag and resource search system. Use these tools for INSTANT lookups:
+12. **OMNI-MIND** - Fast tag and resource search system. Use these tools for INSTANT lookups:
 
     - **omni_find_related** - Find all files, images, and relationships for any tag
       Use when: "what uses MARCUS?", "find everything with LOC_OFFICE", "show me all MEI images"

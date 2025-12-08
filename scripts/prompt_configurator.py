@@ -681,8 +681,29 @@ class PromptConfigurator:
             context_parts.append("\n## PROPS (from World Bible)")
             for prop in props:
                 prop_id = prop.get("id", "UNKNOWN")
+                name = prop.get("name", prop_id)
                 desc = prop.get("description", "No description")
-                context_parts.append(f"- [{prop_id}]: {desc}")
+
+                # Build prop entry with enriched information
+                prop_entry = f"- [{prop_id}] {name}: {desc}"
+
+                # Add visual keywords if available
+                visual_kw = prop.get("visual_keywords", [])
+                if visual_kw:
+                    prop_entry += f"\n  Visual: {', '.join(visual_kw)}"
+
+                # Add story function if available
+                story_func = prop.get("story_function", "")
+                if story_func:
+                    prop_entry += f"\n  Story Function: {story_func}"
+
+                # Add character links if available
+                char_links = prop.get("character_links", {})
+                if char_links:
+                    links_str = "; ".join([f"{char}: {role}" for char, role in char_links.items()])
+                    prop_entry += f"\n  Used by: {links_str}"
+
+                context_parts.append(prop_entry)
 
         return "\n".join(context_parts)
 

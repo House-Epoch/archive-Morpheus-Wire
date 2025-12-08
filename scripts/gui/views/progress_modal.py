@@ -127,7 +127,20 @@ class ProgressModal(ctk.CTkToplevel):
             fg_color="transparent", border_width=1,
             command=self._on_cancel
         )
-        self.btn_cancel.grid(row=0, column=0, sticky="e")
+        self.btn_cancel.grid(row=0, column=0, sticky="e", padx=5)
+
+        # Green continue button (disabled during processing, enabled when complete)
+        self.btn_continue = ctk.CTkButton(
+            btn_frame, text="✅ Continue", width=120,
+            fg_color="#2d7a3e", hover_color="#1f5a2e",  # Green colors
+            text_color="white",
+            state="disabled",  # Start disabled
+            command=self._on_continue
+        )
+        self.btn_continue.grid(row=0, column=1, sticky="e", padx=5)
+
+        # Track completion state
+        self.is_complete = False
 
     def update_progress(self, progress: float, status: str = None) -> None:
         """Update progress bar and status (thread-safe)."""
@@ -230,8 +243,27 @@ class ProgressModal(ctk.CTkToplevel):
             self.progress_bar.set(1.0 if success else self.progress_bar.get())
             status = "✅ Complete!" if success else f"❌ Failed: {message}"
             self.status_label.configure(text=status)
-            self.btn_cancel.configure(text="Close")
+
+            # Update button states based on success
+            if success:
+                # Enable green continue button on success
+                self.btn_continue.configure(state="normal")
+                self.btn_cancel.configure(text="Close")
+            else:
+                # On failure, keep cancel button as close
+                self.btn_cancel.configure(text="Close")
+                # Disable continue button on failure
+                self.btn_continue.configure(state="disabled")
+
+            self.is_complete = True
         self.after(0, do_complete)
+
+    def _on_continue(self) -> None:
+        """Handle continue button - close the modal and parent dialog."""
+        self.destroy()
+        # Notify parent dialog to close as well
+        if self.on_close_callback:
+            self.on_close_callback()
 
     def _on_cancel(self) -> None:
         """Handle cancel button."""
