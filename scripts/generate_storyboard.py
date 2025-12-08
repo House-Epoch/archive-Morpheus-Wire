@@ -37,6 +37,7 @@ from storyboard import (
     Shot, parse_storyboard, generate_shot, archive_existing_storyboard
 )
 from api_monitor import get_monitor, close_all_monitors
+from generation_logger import GenerationLogger, get_logger, set_logger
 
 
 # Get the shared API monitor for image generation
@@ -204,10 +205,10 @@ def confirm_generation(project: ProjectConfig, shots: list, skip_confirm: bool =
     print("-" * 60)
 
     if total_shots > available:
-        print(f"  ⚠ WARNING: May hit daily limit!")
+        print(f"  [WARNING] May hit daily limit!")
         print(f"     Need {total_shots}, only {available} available")
     else:
-        print(f"  ✓ Can complete today")
+        print(f"  [OK] Can complete today")
 
     print("-" * 60)
     print("  CANCELLATION OPTIONS:")
@@ -260,7 +261,7 @@ def group_shots_by_sequence(shots: list[Shot]) -> dict[int, list[Shot]]:
 def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str = None,
                    archive_existing: bool = True, refresh_config: bool = True,
                    skip_confirm: bool = False, cancel_token: CancellationToken = None,
-                   generator: str = "seedream") -> bool:
+                   generator: str = "seedream", verbose: bool = False) -> bool:
     """Generate storyboard images for a project.
 
     Args:
@@ -272,6 +273,7 @@ def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str
         skip_confirm: If True, skip the confirmation prompt
         cancel_token: Optional cancellation token for graceful shutdown
         generator: Image generator to use - "seedream" (default) or "gemini"
+        verbose: If True, enable detailed logging of generation process
 
     Returns:
         True if completed successfully, False if cancelled or failed
@@ -329,6 +331,11 @@ def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str
     completed_shots = 0
     cancelled = False
 
+    # Initialize generation logger for verbose output
+    gen_logger = GenerationLogger(verbose=verbose)
+    if verbose:
+        gen_logger.start_pipeline(project.project_name, total_shots, generator, start_shot, end_shot)
+
     # Print heads-up forecast
     IMAGE_MONITOR.print_heads_up(total_shots, "shots", avg_requests_per_task=1.0)
 
@@ -360,11 +367,18 @@ def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str
                 idx = completed_shots + shot_idx  # Overall progress counter
                 print(f"\n[GEN] Processing SHOT {shot.id} ({idx}/{total_shots})")
 
+                if verbose:
+                    gen_logger.start_shot(shot.id, shot.title, shot.aspect_ratio)
+
                 start_time = datetime.now()
                 success = False
                 error_msg = None
 
                 try:
+                    if verbose:
+                        gen_logger.step("Extracting Tags and References")
+                        gen_logger._print(f"  Prompt: {shot.prompt[:100]}...")
+
                     saved_paths = generate_shot(
                         shot, project, char_manager,
                         api_key=api_key, rate_limiter=None,
@@ -373,15 +387,23 @@ def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str
 
                     for path in saved_paths:
                         print(f"[GEN] Saved: {path.name}")
+                        if verbose:
+                            size_kb = path.stat().st_size / 1024
+                            gen_logger._print(f"  ✓ {path.name} ({size_kb:.1f} KB)")
 
                     success = len(saved_paths) > 0
                     if success:
                         completed_shots += 1
                     print(f"[GEN] ✓ SHOT {shot.id} complete ({idx}/{total_shots})")
 
+                    if verbose:
+                        gen_logger.end_shot(success=True, output_path=str(saved_paths[0]) if saved_paths else None)
+
                 except Exception as e:
                     error_msg = str(e)
                     print(f"[ERROR] Failed to generate SHOT {shot.id}: {e}")
+                    if verbose:
+                        gen_logger.end_shot(success=False)
 
                 finally:
                     response_time = (datetime.now() - start_time).total_seconds()
@@ -438,6 +460,8 @@ CANCELLATION:
                         help="Don't archive existing storyboard images before generating")
     parser.add_argument("--no-refresh", action="store_true",
                         help="Don't refresh character config before generating")
+    parser.add_argument("--verbose", "-v", action="store_true",
+                        help="Enable detailed logging of generation process")
 
     args = parser.parse_args()
 
@@ -451,7 +475,8 @@ CANCELLATION:
         end_shot=args.end,
         archive_existing=not args.no_archive,
         refresh_config=not args.no_refresh,
-        skip_confirm=args.yes
+        skip_confirm=args.yes,
+        verbose=args.verbose
     )
 
     if success:

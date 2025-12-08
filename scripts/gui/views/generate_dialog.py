@@ -223,9 +223,11 @@ class GenerateDialog(ctk.CTkToplevel):
             generator_display = self.generator_dropdown.get()
             generator_type = self.generator_map.get(generator_display, "seedream")
 
-            self._log(f"Starting Image Generation...")
+            self._log(f"🎬 Starting Image Generation...")
+            self._log(f"  Project: {self.project.project_name}")
             self._log(f"  Source: {self.prompts_source.name}")
             self._log(f"  Generator: {generator_display}")
+            self._log(f"  Generator Type: {generator_type}")
             self._log("")
 
             # Archive existing storyboard before generating new one
@@ -251,6 +253,15 @@ class GenerateDialog(ctk.CTkToplevel):
             # Load character system
             char_system = CharacterSystem(self.project)
 
+            # Get API keys for generation
+            try:
+                api_key = self.project.get_api_key()
+                replicate_api_key = self.project.get_replicate_api_key()
+            except Exception as e:
+                self._log(f"❌ Error getting API key: {e}")
+                self._complete(False)
+                return
+
             # Generate shots
             completed = 0
             failed = 0
@@ -262,11 +273,13 @@ class GenerateDialog(ctk.CTkToplevel):
 
                 self._log(f"  [{i+1}/{total}] {shot.id}...")
                 try:
-                    # Correct argument order: shot, project, char_system
+                    # Correct argument order: shot, project, char_system, api_key
                     result = generate_shot(
                         shot,
                         self.project,
                         char_system,
+                        api_key=api_key,
+                        replicate_api_key=replicate_api_key,
                         generator=generator_type
                     )
                     if result:
@@ -278,6 +291,8 @@ class GenerateDialog(ctk.CTkToplevel):
                 except Exception as e:
                     failed += 1
                     self._log(f"    ❌ Error: {e}")
+                    import traceback
+                    self._log(f"    Traceback: {traceback.format_exc()}")
 
                 self._update_progress((i + 1) / total, f"Generated {i+1}/{total}")
 

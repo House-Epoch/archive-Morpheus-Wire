@@ -477,6 +477,70 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
         if analysis and (force or not existing.get("analysis")):
             update_world_bible_from_character_analysis(project, char_id, analysis, char_name)
     
+    # Process props folder
+    # Props support MULTIPLE reference images (different angles/variations of the same prop)
+    if project.props_dir.is_dir():
+        for prop_dir in project.props_dir.iterdir():
+            if not prop_dir.is_dir():
+                continue
+
+            prop_id = prop_dir.name
+            prop_name = prop_id.replace("_", " ").title()
+
+            # Build the tag with PROP_ prefix for proper cataloging
+            prop_tag = f"PROP_{prop_id.upper()}"
+
+            # Collect ALL images in the prop folder as multiple angle references
+            all_images = []
+            for ext in [".jpg", ".jpeg", ".png", ".webp"]:
+                for img in prop_dir.glob(f"*{ext}"):
+                    # Skip labeled images and mosaics
+                    if "_labeled" not in img.stem and "_mosaic" not in img.stem:
+                        all_images.append(img)
+
+            if not all_images:
+                print(f"[WARN] No reference images for prop: {prop_id}")
+                continue
+
+            print(f"[INFO] Processing prop: {prop_name} ({len(all_images)} image(s))")
+
+            # Use first image as primary reference
+            primary_ref = sorted(all_images)[0]
+
+            # Create labeled image for the primary reference
+            labeled_path = prop_dir / f"reference_labeled.png"
+            label_color = (100, 150, 255)  # Blue background for props
+            create_labeled_image(primary_ref, prop_tag, labeled_path, label_color)
+            print(f"  [INFO] Created labeled reference: {labeled_path.name}")
+
+            # Build list of all reference images (relative paths for config)
+            reference_images = []
+            for img in sorted(all_images):
+                rel_path = str(img.relative_to(project.props_dir))
+                reference_images.append(rel_path)
+
+            # Build prop entry with multiple reference images
+            prop_entry = {
+                "name": prop_name,
+                "full_name": f"{prop_name} (Prop)",
+                "tags": [prop_tag, prop_id.upper()],  # Include both PROP_NAME and NAME for compatibility
+                "category": "props",  # Explicit category for proper handling
+                "style": "photorealistic",
+                "style_notes": f"Prop: {prop_name} - {len(all_images)} angle reference(s)",
+                "description": f"{prop_name} - {len(all_images)} reference angle(s) provided",
+                "reference_image": str(labeled_path.relative_to(project.props_dir)),  # Primary labeled
+                "labeled_image": str(labeled_path.relative_to(project.props_dir)),
+                "source_image": str(primary_ref.relative_to(project.props_dir)),  # Primary unlabeled
+                "reference_images": reference_images,  # ALL angle references (plural)
+                "analysis": None,
+                "label_color": list(label_color)
+            }
+
+            characters[prop_id] = prop_entry
+            # Add aliases for both tag formats
+            tag_aliases[prop_tag] = prop_id
+            tag_aliases[prop_id.upper()] = prop_id
+
     # Process environments folder
     # Environments support MULTIPLE reference images (different shot angles of the same location)
     for env_dir in project.environment_dir.iterdir():
@@ -575,7 +639,8 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
             characters["style_mood_reference"] = {
                 "name": "Style Mood Reference",
                 "full_name": "Style Mood Reference (Moodboard)",
-                "tags": ["STYLE_MOOD_REFERENCE"],
+                "tags": ["STYLE_MOOD_REFERENCE", "STYLE_REFERENCE"],
+                "category": "style",  # Explicit category for proper handling
                 "style": "reference",
                 "style_notes": "Visual style and mood references for the project",
                 "description": f"Collection of {len(style_images)} style reference images",
@@ -584,6 +649,7 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
                 "label_color": [255, 165, 0]  # Orange
             }
             tag_aliases["STYLE_MOOD_REFERENCE"] = "style_mood_reference"
+            tag_aliases["STYLE_REFERENCE"] = "style_mood_reference"
 
             # Label each style image
             for img in style_images:
@@ -711,8 +777,8 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
 - [Color palette guidance]"""
         print("[WARN] Using template style guide - edit in character_config.json")
 
-    # Save config
-    config = {
+    # Save config (preserve suggested_tags if they exist)
+    saved_config = {
         "_comment": "AUTO-GENERATED - Run character_labeler.py to regenerate.",
         "_last_updated": datetime.now().isoformat(),
         "style_guide": style_guide,
@@ -726,7 +792,11 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
         }
     }
 
-    project.save_character_config(config)
+    # Preserve suggested_tags from existing config if present
+    if "suggested_tags" in config:
+        saved_config["suggested_tags"] = config["suggested_tags"]
+
+    project.save_character_config(saved_config)
     print(f"\n[INFO] Saved config with {len(characters)} entries to {project.character_config_path}")
 
 

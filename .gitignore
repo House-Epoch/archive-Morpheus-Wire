@@ -3,7 +3,7 @@
 # ============================================================================
 
 # User Projects (all project folders in /projects directory)
-projects/
+projects/*
 !projects/.gitkeep
 
 # Python Cache and Virtual Environments
@@ -53,8 +53,10 @@ Thumbs.db
 
 # Logs
 *.log
-logs/
-scripts/logs/
+logs/*
+!logs/.gitkeep
+scripts/logs/*
+!scripts/logs/.gitkeep
 
 # API Keys and Secrets
 .env

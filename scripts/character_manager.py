@@ -47,6 +47,7 @@ class CharacterManager:
         self.config: Dict = {}
         self.tag_aliases: Dict[str, str] = {}
         self.style_guide: str = ""
+        self.suggested_tags: Dict = {}  # Writer-suggested tags for context
         self._last_used_location: Optional[str] = None  # Track last used location for fallback
         self._load_config()
 
@@ -61,9 +62,15 @@ class CharacterManager:
             self.config = data.get("characters", {})
             self.tag_aliases = data.get("tag_aliases", {})
             self.style_guide = data.get("style_guide", "")
+            self.suggested_tags = data.get("suggested_tags", {})
             print(f"[CHAR] Loaded {len(self.config)} characters from config")
             if self.style_guide:
                 print(f"[CHAR] Project style guide loaded")
+            if self.suggested_tags:
+                # Count non-metadata suggested tags
+                tag_count = len([k for k in self.suggested_tags.keys() if not k.startswith("_")])
+                if tag_count > 0:
+                    print(f"[CHAR] Loaded {tag_count} suggested tags for context")
         except Exception as e:
             print(f"[CHAR] Error loading config: {e}")
 
@@ -558,12 +565,12 @@ class CharacterManager:
 
         # Collect all relevant char_ids
         all_char_ids = []
-        for category in ['characters', 'locations', 'props', 'branding']:
+        for category in ['characters', 'locations', 'props', 'branding', 'style']:
             all_char_ids.extend(shot_tags[category])
 
         # Only include style moodboard if explicitly requested or tagged
-        if include_moodboard or shot_tags['style']:
-            if 'style_mood_reference' in self.config:
+        if include_moodboard and 'style_mood_reference' in self.config:
+            if 'style_mood_reference' not in all_char_ids:
                 all_char_ids.append('style_mood_reference')
 
         # Remove duplicates
@@ -667,15 +674,16 @@ class CharacterManager:
         """
         char_ids = list(selected_char_ids)  # Copy to avoid mutation
 
-        # ALWAYS include explicitly tagged locations, props, and branding from the prompt
-        # AI selection is only for characters - tagged environments should always be included
+        # ALWAYS include explicitly tagged locations, props, branding, and styles from the prompt
+        # AI selection is only for characters - tagged environments/props/styles should always be included
         shot_tags = self.get_shot_tags(prompt)
         used_location = None  # Track which location is used in this shot
-        for category in ['locations', 'props', 'branding']:
+        for category in ['locations', 'props', 'branding', 'style']:
             for tag_id in shot_tags[category]:
                 if tag_id not in char_ids and tag_id in self.config:
                     char_ids.append(tag_id)
-                    print(f"[CHAR] Including tagged {category[:-1]}: {tag_id}")
+                    category_name = category[:-1] if category != 'style' else 'style'
+                    print(f"[CHAR] Including tagged {category_name}: {tag_id}")
                     if category == 'locations':
                         used_location = tag_id
 
