@@ -1776,7 +1776,7 @@ class GeminiAssistant:
     """Gemini-powered assistant with function calling capabilities."""
 
     def __init__(self, project: ProjectConfig, api_key: str = None,
-                 enable_quality_check: bool = False, verbose: bool = False,
+                 enable_quality_check: bool = True, verbose: bool = False,
                  enable_reasoning: bool = True, enable_agentic: bool = True):
         self.project = project
         self.api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
@@ -2502,8 +2502,8 @@ def main():
 
     parser = argparse.ArgumentParser(description="Prometheus Assistant - LLM-powered project file management")
     parser.add_argument("project", nargs="?", help="Project name (optional, will prompt if not provided)")
-    parser.add_argument("--quality-check", action="store_true",
-                       help="Enable LLM-as-a-Judge quality evaluation for responses")
+    parser.add_argument("--no-quality-check", action="store_true",
+                       help="Disable LLM-as-a-Judge quality evaluation (faster, single-pass)")
     parser.add_argument("--no-reasoning", action="store_true",
                        help="Disable reasoning engine (faster, less transparent)")
     parser.add_argument("--no-agentic", action="store_true",
@@ -2525,7 +2525,7 @@ def main():
 
     run_interactive(
         project,
-        enable_quality_check=args.quality_check,
+        enable_quality_check=not args.no_quality_check,
         verbose=args.verbose,
         enable_reasoning=not args.no_reasoning,
         enable_agentic=not args.no_agentic and HAS_AGENTIC

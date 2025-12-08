@@ -484,7 +484,7 @@ class PromptConfigurator:
         project: ProjectConfig,
         api_mode: str = "claude",
         enable_reasoning: bool = True,
-        enable_refinement: bool = False,
+        enable_refinement: bool = True,
         refine_step1: bool = True,
         refine_step2: bool = True,
         refine_step3: bool = True,
@@ -1258,7 +1258,7 @@ def run_refinement_only(
     configurator = PromptConfigurator(
         project=project,
         api_mode=api_mode,
-        enable_reasoning=False,
+        enable_reasoning=True,
         enable_refinement=True,
         refine_step1=refine_step1,
         refine_step2=refine_step2,
@@ -1309,8 +1309,8 @@ def main():
     # Refinement options
     refinement_group = parser.add_argument_group("Refinement Pipeline",
         "Three-step post-processing to enhance prompt quality")
-    refinement_group.add_argument("--refine", action="store_true",
-                        help="Enable the 3-step refinement pipeline after generation")
+    refinement_group.add_argument("--no-refine", action="store_true",
+                        help="Disable the 3-step refinement pipeline (faster, single-pass)")
     refinement_group.add_argument("--refine-only", action="store_true",
                         help="Run refinement on existing Storyboard_Prompts.txt (skip generation)")
     refinement_group.add_argument("--no-step1", action="store_true",
@@ -1350,8 +1350,8 @@ def main():
         )
     else:
         print(f"  Reasoning: {'DISABLED' if args.no_reasoning else 'ENABLED'}")
-        print(f"  Refinement: {'ENABLED' if args.refine else 'DISABLED'}")
-        if args.refine:
+        print(f"  Refinement: {'DISABLED' if args.no_refine else 'ENABLED'}")
+        if not args.no_refine:
             print(f"    Step 1 (Quality Check): {'SKIP' if args.no_step1 else 'ENABLED'}")
             print(f"    Step 2 (Visual Enhancement): {'SKIP' if args.no_step2 else 'ENABLED'}")
             print(f"    Step 3 (World Bible Tags): {'SKIP' if args.no_step3 else 'ENABLED'}")
@@ -1360,7 +1360,7 @@ def main():
             config,
             api_mode=args.api,
             enable_reasoning=not args.no_reasoning,
-            enable_refinement=args.refine,
+            enable_refinement=not args.no_refine,
             refine_step1=not args.no_step1,
             refine_step2=not args.no_step2,
             refine_step3=not args.no_step3
