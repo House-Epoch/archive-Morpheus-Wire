@@ -1,0 +1,22 @@
+# Prometheus Assistant Enhancements
+
+## Overview
+This update elevates the Prometheus Assistant into a more transparent, project-aware agent with richer reasoning feedback and a refreshed chat experience.
+
+## Agentic Improvements
+- **Context Engine awareness**: Each prompt now automatically pulls a short snapshot of the most relevant project files (via the Context Engine) and injects it into the model prompt. The verbose panel lists the files surfaced so you can see what informed the reply.
+- **Omni-Mind signals**: The assistant queries Omni-Mind for related tags and resources when crafting a response, surfacing the matches it finds in the verbose panel.
+- **Transparent execution trace**: Tool calls, intent analysis, and reasoning summaries are streamed back to the verbose panel so you can follow what the agent did behind the scenes.
+- **Task tracking**: The task panel now reflects the internal steps (intent analysis, context retrieval, Omni-Mind scan, model response) with live status updates.
+
+## UI/UX Refinements
+- **Modern chat bubbles**: Messages now use softer colors, subtle borders, and generous padding with left/right alignment for assistant vs. user turns.
+- **Readable typography**: The chat uses a clean Helvetica font and improved spacing for long replies.
+- **Framed conversation space**: The chat area has a gentle background with rounded corners to visually separate the dialog from controls.
+
+## How to Use
+1. Open the GUI (`python scripts/gui/main.py`) and load a project.
+2. Ask the assistant for help; the verbose panel will show which context files and Omni-Mind tags were used.
+3. Watch the task panel for live status of the agent’s reasoning steps.
+
+These changes aim to make the assistant’s reasoning observable while keeping the interface comfortable for longer conversations.

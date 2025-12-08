@@ -791,7 +791,7 @@ class MainWindow(ctk.CTk):
             data: Result data dictionary
         """
         # Route chat-related results to assistant panel
-        if callback_type in ("chat", "assistant_ready"):
+        if callback_type in ("chat", "assistant_ready", "assistant_log", "assistant_task", "assistant_status"):
             self.assistant_panel.handle_result(callback_type, data)
         elif callback_type == "writer":
             self._handle_writer_result(data)

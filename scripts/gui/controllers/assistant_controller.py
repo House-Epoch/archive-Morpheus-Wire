@@ -188,6 +188,18 @@ class AssistantController:
                 "error": str(e)
             })
 
+    def _send_log(self, message: str) -> None:
+        """Send a verbose log message to the UI."""
+        self._send_result("assistant_log", {"message": message})
+
+    def _send_task(self, task_id: str, name: str, status: str) -> None:
+        """Send a task status update to the UI."""
+        self._send_result("assistant_task", {"id": task_id, "name": name, "status": status})
+
+    def _send_status(self, text: str) -> None:
+        """Send a status label update to the UI."""
+        self._send_result("assistant_status", {"text": text})
+
     def _inject_context_primer(self, context_primer: str) -> None:
         """Inject project context primer into the assistant's conversation history.
 
@@ -254,7 +266,7 @@ I'm ready to help you with this project. What would you like to do?"""
     
     def send_message(self, message: str) -> None:
         """Send a message to the assistant in a background thread.
-        
+
         Args:
             message: User message to send
         """
@@ -264,41 +276,92 @@ I'm ready to help you with this project. What would you like to do?"""
                 "error": "Assistant not initialized. Check API key."
             })
             return
-        
+
         if self._active_future and not self._active_future.done():
             self._send_result("chat", {
                 "success": False,
                 "error": "Please wait for the current response."
             })
             return
-        
+
         # Save user message to history
         if self.chat_history:
             self.chat_history.add_message("user", message)
-        
+
+        # Prime UI state for verbose reasoning
+        self._send_log("🧭 Parsing request and setting up agent context...")
+        self._send_task("intent", "Intent analysis", "IN_PROGRESS")
+        self._send_task("context", "Context retrieval", "PENDING")
+        self._send_task("omni", "Omni-Mind scan", "PENDING")
+        self._send_task("llm", "Model response", "PENDING")
+        self._send_status("Analyzing message...")
+
         # Submit to background thread
         self._active_future = self.executor.submit(self._chat_worker, message)
     
     def _chat_worker(self, message: str) -> None:
         """Background worker for chat requests."""
         try:
+            augmented_message = message
+
+            # Context engine snapshot
+            if self.assistant and self.assistant.has_context_engine():
+                self._send_task("context", "Context retrieval", "IN_PROGRESS")
+                snapshot = self.assistant.get_context_snapshot(message)
+                if snapshot and snapshot.get("summary"):
+                    self._send_log("📚 Context Engine found relevant files:")
+                    self._send_log(snapshot["summary"])
+                    augmented_message = f"{message}\n\n[Project Context]\n{snapshot['summary']}"
+                self._send_task("context", "Context retrieval", "COMPLETE")
+
+            # Omni-Mind quick signals
+            if self.assistant and self.assistant.has_omni_mind():
+                self._send_task("omni", "Omni-Mind scan", "IN_PROGRESS")
+                signals = self.assistant.get_omni_signals(message)
+                if signals:
+                    self._send_log("🕸️ Omni-Mind related tags:")
+                    self._send_log(signals)
+                    augmented_message = f"{augmented_message}\n\n[Omni-Mind Signals]\n{signals}"
+                self._send_task("omni", "Omni-Mind scan", "COMPLETE")
+
+            self._send_task("intent", "Intent analysis", "COMPLETE")
+            self._send_task("llm", "Model response", "IN_PROGRESS")
+            self._send_status("Working on response...")
+
             # Call the assistant
-            response = self.assistant.chat(message)
-            
+            response = self.assistant.chat(augmented_message)
+
             # Save assistant response to history
             if self.chat_history:
                 self.chat_history.add_message("assistant", response)
-            
+
             self._send_result("chat", {
                 "success": True,
                 "result": response
             })
-            
+
+            # Surface execution trace and reasoning summary
+            if self.assistant:
+                trace = self.assistant.get_last_trace()
+                for item in trace:
+                    self._send_log(f"• {item}")
+
+                summary = self.assistant.get_reasoning_summary()
+                if summary.get("enabled"):
+                    self._send_log(
+                        f"💭 Reasoning steps: {summary.get('total_steps', 0)} | "
+                        f"Confidence ~{summary.get('avg_confidence', 0):.2f}"
+                    )
+
+            self._send_task("llm", "Model response", "COMPLETE")
+            self._send_status("Ready")
+
         except Exception as e:
             self._send_result("chat", {
                 "success": False,
                 "error": str(e)
             })
+            self._send_task("llm", "Model response", "FAILED")
     
     def new_conversation(self) -> Conversation:
         """Start a new conversation.

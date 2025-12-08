@@ -2232,6 +2232,9 @@ class GeminiAssistant:
         self.context_engine = None
         self.agentic_integration = None
 
+        # Execution trace for transparency
+        self.last_trace: List[str] = []
+
         if self.enable_agentic:
             try:
                 # Initialize agentic agent
@@ -2578,6 +2581,9 @@ Start by greeting the user and offering to help with their project."""
     def chat(self, user_message: str) -> str:
         """Send a message and get a response, handling any tool calls."""
 
+        # Reset execution trace for this turn
+        self.last_trace = []
+
         # Reasoning: Analyze user intent and detect tool cues
         if self.enable_reasoning and self.reasoning:
             # Start or continue reasoning session
@@ -2681,6 +2687,7 @@ Start by greeting the user and offering to help with their project."""
                     fn_args = fc.get("args", {})
 
                     print(f"  🔧 Executing: {fn_name}({json.dumps(fn_args, indent=2)[:100]}...)")
+                    self.last_trace.append(f"Tool call: {fn_name}")
 
                     result = self.executor.execute(fn_name, fn_args)
 
@@ -2743,6 +2750,60 @@ Start by greeting the user and offering to help with their project."""
                 return text
 
         return "Error: Maximum iterations reached. The assistant may be stuck in a loop."
+
+    # ------------------------------------------------------------------
+    #  Context and signal helpers
+    # ------------------------------------------------------------------
+    def has_context_engine(self) -> bool:
+        """Return True if the context engine is available."""
+        return self.context_engine is not None
+
+    def has_omni_mind(self) -> bool:
+        """Return True if Omni-Mind tooling is available."""
+        return HAS_OMNI_MIND
+
+    def get_context_snapshot(self, query: str, limit: int = 3) -> Optional[Dict[str, Any]]:
+        """Return a concise context snapshot for the query using the context engine."""
+        if not self.context_engine:
+            return None
+
+        try:
+            context = self.context_engine.get_context(query, max_tokens=1200)
+            results = context.get("results", [])[:limit]
+
+            summary_lines = []
+            for res in results:
+                code_el = res.get("code_element", {})
+                path = code_el.get("file_path", "unknown")
+                name = code_el.get("name", "snippet")
+                match = res.get("match_type", "context")
+                summary_lines.append(f"• {name} ({path}) [{match}]")
+
+            return {"summary": "\n".join(summary_lines)} if summary_lines else None
+        except Exception:
+            return None
+
+    def get_omni_signals(self, query: str, limit: int = 5) -> Optional[str]:
+        """Return Omni-Mind tag matches for the query if available."""
+        if not HAS_OMNI_MIND:
+            return None
+
+        try:
+            results = self.executor._omni_search_tags(query=query, search_mode="substring")
+            tags = results.get("results", [])[:limit]
+            if not tags:
+                return None
+
+            return "\n".join([
+                f"• {t.get('tag')} ({t.get('tag_type', 'tag')})"
+                for t in tags
+            ])
+        except Exception:
+            return None
+
+    def get_last_trace(self) -> List[str]:
+        """Return the last execution trace."""
+        return list(self.last_trace)
 
     def get_reasoning_summary(self) -> Dict[str, Any]:
         """Get a summary of reasoning activity in this session."""

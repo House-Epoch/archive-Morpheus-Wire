@@ -755,6 +755,23 @@ class AssistantPanel(ctk.CTkFrame):
             self._handle_chat_result(data)
         elif callback_type == "assistant_ready":
             self._handle_ready_result(data)
+        elif callback_type == "assistant_log":
+            message = data.get("message", "")
+            if message:
+                self.add_verbose_log(message)
+        elif callback_type == "assistant_task":
+            task_id = data.get("id")
+            name = data.get("name", "")
+            status = data.get("status", "PENDING")
+
+            if task_id and name and task_id not in self.task_panel.tasks:
+                self.add_task(task_id, name, status)
+            elif task_id:
+                self.update_task(task_id, status)
+        elif callback_type == "assistant_status":
+            status_text = data.get("text", "")
+            if status_text:
+                self.status_label.configure(text=status_text)
 
     def _handle_chat_result(self, data: Dict) -> None:
         """Handle chat response from assistant."""
