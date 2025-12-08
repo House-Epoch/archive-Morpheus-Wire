@@ -217,7 +217,7 @@ class GenerateDialog(ctk.CTkToplevel):
         """Background worker for image generation."""
         try:
             from storyboard import parse_storyboard, generate_shot, archive_existing_storyboard
-            from character_system import CharacterSystem
+            from character_manager import CharacterManager
 
             # Get selected generator
             generator_display = self.generator_dropdown.get()
@@ -250,8 +250,8 @@ class GenerateDialog(ctk.CTkToplevel):
             self._log(f"Loaded {total} shots")
             self._update_progress(0, f"Generating 0/{total}")
 
-            # Load character system
-            char_system = CharacterSystem(self.project)
+            # Load character manager
+            char_system = CharacterManager(self.project)
 
             # Get API keys for generation
             try:

@@ -158,6 +158,10 @@ class CharacterSystem:
             return self.get_character(char_id)
         return None
 
+    def has_characters(self) -> bool:
+        """Check if any characters are configured."""
+        return len(self.config) > 0
+
     def extract_tags_from_prompt(self, prompt: str) -> Set[str]:
         """Extract all tags from a prompt.
         
