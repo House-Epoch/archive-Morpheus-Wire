@@ -171,6 +171,21 @@ TOOL_CAPABILITIES = {
             "See progress percentage",
             "Check remaining tasks"
         ]
+    },
+    "validate_storyboard_format": {
+        "description": "Validate and auto-fix storyboard prompt format before generation",
+        "capabilities": [
+            "Detect format issues in Storyboard_Prompts.txt",
+            "Auto-fix markdown format (## Shot X.Y) to standard format (SHOT X.Y | Title)",
+            "Auto-fix numbered format (X.Y - Title) to standard format",
+            "Report shot count and validation errors"
+        ],
+        "auto_fix_formats": ["markdown", "numbered", "bracketed"],
+        "expected_format": "SHOT X.Y | Title\\nPrompt:\\n[content]\\nAspect Ratio: 16:9",
+        "notes": [
+            "This validation runs automatically before generate_storyboard",
+            "Can be called explicitly to check format without generating"
+        ]
     }
 }
 

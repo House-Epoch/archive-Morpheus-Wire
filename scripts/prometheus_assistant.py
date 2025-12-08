@@ -908,6 +908,41 @@ Options:
             "required": ["shot_ids"]
         }
     },
+    {
+        "name": "validate_storyboard_format",
+        "description": """Validate and auto-fix storyboard prompt format.
+
+This tool checks if Storyboard_Prompts.txt uses the correct format and can auto-fix common issues.
+
+Expected format:
+    SHOT X.Y | Title
+    Prompt:
+    [prompt text...]
+    Aspect Ratio: 16:9
+
+Can auto-fix these formats:
+- Markdown: ## Shot X.Y
+- Numbered: X.Y - Title
+- Bracketed: [Shot X.Y]
+
+Use this tool when:
+- generate_storyboard fails with "No shots found"
+- User reports format issues with prompts
+- Before running generate_storyboard to ensure format is correct
+- After manually editing Storyboard_Prompts.txt
+
+Note: This validation runs automatically before generate_storyboard, but can be called explicitly.""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "auto_fix": {
+                    "type": "boolean",
+                    "description": "If true, attempt to auto-fix format issues. Default: true"
+                }
+            },
+            "required": []
+        }
+    },
     # ============================================================================
     #  TASK MANAGEMENT TOOLS - Agentic Planning & Execution
     # ============================================================================
@@ -1114,6 +1149,14 @@ TOOL_CUE_PATTERNS = {
         r"(?:what|which) tasks? (?:are )?(?:left|remaining|pending)",
         r"(?:show|check) (?:task )?progress",
     ],
+    # Format validation cues
+    "validate_storyboard_format": [
+        r"(?:validate|check|verify) (?:storyboard )?(?:prompt )?format",
+        r"(?:fix|repair) (?:storyboard )?format",
+        r"no shots found",
+        r"format (?:error|issue|problem)",
+        r"(?:storyboard|prompts?) (?:format )?(?:is )?(?:wrong|invalid|broken)",
+    ],
 }
 
 
@@ -1261,6 +1304,10 @@ class ToolExecutor:
                     shot_ids=args.get("shot_ids", []),
                     generator=args.get("generator", "seedream"),
                     archive_existing=args.get("archive_existing", True)
+                )
+            elif function_name == "validate_storyboard_format":
+                return self._validate_storyboard_format(
+                    auto_fix=args.get("auto_fix", True)
                 )
             # Chunking tools
             elif function_name == "chunk_document":
@@ -2014,6 +2061,41 @@ class ToolExecutor:
         """
         import subprocess
 
+        # Pre-validate storyboard format before attempting generation
+        try:
+            from chunk_validator import validate_storyboard_prompts
+
+            prompts_path = self.project.storyboard_prompts_path
+            if not prompts_path.exists():
+                return {
+                    "error": f"Storyboard_Prompts.txt not found at {prompts_path}",
+                    "success": False,
+                    "suggestion": "Run run_prometheus_director first to generate prompts from Beat_Up.md"
+                }
+
+            # Validate and auto-fix format
+            validation = validate_storyboard_prompts(prompts_path, auto_fix=True)
+
+            if not validation.is_valid:
+                return {
+                    "error": "Storyboard format validation failed",
+                    "success": False,
+                    "format_detected": validation.format_detected,
+                    "errors": validation.errors,
+                    "warnings": validation.warnings,
+                    "can_auto_fix": validation.can_auto_fix,
+                    "suggestion": "The storyboard prompts file has an invalid format that could not be auto-fixed"
+                }
+
+            # Report if format was auto-fixed
+            format_info = {
+                "format": validation.format_detected,
+                "shot_count": validation.shot_count,
+                "auto_fixed": any("auto-fixed" in w.lower() for w in validation.warnings)
+            }
+        except ImportError:
+            format_info = {"validation_skipped": True}
+
         # Build command
         cmd = ["py", "scripts/generate_storyboard.py", self.project.project_name]
 
@@ -2044,7 +2126,7 @@ class ToolExecutor:
             generated_count = stdout.count("[GEN] Saved:")
             error_count = stdout.count("[ERROR]")
 
-            return {
+            response = {
                 "success": result.returncode == 0,
                 "command": " ".join(cmd),
                 "shots_generated": generated_count,
@@ -2054,6 +2136,10 @@ class ToolExecutor:
                 "stderr": result.stderr[-500:] if result.stderr else None,
                 "message": f"Generated {generated_count} images" if result.returncode == 0 else "Generation failed"
             }
+            # Include format validation info
+            if 'format_info' in dir():
+                response["format_validation"] = format_info
+            return response
         except subprocess.TimeoutExpired:
             return {"error": "Storyboard generation timed out after 30 minutes", "success": False}
         except Exception as e:
@@ -2109,6 +2195,62 @@ class ToolExecutor:
                 "failed": error_count
             }
         }
+
+    def _validate_storyboard_format(self, auto_fix: bool = True) -> Dict[str, Any]:
+        """Validate and optionally auto-fix storyboard prompt format.
+
+        Args:
+            auto_fix: If True, attempt to auto-fix format issues
+
+        Returns:
+            Dict with validation results and any fixes applied
+        """
+        try:
+            from chunk_validator import validate_storyboard_prompts, StoryboardFormatValidator
+
+            prompts_path = self.project.storyboard_prompts_path
+
+            if not prompts_path.exists():
+                return {
+                    "valid": False,
+                    "error": f"Storyboard_Prompts.txt not found at {prompts_path}",
+                    "suggestion": "Run run_prometheus_director first to generate prompts"
+                }
+
+            # Validate (and optionally fix)
+            result = validate_storyboard_prompts(prompts_path, auto_fix=auto_fix)
+
+            response = {
+                "valid": result.is_valid,
+                "format_detected": result.format_detected,
+                "shot_count": result.shot_count,
+                "errors": result.errors,
+                "warnings": result.warnings,
+                "can_auto_fix": result.can_auto_fix
+            }
+
+            if result.is_valid:
+                response["message"] = f"✓ Format valid: {result.shot_count} shots in '{result.format_detected}' format"
+                if result.warnings:
+                    response["message"] += f" (auto-fixed from previous format)"
+            else:
+                response["message"] = f"✗ Format invalid: {', '.join(result.errors)}"
+                if result.can_auto_fix and not auto_fix:
+                    response["suggestion"] = "Run with auto_fix=true to attempt automatic repair"
+
+            return response
+
+        except ImportError as e:
+            return {
+                "valid": False,
+                "error": f"Validation module not available: {e}",
+                "suggestion": "Check that chunk_validator.py is in the scripts directory"
+            }
+        except Exception as e:
+            return {
+                "valid": False,
+                "error": f"Validation failed: {str(e)}"
+            }
 
     # ========================================================================
     #  TASK MANAGEMENT METHODS - Agentic Planning & Execution

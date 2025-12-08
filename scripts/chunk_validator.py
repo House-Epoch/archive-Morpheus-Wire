@@ -361,3 +361,322 @@ def create_chunk_validator_callback(
 
     return validate_chunk
 
+
+# ============================================================================
+#  STORYBOARD FORMAT VALIDATOR
+# ============================================================================
+
+# Expected format regex patterns
+STORYBOARD_SHOT_PATTERN = re.compile(
+    r'^SHOT\s+(\d+)\.(\d+[a-z]?)\s*\|\s*(.+)$',
+    re.IGNORECASE | re.MULTILINE
+)
+
+# Alternative formats that need conversion
+ALT_SHOT_PATTERNS = [
+    # Markdown: "## Shot 1.1" or "## Shot 1.1a"
+    re.compile(r'^##\s*Shot\s+(\d+)\.(\d+[a-z]?)\s*$', re.IGNORECASE | re.MULTILINE),
+    # Numbered: "1.1 - Title" or "1.1: Title"
+    re.compile(r'^(\d+)\.(\d+[a-z]?)\s*[-:]\s*(.+)$', re.MULTILINE),
+    # Bracketed: "[Shot 1.1]" or "[1.1]"
+    re.compile(r'^\[(?:Shot\s+)?(\d+)\.(\d+[a-z]?)\]', re.IGNORECASE | re.MULTILINE),
+]
+
+
+@dataclass
+class StoryboardValidationResult:
+    """Result of storyboard format validation."""
+    is_valid: bool = True
+    format_detected: str = "standard"  # standard, markdown, numbered, bracketed, unknown
+    shot_count: int = 0
+    errors: List[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+    can_auto_fix: bool = False
+    fix_description: str = ""
+
+    def to_dict(self) -> Dict:
+        return {
+            "is_valid": self.is_valid,
+            "format_detected": self.format_detected,
+            "shot_count": self.shot_count,
+            "errors": self.errors,
+            "warnings": self.warnings,
+            "can_auto_fix": self.can_auto_fix,
+            "fix_description": self.fix_description
+        }
+
+
+class StoryboardFormatValidator:
+    """Validates and auto-fixes storyboard prompt format.
+
+    Expected format:
+        SHOT X.Y | Title
+        Prompt:
+        [prompt text...]
+        Aspect Ratio: 16:9
+
+    Can detect and convert from:
+        - Markdown format: ## Shot X.Y
+        - Numbered format: X.Y - Title
+        - Bracketed format: [Shot X.Y]
+    """
+
+    HAIKU_MODEL = "claude-haiku-validator"
+
+    def __init__(self, use_llm: bool = True):
+        """Initialize the validator.
+
+        Args:
+            use_llm: Whether to use Claude Haiku for auto-fix
+        """
+        self.use_llm = use_llm and generate_text is not None
+
+    def validate(self, content: str) -> StoryboardValidationResult:
+        """Validate storyboard prompt format.
+
+        Args:
+            content: Content of Storyboard_Prompts.txt
+
+        Returns:
+            StoryboardValidationResult with validation outcome
+        """
+        result = StoryboardValidationResult()
+
+        # Check for standard format
+        standard_matches = list(STORYBOARD_SHOT_PATTERN.finditer(content))
+        if standard_matches:
+            result.format_detected = "standard"
+            result.shot_count = len(standard_matches)
+            result.is_valid = True
+            return result
+
+        # Check for alternative formats
+        for idx, pattern in enumerate(ALT_SHOT_PATTERNS):
+            alt_matches = list(pattern.finditer(content))
+            if alt_matches:
+                format_names = ["markdown", "numbered", "bracketed"]
+                result.format_detected = format_names[idx] if idx < len(format_names) else "unknown"
+                result.shot_count = len(alt_matches)
+                result.is_valid = False
+                result.can_auto_fix = True
+                result.errors.append(
+                    f"Non-standard format detected: '{result.format_detected}'. "
+                    f"Expected 'SHOT X.Y | Title' format."
+                )
+                result.fix_description = (
+                    f"Convert {result.shot_count} shots from '{result.format_detected}' "
+                    f"to standard 'SHOT X.Y | Title' format"
+                )
+                return result
+
+        # No shots found at all
+        result.is_valid = False
+        result.format_detected = "unknown"
+        result.errors.append("No valid shot headers found in storyboard prompts")
+        result.warnings.append("File may be empty or use an unrecognized format")
+        return result
+
+    def validate_file(self, file_path: Path) -> StoryboardValidationResult:
+        """Validate a storyboard prompts file.
+
+        Args:
+            file_path: Path to Storyboard_Prompts.txt
+
+        Returns:
+            StoryboardValidationResult
+        """
+        if not file_path.exists():
+            result = StoryboardValidationResult()
+            result.is_valid = False
+            result.errors.append(f"File not found: {file_path}")
+            return result
+
+        content = file_path.read_text(encoding="utf-8")
+        return self.validate(content)
+
+    def auto_fix(self, content: str, format_detected: str) -> Optional[str]:
+        """Auto-fix non-standard format to standard format.
+
+        Args:
+            content: Original content
+            format_detected: Detected format type
+
+        Returns:
+            Fixed content or None if fix failed
+        """
+        if format_detected == "standard":
+            return content  # Already correct
+
+        if format_detected == "markdown":
+            return self._fix_markdown_format(content)
+        elif format_detected == "numbered":
+            return self._fix_numbered_format(content)
+        elif format_detected == "bracketed":
+            return self._fix_bracketed_format(content)
+        elif self.use_llm:
+            return self._fix_with_haiku(content)
+
+        return None
+
+    def _fix_markdown_format(self, content: str) -> str:
+        """Convert markdown format to standard format.
+
+        Converts:
+            ## Shot 1.1
+            Prompt: [content]
+
+        To:
+            SHOT 1.1 | Shot 1.1
+            Prompt:
+            [content]
+        """
+        lines = content.split('\n')
+        fixed_lines = []
+        current_shot_id = None
+
+        for line in lines:
+            # Check for markdown shot header
+            md_match = re.match(r'^##\s*Shot\s+(\d+)\.(\d+[a-z]?)\s*$', line, re.IGNORECASE)
+            if md_match:
+                shot_id = f"{md_match.group(1)}.{md_match.group(2)}"
+                current_shot_id = shot_id
+                fixed_lines.append(f"SHOT {shot_id} | Shot {shot_id}")
+                continue
+
+            # Handle "Prompt: [content]" on same line
+            if current_shot_id and line.strip().startswith("Prompt:"):
+                prompt_content = line.strip()[7:].strip()  # Remove "Prompt:" prefix
+                fixed_lines.append("Prompt:")
+                if prompt_content:
+                    fixed_lines.append(prompt_content)
+                continue
+
+            # Skip metadata lines that shouldn't be in prompt
+            if line.strip().startswith(("Characters:", "Framing:", "Action:")):
+                continue
+
+            fixed_lines.append(line)
+
+        return '\n'.join(fixed_lines)
+
+    def _fix_numbered_format(self, content: str) -> str:
+        """Convert numbered format (1.1 - Title) to standard format."""
+        def replace_numbered(match):
+            shot_id = f"{match.group(1)}.{match.group(2)}"
+            title = match.group(3).strip() if match.lastindex >= 3 else f"Shot {shot_id}"
+            return f"SHOT {shot_id} | {title}"
+
+        pattern = re.compile(r'^(\d+)\.(\d+[a-z]?)\s*[-:]\s*(.+)$', re.MULTILINE)
+        return pattern.sub(replace_numbered, content)
+
+    def _fix_bracketed_format(self, content: str) -> str:
+        """Convert bracketed format ([Shot 1.1]) to standard format."""
+        def replace_bracketed(match):
+            shot_id = f"{match.group(1)}.{match.group(2)}"
+            return f"SHOT {shot_id} | Shot {shot_id}"
+
+        pattern = re.compile(r'^\[(?:Shot\s+)?(\d+)\.(\d+[a-z]?)\]', re.IGNORECASE | re.MULTILINE)
+        return pattern.sub(replace_bracketed, content)
+
+    def _fix_with_haiku(self, content: str) -> Optional[str]:
+        """Use Claude Haiku to fix unknown format."""
+        if not self.use_llm:
+            return None
+
+        prompt = f"""Convert this storyboard prompts file to the standard format.
+
+REQUIRED OUTPUT FORMAT:
+Each shot must follow this exact structure:
+SHOT X.Y | Title
+Prompt:
+[prompt text on one or more lines]
+Aspect Ratio: 16:9
+
+[blank line between shots]
+
+INPUT CONTENT:
+{content[:8000]}
+
+OUTPUT (converted to standard format):"""
+
+        try:
+            response = generate_text(
+                prompt=prompt,
+                model_key=self.HAIKU_MODEL,
+                max_tokens=4000,
+                temperature=0.0
+            )
+            return response if response else None
+        except Exception:
+            return None
+
+    def validate_and_fix_file(self, file_path: Path, backup: bool = True) -> StoryboardValidationResult:
+        """Validate and auto-fix a storyboard prompts file.
+
+        Args:
+            file_path: Path to Storyboard_Prompts.txt
+            backup: Whether to create backup before fixing
+
+        Returns:
+            StoryboardValidationResult (updated after fix attempt)
+        """
+        result = self.validate_file(file_path)
+
+        if result.is_valid:
+            return result
+
+        if not result.can_auto_fix:
+            return result
+
+        # Read content and attempt fix
+        content = file_path.read_text(encoding="utf-8")
+        fixed_content = self.auto_fix(content, result.format_detected)
+
+        if fixed_content is None:
+            result.errors.append("Auto-fix failed")
+            return result
+
+        # Validate fixed content
+        fixed_result = self.validate(fixed_content)
+
+        if not fixed_result.is_valid:
+            result.errors.append("Auto-fix produced invalid output")
+            return result
+
+        # Create backup if requested
+        if backup:
+            backup_path = file_path.with_suffix('.txt.bak')
+            backup_path.write_text(content, encoding="utf-8")
+
+        # Write fixed content
+        file_path.write_text(fixed_content, encoding="utf-8")
+
+        # Update result
+        result.is_valid = True
+        result.warnings.append(
+            f"Format auto-fixed from '{result.format_detected}' to 'standard'. "
+            f"Backup saved to {file_path.name}.bak"
+        )
+        result.format_detected = "standard"
+        result.shot_count = fixed_result.shot_count
+
+        return result
+
+
+def validate_storyboard_prompts(file_path: Path, auto_fix: bool = True) -> StoryboardValidationResult:
+    """Convenience function to validate storyboard prompts file.
+
+    Args:
+        file_path: Path to Storyboard_Prompts.txt
+        auto_fix: Whether to attempt auto-fix if format is wrong
+
+    Returns:
+        StoryboardValidationResult
+    """
+    validator = StoryboardFormatValidator()
+
+    if auto_fix:
+        return validator.validate_and_fix_file(file_path)
+    else:
+        return validator.validate_file(file_path)
+

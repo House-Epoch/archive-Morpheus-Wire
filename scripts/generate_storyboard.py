@@ -38,6 +38,7 @@ from storyboard import (
 )
 from api_monitor import get_monitor, close_all_monitors
 from generation_logger import GenerationLogger, get_logger, set_logger
+from chunk_validator import validate_storyboard_prompts, StoryboardFormatValidator
 
 
 # Get the shared API monitor for image generation
@@ -293,9 +294,29 @@ def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str
     if not project.storyboard_prompts_path.is_file():
         raise SystemExit(f"[ERROR] Storyboard not found: {project.storyboard_prompts_path}")
 
+    # Validate and auto-fix storyboard format before parsing
+    print("[VALIDATE] Checking storyboard prompt format...")
+    validation_result = validate_storyboard_prompts(project.storyboard_prompts_path, auto_fix=True)
+
+    if not validation_result.is_valid:
+        print(f"[ERROR] Storyboard format validation failed:")
+        for error in validation_result.errors:
+            print(f"  - {error}")
+        if validation_result.warnings:
+            print("[WARNINGS]:")
+            for warning in validation_result.warnings:
+                print(f"  - {warning}")
+        raise SystemExit("[ERROR] Cannot proceed with invalid storyboard format")
+
+    if validation_result.warnings:
+        for warning in validation_result.warnings:
+            print(f"[INFO] {warning}")
+
+    print(f"[VALIDATE] ✓ Format: {validation_result.format_detected}, {validation_result.shot_count} shots detected")
+
     shots = parse_storyboard(project.storyboard_prompts_path)
     if not shots:
-        raise SystemExit("[ERROR] No shots found")
+        raise SystemExit("[ERROR] No shots found after parsing")
 
     # Filter by range if specified
     if start_shot or end_shot:
@@ -454,6 +475,9 @@ CANCELLATION:
     parser.add_argument("project", help="Project name")
     parser.add_argument("--start", help="Start shot (e.g., 1.1)")
     parser.add_argument("--end", help="End shot (e.g., 5.5)")
+    parser.add_argument("--generator", "-g", choices=["seedream", "gemini"],
+                        default="seedream",
+                        help="Image generator: 'seedream' (default, best consistency) or 'gemini' (Nano Banana Pro)")
     parser.add_argument("--yes", "-y", action="store_true",
                         help="Skip confirmation prompt and start immediately")
     parser.add_argument("--no-archive", action="store_true",
@@ -476,6 +500,7 @@ CANCELLATION:
         archive_existing=not args.no_archive,
         refresh_config=not args.no_refresh,
         skip_confirm=args.yes,
+        generator=args.generator,
         verbose=args.verbose
     )
 
