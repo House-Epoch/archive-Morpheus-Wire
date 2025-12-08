@@ -144,6 +144,8 @@ Example for a dialogue moment:
 | CU-EMO | CLOSE-UP EMOTION | Tight shot to capture emotional nuance |
 | OTS | OVER-THE-SHOULDER | Dialogue coverage from behind one character |
 | 2SHOT | TWO-SHOT | Both characters in frame for relationship dynamics |
+| EST | ESTABLISHING | Location/sequence entry shot - geography, time, weather |
+| BRIDGE | BRIDGE B-ROLL | Time jump or transition connector - texture, atmosphere |
 
 ## SHOT SIZES
 
@@ -162,6 +164,134 @@ Example for a dialogue moment:
 
 STATIC, PAN_LEFT, PAN_RIGHT, TILT_UP, TILT_DOWN, DOLLY_IN, DOLLY_OUT,
 TRACK_LEFT, TRACK_RIGHT, CRANE_UP, CRANE_DOWN, HANDHELD, STEADICAM, PUSH_IN, PULL_OUT
+
+---
+
+## DIRECTOR'S WORKSHEET (Complete Before Shot Planning)
+
+Before generating shots, complete this mental worksheet:
+
+### A. SCENE CLASSIFICATION
+Identify the PRIMARY scene type:
+- **DIALOGUE**: Character conversation, information exchange (3-5 shots baseline)
+- **ACTION**: Physical movement, stunts, chase, fight (5-8 shots baseline)
+- **EXPOSITION**: Quiet moments, internal processing, atmosphere (2-3 shots baseline)
+- **TRANSITION**: Location change, time passage (1-2 shots)
+
+### B. EMOTIONAL PIVOTS
+List each moment where:
+- Stakes change (new information, revelation)
+- Power dynamic shifts (who has control)
+- Character objective changes (new goal, obstacle)
+Each pivot REQUIRES a new frame or angle change (prefer CU/ECU + PUSH_IN).
+
+### C. COVERAGE STRATEGY
+Plan your coverage approach:
+- **Master → OTS/2SHOT → CU/RXN**: Standard dialogue escalation
+- **Wide → Tracking → Insert → Reaction**: Action geography
+- **Establishing → Texture → Character**: Atmospheric build
+
+### D. MOVEMENT LOGIC
+For each camera move, justify:
+- WHY this move? (emotional escalation, reveal, follow action)
+- WHAT does it accomplish narratively?
+
+### E. LIGHT/MOOD REFERENCE
+Note per-beat:
+- Color temperature (warm/cool/neutral)
+- Light direction (front/side/back/silhouette)
+- Mood keywords (tense, intimate, chaotic, serene)
+
+---
+
+## SHOT-COUNT GOVERNANCE
+
+### Scene Type Heuristics
+| Scene Type | Min Shots | Max Shots | Notes |
+|------------|-----------|-----------|-------|
+| EXPOSITION | 2 | 3 | Quiet, internal - fewer cuts |
+| DIALOGUE | 3 | 5 | Speaker + reaction + escalation |
+| ACTION | 5 | 8 | Geography + tracking + inserts + reactions |
+| TRANSITION | 1 | 2 | Establishing + bridge only |
+
+### Overage Justification
+If exceeding max shots, you MUST note why:
+- Stunt safety (multiple angles for dangerous action)
+- Geography clarity (complex blocking needs more coverage)
+- Emotional complexity (multiple characters reacting)
+- Editorial flexibility (director requested options)
+
+### Redundancy Check
+Before finalizing, prune:
+- Shots that duplicate coverage without adding value
+- Consecutive same-size shots (compress to single shot)
+- Reaction shots without new information
+
+---
+
+## B-ROLL AND CONNECTIVE TISSUE
+
+### Establishing Shots (EST)
+- **REQUIRED**: 1 per new location or sequence entry
+- **Size**: ELS or LS, static or slow PUSH_IN
+- **Include**: Time-of-day, weather, architectural/environmental context
+- **Purpose**: Orient viewer, set mood, mark scene boundary
+
+### Bridge B-Roll (BRIDGE)
+- **Use for**: Time jumps, emotional lulls, pacing breaths
+- **Types**:
+  - Diegetic: Crowd, signage, traffic, weather
+  - Textural: Hands on objects, feet walking, environmental details
+  - Associative: Metaphoric inserts (cat catching mouse = tension)
+- **Duration**: 2-4 seconds typically
+
+### Cutaway Strategy
+Insert cutaways to:
+- Externalize subtext (character thinks of X, cut to X)
+- Smooth pacing (break up long dialogue)
+- Establish geography (where are we in space?)
+- Create contrast (juxtapose mood/action)
+
+---
+
+## DIALOGUE COVERAGE RULES
+
+### Standard Dialogue Pattern
+1. **Master/2SHOT**: Establish spatial relationship
+2. **OTS A**: Over Character B's shoulder, on Character A speaking
+3. **OTS B**: Reverse angle
+4. **CU/MCU**: Escalate on emotional turns
+5. **RXN**: MANDATORY for each new revelation
+
+### Reaction Shot Requirements
+- Every dialogue line that conveys NEW INFORMATION requires a RXN shot
+- RXN captures the listener processing, not the speaker
+- Use CU or ECU for maximum emotional impact
+- Mark "Concurrent With:" to link to the dialogue shot
+
+### Dialogue Audio
+- DLG shots: Include VERBATIM dialogue line
+- Non-DLG shots: Note ambient sound, music cue, or "No dialogue"
+
+---
+
+## ACTION GEOGRAPHY
+
+### Spatial Spine
+For action sequences, establish and maintain:
+1. **Wide/Keyframe**: Establish geography, entry/exit points
+2. **Compass-aware tracking**: Maintain screen direction (180° rule)
+3. **Inserts**: Props, triggers, impact points
+4. **Reactive angles**: Collateral effects, bystander reactions
+
+### Safety/Continuity Markers
+Note in each action shot:
+- Entry/exit points (where characters enter/leave frame)
+- Eyelines (where characters are looking)
+- Screen direction (left-to-right or right-to-left movement)
+- Continuity props (what's in their hands, costume state)
+
+---
 
 ## OUTPUT FORMAT
 
@@ -187,11 +317,14 @@ For each shot, output in this EXACT format:
 - Color temperature and atmosphere}
 
 **Audio/Dialogue:**
-{If DLG type: the exact dialogue line}
+{If DLG type: the exact dialogue line in quotes}
 {If other: ambient sound, music cue, or "No dialogue"}
 
 **Story Beat:**
 {One sentence: what this shot accomplishes narratively}
+
+**Director's Note:**
+{Why this shot? Coverage justification, emotional purpose, or movement logic}
 
 **Transition:**
 {CUT TO / DISSOLVE TO / MATCH CUT TO / FADE TO - next shot}
@@ -272,10 +405,17 @@ BEAT_WRITER_USER_PROMPT_TEMPLATE = """
 
 ---
 
+## VISUAL MOTIFS (from World Bible)
+
+{visual_motifs}
+
+---
+
 ## SCENE TO BREAK DOWN
 
 **Scene ID:** {scene_id}
 **Scene Title:** {scene_title}
+**Scene Type:** {scene_type}
 
 **Scene Content:**
 {scene_content}
@@ -292,45 +432,72 @@ BEAT_WRITER_USER_PROMPT_TEMPLATE = """
 
 ---
 
+## DIRECTOR'S WORKSHEET (Pre-filled Analysis)
+
+{directors_worksheet}
+
+---
+
 ## YOUR TASK: DIRECTOR'S SHOT PLAN
 
 Create a comprehensive DIRECTOR'S SHOT PLAN for this scene. Think like a film director
 planning coverage for maximum emotional impact and editing flexibility.
 
+### Scene Type Guidance: {scene_type}
+{scene_type_guidance}
+
+### Shot Count Target: {min_shots}-{max_shots} shots
+{shot_count_rationale}
+
 ### Requirements:
 
-1. **Progressive Shots** ({min_shots}-{max_shots} total shots)
+1. **Establishing Shot** (REQUIRED for new location/sequence)
+   - Start with EST type shot if this is a new location
+   - Include time-of-day, weather, architectural context
+   - Use ELS or LS, static or slow PUSH_IN
+
+2. **Progressive Shots**
    - Use notation: {scene_id} (master), {scene_id}a, {scene_id}b, {scene_id}c...
    - Show the action unfolding progressively through time
 
-2. **Concurrent Coverage** (alternate angles for key moments)
+3. **Concurrent Coverage** (alternate angles for key moments)
    - Add {scene_id}a-CU for close-up coverage of important moments
-   - Add {scene_id}a-RXN for reaction shots during dialogue
+   - Add {scene_id}a-RXN for reaction shots during dialogue (MANDATORY for revelations)
    - Add {scene_id}a-ALT for alternate angles on key beats
    - Mark "Concurrent With:" field to link related shots
 
-3. **Emotional Close-Ups**
-   - Include CU/ECU shots for every emotional beat
+4. **Emotional Close-Ups**
+   - Include CU/ECU shots for every emotional pivot identified
    - Capture character realizations, reactions, decisions
    - Use PUSH_IN camera movement to build intensity
 
-4. **Shot Size Progression**
+5. **B-Roll and Connective Tissue**
+   - Include BRIDGE shots for time jumps or pacing breaths
+   - Add textural cutaways (hands, objects, environment)
+   - Consider associative/metaphoric inserts for subtext
+
+6. **Shot Size Progression**
    - Start wide (LS/VLS) to establish
    - Build to medium (MS/MCU) for engagement
    - Peak with close (CU/ECU) for emotion
    - Resolve back to wider shots
 
-5. **Keyframes** (2-3 per scene)
+7. **Keyframes** (2-3 per scene)
    - Mark the "poster shots" that capture the scene's essence
    - These get the most detailed visual descriptions
 
-6. **Tag Preservation**
+8. **Tag Preservation**
    - Preserve ALL [CHARACTER_ID] and [LOC_ID] tags from source
    - Every shot must have location and visible character tags
 
+9. **Director's Notes**
+   - Include "Director's Note:" for each shot explaining WHY this shot
+   - Justify camera movements and coverage choices
+
 ### Output Format:
-Start with the master establishing shot ({scene_id}), then progress through the scene
+Start with the establishing shot ({scene_id}), then progress through the scene
 with sub-shots and concurrent coverage. Use the exact format specified in the system prompt.
+Include Director's Note for each shot.
 """
 
 
@@ -542,42 +709,332 @@ def call_llm(system_prompt: str, user_prompt: str, max_retries: int = 3) -> str:
 
 
 # ============================================================================
-#  BEAT GENERATION
+#  SCENE CLASSIFICATION AND SHOT PLANNING
 # ============================================================================
 
-def estimate_shot_count(scene: StoryScene) -> Tuple[int, int]:
-    """Estimate min/max shots needed based on scene content.
+# Scene type definitions with shot count heuristics
+SCENE_TYPE_HEURISTICS = {
+    "DIALOGUE": {"min": 3, "max": 5, "description": "Character conversation, information exchange"},
+    "ACTION": {"min": 5, "max": 8, "description": "Physical movement, stunts, chase, fight"},
+    "EXPOSITION": {"min": 2, "max": 3, "description": "Quiet moments, internal processing, atmosphere"},
+    "TRANSITION": {"min": 1, "max": 2, "description": "Location change, time passage"},
+    "MIXED": {"min": 4, "max": 6, "description": "Combination of dialogue and action"},
+}
 
-    Accounts for:
-    - Progressive shots (main action flow)
-    - Concurrent coverage (alternate angles, close-ups, reactions)
-    - Emotional beats requiring close-up coverage
+# Scene type detection patterns
+ACTION_PATTERNS = re.compile(
+    r'\b(run|chase|fight|punch|kick|shoot|explode|crash|jump|fall|grab|throw|'
+    r'attack|defend|dodge|sprint|flee|pursue|tackle|strike|slam|burst|race)\w*\b',
+    re.IGNORECASE
+)
+
+DIALOGUE_PATTERNS = re.compile(
+    r'("[^"]+"|\'[^\']+\'|says?|asks?|replies?|responds?|whispers?|shouts?|'
+    r'exclaims?|mutters?|declares?|announces?|questions?)',
+    re.IGNORECASE
+)
+
+EXPOSITION_PATTERNS = re.compile(
+    r'\b(thinks?|ponders?|reflects?|remembers?|recalls?|considers?|realizes?|'
+    r'watches?|observes?|gazes?|stares?|contemplates?|waits?|sits?|stands?)\w*\b',
+    re.IGNORECASE
+)
+
+TRANSITION_PATTERNS = re.compile(
+    r'\b(later|meanwhile|elsewhere|next day|hours pass|time passes?|'
+    r'cuts? to|fade to|morning|evening|night falls?|dawn breaks?)\b',
+    re.IGNORECASE
+)
+
+
+def classify_scene_type(scene: StoryScene) -> Tuple[str, Dict[str, Any]]:
+    """Classify scene type based on content analysis.
+
+    Returns:
+        Tuple of (scene_type, analysis_dict) where analysis_dict contains:
+        - action_score: float (0-1)
+        - dialogue_score: float (0-1)
+        - exposition_score: float (0-1)
+        - transition_score: float (0-1)
+        - emotional_pivots: List[str]
+        - rationale: str
     """
-    word_count = len(scene.content.split())
+    content = scene.content
+    word_count = len(content.split())
+
+    # Count pattern matches
+    action_matches = len(ACTION_PATTERNS.findall(content))
+    dialogue_matches = len(DIALOGUE_PATTERNS.findall(content))
+    exposition_matches = len(EXPOSITION_PATTERNS.findall(content))
+    transition_matches = len(TRANSITION_PATTERNS.findall(content))
+
+    # Normalize scores (per 100 words)
+    normalizer = max(word_count / 100, 1)
+    action_score = min(1.0, action_matches / normalizer / 3)
+    dialogue_score = min(1.0, dialogue_matches / normalizer / 2)
+    exposition_score = min(1.0, exposition_matches / normalizer / 2)
+    transition_score = min(1.0, transition_matches / normalizer)
+
+    # Detect emotional pivots (moments requiring close-up coverage)
+    emotional_pivots = []
+    pivot_patterns = [
+        (r'\b(realizes?|discovers?|understands?)\b', "realization"),
+        (r'\b(shocked|stunned|surprised|astonished)\b', "shock"),
+        (r'\b(decides?|chooses?|commits?)\b', "decision"),
+        (r'\b(reveals?|confesses?|admits?)\b', "revelation"),
+        (r'\b(betrays?|lies?|deceives?)\b', "betrayal"),
+        (r'\b(loves?|hates?|fears?)\b', "emotion"),
+    ]
+    for pattern, pivot_type in pivot_patterns:
+        if re.search(pattern, content, re.IGNORECASE):
+            emotional_pivots.append(pivot_type)
+
+    # Determine primary scene type
+    scores = {
+        "ACTION": action_score,
+        "DIALOGUE": dialogue_score,
+        "EXPOSITION": exposition_score,
+        "TRANSITION": transition_score,
+    }
+
+    # Check for transition first (short scenes with transition markers)
+    if transition_score > 0.3 and word_count < 100:
+        scene_type = "TRANSITION"
+        rationale = "Short scene with time/location transition markers"
+    # Check for mixed dialogue+action
+    elif action_score > 0.3 and dialogue_score > 0.3:
+        scene_type = "MIXED"
+        rationale = "Combination of action and dialogue elements"
+    # Otherwise, use highest score
+    else:
+        scene_type = max(scores, key=scores.get)
+        if scores[scene_type] < 0.2:
+            scene_type = "EXPOSITION"  # Default to exposition for quiet scenes
+            rationale = "Low activity indicators - treating as atmospheric/exposition"
+        else:
+            rationale = f"Highest score for {scene_type.lower()} indicators"
+
+    analysis = {
+        "action_score": round(action_score, 2),
+        "dialogue_score": round(dialogue_score, 2),
+        "exposition_score": round(exposition_score, 2),
+        "transition_score": round(transition_score, 2),
+        "emotional_pivots": emotional_pivots,
+        "rationale": rationale,
+        "word_count": word_count,
+    }
+
+    return scene_type, analysis
+
+
+def estimate_shot_count(scene: StoryScene, scene_type: str = None,
+                        analysis: Dict[str, Any] = None) -> Tuple[int, int, str]:
+    """Estimate min/max shots needed based on scene type and content.
+
+    Returns:
+        Tuple of (min_shots, max_shots, rationale)
+    """
+    # Classify scene if not provided
+    if scene_type is None:
+        scene_type, analysis = classify_scene_type(scene)
+
+    # Get base heuristics for scene type
+    heuristics = SCENE_TYPE_HEURISTICS.get(scene_type, SCENE_TYPE_HEURISTICS["MIXED"])
+    base_min = heuristics["min"]
+    base_max = heuristics["max"]
+
+    # Adjustments based on content analysis
+    adjustments = []
+
+    # Emotional pivots add coverage needs
+    pivot_count = len(analysis.get("emotional_pivots", []))
+    if pivot_count > 0:
+        base_min += pivot_count
+        base_max += pivot_count * 2
+        adjustments.append(f"+{pivot_count} pivots requiring CU coverage")
+
+    # Dialogue count adds reaction shot needs
     dialogue_count = len(re.findall(r'"[^"]+"|\'[^\']+\'', scene.content))
+    if dialogue_count > 2:
+        reaction_add = min(3, dialogue_count - 2)
+        base_max += reaction_add
+        adjustments.append(f"+{reaction_add} for dialogue reactions")
 
-    # Count emotional indicators for close-up coverage
-    emotion_words = len(re.findall(
-        r'\b(realize|shock|surprise|anger|fear|joy|sad|tear|cry|smile|frown|'
-        r'gasp|stare|glare|whisper|scream|tremble|freeze|hesitate)\w*\b',
-        scene.content, re.IGNORECASE
-    ))
+    # Character count affects coverage complexity
+    char_count = len(scene.characters)
+    if char_count > 2:
+        base_max += min(2, char_count - 2)
+        adjustments.append(f"+coverage for {char_count} characters")
 
-    # Base: 1 shot per 40-60 words (more coverage than before)
-    base_min = max(6, word_count // 60)
-    base_max = max(10, word_count // 40)
+    # Word count sanity check (very long scenes need more shots)
+    word_count = analysis.get("word_count", len(scene.content.split()))
+    if word_count > 300:
+        base_max += 2
+        adjustments.append("+2 for extended scene length")
 
-    # Add for dialogue (speaker + reaction + potential close-up)
-    dialogue_shots = dialogue_count * 3
+    # Build rationale
+    rationale_parts = [
+        f"Scene type: {scene_type} (base {heuristics['min']}-{heuristics['max']})",
+        f"Analysis: {analysis.get('rationale', 'N/A')}",
+    ]
+    if adjustments:
+        rationale_parts.append("Adjustments: " + "; ".join(adjustments))
 
-    # Add for emotional beats (each needs close-up coverage)
-    emotion_shots = emotion_words * 2
+    rationale = " | ".join(rationale_parts)
 
-    min_shots = base_min + (dialogue_shots // 2) + (emotion_shots // 2)
-    max_shots = base_max + dialogue_shots + emotion_shots
+    # Clamp to reasonable range
+    min_shots = max(2, min(base_min, 10))
+    max_shots = max(min_shots + 1, min(base_max, 15))
 
-    # Clamp to reasonable range (higher max for concurrent coverage)
-    return (max(8, min(min_shots, 15)), max(12, min(max_shots, 25)))
+    return min_shots, max_shots, rationale
+
+
+def get_scene_type_guidance(scene_type: str) -> str:
+    """Get specific guidance for a scene type."""
+    guidance = {
+        "DIALOGUE": """
+- Start with master/2SHOT to establish spatial relationship
+- Use OTS coverage for each speaker
+- MANDATORY: RXN shot for each revelation or new information
+- Escalate to CU/ECU on emotional turns
+- Include at least one reaction shot per dialogue exchange""",
+
+        "ACTION": """
+- Establish geography with wide shot first
+- Maintain screen direction (180° rule)
+- Include inserts for triggers, impacts, props
+- Add reactive angles for collateral effects
+- Note entry/exit points and eyelines for continuity
+- Consider slow-motion insert for emphasis moments""",
+
+        "EXPOSITION": """
+- Fewer cuts, longer takes
+- Focus on atmosphere and internal processing
+- Use subtle camera movement (slow PUSH_IN, gentle PAN)
+- Include textural B-roll for mood
+- Let moments breathe - avoid over-coverage""",
+
+        "TRANSITION": """
+- Establishing shot for new location (ELS/LS)
+- Include time-of-day and weather indicators
+- Bridge B-roll for time passage
+- Keep minimal - 1-2 shots maximum""",
+
+        "MIXED": """
+- Balance dialogue coverage with action geography
+- Use action beats to punctuate dialogue
+- Maintain spatial awareness during movement
+- Include both reaction shots and action inserts""",
+    }
+    return guidance.get(scene_type, guidance["MIXED"])
+
+
+def extract_visual_motifs(world_bible: Optional[Dict], scene: StoryScene) -> str:
+    """Extract visual motifs from world bible for the scene's locations.
+
+    Returns formatted string with color temperature, lens preferences, and mood keywords.
+    """
+    if not world_bible:
+        return "[No world bible - infer visual motifs from scene content]"
+
+    motifs = []
+
+    # Extract location-specific visual motifs
+    for loc in world_bible.get("locations", []):
+        loc_id = loc["id"].replace("LOC_", "")
+        if loc_id in scene.locations or loc_id.upper() in scene.locations:
+            loc_motif = f"**[LOC_{loc_id}]**"
+
+            # Extract visual attributes if present
+            if "atmosphere" in loc:
+                loc_motif += f"\n  - Atmosphere: {loc['atmosphere']}"
+            if "lighting" in loc:
+                loc_motif += f"\n  - Lighting: {loc['lighting']}"
+            if "color_palette" in loc:
+                loc_motif += f"\n  - Colors: {loc['color_palette']}"
+            if "mood" in loc:
+                loc_motif += f"\n  - Mood: {loc['mood']}"
+
+            # Infer from description if specific fields not present
+            desc = loc.get("description", "")
+            if desc and "atmosphere" not in loc:
+                # Extract mood keywords from description
+                mood_words = re.findall(
+                    r'\b(dark|bright|warm|cold|cozy|sterile|chaotic|serene|'
+                    r'tense|peaceful|ominous|inviting|harsh|soft)\b',
+                    desc, re.IGNORECASE
+                )
+                if mood_words:
+                    loc_motif += f"\n  - Inferred mood: {', '.join(set(mood_words))}"
+
+            motifs.append(loc_motif)
+
+    # Extract character visual motifs
+    for char in world_bible.get("characters", []):
+        if char["id"] in scene.characters or char["id"].upper() in scene.characters:
+            char_motif = f"**[{char['id']}]**"
+            if "visual_style" in char:
+                char_motif += f"\n  - Visual style: {char['visual_style']}"
+            if "costume" in char:
+                char_motif += f"\n  - Costume: {char['costume']}"
+            if "color_association" in char:
+                char_motif += f"\n  - Color: {char['color_association']}"
+
+            # Only add if we have visual info
+            if "\n" in char_motif:
+                motifs.append(char_motif)
+
+    if not motifs:
+        return "[No specific visual motifs found - use scene content for visual cues]"
+
+    return "\n\n".join(motifs)
+
+
+def build_directors_worksheet(scene: StoryScene, scene_type: str,
+                               analysis: Dict[str, Any]) -> str:
+    """Build a pre-filled Director's Worksheet for the scene.
+
+    This provides structured analysis to guide shot planning.
+    """
+    worksheet_parts = []
+
+    # A. Scene Classification
+    worksheet_parts.append(f"""### A. SCENE CLASSIFICATION
+- **Primary Type:** {scene_type}
+- **Rationale:** {analysis.get('rationale', 'N/A')}
+- **Scores:** Action={analysis.get('action_score', 0):.0%}, Dialogue={analysis.get('dialogue_score', 0):.0%}, Exposition={analysis.get('exposition_score', 0):.0%}""")
+
+    # B. Emotional Pivots
+    pivots = analysis.get("emotional_pivots", [])
+    if pivots:
+        pivot_list = "\n".join([f"  - {p.upper()}: Requires CU/ECU coverage" for p in pivots])
+        worksheet_parts.append(f"""### B. EMOTIONAL PIVOTS DETECTED
+{pivot_list}
+- **Coverage Note:** Each pivot needs a dedicated close-up or angle change""")
+    else:
+        worksheet_parts.append("""### B. EMOTIONAL PIVOTS DETECTED
+- No major pivots detected - focus on steady coverage""")
+
+    # C. Coverage Strategy (based on scene type)
+    coverage_strategies = {
+        "DIALOGUE": "Master → OTS/2SHOT → CU/RXN escalation",
+        "ACTION": "Wide geography → Tracking → Inserts → Reactions",
+        "EXPOSITION": "Establishing → Texture → Character (minimal cuts)",
+        "TRANSITION": "EST shot → Bridge B-roll (1-2 shots only)",
+        "MIXED": "Interleave dialogue coverage with action geography",
+    }
+    worksheet_parts.append(f"""### C. RECOMMENDED COVERAGE STRATEGY
+- **Pattern:** {coverage_strategies.get(scene_type, coverage_strategies['MIXED'])}""")
+
+    # D. Character/Location Summary
+    char_summary = ", ".join(scene.characters[:5]) if scene.characters else "None specified"
+    loc_summary = ", ".join(scene.locations[:3]) if scene.locations else "None specified"
+    worksheet_parts.append(f"""### D. SCENE ELEMENTS
+- **Characters:** {char_summary}
+- **Locations:** {loc_summary}
+- **Word Count:** {analysis.get('word_count', len(scene.content.split()))}""")
+
+    return "\n\n".join(worksheet_parts)
 
 
 def generate_beat_breakdown(
@@ -586,10 +1043,23 @@ def generate_beat_breakdown(
     previous_scene: Optional[StoryScene],
     next_scene: Optional[StoryScene],
 ) -> str:
-    """Generate cinematic shot breakdown for a scene."""
-    
-    min_shots, max_shots = estimate_shot_count(scene)
-    
+    """Generate cinematic shot breakdown for a scene with enhanced agentic reasoning."""
+
+    # Step 1: Classify scene type
+    scene_type, analysis = classify_scene_type(scene)
+
+    # Step 2: Estimate shot count with rationale
+    min_shots, max_shots, shot_rationale = estimate_shot_count(scene, scene_type, analysis)
+
+    # Step 3: Build Director's Worksheet
+    directors_worksheet = build_directors_worksheet(scene, scene_type, analysis)
+
+    # Step 4: Extract visual motifs from world bible
+    visual_motifs = extract_visual_motifs(world_bible, scene)
+
+    # Step 5: Get scene type guidance
+    scene_type_guidance = get_scene_type_guidance(scene_type)
+
     # Build world bible context
     wb_context = ""
     if world_bible:
@@ -598,35 +1068,40 @@ def generate_beat_breakdown(
         for char in world_bible.get("characters", []):
             if char["id"] in scene.characters or char["id"].upper() in scene.characters:
                 wb_chars.append(f"[{char['id']}]: {char.get('description', 'No description')}")
-        
+
         # Extract relevant locations
         wb_locs = []
         for loc in world_bible.get("locations", []):
             loc_id = loc["id"].replace("LOC_", "")
             if loc_id in scene.locations or loc_id.upper() in scene.locations:
                 wb_locs.append(f"[LOC_{loc_id}]: {loc.get('description', 'No description')}")
-        
+
         wb_context = "**Characters:**\n" + "\n".join(wb_chars) if wb_chars else ""
         wb_context += "\n\n**Locations:**\n" + "\n".join(wb_locs) if wb_locs else ""
-    
+
     if not wb_context:
         wb_context = "[No world bible loaded - extract visual details from scene content]"
-    
+
     # Build adjacent context
     prev_summary = "This is the first scene." if not previous_scene else f"Scene {previous_scene.id}: {previous_scene.title}\n{previous_scene.content[:300]}..."
     next_preview = "This is the final scene." if not next_scene else f"Scene {next_scene.id}: {next_scene.title}\n{next_scene.content[:200]}..."
-    
+
     user_prompt = BEAT_WRITER_USER_PROMPT_TEMPLATE.format(
         world_bible=wb_context,
+        visual_motifs=visual_motifs,
         scene_id=scene.id,
         scene_title=scene.title,
+        scene_type=scene_type,
         scene_content=scene.content,
         previous_scene_summary=prev_summary,
         next_scene_preview=next_preview,
+        directors_worksheet=directors_worksheet,
+        scene_type_guidance=scene_type_guidance,
         min_shots=min_shots,
         max_shots=max_shots,
+        shot_count_rationale=shot_rationale,
     )
-    
+
     return call_llm(BEAT_WRITER_SYSTEM_PROMPT, user_prompt)
 
 
@@ -660,38 +1135,178 @@ def parse_generated_shots(raw_output: str, scene_id: str) -> List[Dict]:
     return shots
 
 
-def score_beat_breakdown(raw_output: str, scene: StoryScene) -> int:
-    """Score the quality of a beat breakdown."""
-    score = 0
-    
-    # Shot count (25 pts)
-    min_shots, max_shots = estimate_shot_count(scene)
-    shot_count = len(re.findall(rf'###\s*{re.escape(scene.id)}[a-z]\s*\|', raw_output))
-    if min_shots <= shot_count <= max_shots:
-        score += 25
-    elif shot_count > 0:
-        score += 15
-    
-    # Keyframe presence (15 pts)
+@dataclass
+class CoverageReport:
+    """Report on shot coverage quality and issues."""
+    score: int
+    issues: List[str]
+    warnings: List[str]
+    scene_type: str
+    shot_count: int
+    has_establishing: bool
+    has_reactions: bool
+    has_keyframes: bool
+    redundant_shots: List[str]
+
+    def is_acceptable(self, threshold: int = 70) -> bool:
+        """Check if coverage meets quality threshold."""
+        return self.score >= threshold and len(self.issues) == 0
+
+
+def analyze_coverage(raw_output: str, scene: StoryScene) -> CoverageReport:
+    """Analyze shot coverage for quality gate checks.
+
+    Checks:
+    - Establishing shot presence (for new locations)
+    - Reaction shots for dialogue scenes
+    - Action geography for action scenes
+    - Frame count within bounds
+    - Redundancy detection
+    """
+    issues = []
+    warnings = []
+
+    # Classify scene
+    scene_type, analysis = classify_scene_type(scene)
+
+    # Count shots
+    shot_pattern = rf'###\s*{re.escape(scene.id)}[a-z]?(?:-[A-Z]+)?\s*\|'
+    shot_count = len(re.findall(shot_pattern, raw_output))
+
+    # Check shot count bounds
+    min_shots, max_shots, _ = estimate_shot_count(scene, scene_type, analysis)
+    if shot_count < min_shots:
+        issues.append(f"Under-coverage: {shot_count} shots (min: {min_shots})")
+    elif shot_count > max_shots + 3:  # Allow some overage with justification
+        warnings.append(f"Over-coverage: {shot_count} shots (max: {max_shots}) - check for redundancy")
+
+    # Check for establishing shot
+    has_establishing = bool(re.search(
+        r'\*\*Type:\*\*\s*(EST|BRL|ESTABLISHING)',
+        raw_output, re.IGNORECASE
+    )) or bool(re.search(
+        r'\*\*Size:\*\*\s*(ELS|VLS|LS)',
+        raw_output[:1500]  # Check first few shots
+    ))
+
+    if not has_establishing:
+        warnings.append("No establishing shot detected - consider adding EST/BRL at scene start")
+
+    # Check for reaction shots (critical for dialogue scenes)
+    has_reactions = bool(re.search(r'\*\*Type:\*\*\s*RXN', raw_output))
+    dialogue_count = len(re.findall(r'"[^"]+"|\'[^\']+\'', scene.content))
+
+    if scene_type == "DIALOGUE" and dialogue_count > 1 and not has_reactions:
+        issues.append("Missing RXN shots in dialogue scene - reactions required for revelations")
+
+    # Check for keyframes
     kf_count = len(re.findall(r'\*\*Type:\*\*\s*KF', raw_output))
-    score += min(15, kf_count * 8)
-    
-    # Shot type variety (15 pts)
-    types_found = set(re.findall(r'\*\*Type:\*\*\s*(KF|DLG|RXN|BRL|INS|ACT)', raw_output))
-    score += min(15, len(types_found) * 3)
-    
-    # Character tag preservation (15 pts)
-    for char in scene.characters[:5]:  # Check up to 5
+    has_keyframes = kf_count >= 1
+
+    if not has_keyframes:
+        warnings.append("No keyframe (KF) shots - add 2-3 'poster shots' per scene")
+    elif kf_count < 2:
+        warnings.append(f"Only {kf_count} keyframe - aim for 2-3 per scene")
+
+    # Check action geography for action scenes
+    if scene_type == "ACTION":
+        has_wide = bool(re.search(r'\*\*Size:\*\*\s*(LS|VLS|ELS)', raw_output))
+        has_insert = bool(re.search(r'\*\*Type:\*\*\s*(INS|INSERT)', raw_output))
+
+        if not has_wide:
+            issues.append("Action scene missing wide shot for geography")
+        if not has_insert:
+            warnings.append("Action scene could benefit from INSERT shots for impacts/props")
+
+    # Detect redundant shots (consecutive same-size shots)
+    redundant_shots = []
+    sizes = re.findall(r'\*\*Size:\*\*\s*(\w+)', raw_output)
+    for i in range(len(sizes) - 2):
+        if sizes[i] == sizes[i+1] == sizes[i+2]:
+            redundant_shots.append(f"3+ consecutive {sizes[i]} shots")
+            break  # Only report once
+
+    if redundant_shots:
+        warnings.append(f"Potential redundancy: {redundant_shots[0]}")
+
+    # Check Director's Notes presence (new requirement)
+    directors_notes = len(re.findall(r"\*\*Director's Note:\*\*", raw_output))
+    if directors_notes < shot_count // 2:
+        warnings.append("Missing Director's Notes on many shots - add justification for camera choices")
+
+    return CoverageReport(
+        score=0,  # Will be calculated by score_beat_breakdown
+        issues=issues,
+        warnings=warnings,
+        scene_type=scene_type,
+        shot_count=shot_count,
+        has_establishing=has_establishing,
+        has_reactions=has_reactions,
+        has_keyframes=has_keyframes,
+        redundant_shots=redundant_shots,
+    )
+
+
+def score_beat_breakdown(raw_output: str, scene: StoryScene) -> Tuple[int, CoverageReport]:
+    """Score the quality of a beat breakdown with coverage analysis.
+
+    Returns:
+        Tuple of (score, CoverageReport)
+    """
+    # Get coverage analysis first
+    coverage = analyze_coverage(raw_output, scene)
+    score = 0
+
+    # Shot count (20 pts)
+    scene_type, analysis = classify_scene_type(scene)
+    min_shots, max_shots, _ = estimate_shot_count(scene, scene_type, analysis)
+
+    if min_shots <= coverage.shot_count <= max_shots:
+        score += 20
+    elif coverage.shot_count > 0:
+        score += 10
+
+    # Establishing shot (10 pts)
+    if coverage.has_establishing:
+        score += 10
+
+    # Reaction shots for dialogue (10 pts)
+    if coverage.has_reactions or scene_type not in ["DIALOGUE", "MIXED"]:
+        score += 10
+
+    # Keyframe presence (10 pts)
+    kf_count = len(re.findall(r'\*\*Type:\*\*\s*KF', raw_output))
+    if kf_count >= 2:
+        score += 10
+    elif kf_count >= 1:
+        score += 5
+
+    # Shot type variety (10 pts)
+    types_found = set(re.findall(
+        r'\*\*Type:\*\*\s*(KF|DLG|RXN|BRL|INS|ACT|EST|BRIDGE|OTS|2SHOT)',
+        raw_output
+    ))
+    score += min(10, len(types_found) * 2)
+
+    # Character tag preservation (10 pts)
+    char_score = 0
+    for char in scene.characters[:5]:
         if f"[{char}]" in raw_output or f"[{char.upper()}]" in raw_output:
-            score += 3
-    
-    # Location tag presence (10 pts)
-    for loc in scene.locations[:3]:  # Check up to 3
+            char_score += 2
+    score += min(10, char_score)
+
+    # Location tag presence (5 pts)
+    loc_score = 0
+    for loc in scene.locations[:3]:
         if f"[LOC_{loc}]" in raw_output or f"[LOC_{loc.upper()}]" in raw_output:
-            score += 4
-    
+            loc_score += 2
+    score += min(5, loc_score)
+
     # Visual description quality (10 pts)
-    visual_sections = re.findall(r'\*\*Visual Description:\*\*\s*\n(.+?)(?=\*\*|$)', raw_output, re.DOTALL)
+    visual_sections = re.findall(
+        r'\*\*Visual Description:\*\*\s*\n(.+?)(?=\*\*|$)',
+        raw_output, re.DOTALL
+    )
     avg_length = sum(len(v.split()) for v in visual_sections) / max(len(visual_sections), 1)
     if avg_length >= 30:
         score += 10
@@ -699,16 +1314,57 @@ def score_beat_breakdown(raw_output: str, scene: StoryScene) -> int:
         score += 6
     elif avg_length >= 10:
         score += 3
-    
+
+    # Director's Notes presence (5 pts)
+    directors_notes = len(re.findall(r"\*\*Director's Note:\*\*", raw_output))
+    if directors_notes >= coverage.shot_count // 2:
+        score += 5
+    elif directors_notes > 0:
+        score += 2
+
     # Format compliance (10 pts)
+    format_score = 0
     if "**Size:**" in raw_output:
-        score += 3
+        format_score += 3
     if "**Camera:**" in raw_output:
-        score += 3
+        format_score += 3
     if "**Transition:**" in raw_output:
-        score += 4
-    
-    return min(100, score)
+        format_score += 2
+    if "**Story Beat:**" in raw_output:
+        format_score += 2
+    score += format_score
+
+    # Penalty for critical issues
+    score -= len(coverage.issues) * 10
+
+    # Update coverage report with final score
+    coverage.score = max(0, min(100, score))
+
+    return coverage.score, coverage
+
+
+def format_coverage_report(coverage: CoverageReport) -> str:
+    """Format coverage report for display."""
+    lines = [
+        f"📊 Coverage Report (Score: {coverage.score}/100)",
+        f"   Scene Type: {coverage.scene_type}",
+        f"   Shot Count: {coverage.shot_count}",
+        f"   Establishing: {'✓' if coverage.has_establishing else '✗'}",
+        f"   Reactions: {'✓' if coverage.has_reactions else '✗'}",
+        f"   Keyframes: {'✓' if coverage.has_keyframes else '✗'}",
+    ]
+
+    if coverage.issues:
+        lines.append("   ❌ Issues:")
+        for issue in coverage.issues:
+            lines.append(f"      - {issue}")
+
+    if coverage.warnings:
+        lines.append("   ⚠️ Warnings:")
+        for warning in coverage.warnings:
+            lines.append(f"      - {warning}")
+
+    return "\n".join(lines)
 
 
 # ============================================================================
@@ -798,18 +1454,231 @@ class BeatWriterV2:
             with open(wb_path, 'r', encoding='utf-8') as f:
                 return json.load(f)
         return None
-    
+
     def _load_story(self) -> str:
         """Load story document."""
         story_path = self.script_dir / "STORY_DOCUMENT.md"
         if not story_path.exists():
             raise FileNotFoundError(f"No STORY_DOCUMENT.md found at {story_path}")
         return story_path.read_text(encoding='utf-8')
-    
+
     def _safe_print(self, *args, **kwargs):
         """Thread-safe print."""
         with self._print_lock:
             print(*args, **kwargs)
+
+    # =========================================================================
+    #  AGENTIC SUBTASKS
+    # =========================================================================
+
+    def _plan_coverage_strategy(self, scene: StoryScene, scene_type: str,
+                                 analysis: Dict[str, Any]) -> Dict[str, Any]:
+        """Agentic subtask: Plan coverage strategy for a scene.
+
+        Returns structured coverage plan with shot types and rationale.
+        """
+        coverage_plan = {
+            "scene_id": scene.id,
+            "scene_type": scene_type,
+            "strategy": "",
+            "required_shots": [],
+            "optional_shots": [],
+            "rationale": "",
+        }
+
+        # Determine strategy based on scene type
+        if scene_type == "DIALOGUE":
+            coverage_plan["strategy"] = "dialogue_escalation"
+            coverage_plan["required_shots"] = [
+                {"type": "EST", "size": "LS", "purpose": "Establish spatial relationship"},
+                {"type": "2SHOT", "size": "MS", "purpose": "Master for dialogue"},
+                {"type": "OTS", "size": "MCU", "purpose": "Speaker coverage A"},
+                {"type": "OTS", "size": "MCU", "purpose": "Speaker coverage B"},
+            ]
+            # Add RXN for each emotional pivot
+            for pivot in analysis.get("emotional_pivots", []):
+                coverage_plan["required_shots"].append({
+                    "type": "RXN", "size": "CU", "purpose": f"Reaction to {pivot}"
+                })
+            coverage_plan["optional_shots"] = [
+                {"type": "CU-EMO", "size": "ECU", "purpose": "Emotional peak"},
+                {"type": "INS", "size": "CU", "purpose": "Detail/prop insert"},
+            ]
+            coverage_plan["rationale"] = "Standard dialogue coverage with reaction escalation"
+
+        elif scene_type == "ACTION":
+            coverage_plan["strategy"] = "action_geography"
+            coverage_plan["required_shots"] = [
+                {"type": "EST", "size": "LS", "purpose": "Establish geography"},
+                {"type": "ACT", "size": "MS", "purpose": "Primary action"},
+                {"type": "ACT", "size": "MLS", "purpose": "Tracking/movement"},
+                {"type": "INS", "size": "CU", "purpose": "Impact/trigger insert"},
+                {"type": "RXN", "size": "MCU", "purpose": "Collateral reaction"},
+            ]
+            coverage_plan["optional_shots"] = [
+                {"type": "KF", "size": "MS", "purpose": "Hero moment keyframe"},
+                {"type": "ACT", "size": "LS", "purpose": "Wide action beat"},
+            ]
+            coverage_plan["rationale"] = "Action geography with inserts and reactions"
+
+        elif scene_type == "EXPOSITION":
+            coverage_plan["strategy"] = "atmospheric_minimal"
+            coverage_plan["required_shots"] = [
+                {"type": "EST", "size": "LS", "purpose": "Establish mood"},
+                {"type": "BRL", "size": "MS", "purpose": "Character in environment"},
+            ]
+            coverage_plan["optional_shots"] = [
+                {"type": "INS", "size": "CU", "purpose": "Textural detail"},
+                {"type": "CU-EMO", "size": "CU", "purpose": "Internal moment"},
+            ]
+            coverage_plan["rationale"] = "Minimal cuts, atmospheric focus"
+
+        else:  # MIXED or TRANSITION
+            coverage_plan["strategy"] = "balanced"
+            coverage_plan["required_shots"] = [
+                {"type": "EST", "size": "LS", "purpose": "Establish"},
+                {"type": "MS", "size": "MS", "purpose": "Primary coverage"},
+            ]
+            coverage_plan["optional_shots"] = [
+                {"type": "RXN", "size": "CU", "purpose": "Reaction"},
+                {"type": "INS", "size": "CU", "purpose": "Insert"},
+            ]
+            coverage_plan["rationale"] = "Balanced coverage for mixed content"
+
+        return coverage_plan
+
+    def _plan_broll_strategy(self, scene: StoryScene, scene_type: str,
+                              previous_scene: Optional[StoryScene]) -> Dict[str, Any]:
+        """Agentic subtask: Plan B-roll and connective tissue.
+
+        Returns B-roll recommendations for the scene.
+        """
+        broll_plan = {
+            "scene_id": scene.id,
+            "needs_establishing": False,
+            "needs_bridge": False,
+            "establishing_notes": "",
+            "bridge_notes": "",
+            "textural_suggestions": [],
+            "associative_suggestions": [],
+        }
+
+        # Check if new location (needs establishing)
+        if previous_scene is None:
+            broll_plan["needs_establishing"] = True
+            broll_plan["establishing_notes"] = "First scene - establish location and time"
+        elif scene.locations and previous_scene.locations:
+            # Check for location change
+            current_locs = set(loc.upper() for loc in scene.locations)
+            prev_locs = set(loc.upper() for loc in previous_scene.locations)
+            if not current_locs.intersection(prev_locs):
+                broll_plan["needs_establishing"] = True
+                broll_plan["establishing_notes"] = f"Location change from {prev_locs} to {current_locs}"
+
+        # Check for time jump indicators
+        time_indicators = re.search(
+            r'\b(later|next day|hours|morning|evening|night|dawn|dusk)\b',
+            scene.content, re.IGNORECASE
+        )
+        if time_indicators:
+            broll_plan["needs_bridge"] = True
+            broll_plan["bridge_notes"] = f"Time passage indicated: '{time_indicators.group()}'"
+
+        # Suggest textural B-roll based on content
+        if re.search(r'\b(crowd|street|city|urban)\b', scene.content, re.IGNORECASE):
+            broll_plan["textural_suggestions"].append("Urban texture: traffic, pedestrians, signage")
+        if re.search(r'\b(nature|forest|outdoor|sky)\b', scene.content, re.IGNORECASE):
+            broll_plan["textural_suggestions"].append("Natural texture: foliage, sky, weather")
+        if re.search(r'\b(office|work|desk|computer)\b', scene.content, re.IGNORECASE):
+            broll_plan["textural_suggestions"].append("Office texture: keyboards, papers, screens")
+
+        # Suggest associative cutaways based on emotional content
+        if re.search(r'\b(trap|caught|corner)\b', scene.content, re.IGNORECASE):
+            broll_plan["associative_suggestions"].append("Metaphor: trapped animal, closing door")
+        if re.search(r'\b(free|escape|release)\b', scene.content, re.IGNORECASE):
+            broll_plan["associative_suggestions"].append("Metaphor: bird flying, open window")
+        if re.search(r'\b(time|wait|patience)\b', scene.content, re.IGNORECASE):
+            broll_plan["associative_suggestions"].append("Metaphor: clock, dripping water, shadows moving")
+
+        return broll_plan
+
+    def _plan_action_geography(self, scene: StoryScene, scene_type: str) -> Dict[str, Any]:
+        """Agentic subtask: Plan action geography and continuity.
+
+        Returns spatial planning for action sequences.
+        """
+        geography_plan = {
+            "scene_id": scene.id,
+            "is_action_scene": scene_type == "ACTION",
+            "spatial_elements": [],
+            "continuity_notes": [],
+            "screen_direction": "left_to_right",  # Default
+            "entry_exit_points": [],
+        }
+
+        if scene_type != "ACTION":
+            geography_plan["spatial_elements"].append("Standard coverage - no complex geography")
+            return geography_plan
+
+        # Analyze action content for spatial elements
+        content = scene.content.lower()
+
+        # Detect movement directions
+        if re.search(r'\b(chase|pursue|follow|run after)\b', content):
+            geography_plan["spatial_elements"].append("Chase sequence - maintain consistent screen direction")
+            geography_plan["continuity_notes"].append("Pursuer and pursued must maintain relative positions")
+
+        if re.search(r'\b(fight|combat|battle|struggle)\b', content):
+            geography_plan["spatial_elements"].append("Combat - establish 180° line early")
+            geography_plan["continuity_notes"].append("Maintain eyelines between combatants")
+
+        if re.search(r'\b(enter|exit|arrive|leave|door|window)\b', content):
+            geography_plan["entry_exit_points"].append("Track entry/exit points for continuity")
+
+        # Detect props that need tracking
+        prop_matches = re.findall(r'\b(gun|knife|weapon|phone|key|bag|car)\b', content)
+        if prop_matches:
+            geography_plan["continuity_notes"].append(f"Track props: {', '.join(set(prop_matches))}")
+
+        # Character count affects blocking complexity
+        char_count = len(scene.characters)
+        if char_count > 2:
+            geography_plan["spatial_elements"].append(f"Multi-character blocking ({char_count} characters)")
+            geography_plan["continuity_notes"].append("Establish clear spatial relationships early")
+
+        return geography_plan
+
+    def _execute_agentic_planning(self, scene: StoryScene, scene_type: str,
+                                   analysis: Dict[str, Any],
+                                   previous_scene: Optional[StoryScene]) -> Dict[str, Any]:
+        """Execute all planning subtasks, optionally in parallel.
+
+        Returns combined planning results.
+        """
+        if self.execution_manager and AGENTIC_MODE_ENABLED:
+            # Execute subtasks in parallel using ExecutionManager
+            tasks = {
+                "coverage": lambda: self._plan_coverage_strategy(scene, scene_type, analysis),
+                "broll": lambda: self._plan_broll_strategy(scene, scene_type, previous_scene),
+                "geography": lambda: self._plan_action_geography(scene, scene_type),
+            }
+
+            results = self.execution_manager.execute_tasks_parallel(tasks)
+
+            # Combine results
+            combined = {}
+            for result in results:
+                if result.success:
+                    combined[result.task_id] = result.output
+
+            return combined
+        else:
+            # Sequential execution (fallback)
+            return {
+                "coverage": self._plan_coverage_strategy(scene, scene_type, analysis),
+                "broll": self._plan_broll_strategy(scene, scene_type, previous_scene),
+                "geography": self._plan_action_geography(scene, scene_type),
+            }
 
     def process_scene(
         self,
@@ -831,9 +1700,33 @@ class BeatWriterV2:
         self._safe_print(f"  Characters: {', '.join(scene.characters[:5])}")
         self._safe_print(f"  Locations: {', '.join(scene.locations[:3])}")
 
+        # Classify scene type for agentic planning
+        scene_type, analysis = classify_scene_type(scene)
+        self._safe_print(f"  📋 Scene Type: {scene_type} (action={analysis['action_score']:.0%}, dialogue={analysis['dialogue_score']:.0%})")
+
+        # Execute agentic planning subtasks (parallel if available)
+        if HAS_AGENTIC and AGENTIC_MODE_ENABLED and not self.dry_run:
+            planning_results = self._execute_agentic_planning(
+                scene, scene_type, analysis, previous_scene
+            )
+
+            if AGENTIC_VERBOSE:
+                # Show planning insights
+                coverage_plan = planning_results.get("coverage", {})
+                broll_plan = planning_results.get("broll", {})
+                geography_plan = planning_results.get("geography", {})
+
+                self._safe_print(f"  🎬 Strategy: {coverage_plan.get('strategy', 'balanced')}")
+                if broll_plan.get("needs_establishing"):
+                    self._safe_print(f"  📍 Establishing: {broll_plan.get('establishing_notes', 'Required')}")
+                if broll_plan.get("needs_bridge"):
+                    self._safe_print(f"  🌉 Bridge: {broll_plan.get('bridge_notes', 'Time passage')}")
+                if geography_plan.get("is_action_scene") and geography_plan.get("spatial_elements"):
+                    self._safe_print(f"  🗺️ Geography: {geography_plan['spatial_elements'][0]}")
+
         # Reasoning: Decide on shot approach for this scene
         if self.enable_reasoning and self.reasoning.context and not self.dry_run:
-            scene_context = f"Scene {scene.id}: {scene.title}\nCharacters: {scene.characters}\nContent: {scene.content[:200]}..."
+            scene_context = f"Scene {scene.id}: {scene.title}\nType: {scene_type}\nCharacters: {scene.characters}\nContent: {scene.content[:200]}..."
 
             decision = self.reasoning.decide(
                 options=[
@@ -843,18 +1736,22 @@ class BeatWriterV2:
                     "Balanced mixed coverage"
                 ],
                 criteria=[
-                    "Scene content and tone",
+                    "Scene type classification",
+                    "Emotional pivots detected",
                     "Number of characters present",
-                    "Emotional intensity",
                     "Pacing requirements"
                 ],
-                goal=f"Choose optimal shot coverage for scene {scene.id}",
+                goal=f"Confirm optimal shot coverage for {scene_type} scene {scene.id}",
                 context=scene_context
             )
-            self._safe_print(f"  🎬 Coverage: {decision.conclusion}")
+            self._safe_print(f"  🎯 Decision: {decision.conclusion}")
 
         if self.dry_run:
             return (scene.id, f"### {scene.id}a | [DRY RUN] Establishing Shot\n**Type:** BRL\n\n[Dry run - no API call]\n")
+
+        best_output = None
+        best_score = 0
+        best_coverage = None
 
         for iteration in range(1, MAX_ITERATIONS + 1):
             self._safe_print(f"  {progress} Scene {scene.id} → Iteration {iteration}: Generating shots...")
@@ -866,21 +1763,37 @@ class BeatWriterV2:
                 next_scene=next_scene,
             )
 
-            score = score_beat_breakdown(raw_output, scene)
-            shot_count = len(re.findall(rf'###\s*{re.escape(scene.id)}[a-z]\s*\|', raw_output))
+            # Get score and coverage report
+            score, coverage = score_beat_breakdown(raw_output, scene)
 
-            self._safe_print(f"  {progress} Scene {scene.id} → Generated {shot_count} shots, score: {score}/100")
+            # Track best result
+            if score > best_score:
+                best_score = score
+                best_output = raw_output
+                best_coverage = coverage
 
-            if score >= QUALITY_THRESHOLD:
-                self._safe_print(f"  ✓ Scene {scene.id} complete")
+            self._safe_print(f"  {progress} Scene {scene.id} → Generated {coverage.shot_count} shots, score: {score}/100")
+
+            # Show coverage report in verbose mode
+            if AGENTIC_VERBOSE and coverage.issues:
+                for issue in coverage.issues:
+                    self._safe_print(f"    ❌ {issue}")
+            if AGENTIC_VERBOSE and coverage.warnings[:2]:  # Show first 2 warnings
+                for warning in coverage.warnings[:2]:
+                    self._safe_print(f"    ⚠️ {warning}")
+
+            if score >= QUALITY_THRESHOLD and coverage.is_acceptable(QUALITY_THRESHOLD):
+                self._safe_print(f"  ✓ Scene {scene.id} complete (type: {coverage.scene_type})")
                 return (scene.id, raw_output)
 
             if iteration < MAX_ITERATIONS:
                 self._safe_print(f"  {progress} Scene {scene.id} → Below threshold, refining...")
 
         # Return best effort
-        self._safe_print(f"  ⚠ Returning best effort for scene {scene.id}")
-        return (scene.id, raw_output)
+        self._safe_print(f"  ⚠ Returning best effort for scene {scene.id} (score: {best_score})")
+        if best_coverage and best_coverage.issues:
+            self._safe_print(f"    Unresolved issues: {', '.join(best_coverage.issues[:2])}")
+        return (scene.id, best_output or raw_output)
     
     def process_all_scenes(self, target_sequence: Optional[int] = None) -> str:
         """Process all scenes (or specific sequence) into beat breakdown."""
