@@ -2043,9 +2043,26 @@ class BeatWriterV2:
                 avg_conf = sum(s.confidence for s in session.reasoning_history) / len(session.reasoning_history)
                 print(f"  📊 Average Confidence: {avg_conf:.0%}")
 
-            # Save reasoning session
+            # Save reasoning session with validation
+            reasoning_data = session.to_dict()
+            # Validate JSON structure before saving
+            try:
+                json_str = json.dumps(reasoning_data)
+                json.loads(json_str)
+                if self.verbose:
+                    print(f"      ✓ BEAT_REASONING JSON validated")
+            except (TypeError, ValueError) as e:
+                if self.verbose:
+                    print(f"      ⚠ BEAT_REASONING validation failed: {e}")
+                    print(f"        Attempting repair...")
+                from json_configurator import JSONConfigurator
+                configurator = JSONConfigurator(verbose=self.verbose)
+                result = configurator.repair_and_parse(json_str)
+                if result.success:
+                    reasoning_data = result.data
+
             reasoning_path = self.script_dir / "BEAT_REASONING.json"
-            reasoning_path.write_text(json.dumps(session.to_dict(), indent=2), encoding="utf-8")
+            reasoning_path.write_text(json.dumps(reasoning_data, indent=2), encoding="utf-8")
             print(f"  💾 Reasoning saved: BEAT_REASONING.json")
 
         print(f"{'='*60}")

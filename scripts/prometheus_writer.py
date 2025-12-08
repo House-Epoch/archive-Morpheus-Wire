@@ -3011,6 +3011,9 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
                 for rec in reflection.metadata.get('recommendations', [])[:2]:
                     print(f"     • {rec}")
 
+        # Validate JSON structure before saving
+        world_bible = self._validate_json_structure(world_bible, "WORLD_BIBLE")
+
         # Save WORLD_BIBLE.json
         output_path = self.project.inputs_dir / "script" / "WORLD_BIBLE.json"
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -3018,6 +3021,44 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
         self._print_result(f"Saved WORLD_BIBLE.json", len(json.dumps(world_bible)))
 
         return world_bible
+
+    def _validate_json_structure(self, data: Dict, structure_name: str) -> Dict:
+        """Validate and repair JSON structure using JSONConfigurator.
+
+        Ensures the data is valid JSON and can be serialized/deserialized.
+        """
+        try:
+            # Try to serialize and deserialize to catch any issues
+            json_str = json.dumps(data)
+            validated = json.loads(json_str)
+
+            if self.verbose:
+                print(f"      ✓ {structure_name} JSON structure validated")
+
+            return validated
+        except (TypeError, ValueError) as e:
+            if self.verbose:
+                print(f"      ⚠ {structure_name} JSON validation failed: {e}")
+                print(f"        Attempting repair with JSONConfigurator...")
+
+            # Use JSONConfigurator to repair
+            try:
+                configurator = JSONConfigurator(verbose=self.verbose)
+                json_str = json.dumps(data)  # Convert to string first
+                result = configurator.repair_and_parse(json_str)
+
+                if result.success:
+                    if self.verbose:
+                        print(f"      ✓ {structure_name} repaired using: {result.repair_strategy}")
+                    return result.data
+                else:
+                    if self.verbose:
+                        print(f"      ⚠ Repair failed, returning original data")
+                    return data
+            except Exception as repair_error:
+                if self.verbose:
+                    print(f"      ⚠ Repair attempt failed: {repair_error}")
+                return data
 
     def _extract_json_from_response(self, response: str) -> Optional[Dict]:
         """Extract JSON from an LLM response that may contain markdown or extra text.
@@ -3481,9 +3522,11 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
                 avg_conf = sum(s.confidence for s in session.reasoning_history) / len(session.reasoning_history) if session.reasoning_history else 0
                 print(f"  📊 Average Confidence: {avg_conf:.0%}")
 
-                # Save reasoning session to file
+                # Save reasoning session to file with validation
+                reasoning_data = session.to_dict()
+                reasoning_data = self._validate_json_structure(reasoning_data, "REASONING_SESSION")
                 reasoning_path = self.project.inputs_dir / "script" / "REASONING_SESSION.json"
-                reasoning_path.write_text(json.dumps(session.to_dict(), indent=2), encoding="utf-8")
+                reasoning_path.write_text(json.dumps(reasoning_data, indent=2), encoding="utf-8")
                 print(f"  💾 Reasoning saved to: REASONING_SESSION.json")
 
             print("═" * 70 + "\n")
