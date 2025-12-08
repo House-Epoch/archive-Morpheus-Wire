@@ -143,6 +143,34 @@ TOOL_CAPABILITIES = {
             "Requires Storyboard_Prompts.txt to exist",
             "Shot IDs must exist in the prompts file"
         ]
+    },
+    "create_task_plan": {
+        "description": "Create a structured task plan for complex multi-step goals",
+        "capabilities": [
+            "Break down complex goals into hierarchical tasks",
+            "Create parent tasks with subtasks",
+            "Track task status and progress"
+        ],
+        "limitations": [
+            "Only one task plan active at a time",
+            "Task plan is session-based (not persisted)"
+        ]
+    },
+    "update_task_status": {
+        "description": "Update the status of a task in the current plan",
+        "valid_statuses": ["not_started", "in_progress", "complete", "failed", "cancelled"],
+        "limitations": [
+            "Requires an existing task plan",
+            "Task ID must exist in the plan"
+        ]
+    },
+    "get_task_plan": {
+        "description": "Get the current task plan and progress",
+        "capabilities": [
+            "View all tasks and their statuses",
+            "See progress percentage",
+            "Check remaining tasks"
+        ]
     }
 }
 

@@ -813,6 +813,199 @@ Use this tool when:
             },
             "required": ["document_type", "confirm"]
         }
+    },
+    # ============================================================================
+    #  STORYBOARD IMAGE GENERATION TOOLS
+    # ============================================================================
+    {
+        "name": "generate_storyboard",
+        "description": """Generate storyboard IMAGES from Storyboard_Prompts.txt.
+
+This tool creates actual images for each shot defined in Storyboard_Prompts.txt.
+It uses character reference images from inputs/characters/ for consistency.
+
+IMPORTANT: This generates IMAGES, not prompts. Use run_prometheus_director to create prompts first.
+
+Use this tool when:
+- User asks to "generate storyboard images" or "create the storyboard"
+- User wants to "render the shots" or "make the images"
+- User says "generate images from prompts"
+- Storyboard_Prompts.txt exists and user wants images created
+
+Supports two image generators:
+- seedream (default): Best for character consistency, uses Replicate API
+- gemini: Alternative using Gemini API (Nano Banana Pro)
+
+Options:
+- start_shot: Starting shot ID (e.g., "1.1"). If not set, starts from beginning.
+- end_shot: Ending shot ID (e.g., "2.5"). If not set, goes to end.
+- generator: "seedream" (default) or "gemini"
+- archive_existing: Archive existing images before regenerating (default: true)
+- verbose: Enable detailed logging (default: false)""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "start_shot": {
+                    "type": "string",
+                    "description": "Starting shot ID (e.g., '1.1', '2.3a'). Leave empty to start from beginning."
+                },
+                "end_shot": {
+                    "type": "string",
+                    "description": "Ending shot ID (e.g., '1.5', '3.2'). Leave empty to go to end."
+                },
+                "generator": {
+                    "type": "string",
+                    "enum": ["seedream", "gemini"],
+                    "description": "Image generator: 'seedream' (best consistency, default) or 'gemini'. Default: seedream"
+                },
+                "archive_existing": {
+                    "type": "boolean",
+                    "description": "Archive existing images before regenerating. Default: true"
+                },
+                "verbose": {
+                    "type": "boolean",
+                    "description": "Enable detailed logging. Default: false"
+                }
+            },
+            "required": []
+        }
+    },
+    {
+        "name": "regenerate_shots",
+        "description": """Regenerate specific storyboard shots by their IDs.
+
+This tool regenerates only the specified shots without regenerating the entire storyboard.
+Useful for fixing individual shots that didn't turn out well.
+
+Use this tool when:
+- User asks to "redo shot 1.3" or "regenerate these shots"
+- User wants to fix specific shots without regenerating everything
+- User identifies specific shots that need improvement
+- After editing prompts for specific shots
+
+Options:
+- shot_ids: List of shot IDs to regenerate (REQUIRED)
+- generator: "seedream" (default) or "gemini"
+- archive_existing: Archive existing images before regenerating (default: true)""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "shot_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "List of shot IDs to regenerate (e.g., ['1.1', '2.3', '3.1a'])"
+                },
+                "generator": {
+                    "type": "string",
+                    "enum": ["seedream", "gemini"],
+                    "description": "Image generator: 'seedream' (default) or 'gemini'. Default: seedream"
+                },
+                "archive_existing": {
+                    "type": "boolean",
+                    "description": "Archive existing images before regenerating. Default: true"
+                }
+            },
+            "required": ["shot_ids"]
+        }
+    },
+    # ============================================================================
+    #  TASK MANAGEMENT TOOLS - Agentic Planning & Execution
+    # ============================================================================
+    {
+        "name": "create_task_plan",
+        "description": """Create a structured task plan for a complex goal.
+
+This tool breaks down a complex user request into a hierarchical task plan with
+parent tasks and subtasks. Use this for multi-step operations.
+
+Use this tool when:
+- User asks for something that requires multiple steps
+- User wants to "plan" or "break down" a complex task
+- You need to organize work before executing
+- User asks for a project-wide operation
+
+Returns a task plan with IDs that can be used with update_task_status.""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "goal": {
+                    "type": "string",
+                    "description": "The overall goal to accomplish"
+                },
+                "tasks": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "description": "Task name"},
+                            "description": {"type": "string", "description": "Task description"},
+                            "subtasks": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {"type": "string"},
+                                        "description": {"type": "string"}
+                                    }
+                                },
+                                "description": "Optional subtasks"
+                            }
+                        },
+                        "required": ["name"]
+                    },
+                    "description": "List of tasks with optional subtasks"
+                }
+            },
+            "required": ["goal", "tasks"]
+        }
+    },
+    {
+        "name": "update_task_status",
+        "description": """Update the status of a task in the current plan.
+
+Use this tool to mark tasks as in_progress, complete, or failed as you work through them.
+
+Use this tool when:
+- Starting work on a task (set to in_progress)
+- Completing a task (set to complete)
+- A task fails (set to failed with reason)
+- User asks about task progress""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "task_id": {
+                    "type": "string",
+                    "description": "The task ID to update"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": ["not_started", "in_progress", "complete", "failed", "cancelled"],
+                    "description": "New status for the task"
+                },
+                "message": {
+                    "type": "string",
+                    "description": "Optional message about the status change (e.g., failure reason)"
+                }
+            },
+            "required": ["task_id", "status"]
+        }
+    },
+    {
+        "name": "get_task_plan",
+        "description": """Get the current task plan and status.
+
+Returns the current task plan with status of all tasks.
+
+Use this tool when:
+- User asks "what's the plan?" or "show me the tasks"
+- You need to check which tasks are complete
+- Resuming work after a pause
+- User wants to see progress""",
+        "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+        }
     }
 ]
 
@@ -890,6 +1083,36 @@ TOOL_CUE_PATTERNS = {
         r"(?:clear|delete|remove) (?:all )?chunks?",
         r"(?:restart|reset) (?:document )?generation",
         r"(?:clean up|cleanup) chunks?",
+    ],
+    # Storyboard image generation cues
+    "generate_storyboard": [
+        r"(?:generate|create|make|render) (?:the )?(?:storyboard )?images?",
+        r"(?:generate|create|make) (?:images? )?from (?:the )?prompts?",
+        r"(?:render|build) (?:the )?storyboard",
+        r"(?:create|make) (?:the )?(?:actual )?images?",
+        r"(?:run|start) (?:image )?generation",
+    ],
+    "regenerate_shots": [
+        r"(?:regenerate|redo|remake) (?:shot|shots?) (\d+\.\d+\w?)",
+        r"(?:fix|redo) (?:these|specific) shots?",
+        r"(?:regenerate|redo) (?:only )?(?:shot|shots?) (\d+)",
+    ],
+    # Task management cues
+    "create_task_plan": [
+        r"(?:plan|break down|organize) (?:the )?(?:task|work|steps?)",
+        r"(?:create|make) (?:a )?(?:task )?plan",
+        r"(?:what|how) (?:are )?(?:the )?steps?",
+        r"(?:let's|lets) plan (?:this|out)",
+    ],
+    "update_task_status": [
+        r"(?:mark|set) (?:task|step) (?:as )?(?:complete|done|finished)",
+        r"(?:update|change) (?:task|step) status",
+        r"(?:task|step) (?:is )?(?:complete|done|failed)",
+    ],
+    "get_task_plan": [
+        r"(?:show|get|what's) (?:the )?(?:task )?plan",
+        r"(?:what|which) tasks? (?:are )?(?:left|remaining|pending)",
+        r"(?:show|check) (?:task )?progress",
     ],
 }
 
@@ -1061,6 +1284,20 @@ class ToolExecutor:
                     document_type=args["document_type"],
                     confirm=args.get("confirm", False)
                 )
+            # Task management tools
+            elif function_name == "create_task_plan":
+                return self._create_task_plan(
+                    goal=args["goal"],
+                    tasks=args["tasks"]
+                )
+            elif function_name == "update_task_status":
+                return self._update_task_status(
+                    task_id=args["task_id"],
+                    status=args["status"],
+                    message=args.get("message")
+                )
+            elif function_name == "get_task_plan":
+                return self._get_task_plan()
             else:
                 return {"error": f"Unknown function: {function_name}"}
         except PermissionError as e:
@@ -1870,6 +2107,169 @@ class ToolExecutor:
                 "total": len(shot_ids),
                 "successful": success_count,
                 "failed": error_count
+            }
+        }
+
+    # ========================================================================
+    #  TASK MANAGEMENT METHODS - Agentic Planning & Execution
+    # ========================================================================
+
+    def _create_task_plan(self, goal: str, tasks: List[Dict]) -> Dict[str, Any]:
+        """Create a structured task plan for a complex goal.
+
+        Args:
+            goal: The overall goal to accomplish
+            tasks: List of task dicts with name, description, and optional subtasks
+
+        Returns:
+            Dict with task plan including generated IDs
+        """
+        import uuid
+
+        # Initialize task plan storage if not exists
+        if not hasattr(self, '_task_plan'):
+            self._task_plan = None
+
+        task_list = []
+        task_id_counter = 1
+
+        for task in tasks:
+            task_id = f"task_{task_id_counter}"
+            task_entry = {
+                "id": task_id,
+                "name": task.get("name", f"Task {task_id_counter}"),
+                "description": task.get("description", ""),
+                "status": "not_started",
+                "subtasks": []
+            }
+
+            # Process subtasks if any
+            subtask_counter = 1
+            for subtask in task.get("subtasks", []):
+                subtask_id = f"{task_id}.{subtask_counter}"
+                task_entry["subtasks"].append({
+                    "id": subtask_id,
+                    "name": subtask.get("name", f"Subtask {subtask_counter}"),
+                    "description": subtask.get("description", ""),
+                    "status": "not_started"
+                })
+                subtask_counter += 1
+
+            task_list.append(task_entry)
+            task_id_counter += 1
+
+        self._task_plan = {
+            "goal": goal,
+            "created_at": str(Path.cwd()),  # Simple timestamp alternative
+            "tasks": task_list,
+            "status": "in_progress"
+        }
+
+        return {
+            "success": True,
+            "message": f"Created task plan with {len(task_list)} tasks",
+            "plan": self._task_plan
+        }
+
+    def _update_task_status(self, task_id: str, status: str, message: str = None) -> Dict[str, Any]:
+        """Update the status of a task in the current plan.
+
+        Args:
+            task_id: The task ID to update (e.g., "task_1" or "task_1.2" for subtask)
+            status: New status (not_started, in_progress, complete, failed, cancelled)
+            message: Optional message about the status change
+
+        Returns:
+            Dict with update result
+        """
+        if not hasattr(self, '_task_plan') or not self._task_plan:
+            return {"error": "No task plan exists. Use create_task_plan first."}
+
+        valid_statuses = ["not_started", "in_progress", "complete", "failed", "cancelled"]
+        if status not in valid_statuses:
+            return {"error": f"Invalid status '{status}'. Valid: {valid_statuses}"}
+
+        # Find and update the task
+        found = False
+        for task in self._task_plan["tasks"]:
+            if task["id"] == task_id:
+                task["status"] = status
+                if message:
+                    task["message"] = message
+                found = True
+                break
+
+            # Check subtasks
+            for subtask in task.get("subtasks", []):
+                if subtask["id"] == task_id:
+                    subtask["status"] = status
+                    if message:
+                        subtask["message"] = message
+                    found = True
+                    break
+            if found:
+                break
+
+        if not found:
+            return {"error": f"Task '{task_id}' not found in plan"}
+
+        # Check if all tasks are complete
+        all_complete = all(
+            t["status"] in ["complete", "cancelled"] and
+            all(st["status"] in ["complete", "cancelled"] for st in t.get("subtasks", []))
+            for t in self._task_plan["tasks"]
+        )
+        if all_complete:
+            self._task_plan["status"] = "complete"
+
+        return {
+            "success": True,
+            "task_id": task_id,
+            "new_status": status,
+            "message": message,
+            "plan_status": self._task_plan["status"]
+        }
+
+    def _get_task_plan(self) -> Dict[str, Any]:
+        """Get the current task plan and status.
+
+        Returns:
+            Dict with current task plan or message if none exists
+        """
+        if not hasattr(self, '_task_plan') or not self._task_plan:
+            return {
+                "has_plan": False,
+                "message": "No task plan exists. Use create_task_plan to create one."
+            }
+
+        # Calculate progress
+        total_tasks = 0
+        completed_tasks = 0
+        in_progress_tasks = 0
+
+        for task in self._task_plan["tasks"]:
+            total_tasks += 1
+            if task["status"] == "complete":
+                completed_tasks += 1
+            elif task["status"] == "in_progress":
+                in_progress_tasks += 1
+
+            for subtask in task.get("subtasks", []):
+                total_tasks += 1
+                if subtask["status"] == "complete":
+                    completed_tasks += 1
+                elif subtask["status"] == "in_progress":
+                    in_progress_tasks += 1
+
+        return {
+            "has_plan": True,
+            "plan": self._task_plan,
+            "progress": {
+                "total": total_tasks,
+                "completed": completed_tasks,
+                "in_progress": in_progress_tasks,
+                "remaining": total_tasks - completed_tasks,
+                "percent_complete": round(completed_tasks / total_tasks * 100, 1) if total_tasks > 0 else 0
             }
         }
 
