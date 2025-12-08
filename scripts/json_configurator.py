@@ -161,6 +161,64 @@ class JSONConfigurator:
         except json.JSONDecodeError:
             return JSONRepairResult(success=False)
     
+    def _fix_unterminated_strings(self, content: str) -> Tuple[str, List[str]]:
+        """Fix unterminated strings in JSON.
+
+        Handles strings that don't have closing quotes by:
+        1. Tracking quote state
+        2. Closing strings when structural characters are encountered
+        3. Normalizing quote types
+
+        Returns: (fixed_content, repairs_list)
+        """
+        repairs = []
+        in_string = False
+        quote_char = None
+        result_chars = []
+        i = 0
+
+        while i < len(content):
+            char = content[i]
+
+            # Handle escape sequences
+            if in_string and char == '\\' and i + 1 < len(content):
+                result_chars.append(char)
+                result_chars.append(content[i + 1])
+                i += 2
+                continue
+
+            # Handle quote characters
+            if char in ('"', "'"):
+                if not in_string:
+                    in_string = True
+                    quote_char = char
+                    result_chars.append('"')  # Normalize to double quotes
+                elif char == quote_char:
+                    in_string = False
+                    quote_char = None
+                    result_chars.append('"')
+                else:
+                    # Quote of different type inside string - keep it
+                    result_chars.append(char)
+            # If we're in a string and hit a structural character, close the string first
+            elif in_string and char in ('{', '}', '[', ']', ',', ':') and quote_char in ('"', "'"):
+                result_chars.append('"')
+                in_string = False
+                quote_char = None
+                repairs.append("closed_unterminated_string")
+                result_chars.append(char)
+            else:
+                result_chars.append(char)
+
+            i += 1
+
+        # Close any unclosed string at the end
+        if in_string:
+            result_chars.append('"')
+            repairs.append("closed_final_unterminated_string")
+
+        return ''.join(result_chars), repairs
+
     def _aggressive_repair(self, content: str) -> JSONRepairResult:
         """Aggressive repair for severely malformed JSON."""
         fixed = content.strip()
@@ -169,6 +227,10 @@ class JSONConfigurator:
         # Remove comments
         fixed = re.sub(r'//.*?$', '', fixed, flags=re.MULTILINE)
         repairs.append("removed_comments")
+
+        # Fix unterminated strings
+        fixed, string_repairs = self._fix_unterminated_strings(fixed)
+        repairs.extend(string_repairs)
 
         # Fix single quotes to double quotes (keys and values)
         fixed = re.sub(r"'([^']*)'(\s*:)", r'"\1"\2', fixed)

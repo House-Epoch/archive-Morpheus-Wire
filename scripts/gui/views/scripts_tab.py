@@ -140,14 +140,15 @@ class ScriptsTab(ctk.CTkFrame):
         self._create_shot_list(self.prompts_frame)
         self._create_detail_view(self.prompts_frame)
 
-        # World Bible view (table with characters, locations, props)
-        self.world_frame = ctk.CTkFrame(self.content_frame)
-        self.world_frame.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
-        self.world_frame.grid_rowconfigure(1, weight=1)
-        self.world_frame.grid_columnconfigure(0, weight=1)
-        self.world_frame.grid_remove()  # Hidden by default
-
-        self._create_world_view(self.world_frame)
+        # World Bible view (text editor)
+        self.world_text = ctk.CTkTextbox(
+            self.content_frame,
+            wrap="word",
+            font=ctk.CTkFont(size=13)
+        )
+        self.world_text.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
+        self.world_text.bind("<KeyRelease>", self._on_world_text_modified)
+        self.world_text.grid_remove()  # Hidden by default
 
     def _create_shot_list(self, parent) -> None:
         """Create the scrollable shot list for prompts view."""
@@ -194,39 +195,6 @@ class ScriptsTab(ctk.CTkFrame):
         self.context_menu.add_command(label="📋 Copy Prompt", command=self._on_copy_prompt)
         self.context_menu.add_separator()
         self.context_menu.add_command(label="🔄 Regenerate Image...", command=self._on_regenerate_image)
-
-    def _create_world_view(self, parent) -> None:
-        """Create the world bible view with parsed text sections."""
-        import json
-
-        # Header
-        header = ctk.CTkFrame(parent, fg_color="transparent")
-        header.grid(row=0, column=0, sticky="ew", padx=10, pady=10)
-        header.grid_columnconfigure(0, weight=1)
-
-        title = ctk.CTkLabel(
-            header, text="World Bible",
-            font=ctk.CTkFont(size=14, weight="bold")
-        )
-        title.grid(row=0, column=0, sticky="w")
-
-        # Section selector
-        self.world_section_tabs = ctk.CTkSegmentedButton(
-            header,
-            values=["Overview", "Characters", "Locations", "Props", "Elements"],
-            command=self._on_world_section_changed,
-            corner_radius=6
-        )
-        self.world_section_tabs.set("Overview")
-        self.world_section_tabs.grid(row=0, column=1, sticky="e", padx=(10, 0))
-
-        # Scrollable content frame
-        self.world_content_frame = ctk.CTkScrollableFrame(parent)
-        self.world_content_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=(0, 10))
-        self.world_content_frame.grid_columnconfigure(0, weight=1)
-
-        self.world_data = {}  # Store loaded world bible data
-        self.world_current_section = "overview"
 
     def _create_footer(self) -> None:
         """Create footer with save button."""
@@ -290,6 +258,7 @@ class ScriptsTab(ctk.CTkFrame):
     def _show_doc_editor(self) -> None:
         """Show the document text editor."""
         self.prompts_frame.grid_remove()
+        self.world_text.grid_remove()
         self.doc_text.grid()
         self.btn_save.configure(state="disabled")
         self.unsaved_changes = False
@@ -302,11 +271,12 @@ class ScriptsTab(ctk.CTkFrame):
         self.btn_save.configure(state="disabled")
 
     def _show_world_view(self) -> None:
-        """Show the world bible table view."""
+        """Show the world bible text editor view."""
         self.doc_text.grid_remove()
         self.prompts_frame.grid_remove()
-        self.world_frame.grid()
+        self.world_text.grid()
         self.btn_save.configure(state="disabled")
+        self.unsaved_changes = False
 
     def _on_text_modified(self, event=None) -> None:
         """Handle text modification."""
@@ -377,309 +347,93 @@ Write your story concept here. Include:
         self.btn_save.configure(state="disabled")
 
     def _load_world_bible(self) -> None:
-        """Load WORLD_BIBLE.json content."""
+        """Load WORLD_BIBLE.json content into text editor."""
         import json
 
-        # Clear previous data
-        for widget in self.world_content_frame.winfo_children():
-            widget.destroy()
+        self.world_text.configure(state="normal")
+        self.world_text.delete("1.0", "end")
 
         if not self.current_project:
-            label = ctk.CTkLabel(
-                self.world_content_frame, text="No project loaded",
-                text_color="gray"
-            )
-            label.pack(padx=10, pady=10)
+            self.world_text.insert("1.0", "No project loaded")
             return
 
         world_bible_path = self.current_project.script_dir / "WORLD_BIBLE.json"
         if not world_bible_path.exists():
-            label = ctk.CTkLabel(
-                self.world_content_frame,
-                text="No WORLD_BIBLE.json found.\n\nRun Prometheus Writer to generate the world bible.",
-                text_color="gray"
-            )
-            label.pack(padx=10, pady=10)
+            self.world_text.insert("1.0", "No WORLD_BIBLE.json found.\n\nRun Prometheus Writer to generate the world bible.")
             self.status_label.configure(text="🌍 WORLD_BIBLE.json (not found)", text_color="gray")
             return
 
         try:
             with open(world_bible_path, 'r', encoding='utf-8') as f:
-                self.world_data = json.load(f)
+                content = json.dumps(json.load(f), indent=2, ensure_ascii=False)
+            self.world_text.insert("1.0", content)
             self.status_label.configure(text="🌍 WORLD_BIBLE.json", text_color="gray")
-            self._display_world_section()
+            self.unsaved_changes = False
+            self.btn_save.configure(state="disabled")
         except Exception as e:
-            label = ctk.CTkLabel(
-                self.world_content_frame,
-                text=f"Error loading WORLD_BIBLE.json:\n{e}",
-                text_color="red"
-            )
-            label.pack(padx=10, pady=10)
+            self.world_text.insert("1.0", f"Error loading WORLD_BIBLE.json:\n{e}")
 
-    def _on_world_section_changed(self, value: str) -> None:
-        """Handle world section change."""
-        section_map = {
-            "Overview": "overview",
-            "Characters": "characters",
-            "Locations": "locations",
-            "Props": "props",
-            "Elements": "elements"
-        }
-        self.world_current_section = section_map.get(value, "overview")
-        self._display_world_section()
-
-    def _display_world_section(self) -> None:
-        """Display the world bible section as formatted text."""
-        # Clear previous widgets
-        for widget in self.world_content_frame.winfo_children():
-            widget.destroy()
-
-        if not self.world_data:
-            return
-
-        if self.world_current_section == "overview":
-            self._display_overview()
-        elif self.world_current_section == "characters":
-            self._display_characters()
-        elif self.world_current_section == "locations":
-            self._display_locations()
-        elif self.world_current_section == "props":
-            self._display_props()
-        elif self.world_current_section == "elements":
-            self._display_elements()
-
-    def _display_overview(self) -> None:
-        """Display overview section."""
-        # Title
-        if self.world_data.get("title"):
-            title_label = ctk.CTkLabel(
-                self.world_content_frame,
-                text=self.world_data["title"],
-                font=ctk.CTkFont(size=16, weight="bold")
-            )
-            title_label.pack(anchor="w", padx=10, pady=(10, 5))
-
-        # Logline
-        if self.world_data.get("logline"):
-            logline_label = ctk.CTkLabel(
-                self.world_content_frame,
-                text="Logline:",
-                font=ctk.CTkFont(size=12, weight="bold")
-            )
-            logline_label.pack(anchor="w", padx=10, pady=(10, 2))
-
-            logline_text = ctk.CTkLabel(
-                self.world_content_frame,
-                text=self.world_data["logline"],
-                wraplength=600,
-                justify="left"
-            )
-            logline_text.pack(anchor="w", padx=20, pady=(0, 10))
-
-        # Genre
-        if self.world_data.get("genre"):
-            genre_label = ctk.CTkLabel(
-                self.world_content_frame,
-                text="Genre:",
-                font=ctk.CTkFont(size=12, weight="bold")
-            )
-            genre_label.pack(anchor="w", padx=10, pady=(10, 2))
-
-            genre_text = ctk.CTkLabel(
-                self.world_content_frame,
-                text=", ".join(self.world_data["genre"]) if isinstance(self.world_data["genre"], list) else str(self.world_data["genre"]),
-                wraplength=600,
-                justify="left"
-            )
-            genre_text.pack(anchor="w", padx=20, pady=(0, 10))
-
-        # Tone
-        if self.world_data.get("tone"):
-            tone_label = ctk.CTkLabel(
-                self.world_content_frame,
-                text="Tone:",
-                font=ctk.CTkFont(size=12, weight="bold")
-            )
-            tone_label.pack(anchor="w", padx=10, pady=(10, 2))
-
-            tone_text = ctk.CTkLabel(
-                self.world_content_frame,
-                text=", ".join(self.world_data["tone"]) if isinstance(self.world_data["tone"], list) else str(self.world_data["tone"]),
-                wraplength=600,
-                justify="left"
-            )
-            tone_text.pack(anchor="w", padx=20, pady=(0, 10))
-
-        # Temporal Setting
-        if self.world_data.get("temporal_setting"):
-            temporal = self.world_data["temporal_setting"]
-            temporal_label = ctk.CTkLabel(
-                self.world_content_frame,
-                text="Temporal Setting:",
-                font=ctk.CTkFont(size=12, weight="bold")
-            )
-            temporal_label.pack(anchor="w", padx=10, pady=(10, 2))
-
-            if isinstance(temporal, dict):
-                if temporal.get("era"):
-                    era_text = ctk.CTkLabel(
-                        self.world_content_frame,
-                        text=f"Era: {temporal['era']}",
-                        wraplength=600,
-                        justify="left"
-                    )
-                    era_text.pack(anchor="w", padx=20, pady=2)
-                if temporal.get("duration"):
-                    duration_text = ctk.CTkLabel(
-                        self.world_content_frame,
-                        text=f"Duration: {temporal['duration']}",
-                        wraplength=600,
-                        justify="left"
-                    )
-                    duration_text.pack(anchor="w", padx=20, pady=2)
-
-    def _display_characters(self) -> None:
-        """Display characters section."""
-        characters = self.world_data.get("characters", [])
-        if not characters:
-            label = ctk.CTkLabel(
-                self.world_content_frame,
-                text="No characters defined",
-                text_color="gray"
-            )
-            label.pack(padx=10, pady=10)
-            return
-
-        for char in characters:
-            self._create_entity_box(char, "character")
-
-    def _display_locations(self) -> None:
-        """Display locations section."""
-        locations = self.world_data.get("locations", [])
-        if not locations:
-            label = ctk.CTkLabel(
-                self.world_content_frame,
-                text="No locations defined",
-                text_color="gray"
-            )
-            label.pack(padx=10, pady=10)
-            return
-
-        for loc in locations:
-            self._create_entity_box(loc, "location")
-
-    def _display_props(self) -> None:
-        """Display props section."""
-        props = self.world_data.get("props", [])
-        if not props:
-            label = ctk.CTkLabel(
-                self.world_content_frame,
-                text="No props defined",
-                text_color="gray"
-            )
-            label.pack(padx=10, pady=10)
-            return
-
-        for prop in props:
-            self._create_entity_box(prop, "prop")
-
-    def _display_elements(self) -> None:
-        """Display key elements section."""
-        elements = self.world_data.get("key_elements", {})
-        if not elements:
-            label = ctk.CTkLabel(
-                self.world_content_frame,
-                text="No key elements defined",
-                text_color="gray"
-            )
-            label.pack(padx=10, pady=10)
-            return
-
-        for key, value in elements.items():
-            section_label = ctk.CTkLabel(
-                self.world_content_frame,
-                text=key.replace("_", " ").title(),
-                font=ctk.CTkFont(size=12, weight="bold")
-            )
-            section_label.pack(anchor="w", padx=10, pady=(10, 2))
-
-            value_text = ctk.CTkLabel(
-                self.world_content_frame,
-                text=str(value),
-                wraplength=600,
-                justify="left"
-            )
-            value_text.pack(anchor="w", padx=20, pady=(0, 10))
-
-    def _create_entity_box(self, entity: dict, entity_type: str) -> None:
-        """Create a text box for an entity (character, location, or prop)."""
-        # Entity header with name and ID
-        header_text = f"{entity.get('name', 'Unknown')} [{entity.get('id', 'N/A')}]"
-        header_label = ctk.CTkLabel(
-            self.world_content_frame,
-            text=header_text,
-            font=ctk.CTkFont(size=12, weight="bold")
-        )
-        header_label.pack(anchor="w", padx=10, pady=(10, 5))
-
-        # Description
-        if entity.get("description"):
-            desc_label = ctk.CTkLabel(
-                self.world_content_frame,
-                text=entity["description"],
-                wraplength=600,
-                justify="left"
-            )
-            desc_label.pack(anchor="w", padx=20, pady=(0, 5))
-
-        # Visual keywords
-        if entity.get("visual_keywords"):
-            keywords_text = "Visual Keywords: " + ", ".join(entity["visual_keywords"])
-            keywords_label = ctk.CTkLabel(
-                self.world_content_frame,
-                text=keywords_text,
-                wraplength=600,
-                justify="left",
-                text_color=("gray40", "gray60")
-            )
-            keywords_label.pack(anchor="w", padx=20, pady=(0, 5))
-
-        # Role (for characters)
-        if entity_type == "character" and entity.get("role"):
-            role_label = ctk.CTkLabel(
-                self.world_content_frame,
-                text=f"Role: {entity['role']}",
-                text_color=("gray40", "gray60")
-            )
-            role_label.pack(anchor="w", padx=20, pady=(0, 10))
+    def _on_world_text_modified(self, event=None) -> None:
+        """Handle world text modification."""
+        if self.current_doc == "world":
+            self.unsaved_changes = True
+            self.btn_save.configure(state="normal")
+            self.status_label.configure(text="● Unsaved changes", text_color="orange")
 
     def _on_save(self) -> None:
         """Save the current document."""
+        import json
+
         if not self.current_project:
             return
 
-        content = self.doc_text.get("1.0", "end-1c")
-
-        if self.current_doc == "pitch":
-            path = self.current_project.script_dir / "pitch.md"
-        elif self.current_doc == "story":
-            path = self.current_project.script_dir / "STORY_DOCUMENT.md"
+        if self.current_doc == "world":
+            # Save world bible as JSON
+            content = self.world_text.get("1.0", "end-1c")
+            path = self.current_project.script_dir / "WORLD_BIBLE.json"
+            try:
+                # Parse and re-format as JSON to validate
+                data = json.loads(content)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with open(path, 'w', encoding='utf-8') as f:
+                    json.dump(data, f, indent=2, ensure_ascii=False)
+                self.unsaved_changes = False
+                self.btn_save.configure(state="disabled")
+                self.status_label.configure(text="✓ Saved WORLD_BIBLE.json", text_color="green")
+                self.after(2000, lambda: self.status_label.configure(
+                    text="🌍 WORLD_BIBLE.json",
+                    text_color="gray"
+                ))
+            except json.JSONDecodeError as e:
+                from tkinter import messagebox
+                messagebox.showerror("JSON Error", f"Invalid JSON format:\n{e}")
+            except Exception as e:
+                from tkinter import messagebox
+                messagebox.showerror("Save Error", f"Failed to save: {e}")
         else:
-            return
+            # Save pitch or story
+            content = self.doc_text.get("1.0", "end-1c")
 
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
-            self.unsaved_changes = False
-            self.btn_save.configure(state="disabled")
-            self.status_label.configure(text=f"✓ Saved {path.name}", text_color="green")
-            self.after(2000, lambda: self.status_label.configure(
-                text=f"{'📋' if self.current_doc == 'pitch' else '📖'} {path.name}",
-                text_color="gray"
-            ))
-        except Exception as e:
-            from tkinter import messagebox
-            messagebox.showerror("Save Error", f"Failed to save: {e}")
+            if self.current_doc == "pitch":
+                path = self.current_project.script_dir / "pitch.md"
+            elif self.current_doc == "story":
+                path = self.current_project.script_dir / "STORY_DOCUMENT.md"
+            else:
+                return
+
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+                self.unsaved_changes = False
+                self.btn_save.configure(state="disabled")
+                self.status_label.configure(text=f"✓ Saved {path.name}", text_color="green")
+                self.after(2000, lambda: self.status_label.configure(
+                    text=f"{'📋' if self.current_doc == 'pitch' else '📖'} {path.name}",
+                    text_color="gray"
+                ))
+            except Exception as e:
+                from tkinter import messagebox
+                messagebox.showerror("Save Error", f"Failed to save: {e}")
 
     def _on_open_in_editor(self) -> None:
         """Open current document in system editor."""
@@ -693,6 +447,8 @@ Write your story concept here. Include:
             path = self.current_project.script_dir / "pitch.md"
         elif self.current_doc == "story":
             path = self.current_project.script_dir / "STORY_DOCUMENT.md"
+        elif self.current_doc == "world":
+            path = self.current_project.script_dir / "WORLD_BIBLE.json"
         else:
             path = self.current_project.storyboard_prompts_path
 

@@ -2965,16 +2965,29 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
             world_bible = self._extract_json_from_response(result)
 
         if not world_bible:
-            # Create minimal structure from raw result
-            world_bible = {
-                "title": self.project.project_name.replace("_", " ").title(),
-                "raw_research": result,
-                "locations": [],
-                "characters": [],
-                "key_elements": {},
-                "sequence_seeds": []
-            }
-            self._print_thinking("Using fallback world bible structure")
+            # Try one more time with the JSONConfigurator's most aggressive strategy
+            from json_configurator import JSONConfigurator
+            configurator = JSONConfigurator(verbose=self.verbose)
+
+            # Try to extract any valid JSON from the response
+            result_with_hint = f'{{"title": "{self.project.project_name.replace("_", " ").title()}", "data": {result}}}'
+            world_bible = configurator.repair_and_parse(result_with_hint).data
+
+            if not world_bible:
+                # Last resort: create minimal structure with extracted data
+                world_bible = {
+                    "title": self.project.project_name.replace("_", " ").title(),
+                    "logline": "Story to be defined",
+                    "genre": [],
+                    "tone": [],
+                    "temporal_setting": {},
+                    "locations": [],
+                    "characters": [],
+                    "props": [],
+                    "key_elements": {},
+                    "sequence_seeds": []
+                }
+                self._print_thinking("Using minimal fallback world bible structure - LLM response could not be parsed")
 
         self.memory.world_bible = world_bible
 
