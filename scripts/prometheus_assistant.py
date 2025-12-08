@@ -1023,6 +1023,22 @@ class ToolExecutor:
                 return self._add_character_tags(
                     dry_run=args.get("dry_run", False)
                 )
+            # Storyboard generation tools
+            elif function_name == "generate_storyboard":
+                return self._generate_storyboard(
+                    start_shot=args.get("start_shot"),
+                    end_shot=args.get("end_shot"),
+                    generator=args.get("generator", "seedream"),
+                    archive_existing=args.get("archive_existing", True),
+                    skip_confirm=args.get("skip_confirm", True),
+                    verbose=args.get("verbose", False)
+                )
+            elif function_name == "regenerate_shots":
+                return self._regenerate_shots(
+                    shot_ids=args.get("shot_ids", []),
+                    generator=args.get("generator", "seedream"),
+                    archive_existing=args.get("archive_existing", True)
+                )
             # Chunking tools
             elif function_name == "chunk_document":
                 return self._chunk_document(
@@ -1725,6 +1741,133 @@ class ToolExecutor:
             "batch_results": results,
             "summary": {
                 "total": len(edits),
+                "successful": success_count,
+                "failed": error_count
+            }
+        }
+
+    # ========================================================================
+    #  STORYBOARD GENERATION METHODS
+    # ========================================================================
+
+    def _generate_storyboard(
+        self,
+        start_shot: str = None,
+        end_shot: str = None,
+        generator: str = "seedream",
+        archive_existing: bool = True,
+        skip_confirm: bool = True,
+        verbose: bool = False
+    ) -> Dict[str, Any]:
+        """Generate storyboard images from Storyboard_Prompts.txt.
+
+        This tool generates images for each shot in the storyboard prompts file.
+        It uses character reference images for consistency and supports two generators.
+
+        Args:
+            start_shot: Starting shot ID (e.g., "1.1"). If None, starts from beginning.
+            end_shot: Ending shot ID (e.g., "2.5"). If None, goes to end.
+            generator: Image generator - "seedream" (default, best consistency) or "gemini"
+            archive_existing: If True, archive existing images before generating
+            skip_confirm: If True, skip confirmation prompt (default True for assistant)
+            verbose: If True, enable detailed logging
+
+        Returns:
+            Dict with generation results and statistics
+        """
+        import subprocess
+
+        # Build command
+        cmd = ["py", "scripts/generate_storyboard.py", self.project.project_name]
+
+        if start_shot:
+            cmd.extend(["--start", start_shot])
+        if end_shot:
+            cmd.extend(["--end", end_shot])
+        if generator and generator != "seedream":
+            cmd.extend(["--generator", generator])
+        if not archive_existing:
+            cmd.append("--no-archive")
+        if skip_confirm:
+            cmd.append("--yes")
+        if verbose:
+            cmd.append("--verbose")
+
+        try:
+            result = subprocess.run(
+                cmd,
+                cwd=find_workspace_root(),
+                capture_output=True,
+                text=True,
+                timeout=1800  # 30 minute timeout for image generation
+            )
+
+            # Parse output for statistics
+            stdout = result.stdout
+            generated_count = stdout.count("[GEN] Saved:")
+            error_count = stdout.count("[ERROR]")
+
+            return {
+                "success": result.returncode == 0,
+                "command": " ".join(cmd),
+                "shots_generated": generated_count,
+                "errors": error_count,
+                "output_directory": str(self.project.storyboard_images_dir),
+                "stdout": stdout[-3000:] if len(stdout) > 3000 else stdout,
+                "stderr": result.stderr[-500:] if result.stderr else None,
+                "message": f"Generated {generated_count} images" if result.returncode == 0 else "Generation failed"
+            }
+        except subprocess.TimeoutExpired:
+            return {"error": "Storyboard generation timed out after 30 minutes", "success": False}
+        except Exception as e:
+            return {"error": f"Failed to generate storyboard: {str(e)}", "success": False}
+
+    def _regenerate_shots(
+        self,
+        shot_ids: List[str],
+        generator: str = "seedream",
+        archive_existing: bool = True
+    ) -> Dict[str, Any]:
+        """Regenerate specific shots by their IDs.
+
+        Args:
+            shot_ids: List of shot IDs to regenerate (e.g., ["1.1", "2.3", "3.1a"])
+            generator: Image generator - "seedream" or "gemini"
+            archive_existing: If True, archive existing images before regenerating
+
+        Returns:
+            Dict with regeneration results for each shot
+        """
+        results = []
+        success_count = 0
+        error_count = 0
+
+        for shot_id in shot_ids:
+            # Generate just this shot using start=end
+            result = self._generate_storyboard(
+                start_shot=shot_id,
+                end_shot=shot_id,
+                generator=generator,
+                archive_existing=archive_existing,
+                skip_confirm=True,
+                verbose=False
+            )
+
+            results.append({
+                "shot_id": shot_id,
+                "success": result.get("success", False),
+                "message": result.get("message", result.get("error", "Unknown error"))
+            })
+
+            if result.get("success"):
+                success_count += 1
+            else:
+                error_count += 1
+
+        return {
+            "results": results,
+            "summary": {
+                "total": len(shot_ids),
                 "successful": success_count,
                 "failed": error_count
             }

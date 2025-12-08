@@ -61,19 +61,24 @@ TOOL_CAPABILITIES = {
         ]
     },
     "run_prometheus_director": {
-        "description": "Run the Prometheus Director pipeline to generate storyboard images",
+        "description": "Run the Prometheus Director pipeline to generate storyboard PROMPTS (text)",
         "valid_input_sources": ["beat", "prompts"],
+        "capabilities": [
+            "Generate Storyboard_Prompts.txt from beat sheet",
+            "Refine existing prompts in Storyboard_Prompts.txt"
+        ],
         "cannot_do": [
+            "Generate images (use generate_storyboard for that)",
             "Edit existing files directly",
-            "Generate from 'story' input source",
-            "Modify Storyboard_Prompts.txt content"
+            "Generate from 'story' input source"
         ],
         "limitations": [
-            "Only generates NEW images from beat sheet or prompts",
-            "Does not edit existing storyboard images",
-            "Does not modify text files"
+            "Only generates/refines TEXT prompts, not images",
+            "Does not generate storyboard images",
+            "Valid input_source values: 'beat' or 'prompts' only"
         ],
         "alternatives_when_cannot": [
+            "Use generate_storyboard to create images from prompts",
             "Use write_file to edit Storyboard_Prompts.txt directly",
             "Use edit_image to modify existing storyboard images"
         ]
@@ -102,6 +107,41 @@ TOOL_CAPABILITIES = {
         "limitations": [
             "Cannot modify the image",
             "Cannot generate new images"
+        ]
+    },
+    "generate_storyboard": {
+        "description": "Generate storyboard images from Storyboard_Prompts.txt",
+        "can_create_new": True,
+        "requires_prompts_file": True,
+        "valid_generators": ["seedream", "gemini"],
+        "capabilities": [
+            "Generate images for all shots in Storyboard_Prompts.txt",
+            "Generate images for a range of shots (start_shot to end_shot)",
+            "Use character reference images for consistency",
+            "Archive existing images before regenerating"
+        ],
+        "limitations": [
+            "Requires Storyboard_Prompts.txt to exist with valid prompts",
+            "Requires API keys (REPLICATE_API_TOKEN for seedream, GEMINI_API_KEY for gemini)",
+            "Cannot edit existing images (use edit_image for that)"
+        ],
+        "alternatives_when_cannot": [
+            "Use run_prometheus_director to create Storyboard_Prompts.txt first",
+            "Use edit_image to modify existing storyboard images"
+        ]
+    },
+    "regenerate_shots": {
+        "description": "Regenerate specific shots by their IDs",
+        "can_create_new": True,
+        "requires_prompts_file": True,
+        "valid_generators": ["seedream", "gemini"],
+        "capabilities": [
+            "Regenerate specific shots without regenerating the entire storyboard",
+            "Useful for fixing individual shots that didn't turn out well"
+        ],
+        "limitations": [
+            "Requires Storyboard_Prompts.txt to exist",
+            "Shot IDs must exist in the prompts file"
         ]
     }
 }
@@ -134,7 +174,9 @@ class CapabilityChecker:
             return self._validate_image_edit(tool_name, args, cap)
         elif tool_name == "write_file":
             return self._validate_write_file(args, cap)
-        
+        elif tool_name in ["generate_storyboard", "regenerate_shots"]:
+            return self._validate_storyboard_generation(tool_name, args, cap)
+
         # Default: allow execution
         return ValidationResult(
             status=ValidationStatus.VALID,
@@ -211,6 +253,39 @@ class CapabilityChecker:
             status=ValidationStatus.VALID,
             can_execute=True,
             message="write_file validated successfully"
+        )
+
+    def _validate_storyboard_generation(self, tool_name: str, args: Dict, cap: Dict) -> ValidationResult:
+        """Validate storyboard generation tool arguments."""
+        # Check generator is valid
+        generator = args.get("generator", "seedream")
+        valid_generators = cap.get("valid_generators", ["seedream", "gemini"])
+
+        if generator and generator not in valid_generators:
+            return ValidationResult(
+                status=ValidationStatus.INVALID_ARGS,
+                can_execute=False,
+                message=f"Invalid generator '{generator}'. Valid options: {valid_generators}",
+                alternatives=[f"Use one of: {', '.join(valid_generators)}"],
+                details={"invalid_arg": "generator", "provided": generator, "valid": valid_generators}
+            )
+
+        # For regenerate_shots, check shot_ids is provided
+        if tool_name == "regenerate_shots":
+            shot_ids = args.get("shot_ids", [])
+            if not shot_ids:
+                return ValidationResult(
+                    status=ValidationStatus.MISSING_REQUIRED,
+                    can_execute=False,
+                    message="regenerate_shots requires 'shot_ids' - a list of shot IDs to regenerate",
+                    alternatives=["Use generate_storyboard to generate all shots"],
+                    details={"missing": "shot_ids"}
+                )
+
+        return ValidationResult(
+            status=ValidationStatus.VALID,
+            can_execute=True,
+            message=f"{tool_name} validated successfully"
         )
 
     def get_tool_limitations(self, tool_name: str) -> List[str]:
