@@ -145,17 +145,125 @@ class TaskPlanner:
         self.graphs: Dict[str, TaskGraph] = {}
 
     def plan_goal(self, goal: str, context: Dict[str, Any] = None) -> TaskGraph:
-        """Decompose a goal into a task graph."""
+        """Decompose a goal into a task graph with real tasks."""
         self.logger.log('planning', f"Planning goal: {goal}")
 
         graph = TaskGraph(goal=goal)
+        context = context or {}
 
-        # This is a placeholder - in real implementation,
-        # this would use LLM to decompose the goal
-        # For now, return empty graph
+        # Decompose based on goal type
+        if "research" in goal.lower() or "world" in goal.lower():
+            self._add_research_tasks(graph, context)
+        elif "outline" in goal.lower():
+            self._add_outline_tasks(graph, context)
+        elif "sequence" in goal.lower() or "writing" in goal.lower():
+            self._add_sequence_tasks(graph, context)
+        elif "story" in goal.lower():
+            self._add_story_phase_tasks(graph, context)
+        else:
+            # Default: create generic tasks
+            self._add_generic_tasks(graph, context)
 
         self.graphs[graph.id] = graph
+        self.logger.success(f"Created task graph with {len(graph.tasks)} tasks")
         return graph
+
+    def _add_research_tasks(self, graph: TaskGraph, context: Dict) -> None:
+        """Add tasks for research & world-building phase."""
+        tasks = [
+            Task(name="Extract World Elements", description="Extract locations, characters, props from pitch", priority=TaskPriority.HIGH),
+            Task(name="Period Research", description="Research historical/cultural context", priority=TaskPriority.HIGH),
+            Task(name="Character Psychology", description="Develop character psychological profiles", priority=TaskPriority.NORMAL),
+            Task(name="Location Details", description="Expand location descriptions with period details", priority=TaskPriority.NORMAL),
+            Task(name="Props Enrichment", description="Enrich props with visual keywords and production notes", priority=TaskPriority.NORMAL),
+            Task(name="Validate World Bible", description="QA check on world bible completeness", priority=TaskPriority.NORMAL),
+        ]
+
+        # Set dependencies
+        tasks[1].dependencies.add(tasks[0].id)  # Period research depends on extraction
+        tasks[2].dependencies.add(tasks[0].id)  # Psychology depends on extraction
+        tasks[3].dependencies.add(tasks[1].id)  # Location details depend on period research
+        tasks[4].dependencies.add(tasks[0].id)  # Props depend on extraction
+        tasks[5].dependencies.update({t.id for t in tasks[:5]})  # Validation depends on all
+
+        for task in tasks:
+            graph.add_task(task)
+
+    def _add_outline_tasks(self, graph: TaskGraph, context: Dict) -> None:
+        """Add tasks for story outline phase."""
+        tasks = [
+            Task(name="Extract Story Structure", description="Identify acts, sequences, scenes from pitch", priority=TaskPriority.HIGH),
+            Task(name="Define Sequences", description="Create sequence seeds with emotional arcs", priority=TaskPriority.HIGH),
+            Task(name="Scene Breakdown", description="Break sequences into individual scenes", priority=TaskPriority.NORMAL),
+            Task(name="Continuity Check", description="Verify continuity between sequences", priority=TaskPriority.NORMAL),
+            Task(name="Validate Outline", description="QA check on story structure", priority=TaskPriority.NORMAL),
+        ]
+
+        # Set dependencies
+        tasks[1].dependencies.add(tasks[0].id)
+        tasks[2].dependencies.add(tasks[1].id)
+        tasks[3].dependencies.add(tasks[2].id)
+        tasks[4].dependencies.update({t.id for t in tasks[:4]})
+
+        for task in tasks:
+            graph.add_task(task)
+
+    def _add_sequence_tasks(self, graph: TaskGraph, context: Dict) -> None:
+        """Add tasks for sequence-by-sequence writing phase."""
+        num_sequences = context.get("num_sequences", 5)
+
+        # Create tasks for each sequence
+        seq_tasks = []
+        for i in range(num_sequences):
+            task = Task(
+                name=f"Write Sequence {i+1}",
+                description=f"Write sequence {i+1} with full scene details",
+                priority=TaskPriority.NORMAL
+            )
+            seq_tasks.append(task)
+            graph.add_task(task)
+
+        # Set linear dependencies between sequences
+        for i in range(1, len(seq_tasks)):
+            seq_tasks[i].dependencies.add(seq_tasks[i-1].id)
+
+        # Add compilation task
+        compile_task = Task(
+            name="Compile Sequences",
+            description="Merge all sequences into final document",
+            priority=TaskPriority.NORMAL
+        )
+        compile_task.dependencies.update({t.id for t in seq_tasks})
+        graph.add_task(compile_task)
+
+    def _add_story_phase_tasks(self, graph: TaskGraph, context: Dict) -> None:
+        """Add tasks for complete story writing pipeline."""
+        phases = [
+            ("Research & World-Building", "Extract world elements and create WORLD_BIBLE.json", TaskPriority.HIGH),
+            ("Story Outline", "Create story structure and sequence seeds", TaskPriority.HIGH),
+            ("Sequential Writing", "Write sequences with full scene details", TaskPriority.HIGH),
+            ("Integration & Polish", "Merge sequences and polish final document", TaskPriority.NORMAL),
+            ("Validation", "QA check on final story document", TaskPriority.NORMAL),
+        ]
+
+        phase_tasks = []
+        for phase_name, description, priority in phases:
+            task = Task(name=phase_name, description=description, priority=priority)
+            phase_tasks.append(task)
+            graph.add_task(task)
+
+        # Set linear dependencies between phases
+        for i in range(1, len(phase_tasks)):
+            phase_tasks[i].dependencies.add(phase_tasks[i-1].id)
+
+    def _add_generic_tasks(self, graph: TaskGraph, context: Dict) -> None:
+        """Add generic tasks for unknown goal types."""
+        task = Task(
+            name="Process Goal",
+            description=f"Process: {graph.goal[:50]}...",
+            priority=TaskPriority.NORMAL
+        )
+        graph.add_task(task)
 
     def add_task_to_graph(self, graph_id: str, task: Task) -> None:
         """Add a task to an existing graph."""

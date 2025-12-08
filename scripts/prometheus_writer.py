@@ -3322,29 +3322,35 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
     #  AGENTIC TASK PLANNING
     # ─────────────────────────────────────────────────────────────────────
 
-    def _plan_story_phases_agentic(self, content: str) -> Dict:
-        """Use agentic task planner to decompose story writing into phases."""
+    def _plan_phase_agentic(self, phase_name: str, context: Dict) -> Dict:
+        """Responsive agentic planning: Plan a specific phase based on current input/state.
+
+        This is called as a pre-step before each phase to decompose it into tasks
+        based on the actual content being processed.
+        """
         if not self.agentic_agent or not self.task_planner:
             return {}
 
         try:
-            # Decompose story writing into phases
-            task_graph = self.task_planner.plan_goal(
-                goal="Write a complete story document with world-building, outline, and sequences",
-                context={
-                    "project": self.project.project_name,
-                    "content_length": len(content),
-                    "phases": ["research", "outline", "sequential_writing", "compilation"]
-                }
-            )
+            # Create phase-specific goal based on current context
+            goal = f"{phase_name}: Process {self.project.project_name}"
+
+            # Plan the phase
+            task_graph = self.task_planner.plan_goal(goal=goal, context=context)
 
             if self.verbose:
-                print(f"✅ Agentic planning: Task graph created with {len(task_graph.tasks)} tasks")
+                print(f"\n  🧠 Agentic planning for {phase_name}:")
+                print(f"     ✅ Task graph created with {len(task_graph.tasks)} tasks")
+                for task in list(task_graph.tasks.values())[:5]:  # Show first 5 tasks
+                    deps = f" (depends on {len(task.dependencies)} tasks)" if task.dependencies else ""
+                    print(f"     • {task.name}{deps}")
+                if len(task_graph.tasks) > 5:
+                    print(f"     ... and {len(task_graph.tasks) - 5} more tasks")
 
             return {"task_graph": task_graph, "success": True}
         except Exception as e:
             if self.verbose:
-                print(f"⚠️  Agentic planning failed: {e}")
+                print(f"  ⚠️  Agentic planning failed: {e}")
             return {"success": False}
 
     # ─────────────────────────────────────────────────────────────────────
@@ -3368,22 +3374,25 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
             content = self._load_input()
             self._print_tasks()
 
-            # Agentic planning: Decompose story writing into phases
-            if self.agentic_agent:
-                agentic_plan = self._plan_story_phases_agentic(content)
-                if agentic_plan.get("success"):
-                    if self.verbose:
-                        print(f"  🧠 Using agentic task planning for story phases")
-
             # Phase 1: Research & World-Building → WORLD_BIBLE.json
+            # Pre-step: Plan research phase based on pitch content
+            if self.agentic_agent:
+                self._plan_phase_agentic("Research & World-Building", {"content": content})
             world_bible = self._phase_research(content)
             self._print_tasks()
 
             # Phase 2: Story Outline → STORY_OUTLINE.md
+            # Pre-step: Plan outline phase based on world bible
+            if self.agentic_agent:
+                self._plan_phase_agentic("Story Outline", {"world_bible": world_bible, "content": content})
             outline = self._phase_outline(content, world_bible)
             self._print_tasks()
 
             # Phase 3: Sequence-by-Sequence Expansion
+            # Pre-step: Plan sequential writing based on outline
+            if self.agentic_agent:
+                num_sequences = len(outline.get("sequences", []))
+                self._plan_phase_agentic("Sequential Writing", {"outline": outline, "num_sequences": num_sequences})
             story_document = self._phase_sequential_writing(world_bible, outline)
             self._print_tasks()
 
