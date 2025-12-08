@@ -943,6 +943,42 @@ Note: This validation runs automatically before generate_storyboard, but can be 
             "required": []
         }
     },
+    {
+        "name": "run_character_labeler",
+        "description": """Run the character labeler to process reference images.
+
+This tool scans reference folders (characters, environment, props, branding, style_moodboard)
+and creates labeled versions of reference images with name overlays. It also updates
+character_config.json with the analysis results.
+
+Use this tool when:
+- User adds new reference images to the project
+- User asks to "refresh" or "update" character references
+- After editing a reference image (this is done automatically, but can be run manually)
+- User reports that character references are not being recognized
+- Before running generate_storyboard to ensure all references are up to date
+
+The labeler:
+1. Finds reference images in each entity folder
+2. Analyzes them with Gemini to extract visual descriptions
+3. Creates labeled versions with name overlays (e.g., [MEI], [LOC_OFFICE])
+4. Updates character_config.json with the results
+5. Updates WORLD_BIBLE.json with visual descriptions""",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "entity_id": {
+                    "type": "string",
+                    "description": "Optional: specific entity to process (e.g., 'mei', 'loc_office'). If not provided, processes all entities."
+                },
+                "force": {
+                    "type": "boolean",
+                    "description": "If true, re-analyze even if already processed. Default: false"
+                }
+            },
+            "required": []
+        }
+    },
     # ============================================================================
     #  TASK MANAGEMENT TOOLS - Agentic Planning & Execution
     # ============================================================================
@@ -1157,6 +1193,14 @@ TOOL_CUE_PATTERNS = {
         r"format (?:error|issue|problem)",
         r"(?:storyboard|prompts?) (?:format )?(?:is )?(?:wrong|invalid|broken)",
     ],
+    # Character labeler cues
+    "run_character_labeler": [
+        r"(?:run|refresh|update) (?:the )?(?:character )?labeler",
+        r"(?:label|process) (?:reference )?images?",
+        r"(?:update|refresh) (?:character )?(?:config|references?)",
+        r"(?:create|generate) labeled (?:images?|references?)",
+        r"character (?:references? )?(?:not )?(?:recognized|found|working)",
+    ],
 }
 
 
@@ -1308,6 +1352,11 @@ class ToolExecutor:
             elif function_name == "validate_storyboard_format":
                 return self._validate_storyboard_format(
                     auto_fix=args.get("auto_fix", True)
+                )
+            elif function_name == "run_character_labeler":
+                return self._run_character_labeler(
+                    entity_id=args.get("entity_id"),
+                    force=args.get("force", False)
                 )
             # Chunking tools
             elif function_name == "chunk_document":
@@ -1852,6 +1901,130 @@ class ToolExecutor:
 
         return analysis
 
+    def _is_reference_image(self, img_path: Path) -> tuple:
+        """Check if an image is in a reference folder that needs labeling.
+
+        Returns:
+            Tuple of (is_reference: bool, folder_type: str, entity_id: str)
+            folder_type is one of: 'character', 'environment', 'prop', 'branding', 'style'
+            entity_id is the folder name (e.g., 'mei', 'loc_office')
+        """
+        try:
+            img_path = img_path.resolve()
+
+            # Reference folders to check
+            ref_folders = [
+                (self.project.characters_dir, 'character'),
+                (self.project.environment_dir, 'environment'),
+                (self.project.props_dir, 'prop'),
+                (self.project.branding_dir, 'branding'),
+                (self.project.style_moodboard_dir, 'style'),
+            ]
+
+            for folder, folder_type in ref_folders:
+                if not folder.exists():
+                    continue
+                try:
+                    rel = img_path.relative_to(folder.resolve())
+                    # Get the entity ID (first folder in the relative path)
+                    parts = rel.parts
+                    if parts:
+                        entity_id = parts[0]
+                        return (True, folder_type, entity_id)
+                except ValueError:
+                    continue
+
+            return (False, None, None)
+        except Exception:
+            return (False, None, None)
+
+    def _run_character_labeler_for_entity(self, entity_id: str, folder_type: str) -> Dict[str, Any]:
+        """Run character labeler for a specific entity after image edit.
+
+        Args:
+            entity_id: The folder name (e.g., 'mei', 'loc_office')
+            folder_type: Type of entity ('character', 'environment', 'prop', etc.)
+
+        Returns:
+            Dict with labeling results
+        """
+        try:
+            from character_labeler import create_labeled_image, analyze_image_with_gemini
+            import json
+
+            # Determine the entity folder
+            if folder_type == 'character':
+                entity_dir = self.project.characters_dir / entity_id
+            elif folder_type == 'environment':
+                entity_dir = self.project.environment_dir / entity_id
+            elif folder_type == 'prop':
+                entity_dir = self.project.props_dir / entity_id
+            elif folder_type == 'branding':
+                entity_dir = self.project.branding_dir / entity_id
+            elif folder_type == 'style':
+                entity_dir = self.project.style_moodboard_dir
+            else:
+                return {"error": f"Unknown folder type: {folder_type}"}
+
+            if not entity_dir.exists():
+                return {"error": f"Entity folder not found: {entity_dir}"}
+
+            # Find the reference image (priority order)
+            ref_image = None
+            for pattern in ["reference.*", "ref.*", "*"]:
+                for ext in [".jpg", ".jpeg", ".png", ".webp"]:
+                    matches = list(entity_dir.glob(f"{pattern[:-1]}{ext}")) if pattern.endswith("*") else list(entity_dir.glob(pattern.replace("*", ext.replace(".", ""))))
+                    for img in entity_dir.glob(f"*{ext}"):
+                        if "_labeled" not in img.stem and "archive" not in str(img):
+                            ref_image = img
+                            break
+                    if ref_image:
+                        break
+                if ref_image:
+                    break
+
+            if not ref_image:
+                return {"error": f"No reference image found in {entity_dir}"}
+
+            # Create label based on entity type
+            if folder_type == 'style':
+                label = "STYLE REF"
+                label_color = (255, 165, 0)  # Orange
+            else:
+                label = entity_id.upper()
+                label_color = (255, 0, 0)  # Red
+
+            # Create labeled image
+            labeled_path = entity_dir / "reference_labeled.png"
+            success = create_labeled_image(ref_image, label, labeled_path, label_color)
+
+            if not success:
+                return {"error": "Failed to create labeled image", "success": False}
+
+            # Update character_config.json
+            config_path = self.project.config_dir / "character_config.json"
+            if config_path.exists():
+                try:
+                    config = json.loads(config_path.read_text(encoding='utf-8'))
+                    if entity_id in config.get("characters", {}):
+                        config["characters"][entity_id]["labeled_image"] = "reference_labeled.png"
+                        config_path.write_text(json.dumps(config, indent=2, ensure_ascii=False), encoding='utf-8')
+                except Exception as e:
+                    pass  # Non-critical, continue
+
+            return {
+                "success": True,
+                "labeled_image": str(labeled_path.relative_to(self.project_root)),
+                "entity_id": entity_id,
+                "folder_type": folder_type,
+                "message": f"Created labeled reference for {entity_id}"
+            }
+
+        except ImportError as e:
+            return {"error": f"character_labeler not available: {e}", "success": False}
+        except Exception as e:
+            return {"error": f"Labeling failed: {str(e)}", "success": False}
+
     def _edit_image(
         self,
         image_path: str,
@@ -1962,6 +2135,22 @@ class ToolExecutor:
                 }
                 if archived_path:
                     result["archived_original"] = str(archived_path.relative_to(self.project_root))
+
+                # Check if this is a reference image that needs labeling
+                is_ref, folder_type, entity_id = self._is_reference_image(img_path)
+                if is_ref and entity_id:
+                    label_result = self._run_character_labeler_for_entity(entity_id, folder_type)
+                    if label_result.get("success"):
+                        result["labeling"] = {
+                            "success": True,
+                            "labeled_image": label_result.get("labeled_image"),
+                            "message": f"Updated labeled reference for {entity_id}"
+                        }
+                    else:
+                        result["labeling"] = {
+                            "success": False,
+                            "error": label_result.get("error", "Labeling failed")
+                        }
 
                 return result
             else:
@@ -2251,6 +2440,50 @@ class ToolExecutor:
                 "valid": False,
                 "error": f"Validation failed: {str(e)}"
             }
+
+    def _run_character_labeler(self, entity_id: str = None, force: bool = False) -> Dict[str, Any]:
+        """Run the character labeler to process reference images.
+
+        Args:
+            entity_id: Optional specific entity to process. If None, processes all.
+            force: If True, re-analyze even if already processed.
+
+        Returns:
+            Dict with labeling results
+        """
+        try:
+            from character_labeler import process_project
+
+            if entity_id:
+                # Process specific entity
+                result = self._run_character_labeler_for_entity(entity_id, self._detect_entity_type(entity_id))
+                return result
+            else:
+                # Process all entities
+                process_project(self.project, force=force)
+                return {
+                    "success": True,
+                    "message": "Character labeler completed for all entities",
+                    "config_path": str(self.project.config_dir / "character_config.json")
+                }
+        except Exception as e:
+            return {
+                "success": False,
+                "error": f"Character labeler failed: {str(e)}"
+            }
+
+    def _detect_entity_type(self, entity_id: str) -> str:
+        """Detect the type of entity based on which folder it exists in."""
+        if (self.project.characters_dir / entity_id).exists():
+            return 'character'
+        elif (self.project.environment_dir / entity_id).exists():
+            return 'environment'
+        elif (self.project.props_dir / entity_id).exists():
+            return 'prop'
+        elif (self.project.branding_dir / entity_id).exists():
+            return 'branding'
+        else:
+            return 'character'  # Default fallback
 
     # ========================================================================
     #  TASK MANAGEMENT METHODS - Agentic Planning & Execution

@@ -684,18 +684,83 @@ class ReferencesTab(ctk.CTkFrame):
             )
             ref_badge.grid(row=2, column=0, padx=5, pady=(0, 2))
 
+        # Button frame for Archive and Delete
+        btn_frame = ctk.CTkFrame(card, fg_color="transparent")
+        btn_frame.grid(row=3, column=0, padx=5, pady=(2, 10))
+
+        # Archive button
+        btn_archive = ctk.CTkButton(
+            btn_frame,
+            text="📦",
+            width=36,
+            height=24,
+            fg_color="transparent",
+            hover_color=("gray70", "gray30"),
+            text_color=("gray40", "gray60"),
+            command=lambda p=img_path: self._archive_image(p)
+        )
+        btn_archive.grid(row=0, column=0, padx=2)
+
         # Delete button
         btn_delete = ctk.CTkButton(
-            card,
-            text="🗑️ Delete",
-            width=80,
+            btn_frame,
+            text="🗑️",
+            width=36,
             height=24,
             fg_color="transparent",
             hover_color=("gray70", "gray30"),
             text_color=("gray40", "gray60"),
             command=lambda p=img_path: self._delete_image(p)
         )
-        btn_delete.grid(row=3, column=0, padx=5, pady=(2, 10))
+        btn_delete.grid(row=0, column=1, padx=2)
+
+    def _archive_image(self, img_path: Path) -> None:
+        """Archive an image to the project's archived folder."""
+        if not img_path.exists():
+            return
+
+        if not self.current_project:
+            messagebox.showerror("Error", "No project loaded")
+            return
+
+        # Confirm archive
+        result = messagebox.askyesno(
+            "Archive Image",
+            f"Archive this image?\n{img_path.name}\n\n"
+            "The image will be moved to the archived folder."
+        )
+
+        if result:
+            try:
+                from datetime import datetime
+
+                # Create archive path: inputs/archived/references/{category}/{folder_name}/
+                timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                archive_dir = self.current_project.inputs_dir / "archived" / "references"
+                if self.current_folder:
+                    archive_dir = archive_dir / self.current_category / self.current_folder.name
+                archive_dir.mkdir(parents=True, exist_ok=True)
+
+                # Archive with timestamp to avoid conflicts
+                archive_name = f"{img_path.stem}_{timestamp}{img_path.suffix}"
+                archive_path = archive_dir / archive_name
+
+                shutil.move(str(img_path), str(archive_path))
+
+                # Clear from cache
+                cache_key = str(img_path) + "_ratio"
+                if cache_key in self.image_cache:
+                    del self.image_cache[cache_key]
+
+                # Refresh view
+                self._load_folder_images()
+
+                messagebox.showinfo(
+                    "Archived",
+                    f"Image archived to:\n{archive_path.relative_to(self.current_project.project_dir)}"
+                )
+            except Exception as e:
+                messagebox.showerror("Error", f"Failed to archive image:\n{e}")
 
     def _delete_image(self, img_path: Path) -> None:
         """Delete an image from the folder."""
