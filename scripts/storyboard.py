@@ -320,16 +320,19 @@ def parse_storyboard(path: Path) -> List[Shot]:
 
             stripped = line.strip()
 
-            # Handle "Prompt: <content>" - extract content after "Prompt:"
-            if stripped.startswith("Prompt:"):
+            # Handle "Prompt: <content>" or "Director Prompt: <content>" - extract content after the prefix
+            if stripped.startswith("Prompt:") or stripped.startswith("Director Prompt:"):
                 collecting_prompt = True
-                # Extract any content on the same line as "Prompt:"
-                prompt_content = stripped[7:].strip()  # Remove "Prompt:" prefix
+                # Extract any content on the same line
+                if stripped.startswith("Director Prompt:"):
+                    prompt_content = stripped[16:].strip()  # Remove "Director Prompt:" prefix (16 chars)
+                else:
+                    prompt_content = stripped[7:].strip()  # Remove "Prompt:" prefix (7 chars)
                 prompt_lines = [prompt_content] if prompt_content else []
                 continue
 
             # Skip metadata lines - these are for reference only, not for image generation
-            if stripped.startswith(("Aspect Ratio:", "Mood:", "Colors:", "Style:", "Characters:", "Framing:", "Action:")):
+            if stripped.startswith(("Aspect Ratio:", "Mood:", "Colors:", "Style:", "Characters:", "Framing:", "Action:", "Tags:", "Structured Card:", "```")):
                 collecting_prompt = False
                 continue
 
