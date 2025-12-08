@@ -74,22 +74,32 @@ SYMBOLS = {
 
 def setup_unicode() -> None:
     """Configure UTF-8 encoding for console output on Windows.
-    
+
     This function should be called once at the start of any script
     that uses Unicode characters. It prevents UnicodeEncodeError on Windows
     when printing characters like ✓, ✗, ✅, ❌, etc.
-    
+
     Safe to call multiple times - only configures if needed.
     """
     if sys.platform == "win32":
         try:
-            # Set UTF-8 encoding for stdout/stderr
-            sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
-            sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+            # Reconfigure stdout/stderr with UTF-8 encoding
+            # Use reconfigure() if available (Python 3.7+), otherwise wrap
+            if hasattr(sys.stdout, 'reconfigure'):
+                sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+            if hasattr(sys.stderr, 'reconfigure'):
+                sys.stderr.reconfigure(encoding='utf-8', errors='replace')
         except Exception:
-            # If wrapping fails, just set environment variable
-            pass
-        
+            # If reconfigure fails, try wrapping (but be careful not to break file handles)
+            try:
+                if not isinstance(sys.stdout, io.TextIOWrapper) or sys.stdout.encoding.lower() != 'utf-8':
+                    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+                if not isinstance(sys.stderr, io.TextIOWrapper) or sys.stderr.encoding.lower() != 'utf-8':
+                    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+            except Exception:
+                # If all else fails, just set environment variable
+                pass
+
         # Set environment variable for subprocess calls
         os.environ['PYTHONIOENCODING'] = 'utf-8'
 

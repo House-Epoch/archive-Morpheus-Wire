@@ -36,8 +36,19 @@ from urllib import error, request
 if sys.platform == "win32":
     # Set UTF-8 encoding for stdout/stderr on Windows
     import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+    try:
+        # Use reconfigure() if available (Python 3.7+) - safer than wrapping
+        if hasattr(sys.stdout, 'reconfigure'):
+            sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        if hasattr(sys.stderr, 'reconfigure'):
+            sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+    except Exception:
+        # Fallback: wrap with TextIOWrapper (less safe but works)
+        try:
+            sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+            sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8', errors='replace')
+        except Exception:
+            pass
     # Also set environment variable for subprocess calls
     os.environ['PYTHONIOENCODING'] = 'utf-8'
 
