@@ -643,8 +643,9 @@ class MainWindow(ctk.CTk):
     def _on_assistant_action(self) -> None:
         """Handle assistant action completion - refresh all views."""
         if self.current_project:
-            # Refresh file tree
-            self.file_tree.load_project(self.current_project)
+            # Refresh archive browser
+            if hasattr(self, 'archive_browser'):
+                self.archive_browser.refresh()
 
             # Refresh all content tabs
             self.scripts_tab.load_project(self.current_project, self.omni_mind)
