@@ -273,12 +273,18 @@ A single, production-ready prompt paragraph:
   "story_beat": "hook",
   "emotion": "awe mixed with isolation",
   "tagline": "Small against the infinite",
+  "location": {
+    "tag": "[LOC_DESERT_DIR_N]",
+    "direction": "N",
+    "description": "vast desert expanse, camera facing north toward distant mountains"
+  },
   "camera": {
     "focal_length_mm": 24,
     "aperture": "f/2.8",
     "angle": "low",
     "framing": "wide establishing",
-    "aspect_ratio": "21:9"
+    "aspect_ratio": "21:9",
+    "facing_direction": "N"
   },
   "composition": {
     "focal_path": ["P1: figure silhouette", "P2: horizon line", "P3: star field"],
@@ -287,7 +293,7 @@ A single, production-ready prompt paragraph:
   },
   "layers": {
     "foreground": [{
-      "subject": "[MARCUS]—weathered man, 50s, salt-pepper beard",
+      "subject": "[CHAR_MARCUS]—weathered man, 50s, salt-pepper beard",
       "expression": "resolute, jaw set",
       "action": "stands facing horizon, hands at sides",
       "position": "lower third, left of center",
@@ -364,21 +370,79 @@ On EVERY appearance (not just first), include full visual description:
 ✅ "[LIAN]—a young Chinese woman in her early 20s with long straight black hair styled in an elegant half-up bun, adorned with an elaborate blue and gold hair ornament with cascading metal tassels, wearing a layered teal and pink Hanfu with flowing bell sleeves—stands at the window, her almond-shaped eyes lined with subtle winged eyeliner gazing out at something unseen, red lips slightly parted."
 
 ## Use [TAGS] for Reference Binding
-- Characters: [LIAN], [WEI], [ZHAO]
-- Locations: [LOC_PAVILION], [LOC_STREET], [LOC_FLORIST]
-- Props: [PROP_SWORD], [PROP_LETTER]
+
+### CRITICAL: Use EXACT Tags from World Bible Context
+
+The World Bible context provided above contains the CANONICAL tags for all entities.
+You MUST use these exact tags, not invented ones.
+
+**Tag Format Rules:**
+- Characters: Use the exact [CHAR_NAME] format from World Bible (e.g., [CHAR_MISO], [CHAR_LEO])
+- Locations: Use the exact [LOC_NAME] format from World Bible (e.g., [LOC_BROWNSTONE_STREET], [LOC_FIRE_ESCAPE])
+- **Directional Locations**: Use [LOC_NAME_DIR_N/E/S/W] to specify camera facing direction
+- Props: Use the exact [PROP_NAME] format from World Bible (e.g., [PROP_RED_BALLOON], [PROP_KITTEN_CARRIER])
 - Place tags at the START of the element they reference
+
+### Directional Location Tags (CRITICAL for Visual Continuity)
+
+Each location has 4 directional reference images. Use the appropriate directional tag based on what the camera is FACING:
+
+- **[LOC_NAME_DIR_N]** - Camera facing North (seeing the north view of the location)
+- **[LOC_NAME_DIR_E]** - Camera facing East
+- **[LOC_NAME_DIR_S]** - Camera facing South
+- **[LOC_NAME_DIR_W]** - Camera facing West
+
+**Directional Tag Rules:**
+1. Use directional tags when establishing a shot to specify camera orientation
+2. Maintain direction continuity within a scene (if character enters from east, camera should face west)
+3. When characters move/turn, update the directional tag accordingly
+4. Reference the `directional_views` from World Bible to match visual descriptions
+
+**Example Directional Usage:**
+```
+Shot 1.1: [LOC_BAZAAR_DIR_N]—the camera faces north, capturing the ornate archway entrance...
+Shot 1.2: [CHAR_MEI] turns to face [LOC_BAZAAR_DIR_E], revealing the spice merchant stalls...
+Shot 1.3: Reverse angle [LOC_BAZAAR_DIR_W] as [CHAR_LIN] approaches from the eastern entrance...
+```
+
+### Example Tag Usage (From World Bible):
+If World Bible defines:
+- Character: [CHAR_MISO] - a small ginger kitten
+- Location: [LOC_BROWNSTONE_STREET] - a quiet tree-lined street
+- Prop: [PROP_RED_BALLOON] - a vibrant red balloon
+
+Then your prompts MUST use:
+✅ "[CHAR_MISO]—a small ginger kitten—follows the [PROP_RED_BALLOON] down [LOC_BROWNSTONE_STREET_DIR_N]"
+❌ "[MISO]—a small kitten—follows the red balloon down the alleyway"
+❌ "[LOC_ALLEYWAY]" (use [LOC_BROWNSTONE_STREET] instead)
+
+### DO NOT INVENT TAGS
+- Never create new location tags like [LOC_ALLEYWAY] or [LOC_STREET]
+- Never create new character tags not in World Bible
+- Never create new prop tags not in World Bible
+- If a location appears that's not in World Bible, use the closest matching World Bible location tag
+- Always include directional suffix (_DIR_N/E/S/W) for location tags when camera orientation matters
 
 ---
 
 # EXAMPLE OUTPUT
 
+**Example 1: Using World Bible Tags with Directional Locations**
+
+If World Bible defines:
+- [CHAR_MARCUS] - lighthouse keeper
+- [LOC_LIGHTHOUSE] - weathered stone lighthouse (with directional_views for N/E/S/W)
+- [PROP_JOURNAL] - leather-bound journal
+
+Then output:
 ```
-1. Wide establishing shot of [LOC_LIGHTHOUSE]—a weathered stone lighthouse perched on jagged coastal cliffs, waves crashing against rocks below, overcast sky with breaks of golden sunset light piercing through storm clouds. The lighthouse beam rotates slowly, cutting through the gathering dusk. Seabirds wheel in the distance. Shot in cinematic live-action style, 2.39:1 anamorphic widescreen, desaturated cool blues and grays with warm amber accents from the lighthouse windows, subtle film grain, melancholic isolation.
+1. Wide establishing shot of [LOC_LIGHTHOUSE_DIR_S]—camera facing south toward the weathered stone lighthouse perched on jagged coastal cliffs, waves crashing against rocks below, overcast sky with breaks of golden sunset light piercing through storm clouds. The lighthouse beam rotates slowly, cutting through the gathering dusk. Seabirds wheel in the distance. Shot in cinematic live-action style, 2.39:1 anamorphic widescreen, desaturated cool blues and grays with warm amber accents from the lighthouse windows, subtle film grain, melancholic isolation.
 
-2. Medium shot inside the lighthouse keeper's quarters. [MARCUS]—a weathered man in his late 50s with salt-and-pepper beard, deep-set tired eyes, wearing a thick cable-knit sweater over a faded flannel shirt, silver watch on left wrist—sits at a worn wooden desk, hunched over a leather-bound journal. Warm tungsten light from an oil lamp casts deep shadows across his lined face. The circular stone walls are lined with maritime charts and faded photographs. Rain streaks the small arched window behind him. 35mm anamorphic, shallow depth of field with the lamp in sharp focus, warm amber and deep shadow palette, intimate melancholy, 2.39:1.
+2. Medium shot inside the lighthouse keeper's quarters, [LOC_LIGHTHOUSE_DIR_N]—camera facing north toward the desk area. [CHAR_MARCUS]—a weathered man in his late 50s with salt-and-pepper beard, deep-set tired eyes, wearing a thick cable-knit sweater over a faded flannel shirt, silver watch on left wrist—sits at a worn wooden desk, hunched over a [PROP_JOURNAL]. Warm tungsten light from an oil lamp casts deep shadows across his lined face. The circular stone walls are lined with maritime charts and faded photographs. Rain streaks the small arched window behind him. 35mm anamorphic, shallow depth of field with the lamp in sharp focus, warm amber and deep shadow palette, intimate melancholy, 2.39:1.
 
-3. Close-up on [MARCUS]'s weathered hands—calloused fingers with a silver wedding band, holding a fountain pen poised above yellowed journal pages. The oil lamp flickers, casting dancing shadows. Ink stains on his fingertips. The journal shows handwritten entries in faded blue ink. Extreme shallow depth of field, warm amber key light from frame left, cool blue fill from the window, intimate and contemplative, 2.39:1 anamorphic, cinematic live-action with subtle film grain.
+3. Close-up on [CHAR_MARCUS]'s weathered hands—calloused fingers with a silver wedding band, holding a fountain pen poised above yellowed [PROP_JOURNAL] pages. The oil lamp flickers, casting dancing shadows. Ink stains on his fingertips. The journal shows handwritten entries in faded blue ink. Extreme shallow depth of field, warm amber key light from frame left, cool blue fill from the window, intimate and contemplative, 2.39:1 anamorphic, cinematic live-action with subtle film grain.
+
+4. Reverse angle [LOC_LIGHTHOUSE_DIR_E]—camera now facing east toward the window. [CHAR_MARCUS] turns in his chair, silhouetted against the rain-streaked glass, the distant lighthouse beam sweeping across the stormy sea visible through the arched window. His profile catches the warm amber glow from the oil lamp behind him. Contemplative isolation, 35mm anamorphic, 2.39:1.
 ```
 
 ---

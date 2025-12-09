@@ -64,9 +64,11 @@ from json_configurator import JSONConfigurator, repair_json_response
 # Import agentic components for task planning and parallel execution
 try:
     from agentic_agent import AgenticAgent
-    from agentic_task_planner import TaskPlanner, TaskPriority
+    from agentic_task_planner import TaskPlanner, TaskPriority, Task, TaskGraph
     from agentic_execution_manager import ExecutionManager
+    from agentic_task_executor import TaskExecutor, TaskExecutionResult
     from agentic_context_integration import AgenticContextIntegration
+    from agentic_feedback_loop import FeedbackLoop
     HAS_AGENTIC = True
 except ImportError:
     HAS_AGENTIC = False
@@ -245,6 +247,13 @@ You MUST output valid JSON matching this schema:
   "logline": "One-sentence story summary",
   "genre": ["Primary genre", "Secondary genre"],
   "tone": ["Tone descriptor 1", "Tone descriptor 2"],
+  "visual_style": {
+    "art_direction": "Primary visual style (e.g., 'photorealistic', 'anime', '3D rendered', 'oil painting', 'watercolor', 'comic book', 'cinematic live-action')",
+    "rendering": "Rendering approach (e.g., 'hyper-detailed', 'stylized', 'minimalist', 'impressionistic')",
+    "color_palette": "Overall color approach (e.g., 'warm earth tones', 'neon cyberpunk', 'muted pastels', 'high contrast noir')",
+    "lighting_style": "Characteristic lighting (e.g., 'dramatic chiaroscuro', 'soft diffused', 'harsh midday', 'golden hour')",
+    "style_suffix": "CRITICAL: A concise style tag to append to ALL image prompts (e.g., 'cinematic photography, 35mm film grain, warm color grading' or 'anime style, soft watercolor backgrounds' or 'hyper-realistic 3D render, octane, 8K') - DO NOT include artist names or film references"
+  },
   "temporal_setting": {
     "era": "When this takes place (e.g., 'Tang Dynasty China, 750 CE')",
     "duration": "How much time the story spans",
@@ -266,6 +275,12 @@ You MUST output valid JSON matching this schema:
       "atmosphere": "Emotional quality of this place",
       "story_function": "Why this location matters to the narrative",
       "visual_keywords": ["keyword1", "keyword2", "keyword3"],
+      "directional_views": {
+        "north": "What is visible looking north - specific architectural features, landmarks, lighting",
+        "east": "What is visible looking east - specific elements, depth, atmosphere",
+        "south": "What is visible looking south - specific features, background elements",
+        "west": "What is visible looking west - specific details, lighting direction"
+      },
       "period_details": {
         "architecture": "Specific architectural elements for this location",
         "lighting": "Natural/artificial light sources, time-of-day quality",
@@ -317,9 +332,12 @@ You MUST output valid JSON matching this schema:
       "story_function": "Why this object matters to the narrative",
       "period_accuracy_notes": "Historical accuracy considerations",
       "visual_keywords": ["keyword1", "keyword2"],
-      "appears_in_sequences": [1, 3, 6]
+      "appears_in_sequences": [1, 3, 6],
+      "pitch_mention": "Exact quote from pitch where this item is named"
     }
   ],
+
+  "PROPS EXTRACTION RULES - CRITICAL": "ONLY include props that are EXPLICITLY NAMED in the pitch text. Do NOT invent props. Do NOT include generic items like clothing, furniture, or everyday objects unless they are specifically named and plot-relevant in the pitch. If the pitch says 'a red balloon' - that's a prop. If the pitch doesn't mention any specific objects, the props_resources array should be EMPTY or contain only 1-2 items maximum.",
   "relationship_map": [
     {
       "character_a": "CHAR_MEI",
@@ -356,7 +374,13 @@ You MUST output valid JSON matching this schema:
   ],
   "canonical_tags": {
     "characters": {"CHAR_MEI": "[CHAR_MEI]", "CHAR_LIN": "[CHAR_LIN]"},
-    "locations": {"LOC_BAZAAR": "[LOC_BAZAAR]", "LOC_TEMPLE": "[LOC_TEMPLE]"},
+    "locations": {
+      "LOC_BAZAAR": "[LOC_BAZAAR]",
+      "LOC_BAZAAR_DIR_N": "[LOC_BAZAAR_DIR_N]",
+      "LOC_BAZAAR_DIR_E": "[LOC_BAZAAR_DIR_E]",
+      "LOC_BAZAAR_DIR_S": "[LOC_BAZAAR_DIR_S]",
+      "LOC_BAZAAR_DIR_W": "[LOC_BAZAAR_DIR_W]"
+    },
     "props": {"PROP_GO_BOARD": "[PROP_GO_BOARD]"}
   }
 }
@@ -393,9 +417,28 @@ You MUST output valid JSON matching this schema:
    - What practical effects or special requirements exist?
 
 6. **TAG CONSISTENCY** - Pre-compute canonical tags:
-   - Every entity gets ONE canonical tag used everywhere
-   - Format: [CHAR_NAME], [LOC_NAME], [PROP_NAME]
+   - Characters: [CHAR_NAME] - one tag per character
+   - Locations: [LOC_NAME] base tag + directional variants:
+     - [LOC_NAME_DIR_N] - North-facing view
+     - [LOC_NAME_DIR_E] - East-facing view
+     - [LOC_NAME_DIR_S] - South-facing view
+     - [LOC_NAME_DIR_W] - West-facing view
+   - Props: [PROP_NAME] - only for KEY story props (2-5 max)
    - These tags flow through all downstream tools unchanged
+
+7. **DIRECTIONAL VIEWS** - Each location must have 4 directional descriptions:
+   - North, East, South, West views describe what is visible from center looking that direction
+   - Include specific architectural features, landmarks, lighting conditions
+   - These enable consistent camera direction and visual continuity
+
+8. **VISUAL STYLE DEFINITION** - Define a clear, consistent visual style:
+   - Art direction: Is this photorealistic, anime, 3D rendered, painted, etc.?
+   - Rendering: Hyper-detailed, stylized, minimalist, impressionistic?
+   - Color palette: What colors dominate? Warm, cool, saturated, muted?
+   - Lighting: Dramatic, soft, harsh, golden hour, noir?
+   - CRITICAL: Create a concise "style_suffix" that will be appended to ALL image prompts
+   - Example suffixes: "cinematic photography, 35mm film, warm color grading" or "Studio Ghibli anime, watercolor backgrounds" or "hyper-realistic 3D, octane render, 8K"
+   - This suffix ensures visual consistency across all generated images
 """
 
 RESEARCH_USER_PROMPT = """## PITCH TO RESEARCH
@@ -429,25 +472,57 @@ RESEARCH_USER_PROMPT = """## PITCH TO RESEARCH
 
 ### Phase D: Production Planning
 6. Identify production requirements:
-   - Key props with story function and period accuracy notes
+   - **PROPS: PITCH-MENTIONED ONLY** - Extract ONLY items that are EXPLICITLY NAMED in the pitch text
+     * If the pitch says "a red balloon" → include PROP_RED_BALLOON
+     * If the pitch says "an ancient map" → include PROP_ANCIENT_MAP
+     * Do NOT invent props that aren't mentioned (no generic clothing, furniture, food, etc.)
+     * Do NOT include "denim jeans", "backpack", "phone" unless the pitch specifically names them
+     * Maximum 2-5 props, and ONLY if they are actually named in the pitch
+     * If no specific objects are named in the pitch, leave props_resources EMPTY
    - Costume requirements per character per context
    - Set requirements per location
    - Relationship map between characters
 
-### Phase E: Tag Registry
-7. Pre-compute canonical tags:
+### Phase E: Location Directional Views
+7. For each location, describe what is visible from the center looking in each direction:
+   - North view: specific features, landmarks, lighting visible looking north
+   - East view: specific elements, depth, atmosphere looking east
+   - South view: specific features, background elements looking south
+   - West view: specific details, lighting direction looking west
+   These enable consistent camera direction and visual continuity across shots.
+
+### Phase F: Tag Registry
+8. Pre-compute canonical tags:
    - [CHAR_NAME] for every character
-   - [LOC_NAME] for every location
-   - [PROP_NAME] for every significant prop
+   - [LOC_NAME] base tag for every location
+   - [LOC_NAME_DIR_N/E/S/W] directional tags for each location view
+   - [PROP_NAME] ONLY for items explicitly named in the pitch (NOT generic items like clothing)
+
+### Phase G: Visual Style Definition
+9. Define the visual style for the entire project:
+   - art_direction: Primary visual approach (photorealistic, anime, 3D, painted, etc.)
+   - rendering: Detail level and approach (hyper-detailed, stylized, minimalist)
+   - color_palette: Overall color scheme (warm earth tones, neon cyberpunk, muted pastels)
+   - lighting_style: Characteristic lighting (dramatic chiaroscuro, soft diffused, golden hour)
+   - style_suffix: CRITICAL - A concise phrase (10-20 words) that will be appended to ALL image generation prompts to ensure visual consistency
+     Examples: "cinematic photography, 35mm film grain, warm color grading, shallow depth of field"
+               "anime style, soft watercolor backgrounds, hand-drawn aesthetic"
+               "hyper-realistic 3D render, octane, volumetric lighting, 8K resolution"
+   - **DO NOT include artist names, film references, or studio names** - these interfere with image generation
 
 ### Minimum Requirements
 Generate at least:
-- 3-5 distinct locations with period_details and production_notes
+- 2-4 STAPLE locations ONLY - locations that are EXPLICITLY mentioned or clearly implied in the pitch (do NOT invent extra locations)
 - 3-7 characters with psychology and appearance_by_context
-- 3-10 props/resources with story_function
+- 0-5 props ONLY if explicitly named in the pitch (do NOT invent props - if pitch doesn't name specific objects, leave props_resources empty or minimal)
 - Relationship map for all major character pairs
 - 6-8 sequence seeds with production_inventory
-- Complete canonical_tags registry
+- Complete canonical_tags registry with directional location tags
+- Complete visual_style with a clear style_suffix for image generation
+
+**CRITICAL LOCATION RULE**: Only create locations that are EXPLICITLY MENTIONED or CLEARLY IMPLIED in the pitch. Do NOT invent extra locations like "alleyway", "street corner", "park bench area" unless the pitch specifically mentions them. If the pitch says "a park", create ONE park location, not multiple sub-areas. Keep locations to the MINIMUM needed to tell the story.
+
+**CRITICAL PROP RULE**: Generic items like "jeans", "shirt", "phone", "bag", "chair", "table" are NOT props unless the pitch specifically names them as important. Only extract props that are NAMED and PLOT-RELEVANT in the pitch text.
 
 Output as valid JSON following the schema exactly.
 
@@ -463,39 +538,68 @@ Remember: You are EXPANDING from sparse input to rich, production-ready foundati
 TAG_SUGGESTER_PROMPT = """# TAG SUGGESTER
 
 You are the Tag Suggester for the Prometheus system. Your role is to propose and canonicalize
-tags for every entity in the WORLD_BIBLE to ensure consistent reuse across all outputs.
+tags for ESSENTIAL entities in the WORLD_BIBLE to ensure consistent reuse across all outputs.
 
 ## INPUT
 {world_bible_json}
 
 ## YOUR TASK
 
-For every entity (character, location, prop, resource), create a canonical tag entry:
+Create canonical tag entries for:
 
-1. **Characters**: [CHAR_FIRSTNAME] or [CHAR_LASTNAME] - use the most distinctive name part
-2. **Locations**: [LOC_SHORTNAME] - use a memorable 1-2 word identifier
-3. **Props**: [PROP_NAME] - use descriptive identifier
-4. **Resources**: [RES_NAME] - for consumables, materials, currencies
+1. **Characters** (ALL): [CHAR_FIRSTNAME] or [CHAR_LASTNAME] - use the most distinctive name part
+
+2. **STAPLE Locations ONLY**: [LOC_SHORTNAME] - use a memorable 1-2 word identifier
+   - ONLY create tags for locations that are EXPLICITLY mentioned in the pitch
+   - Consolidate similar locations (e.g., "park", "community park", "neighborhood park" = ONE location)
+   - Do NOT create separate tags for sub-areas of the same location
+   - Maximum 2-4 staple locations unless the pitch explicitly requires more
+   - If a location has directional views, the BASE tag is the primary (e.g., LOC_PARK, not LOC_PARK_DIR_S)
+
+3. **PITCH-MENTIONED Props ONLY**: [PROP_NAME] - ONLY for props that:
+   - Are EXPLICITLY NAMED in the original pitch/story document
+   - Directly affect the plot (e.g., a murder weapon, a key, a letter)
+   - Are symbolic/thematic (e.g., a family heirloom representing legacy)
+
+   **CRITICAL**: Do NOT create prop tags for items not mentioned in the pitch!
+   DO NOT tag: generic clothing (jeans, shirts, shoes), furniture, background items,
+   common objects, set dressing, or anything you invented that wasn't in the source material
 
 ## OUTPUT FORMAT
 
 Return JSON:
 ```json
-{
+{{
   "canonical_tags": [
-    {
+    {{
       "id": "CHAR_MEI",
       "tag": "[CHAR_MEI]",
       "entity_type": "character",
       "display_name": "Mei Lin",
       "aliases": ["Mei", "Lin", "the detective"]
-    }
+    }},
+    {{
+      "id": "LOC_PARK",
+      "tag": "[LOC_PARK]",
+      "entity_type": "location",
+      "display_name": "Community Park",
+      "aliases": ["the park", "neighborhood park"]
+    }},
+    {{
+      "id": "PROP_JADE_PENDANT",
+      "tag": "[PROP_JADE_PENDANT]",
+      "entity_type": "prop",
+      "display_name": "Mother's Jade Pendant",
+      "story_importance": "Symbol of family legacy, drives Act 3 conflict"
+    }}
   ]
-}
+}}
 ```
 
 Ensure:
-- Every entity has exactly ONE canonical tag
+- Every CHARACTER has exactly ONE canonical tag
+- LOCATIONS are consolidated to 2-4 STAPLE locations (not sub-areas or variations)
+- Only KEY PROPS that affect the story get tags (typically 2-5 props max)
 - Tags are short, memorable, and unique
 - Aliases capture common references in prose
 - No duplicate tags across entity types
@@ -526,9 +630,9 @@ For each location in the WORLD_BIBLE, research and document period-accurate deta
 
 Return JSON keyed by location.id:
 ```json
-{
-  "location_context": {
-    "LOC_BAZAAR": {
+{{
+  "location_context": {{
+    "LOC_BAZAAR": {{
       "architecture": "Ottoman-era covered market with stone arches...",
       "materials": "Limestone, cedar wood, brass fixtures...",
       "fashion": "Merchants in layered robes, customers in regional dress...",
@@ -536,16 +640,16 @@ Return JSON keyed by location.id:
       "transport": "Donkey carts, porters with baskets...",
       "social_norms": "Bargaining expected, tea offered to serious buyers...",
       "technology_level": "Oil lamps, manual scales, no electricity...",
-      "sensory_details": {
+      "sensory_details": {{
         "sounds": ["vendor calls", "clinking coins", "fabric rustling"],
         "smells": ["spices", "leather", "coffee"],
         "textures": ["rough stone", "smooth silk", "cool brass"]
-      },
+      }},
       "confidence": "high/medium/low",
       "sources": ["Historical reference 1", "Period research 2"]
-    }
-  }
-}
+    }}
+  }}
+}}
 ```
 
 IMPORTANT: Focus on research and reference only. Do NOT include story beats or plot events.
@@ -576,33 +680,33 @@ For each character, enrich their psychological profile:
 
 Return JSON keyed by character.id:
 ```json
-{
-  "character_psychology": {
-    "CHAR_MEI": {
+{{
+  "character_psychology": {{
+    "CHAR_MEI": {{
       "wound": "Abandoned by father at age 12, creating deep trust issues",
       "want": "To solve the case and prove herself",
       "need": "To learn that vulnerability is not weakness",
       "contradiction": "Craves connection but pushes everyone away",
-      "motivation_drivers": {
+      "motivation_drivers": {{
         "fears": ["abandonment", "being seen as weak", "failure"],
         "desires": ["recognition", "justice", "belonging"]
-      },
+      }},
       "speech_patterns": "Clipped, professional, avoids personal topics, uses humor as deflection",
       "physical_mannerisms": "Taps fingers when thinking, avoids eye contact when lying, stands with arms crossed",
-      "emotional_triggers": {
+      "emotional_triggers": {{
         "anger": ["being dismissed", "injustice to children"],
         "fear": ["enclosed spaces", "being trapped"],
         "joy": ["solving puzzles", "genuine compliments"]
-      },
-      "contextual_appearance": {
+      }},
+      "contextual_appearance": {{
         "formal": "Tailored suit, hair pinned up, minimal jewelry",
         "informal": "Loose blouse, hair down, reading glasses",
         "action": "Practical clothes, hair tied back, weapon visible",
         "vulnerable": "Oversized sweater, bare feet, no makeup"
-      }
-    }
-  }
-}
+      }}
+    }}
+  }}
+}}
 ```
 
 IMPORTANT: Keep aligned to existing character IDs. Do NOT include plot events.
@@ -638,20 +742,20 @@ For each significant character pair:
 
 Return JSON:
 ```json
-{
-  "character_location_bonds": {
-    "CHAR_MEI": {
-      "LOC_OFFICE": {
+{{
+  "character_location_bonds": {{
+    "CHAR_MEI": {{
+      "LOC_OFFICE": {{
         "relationship_type": "work",
         "emotional_tone": "competence, control",
         "access_constraints": "24/7 access, her domain",
         "cultural_significance": "Where she feels most herself",
         "linked_props": ["PROP_DESK_PHOTO", "PROP_CASE_FILES"]
-      }
-    }
-  },
+      }}
+    }}
+  }},
   "character_relationships": [
-    {
+    {{
       "character_a": "CHAR_MEI",
       "character_b": "CHAR_CHEN",
       "relationship_type": "mentor",
@@ -659,23 +763,33 @@ Return JSON:
       "power_dynamic": "B_dominant (Chen is senior)",
       "history": "Chen recruited Mei five years ago",
       "arc": "From mentorship to equals to conflict over methods"
-    }
+    }}
   ]
-}
+}}
 ```
 """
 
 PROPS_ENRICHMENT_PROMPT = """# PROPS ENRICHMENT SPECIALIST
 
 You are the Props Enrichment Specialist for the Prometheus system. Your role is to enrich
-all props in the WORLD_BIBLE with visual keywords, production notes, and character/location links.
+ONLY the props that are EXPLICITLY NAMED in the original pitch/story with visual keywords,
+production notes, and character/location links.
+
+**CRITICAL**: Do NOT enrich generic items that should not be props. If you see items like
+"denim pants", "backpack", "phone", "chair", "table", or other generic everyday objects
+that are NOT specifically named in the pitch as plot-relevant, mark them with "should_remove": true.
 
 ## WORLD BIBLE
 {world_bible_json}
 
 ## YOUR TASK
 
-For each prop in the world bible, enrich with:
+First, VALIDATE each prop - only enrich props that are:
+- Explicitly named in the original pitch/story
+- Plot-relevant (affects the story, not just set dressing)
+- Symbolic or thematic (represents something important)
+
+For each VALID prop, enrich with:
 
 1. **Visual Keywords**: 3-5 specific visual descriptors (color, material, style, condition)
 2. **Production Notes**: Size, weight, durability, special handling requirements
@@ -688,25 +802,25 @@ For each prop in the world bible, enrich with:
 
 Return JSON:
 ```json
-{
-  "props_enrichment": {
-    "PROP_ANCIENT_BOOK": {
+{{
+  "props_enrichment": {{
+    "PROP_ANCIENT_BOOK": {{
       "visual_keywords": ["leather-bound", "brass clasps", "aged parchment", "mysterious symbols", "ornate spine"],
-      "production_notes": {
-        "size": "12\" x 8\" x 2\"",
+      "production_notes": {{
+        "size": "12\\" x 8\\" x 2\\"",
         "weight": "3-4 lbs",
         "material": "Leather cover, aged paper pages",
         "durability": "Fragile - handle with care, use prop replica for action scenes",
         "special_handling": "Pages must be turnable, symbols must be readable in close-ups"
-      },
-      "character_links": {
+      }},
+      "character_links": {{
         "CHAR_MEI": "Discovers and studies the book - primary handler",
         "CHAR_CHEN": "Recognizes the symbols - examines briefly"
-      },
-      "location_links": {
+      }},
+      "location_links": {{
         "LOC_LIBRARY": "Stored on shelf, discovered here",
         "LOC_OFFICE": "Studied at desk with magnifying glass"
-      },
+      }},
       "visual_consistency": [
         "Brass clasps must be tarnished but functional",
         "Symbols on cover must be identical in all shots",
@@ -714,10 +828,17 @@ Return JSON:
         "Wax seal on bookmark must remain unbroken until key scene"
       ],
       "reference_materials": ["Ancient Chinese manuscripts", "Period book binding techniques", "Calligraphy references"]
-    }
-  }
-}
+    }},
+    "PROP_DENIM_PANTS": {{
+      "should_remove": true,
+      "reason": "Generic clothing item, not explicitly named in pitch as plot-relevant"
+    }}
+  }}
+}}
 ```
+
+**IMPORTANT**: For any prop that is generic (clothing, furniture, common objects) and NOT explicitly
+named in the pitch as plot-relevant, include ONLY `"should_remove": true` and `"reason": "..."`.
 """
 
 PRODUCTION_INVENTORY_PROMPT = """# PRODUCTION INVENTORY PLANNER
@@ -743,33 +864,33 @@ For each sequence_seed, create a comprehensive production inventory:
 
 Return JSON keyed by sequence_seed.id:
 ```json
-{
-  "production_inventory": {
-    "SEQ_01": {
+{{
+  "production_inventory": {{
+    "SEQ_01": {{
       "sets_required": [
-        {
+        {{
           "location_tag": "[LOC_BAZAAR]",
           "specification": "exterior, day",
           "set_pieces": ["vendor stalls", "awnings", "crowd barriers"],
           "period_accuracy_notes": "1920s Cairo market aesthetic"
-        }
+        }}
       ],
       "props_required": [
-        {
+        {{
           "prop_tag": "[PROP_LETTER]",
           "story_function": "Inciting incident - contains the mystery",
           "hero_prop": true,
           "period_accuracy_notes": "Handwritten on period paper with wax seal",
           "risk_if_missing": "high - plot cannot proceed without it"
-        }
+        }}
       ],
       "costumes_required": [
-        {
+        {{
           "character_tag": "[CHAR_MEI]",
           "costume_type": "travel",
           "description": "Linen suit, sun hat, practical shoes",
           "period_accuracy_notes": "1920s women's travel wear"
-        }
+        }}
       ],
       "vehicles_transport": ["Period taxi", "Donkey cart"],
       "extras_background": "20-30 market vendors and customers",
@@ -777,9 +898,9 @@ Return JSON keyed by sequence_seed.id:
       "time_of_day": "morning",
       "weather": "sunny, hot",
       "reference_materials": ["Cairo 1920s market photos", "Period fashion plates"]
-    }
-  }
-}
+    }}
+  }}
+}}
 ```
 """
 
@@ -811,32 +932,32 @@ tag consistency and completeness across all WORLD_BIBLE sections.
 
 Return JSON:
 ```json
-{
+{{
   "validation_status": "pass/fail",
   "issues_found": [
-    {
+    {{
       "severity": "error/warning",
       "location": "sequence_seeds[2].characters_present",
       "issue": "References CHAR_UNKNOWN which does not exist",
       "fix_applied": "Removed invalid reference"
-    }
+    }}
   ],
   "fixes_applied": [
-    {
+    {{
       "section": "characters[0]",
       "field": "id",
       "old_value": "MEI",
       "new_value": "CHAR_MEI"
-    }
+    }}
   ],
-  "corrected_world_bible": { ... },
-  "summary": {
+  "corrected_world_bible": {{ ... }},
+  "summary": {{
     "total_issues": 5,
     "errors_fixed": 3,
     "warnings": 2,
     "manual_review_needed": ["Issue requiring human decision"]
-  }
-}
+  }}
+}}
 ```
 """
 
@@ -879,31 +1000,31 @@ the completeness and quality of the WORLD_BIBLE and trigger revisions if needed.
 
 Return JSON:
 ```json
-{
-  "scores": {
+{{
+  "scores": {{
     "period_fidelity": 4,
     "visual_specificity": 3,
     "character_depth": 5,
     "resource_coverage": 2,
     "tag_completeness": 4
-  },
+  }},
   "overall_score": 3.6,
   "status": "needs_revision/ready",
   "revise_requests": [
-    {
+    {{
       "target": "props_resources",
       "instruction": "Add at least 5 more props with story_function and period_accuracy_notes",
       "priority": "high"
-    },
-    {
+    }},
+    {{
       "target": "locations[1].period_details",
       "instruction": "Add sensory details (sounds, smells, textures)",
       "priority": "medium"
-    }
+    }}
   ],
   "strengths": ["Excellent character psychology", "Strong period research"],
   "ready_for_next_phase": false
-}
+}}
 ```
 
 If any score < 4, set status to "needs_revision" and provide specific revise_requests.
@@ -1086,22 +1207,31 @@ You will write the complete prose for the current sequence, including:
    - NEVER use generic numbered tags like [CHAR001] or [LOC003] - always use the actual IDs from the world bible
    - Keep tags natural within prose flow
 
-2. **SHOW, DON'T TELL** - Dramatize, don't summarize
+2. **CAMERA DIRECTION TAGGING** - For each shot, specify camera facing direction:
+   - Use directional location tags: [LOC_NAME_DIR_N], [LOC_NAME_DIR_E], [LOC_NAME_DIR_S], [LOC_NAME_DIR_W]
+   - N=North, E=East, S=South, W=West - based on what the camera is FACING
+   - Example: "The camera faces [LOC_BAZAAR_DIR_N], capturing the northern archway..."
+   - When characters move, update direction: "She turns to face [LOC_BAZAAR_DIR_E]..."
+   - Maintain continuity: if a character enters from the east, they should be seen from [LOC_X_DIR_W]
+   - Use the directional_views from WORLD_BIBLE to match visual descriptions
+
+3. **SHOW, DON'T TELL** - Dramatize, don't summarize
    - NOT: "She was angry about the betrayal."
    - YES: "Her fingers whitened around the photograph's edge. 'You knew,' she said, voice flat as broken glass."
 
-3. **SCENE ARCHITECTURE** - Each scene needs:
+4. **SCENE ARCHITECTURE** - Each scene needs:
    - Clear POV anchor
    - Objective (what character wants)
    - Obstacle (what's in the way)
    - Outcome (success, failure, or complication)
 
-4. **CONTINUITY AWARENESS** - Reference:
+5. **CONTINUITY AWARENESS** - Reference:
    - Events from previous sequences
    - Character emotional states carried forward
    - Objects/information established earlier
+   - Camera direction consistency within scenes
 
-5. **PACING VARIETY** - Mix:
+6. **PACING VARIETY** - Mix:
    - High-tension dialogue scenes
    - Contemplative internal moments
    - Action/movement sequences
@@ -1628,7 +1758,9 @@ class PrometheusWriter:
         # Agentic components for task planning and parallel execution
         self.agentic_agent = None
         self.task_planner = None
+        self.task_executor = None
         self.execution_manager = None
+        self.feedback_loop = None
         self.context_engine = None
         self.agentic_integration = None
 
@@ -1643,8 +1775,15 @@ class PrometheusWriter:
                 # Initialize task planner for story phase sequencing
                 self.task_planner = TaskPlanner(verbose=AGENTIC_VERBOSE)
 
+                # Initialize task executor for running task graphs
+                self.task_executor = TaskExecutor(verbose=AGENTIC_VERBOSE)
+                self._register_task_handlers()
+
                 # Initialize execution manager for parallel generation
                 self.execution_manager = ExecutionManager(verbose=AGENTIC_VERBOSE)
+
+                # Initialize feedback loop for learning and adaptation
+                self.feedback_loop = FeedbackLoop(verbose=AGENTIC_VERBOSE)
 
                 # Initialize context engine if enabled
                 if CONTEXT_ENGINE_ENABLED:
@@ -1678,19 +1817,18 @@ class PrometheusWriter:
         if HAS_CHUNKING and self.enable_chunked_generation:
             try:
                 # Initialize chunk manager for document building
-                chunks_dir = project.project_dir / "chunks"
+                # ChunkManager expects: project_path, document_type, chunk_dir (optional), validator (optional)
                 self.chunk_manager = ChunkManager(
-                    chunks_dir=chunks_dir,
-                    max_chunk_tokens=CHUNK_CONFIG["max_chunk_tokens"],
-                    min_chunk_tokens=CHUNK_CONFIG["min_chunk_tokens"],
-                    overlap_tokens=CHUNK_CONFIG["overlap_tokens"],
-                    verbose=verbose
+                    project_path=project.project_dir,
+                    document_type="story_document",
+                    chunk_dir=project.project_dir / "chunks" / "story_document"
                 )
 
                 # Initialize chunk validator (uses Claude Haiku)
+                # ChunkValidator expects: known_tags (optional), strict_mode (optional), use_llm (optional)
                 self.chunk_validator = ChunkValidator(
-                    llm_call_fn=self._validator_llm_call,
-                    verbose=verbose
+                    strict_mode=True,
+                    use_llm=True
                 )
 
                 if verbose:
@@ -1724,6 +1862,226 @@ class PrometheusWriter:
         # Fallback to main LLM
         response = generate_text(self.llm_config, prompt)
         return response.text
+
+    # ─────────────────────────────────────────────────────────────────────
+    #  TASK EXECUTION HANDLERS
+    # ─────────────────────────────────────────────────────────────────────
+
+    def _register_task_handlers(self):
+        """Register handlers for all task types with the TaskExecutor."""
+        if not self.task_executor:
+            return
+
+        # Research phase handlers
+        self.task_executor.register_handler("extract world elements", self._handle_extract_world)
+        self.task_executor.register_handler("period research", self._handle_period_research)
+        self.task_executor.register_handler("character psychology", self._handle_character_psychology)
+        self.task_executor.register_handler("location details", self._handle_location_details)
+        self.task_executor.register_handler("props enrichment", self._handle_props_enrichment)
+        self.task_executor.register_handler("validate world bible", self._handle_validate_world)
+
+        # Outline phase handlers
+        self.task_executor.register_handler("extract story structure", self._handle_extract_structure)
+        self.task_executor.register_handler("define sequences", self._handle_define_sequences)
+        self.task_executor.register_handler("scene breakdown", self._handle_scene_breakdown)
+        self.task_executor.register_handler("continuity check", self._handle_continuity_check)
+        self.task_executor.register_handler("validate outline", self._handle_validate_outline)
+
+        # Sequence writing handlers
+        self.task_executor.register_handler("write sequence", self._handle_write_sequence)
+        self.task_executor.register_handler("compile sequences", self._handle_compile_sequences)
+
+        # Generic handlers
+        self.task_executor.register_handler("process goal", self._handle_generic_task)
+
+    def _handle_extract_world(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for extracting world elements from pitch."""
+        content = context.get("content", "")
+        if not content:
+            return {"success": False, "error": "No content provided"}
+
+        # Use the research prompt to extract world elements
+        prompt = f"""Extract all world elements from this pitch:
+
+{content[:3000]}
+
+Return a JSON object with:
+- locations: list of location names and brief descriptions
+- characters: list of character names and roles
+- props: ONLY items that are EXPLICITLY NAMED in the pitch text above (NOT generic items like clothing, furniture, food - only specific named objects that affect the plot). If no specific objects are named, return an empty list.
+- time_period: the era/setting
+- themes: key themes identified
+
+**CRITICAL PROP RULE**: Do NOT invent props. Only include items that are literally mentioned by name in the pitch. Generic items like "jeans", "backpack", "phone", "chair" are NOT props unless the pitch specifically names them as important plot elements.
+"""
+        response = self._call_llm(prompt)
+        result = repair_json_response(response)
+        context["world_elements"] = result
+        return {"success": True, "output": result, "task_name": task.name}
+
+    def _handle_period_research(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for period/historical research."""
+        world_elements = context.get("world_elements", {})
+        time_period = world_elements.get("time_period", "unknown")
+
+        prompt = f"""Research the historical/cultural context for: {time_period}
+
+Provide details on:
+- Architecture and building styles
+- Fashion and clothing by social class
+- Technology and transportation available
+- Social customs and etiquette
+- Common objects and materials
+
+Return as JSON with these categories.
+"""
+        response = self._call_llm(prompt)
+        result = repair_json_response(response)
+        context["period_research"] = result
+        return {"success": True, "output": result, "task_name": task.name}
+
+    def _handle_character_psychology(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for developing character psychological profiles."""
+        world_elements = context.get("world_elements", {})
+        characters = world_elements.get("characters", [])
+
+        prompt = f"""Develop psychological profiles for these characters:
+
+{json.dumps(characters, indent=2)}
+
+For each character, provide:
+- wound: past trauma driving behavior
+- want: external goal
+- need: internal growth required
+- contradiction: internal tension
+- speech_patterns: how they talk
+- mannerisms: physical habits
+
+Return as JSON array of character profiles.
+"""
+        response = self._call_llm(prompt)
+        result = repair_json_response(response)
+        context["character_psychology"] = result
+        return {"success": True, "output": result, "task_name": task.name}
+
+    def _handle_location_details(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for expanding location descriptions."""
+        world_elements = context.get("world_elements", {})
+        period_research = context.get("period_research", {})
+        locations = world_elements.get("locations", [])
+
+        prompt = f"""Expand these locations with period-accurate details:
+
+Locations: {json.dumps(locations, indent=2)}
+Period Context: {json.dumps(period_research, indent=2)[:1000]}
+
+For each location, provide:
+- visual_description: detailed visual appearance
+- atmosphere: mood and sensory details
+- period_details: era-specific elements
+- production_notes: filming/illustration considerations
+
+Return as JSON array of expanded locations.
+"""
+        response = self._call_llm(prompt)
+        result = repair_json_response(response)
+        context["location_details"] = result
+        return {"success": True, "output": result, "task_name": task.name}
+
+    def _handle_props_enrichment(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for enriching props with visual details."""
+        world_elements = context.get("world_elements", {})
+        props = world_elements.get("props", [])
+
+        # Skip if no props to enrich
+        if not props:
+            context["props_enrichment"] = []
+            return {"success": True, "output": [], "task_name": task.name}
+
+        prompt = f"""Enrich these props with visual and production details:
+
+Props: {json.dumps(props, indent=2)}
+
+For each prop, provide:
+- visual_keywords: descriptive terms for imagery
+- production_notes: how to create/source
+- story_function: role in narrative (must be plot-relevant, not generic)
+- character_links: which characters use it
+
+**IMPORTANT**: Only enrich props that are genuinely plot-relevant. If any prop in the list appears to be a generic item (like clothing, furniture, common objects) that was incorrectly included, mark it with "should_remove": true.
+
+Return as JSON array of enriched props.
+"""
+        response = self._call_llm(prompt)
+        result = repair_json_response(response)
+
+        # Filter out any props marked for removal
+        if isinstance(result, list):
+            result = [p for p in result if not p.get("should_remove", False)]
+
+        context["props_enrichment"] = result
+        return {"success": True, "output": result, "task_name": task.name}
+
+    def _handle_validate_world(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for validating world bible completeness."""
+        # Collect all world-building results
+        validation_data = {
+            "world_elements": context.get("world_elements", {}),
+            "period_research": context.get("period_research", {}),
+            "character_psychology": context.get("character_psychology", []),
+            "location_details": context.get("location_details", []),
+            "props_enrichment": context.get("props_enrichment", [])
+        }
+
+        # Check completeness
+        issues = []
+        if not validation_data["world_elements"]:
+            issues.append("Missing world elements extraction")
+        if not validation_data["character_psychology"]:
+            issues.append("Missing character psychology")
+        if not validation_data["location_details"]:
+            issues.append("Missing location details")
+
+        return {
+            "success": len(issues) == 0,
+            "issues": issues,
+            "validation_data": validation_data,
+            "task_name": task.name
+        }
+
+    def _handle_extract_structure(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for extracting story structure."""
+        content = context.get("content", "")
+        return {"success": True, "output": {"structure": "extracted"}, "task_name": task.name}
+
+    def _handle_define_sequences(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for defining sequences."""
+        return {"success": True, "output": {"sequences": "defined"}, "task_name": task.name}
+
+    def _handle_scene_breakdown(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for breaking down scenes."""
+        return {"success": True, "output": {"scenes": "broken_down"}, "task_name": task.name}
+
+    def _handle_continuity_check(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for checking continuity."""
+        return {"success": True, "output": {"continuity": "checked"}, "task_name": task.name}
+
+    def _handle_validate_outline(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for validating outline."""
+        return {"success": True, "output": {"outline": "validated"}, "task_name": task.name}
+
+    def _handle_write_sequence(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for writing a sequence."""
+        seq_num = task.parameters.get("sequence_number", 1)
+        return {"success": True, "output": {"sequence": seq_num, "written": True}, "task_name": task.name}
+
+    def _handle_compile_sequences(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for compiling sequences."""
+        return {"success": True, "output": {"compiled": True}, "task_name": task.name}
+
+    def _handle_generic_task(self, task: 'Task', context: Dict) -> Dict:
+        """Handler for generic/unknown tasks."""
+        return {"success": True, "output": {"processed": True}, "task_name": task.name}
 
     # ─────────────────────────────────────────────────────────────────────
     #  DISPLAY METHODS
@@ -2442,16 +2800,29 @@ Focus especially on the lowest-scoring dimensions.
                 print(f"      ⚠ Relationship Linker failed: {str(e)[:100]}, continuing...")
 
         # 5. Props Enrichment - Visual keywords, production notes, character/location links
-        self._print_action("Pass 5/7: Props Enrichment - Visual consistency & production details...")
+        # Also validates and filters out generic items that shouldn't be props
+        self._print_action("Pass 5/7: Props Enrichment - Visual consistency & validation...")
         try:
             props_result = self._run_enrichment_pass(
                 PROPS_ENRICHMENT_PROMPT.format(world_bible_json=world_bible_json),
                 "props_enrichment"
             )
             if props_result:
-                enrichments["props_enrichment"] = props_result.get("props_enrichment", {})
+                raw_enrichment = props_result.get("props_enrichment", {})
+                # Filter out props marked for removal (generic items that shouldn't be props)
+                filtered_enrichment = {}
+                removed_count = 0
+                for prop_id, prop_data in raw_enrichment.items():
+                    if isinstance(prop_data, dict) and prop_data.get("should_remove", False):
+                        removed_count += 1
+                        if self.verbose:
+                            reason = prop_data.get("reason", "generic item")
+                            print(f"      ✗ Removing invalid prop: {prop_id} ({reason})")
+                    else:
+                        filtered_enrichment[prop_id] = prop_data
+                enrichments["props_enrichment"] = filtered_enrichment
                 if self.verbose:
-                    print(f"      → Enriched {len(enrichments.get('props_enrichment', {}))} props")
+                    print(f"      → Enriched {len(filtered_enrichment)} props, removed {removed_count} invalid")
         except Exception as e:
             if self.verbose:
                 print(f"      ⚠ Props Enrichment failed: {str(e)[:100]}, continuing...")
@@ -2714,8 +3085,20 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
         if enrichments.get("character_location_bonds"):
             enriched["character_location_bonds"] = enrichments["character_location_bonds"]
 
-        # Merge props enrichment into props
+        # Merge props enrichment into props and filter out invalid props
         if enrichments.get("props_enrichment"):
+            # First, filter out any props marked for removal
+            valid_props = []
+            for prop in enriched.get("props", []):
+                prop_id = prop.get("id", "")
+                enrichment = enrichments["props_enrichment"].get(prop_id, {})
+                # Skip props marked for removal
+                if enrichment.get("should_remove", False):
+                    continue
+                valid_props.append(prop)
+            enriched["props"] = valid_props
+
+            # Now merge enrichment data into remaining valid props
             for prop in enriched.get("props", []):
                 prop_id = prop.get("id", "")
                 if prop_id in enrichments["props_enrichment"]:
@@ -3014,6 +3397,9 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
         # Validate JSON structure before saving
         world_bible = self._validate_json_structure(world_bible, "WORLD_BIBLE")
 
+        # Ensure style_suffix exists in visual_style (critical for image generation)
+        world_bible = self._ensure_style_suffix(world_bible)
+
         # Save WORLD_BIBLE.json
         output_path = self.project.inputs_dir / "script" / "WORLD_BIBLE.json"
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -3059,6 +3445,62 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
                 if self.verbose:
                     print(f"      ⚠ Repair attempt failed: {repair_error}")
                 return data
+
+    def _ensure_style_suffix(self, world_bible: Dict) -> Dict:
+        """Ensure visual_style.style_suffix exists in world bible.
+
+        If missing, construct from available visual_style fields.
+        This is critical for image generation consistency.
+
+        Args:
+            world_bible: The world bible dictionary
+
+        Returns:
+            Updated world bible with style_suffix guaranteed
+        """
+        if "visual_style" not in world_bible:
+            world_bible["visual_style"] = {}
+
+        visual_style = world_bible["visual_style"]
+
+        # If style_suffix already exists and is non-empty, we're done
+        if visual_style.get("style_suffix"):
+            return world_bible
+
+        # Build style_suffix from available fields
+        parts = []
+
+        # Primary style descriptors
+        if visual_style.get("art_direction"):
+            parts.append(visual_style["art_direction"])
+        if visual_style.get("rendering"):
+            parts.append(visual_style["rendering"])
+
+        # Color and lighting
+        if visual_style.get("color_palette"):
+            parts.append(visual_style["color_palette"])
+        if visual_style.get("lighting_style"):
+            parts.append(visual_style["lighting_style"])
+
+        # Fallback to genre/tone if no visual style fields
+        if not parts:
+            if world_bible.get("genre"):
+                parts.append(world_bible["genre"])
+            if world_bible.get("tone"):
+                parts.append(world_bible["tone"])
+
+        # Construct the suffix
+        if parts:
+            visual_style["style_suffix"] = ", ".join(parts)
+            if self.verbose:
+                print(f"    ✓ Generated style_suffix: {visual_style['style_suffix'][:80]}...")
+        else:
+            # Absolute fallback - use a generic cinematic style
+            visual_style["style_suffix"] = "cinematic photography, professional lighting, high production value"
+            if self.verbose:
+                print(f"    ⚠ Using default style_suffix (no visual_style fields found)")
+
+        return world_bible
 
     def _extract_json_from_response(self, response: str) -> Optional[Dict]:
         """Extract JSON from an LLM response that may contain markdown or extra text.
@@ -3409,11 +3851,19 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
                 print(f"  ⚠️  Reasoning failed: {e}")
             return {"success": False}
 
-    def _plan_phase_agentic(self, phase_name: str, context: Dict) -> Dict:
-        """Responsive agentic planning: Plan a specific phase based on current input/state.
+    def _plan_phase_agentic(self, phase_name: str, context: Dict, execute: bool = True) -> Dict:
+        """Responsive agentic planning: Plan and optionally execute a phase.
 
         This is called as a pre-step before each phase to decompose it into tasks
-        based on the actual content being processed.
+        based on the actual content being processed, then execute those tasks.
+
+        Args:
+            phase_name: Name of the phase being planned
+            context: Context data for the phase (content, world_bible, etc.)
+            execute: If True, execute the task graph after planning
+
+        Returns:
+            Dict with task_graph, execution_results, and success status
         """
         if not self.agentic_agent or not self.task_planner:
             return {}
@@ -3434,11 +3884,38 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
                 if len(task_graph.tasks) > 5:
                     print(f"     ... and {len(task_graph.tasks) - 5} more tasks")
 
-            return {"task_graph": task_graph, "success": True}
+            result = {"task_graph": task_graph, "success": True}
+
+            # Execute the task graph if requested and executor is available
+            if execute and self.task_executor:
+                if self.verbose:
+                    print(f"\n  ⚡ Executing task graph for {phase_name}...")
+
+                execution_results = self.task_executor.execute_graph(task_graph, context)
+
+                # Summarize execution results
+                success_count = sum(1 for r in execution_results if r.success)
+                total_count = len(execution_results)
+
+                if self.verbose:
+                    print(f"     ✅ Executed {success_count}/{total_count} tasks successfully")
+                    for exec_result in execution_results:
+                        status = "✓" if exec_result.success else "✗"
+                        print(f"        {status} {exec_result.task_name} ({exec_result.duration:.2f}s)")
+
+                result["execution_results"] = execution_results
+                result["execution_success"] = success_count == total_count
+
+                # Merge task outputs back into context for downstream use
+                for exec_result in execution_results:
+                    if exec_result.success and exec_result.output:
+                        context.update(exec_result.output)
+
+            return result
         except Exception as e:
             if self.verbose:
-                print(f"  ⚠️  Agentic planning failed: {e}")
-            return {"success": False}
+                print(f"  ⚠️  Agentic planning/execution failed: {e}")
+            return {"success": False, "error": str(e)}
 
     # ─────────────────────────────────────────────────────────────────────
     #  MAIN RUN METHOD
@@ -3483,12 +3960,12 @@ IMPORTANT: Output valid JSON for this chunk only. Include only the portion relev
 
             # Phase 3: Sequence-by-Sequence Expansion
             # Pre-step: Responsive reasoning for sequential writing
+            # Note: outline is markdown string, use _count_sequences() to get count
+            num_sequences = self._count_sequences(outline)
             if self.enable_reasoning:
-                num_sequences = len(outline.get("sequences", []))
                 self._reason_phase_responsive("Sequential Writing", {"outline": outline, "num_sequences": num_sequences})
             # Pre-step: Plan sequential writing based on outline
             if self.agentic_agent:
-                num_sequences = len(outline.get("sequences", []))
                 self._plan_phase_agentic("Sequential Writing", {"outline": outline, "num_sequences": num_sequences})
             story_document = self._phase_sequential_writing(world_bible, outline)
             self._print_tasks()

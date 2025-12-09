@@ -45,6 +45,7 @@ try:
     from agentic_reasoning_orchestrator import ReasoningOrchestrator
     from agentic_execution_manager import ExecutionManager
     from agentic_context_integration import AgenticContextIntegration
+    from agentic_feedback_loop import FeedbackLoop
     HAS_AGENTIC = True
 except ImportError:
     HAS_AGENTIC = False
@@ -202,6 +203,16 @@ Note per-beat:
 - Light direction (front/side/back/silhouette)
 - Mood keywords (tense, intimate, chaotic, serene)
 
+### F. GLOBAL STYLE CONSISTENCY
+**CRITICAL**: All shots in this scene MUST respect the global style from the World Bible:
+- **Tone**: Apply the specified emotional tone to all visual descriptions
+- **Genre**: Ensure shots match the genre conventions (e.g., noir = high contrast, shadows)
+- **Era**: Maintain temporal consistency in production design, wardrobe, technology
+- **Visual Keywords**: Incorporate the visual keywords into lighting, color, and composition
+
+Example: If the World Bible specifies "noir, 1940s, high-contrast shadows, desaturated colors"
+then EVERY shot must reflect these elements - no bright, colorful, modern-looking frames.
+
 ---
 
 ## SHOT-COUNT GOVERNANCE
@@ -305,8 +316,10 @@ For each shot, output in this EXACT format:
 **Duration:** {ESTIMATED_SECONDS}s
 **Concurrent With:** {SHOT_ID if this is an alternate angle, or "N/A"}
 
-[LOC_{LOCATION_ID}]
+[LOC_{LOCATION_ID}_DIR_{N/E/S/W}]
 [{CHARACTER_IDS}]
+
+**Camera Direction:** {N/E/S/W} - What direction the camera is facing
 
 **Visual Description:**
 {2-4 sentences describing exactly what we see in this frame. Include:
@@ -376,9 +389,15 @@ Build emotional intensity through shot size:
 
 ### 6. TAG REQUIREMENTS
 Every shot MUST include:
-- [LOC_ID] - Location tag
+- [LOC_ID_DIR_X] - Location tag WITH DIRECTION (N/E/S/W based on camera facing)
+  - Use [LOC_NAME_DIR_N] when camera faces North
+  - Use [LOC_NAME_DIR_E] when camera faces East
+  - Use [LOC_NAME_DIR_S] when camera faces South
+  - Use [LOC_NAME_DIR_W] when camera faces West
+  - This enables correct reference image selection during storyboard generation
 - [CHARACTER_ID] - For every character visible
 - Preserve tags from source material exactly
+- Maintain directional continuity: if character enters from east, camera should face west
 
 ### 7. KEYFRAME DENSITY
 - 2-3 KF shots per scene (the "poster shots")
@@ -486,9 +505,12 @@ planning coverage for maximum emotional impact and editing flexibility.
    - Mark the "poster shots" that capture the scene's essence
    - These get the most detailed visual descriptions
 
-8. **Tag Preservation**
-   - Preserve ALL [CHARACTER_ID] and [LOC_ID] tags from source
-   - Every shot must have location and visible character tags
+8. **Tag Preservation with Directional Locations**
+   - Preserve ALL [CHARACTER_ID] tags from source
+   - Use DIRECTIONAL location tags: [LOC_NAME_DIR_N], [LOC_NAME_DIR_E], [LOC_NAME_DIR_S], [LOC_NAME_DIR_W]
+   - Direction indicates which way the camera is FACING (N=North, E=East, S=South, W=West)
+   - Maintain directional continuity within scenes (if character enters from east, camera faces west)
+   - Every shot must have a directional location tag and visible character tags
 
 9. **Director's Notes**
    - Include "Director's Note:" for each shot explaining WHY this shot
@@ -1060,9 +1082,32 @@ def generate_beat_breakdown(
     # Step 5: Get scene type guidance
     scene_type_guidance = get_scene_type_guidance(scene_type)
 
-    # Build world bible context
+    # Build world bible context with global style information
     wb_context = ""
     if world_bible:
+        # Add global style information (tone, genre, era, visual keywords)
+        style_parts = []
+        if world_bible.get("tone"):
+            tones = world_bible["tone"] if isinstance(world_bible["tone"], list) else [world_bible["tone"]]
+            style_parts.append(f"**Tone:** {', '.join(tones)}")
+        if world_bible.get("genre"):
+            genres = world_bible["genre"] if isinstance(world_bible["genre"], list) else [world_bible["genre"]]
+            style_parts.append(f"**Genre:** {', '.join(genres)}")
+        if world_bible.get("temporal_setting", {}).get("era"):
+            style_parts.append(f"**Era:** {world_bible['temporal_setting']['era']}")
+
+        # Collect visual keywords from all entities
+        all_keywords = set()
+        for char in world_bible.get("characters", []):
+            all_keywords.update(char.get("visual_keywords", []))
+        for loc in world_bible.get("locations", []):
+            all_keywords.update(loc.get("visual_keywords", []))
+        if all_keywords:
+            style_parts.append(f"**Visual Keywords:** {', '.join(list(all_keywords)[:15])}")
+
+        if style_parts:
+            wb_context = "## GLOBAL STYLE (Apply to all shots in this scene)\n" + "\n".join(style_parts) + "\n\n"
+
         # Extract relevant characters
         wb_chars = []
         for char in world_bible.get("characters", []):
@@ -1076,7 +1121,7 @@ def generate_beat_breakdown(
             if loc_id in scene.locations or loc_id.upper() in scene.locations:
                 wb_locs.append(f"[LOC_{loc_id}]: {loc.get('description', 'No description')}")
 
-        wb_context = "**Characters:**\n" + "\n".join(wb_chars) if wb_chars else ""
+        wb_context += "**Characters:**\n" + "\n".join(wb_chars) if wb_chars else ""
         wb_context += "\n\n**Locations:**\n" + "\n".join(wb_locs) if wb_locs else ""
 
     if not wb_context:
@@ -1375,7 +1420,7 @@ class BeatWriterV2:
     """Orchestrates story-to-shots conversion."""
 
     def __init__(self, project_path: Path, dry_run: bool = False, concurrent: bool = True,
-                 max_workers: int = None, llm_config: Optional[LLMConfig] = None):
+                 max_workers: int = None, llm_config: Optional[LLMConfig] = None, verbose: bool = True):
         global _CURRENT_LLM_CONFIG
 
         self.project_path = project_path
@@ -1383,6 +1428,7 @@ class BeatWriterV2:
         self.dry_run = dry_run
         self.concurrent = concurrent
         self.max_workers = max_workers or MAX_CONCURRENT_WORKERS
+        self.verbose = verbose  # Enable verbose output
         self.world_bible = self._load_world_bible()
         self.results: List[BeatBreakdown] = []
         self._print_lock = Lock()  # Thread-safe printing
@@ -1401,6 +1447,7 @@ class BeatWriterV2:
         self.agentic_agent = None
         self.reasoning_orchestrator = None
         self.execution_manager = None
+        self.feedback_loop = None
         self.context_engine = None
         self.agentic_integration = None
 
@@ -1417,6 +1464,9 @@ class BeatWriterV2:
 
                 # Initialize execution manager for parallel generation
                 self.execution_manager = ExecutionManager(verbose=AGENTIC_VERBOSE)
+
+                # Initialize feedback loop for learning and adaptation
+                self.feedback_loop = FeedbackLoop(verbose=AGENTIC_VERBOSE)
 
                 # Initialize context engine if enabled
                 if CONTEXT_ENGINE_ENABLED:

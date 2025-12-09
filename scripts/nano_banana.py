@@ -30,6 +30,9 @@ NANO_BANANA_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{NAN
 # Prompt prefix for character reference handling
 PROMPT_PREFIX = "Create a new image using the provided characters. Learn the tags of each character and their appearance and freely utilize them to construct this scene: [do not add text from reference image tags or labels]-"
 
+# Prompt suffix to prevent unwanted elements in generated images
+PROMPT_SUFFIX = " --no labels, no tags, no subtitles, no dialogue, no multi-frame, no text overlays, single frame only"
+
 
 class NanoBananaResponse:
     """Response from Nano Banana Pro API."""
@@ -76,8 +79,8 @@ class NanoBananaClient:
         if rate_limiter:
             rate_limiter.wait_if_needed()
         
-        # Build the full prompt with prefix
-        full_prompt = f"{PROMPT_PREFIX}{prompt}" if add_prefix else prompt
+        # Build the full prompt with prefix and suffix
+        full_prompt = f"{PROMPT_PREFIX}{prompt}{PROMPT_SUFFIX}" if add_prefix else f"{prompt}{PROMPT_SUFFIX}"
         
         # Build parts list
         parts = []

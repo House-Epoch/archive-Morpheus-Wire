@@ -48,11 +48,24 @@ class Tag:
     name: str
     type: TagType
     raw: str  # Original text including brackets
+    direction: str = None  # For directional location tags: N, E, S, W
 
     @property
     def id(self) -> str:
         """Get the tag ID (lowercase, underscores)."""
         return self.name.lower().replace(" ", "_")
+
+    @property
+    def is_directional(self) -> bool:
+        """Check if this is a directional location tag."""
+        return self.direction is not None
+
+    @property
+    def base_location_name(self) -> str:
+        """Get the base location name without direction suffix."""
+        if self.is_directional and self.name.endswith(f"_DIR_{self.direction}"):
+            return self.name[:-6]  # Remove _DIR_X suffix
+        return self.name
 
     def __hash__(self):
         return hash(self.name.upper())
@@ -68,6 +81,8 @@ class TagParser:
 
     # Tag patterns
     TAG_PATTERN = re.compile(r'\[([A-Z][A-Z0-9_]*)\]')
+    # Directional location pattern: LOC_NAME_DIR_N/E/S/W
+    DIRECTIONAL_LOC_PATTERN = re.compile(r'^LOC_(.+)_DIR_([NESW])$')
 
     # Prefix mappings for tag type detection
     TYPE_PREFIXES = {
@@ -104,28 +119,39 @@ class TagParser:
                 continue
             seen.add(name)
 
-            tag_type = self._classify_tag(name)
+            tag_type, direction = self._classify_tag(name)
             tags.append(Tag(
                 name=name,
                 type=tag_type,
-                raw=match.group(0)
+                raw=match.group(0),
+                direction=direction
             ))
 
         return tags
 
-    def _classify_tag(self, name: str) -> TagType:
-        """Classify a tag by its name."""
-        # Check prefixes first
+    def _classify_tag(self, name: str) -> Tuple[TagType, Optional[str]]:
+        """Classify a tag by its name.
+
+        Returns:
+            Tuple of (TagType, direction) where direction is N/E/S/W for directional
+            location tags, or None for other tags.
+        """
+        # Check for directional location tags first (LOC_NAME_DIR_N/E/S/W)
+        dir_match = self.DIRECTIONAL_LOC_PATTERN.match(name)
+        if dir_match:
+            return TagType.LOCATION, dir_match.group(2)
+
+        # Check prefixes
         for prefix, tag_type in self.TYPE_PREFIXES.items():
             if name.startswith(prefix):
-                return tag_type
+                return tag_type, None
 
         # Check if it's a known character
         if name in self.character_names:
-            return TagType.CHARACTER
+            return TagType.CHARACTER, None
 
         # Default to character for unprefixed tags
-        return TagType.CHARACTER
+        return TagType.CHARACTER, None
 
     def extract_by_type(self, text: str, tag_type: TagType) -> List[Tag]:
         """Extract only tags of a specific type."""
@@ -134,6 +160,22 @@ class TagParser:
     def extract_characters(self, text: str) -> List[Tag]:
         """Extract only character tags."""
         return self.extract_by_type(text, TagType.CHARACTER)
+
+    def extract_directional_locations(self, text: str) -> List[Tag]:
+        """Extract only directional location tags (LOC_NAME_DIR_N/E/S/W)."""
+        return [t for t in self.extract_tags(text) if t.type == TagType.LOCATION and t.is_directional]
+
+    def extract_locations(self, text: str, include_directional: bool = True) -> List[Tag]:
+        """Extract location tags.
+
+        Args:
+            text: Text containing tags
+            include_directional: If True, include directional tags. If False, only base location tags.
+        """
+        locations = self.extract_by_type(text, TagType.LOCATION)
+        if include_directional:
+            return locations
+        return [t for t in locations if not t.is_directional]
 
 
 
@@ -314,7 +356,15 @@ class TagValidator:
             content = match.group(1)
             full_tag = match.group(0)
 
-            # Check if it's valid
+            # First, normalize [TYPE:Name] style to canonical [TYPE_NAME]
+            normalized = self._normalize_colon_style_tag(content)
+            if normalized is not None and normalized != full_tag:
+                result.corrections[full_tag] = normalized
+                corrected = corrected.replace(full_tag, normalized)
+                content = normalized.strip("[]")
+                full_tag = normalized
+
+            # Check if it's valid canonical form
             if not self._is_valid_tag(content):
                 result.is_valid = False
                 result.errors.append(f"Invalid tag syntax: {full_tag}")
@@ -329,6 +379,40 @@ class TagValidator:
             result.corrected_text = corrected
 
         return result
+
+    def _normalize_colon_style_tag(self, content: str) -> Optional[str]:
+        """Normalize [TYPE:Name] style tags into canonical [TYPE_NAME].
+
+        Accepts inputs like:
+          [CHAR:Mei] -> [CHAR_MEI]
+          [LOC:Flower Shop] -> [LOC_FLOWER_SHOP]
+          [PROP:Red Lantern] -> [PROP_RED_LANTERN]
+
+        Returns the normalized tag including brackets, or None if not colon-style.
+        """
+        if ":" not in content:
+            return None
+
+        prefix, name = content.split(":", 1)
+        prefix = prefix.strip().upper()
+        name = name.strip()
+        if not prefix or not name:
+            return None
+
+        # Replace spaces and punctuation in name with underscores, uppercase
+        cleaned = []
+        for ch in name:
+            if ch.isalnum():
+                cleaned.append(ch.upper())
+            elif ch.isspace() or ch in "-_/":
+                cleaned.append("_")
+            # drop other punctuation
+
+        normalized_name = "".join(cleaned).strip("_")
+        if not normalized_name:
+            return None
+
+        return f"[{prefix}_{normalized_name}]"
 
     def _is_valid_tag(self, content: str) -> bool:
         """Check if tag content is valid.
@@ -497,3 +581,82 @@ def tag_to_folder_name(tag_name: str) -> str:
     folder_name = clean_tag.lower().replace(" ", "_")
 
     return folder_name
+
+
+def tag_to_labeled_filename(tag_name: str, extension: str = ".png") -> str:
+    """Convert a tag name to a labeled reference filename.
+
+    This function creates consistent labeled reference filenames using the
+    canonical tag format. The labeled file is used for storyboard generation
+    to help the image generator identify entities.
+
+    Rules:
+    - Remove brackets if present: [TAG] -> TAG
+    - Uppercase the tag name (canonical format)
+    - Append '_labeled' suffix
+    - Add file extension
+
+    Examples:
+        "[CHAR_LEO]" -> "CHAR_LEO_labeled.png"
+        "[LOC_SUBURBAN_STREET]" -> "LOC_SUBURBAN_STREET_labeled.png"
+        "[LOC_TOWN_PARK_DIR_N]" -> "LOC_TOWN_PARK_DIR_N_labeled.png"
+        "[PROP_RIVER_STONE]" -> "PROP_RIVER_STONE_labeled.png"
+        "CHAR_WHISKERS" -> "CHAR_WHISKERS_labeled.png"
+
+    Args:
+        tag_name: The tag name (with or without brackets)
+        extension: File extension (default: ".png")
+
+    Returns:
+        Labeled filename in format {TAG}_labeled{extension}
+    """
+    # Remove brackets if present and uppercase
+    clean_tag = tag_name.strip("[]").upper()
+
+    # Replace spaces with underscores (shouldn't happen with proper tags)
+    clean_tag = clean_tag.replace(" ", "_")
+
+    # Ensure extension starts with dot
+    if not extension.startswith("."):
+        extension = "." + extension
+
+    return f"{clean_tag}_labeled{extension}"
+
+
+def get_canonical_tag(char_id: str, category: str = None) -> str:
+    """Get the canonical tag for a character/entity ID.
+
+    Derives the proper prefixed tag from a char_id and optional category.
+
+    Examples:
+        ("char_leo", None) -> "CHAR_LEO"
+        ("suburban_street", "locations") -> "LOC_SUBURBAN_STREET"
+        ("river_stone", "props") -> "PROP_RIVER_STONE"
+        ("brand_logo", "branding") -> "BRAND_LOGO"
+
+    Args:
+        char_id: The character/entity ID (e.g., "char_leo", "suburban_street")
+        category: Optional category hint ("locations", "props", "branding", "characters")
+
+    Returns:
+        Canonical tag in uppercase with proper prefix
+    """
+    char_id_upper = char_id.upper()
+
+    # If already has a proper prefix, just return uppercase
+    if any(char_id_upper.startswith(p) for p in ("CHAR_", "LOC_", "PROP_", "BRAND_", "STYLE_")):
+        return char_id_upper
+
+    # Derive prefix from category
+    if category == "locations":
+        return f"LOC_{char_id_upper}"
+    elif category == "props":
+        return f"PROP_{char_id_upper}"
+    elif category == "branding":
+        return f"BRAND_{char_id_upper}"
+    elif char_id.startswith("char_"):
+        # Remove char_ prefix and add CHAR_ prefix
+        return f"CHAR_{char_id[5:].upper()}"
+    else:
+        # Default: assume character if no category
+        return f"CHAR_{char_id_upper}"

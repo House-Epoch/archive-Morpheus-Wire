@@ -33,12 +33,18 @@ from enum import Enum
 from typing import Dict, List, Optional, Any, Set
 from pathlib import Path
 
+"""Chunk and storyboard validation utilities.
+
+This module is the primary client of the Haiku validator profile and the
+standard JSON parsing pipeline for validator responses.
+"""
+
 # Import LLM selector for Haiku validation calls
 try:
-    from llm_selector import generate_text, LLM_REGISTRY
-except ImportError:
+    from llm_selector import generate_text, get_llm_by_id
+except ImportError:  # pragma: no cover - fallback for limited environments
     generate_text = None
-    LLM_REGISTRY = {}
+    get_llm_by_id = lambda _id: None
 
 # Import chunk types
 try:
@@ -66,7 +72,7 @@ class ValidationResult:
     warnings: List[str] = field(default_factory=list)
     suggestions: List[str] = field(default_factory=list)
     validated_at: str = field(default_factory=lambda: datetime.now().isoformat())
-    validator_model: str = "claude-haiku"
+    validator_model: str = "claude-haiku-validator"
     raw_response: Optional[str] = None
     
     def to_dict(self) -> Dict[str, Any]:
@@ -95,8 +101,8 @@ TAG_PATTERNS = {
 class ChunkValidator:
     """Validates document chunks using Claude Haiku."""
     
-    # Haiku validation settings
-    HAIKU_MODEL = "claude-haiku"
+    # Haiku validation settings (use dedicated validator profile)
+    HAIKU_MODEL = "claude-haiku-validator"
     MAX_VALIDATION_TOKENS = 500  # Small output for validation
     VALIDATION_TEMPERATURE = 0.0  # Deterministic validation
     
@@ -202,7 +208,13 @@ class ChunkValidator:
         return result
 
     def _validate_reference_tags(self, content: str) -> ValidationResult:
-        """Validate reference tags in content."""
+        """Validate reference tags in content.
+
+        Accepts both human-friendly [TYPE:Name] tags and canonical [TAG_STYLE]
+        tags handled by tag_system. This validator focuses on the colon-style
+        references and known-tags checks; higher-level canonicalization is
+        handled by TagValidator.
+        """
         result = ValidationResult(validation_type=ValidationType.REFERENCE_TAGS.value)
 
         for tag_type, pattern in TAG_PATTERNS.items():
@@ -218,7 +230,7 @@ class ChunkValidator:
                     else:
                         result.warnings.append(msg)
 
-        # Check for malformed tags
+        # Check for malformed colon-style tags (e.g., missing closing bracket)
         malformed_pattern = re.compile(r'\[[A-Z]+:[^\]]*$')
         if malformed_pattern.search(content):
             result.is_valid = False
@@ -233,38 +245,54 @@ class ChunkValidator:
         if not self.use_llm:
             return result
 
-        prompt = f"""Validate this document chunk for coherence and completeness.
-Section: {section}
+        # Import here to avoid circulars
+        from json_configurator import parse_llm_json
 
-Content:
-{content[:2000]}  # Limit content to avoid token issues
+        # Standardized strict JSON schema for coherence validation
+        system_instructions = (
+            "You are a VALIDATOR. Respond with ONLY valid JSON using this schema: "
+            "{""is_valid"": true/false, ""errors"": [], ""warnings"": []}."
+        )
 
-Respond with JSON only:
-{{"is_valid": true/false, "errors": ["list of errors"], "warnings": ["list of warnings"]}}"""
+        user_prompt = (
+            "Validate this document chunk for coherence and completeness.\n"
+            f"Section: {section}\n\n"
+            "Content (truncated for validation):\n" + content[:2000]
+        )
 
         try:
-            response = generate_text(
-                prompt=prompt,
-                model_key=self.HAIKU_MODEL,
+            config = get_llm_by_id(self.HAIKU_MODEL)
+            if config is None or generate_text is None:
+                result.warnings.append("Haiku validator model not available")
+                return result
+
+            response_obj = generate_text(
+                config,
+                prompt=user_prompt,
+                system=system_instructions,
+                temperature=self.VALIDATION_TEMPERATURE,
                 max_tokens=self.MAX_VALIDATION_TOKENS,
-                temperature=self.VALIDATION_TEMPERATURE
             )
 
-            result.raw_response = response
+            # TextResponse from api_clients exposes `.text`
+            response_text = getattr(response_obj, "text", str(response_obj))
+            result.raw_response = response_text
 
-            # Parse response
-            try:
-                # Extract JSON from response
-                json_match = re.search(r'\{[^{}]*\}', response, re.DOTALL)
-                if json_match:
-                    parsed = json.loads(json_match.group())
-                    result.is_valid = parsed.get("is_valid", True)
-                    result.errors.extend(parsed.get("errors", []))
-                    result.warnings.extend(parsed.get("warnings", []))
-            except json.JSONDecodeError:
+            parsed = parse_llm_json(
+                response_text,
+                expected_keys=["is_valid", "errors", "warnings"],
+                verbose=False,
+            )
+
+            if parsed is None:
                 result.warnings.append("Could not parse LLM validation response")
+                return result
 
-        except Exception as e:
+            result.is_valid = parsed.get("is_valid", True)
+            result.errors.extend(parsed.get("errors", []) or [])
+            result.warnings.extend(parsed.get("warnings", []) or [])
+
+        except Exception as e:  # pragma: no cover - defensive
             result.warnings.append(f"LLM validation failed: {str(e)}")
 
         return result
@@ -579,11 +607,20 @@ class StoryboardFormatValidator:
         return pattern.sub(replace_bracketed, content)
 
     def _fix_with_haiku(self, content: str) -> Optional[str]:
-        """Use Claude Haiku to fix unknown format."""
+        """Use Claude Haiku to fix unknown format using validator profile.
+
+        This uses the same strict JSON/validation protocol as other Haiku
+        calls, but returns plain text storyboard content rather than JSON.
+        """
         if not self.use_llm:
             return None
 
-        prompt = f"""Convert this storyboard prompts file to the standard format.
+        system_prompt = (
+            "You are a FORMAT NORMALIZER for storyboard prompts. "
+            "Return ONLY the converted prompts text, no explanations."
+        )
+
+        user_prompt = f"""Convert this storyboard prompts file to the standard format.
 
 REQUIRED OUTPUT FORMAT:
 Each shot must follow this exact structure:
@@ -594,19 +631,27 @@ Aspect Ratio: 16:9
 
 [blank line between shots]
 
-INPUT CONTENT:
+INPUT CONTENT (may be messy):
 {content[:8000]}
 
-OUTPUT (converted to standard format):"""
+Now output ONLY the converted prompts in the required format, no JSON, no commentary."""
 
         try:
-            response = generate_text(
-                prompt=prompt,
-                model_key=self.HAIKU_MODEL,
+            config = get_llm_by_id(self.HAIKU_MODEL)
+            if config is None or generate_text is None:
+                return None
+
+            response_obj = generate_text(
+                config,
+                prompt=user_prompt,
+                system=system_prompt,
+                temperature=0.0,
                 max_tokens=4000,
-                temperature=0.0
             )
-            return response if response else None
+
+            # For validator profile we still get a TextResponse object
+            response_text = getattr(response_obj, "text", str(response_obj))
+            return response_text.strip() if response_text else None
         except Exception:
             return None
 

@@ -266,7 +266,7 @@ class ScriptsTab(ctk.CTkFrame):
     def _show_prompts_view(self) -> None:
         """Show the prompts split view."""
         self.doc_text.grid_remove()
-        self.world_frame.grid_remove()
+        self.world_text.grid_remove()
         self.prompts_frame.grid()
         self.btn_save.configure(state="disabled")
 
@@ -291,6 +291,7 @@ class ScriptsTab(ctk.CTkFrame):
 
     def _load_pitch(self) -> None:
         """Load pitch.md content."""
+        self.doc_text.configure(state="normal")
         self.doc_text.delete("1.0", "end")
 
         if not self.current_project:
@@ -327,6 +328,7 @@ Write your story concept here. Include:
 
     def _load_story(self) -> None:
         """Load STORY_DOCUMENT.md content."""
+        self.doc_text.configure(state="normal")
         self.doc_text.delete("1.0", "end")
 
         if not self.current_project:
@@ -347,9 +349,11 @@ Write your story concept here. Include:
         self.btn_save.configure(state="disabled")
 
     def _load_world_bible(self) -> None:
-        """Load WORLD_BIBLE.json content into text editor."""
-        import json
+        """Load WORLD_BIBLE.json content into text editor.
 
+        Uses JSONConfigurator to be resilient to minor formatting issues
+        while still surfacing serious JSON errors to the user.
+        """
         self.world_text.configure(state="normal")
         self.world_text.delete("1.0", "end")
 
@@ -364,12 +368,35 @@ Write your story concept here. Include:
             return
 
         try:
-            with open(world_bible_path, 'r', encoding='utf-8') as f:
-                content = json.dumps(json.load(f), indent=2, ensure_ascii=False)
-            self.world_text.insert("1.0", content)
-            self.status_label.configure(text="🌍 WORLD_BIBLE.json", text_color="gray")
-            self.unsaved_changes = False
-            self.btn_save.configure(state="disabled")
+            from json_configurator import JSONConfigurator
+
+            raw = world_bible_path.read_text(encoding="utf-8")
+            configurator = JSONConfigurator(verbose=False)
+            result = configurator.repair_and_parse(raw)
+
+            if result.success and result.data is not None:
+                import json as _json
+                pretty = _json.dumps(result.data, indent=2, ensure_ascii=False)
+                self.world_text.insert("1.0", pretty)
+
+                # Indicate if repairs were applied
+                if result.repairs_applied:
+                    self.status_label.configure(
+                        text="🌍 WORLD_BIBLE.json (auto-repaired for display)",
+                        text_color="orange",
+                    )
+                else:
+                    self.status_label.configure(text="🌍 WORLD_BIBLE.json", text_color="gray")
+
+                self.unsaved_changes = False
+                self.btn_save.configure(state="disabled")
+            else:
+                # Show raw content with error message header
+                self.world_text.insert(
+                    "1.0",
+                    f"Error parsing WORLD_BIBLE.json (read-only view):\n{result.original_error or 'Unknown error'}\n\n" + raw,
+                )
+                self.status_label.configure(text="🌍 WORLD_BIBLE.json (parse error)", text_color="red")
         except Exception as e:
             self.world_text.insert("1.0", f"Error loading WORLD_BIBLE.json:\n{e}")
 
@@ -382,21 +409,33 @@ Write your story concept here. Include:
 
     def _on_save(self) -> None:
         """Save the current document."""
-        import json
 
         if not self.current_project:
             return
 
         if self.current_doc == "world":
-            # Save world bible as JSON
+            # Save world bible as JSON using JSONConfigurator for validation
+            from json_configurator import JSONConfigurator
+            import json as _json
+
             content = self.world_text.get("1.0", "end-1c")
             path = self.current_project.script_dir / "WORLD_BIBLE.json"
             try:
-                # Parse and re-format as JSON to validate
-                data = json.loads(content)
+                configurator = JSONConfigurator(verbose=False)
+                result = configurator.repair_and_parse(content)
+
+                if not result.success or result.data is None:
+                    from tkinter import messagebox
+                    messagebox.showerror(
+                        "JSON Error",
+                        f"WORLD_BIBLE.json is not valid JSON and could not be repaired automatically.\n\nError: {result.original_error}",
+                    )
+                    return
+
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with open(path, 'w', encoding='utf-8') as f:
-                    json.dump(data, f, indent=2, ensure_ascii=False)
+                    _json.dump(result.data, f, indent=2, ensure_ascii=False)
+
                 self.unsaved_changes = False
                 self.btn_save.configure(state="disabled")
                 self.status_label.configure(text="✓ Saved WORLD_BIBLE.json", text_color="green")
@@ -404,9 +443,6 @@ Write your story concept here. Include:
                     text="🌍 WORLD_BIBLE.json",
                     text_color="gray"
                 ))
-            except json.JSONDecodeError as e:
-                from tkinter import messagebox
-                messagebox.showerror("JSON Error", f"Invalid JSON format:\n{e}")
             except Exception as e:
                 from tkinter import messagebox
                 messagebox.showerror("Save Error", f"Failed to save: {e}")

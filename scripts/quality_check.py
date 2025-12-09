@@ -254,17 +254,29 @@ Provide frame-by-frame analysis with specific correction notes for any issues.""
         print(f"  [ERROR] Gemini API call failed: {e}")
         return {"frame_notes": {}, "batch_summary": f"API error: {e}"}
 
-    # Parse JSON response
+    # Parse JSON response using standardized JSONConfigurator pipeline
     try:
-        # Handle markdown code blocks
-        if "```json" in response_text:
-            response_text = response_text.split("```json")[1].split("```")[0]
-        elif "```" in response_text:
-            response_text = response_text.split("```")[1].split("```")[0]
+        from json_configurator import parse_llm_json
 
-        return json.loads(response_text.strip())
-    except json.JSONDecodeError:
-        print(f"  [WARN] Failed to parse Gemini response as JSON")
+        parsed = parse_llm_json(
+            response_text,
+            expected_keys=["frame_notes", "batch_summary"],
+            verbose=False,
+        )
+
+        if parsed is None:
+            print("  [WARN] Failed to parse Gemini response as JSON via JSONConfigurator")
+            return {"frame_notes": {}, "batch_summary": "Parse error"}
+
+        # Ensure required keys exist
+        if "frame_notes" not in parsed:
+            parsed["frame_notes"] = {}
+        if "batch_summary" not in parsed:
+            parsed["batch_summary"] = ""
+
+        return parsed
+    except Exception as e:
+        print(f"  [WARN] JSON parsing pipeline failed: {e}")
         return {"frame_notes": {}, "batch_summary": "Parse error"}
 
 

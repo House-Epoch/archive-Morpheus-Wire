@@ -300,6 +300,10 @@ STYLE REQUIREMENTS:
 - Stay TRUE to the reference subject's identity - do not alter or reimagine
 - All frames should have consistent scale and positioning"""
 
+    # Append style suffix at the END of the prompt for visual consistency
+    if style_info and style_info.get("style_suffix"):
+        prompt = f"{prompt}\n\n|| Style: {style_info['style_suffix']}"
+
     # Add prompt as text part
     parts.append({"text": prompt})
 
@@ -570,7 +574,8 @@ def archive_previous_assets(char_dir: Path, char_id: str) -> int:
 def load_world_bible_style(project_dir: Path) -> Optional[Dict]:
     """Load style information from WORLD_BIBLE.json.
 
-    Returns a dict with era, tone, genre, and visual_keywords if available.
+    Returns a dict with era, tone, genre, visual_keywords, and style_suffix if available.
+    The style_suffix is a concise phrase to append to ALL image prompts for visual consistency.
     """
     # Try to find WORLD_BIBLE.json
     world_bible_path = project_dir / "inputs" / "script" / "WORLD_BIBLE.json"
@@ -597,6 +602,31 @@ def load_world_bible_style(project_dir: Path) -> Optional[Dict]:
         if world_bible.get("genre"):
             style_info["genre"] = world_bible["genre"]
 
+        # Extract visual_style fields (new schema)
+        visual_style = world_bible.get("visual_style", {})
+        if isinstance(visual_style, dict):
+            # Get the style_suffix - this is the key field for prompt suffixing
+            if visual_style.get("style_suffix"):
+                style_info["style_suffix"] = visual_style["style_suffix"]
+            else:
+                # Build a fallback suffix from other visual_style fields
+                suffix_parts = []
+                if visual_style.get("art_direction"):
+                    suffix_parts.append(visual_style["art_direction"])
+                if visual_style.get("rendering"):
+                    suffix_parts.append(visual_style["rendering"])
+                if visual_style.get("color_palette"):
+                    suffix_parts.append(visual_style["color_palette"])
+                if visual_style.get("lighting_style"):
+                    suffix_parts.append(visual_style["lighting_style"])
+                if suffix_parts:
+                    style_info["style_suffix"] = ", ".join(suffix_parts)
+
+            # Also store individual fields for context
+            for field in ["art_direction", "rendering", "color_palette", "lighting_style"]:
+                if visual_style.get(field):
+                    style_info[field] = visual_style[field]
+
         # Collect visual keywords from all characters and locations
         visual_keywords = set()
         for char in world_bible.get("characters", []):
@@ -609,6 +639,18 @@ def load_world_bible_style(project_dir: Path) -> Optional[Dict]:
         if visual_keywords:
             # Limit to first 10 keywords to keep prompt reasonable
             style_info["visual_keywords"] = list(visual_keywords)[:10]
+
+        # If no style_suffix yet, build one from genre/tone as fallback
+        if not style_info.get("style_suffix"):
+            fallback_parts = []
+            if style_info.get("genre"):
+                genres = style_info["genre"] if isinstance(style_info["genre"], list) else [style_info["genre"]]
+                fallback_parts.extend(genres[:2])
+            if style_info.get("tone"):
+                tones = style_info["tone"] if isinstance(style_info["tone"], list) else [style_info["tone"]]
+                fallback_parts.extend(tones[:2])
+            if fallback_parts:
+                style_info["style_suffix"] = ", ".join(fallback_parts) + " style"
 
         return style_info if style_info else None
 
@@ -664,6 +706,216 @@ def find_character_in_world_bible(world_bible: Dict, folder_name: str) -> Option
     return None
 
 
+def find_location_in_world_bible(world_bible: Dict, folder_name: str) -> Optional[Dict]:
+    """Find a location in WORLD_BIBLE by matching folder name to location id or name.
+
+    Matches folder_name (e.g., 'alleyway', 'grand_bazaar') against:
+    - Location id (e.g., 'LOC_ALLEYWAY')
+    - Location name (e.g., 'The Grand Bazaar')
+    """
+    if not world_bible:
+        return None
+
+    folder_lower = folder_name.lower().replace("_", " ")
+
+    for loc in world_bible.get("locations", []):
+        # Match by id (e.g., LOC_ALLEYWAY -> alleyway)
+        loc_id = loc.get("id", "").lower().replace("loc_", "")
+        if loc_id and loc_id == folder_lower.replace(" ", "_"):
+            return loc
+        if loc_id and loc_id.replace("_", " ") == folder_lower:
+            return loc
+
+        # Match by name
+        loc_name = loc.get("name", "").lower()
+        if folder_lower in loc_name or loc_name.startswith(folder_lower):
+            return loc
+
+    return None
+
+
+# Direction mappings for location reference generation
+DIRECTION_INFO = {
+    "N": {"name": "North", "rotation_prompt": "facing north"},
+    "E": {"name": "East", "rotation_prompt": "rotated 90 degrees right, facing east"},
+    "S": {"name": "South", "rotation_prompt": "rotated 180 degrees, facing south"},
+    "W": {"name": "West", "rotation_prompt": "rotated 90 degrees left, facing west"},
+}
+
+
+def generate_directional_location_images(
+    loc_name: str,
+    loc_info: Dict,
+    output_dir: Path,
+    api_key: str,
+    style_info: Optional[Dict] = None,
+    input_images: List[Path] = None
+) -> List[Tuple[Path, str]]:
+    """Generate 4 directional reference images for a location.
+
+    Creates North, East, South, West views of the location.
+    - North is generated first from description or input images
+    - E/S/W are generated using North image as reference with rotation prompts
+
+    Args:
+        loc_name: Location name for prompts
+        loc_info: Location info from WORLD_BIBLE with directional_views
+        output_dir: Directory to save images
+        api_key: Gemini API key
+        style_info: Optional style info from WORLD_BIBLE
+        input_images: Optional list of input reference images
+
+    Returns:
+        List of (path, direction_tag) tuples for generated images
+    """
+    from nano_banana import NanoBananaClient
+
+    generated = []
+    client = NanoBananaClient(api_key=api_key, timeout=180)
+
+    # Get location details
+    description = loc_info.get("description", "")
+    atmosphere = loc_info.get("atmosphere", "")
+    visual_keywords = loc_info.get("visual_keywords", [])
+    directional_views = loc_info.get("directional_views", {})
+    period_details = loc_info.get("period_details", {})
+
+    # Build style context and get style suffix
+    style_context = ""
+    style_suffix = ""
+    if style_info:
+        parts = []
+        if style_info.get("era"):
+            parts.append(f"Era: {style_info['era']}")
+        if style_info.get("tone"):
+            tones = style_info["tone"] if isinstance(style_info["tone"], list) else [style_info["tone"]]
+            parts.append(f"Tone: {', '.join(tones)}")
+        if style_info.get("genre"):
+            genres = style_info["genre"] if isinstance(style_info["genre"], list) else [style_info["genre"]]
+            parts.append(f"Genre: {', '.join(genres)}")
+        if parts:
+            style_context = f"Style: {'; '.join(parts)}. "
+        # Get style suffix for appending to prompts
+        style_suffix = style_info.get("style_suffix", "")
+
+    visual_desc = ", ".join(visual_keywords) if visual_keywords else ""
+    arch_style = period_details.get("architecture", "")
+    lighting = period_details.get("lighting", "")
+
+    # Create folder name for output files
+    folder_name = output_dir.name
+
+    # Step 1: Generate NORTH view first
+    north_view_desc = directional_views.get("north", "")
+    north_path = output_dir / f"{folder_name}_dir_n.png"
+
+    # Build reference images for North generation
+    ref_images = []
+    if input_images:
+        for img_path in input_images[:3]:
+            data_url = encode_image_to_data_url(img_path)
+            if data_url.startswith("data:"):
+                header, b64_data = data_url.split(",", 1)
+                mime_type = header.split(":")[1].split(";")[0]
+            else:
+                mime_type = "image/jpeg"
+                b64_data = data_url
+            ref_images.append({"data": b64_data, "mime_type": mime_type})
+
+    north_prompt = f"""Create a cinematic establishing shot of "{loc_name}" facing NORTH.
+
+LOCATION: {description}
+ATMOSPHERE: {atmosphere}
+{f"NORTH VIEW: {north_view_desc}" if north_view_desc else ""}
+{f"ARCHITECTURE: {arch_style}" if arch_style else ""}
+{f"LIGHTING: {lighting}" if lighting else ""}
+{f"VISUAL DETAILS: {visual_desc}" if visual_desc else ""}
+{style_context}
+
+REQUIREMENTS:
+- Wide establishing shot showing the full environment
+- Camera facing NORTH direction
+- High quality cinematic composition
+- 16:9 aspect ratio
+- Consistent with the location's period and atmosphere"""
+
+    # Append style suffix at the END of the prompt for visual consistency
+    if style_suffix:
+        north_prompt = f"{north_prompt}\n\n|| Style: {style_suffix}"
+
+    print(f"    Generating NORTH view...")
+    try:
+        response = client.generate(north_prompt, ref_images if ref_images else None,
+                                   aspect_ratio="16:9", add_prefix=False)
+        if response.success and response.images:
+            img_bytes, _ = response.images[0]
+            north_path.write_bytes(img_bytes)
+            generated.append((north_path, f"LOC_{folder_name.upper()}_DIR_N"))
+            print(f"      ✓ Saved: {north_path.name}")
+        else:
+            print(f"      [WARN] Failed to generate NORTH view")
+            return generated
+    except Exception as e:
+        print(f"      [ERROR] NORTH generation failed: {e}")
+        return generated
+
+    # Step 2: Generate E, S, W views using NORTH as reference
+    # Encode the north image for use as reference
+    north_data_url = encode_image_to_data_url(north_path)
+    if north_data_url.startswith("data:"):
+        header, north_b64 = north_data_url.split(",", 1)
+        north_mime = header.split(":")[1].split(";")[0]
+    else:
+        north_mime = "image/png"
+        north_b64 = north_data_url
+
+    north_ref = [{"data": north_b64, "mime_type": north_mime}]
+
+    for direction in ["E", "S", "W"]:
+        dir_info = DIRECTION_INFO[direction]
+        dir_view_desc = directional_views.get(dir_info["name"].lower(), "")
+        dir_path = output_dir / f"{folder_name}_dir_{direction.lower()}.png"
+
+        # Map direction to relative rotation from north
+        if direction == "E":
+            rotation_desc = "Turn 90 degrees RIGHT from the north view"
+        elif direction == "S":
+            rotation_desc = "Turn 180 degrees from the north view (opposite direction)"
+        else:  # W
+            rotation_desc = "Turn 90 degrees LEFT from the north view"
+
+        dir_prompt = f"""Get a new angle of this scene facing {dir_info["name"].upper()}.
+
+REFERENCE: The first image shows this location facing NORTH.
+TASK: {rotation_desc} to show the {dir_info["name"]} view of the same location.
+
+{f"{dir_info['name'].upper()} VIEW: {dir_view_desc}" if dir_view_desc else ""}
+LOCATION: {description}
+{style_context}
+
+REQUIREMENTS:
+- Same location, different camera direction
+- Maintain consistent architecture, lighting, and atmosphere
+- Camera now facing {dir_info["name"].upper()}
+- High quality cinematic composition
+- 16:9 aspect ratio"""
+
+        print(f"    Generating {dir_info['name'].upper()} view...")
+        try:
+            response = client.generate(dir_prompt, north_ref, aspect_ratio="16:9", add_prefix=False)
+            if response.success and response.images:
+                img_bytes, _ = response.images[0]
+                dir_path.write_bytes(img_bytes)
+                generated.append((dir_path, f"LOC_{folder_name.upper()}_DIR_{direction}"))
+                print(f"      ✓ Saved: {dir_path.name}")
+            else:
+                print(f"      [WARN] Failed to generate {dir_info['name']} view")
+        except Exception as e:
+            print(f"      [ERROR] {dir_info['name']} generation failed: {e}")
+
+    return generated
+
+
 def generate_initial_character_images(
     char_name: str,
     char_info: Dict,
@@ -713,6 +965,9 @@ def generate_initial_character_images(
         "full body shot, standing pose, neutral background"
     ]
 
+    # Get style suffix for appending to prompts
+    style_suffix = style_info.get("style_suffix", "") if style_info else ""
+
     for i, pose in enumerate(poses[:num_images]):
         prompt = f"""Create a detailed character portrait of {char_name}.
 
@@ -731,6 +986,10 @@ REQUIREMENTS:
 - Clean background
 - Cinematic lighting
 - Professional character art style"""
+
+        # Append style suffix at the END of the prompt for visual consistency
+        if style_suffix:
+            prompt = f"{prompt}\n\n|| Style: {style_suffix}"
 
         print(f"    Generating initial image {i+1}/{num_images}: {pose.split(',')[0]}...")
 
@@ -852,8 +1111,85 @@ def process_character(char_dir: Path, api_key: str, aspect_template: Path,
         return False
 
 
-def process_project(project: ProjectConfig, force: bool = False) -> None:
-    """Process all characters in a project."""
+def process_location(loc_dir: Path, api_key: str, force: bool = False,
+                     style_info: Optional[Dict] = None,
+                     world_bible: Optional[Dict] = None) -> bool:
+    """Process a single location folder to generate 4 directional reference images.
+
+    Args:
+        loc_dir: Path to the location/environment folder
+        api_key: Gemini API key
+        force: If True, regenerate even if images exist
+        style_info: Optional style info from WORLD_BIBLE
+        world_bible: Optional full WORLD_BIBLE dict for location lookup
+
+    Returns True if directional images were generated successfully.
+    """
+    loc_id = loc_dir.name
+    loc_name = loc_id.replace("_", " ").title()
+
+    # Check for existing directional images
+    existing_dirs = []
+    for direction in ["n", "e", "s", "w"]:
+        dir_path = loc_dir / f"{loc_id}_dir_{direction}.png"
+        if dir_path.exists():
+            existing_dirs.append(direction.upper())
+
+    if len(existing_dirs) == 4 and not force:
+        print(f"[SKIP] {loc_name}: All 4 directional images exist (use --force to regenerate)")
+        return True
+
+    if existing_dirs and not force:
+        print(f"[PARTIAL] {loc_name}: Has {len(existing_dirs)}/4 directions ({', '.join(existing_dirs)})")
+
+    # Archive previous assets if force regenerating
+    if force and existing_dirs:
+        archived = archive_previous_assets(loc_dir, loc_id)
+        if archived > 0:
+            print(f"  [ARCHIVE] Moved {archived} previous asset(s) to archive/")
+
+    # Get input images
+    input_images = get_input_images(loc_dir)
+
+    # Try to find location in WORLD_BIBLE
+    loc_info = None
+    if world_bible:
+        loc_info = find_location_in_world_bible(world_bible, loc_id)
+
+    if not loc_info and not input_images:
+        print(f"[SKIP] {loc_name}: No input images and not found in WORLD_BIBLE")
+        return False
+
+    if not loc_info:
+        # Create minimal loc_info from folder name
+        loc_info = {
+            "name": loc_name,
+            "description": f"A location called {loc_name}",
+            "directional_views": {}
+        }
+
+    print(f"[GEN] {loc_name}: Generating 4 directional reference images...")
+    if input_images:
+        print(f"      Using {len(input_images)} input image(s) as reference")
+
+    # Generate directional images
+    start_time = datetime.now()
+    generated = generate_directional_location_images(
+        loc_name, loc_info, loc_dir, api_key, style_info, input_images
+    )
+    elapsed = (datetime.now() - start_time).total_seconds()
+
+    if generated:
+        print(f"  [OK] Generated {len(generated)}/4 directional images ({elapsed:.1f}s)")
+        return len(generated) == 4
+    else:
+        print(f"  [FAIL] Could not generate directional images")
+        return False
+
+
+def process_project(project: ProjectConfig, force: bool = False,
+                    skip_characters: bool = False, skip_locations: bool = False) -> None:
+    """Process all characters and locations in a project."""
 
     api_key = project.get_api_key()  # Use Gemini API key
     aspect_template = get_aspect_template_path()  # Kept for compatibility
@@ -879,45 +1215,78 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
 
     if world_bible:
         char_count = len(world_bible.get("characters", []))
-        print(f"  WORLD_BIBLE loaded: {char_count} characters defined")
+        loc_count = len(world_bible.get("locations", []))
+        print(f"  WORLD_BIBLE loaded: {char_count} characters, {loc_count} locations defined")
     print()
 
-    if not project.characters_dir.is_dir():
-        print(f"[ERROR] Characters directory not found: {project.characters_dir}")
-        return
+    char_success = 0
+    char_failed = 0
+    loc_success = 0
+    loc_failed = 0
 
-    # Process each character folder
-    success = 0
-    failed = 0
-    skipped = 0
-
-    for char_dir in sorted(project.characters_dir.iterdir()):
-        if not char_dir.is_dir():
-            continue
-
-        result = process_character(
-            char_dir, api_key, aspect_template, char_ref_template, force, style_info, world_bible
-        )
-        if result:
-            success += 1
+    # Process characters
+    if not skip_characters:
+        if not project.characters_dir.is_dir():
+            print(f"[WARN] Characters directory not found: {project.characters_dir}")
         else:
-            failed += 1
+            print(f"\n--- PROCESSING CHARACTERS ---")
+            for char_dir in sorted(project.characters_dir.iterdir()):
+                if not char_dir.is_dir():
+                    continue
+
+                result = process_character(
+                    char_dir, api_key, aspect_template, char_ref_template, force, style_info, world_bible
+                )
+                if result:
+                    char_success += 1
+                else:
+                    char_failed += 1
+
+    # Process locations/environments
+    if not skip_locations:
+        env_dir = project.project_dir / "inputs" / "environment"
+        if not env_dir.exists():
+            env_dir = project.project_dir / "environment"
+
+        if not env_dir.is_dir():
+            print(f"[WARN] Environment directory not found: {env_dir}")
+        else:
+            print(f"\n--- PROCESSING LOCATIONS (4-Directional) ---")
+            for loc_dir in sorted(env_dir.iterdir()):
+                if not loc_dir.is_dir():
+                    continue
+
+                result = process_location(
+                    loc_dir, api_key, force, style_info, world_bible
+                )
+                if result:
+                    loc_success += 1
+                else:
+                    loc_failed += 1
 
     print(f"\n{'='*60}")
-    print(f"  COMPLETE: {success} generated, {skipped} skipped, {failed} failed")
+    print(f"  COMPLETE:")
+    print(f"    Characters: {char_success} generated, {char_failed} failed")
+    print(f"    Locations:  {loc_success} generated, {loc_failed} failed")
     print(f"{'='*60}\n")
 
 
 if __name__ == "__main__":
     force = "--force" in sys.argv
+    skip_chars = "--skip-characters" in sys.argv or "--locations-only" in sys.argv
+    skip_locs = "--skip-locations" in sys.argv or "--characters-only" in sys.argv
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
 
     if not args:
-        print("Usage: python generate_characters.py <project_name> [--force]")
-        print("\nThis generates 16:9 character reference sheets at 2K using Nano Banana Pro.")
-        print("\nTo use, add input reference images to each character folder.")
-        print("Avoid reserved filenames: reference.*, reference_labeled.*, *_character_reference_sheet.*")
-        print(f"\nMax input images per character: {MAX_INPUT_REFS}")
+        print("Usage: python generate_characters.py <project_name> [options]")
+        print("\nThis generates reference images using Nano Banana Pro (Gemini 3 Pro Image):")
+        print("  - Characters: 16:9 character reference sheets at 2K")
+        print("  - Locations: 4 directional views (N/E/S/W) at 2K each")
+        print("\nOptions:")
+        print("  --force            Regenerate even if images exist")
+        print("  --characters-only  Only process characters, skip locations")
+        print("  --locations-only   Only process locations, skip characters")
+        print(f"\nMax input images per subject: {MAX_INPUT_REFS}")
         print("\nAvailable projects:")
         for p in ProjectConfig.list_projects():
             print(f"  - {p}")
@@ -926,5 +1295,5 @@ if __name__ == "__main__":
     config = ProjectConfig(args[0])
     config.print_status()
 
-    process_project(config, force=force)
+    process_project(config, force=force, skip_characters=skip_chars, skip_locations=skip_locs)
 

@@ -7,7 +7,7 @@ This script:
 3. Creates a folder per unique tag in the appropriate directory
 4. For empty folders, generates reference sheets using Nano Banana:
    - Characters: 16:9 character sheet with head/body rotations
-   - Environments: 16:9 mosaic showing environment from multiple angles
+   - Environments: 4 directional reference images (N/E/S/W) for camera continuity
 5. Labels reference sheets using the character labeler
 
 Tag Classification:
@@ -45,12 +45,46 @@ _tag_parser = TagParser()
 # Prefixes that indicate environment/location (not character)
 ENVIRONMENT_PREFIXES = ('LOC_', 'ENV_', 'LOCATION_', 'ENVIRONMENT_')
 
-# System/style tags to ignore (not characters or locations)
+# System/style tags to ignore (not content references)
+# NOTE: PROP_/PROPS_ are intentionally *not* treated as system tags so that
+# props participate in the standardized reference pipeline.
 SYSTEM_TAGS = {
     'STYLE_MOOD_REFERENCE', 'STYLE_REF', 'STYLE',
     'BRAND_LOGO', 'BRAND_LOGO_VAR', 'BRAND_PRODUCT',
-    'PROP_', 'PROPS_'
 }
+
+# Default style - only used when WORLD_BIBLE has no visual_style defined
+DEFAULT_IMAGE_STYLE = "cinematic"
+
+
+def get_project_image_style(project: "ProjectConfig") -> str:
+    """Get the default image style from WORLD_BIBLE visual_style.
+
+    Returns the art_direction or style_suffix from WORLD_BIBLE if available,
+    otherwise returns a generic default.
+    """
+    try:
+        if project.world_bible_path.exists():
+            with open(project.world_bible_path, 'r', encoding='utf-8') as f:
+                world_bible = json.load(f)
+
+            visual_style = world_bible.get("visual_style", {})
+            if isinstance(visual_style, dict):
+                # Prefer style_suffix, then art_direction
+                if visual_style.get("style_suffix"):
+                    return visual_style["style_suffix"]
+                if visual_style.get("art_direction"):
+                    return visual_style["art_direction"]
+
+            # Fallback to genre/tone if no visual_style
+            genre = world_bible.get("genre", [])
+            if genre:
+                genre_str = genre[0] if isinstance(genre, list) else genre
+                return f"cinematic {genre_str}"
+    except Exception:
+        pass
+
+    return DEFAULT_IMAGE_STYLE
 
 
 def update_world_bible_from_image_analysis(
@@ -177,7 +211,13 @@ def is_environment_tag(tag: str) -> bool:
 
 
 def is_system_tag(tag: str) -> bool:
-    """Check if a tag is a system/style tag to ignore."""
+    """Check if a tag is a system/style tag to ignore.
+
+    System tags are meta-controls (style, branding, etc.) that should not
+    create reference folders or drive world-bible-linked assets. Content
+    tags like PROP_* are handled separately so they can generate props
+    references in a standardized way.
+    """
     for sys_tag in SYSTEM_TAGS:
         if tag == sys_tag or tag.startswith(sys_tag):
             return True
@@ -216,40 +256,88 @@ def extract_tags_from_prompts(prompts_path: Path) -> Dict[str, List[str]]:
     return dict(tag_shots)
 
 
-def categorize_tags(tags: Dict[str, List[str]]) -> Tuple[Dict[str, List[str]], Dict[str, List[str]]]:
-    """Categorize tags into characters and environments.
-    
-    Returns (characters, environments) dicts.
+def get_base_location_tag(tag: str) -> str:
+    """Extract base location tag from directional variant.
+
+    Examples:
+        LOC_PARK_DIR_S -> LOC_PARK
+        LOC_COMMUNITY_PARK_DIR_N -> LOC_COMMUNITY_PARK
+        ENV_CITY_SKYLINE -> ENV_CITY_SKYLINE (no change)
     """
-    characters = {}
-    environments = {}
-    
+    import re
+    # Remove directional suffix (_DIR_N, _DIR_E, _DIR_S, _DIR_W)
+    base = re.sub(r'_DIR_[NESW]$', '', tag)
+    return base
+
+
+def categorize_tags(
+    tags: Dict[str, List[str]]
+) -> Tuple[Dict[str, List[str]], Dict[str, List[str]], Dict[str, List[str]]]:
+    """Categorize tags into characters, environments, and props.
+
+    This aligns with the standardized TagType protocol:
+    - LOC_*, ENV_*, LOCATION_*, ENVIRONMENT_* -> environments
+    - PROP_* / PROPS_*                        -> props
+    - everything else (non-system)           -> characters
+
+    Environment tags are consolidated to base locations (directional suffixes merged).
+    Tags with 0 shots are filtered out.
+
+    Returns (characters, environments, props) dicts.
+    """
+    characters: Dict[str, List[str]] = {}
+    environments: Dict[str, List[str]] = {}
+    props: Dict[str, List[str]] = {}
+
+    # First pass: collect all environment tags and consolidate to base locations
+    env_base_shots: Dict[str, List[str]] = {}
+
     for tag, shots in tags.items():
         if is_system_tag(tag):
-            continue  # Skip system tags
-        
+            continue  # Skip system/meta tags entirely
+
         if is_environment_tag(tag):
-            environments[tag] = shots
+            # Consolidate directional variants to base location
+            base_tag = get_base_location_tag(tag)
+            if base_tag not in env_base_shots:
+                env_base_shots[base_tag] = []
+            # Merge shots from all directional variants
+            for shot in shots:
+                if shot not in env_base_shots[base_tag]:
+                    env_base_shots[base_tag].append(shot)
+        elif tag.startswith('PROP_') or tag.startswith('PROPS_'):
+            # Only include props that appear in at least 1 shot
+            if len(shots) > 0:
+                props[tag] = shots
         else:
-            characters[tag] = shots
-    
-    return characters, environments
+            # Only include characters that appear in at least 1 shot
+            if len(shots) > 0:
+                characters[tag] = shots
+
+    # Filter environments to only those with shots
+    for base_tag, shots in env_base_shots.items():
+        if len(shots) > 0:
+            environments[base_tag] = shots
+
+    return characters, environments, props
 
 
 def create_reference_folders(
     project: ProjectConfig,
     characters: Dict[str, List[str]],
-    environments: Dict[str, List[str]]
-) -> Tuple[List[Path], List[Path]]:
+    environments: Dict[str, List[str]],
+    props: Dict[str, List[str]]
+) -> Tuple[List[Path], List[Path], List[Path]]:
     """Create folders for each tag in the appropriate directory.
 
     Uses unified tag_to_folder_name() to ensure consistent folder naming
     across extract and generate workflows.
 
-    Returns (created_char_folders, created_env_folders).
+    Returns (created_char_folders, created_env_folders, created_prop_folders).
     """
-    created_chars = []
-    created_envs = []
+    created_chars: List[Path] = []
+    created_envs: List[Path] = []
+    created_props: List[Path] = []
 
     # Create character folders using unified naming
     for tag in characters:
@@ -275,7 +363,19 @@ def create_reference_folders(
         else:
             print(f"  [EXISTS] Environment folder: {folder_name}/")
 
-    return created_chars, created_envs
+    # Create prop folders using unified naming
+    for tag in props:
+        folder_name = tag_to_folder_name(tag)
+        folder_path = project.props_dir / folder_name
+
+        if not folder_path.exists():
+            folder_path.mkdir(parents=True, exist_ok=True)
+            created_props.append(folder_path)
+            print(f"  [NEW] Created prop folder: {folder_name}/")
+        else:
+            print(f"  [EXISTS] Prop folder: {folder_name}/")
+
+    return created_chars, created_envs, created_props
 
 
 
@@ -344,7 +444,7 @@ def scan_folders_for_existing_media(
 
     # Scan character folders
     for tag in characters.keys():
-        folder_name = tag.lower()
+        folder_name = tag_to_folder_name(tag)
         folder_path = project.characters_dir / folder_name
         media = find_existing_media_in_folder(folder_path)
         if media:
@@ -353,12 +453,17 @@ def scan_folders_for_existing_media(
 
     # Scan environment folders
     for tag in environments.keys():
-        folder_name = tag.lower()
-        for prefix in ENVIRONMENT_PREFIXES:
-            if folder_name.startswith(prefix.lower()):
-                folder_name = folder_name[len(prefix):]
-                break
+        folder_name = tag_to_folder_name(tag)
         folder_path = project.environment_dir / folder_name
+        media = find_existing_media_in_folder(folder_path)
+        if media:
+            media_map[tag] = media
+            print(f"    [{tag}] Found {len(media)} reference image(s)")
+
+    # Scan prop folders
+    for tag in props.keys():
+        folder_name = tag_to_folder_name(tag)
+        folder_path = project.props_dir / folder_name
         media = find_existing_media_in_folder(folder_path)
         if media:
             media_map[tag] = media
@@ -500,6 +605,7 @@ def generate_tag_descriptions_with_gemini(
     project: ProjectConfig,
     characters: Dict[str, List[str]],
     environments: Dict[str, List[str]],
+    props: Dict[str, List[str]],
     existing_media: Dict[str, List[Path]] = None
 ) -> Dict[str, Dict]:
     """Use Gemini to analyze prompts (and reference images) to generate descriptions.
@@ -546,7 +652,7 @@ def generate_tag_descriptions_with_gemini(
             style_section = full_prompts[style_start:style_end].strip()
 
     # Build list of all tags with their context
-    all_tags = {}
+    all_tags: Dict[str, Dict[str, Any]] = {}
 
     for tag in characters.keys():
         context = extract_tag_context_from_prompts(prompts_path, tag)
@@ -555,6 +661,10 @@ def generate_tag_descriptions_with_gemini(
     for tag in environments.keys():
         context = extract_tag_context_from_prompts(prompts_path, tag)
         all_tags[tag] = {"type": "environment", "context": context}
+
+    for tag in props.keys():
+        context = extract_tag_context_from_prompts(prompts_path, tag)
+        all_tags[tag] = {"type": "prop", "context": context}
 
     if not all_tags:
         return {}
@@ -602,6 +712,9 @@ def save_tag_descriptions_to_config(
     """Save generated tag descriptions to character_config.json."""
     config_path = project.character_config_path
 
+    # Get default style from WORLD_BIBLE
+    default_style = get_project_image_style(project)
+
     # Default config structure
     default_config = {
         "_comment": "AUTO-GENERATED - Run character_labeler.py to regenerate.",
@@ -642,6 +755,7 @@ def save_tag_descriptions_to_config(
             config["characters"][folder_name] = {}
 
         # Update with Gemini-generated fields
+        # Use WORLD_BIBLE style as fallback if LLM didn't specify image_style
         config["characters"][folder_name].update({
             "name": desc.get("name", tag.replace("_", " ").title()),
             "full_name": desc.get("full_name", ""),
@@ -649,7 +763,7 @@ def save_tag_descriptions_to_config(
             "description": desc.get("description", ""),
             "visual_description": desc.get("visual_description", ""),
             "style_notes": desc.get("style_notes", ""),
-            "image_style": desc.get("image_style", "photorealistic live-action cinematography"),
+            "image_style": desc.get("image_style", default_style),
             "type": desc.get("type", "character"),
         })
 
@@ -670,12 +784,16 @@ def generate_character_sheet_nano_banana(
     input_images: List[Path],
     output_path: Path,
     api_key: str,
-    char_config: Dict = None
+    char_config: Dict = None,
+    default_style: str = None
 ) -> bool:
     """Generate a 16:9 character reference sheet using Nano Banana.
 
     Creates a professional character sheet with head rotations and full body views.
     Uses visual_description from char_config for text-based generation.
+
+    Args:
+        default_style: Default image style from WORLD_BIBLE (if not in char_config)
     """
     # Build parts array for Gemini API
     parts: List[Dict] = []
@@ -696,16 +814,18 @@ def generate_character_sheet_nano_banana(
     char_tag = char_name.upper().replace(' ', '_')
 
     # Get display name and descriptions from config
+    # Use default_style from WORLD_BIBLE if char_config doesn't specify image_style
+    fallback_style = default_style or DEFAULT_IMAGE_STYLE
     if char_config:
         display_name = char_config.get("name", char_name.replace('_', ' ').title())
         visual_desc = char_config.get("visual_description", "")
         style_notes = char_config.get("style_notes", "")
-        image_style = char_config.get("image_style", "photorealistic live-action cinematography")
+        image_style = char_config.get("image_style", fallback_style)
     else:
         display_name = char_name.replace('_', ' ').title()
         visual_desc = ""
         style_notes = ""
-        image_style = "photorealistic live-action cinematography"
+        image_style = fallback_style
 
     if has_images:
         figure_refs = ", ".join([f"image {i+1}" for i in range(len(input_images[:4]))])
@@ -764,7 +884,7 @@ VISUAL STYLE: {image_style}
     from nano_banana import NanoBananaClient
 
     try:
-        client = NanoBananaClient(api_key=api_key, timeout=300)
+        client = NanoBananaClient(api_key=api_key, timeout=120)
         response = client.generate(prompt, parts if parts else None, aspect_ratio="16:9", add_prefix=False)
 
         if response.success:
@@ -776,6 +896,9 @@ VISUAL STYLE: {image_style}
         print("    [ERROR] No image data in response")
         return False
 
+    except TimeoutError:
+        print(f"    [TIMEOUT] API call timed out after 120 seconds - skipping")
+        return False
     except Exception as e:
         print(f"    [ERROR] API call failed: {e}")
         return False
@@ -786,12 +909,16 @@ def generate_environment_mosaic_nano_banana(
     input_images: List[Path],
     output_path: Path,
     api_key: str,
-    env_config: Dict = None
+    env_config: Dict = None,
+    default_style: str = None
 ) -> bool:
     """Generate a 16:9 environment mosaic using Nano Banana.
 
     Creates a mosaic showing the environment from multiple angles/times of day.
     Uses visual_description from env_config for text-based generation.
+
+    Args:
+        default_style: Default image style from WORLD_BIBLE (if not in env_config)
     """
     # Build parts array for Gemini API
     parts: List[Dict] = []
@@ -812,16 +939,18 @@ def generate_environment_mosaic_nano_banana(
     env_tag = env_name.upper().replace(' ', '_')
 
     # Get display name and descriptions from config
+    # Use default_style from WORLD_BIBLE if env_config doesn't specify image_style
+    fallback_style = default_style or DEFAULT_IMAGE_STYLE
     if env_config:
         display_name = env_config.get("name", env_name.replace('_', ' ').title())
         visual_desc = env_config.get("visual_description", "")
         style_notes = env_config.get("style_notes", "")
-        image_style = env_config.get("image_style", "photorealistic live-action cinematography")
+        image_style = env_config.get("image_style", fallback_style)
     else:
         display_name = env_name.replace('_', ' ').title()
         visual_desc = ""
         style_notes = ""
-        image_style = "photorealistic live-action cinematography"
+        image_style = fallback_style
 
     if has_images:
         figure_refs = ", ".join([f"image {i+1}" for i in range(len(input_images[:4]))])
@@ -870,7 +999,7 @@ VISUAL STYLE: {image_style}
     from nano_banana import NanoBananaClient
 
     try:
-        client = NanoBananaClient(api_key=api_key, timeout=300)
+        client = NanoBananaClient(api_key=api_key, timeout=120)
         response = client.generate(prompt, parts if parts else None, aspect_ratio="16:9", add_prefix=False)
 
         if response.success:
@@ -882,6 +1011,9 @@ VISUAL STYLE: {image_style}
         print("    [ERROR] No image data in response")
         return False
 
+    except TimeoutError:
+        print(f"    [TIMEOUT] API call timed out after 120 seconds - skipping")
+        return False
     except Exception as e:
         print(f"    [ERROR] API call failed: {e}")
         return False
@@ -891,8 +1023,9 @@ def generate_reference_sheets_for_empty_folders(
     project: ProjectConfig,
     characters: Dict[str, List[str]],
     environments: Dict[str, List[str]],
+    props: Dict[str, List[str]],
     existing_media: Dict[str, List[Path]] = None
-) -> Tuple[int, int]:
+) -> Tuple[int, int, int]:
     """Generate multi-angle shots for all folders using visual descriptions from config.
 
     Uses user-provided input images if available (from existing_media or folder scan),
@@ -901,15 +1034,19 @@ def generate_reference_sheets_for_empty_folders(
     Args:
         existing_media: Dict mapping tag -> list of user-provided image paths
 
-    Returns (characters_generated, environments_generated).
+    Returns (characters_generated, environments_generated, props_generated).
     """
     api_key = project.get_api_key()
     if not api_key:
         print("  [ERROR] No API key available")
-        return 0, 0
+        return 0, 0, 0
 
     if existing_media is None:
         existing_media = {}
+
+    # Get default style from WORLD_BIBLE for consistent visual style
+    default_style = get_project_image_style(project)
+    print(f"  Using default style from WORLD_BIBLE: {default_style}")
 
     # Load character config for visual descriptions
     config_path = project.character_config_path
@@ -926,11 +1063,12 @@ def generate_reference_sheets_for_empty_folders(
 
     chars_generated = 0
     envs_generated = 0
+    props_generated = 0
 
     # Process characters
     print("\n  Processing character folders...")
     for tag in characters.keys():
-        folder_name = tag.lower()
+        folder_name = tag_to_folder_name(tag)
         folder_path = project.characters_dir / folder_name
 
         if not folder_path.exists():
@@ -975,40 +1113,47 @@ def generate_reference_sheets_for_empty_folders(
         # Define output path for the multi-angle sheet
         sheet_path = folder_path / f"{folder_name}_multi_angle.png"
 
-        if generate_character_sheet_nano_banana(folder_name, input_images, sheet_path, api_key, char_config):
+        if generate_character_sheet_nano_banana(folder_name, input_images, sheet_path, api_key, char_config, default_style):
             chars_generated += 1
 
-    # Process environments
-    print("\n  Processing environment folders...")
-    for tag in environments.keys():
-        folder_name = tag.lower()
-        for prefix in ENVIRONMENT_PREFIXES:
-            if folder_name.startswith(prefix.lower()):
-                folder_name = folder_name[len(prefix):]
-                break
+    # Process environments using 4-directional location generation
+    print("\n  Processing environment folders (4-directional)...")
 
+    # Import directional location generator from generate_characters
+    from generate_characters import generate_directional_location_images
+
+    # Load WORLD_BIBLE for location info
+    world_bible = {}
+    world_bible_path = project.script_dir / "WORLD_BIBLE.json"
+    if world_bible_path.exists():
+        try:
+            world_bible = json.loads(world_bible_path.read_text(encoding='utf-8'))
+        except Exception as e:
+            print(f"    [WARN] Could not load WORLD_BIBLE: {e}")
+
+    # Get style info from WORLD_BIBLE
+    style_info = world_bible.get("visual_style", {})
+
+    for tag in environments.keys():
+        folder_name = tag_to_folder_name(tag)
         folder_path = project.environment_dir / folder_name
 
         if not folder_path.exists():
             continue
 
-        # Check for existing reference image (skip if any complete reference exists)
-        # This includes: labeled references, multi-angle sheets, or user-provided reference images
-        skip_files = [
-            "reference_labeled.png", "reference_labeled.jpg",
-            "reference.png", "reference.jpg", "reference.jpeg", "reference.webp",
-            f"{folder_name}_environment_reference_sheet.png",
-            f"{folder_name}_multi_angle.png"
-        ]
-        existing_ref = None
-        for f in skip_files:
-            if (folder_path / f).exists():
-                existing_ref = f
-                break
+        # Check for existing directional images (N/E/S/W)
+        # Skip if all 4 directional images exist
+        existing_dirs = []
+        for direction in ["n", "e", "s", "w"]:
+            dir_path = folder_path / f"{folder_name}_dir_{direction}.png"
+            if dir_path.exists():
+                existing_dirs.append(direction.upper())
 
-        if existing_ref:
-            print(f"    [{tag}] ✓ Already has reference ({existing_ref}) - skipping")
+        if len(existing_dirs) == 4:
+            print(f"    [{tag}] ✓ All 4 directional images exist - skipping")
             continue
+        elif existing_dirs:
+            print(f"    [{tag}] Partial: {len(existing_dirs)}/4 directions ({', '.join(existing_dirs)})")
 
         # Use existing_media if available, otherwise scan folder
         input_images = existing_media.get(tag, [])
@@ -1018,6 +1163,91 @@ def generate_reference_sheets_for_empty_folders(
         # Get config for this environment
         env_config = char_configs.get(folder_name, {})
         visual_desc = env_config.get("visual_description", "")
+
+        # Build loc_info for directional generation
+        loc_info = {
+            "name": folder_name.replace("_", " ").title(),
+            "description": env_config.get("description", visual_desc),
+            "atmosphere": env_config.get("style_notes", ""),
+            "visual_keywords": [],
+            "directional_views": {},
+            "period_details": {}
+        }
+
+        # Try to find location in WORLD_BIBLE for richer info
+        locations = world_bible.get("locations", [])
+        for loc in locations:
+            if isinstance(loc, dict):
+                loc_id = loc.get("id", "").upper().replace("LOC_", "")
+                if loc_id == folder_name.upper() or folder_name.upper() in loc_id:
+                    loc_info.update({
+                        "name": loc.get("name", loc_info["name"]),
+                        "description": loc.get("description", loc_info["description"]),
+                        "atmosphere": loc.get("atmosphere", loc_info["atmosphere"]),
+                        "visual_keywords": loc.get("visual_keywords", []),
+                        "directional_views": loc.get("directional_views", {}),
+                        "period_details": loc.get("period_details", {})
+                    })
+                    break
+
+        if input_images:
+            print(f"    [{tag}] Generating 4 directional images from {len(input_images)} reference images...")
+        elif visual_desc or loc_info.get("description"):
+            print(f"    [{tag}] Generating 4 directional images from description...")
+        else:
+            print(f"    [{tag}] No images or description - skipping")
+            continue
+
+        # Generate 4 directional images (N/E/S/W)
+        try:
+            generated = generate_directional_location_images(
+                loc_name=loc_info["name"],
+                loc_info=loc_info,
+                output_dir=folder_path,
+                api_key=api_key,
+                style_info=style_info,
+                input_images=input_images
+            )
+            if generated:
+                envs_generated += 1
+                print(f"    [{tag}] ✓ Generated {len(generated)} directional images")
+        except Exception as e:
+            print(f"    [{tag}] ✗ Error generating directional images: {e}")
+
+    # Process props (currently treated like characters for sheet generation)
+    print("\n  Processing prop folders...")
+    for tag in props.keys():
+        folder_name = tag_to_folder_name(tag)
+        folder_path = project.props_dir / folder_name
+
+        if not folder_path.exists():
+            continue
+
+        # Check for existing reference image (skip if any complete reference exists)
+        skip_files = [
+            "reference_labeled.png", "reference_labeled.jpg",
+            "reference.png", "reference.jpg", "reference.jpeg", "reference.webp",
+            f"{folder_name}_prop_reference_sheet.png",
+            f"{folder_name}_multi_angle.png"
+        ]
+        existing_ref = None
+        for f in skip_files:
+            if (folder_path / f).exists():
+                existing_ref = f
+                break
+
+        if existing_ref:
+            print(f"    [{tag}]  Already has reference ({existing_ref}) - skipping")
+            continue
+
+        # Use existing_media if available, otherwise scan folder
+        input_images = existing_media.get(tag, [])
+        if not input_images:
+            input_images = find_existing_media_in_folder(folder_path)
+
+        # Get config for this prop (re-using characters section for now)
+        prop_config = char_configs.get(folder_name, {})
+        visual_desc = prop_config.get("visual_description", "")
 
         if input_images:
             print(f"    [{tag}] Generating multi-angle shot from {len(input_images)} reference images...")
@@ -1031,10 +1261,10 @@ def generate_reference_sheets_for_empty_folders(
         # Define output path for the multi-angle sheet
         sheet_path = folder_path / f"{folder_name}_multi_angle.png"
 
-        if generate_environment_mosaic_nano_banana(folder_name, input_images, sheet_path, api_key, env_config):
-            envs_generated += 1
+        if generate_character_sheet_nano_banana(folder_name, input_images, sheet_path, api_key, prop_config, default_style):
+            props_generated += 1
 
-    return chars_generated, envs_generated
+    return chars_generated, envs_generated, props_generated
 
 
 def run_character_labeler(project: ProjectConfig) -> bool:
@@ -1098,7 +1328,7 @@ def extract_characters(project: ProjectConfig, generate_sheets: bool = False) ->
 
     # Step 2: Categorize tags
     print("[STEP 2] Categorizing tags...")
-    characters, environments = categorize_tags(tags)
+    characters, environments, props = categorize_tags(tags)
 
     print(f"  Characters: {len(characters)}")
     for tag, shots in sorted(characters.items()):
@@ -1108,14 +1338,19 @@ def extract_characters(project: ProjectConfig, generate_sheets: bool = False) ->
     for tag, shots in sorted(environments.items()):
         print(f"    [{tag}] - appears in {len(shots)} shots")
 
+    print(f"\n  Props: {len(props)}")
+    for tag, shots in sorted(props.items()):
+        print(f"    [{tag}] - appears in {len(shots)} shots")
+
     # Step 3: Create folders
     print(f"\n[STEP 3] Creating reference folders...")
-    created_chars, created_envs = create_reference_folders(
-        project, characters, environments
+    created_chars, created_envs, created_props = create_reference_folders(
+        project, characters, environments, props
     )
 
     print(f"\n  Created {len(created_chars)} character folders")
     print(f"  Created {len(created_envs)} environment folders")
+    print(f"  Created {len(created_props)} prop folders")
 
     # Step 4: Generate visual descriptions using Gemini (if generating sheets)
     if generate_sheets:
@@ -1133,7 +1368,7 @@ def extract_characters(project: ProjectConfig, generate_sheets: bool = False) ->
         print(f"\n[STEP 5] Generating visual descriptions with Gemini...")
         print("  Analyzing prompts (and reference images) to create detailed descriptions...")
         descriptions = generate_tag_descriptions_with_gemini(
-            project, characters, environments, existing_media
+            project, characters, environments, props, existing_media
         )
 
         if descriptions:
@@ -1142,14 +1377,16 @@ def extract_characters(project: ProjectConfig, generate_sheets: bool = False) ->
             print("  [WARN] No descriptions generated - will skip image generation")
 
         # Step 6: Generate reference sheets using Nano Banana
-        print(f"\n[STEP 6] Generating multi-angle shots with Nano Banana...")
+        print(f"\n[STEP 6] Generating reference images with Nano Banana...")
         print("  - Characters: 16:9 multi-angle shots (head/body rotations)")
-        print("  - Environments: 16:9 multi-angle location shots (various angles/lighting)")
-        chars_gen, envs_gen = generate_reference_sheets_for_empty_folders(
-            project, characters, environments, existing_media
+        print("  - Environments: 4 directional images (N/E/S/W) for camera continuity")
+        print("  - Props: 16:9 multi-angle prop sheets (treated like characters)")
+        chars_gen, envs_gen, props_gen = generate_reference_sheets_for_empty_folders(
+            project, characters, environments, props, existing_media
         )
         print(f"\n  Generated {chars_gen} character multi-angle shots")
-        print(f"  Generated {envs_gen} environment multi-angle shots")
+        print(f"  Generated {envs_gen} environment directional sets (4 images each)")
+        print(f"  Generated {props_gen} prop multi-angle shots")
 
         # Step 7: Run character labeler to update config
         print(f"\n[STEP 7] Running character labeler...")
@@ -1181,7 +1418,7 @@ if __name__ == "__main__":
         print("  3. Populates empty folders with storyboard images")
         print("  4. Generates reference sheets using Nano Banana (with --generate-sheets):")
         print("     - Characters: 16:9 character sheets with head/body rotations")
-        print("     - Environments: 16:9 mosaic images with multiple angles/lighting")
+        print("     - Environments: 4 directional images (N/E/S/W) for camera continuity")
         print("  5. Runs character labeler to update character_config.json")
         print("  6. Reference sheets are then used by storyboard generator")
         print("\nAvailable projects:")

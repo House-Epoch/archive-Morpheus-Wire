@@ -71,6 +71,7 @@ try:
     from agentic_task_planner import TaskPlanner
     from agentic_execution_manager import ExecutionManager
     from agentic_context_integration import AgenticContextIntegration
+    from agentic_feedback_loop import FeedbackLoop
     HAS_AGENTIC = True
 except ImportError:
     HAS_AGENTIC = False
@@ -107,6 +108,66 @@ CONTEXT_ENGINE_ENABLED = ConfigManager.is_feature_enabled("context_engine")
 AGENTIC_VERBOSE = ConfigManager.is_feature_enabled("agentic_verbose")
 
 
+# ============================================================================
+#  SHOT TYPE AND SIZE CODE MAPPINGS
+# ============================================================================
+# These translate abbreviated codes from Beat Writer into full descriptions
+# for the LLM to understand and apply in prompt expansion.
+
+SHOT_TYPE_DESCRIPTIONS = {
+    "KF": "KEYFRAME - Critical story moment requiring full visual attention, the 'poster shot' for this beat",
+    "DLG": "DIALOGUE - Character speaking, focus on face, expression, and delivery",
+    "RXN": "REACTION - Character responding non-verbally, processing information or emotional shift",
+    "BRL": "B-ROLL - Establishing shot, atmosphere, environment, or transition moment",
+    "INS": "INSERT - Detail shot focusing on object, hands, props, or texture",
+    "ACT": "ACTION - Movement, physical activity, blocking change, or dynamic motion",
+    "CU-EMO": "CLOSE-UP EMOTION - Tight shot to capture emotional nuance and subtle expressions",
+    "OTS": "OVER-THE-SHOULDER - Dialogue coverage from behind one character looking at another",
+    "2SHOT": "TWO-SHOT - Both characters in frame for relationship dynamics",
+    "EST": "ESTABLISHING - Location/sequence entry shot showing geography, time, weather",
+}
+
+SHOT_SIZE_DESCRIPTIONS = {
+    "ECU": "EXTREME CLOSE-UP - Eyes only, or single detail (ring, tear, lip quiver)",
+    "CU": "CLOSE-UP - Face fills frame, intimate emotional connection",
+    "MCU": "MEDIUM CLOSE-UP - Head and shoulders, conversational distance",
+    "MS": "MEDIUM SHOT - Waist up, shows body language and gesture",
+    "MLS": "MEDIUM LONG SHOT - Knees up, character in environment context",
+    "LS": "LONG SHOT - Full body with surrounding environment",
+    "VLS": "VERY LONG SHOT - Character small in frame, environment dominant",
+    "ELS": "EXTREME LONG SHOT - Vast landscape, character as tiny figure",
+}
+
+CAMERA_MOVE_DESCRIPTIONS = {
+    "STATIC": "Static camera - locked off, no movement",
+    "PAN": "Pan - horizontal rotation on fixed axis",
+    "TILT": "Tilt - vertical rotation on fixed axis",
+    "DOLLY": "Dolly - camera moves toward or away from subject",
+    "TRACK": "Track - camera moves parallel to subject",
+    "CRANE": "Crane - vertical movement up or down",
+    "HANDHELD": "Handheld - organic, slightly unstable movement",
+    "STEADICAM": "Steadicam - smooth floating movement following action",
+    "ZOOM": "Zoom - lens focal length change (not camera movement)",
+    "PUSH": "Push in - slow dolly toward subject for emphasis",
+    "PULL": "Pull out - slow dolly away from subject for reveal",
+}
+
+
+def get_shot_type_description(code: str) -> str:
+    """Get full description for a shot type code."""
+    return SHOT_TYPE_DESCRIPTIONS.get(code.upper(), f"Unknown shot type: {code}")
+
+
+def get_shot_size_description(code: str) -> str:
+    """Get full description for a shot size code."""
+    return SHOT_SIZE_DESCRIPTIONS.get(code.upper(), f"Unknown shot size: {code}")
+
+
+def get_camera_move_description(code: str) -> str:
+    """Get full description for a camera movement code."""
+    return CAMERA_MOVE_DESCRIPTIONS.get(code.upper(), f"Camera movement: {code}")
+
+
 @dataclass
 class Shot:
     """A single shot to be expanded."""
@@ -124,6 +185,19 @@ class Shot:
     shot_size: str = "MS"            # ECU, CU, MCU, MS, MLS, LS, VLS, ELS
     camera_move: str = "STATIC"      # Camera movement
     duration: float = 3.0            # Estimated seconds
+    # Directional location tracking for visual continuity
+    camera_direction: str = ""       # N, E, S, W - camera facing direction
+    location_directions: Dict[str, str] = field(default_factory=dict)  # {loc_id: direction}
+
+    def get_cinematography_description(self) -> str:
+        """Get full textual description of shot cinematography for LLM context."""
+        parts = []
+        parts.append(f"**Shot Type:** {get_shot_type_description(self.shot_type)}")
+        parts.append(f"**Shot Size:** {get_shot_size_description(self.shot_size)}")
+        parts.append(f"**Camera Movement:** {get_camera_move_description(self.camera_move)}")
+        if self.duration != 3.0:
+            parts.append(f"**Duration:** {self.duration} seconds")
+        return "\n".join(parts)
 
     @property
     def sequence_id(self) -> str:
@@ -185,6 +259,57 @@ class ExpandedShot:
     passed: bool
     iterations: int
     judgment: Optional[JudgmentResult] = None  # Full judgment details
+
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for JSON serialization."""
+        return {
+            "shot_id": self.shot.id,
+            "shot_title": self.shot.title,
+            "analysis": self.analysis,
+            "expanded_prompt": self.expanded_prompt,
+            "metadata": self.metadata,
+            "quality_score": self.quality_score,
+            "dimension_scores": self.dimension_scores,
+            "passed": self.passed,
+            "iterations": self.iterations,
+        }
+
+
+@dataclass
+class SequenceChunk:
+    """A chunk representing one sequence (all X.* shots) for chunked processing."""
+    sequence_id: str                          # e.g., "1", "2", "3"
+    shots: List[Shot] = field(default_factory=list)
+    style: Optional[SequenceStyle] = None
+    status: str = "pending"                   # pending, in_progress, complete, failed
+    results: List[ExpandedShot] = field(default_factory=list)
+    error: Optional[str] = None
+    started_at: Optional[str] = None
+    completed_at: Optional[str] = None
+
+    @property
+    def shot_count(self) -> int:
+        return len(self.shots)
+
+    @property
+    def completed_count(self) -> int:
+        return len(self.results)
+
+    @property
+    def is_complete(self) -> bool:
+        return self.status == "complete" and len(self.results) == len(self.shots)
+
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for checkpoint serialization."""
+        return {
+            "sequence_id": self.sequence_id,
+            "shot_ids": [s.id for s in self.shots],
+            "status": self.status,
+            "completed_shot_ids": [r.shot.id for r in self.results],
+            "error": self.error,
+            "started_at": self.started_at,
+            "completed_at": self.completed_at,
+        }
 
 
 # ============================================================================
@@ -264,6 +389,23 @@ def parse_beat_up(content: str) -> List[Shot]:
         # Filter out non-character tags
         char_tags = [t for t in char_tags if not t.startswith(('LOC_', 'PROP_', 'ENV_', 'BRAND_'))]
 
+        # === EXTRACT DIRECTIONAL LOCATION TAGS ===
+        # Pattern: LOC_NAME_DIR_N, LOC_NAME_DIR_E, LOC_NAME_DIR_S, LOC_NAME_DIR_W
+        dir_loc_pattern = re.compile(r'\[LOC_([A-Z_]+)_DIR_([NESW])\]')
+        location_directions: Dict[str, str] = {}
+        camera_direction = ""
+
+        for match in dir_loc_pattern.finditer(shot_content):
+            loc_name = match.group(1).lower()
+            direction = match.group(2).lower()
+            location_directions[loc_name] = direction
+            # Use the first directional tag as the primary camera direction
+            if not camera_direction:
+                camera_direction = direction
+
+        # Also extract base location tags (without direction)
+        base_loc_tags = [t for t in loc_tags if not t.endswith(('_DIR_N', '_DIR_E', '_DIR_S', '_DIR_W'))]
+
         # === BUILD PROMPT CONTENT ===
         # Combine visual description with full content for context
         if visual_desc:
@@ -276,12 +418,14 @@ def parse_beat_up(content: str) -> List[Shot]:
             title=title,
             original_prompt=prompt_content,
             characters=[t.lower() for t in char_tags],
-            locations=[t.lower() for t in loc_tags],
+            locations=[t.lower() for t in base_loc_tags],
             props=[t.lower() for t in prop_tags],
             shot_type=shot_type,
             shot_size=shot_size,
             camera_move=camera_move,
             duration=duration,
+            camera_direction=camera_direction,
+            location_directions=location_directions,
         ))
 
     return shots
@@ -336,13 +480,30 @@ def parse_storyboard_prompts(content: str) -> List[Shot]:
         # Filter out non-character tags
         char_tags = [t for t in char_tags if not t.startswith(('LOC_', 'PROP_', 'ENV_', 'BRAND_'))]
 
+        # Extract directional location tags
+        dir_loc_pattern = re.compile(r'\[LOC_([A-Z_]+)_DIR_([NESW])\]')
+        location_directions: Dict[str, str] = {}
+        camera_direction = ""
+
+        for dir_match in dir_loc_pattern.finditer(prompt_text):
+            loc_name = dir_match.group(1).lower()
+            direction = dir_match.group(2).lower()
+            location_directions[loc_name] = direction
+            if not camera_direction:
+                camera_direction = direction
+
+        # Filter out directional suffixes from base location tags
+        base_loc_tags = [t for t in loc_tags if not t.endswith(('_DIR_N', '_DIR_E', '_DIR_S', '_DIR_W'))]
+
         shots.append(Shot(
             id=shot_id,
             title=title,
             original_prompt=prompt_text,
             characters=[t.lower() for t in char_tags],
-            locations=[t.lower() for t in loc_tags],
+            locations=[t.lower() for t in base_loc_tags],
             props=[t.lower() for t in prop_tags],
+            camera_direction=camera_direction,
+            location_directions=location_directions,
         ))
 
     return shots
@@ -633,12 +794,19 @@ def expand_shot_with_ai(
         if not config:
             raise RuntimeError("No LLM configured. Please set an API key.")
 
+    # Build cinematography description from shot codes
+    cinematography_desc = shot.get_cinematography_description()
+
     # Build the user prompt with sequence style and prior frames context
     user_prompt = f"""
 ## SHOT TO EXPAND
 
 **Shot ID:** {shot.id}
 **Title:** {shot.title}
+
+### CINEMATOGRAPHY DIRECTION (Apply these specifications):
+{cinematography_desc}
+
 **Original Description:**
 {shot.original_prompt}
 
@@ -655,12 +823,14 @@ def expand_shot_with_ai(
 ## YOUR TASK
 
 1. ANALYZE this shot's narrative intent and emotional purpose
-2. EXPAND into a comprehensive prompt covering ALL 12 visual dimensions
-3. **CRITICAL**: Apply the SEQUENCE STYLE above - use the exact color palette, mood, and lighting
-4. **CONTINUITY**: Maintain visual consistency with prior frames (character appearances, props, lighting)
-5. OUTPUT in the specified format
+2. **APPLY THE CINEMATOGRAPHY DIRECTION** - Use the shot type, size, and camera movement specified above
+3. EXPAND into a comprehensive prompt covering ALL 12 visual dimensions
+4. **CRITICAL**: Apply the SEQUENCE STYLE above - use the exact color palette, mood, and lighting
+5. **CONTINUITY**: Maintain visual consistency with prior frames (character appearances, props, lighting)
+6. OUTPUT in the specified format
 
 Remember: Write flowing prose, not bullet points. Be ruthlessly specific. Minimum 150 words.
+The shot type and size MUST be reflected in your composition (e.g., CU = face fills frame, LS = full body with environment).
 All shots in this sequence MUST share the same color palette and visual style for consistency.
 If prior frames describe a character's appearance, use the SAME description for continuity.
 """
@@ -790,6 +960,7 @@ class PrometheusDirector:
         self.agentic_agent = None
         self.task_planner = None
         self.execution_manager = None
+        self.feedback_loop = None
         self.context_engine = None
         self.agentic_integration = None
 
@@ -806,6 +977,9 @@ class PrometheusDirector:
 
                 # Initialize execution manager for parallel generation
                 self.execution_manager = ExecutionManager(verbose=AGENTIC_VERBOSE)
+
+                # Initialize feedback loop for learning and adaptation
+                self.feedback_loop = FeedbackLoop(verbose=AGENTIC_VERBOSE)
 
                 # Initialize context engine if enabled
                 if CONTEXT_ENGINE_ENABLED:
@@ -834,6 +1008,11 @@ class PrometheusDirector:
         # Sequence style tracking - ensures visual consistency within sequences
         self.sequence_styles: Dict[str, SequenceStyle] = {}
 
+        # Sequence chunking - process by sequence (1.x, 2.x, etc.) with checkpointing
+        self.sequence_chunks: Dict[str, SequenceChunk] = {}
+        self.chunks_dir = project_path / "inputs" / "script" / ".director_chunks"
+        self.checkpoint_path = self.chunks_dir / "checkpoint.json"
+
     def _judge_llm_call(self, system_prompt: str, user_prompt: str) -> str:
         """LLM call function for the judge."""
         response = generate_text(self.llm_config, user_prompt, system=system_prompt)
@@ -848,6 +1027,195 @@ class PrometheusDirector:
         """Thread-safe print."""
         with self._print_lock:
             print(*args, **kwargs)
+
+    # =========================================================================
+    #  SEQUENCE CHUNKING - Process by sequence (1.x, 2.x) with checkpointing
+    # =========================================================================
+
+    def _build_sequence_chunks(self, shots: List[Shot]) -> Dict[str, SequenceChunk]:
+        """Group shots into sequence chunks for chunked processing.
+
+        Each sequence (1.x, 2.x, 3.x) becomes a chunk that can be:
+        - Processed independently with its own style context
+        - Checkpointed for resumability
+        - Run concurrently with other sequences
+        """
+        chunks: Dict[str, SequenceChunk] = {}
+
+        for shot in shots:
+            seq_id = shot.sequence_id
+            if seq_id not in chunks:
+                chunks[seq_id] = SequenceChunk(
+                    sequence_id=seq_id,
+                    shots=[],
+                    style=self.sequence_styles.get(seq_id),
+                )
+            chunks[seq_id].shots.append(shot)
+
+        # Sort shots within each chunk
+        for chunk in chunks.values():
+            chunk.shots.sort(key=lambda s: self._shot_sort_key(s.id))
+
+        return chunks
+
+    def _save_chunk_checkpoint(self):
+        """Save current chunk progress to checkpoint file for resumability."""
+        self.chunks_dir.mkdir(parents=True, exist_ok=True)
+
+        checkpoint = {
+            "timestamp": datetime.now().isoformat(),
+            "project": self.project_path.name,
+            "model": self.llm_config.model,
+            "sequences": {}
+        }
+
+        for seq_id, chunk in self.sequence_chunks.items():
+            checkpoint["sequences"][seq_id] = chunk.to_dict()
+
+        self.checkpoint_path.write_text(json.dumps(checkpoint, indent=2), encoding="utf-8")
+
+    def _load_chunk_checkpoint(self) -> Optional[Dict]:
+        """Load checkpoint if exists, returns completed shot IDs per sequence."""
+        if not self.checkpoint_path.exists():
+            return None
+
+        try:
+            checkpoint = json.loads(self.checkpoint_path.read_text(encoding="utf-8"))
+            return checkpoint
+        except Exception as e:
+            print(f"  ⚠ Failed to load checkpoint: {e}")
+            return None
+
+    def _save_sequence_result(self, seq_id: str, result: ExpandedShot):
+        """Save individual shot result to sequence chunk file for persistence."""
+        seq_file = self.chunks_dir / f"sequence_{seq_id}.json"
+
+        # Load existing or create new
+        if seq_file.exists():
+            data = json.loads(seq_file.read_text(encoding="utf-8"))
+        else:
+            data = {"sequence_id": seq_id, "shots": []}
+
+        # Append result
+        data["shots"].append(result.to_dict())
+        data["updated_at"] = datetime.now().isoformat()
+
+        seq_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def _process_sequence_chunk(self, chunk: SequenceChunk, completed_shots: set = None) -> SequenceChunk:
+        """Process a single sequence chunk with all its shots.
+
+        Args:
+            chunk: The sequence chunk to process
+            completed_shots: Set of shot IDs already completed (for resume)
+
+        Returns:
+            Updated chunk with results
+        """
+        completed_shots = completed_shots or set()
+        chunk.status = "in_progress"
+        chunk.started_at = datetime.now().isoformat()
+
+        self._safe_print(f"\n  📦 Processing Sequence {chunk.sequence_id} ({chunk.shot_count} shots)")
+
+        # Get sequence style context
+        style_context = ""
+        if chunk.style:
+            style_context = chunk.style.to_context_string()
+        elif chunk.sequence_id in self.sequence_styles:
+            chunk.style = self.sequence_styles[chunk.sequence_id]
+            style_context = chunk.style.to_context_string()
+
+        for i, shot in enumerate(chunk.shots, 1):
+            # Skip already completed shots (resume support)
+            if shot.id in completed_shots:
+                self._safe_print(f"    ⏭ Skipping {shot.id} (already complete)")
+                continue
+
+            try:
+                # Calculate global index for display
+                global_idx = sum(1 for c in self.sequence_chunks.values()
+                                for s in c.shots
+                                if self._shot_sort_key(s.id) <= self._shot_sort_key(shot.id))
+                total = sum(c.shot_count for c in self.sequence_chunks.values())
+
+                result = self.process_shot(shot, shot_index=global_idx, total_shots=total)
+                chunk.results.append(result)
+
+                # Save result immediately for persistence
+                if not self.dry_run:
+                    self._save_sequence_result(chunk.sequence_id, result)
+                    self._save_chunk_checkpoint()
+
+                # Small delay between API calls
+                if not self.dry_run and i < len(chunk.shots):
+                    time.sleep(0.5)
+
+            except Exception as e:
+                self._safe_print(f"    ✗ Shot {shot.id} FAILED: {e}")
+                chunk.error = str(e)
+
+        chunk.status = "complete" if chunk.is_complete else "partial"
+        chunk.completed_at = datetime.now().isoformat()
+
+        return chunk
+
+    def _process_all_chunks(self, resume: bool = True):
+        """Process all sequence chunks with optional resume support.
+
+        Args:
+            resume: If True, skip already completed shots from checkpoint
+        """
+        # Load checkpoint for resume
+        completed_by_seq: Dict[str, set] = {}
+        if resume:
+            checkpoint = self._load_chunk_checkpoint()
+            if checkpoint:
+                for seq_id, seq_data in checkpoint.get("sequences", {}).items():
+                    if seq_data.get("status") == "complete":
+                        completed_by_seq[seq_id] = set(seq_data.get("completed_shot_ids", []))
+                    elif seq_data.get("completed_shot_ids"):
+                        completed_by_seq[seq_id] = set(seq_data.get("completed_shot_ids", []))
+
+                if completed_by_seq:
+                    total_completed = sum(len(s) for s in completed_by_seq.values())
+                    print(f"  📂 Resuming from checkpoint: {total_completed} shots already complete")
+
+        total_sequences = len(self.sequence_chunks)
+        completed_sequences = 0
+
+        if self.concurrent > 1 and total_sequences > 1:
+            # Concurrent processing of sequences
+            self._safe_print(f"\n  ⚡ Processing {total_sequences} sequences concurrently...")
+
+            with ThreadPoolExecutor(max_workers=min(self.concurrent, total_sequences)) as executor:
+                future_to_seq = {
+                    executor.submit(
+                        self._process_sequence_chunk,
+                        chunk,
+                        completed_by_seq.get(seq_id, set())
+                    ): seq_id
+                    for seq_id, chunk in self.sequence_chunks.items()
+                }
+
+                for future in as_completed(future_to_seq):
+                    seq_id = future_to_seq[future]
+                    try:
+                        chunk = future.result()
+                        completed_sequences += 1
+                        self._safe_print(f"\n  ✓ Sequence {seq_id} complete ({completed_sequences}/{total_sequences})")
+                    except Exception as e:
+                        self._safe_print(f"\n  ✗ Sequence {seq_id} FAILED: {e}")
+        else:
+            # Sequential processing
+            for seq_id in sorted(self.sequence_chunks.keys(), key=int):
+                chunk = self.sequence_chunks[seq_id]
+                self._process_sequence_chunk(chunk, completed_by_seq.get(seq_id, set()))
+                completed_sequences += 1
+
+        # Final checkpoint save
+        if not self.dry_run:
+            self._save_chunk_checkpoint()
 
     def _analyze_sequence_styles(self, shots: List[Shot]) -> Dict[str, SequenceStyle]:
         """Analyze shots and define consistent styles for each sequence.
@@ -1256,13 +1624,19 @@ Please generate an improved expansion that addresses all feedback points.
 Focus especially on the lowest-scoring dimensions.
 """
 
-    def process_all_shots(self, shots: List[Shot], target_shot_id: Optional[str] = None):
-        """Process all shots or a specific shot.
+    def process_all_shots(self, shots: List[Shot], target_shot_id: Optional[str] = None, resume: bool = True):
+        """Process all shots or a specific shot using sequence-level chunking.
 
-        Uses context-aware chunking:
-        - Sequences are processed with prior frame context for continuity
-        - Different sequences can run concurrently (they have different styles)
-        - Shots within a sequence are processed sequentially for continuity
+        Uses sequence-level chunking (1.x, 2.x, 3.x):
+        - Each sequence is a chunk with shared style context
+        - Sequences can run concurrently (different visual styles)
+        - Shots within a sequence run sequentially (continuity)
+        - Checkpointing enables resume on interruption
+
+        Args:
+            shots: List of shots to process
+            target_shot_id: Optional specific shot to process
+            resume: If True, resume from checkpoint if available
         """
         if target_shot_id:
             shots = [s for s in shots if s.id == target_shot_id]
@@ -1271,25 +1645,31 @@ Focus especially on the lowest-scoring dimensions.
                 return
 
         print(f"\n{'#'*60}")
-        print(f"  PROMETHEUS DIRECTOR - Processing {len(shots)} shot(s)")
+        print(f"  PROMETHEUS DIRECTOR - Sequence Chunking Mode")
         print(f"{'#'*60}")
         print(f"  Project: {self.project_path.name}")
+        print(f"  Total Shots: {len(shots)}")
         print(f"  Model: {self.llm_config.model}")
         print(f"  Concurrency: {self.concurrent} parallel sequences")
         print(f"  Dry Run: {self.dry_run}")
+        print(f"  Resume: {resume}")
         print(f"  Reasoning: {'ENABLED' if self.enable_reasoning else 'DISABLED'}")
 
-        total_shots = len(shots)
         start_time = time.time()
 
-        # STEP 1: Analyze sequence styles for visual consistency
+        # PHASE 1: Analyze sequence styles for visual consistency
         print(f"\n  📊 Phase 1: Analyzing sequence styles...")
         self.sequence_styles = self._analyze_sequence_styles(shots)
         print(f"    ✓ Defined styles for {len(self.sequence_styles)} sequences")
 
-        # Start reasoning session for the batch (once at start)
+        # PHASE 2: Build sequence chunks
+        print(f"\n  📦 Phase 2: Building sequence chunks...")
+        self.sequence_chunks = self._build_sequence_chunks(shots)
+        for seq_id, chunk in sorted(self.sequence_chunks.items(), key=lambda x: int(x[0])):
+            print(f"    Sequence {seq_id}: {chunk.shot_count} shots")
+
+        # Start reasoning session for the batch
         if self.enable_reasoning:
-            # Analyze the shot batch
             shot_types = {}
             for s in shots:
                 shot_types[s.shot_type] = shot_types.get(s.shot_type, 0) + 1
@@ -1302,28 +1682,23 @@ Focus especially on the lowest-scoring dimensions.
                     "Preserve character and location tags",
                     "Ensure cinematic quality in each prompt",
                     f"Shot composition: {shot_summary}",
-                    f"Sequence styles defined: {len(self.sequence_styles)}"
+                    f"Sequences: {len(self.sequence_chunks)} chunks"
                 ]
             )
 
-        # Responsive reasoning: Analyze shot distribution for expansion strategy
+        # Responsive reasoning
         if self.enable_reasoning:
             self._reason_batch_responsive(shots)
 
-        # Agentic planning: Plan shot expansion strategy
+        # Agentic planning
         if self.agentic_agent and self.task_planner:
-            self._plan_shot_expansion_agentic(shots)
-            print(f"\n  🔍 Batch Analysis: {analysis.conclusion[:80]}...")
+            result = self._plan_shot_expansion_agentic(shots)
+            if result.get("success") and self.verbose:
+                print(f"\n  🔍 Agentic planning complete")
 
-        # STEP 2: Process shots with context-aware chunking
-        print(f"\n  📊 Phase 2: Expanding shots with continuity context...")
-
-        if self.concurrent > 1 and len(self.sequence_styles) > 1:
-            # Concurrent processing: sequences run in parallel, shots within sequence are sequential
-            self._process_sequences_concurrent(shots, total_shots)
-        else:
-            # Sequential processing (original behavior, but with prior frame context)
-            self._process_shots_sequential(shots, total_shots)
+        # PHASE 3: Process sequence chunks with checkpointing
+        print(f"\n  🎬 Phase 3: Processing sequence chunks...")
+        self._process_all_chunks(resume=resume)
 
         elapsed = time.time() - start_time
         self.print_summary(elapsed)

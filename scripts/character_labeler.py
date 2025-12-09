@@ -191,8 +191,41 @@ Be specific and detailed. Return ONLY valid JSON."""
         return None
 
 
-def generate_style_guide_with_gemini(api_key: str, characters: Dict, project_name: str) -> Optional[str]:
-    """Use Gemini to generate a project-specific style guide based on analyzed characters."""
+def generate_style_guide_with_gemini(api_key: str, characters: Dict, project_name: str,
+                                     world_bible: Optional[Dict] = None) -> Optional[str]:
+    """Use Gemini to generate a project-specific style guide based on analyzed characters.
+
+    If WORLD_BIBLE has visual_style defined, uses that as the primary source.
+    Otherwise, generates based on character analysis.
+    """
+    # Check if WORLD_BIBLE has visual_style defined - use that as primary source
+    world_bible_style = ""
+    if world_bible:
+        visual_style = world_bible.get("visual_style", {})
+        if isinstance(visual_style, dict) and visual_style:
+            style_parts = []
+            if visual_style.get("art_direction"):
+                style_parts.append(f"Art Direction: {visual_style['art_direction']}")
+            if visual_style.get("rendering"):
+                style_parts.append(f"Rendering: {visual_style['rendering']}")
+            if visual_style.get("color_palette"):
+                style_parts.append(f"Color Palette: {visual_style['color_palette']}")
+            if visual_style.get("lighting_style"):
+                style_parts.append(f"Lighting: {visual_style['lighting_style']}")
+            if visual_style.get("style_suffix"):
+                style_parts.append(f"Style Suffix (append to all prompts): {visual_style['style_suffix']}")
+            if style_parts:
+                world_bible_style = "\n".join(style_parts)
+
+        # Also get genre and tone
+        genre = world_bible.get("genre", [])
+        tone = world_bible.get("tone", [])
+        if genre:
+            genre_str = ", ".join(genre) if isinstance(genre, list) else genre
+            world_bible_style += f"\nGenre: {genre_str}"
+        if tone:
+            tone_str = ", ".join(tone) if isinstance(tone, list) else tone
+            world_bible_style += f"\nTone: {tone_str}"
 
     # Build a summary of all characters and their styles
     char_summaries = []
@@ -200,16 +233,28 @@ def generate_style_guide_with_gemini(api_key: str, characters: Dict, project_nam
 
     for char_id, char_data in characters.items():
         style = char_data.get("style", "photorealistic")
-        styles_found.add(style)
+        # Skip generic/placeholder styles
+        if style not in ["environment", "hybrid_paradise", ""]:
+            styles_found.add(style)
         name = char_data.get("name", char_id)
         char_type = char_data.get("type", "character")
         char_summaries.append(f"- {name} ({char_type}): {style}")
 
     char_list = "\n".join(char_summaries)
-    styles_list = ", ".join(sorted(styles_found))
+    styles_list = ", ".join(sorted(styles_found)) if styles_found else "photorealistic"
+
+    # Build prompt with WORLD_BIBLE context if available
+    world_bible_context = ""
+    if world_bible_style:
+        world_bible_context = f"""
+WORLD BIBLE VISUAL STYLE (USE THIS AS PRIMARY SOURCE):
+{world_bible_style}
+
+The style guide MUST align with the WORLD_BIBLE visual style above.
+"""
 
     prompt = f"""Based on the following characters/elements for the project "{project_name}", generate a concise STYLE GUIDE for image generation.
-
+{world_bible_context}
 CHARACTERS/ELEMENTS:
 {char_list}
 
@@ -219,7 +264,7 @@ Generate a style guide in this EXACT format (fill in the bracketed sections):
 
 # STYLE GUIDE
 
-## Visual Style: [Describe the overall visual style in 3-5 words]
+## Visual Style: [Describe the overall visual style in 3-5 words - MUST match WORLD_BIBLE if provided]
 
 ### Core Principles
 - [Principle 1 about the main visual approach]
@@ -452,10 +497,18 @@ def label_character_reference(project: ProjectConfig, char_id: str, char_name: s
     if analysis:
         style = analysis.get("rendering_style", "photorealistic")
 
-    # Create labeled image
-    labeled_path = char_dir / f"reference_labeled.png"
+    # Derive canonical tag for this character
+    # char_id is like "char_leo" -> canonical tag is "CHAR_LEO"
+    if char_id.startswith("char_"):
+        canonical_tag = f"CHAR_{char_id[5:].upper()}"
+    else:
+        canonical_tag = char_id.upper()
+
+    # Create labeled image using canonical tag as filename
+    # e.g., CHAR_LEO_labeled.png instead of reference_labeled.png
+    labeled_path = char_dir / f"{canonical_tag}_labeled.png"
     label_color = (255, 0, 0)  # Red background with black text
-    if create_labeled_image(ref_image, char_name.upper(), labeled_path, label_color):
+    if create_labeled_image(ref_image, canonical_tag, labeled_path, label_color):
         print(f"  [OK] Created labeled reference: {labeled_path.name}")
     else:
         print(f"  [WARN] Failed to create labeled image")
@@ -465,7 +518,7 @@ def label_character_reference(project: ProjectConfig, char_id: str, char_name: s
     char_entry = {
         "name": char_name,
         "full_name": f"{char_name}",
-        "tags": [char_id.upper()],
+        "tags": [canonical_tag],
         "style": style,
         "style_notes": get_style_notes(style, char_name),
         "description": analysis.get("full_prompt_description", f"{char_name} - reference image provided") if analysis else f"{char_name}",
@@ -477,7 +530,7 @@ def label_character_reference(project: ProjectConfig, char_id: str, char_name: s
     }
 
     characters[char_id] = char_entry
-    tag_aliases[char_id.upper()] = char_id
+    tag_aliases[canonical_tag] = char_id
 
     # Update WORLD_BIBLE.json with the image analysis
     if analysis and (force or not existing.get("analysis")):
@@ -579,16 +632,24 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
         if analysis:
             style = analysis.get("rendering_style", "photorealistic")
 
-        # Create labeled image (this is what storyboard generation uses)
-        labeled_path = char_dir / f"reference_labeled.png"
+        # Derive canonical tag for this character
+        # char_id is like "char_leo" -> canonical tag is "CHAR_LEO"
+        if char_id.startswith("char_"):
+            canonical_tag = f"CHAR_{char_id[5:].upper()}"
+        else:
+            canonical_tag = char_id.upper()
+
+        # Create labeled image using canonical tag as filename
+        # e.g., CHAR_LEO_labeled.png instead of reference_labeled.png
+        labeled_path = char_dir / f"{canonical_tag}_labeled.png"
         label_color = (255, 0, 0)  # Red background with black text per user spec
-        create_labeled_image(ref_image, char_name.upper(), labeled_path, label_color)
+        create_labeled_image(ref_image, canonical_tag, labeled_path, label_color)
 
         # Build character entry - labeled_image is the ONLY reference for storyboard generation
         char_entry = {
             "name": char_name,
             "full_name": f"{char_name}",
-            "tags": [char_id.upper()],
+            "tags": [canonical_tag],
             "style": style,
             "style_notes": get_style_notes(style, char_name),
             "description": analysis.get("full_prompt_description", f"{char_name} - reference image provided") if analysis else f"{char_name}",
@@ -603,7 +664,7 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
         characters[char_id] = char_entry
 
         # Add tag aliases
-        tag_aliases[char_id.upper()] = char_id
+        tag_aliases[canonical_tag] = char_id
 
         # Update WORLD_BIBLE.json with the image analysis to ensure character consistency
         # This syncs the visual description from the reference image to the world bible
@@ -640,8 +701,9 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
             # Use first image as primary reference
             primary_ref = sorted(all_images)[0]
 
-            # Create labeled image for the primary reference
-            labeled_path = prop_dir / f"reference_labeled.png"
+            # Create labeled image using canonical tag as filename
+            # e.g., PROP_RIVER_STONE_labeled.png instead of reference_labeled.png
+            labeled_path = prop_dir / f"{prop_tag}_labeled.png"
             label_color = (100, 150, 255)  # Blue background for props
             create_labeled_image(primary_ref, prop_tag, labeled_path, label_color)
             print(f"  [INFO] Created labeled reference: {labeled_path.name}")
@@ -676,6 +738,7 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
 
     # Process environments folder
     # Environments support MULTIPLE reference images (different shot angles of the same location)
+    # Each directional image (N/E/S/W) gets its own labeled version with direction-specific tag
     for env_dir in project.environment_dir.iterdir():
         if not env_dir.is_dir():
             continue
@@ -683,7 +746,7 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
         env_id = env_dir.name
         env_name = env_id.replace("_", " ").title()
 
-        # Build the tag with LOC_ prefix for proper cataloging
+        # Build the base tag with LOC_ prefix for proper cataloging
         env_tag = f"LOC_{env_id.upper()}"
 
         # Collect ALL images in the environment folder as multiple angle references
@@ -700,17 +763,41 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
 
         print(f"[INFO] Processing environment: {env_name} ({len(all_images)} angle(s))")
 
+        # Label each directional image with its direction-specific tag
+        # e.g., suburban_street_dir_n.png -> LOC_SUBURBAN_STREET_DIR_N_labeled.png
+        label_color = (255, 0, 0)  # Red background with black text per user spec
+        directional_labeled = {}  # {direction: labeled_path}
+
+        for direction in ['n', 'e', 's', 'w']:
+            dir_image = env_dir / f"{env_id}_dir_{direction}.png"
+            if dir_image.exists():
+                dir_tag = f"LOC_{env_id.upper()}_DIR_{direction.upper()}"
+                # Use tag-based filename: LOC_SUBURBAN_STREET_DIR_N_labeled.png
+                labeled_path = env_dir / f"{dir_tag}_labeled.png"
+                create_labeled_image(dir_image, dir_tag, labeled_path, label_color)
+                directional_labeled[direction] = labeled_path
+                print(f"  [INFO] Created directional labeled: {labeled_path.name}")
+
+                # Add tag alias for directional tag
+                tag_aliases[dir_tag] = env_id
+
         # Determine primary reference image with priority order:
         # 1. reference.* (user-provided primary)
-        # 2. {env_id}_multi_angle.png (generated composite)
-        # 3. {env_id}_environment_reference_sheet.png (legacy)
-        # 4. First image alphabetically
+        # 2. {env_id}_dir_n.png (directional North - primary view)
+        # 3. {env_id}_multi_angle.png (generated composite - legacy)
+        # 4. {env_id}_environment_reference_sheet.png (legacy)
+        # 5. First image alphabetically
         primary_ref = None
         for ext in [".jpg", ".jpeg", ".png", ".webp"]:
             candidate = env_dir / f"reference{ext}"
             if candidate.is_file():
                 primary_ref = candidate
                 break
+        if not primary_ref:
+            # Check for directional North image (primary view in 4-directional system)
+            dir_n_path = env_dir / f"{env_id}_dir_n.png"
+            if dir_n_path.exists():
+                primary_ref = dir_n_path
         if not primary_ref:
             multi_angle_path = env_dir / f"{env_id}_multi_angle.png"
             if multi_angle_path.exists():
@@ -722,11 +809,11 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
         if not primary_ref:
             primary_ref = sorted(all_images)[0]
 
-        # Create labeled image for the primary reference
-        labeled_path = env_dir / f"reference_labeled.png"
-        label_color = (255, 0, 0)  # Red background with black text per user spec
+        # Create labeled image using canonical tag as filename
+        # e.g., LOC_SUBURBAN_STREET_labeled.png instead of reference_labeled.png
+        labeled_path = env_dir / f"{env_tag}_labeled.png"
         create_labeled_image(primary_ref, env_tag, labeled_path, label_color)
-        print(f"  [INFO] Created labeled reference: {labeled_path.name}")
+        print(f"  [INFO] Created primary labeled reference: {labeled_path.name}")
 
         # Build list of all reference images (relative paths for config)
         reference_images = []
@@ -734,19 +821,25 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
             rel_path = str(img.relative_to(project.environment_dir))
             reference_images.append(rel_path)
 
+        # Build directional_images dict for config (direction -> labeled path)
+        directional_images = {}
+        for direction, labeled in directional_labeled.items():
+            directional_images[direction] = str(labeled.relative_to(project.environment_dir))
+
         # Build environment entry with multiple reference images
         env_entry = {
             "name": env_name,
             "full_name": f"{env_name} (Environment)",
             "tags": [env_tag, env_id.upper()],  # Include both LOC_NAME and NAME for compatibility
             "category": "locations",  # Explicit category for proper handling
-            "style": "hybrid_paradise",
+            "style": "environment",  # Generic - actual style comes from WORLD_BIBLE visual_style
             "style_notes": f"Environment: {env_name} - {len(all_images)} angle reference(s)",
             "description": f"{env_name} - {len(all_images)} reference angle(s) provided",
             "reference_image": str(labeled_path.relative_to(project.environment_dir)),  # Primary labeled
             "labeled_image": str(labeled_path.relative_to(project.environment_dir)),
             "source_image": str(primary_ref.relative_to(project.environment_dir)),  # Primary unlabeled
             "reference_images": reference_images,  # ALL angle references (plural)
+            "directional_images": directional_images,  # {n: path, e: path, s: path, w: path}
             "analysis": None,
             "label_color": list(label_color)
         }
@@ -884,9 +977,19 @@ def process_project(project: ProjectConfig, force: bool = False) -> None:
                 labeled_path = img.parent / f"{img.stem}_labeled{img.suffix}"
                 create_labeled_image(img, "PRODUCT", labeled_path, (200, 100, 200))
 
+    # Load WORLD_BIBLE for style context
+    world_bible = None
+    if project.world_bible_path.exists():
+        try:
+            with open(project.world_bible_path, 'r', encoding='utf-8') as f:
+                world_bible = json.load(f)
+            print(f"[INFO] Loaded WORLD_BIBLE for style context")
+        except Exception as e:
+            print(f"[WARN] Could not load WORLD_BIBLE: {e}")
+
     # Generate project-specific style guide using Gemini
     print("\n[INFO] Generating project style guide with Gemini...")
-    style_guide = generate_style_guide_with_gemini(api_key, characters, project.project_name)
+    style_guide = generate_style_guide_with_gemini(api_key, characters, project.project_name, world_bible)
 
     if style_guide:
         print("[INFO] Style guide generated successfully")

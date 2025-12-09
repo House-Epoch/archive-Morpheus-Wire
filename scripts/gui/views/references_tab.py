@@ -888,7 +888,10 @@ class ReferencesTab(ctk.CTkFrame):
         import threading
 
         def run_single_generation():
-            from generate_characters import process_character, get_aspect_template_path, get_character_reference_template_path, load_world_bible_style, load_world_bible
+            from generate_characters import (
+                process_character, get_aspect_template_path,
+                get_character_reference_template_path, load_world_bible_style, load_world_bible
+            )
             from character_labeler import label_character_reference
             from dotenv import load_dotenv
 
@@ -907,26 +910,31 @@ class ReferencesTab(ctk.CTkFrame):
             world_bible = load_world_bible(self.current_project.project_dir)
 
             try:
-                # Step 1: Generate reference sheet
+                # Step 1: Generate reference sheet (same process for all types)
+                # process_character works for characters, environments, and props
                 success = process_character(
                     self.current_folder, api_key, aspect_template, char_ref_template,
                     force=True, style_info=style_info, world_bible=world_bible
                 )
 
                 if success:
-                    # Step 2: Label and name the reference
-                    print(f"\n  📝 Labeling reference for '{folder_name}'...")
-                    char_id = self.current_folder.name
-                    char_name = char_id.replace("_", " ").title()
+                    # Step 2: Label and name the reference (only for characters)
+                    # Props and environments don't need labeling
+                    if self.current_category == "characters":
+                        print(f"\n  📝 Labeling reference for '{folder_name}'...")
+                        char_id = self.current_folder.name
+                        char_name = char_id.replace("_", " ").title()
 
-                    label_success = label_character_reference(
-                        self.current_project, char_id, char_name, api_key
-                    )
+                        label_success = label_character_reference(
+                            self.current_project, char_id, char_name, api_key
+                        )
 
-                    if label_success:
-                        print(f"  ✓ Successfully labeled reference for '{folder_name}'")
+                        if label_success:
+                            print(f"  ✓ Successfully labeled reference for '{folder_name}'")
+                        else:
+                            print(f"  ⚠ Reference generated but labeling failed (non-critical)")
                     else:
-                        print(f"  ⚠ Reference generated but labeling failed (non-critical)")
+                        print(f"  ✓ Successfully generated {category_label} reference for '{folder_name}'")
 
                 self.after(0, lambda: self._show_single_generation_result(folder_name, success))
             except Exception as e:
@@ -1158,6 +1166,7 @@ class ReferencesTab(ctk.CTkFrame):
 
         import json
         from datetime import datetime
+        from json_configurator import JSONConfigurator
 
         world_bible_path = self.current_project.script_dir / "WORLD_BIBLE.json"
         if not world_bible_path.exists():
@@ -1168,38 +1177,86 @@ class ReferencesTab(ctk.CTkFrame):
             )
             return
 
+        # Use standardized JSON loading via JSONConfigurator
         try:
-            world_bible = json.loads(world_bible_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as e:
+            configurator = JSONConfigurator(verbose=False)
+            result = configurator.repair_and_parse(
+                world_bible_path.read_text(encoding="utf-8")
+            )
+            if not result.success or not result.data:
+                raise ValueError("Failed to parse WORLD_BIBLE.json")
+            world_bible = result.data
+        except Exception as e:
             messagebox.showerror("Parse Error", f"Failed to parse WORLD_BIBLE.json:\n{e}")
             return
 
-        # Extract names from world bible
+        # Extract names from world bible - characters
         characters = []
         for char in world_bible.get("characters", []):
             char_id = char.get("id", "")
             char_name = char.get("name", "")
-            # Convert CHAR_MEI to mei (folder name) using unified function
             folder_name = tag_to_folder_name(char_id)
             if folder_name:
                 characters.append((folder_name, char_name))
 
+        # Extract names from world bible - locations
         locations = []
         for loc in world_bible.get("locations", []):
             loc_id = loc.get("id", "")
             loc_name = loc.get("name", "")
-            # Convert LOC_PAVILION to pavilion (folder name) using unified function
             folder_name = tag_to_folder_name(loc_id)
             if folder_name:
                 locations.append((folder_name, loc_name))
 
+        # Extract names from world bible - props (NEW)
+        props = []
+        for prop in world_bible.get("props_resources", []):
+            prop_id = prop.get("id", "")
+            prop_name = prop.get("name", "")
+            folder_name = tag_to_folder_name(prop_id)
+            if folder_name:
+                props.append((folder_name, prop_name))
+
+        # MERGE with tags from Storyboard_Prompts.txt for consistency
+        # This ensures that tags from prompts are also included in the expected folders
+        storyboard_path = self.current_project.storyboard_prompts_path
+        if storyboard_path.exists():
+            try:
+                from tag_extraction import extract_tags_from_prompts, categorize_tags
+                from tag_system import tag_to_folder_name as ttfn
+
+                prompt_tags_dict = extract_tags_from_prompts(storyboard_path)
+                prompt_chars, prompt_envs, prompt_props = categorize_tags(prompt_tags_dict)
+
+                # Add character tags from prompts
+                for tag in prompt_chars:
+                    folder_name = ttfn(tag)
+                    if folder_name and not any(c[0] == folder_name for c in characters):
+                        characters.append((folder_name, tag))
+
+                # Add environment tags from prompts
+                for tag in prompt_envs:
+                    folder_name = ttfn(tag)
+                    if folder_name and not any(l[0] == folder_name for l in locations):
+                        locations.append((folder_name, tag))
+
+                # Add prop tags from prompts
+                for tag in prompt_props:
+                    folder_name = ttfn(tag)
+                    if folder_name and not any(p[0] == folder_name for p in props):
+                        props.append((folder_name, tag))
+            except Exception as e:
+                print(f"[WARN] Failed to merge prompt tags: {e}")
+
         # Get reference directories
         chars_dir = self.current_project.characters_dir
         env_dir = self.current_project.environment_dir
+        props_dir = self.current_project.props_dir
 
         # Create folders and track what was created/archived
         created_chars = []
         created_locs = []
+        created_props = []
         archived_folders = []
 
         # Create character folders
@@ -1219,6 +1276,15 @@ class ReferencesTab(ctk.CTkFrame):
             if not folder_path.exists():
                 folder_path.mkdir(parents=True, exist_ok=True)
                 created_locs.append(display_name or folder_name)
+
+        # Create prop folders (NEW)
+        props_dir.mkdir(parents=True, exist_ok=True)
+        expected_prop_folders = {p[0] for p in props}
+        for folder_name, display_name in props:
+            folder_path = props_dir / folder_name
+            if not folder_path.exists():
+                folder_path.mkdir(parents=True, exist_ok=True)
+                created_props.append(display_name or folder_name)
 
         # Archive unlisted folders
         archive_dir = self.current_project.inputs_dir / "archived"
@@ -1242,12 +1308,23 @@ class ReferencesTab(ctk.CTkFrame):
                     shutil.move(str(folder), str(archive_path))
                     archived_folders.append(f"environment/{folder.name}")
 
+        # Archive unlisted prop folders (NEW)
+        if props_dir.exists():
+            for folder in props_dir.iterdir():
+                if folder.is_dir() and folder.name not in expected_prop_folders:
+                    archive_path = archive_dir / "props" / f"{folder.name}_{timestamp}"
+                    archive_path.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(folder), str(archive_path))
+                    archived_folders.append(f"props/{folder.name}")
+
         # Build result message
         msg_parts = []
         if created_chars:
             msg_parts.append(f"✅ Created {len(created_chars)} character folder(s):\n  • " + "\n  • ".join(created_chars))
         if created_locs:
             msg_parts.append(f"✅ Created {len(created_locs)} location folder(s):\n  • " + "\n  • ".join(created_locs))
+        if created_props:
+            msg_parts.append(f"✅ Created {len(created_props)} prop folder(s):\n  • " + "\n  • ".join(created_props))
         if archived_folders:
             msg_parts.append(f"📦 Archived {len(archived_folders)} unlisted folder(s):\n  • " + "\n  • ".join(archived_folders))
         if not msg_parts:
@@ -1285,7 +1362,7 @@ class ReferencesTab(ctk.CTkFrame):
         import threading
 
         def run_extraction():
-            from extract_characters import extract_characters
+            from extract_references import extract_references
             from dotenv import load_dotenv
 
             load_dotenv()
@@ -1293,15 +1370,15 @@ class ReferencesTab(ctk.CTkFrame):
             try:
                 print("\n" + "="*60)
                 print("  GENERATE ALL REFERENCES (GUI)")
-                print("  Running extract_characters with --generate-sheets")
+                print("  Running unified extract_references with --generate-sheets")
                 print("="*60 + "\n")
 
-                extract_characters(self.current_project, generate_sheets=True)
+                extract_references(self.current_project, generate_sheets=True)
 
                 # Show result on main thread
                 self.after(0, lambda: self._show_extract_generation_complete())
             except Exception as e:
-                print(f"[ERROR] Extract characters failed: {e}")
+                print(f"[ERROR] Extract references failed: {e}")
                 self.after(0, lambda: self._show_extract_generation_error(str(e)))
 
         # Start background thread

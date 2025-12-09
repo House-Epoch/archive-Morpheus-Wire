@@ -1803,11 +1803,14 @@ class ToolExecutor:
                     # Extract tags from prompt
                     char_tags = re.findall(r'\[([A-Z][A-Z_]*)\](?!\s*-)', prompt_text)
                     loc_tags = re.findall(r'\[LOC_([A-Z_]+)\]', prompt_text)
+                    # Extract directional location tags (e.g., LOC_BAZAAR_DIR_N)
+                    dir_loc_tags = re.findall(r'\[LOC_([A-Z_]+)_DIR_([NESW])\]', prompt_text)
                     prompts[current_shot_id] = {
                         "title": current_title,
                         "prompt": prompt_text,
                         "character_tags": [t for t in char_tags if not t.startswith(('LOC_', 'PROP_', 'ENV_'))],
-                        "location_tags": loc_tags
+                        "location_tags": loc_tags,
+                        "directional_locations": [{"location": loc, "direction": dir} for loc, dir in dir_loc_tags]
                     }
 
                 current_shot_id = shot_match.group(1)
@@ -1826,11 +1829,14 @@ class ToolExecutor:
             prompt_text = ' '.join(current_prompt_lines).strip()
             char_tags = re.findall(r'\[([A-Z][A-Z_]*)\](?!\s*-)', prompt_text)
             loc_tags = re.findall(r'\[LOC_([A-Z_]+)\]', prompt_text)
+            # Extract directional location tags
+            dir_loc_tags = re.findall(r'\[LOC_([A-Z_]+)_DIR_([NESW])\]', prompt_text)
             prompts[current_shot_id] = {
                 "title": current_title,
                 "prompt": prompt_text,
                 "character_tags": [t for t in char_tags if not t.startswith(('LOC_', 'PROP_', 'ENV_'))],
-                "location_tags": loc_tags
+                "location_tags": loc_tags,
+                "directional_locations": [{"location": loc, "direction": dir} for loc, dir in dir_loc_tags]
             }
 
         return prompts
@@ -1927,6 +1933,18 @@ class ToolExecutor:
                 "mood": current.get("visual_style", {}).get("mood", "unknown")
             })
 
+            # Track directional location usage
+            if expected and expected.get("directional_locations"):
+                for dir_loc in expected.get("directional_locations", []):
+                    if "directional_location_tracking" not in analysis:
+                        analysis["directional_location_tracking"] = []
+                    analysis["directional_location_tracking"].append({
+                        "shot_id": shot_id,
+                        "location": dir_loc.get("location"),
+                        "direction": dir_loc.get("direction"),
+                        "full_tag": f"LOC_{dir_loc.get('location')}_DIR_{dir_loc.get('direction')}"
+                    })
+
             prev_analysis = img
 
         # Identify potential issues
@@ -1937,6 +1955,35 @@ class ToolExecutor:
                 "description": f"Multiple visual styles detected: {set(styles)}",
                 "severity": "medium"
             })
+
+        # Check directional location consistency within scenes
+        if "directional_location_tracking" in analysis:
+            dir_tracking = analysis["directional_location_tracking"]
+            # Group by location
+            loc_directions = {}
+            for entry in dir_tracking:
+                loc = entry.get("location")
+                if loc not in loc_directions:
+                    loc_directions[loc] = []
+                loc_directions[loc].append({
+                    "shot_id": entry.get("shot_id"),
+                    "direction": entry.get("direction")
+                })
+
+            # Check for abrupt direction changes (not reverse angles)
+            for loc, entries in loc_directions.items():
+                if len(entries) > 1:
+                    for i in range(1, len(entries)):
+                        prev_dir = entries[i-1]["direction"]
+                        curr_dir = entries[i]["direction"]
+                        # Opposite directions are valid (reverse angles)
+                        opposites = {"N": "S", "S": "N", "E": "W", "W": "E"}
+                        if prev_dir != curr_dir and curr_dir != opposites.get(prev_dir):
+                            analysis["identified_issues"].append({
+                                "type": "camera_direction_jump",
+                                "description": f"Location {loc}: Camera jumps from {prev_dir} to {curr_dir} between shots {entries[i-1]['shot_id']} and {entries[i]['shot_id']} (not a reverse angle)",
+                                "severity": "low"
+                            })
 
         for pa in analysis["prompt_accuracy"]:
             if pa.get("match_assessment") == "needs_review":
@@ -3280,6 +3327,11 @@ class GeminiAssistant:
         # Agentic components for deep reasoning and multi-tasking
         self.enable_agentic = enable_agentic and HAS_AGENTIC and AGENTIC_MODE_ENABLED
         self.agentic_agent = None
+        self.task_planner = None
+        self.reasoning_orchestrator = None
+        self.execution_manager = None
+        self.state_manager = None
+        self.feedback_loop = None
         self.context_engine = None
         self.agentic_integration = None
 
@@ -3293,6 +3345,21 @@ class GeminiAssistant:
                     name=f"Prometheus-{project.project_name}",
                     verbose=AGENTIC_VERBOSE
                 )
+
+                # Initialize task planner for goal decomposition
+                self.task_planner = TaskPlanner(verbose=AGENTIC_VERBOSE)
+
+                # Initialize reasoning orchestrator for multi-level reasoning
+                self.reasoning_orchestrator = ReasoningOrchestrator(verbose=AGENTIC_VERBOSE)
+
+                # Initialize execution manager for parallel task execution
+                self.execution_manager = ExecutionManager(verbose=AGENTIC_VERBOSE)
+
+                # Initialize state manager for conversation and context tracking
+                self.state_manager = StateManager(verbose=AGENTIC_VERBOSE)
+
+                # Initialize feedback loop for learning and adaptation
+                self.feedback_loop = FeedbackLoop(verbose=AGENTIC_VERBOSE)
 
                 # Initialize context engine if enabled
                 if CONTEXT_ENGINE_ENABLED:
@@ -3451,7 +3518,7 @@ ALL file paths you use are RELATIVE to the project root.
   - inputs/script/SHOT_LIST.md - Shot list for storyboard
   - inputs/script/Storyboard_Prompts.txt - Final storyboard prompts
   - inputs/script/WORLD_BIBLE.json - World bible with characters/locations
-- inputs/environment/ - Environment/location references
+- inputs/environment/ - Environment/location references (with directional views: _dir_n, _dir_e, _dir_s, _dir_w)
 - inputs/props/ - Prop references
 - config/ - Configuration files
   - config/character_config.json - Character tag mappings
@@ -3553,6 +3620,23 @@ ALL file paths you use are RELATIVE to the project root.
       Use when: "refresh tags", "data seems outdated", "rescan the project"
 
     **IMPORTANT: Use Omni-Mind FIRST for any tag/resource lookups - it's much faster than searching files!**
+
+13. **Directional Location Tags** - The system uses 4-directional location references for camera continuity:
+    - Each location has 4 reference images: North (_dir_n), East (_dir_e), South (_dir_s), West (_dir_w)
+    - Tags use format: [LOC_NAME_DIR_N], [LOC_NAME_DIR_E], [LOC_NAME_DIR_S], [LOC_NAME_DIR_W]
+    - The direction indicates which way the camera is FACING (what the camera sees)
+    - Example: [LOC_BAZAAR_DIR_N] means camera facing north, seeing the north view of the bazaar
+
+    **Directional Tag Usage:**
+    - Establishing shots should specify camera direction for visual consistency
+    - When characters move/turn, update directional tags accordingly
+    - Reverse angles should use opposite directions (N↔S, E↔W)
+    - WORLD_BIBLE.json contains `directional_views` with descriptions for each direction
+
+    **When reviewing storyboard prompts:**
+    - Check that directional tags are used consistently within scenes
+    - Verify camera direction matches the described action
+    - Flag shots that lack directional tags when camera orientation matters
 
 ## Guidelines:
 - Always confirm before making destructive changes (deleting files)

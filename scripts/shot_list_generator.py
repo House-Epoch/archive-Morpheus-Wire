@@ -168,6 +168,7 @@ def run_shot_list_generator(
 
     beat_up_path = project.script_dir / "Beat_Up.md"
     story_path = project.script_dir / "STORY_DOCUMENT.md"
+    world_bible_path = project.script_dir / "WORLD_BIBLE.json"
     output_path = project.script_dir / "SHOT_LIST.md"
 
     # Check for Beat_Up file
@@ -190,12 +191,60 @@ def run_shot_list_generator(
     else:
         print("  ⚠ No STORY_DOCUMENT.md found - proceeding with Beat_Up only")
 
+    # Load WORLD_BIBLE for style context
+    world_bible_context = ""
+    if world_bible_path.exists():
+        try:
+            world_bible = json.loads(world_bible_path.read_text(encoding="utf-8"))
+            style_parts = []
+
+            # Extract global style information
+            if world_bible.get("tone"):
+                tones = world_bible["tone"] if isinstance(world_bible["tone"], list) else [world_bible["tone"]]
+                style_parts.append(f"**Tone:** {', '.join(tones)}")
+            if world_bible.get("genre"):
+                genres = world_bible["genre"] if isinstance(world_bible["genre"], list) else [world_bible["genre"]]
+                style_parts.append(f"**Genre:** {', '.join(genres)}")
+            if world_bible.get("temporal_setting", {}).get("era"):
+                style_parts.append(f"**Era:** {world_bible['temporal_setting']['era']}")
+
+            # Collect visual keywords
+            all_keywords = set()
+            for char in world_bible.get("characters", []):
+                all_keywords.update(char.get("visual_keywords", []))
+            for loc in world_bible.get("locations", []):
+                all_keywords.update(loc.get("visual_keywords", []))
+            if all_keywords:
+                style_parts.append(f"**Visual Keywords:** {', '.join(list(all_keywords)[:15])}")
+
+            # Add directional location guidance
+            locations = world_bible.get("locations", [])
+            if locations:
+                style_parts.append("\n**DIRECTIONAL LOCATION TAGS:**")
+                style_parts.append("Use [LOC_NAME_DIR_N/E/S/W] tags to indicate camera facing direction:")
+                for loc in locations[:5]:  # Limit to first 5 locations
+                    loc_id = loc.get("id", "UNKNOWN")
+                    style_parts.append(f"  - {loc_id}: [{loc_id}_DIR_N], [{loc_id}_DIR_E], [{loc_id}_DIR_S], [{loc_id}_DIR_W]")
+
+            if style_parts:
+                world_bible_context = "## GLOBAL STYLE (Apply to all shots)\n" + "\n".join(style_parts) + "\n\n"
+
+            print(f"  ✓ Loaded WORLD_BIBLE.json for style context")
+        except Exception as e:
+            print(f"  ⚠ Could not load WORLD_BIBLE: {e}")
+    else:
+        print("  ⚠ No WORLD_BIBLE.json found - proceeding without style context")
+
     # Load system prompt
     print("Loading Shot List Generator prompt...")
     system_prompt = load_shot_list_prompt()
 
-    # Build user message with both story context and beat breakdown
+    # Build user message with story context, world bible style, and beat breakdown
     user_message = f"""Init SL
+
+{world_bible_context}
+
+---
 
 ## STORY DOCUMENT (Full Narrative Context)
 
@@ -221,6 +270,10 @@ Generate the complete SHOT_LIST.md with:
    - Environment and lighting details
    - Camera angle and composition
    - Emotional tone and atmosphere
+5. **DIRECTIONAL LOCATION TAGS** - Use [LOC_NAME_DIR_N/E/S/W] for all location tags:
+   - N/E/S/W indicates which direction the camera is FACING
+   - This enables correct reference image selection during storyboard generation
+   - Maintain directional continuity within scenes
 
 The output should be structured so that storyboard prompts can be generated
 CONCURRENTLY (in parallel) while maintaining visual consistency.

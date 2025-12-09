@@ -121,7 +121,8 @@ class ProjectConfig:
         self.shot_list_path = self.script_dir / "Shot_List.txt"
         self.story_document_path = self.script_dir / "STORY_DOCUMENT.md"
         self.beat_document_path = self.script_dir / "Beat_Up.md"
-        
+        self.world_bible_path = self.script_dir / "WORLD_BIBLE.json"
+
         # Output files
         self.vlm_edits_path = self.output_dir / "storyboard_vlm_edits.jsonl"
         self.vlm_progress_path = self.output_dir / "vlm_progress.json"
@@ -462,6 +463,7 @@ class SeriesChildConfig:
         self.shot_list_path = self.script_dir / "Shot_List.txt"
         self.story_document_path = self.script_dir / "STORY_DOCUMENT.md"
         self.beat_document_path = self.script_dir / "Beat_Up.md"
+        self.world_bible_path = self.script_dir / "WORLD_BIBLE.json"
 
         # Iterations directory
         self.iterations_dir = self.storyboard_images_dir / "iterations"

@@ -133,16 +133,71 @@ class CharacterManager:
 
         return char_ids
 
+    def _get_base_dir_for_entity(self, char_id: str) -> Optional[Path]:
+        """Get the appropriate base directory for an entity based on its category/type.
+
+        Returns the correct directory for characters, props, environments, or branding.
+        Checks both 'category' and 'type' fields for compatibility with different config formats.
+        """
+        char = self.config.get(char_id, {})
+        category = char.get("category", "")
+        entity_type = char.get("type", "")
+
+        # Check category first (newer format)
+        if category == "props" or entity_type == "prop":
+            return self.project.props_dir
+        elif category == "locations" or entity_type == "environment":
+            return self.project.environment_dir
+        elif category == "branding":
+            # Branding has sub-directories
+            if char_id == "brand_logo":
+                return self.project.branding_logo_dir
+            elif char_id == "brand_logo_var":
+                return self.project.branding_logo_var_dir
+            elif char_id == "brand_product":
+                return self.project.branding_products_dir
+            return self.project.branding_dir
+
+        # Check full_name for legacy entries
+        full_name = char.get("full_name", "")
+        if "(Environment)" in full_name:
+            return self.project.environment_dir
+        elif "(Prop)" in full_name:
+            return self.project.props_dir
+
+        # Check tag prefixes as last resort
+        tags = char.get("tags", [])
+        for tag in tags:
+            if tag.startswith("LOC_") or tag.startswith("ENV_"):
+                return self.project.environment_dir
+            elif tag.startswith("PROP_"):
+                return self.project.props_dir
+            elif tag.startswith("BRAND_"):
+                return self.project.branding_dir
+
+        # Default to characters
+        return self.project.characters_dir
+
     def _find_reference_file(self, char_id: str, ref_path_str: str) -> Optional[Path]:
         """Find a reference file, trying alternate naming conventions.
 
-        Checks both characters_dir and environment_dir, and tries alternate
-        naming patterns like *_multi_angle.png vs *_character_reference_sheet.png.
+        Checks characters_dir, environment_dir, and props_dir based on entity category.
+        Tries alternate naming patterns like *_multi_angle.png vs *_character_reference_sheet.png.
         """
         from pathlib import Path
 
-        # Directories to search
-        search_dirs = [self.project.characters_dir, self.project.environment_dir]
+        # Get the primary directory for this entity type
+        primary_dir = self._get_base_dir_for_entity(char_id)
+
+        # Build search order: primary dir first, then fallbacks
+        search_dirs = []
+        if primary_dir:
+            search_dirs.append(primary_dir)
+
+        # Add fallback directories (in case category is missing)
+        for fallback in [self.project.characters_dir, self.project.environment_dir, self.project.props_dir]:
+            if fallback not in search_dirs:
+                search_dirs.append(fallback)
 
         for base_dir in search_dirs:
             ref_path = base_dir / ref_path_str
@@ -192,6 +247,7 @@ class CharacterManager:
         1. character_reference_sheet (generated 16:9 sheet from Seedream 4.5)
         2. labeled_image (reference with name overlay)
         3. reference_image (original input)
+        4. Fallback: search entity folder for any image (reference_labeled.png, *_dir_n.png, etc.)
 
         Args:
             char_id: Character/entity ID
@@ -215,6 +271,43 @@ class CharacterManager:
                 if ref_path:
                     break
 
+        # Fallback: search entity folder directly if no config path found
+        if not ref_path:
+            base_dir = self._get_base_dir_for_entity(char_id)
+            if base_dir:
+                entity_folder = base_dir / char_id
+                if entity_folder.is_dir():
+                    # Get canonical tag for this entity
+                    char_data = self.config.get(char_id, {})
+                    tags = char_data.get("tags", [])
+                    canonical_tag = tags[0] if tags else None
+
+                    # Priority order for finding reference:
+                    # 1. {TAG}_labeled.png (new tag-based naming)
+                    # 2. reference_labeled.png (legacy naming)
+                    # 3. *_dir_n.png (directional north)
+                    # 4. any .png > any .jpg
+                    candidates = []
+
+                    # Add tag-based labeled file first (highest priority)
+                    if canonical_tag:
+                        candidates.append(entity_folder / f"{canonical_tag}_labeled.png")
+
+                    # Legacy naming fallback
+                    candidates.append(entity_folder / "reference_labeled.png")
+                    candidates.append(entity_folder / f"{char_id}_dir_n.png")
+
+                    # Add any other images as fallback
+                    candidates.extend(sorted(entity_folder.glob("*_labeled.png")))
+                    candidates.extend(sorted(entity_folder.glob("*.png")))
+                    candidates.extend(sorted(entity_folder.glob("*.jpg")))
+
+                    for candidate in candidates:
+                        if candidate.is_file():
+                            ref_path = candidate
+                            print(f"[CHAR] Found reference via folder scan: {ref_path.name}")
+                            break
+
         if not ref_path:
             print(f"[CHAR] Reference image not found for: {char_id}")
             return None
@@ -226,12 +319,15 @@ class CharacterManager:
         return self._encode_image(ref_path, target_aspect_ratio=aspect_ratio)
 
     def load_reference_images(self, char_id: str, aspect_ratio: str = "16:9") -> List[Dict]:
-        """Load multiple reference images for style/branding/environment entries.
+        """Load multiple reference images for style/branding entries.
 
         Used for entries with 'reference_images' (plural) like:
         - style_mood_reference: returns a single mosaic image
         - branding: returns all brand images
-        - environments/locations: returns all angle references for the location
+
+        NOTE: For locations/environments, use load_reference_image() or
+        load_directional_location_reference() instead. Locations should only
+        send ONE reference per shot (the primary or directional one).
 
         Reference images are resized to match the target aspect ratio.
 
@@ -249,25 +345,23 @@ class CharacterManager:
         if char_id == "style_mood_reference":
             return self._load_style_mosaic(aspect_ratio)
 
-        # Check for plural reference_images (branding, environments)
+        # For locations, only return the primary reference (not all angles)
+        # Directional references should be loaded via load_directional_location_reference()
+        category = char.get("category", "")
+        if category == "locations" or char_id in self.list_environments():
+            single = self.load_reference_image(char_id, aspect_ratio=aspect_ratio)
+            return [single] if single else []
+
+        # Check for plural reference_images (branding, style)
         ref_paths = char.get("reference_images", [])
         if not ref_paths:
             # Fall back to single image (with aspect ratio resizing)
             single = self.load_reference_image(char_id, aspect_ratio=aspect_ratio)
             return [single] if single else []
 
-        # Determine base directory based on char_id and category
-        category = char.get("category", "")
-        if char_id == "brand_logo":
-            base_dir = self.project.branding_logo_dir
-        elif char_id == "brand_logo_var":
-            base_dir = self.project.branding_logo_var_dir
-        elif char_id == "brand_product":
-            base_dir = self.project.branding_products_dir
-        elif category == "locations" or "(Environment)" in char.get("full_name", ""):
-            # Environment/location references are in environment_dir
-            base_dir = self.project.environment_dir
-        else:
+        # Use the centralized directory lookup
+        base_dir = self._get_base_dir_for_entity(char_id)
+        if not base_dir:
             base_dir = self.project.characters_dir
 
         images = []
@@ -286,6 +380,146 @@ class CharacterManager:
                     print(f"[CHAR] Using reference: {ref_path.name} (resized to {aspect_ratio})")
 
         return images
+
+    def parse_directional_location_tag(self, tag: str) -> Tuple[str, Optional[str]]:
+        """Parse a location tag to extract base location and direction.
+
+        Handles tags like:
+        - LOC_ALLEYWAY -> ('alleyway', None)
+        - LOC_ALLEYWAY_DIR_N -> ('alleyway', 'n')
+        - LOC_GRAND_BAZAAR_DIR_E -> ('grand_bazaar', 'e')
+
+        Returns:
+            Tuple of (base_location_id, direction) where direction is n/e/s/w or None
+        """
+        import re
+
+        tag_upper = tag.upper()
+
+        # Check for directional suffix pattern: _DIR_N, _DIR_E, _DIR_S, _DIR_W
+        dir_match = re.match(r'^(LOC_|ENV_)(.+)_DIR_([NESW])$', tag_upper)
+        if dir_match:
+            prefix = dir_match.group(1).lower()
+            base_name = dir_match.group(2).lower()
+            direction = dir_match.group(3).lower()
+            return (base_name, direction)
+
+        # No direction - just base location
+        if tag_upper.startswith('LOC_'):
+            return (tag_upper[4:].lower(), None)
+        elif tag_upper.startswith('ENV_'):
+            return (tag_upper[4:].lower(), None)
+
+        return (tag.lower(), None)
+
+    def load_directional_location_reference(self, location_id: str, direction: str,
+                                            aspect_ratio: str = "16:9") -> Optional[Dict]:
+        """Load a specific directional reference image for a location.
+
+        Prefers labeled version ({location_id}_dir_{direction}_labeled.png) over unlabeled.
+
+        Args:
+            location_id: Base location ID (e.g., 'alleyway')
+            direction: Direction code ('n', 'e', 's', 'w')
+            aspect_ratio: Target aspect ratio for resizing
+
+        Returns:
+            Encoded image dict or None if not found
+        """
+        direction = direction.lower()
+
+        # First check config for directional_images
+        char = self.config.get(location_id, {})
+        directional_images = char.get("directional_images", {})
+        if direction in directional_images:
+            dir_path = self.project.environment_dir / directional_images[direction]
+            if dir_path.is_file():
+                print(f"[CHAR] Using directional labeled: {dir_path.name} ({direction.upper()} view)")
+                return self._encode_image(dir_path, target_aspect_ratio=aspect_ratio)
+
+        # Search in environment directory
+        env_dir = self.project.environment_dir
+        if env_dir.is_dir():
+            # Check in location subfolder
+            loc_folder = env_dir / location_id
+            if loc_folder.is_dir():
+                # Build the canonical directional tag: LOC_LOCATION_ID_DIR_N
+                dir_tag = f"LOC_{location_id.upper()}_DIR_{direction.upper()}"
+
+                # Priority order for directional references:
+                # 1. {TAG}_labeled.png (new tag-based naming, e.g., LOC_ALLEYWAY_DIR_N_labeled.png)
+                # 2. {location_id}_dir_{direction}_labeled.png (legacy naming)
+                # 3. {location_id}_dir_{direction}.png (unlabeled)
+                tag_labeled_path = loc_folder / f"{dir_tag}_labeled.png"
+                if tag_labeled_path.is_file():
+                    print(f"[CHAR] Using directional labeled: {tag_labeled_path.name} ({direction.upper()} view)")
+                    return self._encode_image(tag_labeled_path, target_aspect_ratio=aspect_ratio)
+
+                # Legacy naming fallback
+                labeled_path = loc_folder / f"{location_id}_dir_{direction}_labeled.png"
+                if labeled_path.is_file():
+                    print(f"[CHAR] Using directional labeled: {labeled_path.name} ({direction.upper()} view)")
+                    return self._encode_image(labeled_path, target_aspect_ratio=aspect_ratio)
+
+                # Fall back to unlabeled
+                dir_path = loc_folder / f"{location_id}_dir_{direction}.png"
+                if dir_path.is_file():
+                    print(f"[CHAR] Using directional reference: {dir_path.name} ({direction.upper()} view)")
+                    return self._encode_image(dir_path, target_aspect_ratio=aspect_ratio)
+
+                # Also check for alternate naming patterns
+                for img_file in loc_folder.glob(f"*_DIR_{direction.upper()}_labeled.*"):
+                    if img_file.suffix.lower() in ['.png', '.jpg', '.jpeg', '.webp']:
+                        print(f"[CHAR] Using directional labeled: {img_file.name} ({direction.upper()} view)")
+                        return self._encode_image(img_file, target_aspect_ratio=aspect_ratio)
+
+                for img_file in loc_folder.glob(f"*_dir_{direction}_labeled.*"):
+                    if img_file.suffix.lower() in ['.png', '.jpg', '.jpeg', '.webp']:
+                        print(f"[CHAR] Using directional labeled: {img_file.name} ({direction.upper()} view)")
+                        return self._encode_image(img_file, target_aspect_ratio=aspect_ratio)
+
+                for img_file in loc_folder.glob(f"*_dir_{direction}.*"):
+                    if img_file.suffix.lower() in ['.png', '.jpg', '.jpeg', '.webp'] and '_labeled' not in img_file.stem:
+                        print(f"[CHAR] Using directional reference: {img_file.name} ({direction.upper()} view)")
+                        return self._encode_image(img_file, target_aspect_ratio=aspect_ratio)
+
+        return None
+
+    def get_location_reference_for_tag(self, tag: str, aspect_ratio: str = "16:9") -> Optional[Dict]:
+        """Get the appropriate reference image for a location tag.
+
+        Handles both base location tags and directional tags:
+        - [LOC_ALLEYWAY] -> returns default/north reference
+        - [LOC_ALLEYWAY_DIR_E] -> returns east-facing reference
+
+        Args:
+            tag: Location tag (with or without direction)
+            aspect_ratio: Target aspect ratio
+
+        Returns:
+            Encoded image dict or None
+        """
+        base_loc, direction = self.parse_directional_location_tag(tag)
+
+        if direction:
+            # Try to load specific directional reference
+            dir_ref = self.load_directional_location_reference(base_loc, direction, aspect_ratio)
+            if dir_ref:
+                return dir_ref
+            # Fall back to base location if directional not found
+            print(f"[CHAR] Directional reference not found for {base_loc}_{direction}, using base")
+
+        # Load base location reference (default to north if available)
+        north_ref = self.load_directional_location_reference(base_loc, 'n', aspect_ratio)
+        if north_ref:
+            return north_ref
+
+        # Fall back to standard reference image lookup
+        char_id = base_loc
+        if char_id in self.config:
+            return self.load_reference_image(char_id, aspect_ratio)
+
+        return None
 
     def _load_style_mosaic(self, aspect_ratio: str = "16:9") -> List[Dict]:
         """Load style moodboard as a single mosaic image.
@@ -449,7 +683,7 @@ class CharacterManager:
         Uses minimal text since reference images provide visual details.
         Only includes:
         - Style guide (from project config)
-        - Character name and rendering style
+        - Character name and rendering style with CANONICAL tags
         - NO detailed descriptions (reference images handle that)
         """
         context_parts = []
@@ -479,12 +713,31 @@ class CharacterManager:
             else:
                 rendering_style = style
 
-            # Concise format: just name and rendering style
+            # Use canonical tag from config if available, otherwise derive from char_id
+            # Tags list contains canonical tags like ["CHAR_LEO"], ["LOC_TOWN_PARK"]
+            tags = char.get("tags", [])
+            if tags:
+                canonical_tag = tags[0]  # First tag is the primary canonical tag
+            else:
+                # Derive canonical tag from char_id and category
+                category = char.get("category", "")
+                if category == "locations":
+                    canonical_tag = f"LOC_{char_id.upper()}"
+                elif category == "props":
+                    canonical_tag = f"PROP_{char_id.upper()}"
+                elif category == "branding":
+                    canonical_tag = f"BRAND_{char_id.upper()}"
+                elif char_id.startswith("char_"):
+                    canonical_tag = f"CHAR_{char_id[5:].upper()}"
+                else:
+                    canonical_tag = char_id.upper().replace(" ", "_")
+
+            # Concise format: canonical tag and rendering style
             # Reference images provide all visual details
             if rendering_style:
-                char_lines.append(f"- **[{name.upper()}]**: {rendering_style}")
+                char_lines.append(f"- **[{canonical_tag}]**: {rendering_style}")
             else:
-                char_lines.append(f"- **[{name.upper()}]**")
+                char_lines.append(f"- **[{canonical_tag}]**")
 
         if char_lines:
             context_parts.append("\n---\n\n## CHARACTERS\n\n" + "\n".join(char_lines) + "\n\n*(See reference images for visual details)*")
@@ -493,11 +746,13 @@ class CharacterManager:
             return "\n".join(context_parts) + "\n\n---\n\n## SHOT\n\n"
         return ""
 
-    def get_shot_tags(self, prompt: str) -> Dict[str, List[str]]:
+    def get_shot_tags(self, prompt: str) -> Dict[str, List]:
         """Extract and categorize all tags from a shot prompt.
 
-        Returns dict with keys: characters, locations, props, branding, style
-        Each value is a list of character IDs (lowercase) that were detected.
+        Returns dict with keys: characters, locations, props, branding, style, location_directions
+        - characters, props, branding, style: lists of character IDs (lowercase)
+        - locations: list of character IDs (lowercase)
+        - location_directions: dict mapping location_id -> direction (n/e/s/w)
 
         Uses canonical TagParser for consistent tag extraction.
         """
@@ -510,28 +765,50 @@ class CharacterManager:
             'locations': [],
             'props': [],
             'branding': [],
-            'style': []
+            'style': [],
+            'location_directions': {}  # {location_id: direction}
         }
 
         for tag in found_tags:
             tag_upper = tag.name.upper()
             tag_lower = tag.name.lower()
 
+            # Check for directional location tag first (e.g., LOC_ALLEYWAY_DIR_N)
+            base_loc, direction = self.parse_directional_location_tag(tag_upper)
+
             # Check if this tag exists in our config
             char_id = self.tag_aliases.get(tag_upper, tag_lower)
+
+            # For directional tags, also check the base location
+            if direction and base_loc:
+                # Try to find the base location in config
+                if base_loc not in self.config:
+                    # Check if there's an alias for the base location
+                    base_tag = f"LOC_{base_loc.upper()}"
+                    char_id = self.tag_aliases.get(base_tag, base_loc)
+                else:
+                    char_id = base_loc
+
+                # Store the direction for this location
+                categorized['location_directions'][char_id] = direction
+
             char_config = self.config.get(char_id, {})
 
             # Use category from config if available
             category = char_config.get('category', None)
 
             if category:
-                if category in categorized:
+                if category in categorized and category != 'location_directions':
                     categorized[category].append(char_id)
+                elif category == 'locations':
+                    categorized['locations'].append(char_id)
                 else:
                     categorized['characters'].append(char_id)
             elif tag_upper == 'STYLE_MOOD_REFERENCE':
                 categorized['style'].append('style_mood_reference')
             elif tag_upper.startswith('LOC_') or tag_upper.startswith('ENV_'):
+                # Handle directional location tags (e.g., LOC_ALLEYWAY_DIR_N)
+                # These are still locations, just with direction info
                 categorized['locations'].append(char_id)
             elif tag_upper.startswith('PROP_') or tag_upper.startswith('ITEM_'):
                 categorized['props'].append(char_id)
@@ -541,9 +818,10 @@ class CharacterManager:
                 # Default to character
                 categorized['characters'].append(char_id)
 
-        # Remove duplicates while preserving order
+        # Remove duplicates while preserving order (except location_directions which is a dict)
         for key in categorized:
-            categorized[key] = list(dict.fromkeys(categorized[key]))
+            if key != 'location_directions':
+                categorized[key] = list(dict.fromkeys(categorized[key]))
 
         return categorized
 
@@ -708,11 +986,24 @@ class CharacterManager:
         if include_moodboard and "style_mood_reference" in self.config and "style_mood_reference" not in char_ids:
             char_ids.append("style_mood_reference")
 
+        # Get location directions from shot tags
+        location_directions = shot_tags.get('location_directions', {})
+
         ref_images = []
         for char_id in char_ids:
             char = self.config.get(char_id, {})
             if not char:
                 continue
+
+            # Check if this is a location with a specific direction
+            if char_id in location_directions:
+                direction = location_directions[char_id]
+                dir_ref = self.load_directional_location_reference(char_id, direction, aspect_ratio)
+                if dir_ref:
+                    ref_images.append(dir_ref)
+                    continue
+                # Fall through to standard loading if directional not found
+
             # Check if this entry has multiple reference images (style/branding)
             if char.get("reference_images"):
                 # Pass aspect ratio for mosaic generation and resizing

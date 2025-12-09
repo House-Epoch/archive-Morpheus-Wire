@@ -63,6 +63,14 @@ try:
 except ImportError:
     HAS_CHUNKING = False
 
+# Import agentic components for reasoning and feedback
+try:
+    from agentic_feedback_loop import FeedbackLoop
+    from agentic_state_manager import StateManager
+    HAS_AGENTIC = True
+except ImportError:
+    HAS_AGENTIC = False
+
 # Chunking configuration for prompt generation
 CHUNK_CONFIG = {
     "max_chunk_tokens": 1500,       # Target tokens per chunk
@@ -123,6 +131,59 @@ class ShotPrompt:
     colors: str
     style: str
     tags: List[str]
+
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for JSON serialization."""
+        return {
+            "shot_id": self.shot_id,
+            "title": self.title,
+            "prompt": self.prompt,
+            "aspect_ratio": self.aspect_ratio,
+            "mood": self.mood,
+            "colors": self.colors,
+            "style": self.style,
+            "tags": self.tags,
+        }
+
+
+@dataclass
+class FrameChunk:
+    """A single frame chunk for per-frame processing with checkpointing."""
+    shot_id: str                              # e.g., "1.1", "1.2a"
+    title: str
+    original_prompt: str                      # Input prompt from Director
+    status: str = "pending"                   # pending, in_progress, complete, failed
+    refined_prompt: Optional[str] = None      # Output after refinement
+    validation_passed: bool = False
+    validation_errors: List[str] = None
+    started_at: Optional[str] = None
+    completed_at: Optional[str] = None
+
+    def __post_init__(self):
+        if self.validation_errors is None:
+            self.validation_errors = []
+
+    @property
+    def sequence_id(self) -> str:
+        """Extract sequence number (1 from 1.1, 1.2a, etc.)."""
+        match = re.match(r'(\d+)\.', self.shot_id)
+        return match.group(1) if match else "1"
+
+    @property
+    def is_complete(self) -> bool:
+        return self.status == "complete" and self.refined_prompt is not None
+
+    def to_dict(self) -> Dict:
+        """Convert to dictionary for checkpoint serialization."""
+        return {
+            "shot_id": self.shot_id,
+            "title": self.title,
+            "status": self.status,
+            "validation_passed": self.validation_passed,
+            "validation_errors": self.validation_errors,
+            "started_at": self.started_at,
+            "completed_at": self.completed_at,
+        }
 
 
 # =============================================================================
@@ -382,10 +443,11 @@ You are a continuity supervisor. Your task is to validate and correct tags again
 2. **Add Missing Tags**: Insert tags for World Bible elements that appear but aren't tagged
 3. **Correct Tag Format**: Ensure tags follow the standard format:
    - Characters: [CHAR_NAME] or [NAME] (uppercase, underscores)
-   - Locations: [LOC_NAME] or [ENV_NAME]
+   - Locations: [LOC_NAME_DIR_X] with directional suffix (N/E/S/W based on camera facing)
    - Props: [PROP_NAME]
    - Brands: [BRAND_NAME]
 4. **Maintain Consistency**: Same entity = same tag throughout all prompts
+5. **Directional Location Tags**: Use [LOC_NAME_DIR_N/E/S/W] to indicate camera facing direction
 
 ## WORLD BIBLE REFERENCE
 
@@ -394,10 +456,13 @@ You are a continuity supervisor. Your task is to validate and correct tags again
 ## TAG VALIDATION RULES
 
 1. Every character mentioned must have their World Bible tag
-2. Every location must have its [LOC_*] or [ENV_*] tag
+2. Every location must have a DIRECTIONAL tag: [LOC_NAME_DIR_N], [LOC_NAME_DIR_E], [LOC_NAME_DIR_S], or [LOC_NAME_DIR_W]
+   - N/E/S/W indicates which direction the camera is FACING
+   - This enables correct reference image selection during storyboard generation
 3. Key props from World Bible must be tagged when they appear
 4. Tags must be placed at the START of the element they reference
 5. Character descriptions must match World Bible visual keywords
+6. Maintain directional continuity within scenes
 
 ## INPUT FORMAT
 
@@ -410,9 +475,10 @@ Add or correct tags as needed. Keep all metadata unchanged.
 
 For each prompt:
 1. Check all character references against World Bible - add/correct tags
-2. Check all location references - add/correct [LOC_*] tags
+2. Check all location references - add/correct [LOC_*_DIR_X] directional tags
 3. Check all prop references - add [PROP_*] tags for World Bible props
-4. Verify visual descriptions align with World Bible keywords"""
+4. Verify visual descriptions align with World Bible keywords
+5. Ensure location tags include directional suffix (N/E/S/W)"""
 
 
 def load_prompt_configurator_prompt() -> str:
@@ -557,6 +623,20 @@ class PromptConfigurator:
             verbose=True
         )
 
+        # Agentic components for feedback and state management
+        self.feedback_loop = None
+        self.state_manager = None
+
+        if HAS_AGENTIC:
+            try:
+                self.feedback_loop = FeedbackLoop(verbose=True)
+                self.state_manager = StateManager(verbose=True)
+                print("  ✓ Agentic components initialized (FeedbackLoop, StateManager)")
+            except Exception as e:
+                print(f"  ⚠ Agentic components init failed: {e}")
+                self.feedback_loop = None
+                self.state_manager = None
+
         # Chunked generation for token-safe prompt building
         self.chunk_manager = None
         self.chunk_validator = None
@@ -564,23 +644,26 @@ class PromptConfigurator:
 
         if HAS_CHUNKING and self.enable_chunked_generation:
             try:
-                chunks_dir = project.project_dir / "chunks"
+                # ChunkManager expects: project_path, document_type, chunk_dir (optional), validator (optional)
                 self.chunk_manager = ChunkManager(
-                    chunks_dir=chunks_dir,
-                    max_chunk_tokens=CHUNK_CONFIG["max_chunk_tokens"],
-                    min_chunk_tokens=CHUNK_CONFIG["min_chunk_tokens"],
-                    overlap_tokens=CHUNK_CONFIG["overlap_tokens"],
-                    verbose=True
+                    project_path=project.project_dir,
+                    document_type="storyboard_prompts",
+                    chunk_dir=project.project_dir / "chunks" / "storyboard_prompts"
                 )
                 self.chunk_validator = ChunkValidator(
-                    llm_call_fn=self._validator_llm_call,
-                    verbose=True
+                    strict_mode=True,
+                    use_llm=True
                 )
                 print("  ✓ Chunked generation initialized")
             except Exception as e:
                 print(f"  ⚠ Chunked generation init failed: {e}")
                 self.chunk_manager = None
                 self.chunk_validator = None
+
+        # Frame-level chunking - process per-frame with checkpointing
+        self.frame_chunks: Dict[str, FrameChunk] = {}
+        self.frames_dir = project.script_dir / ".configurator_frames"
+        self.frame_checkpoint_path = self.frames_dir / "checkpoint.json"
 
     def _validator_llm_call(self, prompt: str) -> str:
         """LLM call for chunk validation (uses Claude Haiku)."""
@@ -621,6 +704,280 @@ class PromptConfigurator:
     def _reasoning_llm_call(self, system_prompt: str, user_prompt: str) -> str:
         """LLM call function for the reasoning engine."""
         return self._call_llm(system_prompt, user_prompt)
+
+    # =========================================================================
+    #  FRAME-LEVEL CHUNKING - Process per-frame with checkpointing
+    # =========================================================================
+
+    def _parse_director_to_frames(self, director_content: str) -> Dict[str, FrameChunk]:
+        """Parse Director_Expanded.md into individual frame chunks.
+
+        Each shot becomes a FrameChunk that can be processed independently
+        with its own validation and checkpointing.
+        """
+        frames: Dict[str, FrameChunk] = {}
+
+        # Pattern to match shots in Director_Expanded.md format
+        shot_pattern = r'#### SHOT (\d+\.\d+[a-z]?)\s*[-–—|:]\s*(.+?)\n(.*?)(?=#### SHOT|\Z)'
+        matches = re.findall(shot_pattern, director_content, re.DOTALL)
+
+        for shot_id, title, content in matches:
+            frames[shot_id] = FrameChunk(
+                shot_id=shot_id.strip(),
+                title=title.strip(),
+                original_prompt=content.strip(),
+                status="pending"
+            )
+
+        return frames
+
+    def _save_frame_checkpoint(self):
+        """Save current frame progress to checkpoint file for resumability."""
+        self.frames_dir.mkdir(parents=True, exist_ok=True)
+
+        checkpoint = {
+            "timestamp": datetime.now().isoformat(),
+            "project": self.project.project_name,
+            "total_frames": len(self.frame_chunks),
+            "frames": {}
+        }
+
+        for shot_id, frame in self.frame_chunks.items():
+            checkpoint["frames"][shot_id] = frame.to_dict()
+
+        self.frame_checkpoint_path.write_text(json.dumps(checkpoint, indent=2), encoding="utf-8")
+
+    def _load_frame_checkpoint(self) -> Optional[Dict]:
+        """Load checkpoint if exists, returns completed frame IDs."""
+        if not self.frame_checkpoint_path.exists():
+            return None
+
+        try:
+            checkpoint = json.loads(self.frame_checkpoint_path.read_text(encoding="utf-8"))
+            return checkpoint
+        except Exception as e:
+            print(f"  ⚠ Failed to load frame checkpoint: {e}")
+            return None
+
+    def _save_frame_result(self, frame: FrameChunk):
+        """Save individual frame result to file for persistence."""
+        frame_file = self.frames_dir / f"frame_{frame.shot_id.replace('.', '_')}.json"
+
+        data = {
+            "shot_id": frame.shot_id,
+            "title": frame.title,
+            "original_prompt": frame.original_prompt,
+            "refined_prompt": frame.refined_prompt,
+            "validation_passed": frame.validation_passed,
+            "validation_errors": frame.validation_errors,
+            "completed_at": frame.completed_at,
+        }
+
+        frame_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    def _process_single_frame(
+        self,
+        frame: FrameChunk,
+        world_bible: Optional[Dict] = None,
+        frame_index: int = 0,
+        total_frames: int = 0
+    ) -> FrameChunk:
+        """Process a single frame with validation and refinement.
+
+        Args:
+            frame: The frame chunk to process
+            world_bible: World Bible for tag validation
+            frame_index: Current frame index (for display)
+            total_frames: Total frames (for display)
+
+        Returns:
+            Updated frame with refined prompt
+        """
+        frame.status = "in_progress"
+        frame.started_at = datetime.now().isoformat()
+
+        print(f"    [{frame_index}/{total_frames}] Processing {frame.shot_id}: {frame.title[:40]}...")
+
+        try:
+            # Step 1: Validate tags in original prompt
+            tag_errors = []
+            if world_bible:
+                # Check for valid character/location tags
+                char_ids = {c.get("id", "").upper() for c in world_bible.get("characters", [])}
+                loc_ids = {l.get("id", "").upper() for l in world_bible.get("locations", [])}
+
+                # Find tags in prompt
+                found_tags = re.findall(r'\[([A-Z_]+)\]', frame.original_prompt)
+                for tag in found_tags:
+                    if tag.startswith("LOC_"):
+                        base_tag = re.sub(r'_DIR_[NESW]$', '', tag)
+                        if base_tag not in loc_ids and tag not in loc_ids:
+                            tag_errors.append(f"Unknown location tag: [{tag}]")
+                    elif tag not in char_ids and not tag.startswith("PROP_"):
+                        tag_errors.append(f"Unknown character tag: [{tag}]")
+
+            frame.validation_errors = tag_errors
+
+            # Step 2: Refine the prompt (light-touch enhancement)
+            if tag_errors:
+                # Need to fix tags
+                refined = self._refine_frame_with_fixes(frame, tag_errors, world_bible)
+            else:
+                # Just enhance
+                refined = self._enhance_frame(frame)
+
+            frame.refined_prompt = refined
+            frame.validation_passed = len(tag_errors) == 0
+            frame.status = "complete"
+            frame.completed_at = datetime.now().isoformat()
+
+            # Save result immediately
+            self._save_frame_result(frame)
+            self._save_frame_checkpoint()
+
+            status = "✓" if frame.validation_passed else "⚠"
+            print(f"      {status} Complete ({len(tag_errors)} tag issues)")
+
+        except Exception as e:
+            frame.status = "failed"
+            frame.validation_errors.append(f"Processing error: {str(e)}")
+            print(f"      ✗ Failed: {e}")
+
+        return frame
+
+    def _refine_frame_with_fixes(
+        self,
+        frame: FrameChunk,
+        tag_errors: List[str],
+        world_bible: Optional[Dict]
+    ) -> str:
+        """Refine a frame that has tag errors."""
+        # Build fix prompt
+        fix_prompt = f"""Fix the following tag errors in this storyboard prompt:
+
+SHOT {frame.shot_id}: {frame.title}
+
+ORIGINAL PROMPT:
+{frame.original_prompt}
+
+TAG ERRORS TO FIX:
+{chr(10).join(f'- {e}' for e in tag_errors)}
+
+VALID TAGS:
+"""
+        if world_bible:
+            chars = world_bible.get("characters", [])
+            locs = world_bible.get("locations", [])
+            char_tags = ", ".join(f"[{c.get('id', '')}]" for c in chars)
+            loc_tags = ", ".join(f"[{l.get('id', '')}]" for l in locs)
+            fix_prompt += f"Characters: {char_tags}\n"
+            fix_prompt += f"Locations: {loc_tags}\n"
+
+        fix_prompt += """
+Return ONLY the corrected prompt text, preserving all other content."""
+
+        try:
+            result = self._call_llm("You are a storyboard prompt editor. Fix tag errors.", fix_prompt)
+            return result.strip()
+        except Exception:
+            return frame.original_prompt  # Return original on error
+
+    def _enhance_frame(self, frame: FrameChunk) -> str:
+        """Light-touch enhancement of a valid frame."""
+        # For now, return original - enhancement can be added later
+        return frame.original_prompt
+
+    def _process_all_frames(
+        self,
+        world_bible: Optional[Dict] = None,
+        resume: bool = True
+    ) -> str:
+        """Process all frames with per-frame checkpointing.
+
+        Args:
+            world_bible: World Bible for validation
+            resume: If True, skip already completed frames
+
+        Returns:
+            Combined refined prompts text
+        """
+        # Load checkpoint for resume
+        completed_frames: set = set()
+        if resume:
+            checkpoint = self._load_frame_checkpoint()
+            if checkpoint:
+                for shot_id, frame_data in checkpoint.get("frames", {}).items():
+                    if frame_data.get("status") == "complete":
+                        completed_frames.add(shot_id)
+
+                if completed_frames:
+                    print(f"  📂 Resuming from checkpoint: {len(completed_frames)} frames already complete")
+
+        total_frames = len(self.frame_chunks)
+        processed = 0
+
+        # Sort frames by shot ID for consistent ordering
+        sorted_ids = sorted(self.frame_chunks.keys(), key=self._frame_sort_key)
+
+        for shot_id in sorted_ids:
+            frame = self.frame_chunks[shot_id]
+            processed += 1
+
+            # Skip completed frames
+            if shot_id in completed_frames:
+                print(f"    ⏭ Skipping {shot_id} (already complete)")
+                continue
+
+            self._process_single_frame(
+                frame,
+                world_bible=world_bible,
+                frame_index=processed,
+                total_frames=total_frames
+            )
+
+            # Small delay between API calls
+            time.sleep(0.3)
+
+        # Assemble final output
+        return self._assemble_frames_output()
+
+    def _frame_sort_key(self, shot_id: str) -> tuple:
+        """Generate a sortable key for shot IDs like 1.1, 1.2a, 2.3b."""
+        match = re.match(r'(\d+)\.(\d+)([a-z])?', shot_id)
+        if match:
+            seq = int(match.group(1))
+            num = int(match.group(2))
+            sub = match.group(3) or ''
+            return (seq, num, sub)
+        return (999, 999, shot_id)
+
+    def _assemble_frames_output(self) -> str:
+        """Assemble all processed frames into final output format."""
+        output_parts = []
+
+        # Group by sequence
+        sequences: Dict[str, List[FrameChunk]] = {}
+        for frame in self.frame_chunks.values():
+            seq_id = frame.sequence_id
+            if seq_id not in sequences:
+                sequences[seq_id] = []
+            sequences[seq_id].append(frame)
+
+        # Sort and output
+        for seq_id in sorted(sequences.keys(), key=int):
+            output_parts.append(f"\n{'='*60}")
+            output_parts.append(f"                    SEQUENCE {seq_id}")
+            output_parts.append(f"{'='*60}\n")
+
+            frames = sorted(sequences[seq_id], key=lambda f: self._frame_sort_key(f.shot_id))
+            for frame in frames:
+                prompt = frame.refined_prompt or frame.original_prompt
+                output_parts.append(f"SHOT {frame.shot_id} | {frame.title}")
+                output_parts.append("-" * 60)
+                output_parts.append(f"Prompt:\n{prompt}")
+                output_parts.append("-" * 60 + "\n")
+
+        return "\n".join(output_parts)
 
     def _load_world_bible(self) -> Optional[Dict]:
         """Load world bible if available."""
@@ -666,14 +1023,28 @@ class PromptConfigurator:
                 if visual:
                     context_parts.append(f"  Visual: {visual}")
 
-        # Locations
+        # Locations with directional views
         locations = world_bible.get("locations", [])
         if locations:
             context_parts.append("\n## LOCATIONS (from World Bible)")
+            context_parts.append("Use DIRECTIONAL tags: [LOC_NAME_DIR_N/E/S/W] based on camera facing direction")
             for loc in locations:
                 loc_id = loc.get("id", "UNKNOWN")
                 desc = loc.get("description", "No description")
                 context_parts.append(f"- [{loc_id}]: {desc}")
+
+                # Include directional views if available
+                dir_views = loc.get("directional_views", {})
+                if dir_views:
+                    context_parts.append(f"  Directional Tags: [{loc_id}_DIR_N], [{loc_id}_DIR_E], [{loc_id}_DIR_S], [{loc_id}_DIR_W]")
+                    if dir_views.get("north"):
+                        context_parts.append(f"    North view: {dir_views['north'][:100]}...")
+                    if dir_views.get("east"):
+                        context_parts.append(f"    East view: {dir_views['east'][:100]}...")
+                    if dir_views.get("south"):
+                        context_parts.append(f"    South view: {dir_views['south'][:100]}...")
+                    if dir_views.get("west"):
+                        context_parts.append(f"    West view: {dir_views['west'][:100]}...")
 
         # Props
         props = world_bible.get("props", [])
@@ -766,41 +1137,106 @@ class PromptConfigurator:
     #  REFINEMENT STEP METHODS
     # =========================================================================
 
+    def _convert_style_to_tags(self, style_str: str) -> str:
+        """Convert style keywords to STYLE_ tags.
+
+        Example: "Editorial photography, Cinematic grade, Fine grain"
+        Returns: "[STYLE_EDITORIAL_PHOTOGRAPHY] [STYLE_CINEMATIC_GRADE] [STYLE_FINE_GRAIN]"
+        """
+        if not style_str:
+            return ""
+
+        # Split by comma and convert each keyword to a tag
+        keywords = [kw.strip() for kw in style_str.split(",")]
+        style_tags = []
+
+        for keyword in keywords:
+            if keyword:
+                # Convert to uppercase and replace spaces with underscores
+                tag = keyword.upper().replace(" ", "_")
+                style_tags.append(f"[STYLE_{tag}]")
+
+        return " ".join(style_tags)
+
     def _parse_prompts_to_shots(self, prompts_text: str) -> List[Dict[str, str]]:
         """Parse Storyboard_Prompts.txt into individual shot dictionaries.
 
-        Returns list of dicts with keys: shot_id, title, prompt, metadata, raw
+        Returns list of dicts with keys: shot_id, title, prompt, tags, aspect_ratio, mood, colors, style, raw
         """
         shots = []
 
-        # Pattern to match shot blocks
+        # Pattern to match shot blocks - handles both old and new formats
+        # New format: tags embedded in prompt, no Tags: line
+        # Old format: Tags: line present
         shot_pattern = re.compile(
-            r'SHOT\s+(\d+\.\d+[a-z]?)\s*\|\s*([^\n]+)\n'
-            r'-+\n'
-            r'Prompt:\s*\n(.+?)\n\n'
-            r'Aspect Ratio:\s*([^\n]+)\n'
-            r'Mood:\s*([^\n]+)\n'
-            r'Colors:\s*([^\n]+)\n'
-            r'Style:\s*([^\n]+)',
+            r'SHOT\s+(\d+\.\d+[a-z]?)\s*\|\s*([^\n]+)\n'  # Shot ID and title
+            r'-+\n'  # Separator (no blank line after)
+            r'Director Prompt:\n(.+?)\n\n'  # Director prompt (non-greedy)
+            r'(?:Structured Card:.*?```\n\n)?'  # Optional structured card (skip it)
+            r'(?:Tags:\s*(.+?)\n)?'  # Optional tags line (old format)
+            r'Aspect:\s*([^\n]+)',  # Aspect line
             re.DOTALL
         )
 
         for match in shot_pattern.finditer(prompts_text):
+            shot_id = match.group(1)
+            title = match.group(2).strip()
+            prompt = match.group(3).strip()
+            tags_str = match.group(4) if match.group(4) else ""  # May be None if not present
+            tags_str = tags_str.strip() if tags_str else ""
+            aspect_line = match.group(5).strip()  # e.g., "16:9 | Mood: ... | Style: ..."
+
+            # If tags are not in Tags: line, extract them from the prompt
+            if not tags_str:
+                # Extract tags from the beginning of the prompt
+                from tag_system import TagParser
+                parser = TagParser()
+                found_tags = parser.extract_tags(prompt)
+                if found_tags:
+                    tags_str = " ".join([f"[{t.name}]" for t in found_tags])
+
+            # Parse aspect line: "16:9 | Mood: X | Style: Y"
+            aspect_ratio = "16:9"
+            mood = ""
+            colors = ""
+            style = ""
+            style_tags = ""
+
+            if aspect_line:
+                parts = aspect_line.split("|")
+                if len(parts) > 0:
+                    aspect_ratio = parts[0].strip()
+                if len(parts) > 1:
+                    mood_part = parts[1].strip()
+                    if mood_part.startswith("Mood:"):
+                        mood = mood_part[5:].strip()
+                if len(parts) > 2:
+                    style_part = parts[2].strip()
+                    if style_part.startswith("Style:"):
+                        style = style_part[6:].strip()
+                        # Convert style keywords to STYLE_ tags
+                        style_tags = self._convert_style_to_tags(style)
+
             shots.append({
-                "shot_id": match.group(1),
-                "title": match.group(2).strip(),
-                "prompt": match.group(3).strip(),
-                "aspect_ratio": match.group(4).strip(),
-                "mood": match.group(5).strip(),
-                "colors": match.group(6).strip(),
-                "style": match.group(7).strip(),
+                "shot_id": shot_id,
+                "title": title,
+                "prompt": prompt,
+                "tags": tags_str,  # Store tags separately
+                "style_tags": style_tags,  # Store style tags separately
+                "aspect_ratio": aspect_ratio,
+                "mood": mood,
+                "colors": colors,
+                "style": style,
                 "raw": match.group(0)
             })
 
         return shots
 
     def _shots_to_text(self, shots: List[Dict[str, str]], header: str = "") -> str:
-        """Convert shot dictionaries back to Storyboard_Prompts.txt format."""
+        """Convert shot dictionaries back to Storyboard_Prompts.txt format.
+
+        IMPORTANT: Embeds tags AND style tags at the START of the prompt so character_manager can find them.
+        """
         lines = []
         if header:
             lines.append(header)
@@ -809,13 +1245,29 @@ class PromptConfigurator:
         for shot in shots:
             lines.append(f"SHOT {shot['shot_id']} | {shot['title']}")
             lines.append("-" * 80)
-            lines.append("Prompt:")
-            lines.append(shot['prompt'])
+            lines.append("Director Prompt:")
+
+            # EMBED TAGS AND STYLE TAGS AT THE START OF THE PROMPT
+            # This allows character_manager.detect_character_tags() to find them
+            prompt = shot['prompt']
+
+            # Remove any existing tags from the prompt to avoid duplication
+            # Tags are in format [TAG_NAME]
+            prompt_clean = re.sub(r'\[(?:CHAR|LOC|PROP|ENV|BRAND|STYLE)_[^\]]+\]\s*', '', prompt).strip()
+
+            tags = shot.get('tags', '')
+            style_tags = shot.get('style_tags', '')
+
+            # Combine all tags
+            all_tags = f"{tags} {style_tags}".strip()
+
+            if all_tags:
+                lines.append(f"{all_tags} {prompt_clean}")
+            else:
+                lines.append(prompt_clean)
+
             lines.append("")
-            lines.append(f"Aspect Ratio: {shot['aspect_ratio']}")
-            lines.append(f"Mood: {shot['mood']}")
-            lines.append(f"Colors: {shot['colors']}")
-            lines.append(f"Style: {shot['style']}")
+            lines.append(f"Aspect: {shot['aspect_ratio']} | Mood: {shot['mood']} | Style: {shot['style']}")
             lines.append("")
             lines.append("-" * 80)
             lines.append("")
@@ -1165,19 +1617,28 @@ Use the sequence color palette consistently. Include full character descriptions
                 print(f"    ⚠ Empty response for chunk {chunk_idx + 1}")
                 continue
 
-            # Validate chunk
+            # Validate chunk - create a Chunk object for the validator
+            from chunk_manager import Chunk, ChunkMetadata
+            chunk_obj = Chunk(
+                metadata=ChunkMetadata(
+                    section="storyboard_prompts",
+                    document_type="storyboard"
+                ),
+                content=chunk_response
+            )
             validation_result = self.chunk_validator.validate(
-                chunk_response,
-                validation_types=[ValidationType.REFERENCE_TAGS],
-                context={"section": "storyboard_prompts", "shots": [s[0] for s in chunk_shots]}
+                chunk_obj,
+                validation_types=[ValidationType.REFERENCE_TAGS]
             )
 
             if validation_result.is_valid:
-                print(f"    ✓ Chunk validated (score: {validation_result.confidence_score:.2f})")
+                print(f"    ✓ Chunk validated")
             else:
-                print(f"    ⚠ Validation issues: {validation_result.issues[:100]}...")
+                issues = validation_result.errors + validation_result.warnings
+                issues_str = "; ".join(issues[:3]) if issues else "Unknown issues"
+                print(f"    ⚠ Validation issues: {issues_str[:100]}...")
                 # Attempt fix
-                fix_prompt = f"{chunk_user_prompt}\n\nVALIDATION ISSUES:\n{validation_result.issues}\n\nPlease fix these issues."
+                fix_prompt = f"{chunk_user_prompt}\n\nVALIDATION ISSUES:\n{issues_str}\n\nPlease fix these issues."
                 try:
                     chunk_response = self._call_llm(system_prompt, fix_prompt)
                 except Exception:
@@ -1191,11 +1652,12 @@ Use the sequence color palette consistently. Include full character descriptions
                 "content": chunk_response,
                 "validation": {
                     "is_valid": validation_result.is_valid,
-                    "score": validation_result.confidence_score
+                    "errors": validation_result.errors,
+                    "warnings": validation_result.warnings
                 }
             }
 
-            chunks_file = self.chunk_manager.chunks_dir / "storyboard_prompts.jsonl"
+            chunks_file = self.chunk_manager.chunk_dir / "storyboard_prompts.jsonl"
             atomic_append_chunk(chunks_file, chunk_data, verbose=False)
 
             all_prompts.append(chunk_response)
@@ -1206,7 +1668,7 @@ Use the sequence color palette consistently. Include full character descriptions
                 checkpoint_id = f"prompts_{chunk_idx}"
                 chunk_ids = [f"prompts_chunk_{i:03d}" for i in range(chunk_idx + 1)]
                 checkpoint_chunks(
-                    self.chunk_manager.chunks_dir,
+                    self.chunk_manager.chunk_dir,
                     checkpoint_id,
                     chunk_ids,
                     metadata={"progress": f"{chunk_idx + 1}/{num_chunks}"},
@@ -1472,16 +1934,25 @@ Remember: Sequence consistency is more important than shot-to-shot variation."""
         action = "Enhancing" if has_director_output else "Generating"
         print(f"\n  🎬 Step 3: {action} prompts with {llm_name}...")
 
-        # Estimate if we need chunked generation (large content or many shots)
+        # Estimate if we need chunked generation
         content_size = len(story_content) + len(director_content if has_director_output else beat_content) + len(wb_context)
-        use_chunking = (
-            self.chunk_manager is not None
-            and self.chunk_validator is not None
-            and (content_size > 15000 or shot_count > 15)
-            and not has_director_output  # Don't chunk Director enhancement pass
-        )
 
-        if use_chunking:
+        if has_director_output:
+            # FRAME-LEVEL CHUNKING: Process Director output per-frame
+            print(f"\n  📦 Using frame-level chunking for Director output...")
+            print(f"    → {shot_count} frames to process")
+
+            # Parse Director output into frame chunks
+            self.frame_chunks = self._parse_director_to_frames(director_content)
+            print(f"    ✓ Parsed {len(self.frame_chunks)} frames")
+
+            # Process all frames with checkpointing
+            response = self._process_all_frames(world_bible=world_bible, resume=True)
+
+        elif (self.chunk_manager is not None
+              and self.chunk_validator is not None
+              and (content_size > 15000 or shot_count > 15)):
+            # BATCH CHUNKING: Large content without Director output
             print(f"  → Content size: {content_size} chars, {shot_count} shots - using chunked generation")
             response = self._generate_prompts_chunked(
                 system_prompt,
@@ -1494,6 +1965,7 @@ Remember: Sequence consistency is more important than shot-to-shot variation."""
                 print("  ⚠ Chunked generation failed, falling back to standard...")
                 response = self._call_llm(system_prompt, user_message)
         else:
+            # STANDARD: Single LLM call
             response = self._call_llm(system_prompt, user_message)
 
         if not response:
@@ -1710,8 +2182,8 @@ def main():
         description="Prompt Configurator - Generate production-quality storyboard prompts"
     )
     parser.add_argument("project", help="Project name")
-    parser.add_argument("--api", choices=["gemini", "claude"], default="claude",
-                        help="API to use (default: claude)")
+    parser.add_argument("--api", choices=["gemini", "claude"], default="gemini",
+                        help="API to use (default: gemini for speed)")
     parser.add_argument("--no-reasoning", action="store_true",
                         help="Disable reasoning engine (faster, less transparent)")
 

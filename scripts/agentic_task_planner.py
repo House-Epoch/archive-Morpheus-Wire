@@ -189,6 +189,15 @@ class TaskPlanner:
         for task in tasks:
             graph.add_task(task)
 
+        # Add mandatory tag validation task for world bible
+        tag_validation_task = Task(
+            name="Validate World Bible Tags",
+            description="MANDATORY: Ensure all WORLD_BIBLE entries have proper tag IDs (CHAR_, LOC_, PROP_, ENV_)",
+            priority=TaskPriority.CRITICAL
+        )
+        tag_validation_task.dependencies.add(tasks[5].id)  # Depends on world bible validation
+        graph.add_task(tag_validation_task)
+
     def _add_outline_tasks(self, graph: TaskGraph, context: Dict) -> None:
         """Add tasks for story outline phase."""
         tasks = [
@@ -207,6 +216,15 @@ class TaskPlanner:
 
         for task in tasks:
             graph.add_task(task)
+
+        # Add mandatory tag validation task for outline
+        tag_validation_task = Task(
+            name="Validate Outline Tags",
+            description="MANDATORY: Verify all scenes in outline reference WORLD_BIBLE tags - DO NOT INVENT TAGS",
+            priority=TaskPriority.CRITICAL
+        )
+        tag_validation_task.dependencies.add(tasks[4].id)  # Depends on outline validation
+        graph.add_task(tag_validation_task)
 
     def _add_sequence_tasks(self, graph: TaskGraph, context: Dict) -> None:
         """Add tasks for sequence-by-sequence writing phase."""
@@ -236,6 +254,15 @@ class TaskPlanner:
         compile_task.dependencies.update({t.id for t in seq_tasks})
         graph.add_task(compile_task)
 
+        # Add mandatory tag validation task
+        tag_validation_task = Task(
+            name="Validate Scene Tags",
+            description="MANDATORY: Verify all scenes use WORLD_BIBLE tags (CHAR_, LOC_, PROP_, ENV_) - DO NOT INVENT TAGS",
+            priority=TaskPriority.CRITICAL
+        )
+        tag_validation_task.dependencies.add(compile_task.id)
+        graph.add_task(tag_validation_task)
+
     def _add_story_phase_tasks(self, graph: TaskGraph, context: Dict) -> None:
         """Add tasks for complete story writing pipeline."""
         phases = [
@@ -255,6 +282,15 @@ class TaskPlanner:
         # Set linear dependencies between phases
         for i in range(1, len(phase_tasks)):
             phase_tasks[i].dependencies.add(phase_tasks[i-1].id)
+
+        # Add mandatory tag validation task after validation phase
+        tag_validation_task = Task(
+            name="Validate All Scene Tags",
+            description="MANDATORY: Verify all scenes use WORLD_BIBLE tags (CHAR_, LOC_, PROP_, ENV_) - DO NOT INVENT TAGS",
+            priority=TaskPriority.CRITICAL
+        )
+        tag_validation_task.dependencies.add(phase_tasks[-1].id)  # Depends on validation phase
+        graph.add_task(tag_validation_task)
 
     def _add_generic_tasks(self, graph: TaskGraph, context: Dict) -> None:
         """Add generic tasks for unknown goal types."""
@@ -297,6 +333,39 @@ class TaskPlanner:
                 task.error = error
                 task.completed_at = datetime.now().isoformat()
                 self.logger.error(f"Task {task.name} failed: {error}")
+
+    def add_mandatory_tag_validation(self, graph: TaskGraph, depends_on_task_id: str = None) -> Task:
+        """Add a mandatory tag validation task to a graph.
+
+        This task ensures all scenes use WORLD_BIBLE tags and don't invent new ones.
+
+        Args:
+            graph: TaskGraph to add the task to
+            depends_on_task_id: Task ID this validation depends on (if None, no dependencies)
+
+        Returns:
+            The created tag validation task
+        """
+        tag_validation_task = Task(
+            name="Validate Scene Tags (MANDATORY)",
+            description="MANDATORY: Verify all scenes use WORLD_BIBLE tags (CHAR_, LOC_, PROP_, ENV_) - DO NOT INVENT TAGS. Every scene must have location tags from WORLD_BIBLE.",
+            priority=TaskPriority.CRITICAL,
+            parameters={
+                "check_all_scenes": True,
+                "require_location_tags": True,
+                "require_character_tags": True,
+                "allow_invented_tags": False,
+                "world_bible_source": "WORLD_BIBLE.json"
+            }
+        )
+
+        if depends_on_task_id:
+            tag_validation_task.dependencies.add(depends_on_task_id)
+
+        graph.add_task(tag_validation_task)
+        self.logger.log('info', f"Added mandatory tag validation task to graph {graph.id}")
+
+        return tag_validation_task
 
 
 # =============================================================================

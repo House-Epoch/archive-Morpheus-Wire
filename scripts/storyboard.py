@@ -23,7 +23,7 @@ import re
 import shutil
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
@@ -64,6 +64,88 @@ from generation_logger import get_logger
 if TYPE_CHECKING:
     from project_config import ProjectConfig
     from character_system import CharacterSystem as CharacterManager
+
+
+# ============================================================================
+#  STYLE SUFFIX SYSTEM
+# ============================================================================
+
+def load_style_suffix(project: "ProjectConfig") -> str:
+    """Load the visual style suffix from WORLD_BIBLE.json.
+
+    The style suffix is a concise phrase that should be appended to ALL image
+    generation prompts to ensure visual consistency across the project.
+
+    Args:
+        project: Project configuration
+
+    Returns:
+        Style suffix string, or empty string if not found
+    """
+    try:
+        world_bible_path = project.world_bible_path
+        if not world_bible_path.exists():
+            return ""
+
+        with open(world_bible_path, 'r', encoding='utf-8') as f:
+            world_bible = json.load(f)
+
+        # Try to get style_suffix from visual_style
+        visual_style = world_bible.get("visual_style", {})
+        if isinstance(visual_style, dict):
+            style_suffix = visual_style.get("style_suffix", "")
+            if style_suffix:
+                return style_suffix
+
+            # Fallback: build suffix from other visual_style fields
+            parts = []
+            if visual_style.get("art_direction"):
+                parts.append(visual_style["art_direction"])
+            if visual_style.get("rendering"):
+                parts.append(visual_style["rendering"])
+            if visual_style.get("color_palette"):
+                parts.append(visual_style["color_palette"])
+            if visual_style.get("lighting_style"):
+                parts.append(visual_style["lighting_style"])
+            if parts:
+                return ", ".join(parts)
+
+        # Fallback: build from genre and tone
+        parts = []
+        genre = world_bible.get("genre", [])
+        tone = world_bible.get("tone", [])
+        if genre:
+            parts.extend(genre[:2] if isinstance(genre, list) else [genre])
+        if tone:
+            parts.extend(tone[:2] if isinstance(tone, list) else [tone])
+        if parts:
+            return ", ".join(parts) + " style"
+
+        return ""
+    except Exception as e:
+        print(f"[STYLE] Warning: Could not load style suffix: {e}")
+        return ""
+
+
+def append_style_suffix(prompt: str, style_suffix: str) -> str:
+    """Append style suffix to a prompt if not already present.
+
+    Args:
+        prompt: The image generation prompt
+        style_suffix: The style suffix to append
+
+    Returns:
+        Prompt with style suffix appended
+    """
+    if not style_suffix:
+        return prompt
+
+    # Check if style suffix is already in the prompt (case-insensitive)
+    if style_suffix.lower() in prompt.lower():
+        return prompt
+
+    # Append with clear separator
+    return f"{prompt.rstrip()} || Style: {style_suffix}"
 
 
 # ============================================================================
@@ -149,6 +231,10 @@ def select_characters_for_shot(
     if not char_manager or not char_manager.has_characters():
         return []
 
+    # Combine tags with prompt for better character detection
+    # Tags from "Tags:" line contain [CHAR_X] [LOC_Y] markers
+    prompt_with_tags = f"{shot.tags} {shot.prompt}" if shot.tags else shot.prompt
+
     try:
         from api_clients import GeminiClient
 
@@ -163,6 +249,7 @@ SHOT TO ANALYZE:
 ================
 Shot ID: {shot.id}
 Title: {shot.title}
+Tags: {shot.tags if shot.tags else "(none)"}
 Prompt: {shot.prompt}
 ================
 
@@ -174,7 +261,7 @@ Respond with ONLY the JSON object."""
         # Use unified Gemini client
         client = GeminiClient(api_key)
         result = client.select_characters(
-            shot_prompt=f"Shot {shot.id}: {shot.title}\n{shot.prompt}",
+            shot_prompt=f"Shot {shot.id}: {shot.title}\nTags: {shot.tags}\n{shot.prompt}",
             available_characters=[
                 {"id": cid, "description": char_manager.get_character(cid).get("description", "")}
                 for cid in char_manager.list_characters()
@@ -200,10 +287,10 @@ Respond with ONLY the JSON object."""
     except ImportError:
         # Fallback to direct API call if api_clients not available
         print("[CHAR SELECT] api_clients module not available, using fallback")
-        return char_manager.detect_character_tags(shot.prompt)
+        return char_manager.detect_character_tags(prompt_with_tags)
     except Exception as e:
         print(f"[CHAR SELECT] API error: {e}, using fallback detection")
-        return char_manager.detect_character_tags(shot.prompt)
+        return char_manager.detect_character_tags(prompt_with_tags)
 
 
 @dataclass
@@ -213,6 +300,9 @@ class Shot:
     title: str
     prompt: str
     aspect_ratio: str = "16:9"  # Always 16:9 for now
+    tags: str = ""  # Raw tags string from "Tags:" line, e.g., "[CHAR_KITTEN] [LOC_ALLEYWAY]"
+    camera_direction: str = ""  # N, E, S, W - camera facing direction
+    location_directions: Dict[str, str] = field(default_factory=dict)  # {loc_id: direction}
 
 
 def archive_existing_storyboard(project: "ProjectConfig") -> bool:
@@ -256,9 +346,10 @@ def archive_existing_storyboard(project: "ProjectConfig") -> bool:
 
 
 # Parsing regex - matches multiple formats:
-# Format 1: "SHOT 1.1a | Title" or "SHOT 1.1 | Title"
+# Format 1: "SHOT 1.1a | Title" or "SHOT 1.1 | Title" or "SHOT 1.1a ALT | Title"
 # Format 2: "## Shot 1.1" or "## Shot 1.1a" (markdown style)
-SHOT_HEADER_RE = re.compile(r"^SHOT\s+(\d+)\.(\d+[a-z]?)\s*\|\s*(.+)$", re.IGNORECASE)
+# Note: The optional [A-Z]+ captures suffixes like "ALT" that may appear before the pipe
+SHOT_HEADER_RE = re.compile(r"^SHOT\s+(\d+)\.(\d+[a-z]?)\s*(?:[A-Z]+\s*)?\|\s*(.+)$", re.IGNORECASE)
 SHOT_HEADER_MD_RE = re.compile(r"^##\s*Shot\s+(\d+)\.(\d+[a-z]?)\s*$", re.IGNORECASE)
 
 
@@ -270,10 +361,12 @@ def parse_storyboard(path: Path) -> List[Shot]:
     2. "## Shot 1.1" (markdown) with "Prompt: ..." on following line
 
     NOTE: All shots use 16:9 aspect ratio. Aspect ratio parsing is ignored.
+    Tags are captured from "Tags:" lines for reference image selection.
     """
     shots: List[Shot] = []
     current_id: str | None = None
     current_title: str = ""
+    current_tags: str = ""  # Capture tags for reference image selection
     prompt_lines: List[str] = []
     collecting_prompt = False
 
@@ -286,14 +379,19 @@ def parse_storyboard(path: Path) -> List[Shot]:
             if header_match:
                 if current_id is not None:
                     prompt = " ".join(prompt_lines).strip()
+                    camera_dir, loc_dirs = _extract_directional_locations(current_tags + " " + prompt)
                     shots.append(Shot(
                         id=current_id,
                         title=current_title,
                         prompt=prompt,
                         aspect_ratio="16:9",  # Always 16:9
+                        tags=current_tags,
+                        camera_direction=camera_dir,
+                        location_directions=loc_dirs,
                     ))
                 current_id = f"{header_match.group(1)}.{header_match.group(2)}"
                 current_title = header_match.group(3).strip()
+                current_tags = ""  # Reset tags for new shot
                 prompt_lines = []
                 collecting_prompt = False
                 continue
@@ -303,14 +401,19 @@ def parse_storyboard(path: Path) -> List[Shot]:
             if md_match:
                 if current_id is not None:
                     prompt = " ".join(prompt_lines).strip()
+                    camera_dir, loc_dirs = _extract_directional_locations(current_tags + " " + prompt)
                     shots.append(Shot(
                         id=current_id,
                         title=current_title,
                         prompt=prompt,
                         aspect_ratio="16:9",  # Always 16:9
+                        tags=current_tags,
+                        camera_direction=camera_dir,
+                        location_directions=loc_dirs,
                     ))
                 current_id = f"{md_match.group(1)}.{md_match.group(2)}"
                 current_title = f"Shot {current_id}"  # Use shot ID as title for markdown format
+                current_tags = ""  # Reset tags for new shot
                 prompt_lines = []
                 collecting_prompt = False
                 continue
@@ -331,8 +434,14 @@ def parse_storyboard(path: Path) -> List[Shot]:
                 prompt_lines = [prompt_content] if prompt_content else []
                 continue
 
-            # Skip metadata lines - these are for reference only, not for image generation
-            if stripped.startswith(("Aspect Ratio:", "Mood:", "Colors:", "Style:", "Characters:", "Framing:", "Action:", "Tags:", "Structured Card:", "```")):
+            # Capture Tags line for reference image selection
+            if stripped.startswith("Tags:"):
+                current_tags = stripped[5:].strip()  # Remove "Tags:" prefix (5 chars)
+                collecting_prompt = False
+                continue
+
+            # Skip other metadata lines - these are for reference only, not for image generation
+            if stripped.startswith(("Aspect Ratio:", "Mood:", "Colors:", "Style:", "Characters:", "Framing:", "Action:", "Structured Card:", "```")):
                 collecting_prompt = False
                 continue
 
@@ -341,14 +450,42 @@ def parse_storyboard(path: Path) -> List[Shot]:
 
     if current_id is not None:
         prompt = " ".join(prompt_lines).strip()
+        camera_dir, loc_dirs = _extract_directional_locations(current_tags + " " + prompt)
         shots.append(Shot(
             id=current_id,
             title=current_title,
             prompt=prompt,
             aspect_ratio="16:9",  # Always 16:9
+            tags=current_tags,
+            camera_direction=camera_dir,
+            location_directions=loc_dirs,
         ))
 
     return shots
+
+
+def _extract_directional_locations(text: str) -> Tuple[str, Dict[str, str]]:
+    """Extract directional location tags from text.
+
+    Parses tags like [LOC_ALLEYWAY_DIR_N], [LOC_BAZAAR_DIR_E] etc.
+
+    Returns:
+        Tuple of (camera_direction, location_directions_dict)
+        - camera_direction: first direction found (n/e/s/w) or empty string
+        - location_directions_dict: {location_id: direction}
+    """
+    dir_loc_pattern = re.compile(r'\[LOC_([A-Z_]+)_DIR_([NESW])\]', re.IGNORECASE)
+    location_directions: Dict[str, str] = {}
+    camera_direction = ""
+
+    for match in dir_loc_pattern.finditer(text):
+        loc_name = match.group(1).lower()
+        direction = match.group(2).lower()
+        location_directions[loc_name] = direction
+        if not camera_direction:
+            camera_direction = direction
+
+    return camera_direction, location_directions
 
 
 def slugify(text: str, max_len: int = 40) -> str:
@@ -384,9 +521,10 @@ def build_image_request_body(prompt: str, ref_images: List[Dict[str, str]],
         ref_images: List of inline_data dicts for reference images
         aspect_ratio: "16:9" or "9:16"
     """
-    # Add prefix for character reference handling
+    # Add prefix and suffix for character reference handling and clean output
     prefix = "Create a new image using the provided characters. Learn the tags of each character and their appearance and freely utilize them to construct this scene: [do not add text from reference image tags or labels]-"
-    full_prompt = f"{prefix}{prompt}"
+    suffix = " --no labels, no tags, no subtitles, no dialogue, no multi-frame, no text overlays, single frame only"
+    full_prompt = f"{prefix}{prompt}{suffix}"
 
     parts: List[Dict] = []
     parts.extend(ref_images)
@@ -770,7 +908,9 @@ def generate_shot(shot: Shot, project: "ProjectConfig", char_manager: "Character
                   api_key: str = None, rate_limiter=None,
                   use_character_selection: bool = True,
                   generator: str = "seedream",
-                  replicate_api_key: str = None) -> List[Path]:
+                  replicate_api_key: str = None,
+                  cancel_event=None,
+                  sequence_lead_image: Path = None) -> List[Path]:
     """Generate images for a single shot.
 
     Args:
@@ -783,15 +923,35 @@ def generate_shot(shot: Shot, project: "ProjectConfig", char_manager: "Character
                                  If False, use keyword detection (legacy behavior).
         generator: Image generator to use - "seedream"/"seedream45" (default) or "nano_banana"/"gemini"
         replicate_api_key: Replicate API key (for seedream generator)
+        cancel_event: Optional threading.Event for cancellation. If set, generation will be aborted.
+        sequence_lead_image: Optional path to the first shot's image in this sequence.
+                            Used as a reference to maintain visual consistency within the sequence.
 
-    Returns list of saved file paths.
+    Returns list of saved file paths, or empty list if cancelled.
     """
     log = get_logger()
     gen_start = datetime.now()
 
+    # Helper to check cancellation - supports both threading.Event and CancellationToken
+    def is_cancelled():
+        if cancel_event is None:
+            return False
+        # threading.Event uses is_set()
+        if hasattr(cancel_event, 'is_set'):
+            return cancel_event.is_set()
+        # CancellationToken uses is_cancelled property
+        if hasattr(cancel_event, 'is_cancelled'):
+            return cancel_event.is_cancelled
+        return False
+
     prompt = shot.prompt.strip()
     if not prompt:
         log._print(f"[WARN] Skipping SHOT {shot.id} with empty prompt.")
+        return []
+
+    # Check for cancellation before starting
+    if is_cancelled():
+        log._print(f"[CANCELLED] Skipping SHOT {shot.id} - cancelled before start")
         return []
 
     api_key = api_key or project.get_api_key()
@@ -805,36 +965,83 @@ def generate_shot(shot: Shot, project: "ProjectConfig", char_manager: "Character
     if char_manager and char_manager.has_characters():
         log.step("Character Selection")
 
+        # Combine tags with prompt for character detection
+        # Tags from "Tags:" line contain [CHAR_X] [LOC_Y] markers for reference image selection
+        prompt_with_tags = f"{shot.tags} {prompt}" if shot.tags else prompt
+
         if use_character_selection:
             # Step 1: Use Gemini Flash to select which characters appear in this shot
-            detected = char_manager.detect_character_tags(prompt)
+            # Use prompt_with_tags so tags are detected for reference image selection
+            detected = char_manager.detect_character_tags(prompt_with_tags)
             log._print(f"  Detected in prompt: {detected if detected else '(none)'}")
 
             selected_chars = select_characters_for_shot(shot, char_manager, api_key)
             log._print(f"  AI selected: {selected_chars if selected_chars else '(none)'}")
 
             # Step 2: Process prompt with only the selected characters
+            # Use prompt_with_tags so tagged locations/props are included
             # Only include character references - no style moodboard for cleaner generation
             enhanced_prompt, ref_images = char_manager.process_prompt_with_selection(
-                prompt,
+                prompt_with_tags,
                 selected_chars,
                 include_moodboard=False,  # Only character sheets, no style moodboard
                 aspect_ratio=aspect_ratio
             )
         else:
             # Legacy behavior: use keyword detection
-            detected = char_manager.detect_character_tags(prompt)
+            detected = char_manager.detect_character_tags(prompt_with_tags)
             log._print(f"  Keyword detection: {detected if detected else '(none)'}")
             selected_chars = detected
 
             enhanced_prompt, ref_images = char_manager.process_prompt(
-                prompt,
+                prompt_with_tags,
                 include_all_refs=True,
                 aspect_ratio=aspect_ratio
             )
+
+        # Step 3: Add directional location references if available
+        if shot.location_directions:
+            log.step("Directional Location References")
+            for loc_id, direction in shot.location_directions.items():
+                log._print(f"  Location: {loc_id} facing {direction.upper()}")
+                # Try to load directional reference using character manager
+                dir_ref = char_manager.get_location_reference_for_tag(
+                    f"LOC_{loc_id.upper()}_DIR_{direction.upper()}",
+                    aspect_ratio=aspect_ratio
+                )
+                if dir_ref:
+                    ref_images.append(dir_ref)
+                    log._print(f"    ✓ Loaded directional reference ({direction.upper()} view)")
+                else:
+                    log._print(f"    ✗ No directional reference found")
     else:
         enhanced_prompt = prompt
         ref_images = []
+
+    # Add sequence lead image as first reference for visual consistency within sequence
+    if sequence_lead_image and sequence_lead_image.exists():
+        log.step("Sequence Lead Reference")
+        log._print(f"  Using sequence lead: {sequence_lead_image.name}")
+        try:
+            # Encode the sequence lead image
+            with open(sequence_lead_image, "rb") as f:
+                img_data = base64.b64encode(f.read()).decode("utf-8")
+
+            # Determine mime type
+            suffix = sequence_lead_image.suffix.lower()
+            mime_type = "image/jpeg" if suffix in [".jpg", ".jpeg"] else "image/png"
+
+            lead_ref = {
+                "inline_data": {
+                    "mime_type": mime_type,
+                    "data": img_data
+                }
+            }
+            # Insert at the beginning so it's the primary visual reference
+            ref_images.insert(0, lead_ref)
+            log._print(f"    ✓ Sequence lead image added as primary reference")
+        except Exception as e:
+            log._print(f"    ✗ Failed to load sequence lead: {e}")
 
     # Log reference images
     log.step("Reference Images")
@@ -854,6 +1061,17 @@ def generate_shot(shot: Shot, project: "ProjectConfig", char_manager: "Character
     char_count = len(enhanced_prompt)
     log.log_prompt_stats(char_count, word_count)
 
+    # Append style suffix from WORLD_BIBLE for visual consistency
+    log.step("Style Suffix")
+    style_suffix = load_style_suffix(project)
+    if style_suffix:
+        enhanced_prompt = append_style_suffix(enhanced_prompt, style_suffix)
+        log._print(f"  Style: {style_suffix}")
+        log._print(f"  ✓ Style suffix appended to prompt")
+    else:
+        log._print(f"  ✗ No style suffix found in WORLD_BIBLE")
+        log._print(f"    Tip: Add 'visual_style.style_suffix' to WORLD_BIBLE.json")
+
     # Create the appropriate generator
     log.step("Image Generation")
     try:
@@ -864,11 +1082,16 @@ def generate_shot(shot: Shot, project: "ProjectConfig", char_manager: "Character
         )
         log._print(f"  Generator: {img_generator.name}")
 
-        # Add Seedream-specific prefix for reference image guidance
-        if generator in ["seedream", "seedream45", "seedream4", "seedream_4", "seedream_45", "seedream4.5"] and ref_images:
-            seedream_prefix = "Use these reference images and tags to create a new image, keep reference characters true to their design and identity. "
-            enhanced_prompt = seedream_prefix + enhanced_prompt
-            log._print(f"  Added Seedream reference prefix")
+        # Add Seedream-specific prefix for reference image guidance and suffix for clean output
+        if generator in ["seedream", "seedream45", "seedream4", "seedream_4", "seedream_45", "seedream4.5"]:
+            seedream_suffix = " --no labels, no tags, no subtitles, no dialogue, no multi-frame, no text overlays, single frame only"
+            if ref_images:
+                seedream_prefix = "Use these reference images and tags to create a new image, keep reference characters true to their design and identity. "
+                enhanced_prompt = seedream_prefix + enhanced_prompt + seedream_suffix
+                log._print(f"  Added Seedream reference prefix + suffix")
+            else:
+                enhanced_prompt = enhanced_prompt + seedream_suffix
+                log._print(f"  Added Seedream suffix")
     except ValueError as e:
         log._print(f"  [ERROR] Generator init failed: {e}")
         log._print(f"  Falling back to Gemini...")
@@ -885,6 +1108,12 @@ def generate_shot(shot: Shot, project: "ProjectConfig", char_manager: "Character
         has_aspect_template=(generator in ["seedream", "seedream45"])
     )
 
+    # Check for cancellation before making the API call (most expensive operation)
+    if is_cancelled():
+        log._print(f"[CANCELLED] Aborting SHOT {shot.id} before API call")
+        log.end_shot(success=False)
+        return []
+
     # Generate images using the unified interface
     api_start = datetime.now()
     images = img_generator.generate(
@@ -894,6 +1123,12 @@ def generate_shot(shot: Shot, project: "ProjectConfig", char_manager: "Character
         rate_limiter=rate_limiter
     )
     api_duration = (datetime.now() - api_start).total_seconds()
+
+    # Check for cancellation after API call (before saving)
+    if is_cancelled():
+        log._print(f"[CANCELLED] Aborting SHOT {shot.id} after API call (not saving)")
+        log.end_shot(success=False)
+        return []
 
     if not images:
         log.log_api_response(False, api_duration, error="No image data returned")

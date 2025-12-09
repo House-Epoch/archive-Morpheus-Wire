@@ -145,6 +145,22 @@ Generate a single `SHOT_LIST.md` with this structure:
 | [LOC_CAFE] | Street Cafe | Exterior, warm lighting, European style |
 | [LOC_ROOFTOP] | City Rooftop | Urban, water towers, dusk lighting |
 
+### Directional Location Tags (Camera Orientation)
+
+For visual continuity, use directional suffixes to specify camera facing direction:
+
+| Tag | Direction | Meaning |
+|-----|-----------|---------|
+| [LOC_CAFE_DIR_N] | North | Camera facing north view of cafe |
+| [LOC_CAFE_DIR_E] | East | Camera facing east view of cafe |
+| [LOC_CAFE_DIR_S] | South | Camera facing south view of cafe |
+| [LOC_CAFE_DIR_W] | West | Camera facing west view of cafe |
+
+**When to use directional tags:**
+- Establishing shots where camera orientation matters
+- Reverse angles (use opposite directions: N↔S, E↔W)
+- Maintaining visual consistency across a scene
+
 | Tag | Prop | Visual Description |
 |-----|------|-------------------|
 | [PROP_LETTER] | The Letter | Aged paper, handwritten, sealed envelope |

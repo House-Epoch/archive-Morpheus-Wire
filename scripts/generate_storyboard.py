@@ -376,6 +376,9 @@ def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str
             print(f"[GEN] SEQUENCE {seq_num}: {len(sequence_shots)} shots")
             print(f"{'='*60}")
 
+            # Track the lead image for this sequence (first successfully generated shot)
+            sequence_lead_image = None
+
             # Process shots within sequence linearly
             for shot_idx, shot in enumerate(sequence_shots, 1):
                 # Check for cancellation BEFORE starting the request
@@ -387,6 +390,10 @@ def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str
 
                 idx = completed_shots + shot_idx  # Overall progress counter
                 print(f"\n[GEN] Processing SHOT {shot.id} ({idx}/{total_shots})")
+
+                # Log if using sequence lead reference
+                if sequence_lead_image:
+                    print(f"[GEN] Using sequence lead: {sequence_lead_image.name}")
 
                 if verbose:
                     gen_logger.start_shot(shot.id, shot.title, shot.aspect_ratio)
@@ -403,7 +410,9 @@ def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str
                     saved_paths = generate_shot(
                         shot, project, char_manager,
                         api_key=api_key, rate_limiter=None,
-                        generator=generator
+                        generator=generator,
+                        cancel_event=cancel_token,  # Pass cancellation token
+                        sequence_lead_image=sequence_lead_image  # Pass sequence lead for consistency
                     )
 
                     for path in saved_paths:
@@ -415,6 +424,10 @@ def run_generation(project: ProjectConfig, start_shot: str = None, end_shot: str
                     success = len(saved_paths) > 0
                     if success:
                         completed_shots += 1
+                        # Set the first successful shot as the sequence lead
+                        if sequence_lead_image is None and saved_paths:
+                            sequence_lead_image = saved_paths[0]
+                            print(f"[GEN] Set sequence {seq_num} lead: {sequence_lead_image.name}")
                     print(f"[GEN] ✓ SHOT {shot.id} complete ({idx}/{total_shots})")
 
                     if verbose:

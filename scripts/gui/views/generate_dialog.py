@@ -262,39 +262,75 @@ class GenerateDialog(ctk.CTkToplevel):
                 self._complete(False)
                 return
 
+            # Group shots by sequence for visual consistency
+            sequences = {}
+            for shot in shots:
+                try:
+                    seq_num = int(shot.id.split('.')[0])
+                except (ValueError, IndexError):
+                    seq_num = 0
+                if seq_num not in sequences:
+                    sequences[seq_num] = []
+                sequences[seq_num].append(shot)
+
             # Generate shots
             completed = 0
             failed = 0
+            overall_idx = 0
 
-            for i, shot in enumerate(shots):
-                if self.cancelled.is_set():
-                    self._log("⏹️ Cancelled by user")
-                    break
+            for seq_num in sorted(sequences.keys()):
+                sequence_shots = sequences[seq_num]
+                sequence_lead_image = None  # Track first shot of sequence
 
-                self._log(f"  [{i+1}/{total}] {shot.id}...")
-                try:
-                    # Correct argument order: shot, project, char_system, api_key
-                    result = generate_shot(
-                        shot,
-                        self.project,
-                        char_system,
-                        api_key=api_key,
-                        replicate_api_key=replicate_api_key,
-                        generator=generator_type
-                    )
-                    if result:
-                        completed += 1
-                        self._log(f"    ✓ Generated")
-                    else:
+                self._log(f"\n📁 Sequence {seq_num}: {len(sequence_shots)} shots")
+
+                for shot in sequence_shots:
+                    if self.cancelled.is_set():
+                        self._log("⏹️ Cancelled by user")
+                        break
+
+                    overall_idx += 1
+                    lead_info = f" (using seq lead)" if sequence_lead_image else ""
+                    self._log(f"  [{overall_idx}/{total}] {shot.id}{lead_info}...")
+
+                    try:
+                        # Pass cancel_event and sequence_lead_image for consistency
+                        result = generate_shot(
+                            shot,
+                            self.project,
+                            char_system,
+                            api_key=api_key,
+                            replicate_api_key=replicate_api_key,
+                            generator=generator_type,
+                            cancel_event=self.cancelled,
+                            sequence_lead_image=sequence_lead_image
+                        )
+
+                        # Check if cancelled during generation
+                        if self.cancelled.is_set():
+                            self._log("⏹️ Cancelled during generation")
+                            break
+
+                        if result:
+                            completed += 1
+                            self._log(f"    ✓ Generated")
+                            # Set first successful shot as sequence lead
+                            if sequence_lead_image is None and result:
+                                sequence_lead_image = result[0]
+                                self._log(f"    📌 Set as sequence {seq_num} lead")
+                        else:
+                            failed += 1
+                            self._log(f"    ⚠ Failed")
+                    except Exception as e:
                         failed += 1
-                        self._log(f"    ⚠ Failed")
-                except Exception as e:
-                    failed += 1
-                    self._log(f"    ❌ Error: {e}")
-                    import traceback
-                    self._log(f"    Traceback: {traceback.format_exc()}")
+                        self._log(f"    ❌ Error: {e}")
+                        import traceback
+                        self._log(f"    Traceback: {traceback.format_exc()}")
 
-                self._update_progress((i + 1) / total, f"Generated {i+1}/{total}")
+                    self._update_progress(overall_idx / total, f"Generated {overall_idx}/{total}")
+
+                if self.cancelled.is_set():
+                    break
 
             self._update_progress(1.0, "Complete!")
             self._log("")

@@ -36,7 +36,14 @@ class JSONRepairResult:
 
 
 class JSONConfigurator:
-    """Robust JSON parser and repair engine for LLM responses."""
+    """Robust JSON parser and repair engine for LLM responses.
+
+    This class is the single entry point for **all** LLM JSON parsing in
+    Prometheus Director. Any time an LLM returns structured JSON (possibly
+    wrapped in markdown fences or with minor formatting issues), the
+    response should be passed through :meth:`repair_and_parse` either
+    directly or via :func:`parse_llm_json` below.
+    """
     
     def __init__(self, verbose: bool = False):
         """Initialize configurator.
@@ -311,26 +318,76 @@ class JSONConfigurator:
         return JSONRepairResult(success=False)
 
 
+def _strip_markdown_fences(text: str) -> str:
+    """Strip common ```json / ``` fences from LLM responses.
+
+    This is intentionally conservative – it only removes the **outermost**
+    fenced block if present, and otherwise returns the text unchanged.
+    """
+    if not text:
+        return text
+
+    cleaned = text.strip()
+
+    # ```json ... ```
+    code_block_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+    if code_block_match:
+        return code_block_match.group(1).strip()
+
+    return cleaned
+
+
 def repair_json_response(response: str, verbose: bool = False) -> Optional[Dict[str, Any]]:
-    """Convenience function for quick JSON repair.
-    
-    Args:
-        response: Potentially malformed JSON string
-        verbose: Enable logging
-        
-    Returns:
-        Parsed JSON dict or None if repair failed
+    """Legacy convenience wrapper for quick JSON repair.
+
+    Prefer :func:`parse_llm_json` for new call sites so that markdown fences
+    are handled consistently.
     """
     configurator = JSONConfigurator(verbose=verbose)
-    result = configurator.repair_and_parse(response)
-    
+    cleaned = _strip_markdown_fences(response)
+    result = configurator.repair_and_parse(cleaned)
+
     if verbose and result.success:
         print(f"✓ JSON repaired using: {result.repair_strategy}")
         if result.repairs_applied:
             print(f"  Repairs: {', '.join(result.repairs_applied)}")
     elif verbose:
         print(f"✗ JSON repair failed: {result.original_error}")
-    
+
+    return result.data if result.success else None
+
+
+def parse_llm_json(
+    response_text: str,
+    expected_keys: Optional[List[str]] = None,
+    verbose: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Parse JSON from an LLM text response using JSONConfigurator.
+
+    This helper is the **standard entry point** for all LLM JSON parsing.
+
+    It will:
+    1. Strip common markdown code fences like ```json ... ```.
+    2. Pass the cleaned text to :class:`JSONConfigurator` with optional
+       ``expected_keys`` to guide partial reconstruction.
+
+    Returns a dict on success, or ``None`` if parsing/repair fails.
+    """
+    if not isinstance(response_text, str) or not response_text.strip():
+        return None
+
+    cleaned = _strip_markdown_fences(response_text)
+    configurator = JSONConfigurator(verbose=verbose)
+    result = configurator.repair_and_parse(cleaned, expected_keys=expected_keys)
+
+    if verbose:
+        if result.success:
+            print(f"✓ LLM JSON parsed using: {result.repair_strategy}")
+            if result.repairs_applied:
+                print(f"  Repairs: {', '.join(result.repairs_applied)}")
+        else:
+            print(f"✗ LLM JSON parse failed: {result.original_error}")
+
     return result.data if result.success else None
 
 

@@ -391,17 +391,16 @@ def analyze_image_with_gemini(
         if "text" in part:
             text += part["text"]
 
-    # Parse JSON from response
-    # Handle markdown code blocks if present
-    if "```json" in text:
-        text = text.split("```json")[1].split("```")[0]
-    elif "```" in text:
-        text = text.split("```")[1].split("```")[0]
-
+    # Parse JSON from response using standardized JSONConfigurator pipeline
     try:
-        return json.loads(text.strip())
-    except json.JSONDecodeError as e:
-        # Return raw text if JSON parsing fails
+        from json_configurator import parse_llm_json
+
+        parsed = parse_llm_json(text, expected_keys=None, verbose=False)
+        if parsed is None:
+            return {"raw_response": text, "parse_error": "Unable to parse JSON via JSONConfigurator"}
+        return parsed
+    except Exception as e:
+        # Return raw text if JSON parsing fails or pipeline errors
         return {"raw_response": text, "parse_error": str(e)}
 
 
