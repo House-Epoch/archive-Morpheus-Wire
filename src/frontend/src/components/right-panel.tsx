@@ -27,7 +27,7 @@ const tabs: TabItem[] = [
 export function RightPanel({ isOpen, projectId }: RightPanelProps) {
   const rightPanelView = useAppStore((state) => state.rightPanelView);
   const setRightPanelView = useAppStore((state) => state.setRightPanelView);
-  const selectedNodeId = useAppStore((state) => state.selectedNodeId);
+  const selectedElement = useAppStore((state) => state.selectedElement);
 
   const { data: statsResponse } = useQuery({
     queryKey: ["context-stats", projectId],
@@ -108,8 +108,8 @@ export function RightPanel({ isOpen, projectId }: RightPanelProps) {
         {rightPanelView === "properties" && (
           <div className="space-y-4">
             <h3 className="font-semibold">Properties</h3>
-            {selectedNodeId ? (
-              <p className="text-sm">Selected: {selectedNodeId}</p>
+            {selectedElement ? (
+              <p className="text-sm">Selected: {selectedElement.type} - {selectedElement.id}</p>
             ) : (
               <p className="text-muted-foreground text-sm">
                 Select an element to view its properties.

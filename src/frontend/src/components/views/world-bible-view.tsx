@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { projectApi, worldBibleApi } from "@/lib/api";
-import { Users, MapPin, Shield, Package, Plus, Sparkles } from "lucide-react";
+import { Users, MapPin, Shield, Package, Plus, Sparkles, Palette, Check } from "lucide-react";
 import clsx from "clsx";
 import { CharacterEditor } from "@/components/modals/character-editor";
 import { PitchInput } from "@/components/modals/pitch-input";
@@ -13,20 +13,53 @@ interface WorldBibleViewProps {
   projectId: string;
 }
 
-type TabType = "characters" | "locations" | "factions" | "props";
+type TabType = "characters" | "locations" | "factions" | "props" | "style";
 
 const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
   { id: "characters", label: "Characters", icon: <Users size={18} /> },
   { id: "locations", label: "Locations", icon: <MapPin size={18} /> },
   { id: "factions", label: "Factions", icon: <Shield size={18} /> },
   { id: "props", label: "Props", icon: <Package size={18} /> },
+  { id: "style", label: "Style System", icon: <Palette size={18} /> },
 ];
+
+// Style System options
+const VISUAL_TYPES = [
+  { id: "live_action", label: "Live Action", description: "Realistic cinematography" },
+  { id: "animation_2d", label: "2D Animation", description: "Traditional or digital 2D" },
+  { id: "animation_3d", label: "3D Animation", description: "Computer-generated 3D" },
+  { id: "mixed_media", label: "Mixed Media", description: "Combination of styles" },
+];
+
+const STYLE_PRESETS = [
+  { id: "cinematic_noir", label: "Cinematic Noir", colors: ["#1a1a2e", "#16213e", "#0f3460", "#e94560"] },
+  { id: "vibrant_anime", label: "Vibrant Anime", colors: ["#ff6b6b", "#4ecdc4", "#ffe66d", "#95e1d3"] },
+  { id: "gritty_realism", label: "Gritty Realism", colors: ["#2d3436", "#636e72", "#b2bec3", "#dfe6e9"] },
+  { id: "neon_cyberpunk", label: "Neon Cyberpunk", colors: ["#0d0221", "#0f084b", "#26408b", "#ff00ff"] },
+  { id: "warm_vintage", label: "Warm Vintage", colors: ["#f4e4ba", "#c9b99a", "#8b7355", "#5c4033"] },
+  { id: "cold_scifi", label: "Cold Sci-Fi", colors: ["#0a1628", "#1a365d", "#2c5282", "#63b3ed"] },
+];
+
+interface StyleSystemState {
+  visual_type: string;
+  style_preset: string;
+  color_palette: string[];
+  custom_notes: string;
+}
 
 export function WorldBibleView({ projectId }: WorldBibleViewProps) {
   const [activeTab, setActiveTab] = useState<TabType>("characters");
   const [showCharacterEditor, setShowCharacterEditor] = useState(false);
   const [showPitchInput, setShowPitchInput] = useState(false);
   const [selectedItem, setSelectedItem] = useState<any>(null);
+
+  // Style System state
+  const [styleSystem, setStyleSystem] = useState<StyleSystemState>({
+    visual_type: "animation_2d",
+    style_preset: "neon_cyberpunk",
+    color_palette: ["#0d0221", "#0f084b", "#26408b", "#ff00ff"],
+    custom_notes: "",
+  });
 
   const queryClient = useQueryClient();
   const setGenerating = useAppStore((state) => state.setGenerating);
@@ -140,7 +173,121 @@ export function WorldBibleView({ projectId }: WorldBibleViewProps) {
 
       {/* Content */}
       <div className="flex-1 overflow-auto p-6">
-        {isLoading ? (
+        {activeTab === "style" ? (
+          /* Style System Tab */
+          <div className="max-w-4xl space-y-8">
+            {/* Visual Type */}
+            <div className="panel p-6">
+              <h3 className="text-lg font-semibold mb-4">Visual Type</h3>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {VISUAL_TYPES.map((type) => (
+                  <button
+                    key={type.id}
+                    onClick={() => setStyleSystem({ ...styleSystem, visual_type: type.id })}
+                    className={clsx(
+                      "p-4 rounded-lg border-2 transition-all text-left",
+                      styleSystem.visual_type === type.id
+                        ? "border-accent bg-accent/10"
+                        : "border-border hover:border-muted-foreground"
+                    )}
+                  >
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="font-medium">{type.label}</span>
+                      {styleSystem.visual_type === type.id && (
+                        <Check size={16} className="text-accent" />
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">{type.description}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Style Preset */}
+            <div className="panel p-6">
+              <h3 className="text-lg font-semibold mb-4">Style Preset</h3>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                {STYLE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    onClick={() => setStyleSystem({
+                      ...styleSystem,
+                      style_preset: preset.id,
+                      color_palette: preset.colors
+                    })}
+                    className={clsx(
+                      "p-4 rounded-lg border-2 transition-all text-left",
+                      styleSystem.style_preset === preset.id
+                        ? "border-accent bg-accent/10"
+                        : "border-border hover:border-muted-foreground"
+                    )}
+                  >
+                    <div className="flex items-center justify-between mb-3">
+                      <span className="font-medium">{preset.label}</span>
+                      {styleSystem.style_preset === preset.id && (
+                        <Check size={16} className="text-accent" />
+                      )}
+                    </div>
+                    <div className="flex gap-1">
+                      {preset.colors.map((color, i) => (
+                        <div
+                          key={i}
+                          className="w-6 h-6 rounded"
+                          style={{ backgroundColor: color }}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Color Palette */}
+            <div className="panel p-6">
+              <h3 className="text-lg font-semibold mb-4">Color Palette</h3>
+              <div className="flex gap-4 mb-4">
+                {styleSystem.color_palette.map((color, i) => (
+                  <div key={i} className="flex flex-col items-center gap-2">
+                    <div
+                      className="w-16 h-16 rounded-lg border border-border"
+                      style={{ backgroundColor: color }}
+                    />
+                    <input
+                      type="text"
+                      value={color}
+                      onChange={(e) => {
+                        const newPalette = [...styleSystem.color_palette];
+                        newPalette[i] = e.target.value;
+                        setStyleSystem({ ...styleSystem, color_palette: newPalette });
+                      }}
+                      className="w-20 text-xs text-center bg-muted border border-border rounded px-2 py-1 font-mono"
+                    />
+                  </div>
+                ))}
+                <button
+                  onClick={() => setStyleSystem({
+                    ...styleSystem,
+                    color_palette: [...styleSystem.color_palette, "#888888"]
+                  })}
+                  className="w-16 h-16 rounded-lg border-2 border-dashed border-border hover:border-accent flex items-center justify-center text-muted-foreground hover:text-accent transition-colors"
+                >
+                  <Plus size={24} />
+                </button>
+              </div>
+            </div>
+
+            {/* Custom Notes */}
+            <div className="panel p-6">
+              <h3 className="text-lg font-semibold mb-4">Style Notes</h3>
+              <textarea
+                value={styleSystem.custom_notes}
+                onChange={(e) => setStyleSystem({ ...styleSystem, custom_notes: e.target.value })}
+                placeholder="Add any additional notes about the visual style, cinematography, lighting, etc..."
+                className="w-full h-32 bg-muted border border-border rounded-lg p-4 text-sm resize-none focus:outline-none focus:border-accent"
+              />
+            </div>
+          </div>
+        ) : isLoading ? (
           <div className="text-muted-foreground">Loading...</div>
         ) : items.length === 0 ? (
           <div className="panel p-12 text-center">
