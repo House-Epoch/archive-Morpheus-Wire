@@ -1,0 +1,141 @@
+{
+  "characters": [
+    {
+      "id": "char_001",
+      "name": "Marcus Thorne",
+      "type": "major",
+      "role": "Protagonist",
+      "description": "A former detective turned private investigator, haunted by a case that went wrong.",
+      "appearance": {
+        "age": "42",
+        "gender": "Male",
+        "height": "6'1\"",
+        "build": "Athletic but weathered",
+        "hair": "Dark brown, graying at temples",
+        "eyes": "Steel gray",
+        "distinguishingFeatures": ["Scar on left cheek", "Slight limp"],
+        "clothing": "Worn leather jacket, practical boots"
+      },
+      "personality": {
+        "traits": ["Determined", "Cynical", "Protective"],
+        "strengths": ["Analytical mind", "Physical resilience", "Street smart"],
+        "weaknesses": ["Trust issues", "Obsessive", "Drinks too much"],
+        "fears": ["Failing those who depend on him", "The truth about his past"],
+        "desires": ["Redemption", "Justice", "Peace"],
+        "speechPattern": "Terse, economical with words, occasional dark humor"
+      },
+      "background": {
+        "origin": "Industrial district of the city",
+        "occupation": "Private Investigator (former police detective)",
+        "education": "Police academy, self-taught in various skills",
+        "significantEvents": ["Partner's death", "Forced resignation", "The Morrison case"],
+        "secrets": ["Knows who really killed his partner"]
+      },
+      "relationships": [
+        {
+          "targetId": "char_002",
+          "targetName": "Elena Vasquez",
+          "type": "ally",
+          "description": "Former colleague, now informant",
+          "dynamic": "Mutual respect with underlying tension"
+        }
+      ],
+      "referenceImages": [],
+      "color": "#4a90d9"
+    },
+    {
+      "id": "char_002",
+      "name": "Elena Vasquez",
+      "type": "supporting",
+      "role": "Ally/Informant",
+      "description": "A journalist with connections in both high society and the underworld.",
+      "appearance": {
+        "age": "35",
+        "gender": "Female",
+        "height": "5'7\"",
+        "build": "Lean, athletic",
+        "hair": "Black, usually tied back",
+        "eyes": "Dark brown",
+        "distinguishingFeatures": ["Sharp features", "Always carries a notebook"],
+        "clothing": "Professional but practical, always ready to run"
+      },
+      "personality": {
+        "traits": ["Ambitious", "Resourceful", "Morally flexible"],
+        "strengths": ["Network of contacts", "Quick thinking", "Persuasive"],
+        "weaknesses": ["Overconfident", "Keeps too many secrets"],
+        "fears": ["Being exposed", "Losing her sources"],
+        "desires": ["The big story", "Recognition", "The truth"],
+        "speechPattern": "Quick, probing questions, rarely gives straight answers"
+      },
+      "background": {
+        "origin": "Immigrant family, worked her way up",
+        "occupation": "Investigative Journalist",
+        "education": "Journalism degree, school of hard knocks",
+        "significantEvents": ["Broke the corruption scandal", "Lost a source to violence"],
+        "secrets": ["Has information that could bring down the mayor"]
+      },
+      "relationships": [],
+      "referenceImages": [],
+      "color": "#d94a4a"
+    }
+  ],
+  "locations": [
+    {
+      "id": "loc_001",
+      "name": "The Rusty Anchor",
+      "type": "major",
+      "description": "A dive bar near the docks, serves as Marcus's unofficial office.",
+      "atmosphere": "Dim lighting, smell of salt and whiskey, quiet conversations",
+      "significance": "Neutral ground where information flows freely",
+      "connectedLocations": ["loc_002"],
+      "referenceImages": [],
+      "color": "#8b4513"
+    },
+    {
+      "id": "loc_002",
+      "name": "Harbor District",
+      "type": "major",
+      "description": "The industrial waterfront, a maze of warehouses and shipping containers.",
+      "atmosphere": "Fog, distant ship horns, shadows that move",
+      "significance": "Where the city's secrets are hidden",
+      "connectedLocations": ["loc_001"],
+      "referenceImages": [],
+      "color": "#2f4f4f"
+    }
+  ],
+  "factions": [
+    {
+      "id": "fac_001",
+      "name": "The Syndicate",
+      "description": "The organized crime network that controls the harbor district.",
+      "goals": ["Control shipping routes", "Expand influence", "Eliminate threats"],
+      "members": [],
+      "allies": [],
+      "enemies": ["char_001"],
+      "color": "#1a1a2e"
+    }
+  ],
+  "props": [
+    {
+      "id": "prop_001",
+      "name": "Marcus's Badge",
+      "type": "major",
+      "description": "His old police badge, kept as a reminder of what he lost.",
+      "significance": "Symbol of his past and motivation",
+      "owner": "char_001",
+      "referenceImages": []
+    }
+  ],
+  "worldRules": [
+    "The city operates on a mix of official law and unofficial codes",
+    "Information is the most valuable currency",
+    "Everyone has secrets, and secrets have prices"
+  ],
+  "themes": [
+    "Redemption",
+    "The cost of truth",
+    "Moral ambiguity",
+    "Urban decay and renewal"
+  ]
+}
+

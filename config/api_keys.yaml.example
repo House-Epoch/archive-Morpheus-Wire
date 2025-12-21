@@ -1,0 +1,13 @@
+# Lucid Lines AI - API Keys Configuration
+# Copy this file to api_keys.yaml and fill in your keys
+# DO NOT commit api_keys.yaml to version control
+
+anthropic:
+  api_key: "your-anthropic-api-key-here"
+
+google:
+  api_key: "your-google-ai-api-key-here"
+
+replicate:
+  api_key: "your-replicate-api-key-here"
+

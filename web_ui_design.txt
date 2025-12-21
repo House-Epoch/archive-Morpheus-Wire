@@ -1,0 +1,1713 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  Book,
+  Clock,
+  Layout,
+  Settings,
+  User,
+  Cpu,
+  Zap,
+  Menu,
+  X,
+  ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  ChevronLeft,
+  Sparkles,
+  Database,
+  Feather,
+  Globe,
+  Activity,
+  CheckCircle,
+  Loader,
+  Circle,
+  PlayCircle,
+  Target,
+  Save,
+  MapPin,
+  Box,
+  Sliders,
+  Maximize2,
+  FileText,
+  Image,
+  Users,
+  Heart,
+  Brain,
+  Link,
+  Eye,
+  EyeOff,
+  Edit3,
+  Plus,
+  Minus,
+  Film,
+  Camera,
+  Upload,
+  ArrowUp,
+  ArrowDown,
+  Palette,
+  AlertCircle,
+  Check,
+  MoreVertical,
+  Grid,
+  List,
+  ZoomIn,
+  ZoomOut,
+  Copy,
+  Scissors,
+  PlusCircle
+} from 'lucide-react';
+
+/**
+ * ============================================================================
+ * LUCID LINES AI - UI DESIGN SPECIFICATION
+ * Version: 2.0 (Aligned with project_execution.md v3.0)
+ * ============================================================================
+ *
+ * CORE CHANGES FROM V1:
+ * - Renamed "Chronograph" to "Lucid Lines"
+ * - Changed from "escalation" to "tension" (1-10 scale)
+ * - Changed from "Critical" lines to "Narrative Arcs"
+ * - Added Script page between World Bible and Storyboard
+ * - Added plot point status colors (orange/green/red borders)
+ * - Added tension categories and direction indicators
+ * - Updated World Bible with proper category structure
+ * - Enhanced Character Creator with 5-tab interface
+ * - Added Style system to World settings
+ * - Storyboard now has zoom-based layout
+ */
+
+// ============================================================================
+// MOCK DATA - Aligned with project_execution.md schemas
+// ============================================================================
+
+const CHARACTERS = [
+  {
+    id: 'c1',
+    nodeId: '◉:a4f2b1',
+    name: 'Elara',
+    color: '#8b5cf6',
+    role: 'major',
+    archetype: 'The Reluctant Thief',
+    appearance: {
+      physical: { height: { value: 66, unit: 'inches', display: "5'6\"" }, build: 'athletic' },
+      species: { type: 'human', species_name: 'Human' },
+      age: { chronological: 28, apparent: 28 },
+      face: { shape: 'heart', eyes: { color: 'violet', special: 'cybernetic implants' } },
+      distinguishing_features: ['Neural port at temple', 'Scar on left hand']
+    },
+    psychology: {
+      demeanor: 'Guarded, resourceful',
+      motivation: 'Recover her deleted childhood memories',
+      fears: ['Complete memory loss', 'Becoming like Vex'],
+      coping: 'Dark humor, isolation'
+    },
+    narratives: ['arc_main_redemption', 'arc_sub_identity'],
+    relationships: [
+      { targetId: 'c2', type: 'ally', description: 'Reluctant partnership' },
+      { targetId: 'c3', type: 'conflict', description: 'Nemesis' }
+    ]
+  },
+  {
+    id: 'c2',
+    nodeId: '◎:b3e1c2',
+    name: 'Kael',
+    color: '#10b981',
+    role: 'supporting',
+    archetype: 'The Tech-Pacifist',
+    appearance: {
+      physical: { height: { value: 72, unit: 'inches', display: "6'0\"" }, build: 'lean' },
+      species: { type: 'human', species_name: 'Human' },
+      age: { chronological: 35, apparent: 35 },
+      face: { shape: 'angular', eyes: { color: 'brown' } },
+      distinguishing_features: ['Prosthetic right arm', 'Meditation beads']
+    },
+    psychology: {
+      demeanor: 'Calm, philosophical',
+      motivation: 'Atone for the System Crash of \'32',
+      fears: ['Causing harm again'],
+      coping: 'Meditation, fixing things'
+    },
+    narratives: ['arc_char_kael_redemption', 'arc_sub_betrayal'],
+    relationships: [
+      { targetId: 'c1', type: 'ally', description: 'Protector role' }
+    ]
+  },
+  {
+    id: 'c3',
+    nodeId: '◉:c2d4e5',
+    name: 'Vex',
+    color: '#ef4444',
+    role: 'major',
+    archetype: 'The System Architect',
+    appearance: {
+      physical: { height: { value: 70, unit: 'inches', display: "5'10\"" }, build: 'slender' },
+      species: { type: 'human', species_name: 'Human' },
+      age: { chronological: 45, apparent: 40 },
+      face: { shape: 'sharp', eyes: { color: 'grey', special: 'rarely blinks' } },
+      distinguishing_features: ['Perfectly symmetrical features', 'Neural crown implant']
+    },
+    psychology: {
+      demeanor: 'Cold, calculated',
+      motivation: 'Total synchronization of the populace',
+      fears: ['Chaos', 'Unpredictability'],
+      coping: 'Absolute control'
+    },
+    narratives: ['arc_main_redemption', 'arc_ant_domination'],
+    relationships: [
+      { targetId: 'c1', type: 'conflict', description: 'Primary antagonist' }
+    ]
+  },
+];
+
+const LOCATIONS = [
+  { id: 'l1', nodeId: '▣:d5f6a7', name: 'The Memory Bank', type: 'major', description: 'Central repository fortress where memories are stored.',
+    image_refs: { north: null, south: null, east: null, west: null } },
+  { id: 'l2', nodeId: '▢:e6g7b8', name: 'Sector 4 Slums', type: 'minor', description: 'Where the memory-wiped live in forgotten obscurity.',
+    image_refs: { north: null, south: null, east: null, west: null } },
+];
+
+const FACTIONS = [
+  { id: 'f1', nodeId: '⬟:f7h8c9', name: 'The Archive', type: 'organization', description: 'Keepers of memory integrity.', members: ['c2'] },
+  { id: 'f2', nodeId: '⬟:g8i9d0', name: 'Neural Guard', type: 'government', description: 'Enforcers of memory law.', members: ['c3'] },
+];
+
+const PROPS = [
+  { id: 'p1', nodeId: '⬢:h9j0e1', name: 'Mnemosyne Chip', description: 'Bio-integrated storage device.', significance: 'critical' },
+  { id: 'p2', nodeId: '⬡:i0k1f2', name: 'Neural Jack', description: 'Standard interface cable.', significance: 'common' },
+];
+
+// Narrative Arcs - These are the "lines" in Lucid Lines
+const NARRATIVE_ARCS = [
+  {
+    id: 'arc_main_redemption',
+    name: 'Redemption',
+    type: 'main_arc',
+    color: '#3b82f6',
+    description: 'Elara\'s journey to recover her past and find redemption',
+    status: 'active',
+    characters: ['c1', 'c2', 'c3']
+  },
+  {
+    id: 'arc_sub_identity',
+    name: 'Identity Crisis',
+    type: 'subplot',
+    color: '#ec4899',
+    description: 'The question of who we are without our memories',
+    status: 'active',
+    characters: ['c1']
+  },
+  {
+    id: 'arc_char_kael_redemption',
+    name: 'Kael\'s Atonement',
+    type: 'character_arc',
+    color: '#10b981',
+    description: 'Kael seeks to make amends for past mistakes',
+    status: 'active',
+    characters: ['c2']
+  },
+  {
+    id: 'arc_sub_betrayal',
+    name: 'Trust & Betrayal',
+    type: 'subplot',
+    color: '#f59e0b',
+    description: 'Alliances tested and broken',
+    status: 'active',
+    characters: ['c1', 'c2']
+  },
+];
+
+// Plot Points with proper tension structure
+const PLOT_POINTS = {
+  series: [
+    {
+      id: 'pp_s1',
+      label: 'Season 1',
+      temporal: 'S1',
+      arcs: {
+        'arc_main_redemption': { tension: 4, direction: 'rising', category: 'mystery' },
+        'arc_sub_identity': { tension: 3, direction: 'rising', category: 'psychological' },
+      }
+    },
+    {
+      id: 'pp_s2',
+      label: 'Season 2',
+      temporal: 'S2',
+      arcs: {
+        'arc_main_redemption': { tension: 7, direction: 'rising', category: 'stakes' },
+        'arc_sub_identity': { tension: 6, direction: 'plateau', category: 'psychological' },
+      }
+    },
+    {
+      id: 'pp_s3',
+      label: 'Season 3',
+      temporal: 'S3',
+      arcs: {
+        'arc_main_redemption': { tension: 9, direction: 'rising', category: 'mortal' },
+        'arc_sub_identity': { tension: 8, direction: 'rising', category: 'psychological' },
+      }
+    },
+  ],
+  season: [
+    { id: 'pp_e1', label: 'Ep 1', temporal: 'S1E1', arcs: { 'arc_main_redemption': { tension: 2, direction: 'rising', category: 'mystery' } } },
+    { id: 'pp_e2', label: 'Ep 2', temporal: 'S1E2', arcs: { 'arc_main_redemption': { tension: 3, direction: 'rising', category: 'mystery' } } },
+    { id: 'pp_e3', label: 'Ep 3', temporal: 'S1E3', arcs: { 'arc_main_redemption': { tension: 5, direction: 'rising', category: 'social' } } },
+    { id: 'pp_e4', label: 'Ep 4', temporal: 'S1E4', arcs: { 'arc_main_redemption': { tension: 4, direction: 'falling', category: 'mystery' } } },
+    { id: 'pp_e5', label: 'Ep 5', temporal: 'S1E5', arcs: { 'arc_main_redemption': { tension: 7, direction: 'rising', category: 'stakes' } } },
+    { id: 'pp_e6', label: 'Ep 6', temporal: 'S1E6', arcs: { 'arc_main_redemption': { tension: 9, direction: 'rising', category: 'mortal' } } },
+  ],
+  episode: [
+    {
+      id: 'pp_b1',
+      label: 'Beat 1',
+      temporal: 'S1E1B1',
+      title: 'The Awakening',
+      description: 'Elara wakes up with a memory that isn\'t hers.',
+      status: 'confirmed', // confirmed | inferred | conflict
+      characters: ['c1'],
+      location: 'l2',
+      arcs: {
+        'arc_main_redemption': { tension: 2, direction: 'rising', category: 'mystery' },
+        'arc_sub_identity': { tension: 3, direction: 'rising', category: 'psychological' }
+      }
+    },
+    {
+      id: 'pp_b2',
+      label: 'Beat 2',
+      temporal: 'S1E1B2',
+      title: 'First Heist',
+      description: 'Elara infiltrates the Memory Bank. Meets Kael.',
+      status: 'confirmed',
+      characters: ['c1', 'c2'],
+      location: 'l1',
+      arcs: {
+        'arc_main_redemption': { tension: 6, direction: 'rising', category: 'stakes' },
+        'arc_char_kael_redemption': { tension: 4, direction: 'rising', category: 'social' }
+      }
+    },
+    {
+      id: 'pp_b3',
+      label: 'Beat 3',
+      temporal: 'S1E1B3',
+      title: 'The Betrayal',
+      description: 'Kael reveals he works for Vex. The heist goes wrong.',
+      status: 'inferred', // LLM generated, not yet reviewed
+      characters: ['c1', 'c2', 'c3'],
+      location: 'l1',
+      arcs: {
+        'arc_main_redemption': { tension: 9, direction: 'rising', category: 'mortal' },
+        'arc_sub_betrayal': { tension: 8, direction: 'rising', category: 'social' }
+      }
+    },
+    {
+      id: 'pp_b4',
+      label: 'Beat 4',
+      temporal: 'S1E1B4',
+      title: 'The Fall',
+      description: 'Elara escapes into the under-city, wounded.',
+      status: 'confirmed',
+      characters: ['c1'],
+      location: 'l2',
+      arcs: {
+        'arc_main_redemption': { tension: 4, direction: 'falling', category: 'resource' }
+      },
+      relief: { flavor: 'hollow', cost: 'costly' }
+    },
+    {
+      id: 'pp_b5',
+      label: 'Beat 5',
+      temporal: 'S1E1B5',
+      title: 'New Alliance',
+      description: 'Old friends in the slums offer shelter.',
+      status: 'conflict', // Has narrative issues
+      characters: ['c1'],
+      location: 'l2',
+      arcs: {
+        'arc_main_redemption': { tension: 3, direction: 'falling', category: 'social' }
+      },
+      relief: { flavor: 'relief', cost: 'fair' }
+    },
+    {
+      id: 'pp_b6',
+      label: 'Beat 6',
+      temporal: 'S1E1B6',
+      title: 'Vex\'s Ultimatum',
+      description: 'Vex broadcasts a threat to the entire sector.',
+      status: 'inferred',
+      characters: ['c1', 'c3'],
+      location: null,
+      arcs: {
+        'arc_main_redemption': { tension: 8, direction: 'rising', category: 'stakes' }
+      }
+    },
+    {
+      id: 'pp_b7',
+      label: 'Beat 7',
+      temporal: 'S1E1B7',
+      title: 'The Counter-Plan',
+      description: 'Elara formulates a plan to hack the central core.',
+      status: 'confirmed',
+      characters: ['c1', 'c2'],
+      location: 'l2',
+      arcs: {
+        'arc_main_redemption': { tension: 5, direction: 'plateau', category: 'resource' }
+      }
+    },
+  ]
+};
+
+// World/Style settings
+const WORLD_SETTINGS = {
+  name: 'The Echo Protocol',
+  era: '2140 A.D.',
+  genre: 'Cyber-Noir',
+  tone: 'Gritty, Neon, Philosophical',
+  style: {
+    visual_type: 'live_action',
+    style_preset: {
+      base_prompt: 'photorealistic, cinematic lighting, film grain, anamorphic lens',
+      camera_style: 'steady',
+      color_grade: 'desaturated with neon accents'
+    },
+    custom_style_notes: 'Blade Runner meets Ghost in the Shell aesthetic',
+    style_references: {
+      inspiration_works: ['Blade Runner 2049', 'Ghost in the Shell'],
+      color_palette: ['#1a1a2e', '#16213e', '#0f3460', '#e94560'],
+      mood_keywords: ['cyberpunk', 'neon-noir', 'melancholic']
+    },
+    generation_rules: {
+      always_include: 'cinematic composition, detailed textures, volumetric lighting',
+      never_include: 'cartoon, chibi, deformed, blurry, anime style',
+      aspect_ratio: '16:9',
+      lighting_preference: 'dramatic side lighting, neon reflections'
+    }
+  }
+};
+
+// Background Tasks
+const TASKS = [
+  { id: 1, name: 'Context Parsing', progress: 45, status: 'processing' },
+  { id: 2, name: 'Embedding Update', progress: 12, status: 'processing' },
+  { id: 3, name: 'Ripple Analysis', progress: 100, status: 'complete' },
+  { id: 4, name: 'Image Gen (3/8)', progress: 38, status: 'processing' },
+];
+
+// ============================================================================
+// UTILITY COMPONENTS
+// ============================================================================
+
+const TaskItem = ({ name, progress, status }) => (
+  <div className="mb-3 last:mb-0">
+    <div className="flex justify-between text-[10px] text-slate-400 mb-1 uppercase tracking-wider">
+      <span>{name}</span>
+      <span>{status === 'complete' ? 'Done' : `${progress}%`}</span>
+    </div>
+    <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+      <div
+        className={`h-full rounded-full transition-all duration-500 ${status === 'complete' ? 'bg-emerald-500' : 'bg-cyan-600'}`}
+        style={{ width: `${progress}%` }}
+      ></div>
+    </div>
+  </div>
+);
+
+// Status indicator for plot points
+const PlotPointStatusDot = ({ status }) => {
+  const colors = {
+    confirmed: 'bg-emerald-500 border-emerald-400',
+    inferred: 'bg-amber-500 border-amber-400',
+    conflict: 'bg-red-500 border-red-400'
+  };
+  return (
+    <div className={`w-2.5 h-2.5 rounded-full ${colors[status]} border`}></div>
+  );
+};
+
+// Tension direction indicator
+const TensionDirection = ({ direction, className = '' }) => {
+  if (direction === 'rising') return <ArrowUp size={12} className={`text-red-400 ${className}`} />;
+  if (direction === 'falling') return <ArrowDown size={12} className={`text-blue-400 ${className}`} />;
+  return <Minus size={12} className={`text-slate-400 ${className}`} />; // plateau
+};
+
+// ============================================================================
+// SIDEBAR - Narrative Arc Selector
+// ============================================================================
+
+const Sidebar = ({ scope, setScope, selectedArcs, toggleArc, highlightedArc, setHighlightedArc }) => {
+  const [sections, setSections] = useState({ arcs: true, characters: false });
+
+  const toggleSection = (sec) => {
+    setSections(prev => ({ ...prev, [sec]: !prev[sec] }));
+  };
+
+  const arcsByType = {
+    main_arc: NARRATIVE_ARCS.filter(a => a.type === 'main_arc'),
+    subplot: NARRATIVE_ARCS.filter(a => a.type === 'subplot'),
+    character_arc: NARRATIVE_ARCS.filter(a => a.type === 'character_arc'),
+  };
+
+  return (
+    <div className="w-16 lg:w-72 bg-slate-900 border-r border-slate-800 flex flex-col h-full transition-all duration-300 z-20 shadow-2xl">
+      {/* Header / Logo */}
+      <div className="p-6 flex items-center gap-4 border-b border-slate-800 h-20 shrink-0 bg-slate-950">
+        <div className="w-10 h-10 bg-slate-100 rounded flex items-center justify-center shadow-lg shadow-white/10 overflow-hidden">
+           <div className="text-black font-serif font-bold text-2xl tracking-tighter">LL</div>
+        </div>
+        <div className="hidden lg:flex flex-col">
+           <span className="font-bold text-slate-100 tracking-wide text-lg">LucidLines</span>
+           <span className="text-[10px] text-cyan-500 uppercase tracking-widest">AI Narrative System</span>
+        </div>
+      </div>
+
+      {/* Scope Selector */}
+      <div className="p-4 border-b border-slate-800 shrink-0 bg-slate-900">
+        <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2 hidden lg:block">View Scope</div>
+        <div className="flex bg-slate-800 rounded-lg p-1">
+          {['series', 'season', 'episode'].map(s => (
+            <button
+              key={s}
+              onClick={() => setScope(s)}
+              className={`flex-1 text-center py-1.5 rounded-md text-[10px] font-bold uppercase tracking-wide transition-all ${
+                scope === s
+                  ? 'bg-cyan-600 text-white shadow'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Main Content - Narrative Arcs */}
+      <div className="flex-1 overflow-y-auto custom-scrollbar">
+        <div className="p-4 pb-0 mb-2">
+           <span className="text-xs font-bold text-slate-100 uppercase tracking-wider border-b-2 border-cyan-500 pb-1">Narrative Lines</span>
+        </div>
+
+        {/* Arc Types */}
+        <div className="px-3 space-y-2">
+
+          {/* Main Arcs */}
+          <div className="border border-slate-800 rounded-lg bg-slate-900/50 overflow-hidden">
+            <button
+              onClick={() => toggleSection('arcs')}
+              className="w-full flex items-center justify-between p-3 text-xs font-bold text-slate-300 hover:bg-slate-800 transition-colors"
+            >
+              <span className="flex items-center gap-2"><Activity size={14} /> Story Arcs</span>
+              {sections.arcs ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+
+            {sections.arcs && (
+              <div className="bg-slate-950/30 p-2 space-y-3 border-t border-slate-800">
+
+                {/* Main Arcs */}
+                <div className="space-y-1">
+                  <div className="text-[10px] text-slate-600 uppercase font-bold px-2">Main Arcs</div>
+                  {arcsByType.main_arc.map(arc => {
+                    const isSelected = selectedArcs.includes(arc.id);
+                    const isHighlighted = highlightedArc === arc.id;
+                    return (
+                      <div
+                        key={arc.id}
+                        className={`flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-all ${
+                          isHighlighted ? 'bg-slate-700' : isSelected ? 'bg-slate-800' : 'hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <button
+                          onClick={() => toggleArc(arc.id)}
+                          className="flex items-center justify-center"
+                        >
+                          {isSelected ? (
+                            <Eye size={14} className="text-slate-300" />
+                          ) : (
+                            <EyeOff size={14} className="text-slate-600" />
+                          )}
+                        </button>
+                        <div
+                          className="w-3 h-3 rounded-full"
+                          style={{ backgroundColor: arc.color }}
+                        ></div>
+                        <span
+                          className={`text-xs flex-1 ${isHighlighted ? 'text-white font-bold' : isSelected ? 'text-slate-200' : 'text-slate-500'}`}
+                          onClick={() => setHighlightedArc(isHighlighted ? null : arc.id)}
+                        >
+                          {arc.name}
+                        </span>
+                        {isHighlighted && (
+                          <div className="w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]"></div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Subplots */}
+                <div className="space-y-1">
+                  <div className="text-[10px] text-slate-600 uppercase font-bold px-2">Subplots</div>
+                  {arcsByType.subplot.map(arc => {
+                    const isSelected = selectedArcs.includes(arc.id);
+                    const isHighlighted = highlightedArc === arc.id;
+                    return (
+                      <div
+                        key={arc.id}
+                        className={`flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-all ${
+                          isHighlighted ? 'bg-slate-700' : isSelected ? 'bg-slate-800' : 'hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <button onClick={() => toggleArc(arc.id)}>
+                          {isSelected ? <Eye size={14} className="text-slate-300" /> : <EyeOff size={14} className="text-slate-600" />}
+                        </button>
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: arc.color }}></div>
+                        <span
+                          className={`text-xs flex-1 ${isHighlighted ? 'text-white font-bold' : isSelected ? 'text-slate-200' : 'text-slate-500'}`}
+                          onClick={() => setHighlightedArc(isHighlighted ? null : arc.id)}
+                        >
+                          {arc.name}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Character Arcs */}
+                <div className="space-y-1">
+                  <div className="text-[10px] text-slate-600 uppercase font-bold px-2">Character Arcs</div>
+                  {arcsByType.character_arc.map(arc => {
+                    const isSelected = selectedArcs.includes(arc.id);
+                    const isHighlighted = highlightedArc === arc.id;
+                    return (
+                      <div
+                        key={arc.id}
+                        className={`flex items-center gap-2 p-2 rounded-lg cursor-pointer transition-all ${
+                          isHighlighted ? 'bg-slate-700' : isSelected ? 'bg-slate-800' : 'hover:bg-slate-800/50'
+                        }`}
+                      >
+                        <button onClick={() => toggleArc(arc.id)}>
+                          {isSelected ? <Eye size={14} className="text-slate-300" /> : <EyeOff size={14} className="text-slate-600" />}
+                        </button>
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: arc.color }}></div>
+                        <span
+                          className={`text-xs flex-1 ${isHighlighted ? 'text-white font-bold' : isSelected ? 'text-slate-200' : 'text-slate-500'}`}
+                          onClick={() => setHighlightedArc(isHighlighted ? null : arc.id)}
+                        >
+                          {arc.name}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Add New Arc */}
+                <button className="w-full flex items-center gap-2 p-2 rounded-lg text-slate-600 hover:text-cyan-400 hover:bg-slate-800/50 transition-colors">
+                  <Plus size={14} />
+                  <span className="text-xs">Add Arc</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Characters Quick Access */}
+          <div className="border border-slate-800 rounded-lg bg-slate-900/50 overflow-hidden">
+            <button
+              onClick={() => toggleSection('characters')}
+              className="w-full flex items-center justify-between p-3 text-xs font-bold text-slate-300 hover:bg-slate-800 transition-colors"
+            >
+              <span className="flex items-center gap-2"><User size={14} /> Quick Characters</span>
+              {sections.characters ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+
+            {sections.characters && (
+              <div className="bg-slate-950/30 p-2 space-y-1 border-t border-slate-800">
+                {CHARACTERS.map(char => (
+                  <div key={char.id} className="flex items-center gap-3 p-2 hover:bg-slate-800/50 rounded cursor-pointer group">
+                    <div className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold"
+                         style={{ backgroundColor: char.color + '30', color: char.color }}>
+                      {char.name[0]}
+                    </div>
+                    <span className="text-xs text-slate-400 group-hover:text-white transition-colors">{char.name}</span>
+                    <span className="text-[10px] text-slate-600 ml-auto">{char.role}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+        </div>
+      </div>
+
+      {/* Task List (Bottom) */}
+      <div className="p-4 border-t border-slate-800 bg-slate-900/80 backdrop-blur-sm">
+        <div className="flex items-center gap-2 mb-3 text-xs font-bold text-slate-500 uppercase tracking-wider">
+          <Activity size={12} />
+          <span className="hidden lg:inline">Background Tasks</span>
+        </div>
+        <div className="hidden lg:block space-y-2">
+          {TASKS.map(task => (
+            <TaskItem key={task.id} {...task} />
+          ))}
+        </div>
+        <div className="lg:hidden flex flex-col items-center gap-2">
+           <Loader size={16} className="text-cyan-500 animate-spin" />
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// TOP BAR - Main Navigation (4 tabs)
+// ============================================================================
+
+const TopBar = ({ activeTab, setActiveTab }) => {
+  const tabs = [
+    { id: 'bible', label: 'World Bible', icon: Book },
+    { id: 'lucidlines', label: 'Lucid Lines', icon: Activity },
+    { id: 'script', label: 'Script', icon: FileText },
+    { id: 'storyboard', label: 'Storyboard', icon: Layout },
+  ];
+
+  return (
+    <div className="h-16 bg-slate-900 border-b border-slate-800 flex items-center justify-between px-6 shrink-0 z-10">
+      <div className="flex items-center gap-1 bg-slate-800/50 p-1 rounded-lg">
+        {tabs.map(tab => (
+          <button
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-all duration-200 ${
+              activeTab === tab.id
+                ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-900/50'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+            }`}
+          >
+            <tab.icon size={16} />
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-4">
+        <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-slate-800 rounded-full border border-slate-700">
+          <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+          <span className="text-xs text-slate-300 font-mono">Qwen: Idle</span>
+        </div>
+        <button className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-700 border border-slate-700">
+          <Settings size={16} />
+        </button>
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// LUCID LINES - Narrative Tracking Graph (Single Page, Layered Lines)
+// ============================================================================
+
+const LucidLines = ({ scope, selectedArcs, highlightedArc }) => {
+  const [selectedPoint, setSelectedPoint] = useState(null);
+  const [showEditor, setShowEditor] = useState(false);
+
+  const data = PLOT_POINTS[scope] || [];
+
+  const width = 1000;
+  const height = 400;
+  const padding = 60;
+  const tensionMax = 10;
+
+  // Calculate points for each arc
+  const getArcPoints = (arcId) => {
+    return data.map((item, index) => {
+      const x = padding + (index / Math.max(data.length - 1, 1)) * (width - (padding * 2));
+      const arcData = item.arcs?.[arcId];
+      if (!arcData) return null;
+      const y = height - (padding + (arcData.tension / tensionMax) * (height - (padding * 2)));
+      return { x, y, ...item, arcData, arcId };
+    }).filter(Boolean);
+  };
+
+  // Get border color for status
+  const getStatusBorderColor = (status) => {
+    switch(status) {
+      case 'confirmed': return '#10b981';
+      case 'inferred': return '#f59e0b';
+      case 'conflict': return '#ef4444';
+      default: return '#6b7280';
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-slate-950">
+      {/* Graph Header */}
+      <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/50 backdrop-blur shrink-0">
+        <div className="flex items-center gap-3">
+          <h2 className="text-lg font-light text-white">
+            <span className="text-cyan-400">Lucid Lines</span>
+            <span className="text-slate-500 mx-2">/</span>
+            <span className="capitalize">{scope} View</span>
+          </h2>
+          <span className="text-xs text-slate-500 px-2 py-0.5 border border-slate-700 rounded bg-slate-800">
+            Tension 1-10
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded text-xs text-slate-300 flex items-center gap-2 border border-slate-700">
+            <Plus size={14} />
+            Add Plot Point
+          </button>
+        </div>
+      </div>
+
+      {/* Main Graph Area - ALL LINES ON ONE CANVAS */}
+      <div className="flex-1 p-8 overflow-x-auto overflow-y-hidden relative flex flex-col items-center justify-center">
+        <div className="relative shadow-2xl shadow-black" style={{ width: '100%', maxWidth: '1000px', height: '400px' }}>
+
+          {/* Background Grid */}
+          <div className="absolute inset-0 border border-slate-800/50 rounded-lg bg-slate-900/20 backdrop-blur-sm pointer-events-none">
+             {/* Y-Axis Label */}
+             <div className="absolute -left-10 top-1/2 -rotate-90 text-xs font-mono text-slate-500 tracking-widest origin-center whitespace-nowrap">
+                TENSION
+             </div>
+             <div className="absolute left-4 top-4 text-[10px] font-mono text-slate-600">10</div>
+             <div className="absolute left-4 bottom-4 text-[10px] font-mono text-slate-600">1</div>
+
+             {/* Grid lines */}
+             {[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].map(p => (
+               <div key={p} className="absolute w-full h-px bg-slate-800/30" style={{ top: `${p * 100}%` }}></div>
+             ))}
+          </div>
+
+          {/* SVG Graph - Single Canvas with All Lines */}
+          <svg className="absolute inset-0 w-full h-full overflow-visible" preserveAspectRatio="none" viewBox={`0 0 ${width} ${height}`}>
+
+            {/* Render each selected arc - layered visualization */}
+            {NARRATIVE_ARCS.map(arc => {
+              if (!selectedArcs.includes(arc.id)) return null;
+
+              const points = getArcPoints(arc.id);
+              if (points.length === 0) return null;
+
+              // Highlighted = full opacity + thick, Non-highlighted = muted
+              const isHighlighted = highlightedArc === arc.id;
+              const opacity = highlightedArc ? (isHighlighted ? 1 : 0.2) : 0.8;
+              const strokeWidth = isHighlighted ? 4 : 2;
+
+              const path = points.map((p, i) => (i === 0 ? `M ${p.x} ${p.y}` : `L ${p.x} ${p.y}`)).join(' ');
+
+              return (
+                <g key={arc.id}>
+                  {/* Line */}
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke={arc.color}
+                    strokeWidth={strokeWidth}
+                    strokeOpacity={opacity}
+                    strokeLinecap="round"
+                    className={`transition-all duration-300 ${isHighlighted ? 'drop-shadow-lg' : ''}`}
+                  />
+
+                  {/* Points - with status border colors */}
+                  {points.map((p, i) => {
+                    const borderColor = p.status ? getStatusBorderColor(p.status) : arc.color;
+                    return (
+                      <g key={i}>
+                        {/* Outer ring for status (orange=inferred, green=confirmed, red=conflict) */}
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={isHighlighted ? 8 : 6}
+                          fill="none"
+                          stroke={borderColor}
+                          strokeWidth={2}
+                          strokeOpacity={opacity}
+                          className="transition-all"
+                        />
+                        {/* Inner fill */}
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={isHighlighted ? 5 : 4}
+                          fill={arc.color}
+                          fillOpacity={opacity}
+                          className="cursor-pointer hover:r-8 transition-all"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedPoint(p);
+                          }}
+                        />
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })}
+
+            {/* X-Axis Labels */}
+            {data.map((item, i) => {
+              const x = padding + (i / Math.max(data.length - 1, 1)) * (width - (padding * 2));
+              return (
+                <g key={i}>
+                  <line x1={x} y1={padding} x2={x} y2={height - padding} stroke="#334155" strokeWidth="1" strokeDasharray="4" opacity="0.3" />
+                  <text x={x} y={height - 20} textAnchor="middle" fill="#94a3b8" fontSize="10" fontFamily="monospace" className="uppercase font-bold">
+                    {item.label}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+      </div>
+
+      {/* Bottom Legend - Narrative Selector */}
+      <div className="p-4 border-t border-slate-800 bg-slate-900/50 flex items-center gap-6 flex-wrap">
+        <div className="text-xs text-slate-500 uppercase font-bold">Visible Arcs:</div>
+        {NARRATIVE_ARCS.filter(a => selectedArcs.includes(a.id)).map(arc => (
+          <div key={arc.id} className="flex items-center gap-2">
+            <div className="w-3 h-3 rounded-full" style={{ backgroundColor: arc.color }}></div>
+            <span className={`text-xs ${highlightedArc === arc.id ? 'text-white font-bold' : 'text-slate-400'}`}>
+              {arc.name}
+            </span>
+          </div>
+        ))}
+        <div className="ml-auto flex items-center gap-4 text-[10px] text-slate-600">
+          <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-emerald-500"></div> Confirmed</div>
+          <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-amber-500"></div> Inferred</div>
+          <div className="flex items-center gap-1"><div className="w-2 h-2 rounded-full bg-red-500"></div> Conflict</div>
+        </div>
+      </div>
+
+      {/* Plot Point Card - Detail Panel */}
+      {selectedPoint && (
+        <div className="h-64 border-t border-slate-800 bg-slate-900 p-6 animate-slideUp">
+          <div className="flex gap-6 h-full">
+            {/* Preview */}
+            <div className="w-48 h-full bg-slate-800 rounded-lg flex items-center justify-center text-slate-600 flex-shrink-0 border border-slate-700 relative overflow-hidden group">
+              <div className="absolute inset-0 bg-gradient-to-tr from-slate-900 to-slate-800"></div>
+              <PlayCircle size={32} className="relative z-10 text-slate-500 group-hover:text-cyan-400 transition-colors"/>
+            </div>
+
+            {/* Content */}
+            <div className="flex-1 overflow-y-auto">
+              <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center gap-3">
+                  <h3 className="text-xl font-bold text-white">
+                    {selectedPoint.title || selectedPoint.label}
+                  </h3>
+                  <span className="text-xs text-slate-500 font-mono">{selectedPoint.temporal}</span>
+                  <PlotPointStatusDot status={selectedPoint.status || 'confirmed'} />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowEditor(true)}
+                    className="px-3 py-1 bg-slate-800 hover:bg-slate-700 rounded text-xs text-slate-300 flex items-center gap-1"
+                  >
+                    <Edit3 size={12} /> Edit
+                  </button>
+                  <button onClick={() => setSelectedPoint(null)} className="text-slate-500 hover:text-white">
+                    <X size={20}/>
+                  </button>
+                </div>
+              </div>
+
+              <p className="text-slate-300 mb-4">{selectedPoint.description || 'No description available.'}</p>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {/* Tension */}
+                <div className="bg-slate-800/50 border border-slate-700 p-3 rounded-lg">
+                  <div className="text-[10px] text-slate-500 uppercase mb-1">Tension</div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-2xl font-mono text-white">{selectedPoint.arcData?.tension || '-'}</span>
+                    <TensionDirection direction={selectedPoint.arcData?.direction} />
+                  </div>
+                </div>
+
+                {/* Category */}
+                <div className="bg-slate-800/50 border border-slate-700 p-3 rounded-lg">
+                  <div className="text-[10px] text-slate-500 uppercase mb-1">Category</div>
+                  <span className="text-sm text-cyan-400 capitalize">{selectedPoint.arcData?.category || '-'}</span>
+                </div>
+
+                {/* Characters */}
+                <div className="bg-slate-800/50 border border-slate-700 p-3 rounded-lg">
+                  <div className="text-[10px] text-slate-500 uppercase mb-1">Characters</div>
+                  <div className="flex gap-1">
+                    {(selectedPoint.characters || []).map(cId => {
+                      const char = CHARACTERS.find(c => c.id === cId);
+                      return char ? (
+                        <div key={cId} className="w-6 h-6 rounded-full text-[10px] flex items-center justify-center"
+                             style={{ backgroundColor: char.color + '40', color: char.color }}>
+                          {char.name[0]}
+                        </div>
+                      ) : null;
+                    })}
+                  </div>
+                </div>
+
+                {/* Relief (if exists) */}
+                {selectedPoint.relief && (
+                  <div className="bg-slate-800/50 border border-slate-700 p-3 rounded-lg">
+                    <div className="text-[10px] text-slate-500 uppercase mb-1">Relief</div>
+                    <span className="text-sm text-emerald-400 capitalize">{selectedPoint.relief.flavor}</span>
+                    <span className="text-[10px] text-slate-500 ml-1">({selectedPoint.relief.cost})</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <style>{`
+        @keyframes slideUp {
+          from { opacity: 0; transform: translateY(20px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-slideUp {
+          animation: slideUp 0.3s ease-out forwards;
+        }
+      `}</style>
+    </div>
+  );
+};
+
+// ============================================================================
+// WORLD BIBLE - Encyclopedia View with Category Sidebar
+// ============================================================================
+
+const WorldBible = () => {
+  const [activeCategory, setActiveCategory] = useState('world');
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [characterTab, setCharacterTab] = useState('summary');
+
+  const categories = [
+    { id: 'world', label: 'World', icon: Globe },
+    { id: 'characters', label: 'Characters', icon: User },
+    { id: 'locations', label: 'Locations', icon: MapPin },
+    { id: 'factions', label: 'Factions', icon: Users },
+    { id: 'props', label: 'Props', icon: Box },
+  ];
+
+  // Character Creator 5-tab interface
+  const characterTabs = [
+    { id: 'summary', label: 'Summary', icon: User },
+    { id: 'appearance', label: 'Appearance', icon: Eye },
+    { id: 'psychology', label: 'Psychology', icon: Brain },
+    { id: 'narratives', label: 'Narratives', icon: Activity },
+    { id: 'relationships', label: 'Relationships', icon: Link },
+  ];
+
+  return (
+    <div className="flex h-full bg-slate-950">
+      {/* Category Sidebar */}
+      <div className="w-48 bg-slate-900 border-r border-slate-800 p-4 flex flex-col">
+        <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4">Categories</div>
+        <div className="space-y-1">
+          {categories.map(cat => (
+            <button
+              key={cat.id}
+              onClick={() => { setActiveCategory(cat.id); setSelectedItem(null); }}
+              className={`w-full flex items-center gap-3 p-3 rounded-lg text-sm transition-all ${
+                activeCategory === cat.id
+                  ? 'bg-cyan-600/20 text-cyan-400 border border-cyan-500/30'
+                  : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <cat.icon size={16} />
+              {cat.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Element List */}
+        {activeCategory !== 'world' && (
+          <div className="mt-6 flex-1 overflow-y-auto">
+            <div className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+              {activeCategory === 'characters' && 'Characters'}
+              {activeCategory === 'locations' && 'Locations'}
+              {activeCategory === 'factions' && 'Factions'}
+              {activeCategory === 'props' && 'Props'}
+            </div>
+            <div className="space-y-1">
+              {activeCategory === 'characters' && CHARACTERS.map(c => (
+                <button
+                  key={c.id}
+                  onClick={() => setSelectedItem(c)}
+                  className={`w-full flex items-center gap-2 p-2 rounded text-xs text-left transition-all ${
+                    selectedItem?.id === c.id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:bg-slate-800'
+                  }`}
+                >
+                  <div className="w-2 h-2 rounded-full" style={{ backgroundColor: c.color }}></div>
+                  {c.name}
+                </button>
+              ))}
+              {activeCategory === 'locations' && LOCATIONS.map(l => (
+                <button
+                  key={l.id}
+                  onClick={() => setSelectedItem(l)}
+                  className={`w-full flex items-center gap-2 p-2 rounded text-xs text-left transition-all ${
+                    selectedItem?.id === l.id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:bg-slate-800'
+                  }`}
+                >
+                  <MapPin size={12} />
+                  {l.name}
+                </button>
+              ))}
+              {activeCategory === 'factions' && FACTIONS.map(f => (
+                <button
+                  key={f.id}
+                  onClick={() => setSelectedItem(f)}
+                  className={`w-full flex items-center gap-2 p-2 rounded text-xs text-left transition-all ${
+                    selectedItem?.id === f.id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:bg-slate-800'
+                  }`}
+                >
+                  <Users size={12} />
+                  {f.name}
+                </button>
+              ))}
+              {activeCategory === 'props' && PROPS.map(p => (
+                <button
+                  key={p.id}
+                  onClick={() => setSelectedItem(p)}
+                  className={`w-full flex items-center gap-2 p-2 rounded text-xs text-left transition-all ${
+                    selectedItem?.id === p.id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:bg-slate-800'
+                  }`}
+                >
+                  <Box size={12} />
+                  {p.name}
+                </button>
+              ))}
+            </div>
+            <button className="w-full mt-2 p-2 border border-dashed border-slate-700 rounded text-xs text-slate-500 hover:text-cyan-400 hover:border-cyan-500 transition-all flex items-center justify-center gap-1">
+              <Plus size={12} /> Add New
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 overflow-y-auto p-8">
+        {/* World Settings with Style System */}
+        {activeCategory === 'world' && (
+          <div className="max-w-4xl mx-auto space-y-8">
+            <h2 className="text-2xl font-light text-white mb-6">World Settings</h2>
+
+            {/* Basic Info */}
+            <div className="grid grid-cols-2 gap-6">
+              {Object.entries(WORLD_SETTINGS).filter(([k]) => k !== 'style').map(([key, val]) => (
+                <div key={key} className="bg-slate-900 border border-slate-800 rounded-xl p-6">
+                  <label className="text-[10px] text-slate-500 uppercase font-bold mb-2 block">{key}</label>
+                  <input
+                    type="text"
+                    defaultValue={val}
+                    className="w-full bg-transparent border-b border-slate-700 text-slate-200 font-mono text-lg py-1 focus:outline-none focus:border-cyan-500"
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* Style System */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
+              <h3 className="text-cyan-400 text-sm font-bold uppercase tracking-widest mb-6 flex items-center gap-2">
+                <Palette size={16} /> Visual Style
+              </h3>
+
+              <div className="grid grid-cols-3 gap-4 mb-6">
+                {['live_action', 'anime', '3d_animation', '2d_animation'].map(type => (
+                  <button
+                    key={type}
+                    className={`p-4 rounded-lg border text-sm capitalize transition-all ${
+                      WORLD_SETTINGS.style.visual_type === type
+                        ? 'bg-cyan-600/20 border-cyan-500 text-cyan-400'
+                        : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-600'
+                    }`}
+                  >
+                    {type.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-4">
+                <div>
+                  <label className="text-[10px] text-slate-500 uppercase font-bold mb-2 block">Style Notes</label>
+                  <textarea
+                    defaultValue={WORLD_SETTINGS.style.custom_style_notes}
+                    className="w-full h-20 bg-slate-800 border border-slate-700 rounded p-3 text-slate-300 text-sm focus:outline-none focus:border-cyan-500 resize-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[10px] text-slate-500 uppercase font-bold mb-2 block">Color Palette</label>
+                  <div className="flex gap-2">
+                    {WORLD_SETTINGS.style.style_references.color_palette.map((color, i) => (
+                      <div key={i} className="w-12 h-12 rounded-lg border border-slate-700" style={{ backgroundColor: color }}></div>
+                    ))}
+                    <button className="w-12 h-12 rounded-lg border border-dashed border-slate-600 flex items-center justify-center text-slate-500 hover:text-cyan-400 hover:border-cyan-500">
+                      <Plus size={16} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Character Creator with 5 Tabs */}
+        {activeCategory === 'characters' && selectedItem && (
+          <div className="max-w-4xl mx-auto">
+            {/* Header */}
+            <div className="flex items-center gap-4 mb-6">
+              <button onClick={() => setSelectedItem(null)} className="text-slate-500 hover:text-white">
+                <ChevronLeft size={20} />
+              </button>
+              <div className="w-12 h-12 rounded-full flex items-center justify-center text-2xl font-bold"
+                   style={{ backgroundColor: selectedItem.color + '30', color: selectedItem.color }}>
+                {selectedItem.name[0]}
+              </div>
+              <div>
+                <h2 className="text-2xl font-bold text-white">{selectedItem.name}</h2>
+                <span className="text-xs text-slate-500 font-mono">{selectedItem.nodeId}</span>
+              </div>
+            </div>
+
+            {/* Character Tabs */}
+            <div className="flex gap-2 mb-6 border-b border-slate-800 pb-4">
+              {characterTabs.map(tab => (
+                <button
+                  key={tab.id}
+                  onClick={() => setCharacterTab(tab.id)}
+                  className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm transition-all ${
+                    characterTab === tab.id
+                      ? 'bg-cyan-600/20 text-cyan-400 border border-cyan-500/30'
+                      : 'text-slate-400 hover:bg-slate-800'
+                  }`}
+                >
+                  <tab.icon size={14} />
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Tab Content */}
+            <div className="bg-slate-900 border border-slate-800 rounded-xl p-6">
+              {characterTab === 'summary' && (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-2 gap-6">
+                    <div>
+                      <label className="text-[10px] text-slate-500 uppercase font-bold mb-2 block">Role</label>
+                      <input defaultValue={selectedItem.role} className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-slate-200 focus:outline-none focus:border-cyan-500" />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-500 uppercase font-bold mb-2 block">Archetype</label>
+                      <input defaultValue={selectedItem.archetype} className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-slate-200 focus:outline-none focus:border-cyan-500" />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {characterTab === 'appearance' && (
+                <div className="grid grid-cols-2 gap-8">
+                  {/* Character Sheet */}
+                  <div className="bg-slate-800 rounded-xl p-4 aspect-square flex flex-col items-center justify-center border border-slate-700">
+                    <div className="text-slate-600 mb-4"><Image size={48} /></div>
+                    <span className="text-xs text-slate-500 mb-4">Character Sheet</span>
+                    <div className="flex gap-2">
+                      <button className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 rounded text-xs text-slate-300 flex items-center gap-1">
+                        <Upload size={12} /> Upload
+                      </button>
+                      <button className="px-3 py-1.5 bg-cyan-600 hover:bg-cyan-500 rounded text-xs text-white flex items-center gap-1">
+                        <Sparkles size={12} /> Generate
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Physical Attributes - Enhanced schema */}
+                  <div className="space-y-4">
+                    <h4 className="text-slate-400 text-xs font-bold uppercase">Physical</h4>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[10px] text-slate-500 block mb-1">Height</label>
+                        <input defaultValue={selectedItem.appearance?.physical?.height?.display} className="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm text-slate-200 focus:outline-none focus:border-cyan-500" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-500 block mb-1">Build</label>
+                        <input defaultValue={selectedItem.appearance?.physical?.build} className="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm text-slate-200 focus:outline-none focus:border-cyan-500" />
+                      </div>
+                    </div>
+
+                    <h4 className="text-slate-400 text-xs font-bold uppercase mt-4">Species</h4>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[10px] text-slate-500 block mb-1">Type</label>
+                        <input defaultValue={selectedItem.appearance?.species?.type} className="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm text-slate-200 focus:outline-none focus:border-cyan-500" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-500 block mb-1">Species Name</label>
+                        <input defaultValue={selectedItem.appearance?.species?.species_name} className="w-full bg-slate-800 border border-slate-700 rounded p-2 text-sm text-slate-200 focus:outline-none focus:border-cyan-500" />
+                      </div>
+                    </div>
+
+                    <h4 className="text-slate-400 text-xs font-bold uppercase mt-4">Distinguishing Features</h4>
+                    <div className="space-y-2">
+                      {selectedItem.appearance?.distinguishing_features?.map((feat, i) => (
+                        <div key={i} className="flex items-center gap-2 bg-slate-800 rounded p-2">
+                          <span className="text-sm text-slate-300 flex-1">{feat}</span>
+                          <button className="text-slate-500 hover:text-red-400"><X size={14} /></button>
+                        </div>
+                      ))}
+                      <button className="w-full p-2 border border-dashed border-slate-700 rounded text-xs text-slate-500 hover:text-cyan-400 hover:border-cyan-500">
+                        + Add Feature
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {characterTab === 'psychology' && (
+                <div className="space-y-6">
+                  <div>
+                    <label className="text-[10px] text-slate-500 uppercase font-bold mb-2 block">Demeanor</label>
+                    <input defaultValue={selectedItem.psychology?.demeanor} className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-slate-200 focus:outline-none focus:border-cyan-500" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500 uppercase font-bold mb-2 block">Core Motivation</label>
+                    <textarea defaultValue={selectedItem.psychology?.motivation} className="w-full h-20 bg-slate-800 border border-slate-700 rounded p-3 text-slate-200 focus:outline-none focus:border-cyan-500 resize-none" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500 uppercase font-bold mb-2 block">Fears</label>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedItem.psychology?.fears?.map((fear, i) => (
+                        <span key={i} className="px-3 py-1 bg-red-900/30 text-red-400 text-xs rounded-full border border-red-800/50">
+                          {fear}
+                        </span>
+                      ))}
+                      <button className="px-3 py-1 border border-dashed border-slate-700 text-xs text-slate-500 rounded-full hover:text-cyan-400 hover:border-cyan-500">
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-500 uppercase font-bold mb-2 block">Coping Mechanisms</label>
+                    <input defaultValue={selectedItem.psychology?.coping} className="w-full bg-slate-800 border border-slate-700 rounded p-3 text-slate-200 focus:outline-none focus:border-cyan-500" />
+                  </div>
+                </div>
+              )}
+
+              {characterTab === 'narratives' && (
+                <div className="space-y-4">
+                  <p className="text-sm text-slate-400 mb-4">Arcs this character is involved in:</p>
+                  {selectedItem.narratives?.map(arcId => {
+                    const arc = NARRATIVE_ARCS.find(a => a.id === arcId);
+                    return arc ? (
+                      <div key={arcId} className="flex items-center gap-3 p-3 bg-slate-800 rounded-lg border border-slate-700">
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: arc.color }}></div>
+                        <span className="text-sm text-slate-200">{arc.name}</span>
+                        <span className="text-xs text-slate-500 capitalize">({arc.type.replace('_', ' ')})</span>
+                      </div>
+                    ) : null;
+                  })}
+                  <button className="w-full p-3 border border-dashed border-slate-700 rounded-lg text-sm text-slate-500 hover:text-cyan-400 hover:border-cyan-500">
+                    + Link to Arc
+                  </button>
+                </div>
+              )}
+
+              {characterTab === 'relationships' && (
+                <div className="space-y-4">
+                  {selectedItem.relationships?.map((rel, i) => {
+                    const target = CHARACTERS.find(c => c.id === rel.targetId);
+                    return target ? (
+                      <div key={i} className="flex items-center gap-4 p-4 bg-slate-800 rounded-lg border border-slate-700">
+                        <div className="w-10 h-10 rounded-full flex items-center justify-center"
+                             style={{ backgroundColor: target.color + '30', color: target.color }}>
+                          {target.name[0]}
+                        </div>
+                        <div className="flex-1">
+                          <div className="text-sm text-slate-200">{target.name}</div>
+                          <div className="text-xs text-slate-500">{rel.description}</div>
+                        </div>
+                        <span className={`px-2 py-1 text-xs rounded ${
+                          rel.type === 'ally' ? 'bg-emerald-900/30 text-emerald-400' :
+                          rel.type === 'conflict' ? 'bg-red-900/30 text-red-400' :
+                          'bg-slate-700 text-slate-400'
+                        }`}>
+                          {rel.type}
+                        </span>
+                      </div>
+                    ) : null;
+                  })}
+                  <button className="w-full p-3 border border-dashed border-slate-700 rounded-lg text-sm text-slate-500 hover:text-cyan-400 hover:border-cyan-500">
+                    + Add Relationship
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Placeholder for no selection */}
+        {activeCategory !== 'world' && !selectedItem && (
+          <div className="flex flex-col items-center justify-center h-full text-slate-500">
+            <div className="w-16 h-16 rounded-full bg-slate-800 flex items-center justify-center mb-4">
+              {activeCategory === 'characters' && <User size={24} />}
+              {activeCategory === 'locations' && <MapPin size={24} />}
+              {activeCategory === 'factions' && <Users size={24} />}
+              {activeCategory === 'props' && <Box size={24} />}
+            </div>
+            <p className="text-sm">Select an item from the list or create a new one</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// SCRIPT PAGE - with 4 View Tabs
+// ============================================================================
+
+const ScriptPage = () => {
+  const [viewTab, setViewTab] = useState('script');
+  const [selectedText, setSelectedText] = useState('');
+
+  const viewTabs = [
+    { id: 'script', label: 'Script' },
+    { id: 'dialogues', label: 'Dialogues' },
+    { id: 'visual', label: 'Visual Script' },
+    { id: 'combined', label: 'Combined' },
+  ];
+
+  return (
+    <div className="flex flex-col h-full bg-slate-950">
+      {/* Header */}
+      <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/50">
+        <div className="flex items-center gap-4">
+          <h2 className="text-lg font-light text-white">Script Editor</h2>
+          <select className="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-sm text-slate-300">
+            <option>S1E1: The Awakening</option>
+            <option>S1E2: First Contact</option>
+          </select>
+        </div>
+
+        {/* View Tabs */}
+        <div className="flex gap-1 bg-slate-800/50 p-1 rounded-lg">
+          {viewTabs.map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setViewTab(tab.id)}
+              className={`px-3 py-1.5 rounded text-xs font-medium transition-all ${
+                viewTab === tab.id
+                  ? 'bg-cyan-600 text-white'
+                  : 'text-slate-400 hover:text-white hover:bg-slate-700'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Script Content */}
+      <div className="flex-1 overflow-y-auto p-8">
+        <div className="max-w-3xl mx-auto font-mono text-sm">
+          {/* Scene Header */}
+          <div className="mb-6 border-b border-slate-800 pb-4">
+            <div className="text-slate-500 text-xs uppercase tracking-wider mb-2">Scene 3</div>
+            <h3 className="text-lg text-white">INT. THE MEMORY BANK - NIGHT</h3>
+          </div>
+
+          {/* Script Content */}
+          <div className="space-y-4 text-slate-300 leading-relaxed">
+            <p className="text-slate-400">
+              The massive vault stretches upward into darkness. Holographic data streams pulse like
+              veins through the walls. ELARA moves silently between server towers, her neural port
+              glowing faintly blue.
+            </p>
+
+            <div className="pl-12">
+              <div className="text-cyan-400 font-bold mb-1">ELARA</div>
+              <p className="pl-4">
+                (into comm)<br/>
+                I'm in. Security's lighter than expected.
+              </p>
+            </div>
+
+            <div className="pl-12">
+              <div className="text-emerald-400 font-bold mb-1">KAEL (V.O.)</div>
+              <p className="pl-4">
+                That's what worries me. Get to the central core.<br/>
+                Third floor, east wing.
+              </p>
+            </div>
+
+            <p className="text-slate-400">
+              She approaches a terminal. Her fingers hover over the interface—then freeze.
+              A SHADOW moves behind her.
+            </p>
+
+            <div className="pl-12">
+              <div className="text-red-400 font-bold mb-1">VEX</div>
+              <p className="pl-4">
+                Looking for something, little thief?
+              </p>
+            </div>
+
+            <p className="text-slate-400">
+              Elara spins. VEX stands between her and the exit, his neural crown casting
+              an eerie geometric pattern of light across his face.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Toolbar - Write Out / Edit */}
+      <div className="p-4 border-t border-slate-800 bg-slate-900/50 flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded text-sm text-slate-300 flex items-center gap-2 border border-slate-700">
+            <Sparkles size={14} />
+            Write Out
+          </button>
+          <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded text-sm text-slate-300 flex items-center gap-2 border border-slate-700">
+            <Edit3 size={14} />
+            Edit Selection
+          </button>
+        </div>
+        <div className="text-xs text-slate-500">
+          {selectedText ? `Selected: ${selectedText.length} chars` : 'No selection'}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// STORYBOARD - Zoom-Based Layout
+// ============================================================================
+
+const Storyboard = () => {
+  const [zoom, setZoom] = useState(50);
+  const [selectedFrames, setSelectedFrames] = useState([]);
+
+  // Mock frames
+  const frames = [
+    { id: 'f1', number: '3.01', hasImage: true, prompt: 'Wide shot of Memory Bank interior' },
+    { id: 'f2', number: '3.02', hasImage: true, prompt: 'Elara moves through server towers' },
+    { id: 'f3', number: '3.03', hasImage: true, prompt: 'Close-up on neural port glowing' },
+    { id: 'f4', number: '3.04', hasImage: false, prompt: 'POV: Terminal interface' },
+    { id: 'f5', number: '3.05', hasImage: false, prompt: 'Shadow appears behind Elara' },
+    { id: 'f6', number: '3.06', hasImage: false, prompt: 'Elara spins around' },
+    { id: 'f7', number: '3.07', hasImage: false, prompt: 'Reveal: Vex in doorway' },
+    { id: 'f8', number: '3.08', hasImage: false, prompt: 'Close-up on neural crown pattern' },
+  ];
+
+  // Calculate grid columns based on zoom (per spec: 100-51% = horizontal, 50% = 9 frames, <50% = grid)
+  const getGridCols = () => {
+    if (zoom > 75) return 2;
+    if (zoom > 50) return 4;
+    if (zoom > 25) return 6;
+    return 8;
+  };
+
+  const toggleFrame = (id) => {
+    setSelectedFrames(prev =>
+      prev.includes(id) ? prev.filter(f => f !== id) : [...prev, id]
+    );
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-slate-950">
+      {/* Header */}
+      <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/50">
+        <div className="flex items-center gap-4">
+          <h2 className="text-lg font-light text-white">Storyboard</h2>
+          <select className="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-sm text-slate-300">
+            <option>S1E1: The Awakening</option>
+          </select>
+        </div>
+
+        {/* Zoom Control */}
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2">
+            <ZoomOut size={14} className="text-slate-500" />
+            <input
+              type="range"
+              min="10"
+              max="100"
+              value={zoom}
+              onChange={(e) => setZoom(parseInt(e.target.value))}
+              className="w-32"
+            />
+            <ZoomIn size={14} className="text-slate-500" />
+            <span className="text-xs text-slate-400 w-10">{zoom}%</span>
+          </div>
+
+          <button className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 rounded text-sm text-white flex items-center gap-2">
+            <Sparkles size={14} />
+            Generate All
+          </button>
+        </div>
+      </div>
+
+      {/* Frame Grid */}
+      <div className="flex-1 overflow-y-auto p-6">
+        <div
+          className="grid gap-4"
+          style={{ gridTemplateColumns: `repeat(${getGridCols()}, 1fr)` }}
+        >
+          {frames.map(frame => {
+            const isSelected = selectedFrames.includes(frame.id);
+            return (
+              <div
+                key={frame.id}
+                onClick={() => toggleFrame(frame.id)}
+                className={`aspect-video bg-slate-900 rounded-lg border-2 cursor-pointer transition-all overflow-hidden relative group ${
+                  isSelected ? 'border-cyan-500 ring-2 ring-cyan-500/30' : 'border-slate-800 hover:border-slate-600'
+                }`}
+              >
+                {/* Frame Number */}
+                <div className="absolute top-2 left-2 px-2 py-0.5 bg-black/60 rounded text-[10px] text-white font-mono z-10">
+                  {frame.number}
+                </div>
+
+                {/* Content */}
+                {frame.hasImage ? (
+                  <div className="absolute inset-0 bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center">
+                    <Image size={24} className="text-slate-600" />
+                  </div>
+                ) : (
+                  <div className="absolute inset-0 bg-slate-950 flex items-center justify-center p-4">
+                    <p className="text-[10px] text-slate-500 text-center line-clamp-3">{frame.prompt}</p>
+                  </div>
+                )}
+
+                {/* Hover Actions */}
+                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                  <button className="p-2 bg-slate-800 hover:bg-slate-700 rounded text-slate-300">
+                    <Edit3 size={14} />
+                  </button>
+                  <button className="p-2 bg-cyan-600 hover:bg-cyan-500 rounded text-white">
+                    <Sparkles size={14} />
+                  </button>
+                  {frame.hasImage && (
+                    <button className="p-2 bg-slate-800 hover:bg-slate-700 rounded text-slate-300" title="Copy motion prompt">
+                      <Film size={14} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Selection Indicator */}
+                {isSelected && (
+                  <div className="absolute top-2 right-2 w-5 h-5 bg-cyan-500 rounded-full flex items-center justify-center">
+                    <Check size={12} className="text-white" />
+                  </div>
+                )}
+
+                {/* Insert Point (Connect) */}
+                <div className="absolute -bottom-2 left-1/2 transform -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity z-20">
+                  <button className="w-6 h-6 bg-emerald-600 hover:bg-emerald-500 rounded-full flex items-center justify-center text-white shadow-lg">
+                    <Plus size={12} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Bottom Toolbar - Split / Connect / Edit / Generate */}
+      <div className="p-4 border-t border-slate-800 bg-slate-900/50 flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded text-sm text-slate-300 flex items-center gap-2 border border-slate-700">
+            <Scissors size={14} />
+            Split
+          </button>
+          <button className="px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded text-sm text-slate-300 flex items-center gap-2 border border-slate-700">
+            <Edit3 size={14} />
+            Edit Selected
+          </button>
+          <button
+            className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 rounded text-sm text-white flex items-center gap-2 disabled:opacity-50"
+            disabled={selectedFrames.length === 0}
+          >
+            <Sparkles size={14} />
+            Generate Selected ({selectedFrames.length})
+          </button>
+        </div>
+        <div className="text-xs text-slate-500">
+          {selectedFrames.length} frames selected
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ============================================================================
+// MAIN APP
+// ============================================================================
+
+export default function LucidLinesAI() {
+  const [activeTab, setActiveTab] = useState('lucidlines');
+  const [scope, setScope] = useState('episode');
+  const [selectedArcs, setSelectedArcs] = useState(['arc_main_redemption']); // Visible arcs
+  const [highlightedArc, setHighlightedArc] = useState('arc_main_redemption'); // Currently focused arc
+
+  const toggleArc = (id) => {
+    setSelectedArcs(prev =>
+      prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]
+    );
+  };
+
+  return (
+    <div className="flex h-screen w-full bg-black text-slate-300 font-sans overflow-hidden">
+      {/* Sidebar */}
+      <Sidebar
+        scope={scope}
+        setScope={setScope}
+        selectedArcs={selectedArcs}
+        toggleArc={toggleArc}
+        highlightedArc={highlightedArc}
+        setHighlightedArc={setHighlightedArc}
+      />
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <TopBar activeTab={activeTab} setActiveTab={setActiveTab} />
+
+        <main className="flex-1 overflow-hidden relative">
+          {activeTab === 'lucidlines' && (
+            <LucidLines
+              scope={scope}
+              selectedArcs={selectedArcs}
+              highlightedArc={highlightedArc}
+            />
+          )}
+          {activeTab === 'bible' && <WorldBible />}
+          {activeTab === 'script' && <ScriptPage />}
+          {activeTab === 'storyboard' && <Storyboard />}
+        </main>
+      </div>
+
+      {/* AI Prompt Panel */}
+      <div className="absolute bottom-6 right-6 w-96 max-w-full z-50 pointer-events-none">
+        <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700 shadow-2xl rounded-2xl p-4 flex flex-col gap-3 pointer-events-auto">
+          <div className="flex items-center gap-2 text-xs text-cyan-400 font-bold uppercase tracking-wider">
+            <Sparkles size={12} />
+            AI Narrative Guide
+          </div>
+          <p className="text-sm text-slate-300">
+            "I noticed the tension drops at Beat 4. Consider adding a complication before the relief moment?"
+          </p>
+          <div className="flex gap-2 mt-1">
+            <input
+              type="text"
+              placeholder="Ask about your story..."
+              className="flex-1 bg-black/50 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-cyan-500 transition-colors"
+            />
+            <button className="p-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg transition-colors">
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
