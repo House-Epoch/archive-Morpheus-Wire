@@ -1,0 +1,37 @@
+{
+  "run_date": "2025-12-30T19:40:47.312759",
+  "duration_seconds": 1.975885,
+  "total_tests": 4,
+  "passed": 4,
+  "failed": 0,
+  "results": [
+    {
+      "timestamp": "2025-12-30T19:40:47.779839",
+      "test": "Health Endpoint",
+      "status": "PASS",
+      "details": "Status: {'status': 'healthy', 'version': '1.0.0', 'service': 'world-bible-builder'}",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:40:47.781188",
+      "test": "Root Endpoint",
+      "status": "PASS",
+      "details": "API info: World Bible Builder",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:40:47.848227",
+      "test": "OpenAPI Docs",
+      "status": "PASS",
+      "details": "Found 38 API paths",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:40:49.288314",
+      "test": "List Projects",
+      "status": "PASS",
+      "details": "Found 0 projects",
+      "data": null
+    }
+  ]
+}

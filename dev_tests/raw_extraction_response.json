@@ -1,0 +1,254 @@
+{
+  "entities": [
+    {
+      "suggested_tag": "CHR_Mei",
+      "category_prefix": "CHR",
+      "suggested_name": "Mei",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "Mei (courtesan protagonist)",
+      "description": "Mei is a virtuous and strategic courtesan in feudal China, residing in the opulent Li Xuan Brothel, where she uses her wit, allure, and mastery of Go to challenge the powerful General Zhoa in a high-stakes game for her freedom. Trapped in the 'gilded cage' of her profession, she yearns for true love with the humble florist Lin, employing her refined skills to navigate social constraints and pursue self-determination. Her private chamber serves as a sanctuary for preparation and reflection, overlooking the bustling merchant district.",
+      "inferred_details": {
+        "age_range": "early_twenties",
+        "occupation": "courtesan",
+        "social_status": "high-class entertainer in brothel hierarchy",
+        "personality_traits": ["virtuous", "strategic", "witty", "alluring", "resilient"],
+        "motivations": ["escape brothel", "true love with Lin", "freedom and autonomy"],
+        "skills": ["Go mastery", "social manipulation", "artistic refinement", "emotional intelligence"]
+      },
+      "relationships": ["Mei -> resides_in -> Li Xuan Brothel", "Mei -> resides_in -> Mei's Private Chamber", "Mei -> overlooks -> Merchant District", "Mei -> loves -> Lin", "Mei -> challenges_in_Go -> General Zhoa", "Mei -> prepares_at -> Vanity"],
+      "narrative_role": "protagonist",
+      "visual_details": "Elegant young woman in flowing silk robes typical of courtesans, with refined facial features, long dark hair adorned with jade comb, graceful kneeling posture at vanity or Go board, soft dawn or afternoon light illuminating her poised expression.",
+      "emotional_tone": "romantic yearning, quiet determination, subtle defiance"
+    },
+    {
+      "suggested_tag": "CHR_Lin",
+      "category_prefix": "CHR",
+      "suggested_name": "Lin",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "Lin (florist love interest)",
+      "description": "Lin is a humble florist and Mei's true love interest, operating his modest flower shop in the merchant district of feudal China, where he tends to his orchids with devoted care amid the humid warmth of his workspace. His methodical precision and gentle nature contrast with the brothel's intrigue, representing a path to genuine, unadorned affection and escape from Mei's constrained life. As a commoner, he embodies simplicity and reliability in a world of military power and social artifice.",
+      "inferred_details": {
+        "age_range": "mid-twenties",
+        "occupation": "florist shop owner",
+        "social_status": "humble merchant commoner",
+        "personality_traits": ["methodical", "gentle", "devoted", "precise", "humble"],
+        "motivations": ["nurture plants", "love for Mei", "simple honest life"],
+        "skills": ["horticulture", "plant care", "patient tending"]
+      },
+      "relationships": ["Lin -> owns -> Lin's Flower Shop", "Lin -> works_in -> Interior Workspace", "Lin -> loves -> Mei", "Lin -> located_in -> Merchant District"],
+      "narrative_role": "love_interest, ally",
+      "visual_details": "Modest young man in simple merchant attire, perhaps cotton tunic, with calloused hands from soil work, surrounded by blooming orchids, moving with careful precision between shelves, warm humid glow on his focused face.",
+      "emotional_tone": "warm tenderness, humble serenity, romantic hope"
+    },
+    {
+      "suggested_tag": "CHR_GeneralZhoa",
+      "category_prefix": "CHR",
+      "suggested_name": "General Zhoa",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "General Zhoa (antagonist)",
+      "description": "General Zhoa is a formidable military antagonist in feudal China, entering Mei's chamber with a measured military stride to engage in a strategic Go game where her freedom is at stake. As a powerful figure likely aligned with imperial forces, he represents oppressive authority and the patriarchal constraints binding courtesans like Mei. His presence introduces tension and conflict, embodying the rigid hierarchy Mei seeks to defy through intellect and charm.",
+      "inferred_details": {
+        "age_range": "middle-aged",
+        "occupation": "military general",
+        "social_status": "high-ranking elite officer",
+        "personality_traits": ["authoritative", "calculating", "disciplined", "arrogant"],
+        "motivations": ["dominate Mei", "assert power", "win Go game"],
+        "skills": ["military strategy", "Go proficiency", "command presence"]
+      },
+      "relationships": ["General Zhoa -> challenges -> Mei in Go", "General Zhoa -> enters -> Mei's Private Chamber", "General Zhoa -> part_of -> Feudal China military"],
+      "narrative_role": "antagonist, obstacle",
+      "visual_details": "Stern middle-aged man in ornate general's armor or robes with military insignia, rigid posture, short beard, piercing gaze, striding purposefully toward the Go board in late afternoon light.",
+      "emotional_tone": "threatening authority, cold intimidation, strategic tension"
+    },
+    {
+      "suggested_tag": "LOC_LiXuanBrothel",
+      "category_prefix": "LOC",
+      "suggested_name": "Li Xuan Brothel",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "Li Xuan Brothel",
+      "description": "The Li Xuan Brothel is a luxurious establishment in feudal China's merchant district, symbolizing the 'gilded cage' of courtesan life with its silk-adorned chambers and latticed windows allowing views of the outside world. It serves as Mei's primary residence and the stage for her high-stakes confrontation with General Zhoa. The brothel evokes the opulent yet confining world of high-class entertainment under feudal social structures.",
+      "inferred_details": {
+        "size": "large multi-room brothel",
+        "atmosphere": "opulent and intimate",
+        "time_period": "feudal China",
+        "architectural_style": "traditional Chinese with latticed windows and silk decor",
+        "purpose": "courtesan entertainment venue",
+        "inhabitants": ["Mei", "other courtesans", "brothel staff"]
+      },
+      "relationships": ["Li Xuan Brothel -> contains -> Mei's Private Chamber", "Li Xuan Brothel -> located_in -> Merchant District", "Li Xuan Brothel -> confines -> Mei", "Li Xuan Brothel -> hosts -> General Zhoa"],
+      "narrative_role": "primary setting, gilded cage symbol",
+      "visual_details": "Grand building with intricate wooden lattices, silk tapestries on walls, bronze fittings, warm interior glow from dawn/afternoon sun filtering through windows.",
+      "emotional_tone": "opulent confinement, sensual intrigue, restrained longing"
+    },
+    {
+      "suggested_tag": "LOC_MeisPrivateChamber",
+      "category_prefix": "LOC",
+      "suggested_name": "Mei's Private Chamber",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "Mei's private chamber overlooking the merchant district",
+      "description": "Mei's private chamber in the Li Xuan Brothel is a refined personal space with latticed windows casting delicate shadows from dawn and geometric patterns from afternoon sun, featuring a vanity, Go board on a low table, and silk tapestries. It overlooks the vibrant merchant district, symbolizing Mei's proximity to freedom yet separation by her station. This intimate setting hosts key moments of preparation, reflection, and confrontation.",
+      "inferred_details": {
+        "size": "modest intimate room",
+        "atmosphere": "serene yet tense",
+        "time_period": "feudal China",
+        "architectural_style": "elegant Chinese boudoir",
+        "purpose": "personal quarters for courtesan",
+        "inhabitants": ["Mei"]
+      },
+      "relationships": ["Mei's Private Chamber -> part_of -> Li Xuan Brothel", "Mei's Private Chamber -> overlooks -> Merchant District", "Mei's Private Chamber -> contains -> Go Board", "Mei's Private Chamber -> contains -> Vanity", "Mei's Private Chamber -> visited_by -> General Zhoa"],
+      "narrative_role": "key setting, intimate conflict space",
+      "visual_details": "Cozy room with latticed windows, silk tapestries on walls, low lacquered table with Go board, ornate bronze mirrors at vanity, soft shifting light patterns.",
+      "emotional_tone": "introspective calm, building anticipation, shadowed elegance"
+    },
+    {
+      "suggested_tag": "LOC_MerchantDistrict",
+      "category_prefix": "LOC",
+      "suggested_name": "Merchant District",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "overlooking the merchant district",
+      "description": "The Merchant District is a bustling commercial area in feudal China, overlooked by the Li Xuan Brothel and home to establishments like Lin's Flower Shop, alive with trade and everyday commerce. It represents the vibrant, attainable world beyond the brothel's walls, contrasting Mei's confined life with opportunities for humble pursuits like floristry. Dawn light and afternoon sun highlight its dynamic energy.",
+      "inferred_details": {
+        "size": "urban district",
+        "atmosphere": "bustling and lively",
+        "time_period": "feudal China",
+        "architectural_style": "crowded merchant shops and streets",
+        "purpose": "commercial trading hub",
+        "inhabitants": ["merchants", "Lin", "shoppers"]
+      },
+      "relationships": ["Merchant District -> overlooked_by -> Mei's Private Chamber", "Merchant District -> contains -> Li Xuan Brothel", "Merchant District -> contains -> Lin's Flower Shop"],
+      "narrative_role": "contrasting backdrop, symbol of freedom",
+      "visual_details": "Crowded streets with shopfronts, awnings, carts, people in merchant garb, viewed distantly through latticed windows at dawn or afternoon.",
+      "emotional_tone": "vibrant aspiration, distant allure"
+    },
+    {
+      "suggested_tag": "LOC_LinsFlowerShop",
+      "category_prefix": "LOC",
+      "suggested_name": "Lin's Flower Shop",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "Lin's Flower Shop",
+      "description": "Lin's Flower Shop is a humble, humid sanctuary in the merchant district, featuring shelves of ceramic pots with orchids and an interior workspace for meticulous plant care. It embodies simplicity and natural beauty amid feudal China's commercial bustle, serving as Lin's domain and a metaphorical haven for Mei. The space breathes warmth, contrasting the brothel's artifice.",
+      "inferred_details": {
+        "size": "small shop",
+        "atmosphere": "humid warmth, nurturing",
+        "time_period": "feudal China",
+        "architectural_style": "modest wooden shop with shelves",
+        "purpose": "floral retail and cultivation",
+        "inhabitants": ["Lin"]
+      },
+      "relationships": ["Lin's Flower Shop -> owned_by -> Lin", "Lin's Flower Shop -> contains -> Interior Workspace", "Lin's Flower Shop -> located_in -> Merchant District"],
+      "narrative_role": "love interest setting, sanctuary symbol",
+      "visual_details": "Cozy shop interior with wooden shelves lined in ceramic pots of orchids, misty humidity, soft natural light, tools and soil scattered.",
+      "emotional_tone": "nurturing peace, organic warmth"
+    },
+    {
+      "suggested_tag": "LOC_InteriorWorkspace",
+      "category_prefix": "LOC",
+      "suggested_name": "Interior Workspace",
+      "confidence_tier": "explicit",
+      "confidence_score": 0.95,
+      "source_quote": "Interior workspace behind the main display area",
+      "description": "The interior workspace behind the main display area of Lin's Flower Shop is a dedicated nurturing space filled with humid air and shelves of blooming orchids in ceramic pots. Lin tends here with fingertip precision, highlighting his intimate bond with nature. It reinforces the shop's role as a counterpoint to the brothel's formality.",
+      "inferred_details": {
+        "size": "compact backroom",
+        "atmosphere": "humid and earthy",
+        "time_period": "feudal China",
+        "architectural_style": "functional workshop",
+        "purpose": "plant maintenance",
+        "inhabitants": ["Lin"]
+      },
+      "relationships": ["Interior Workspace -> part_of -> Lin's Flower Shop", "Interior Workspace -> used_by -> Lin"],
+      "narrative_role": "supporting setting, character depth",
+      "visual_details": "Cluttered back area with shelves, pots of orchids at various blooms, damp soil, Lin's hands in action, steamy atmosphere.",
+      "emotional_tone": "methodical comfort, quiet devotion"
+    },
+    {
+      "suggested_tag": "OBJ_GoBoard",
+      "category_prefix": "OBJ",
+      "suggested_name": "Go Board",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "Go board",
+      "description": "The Go board, arranged with meticulous care on a low lacquered table in Mei's chamber, is the central artifact of the story's climactic strategic game where Mei stakes her freedom against General Zhoa. In feudal China, Go symbolizes intellectual warfare and tactical prowess, mirroring military strategy and personal battles for autonomy. Its geometric patterns from afternoon sun underscore the game's tension.",
+      "inferred_details": {
+        "material": "lacquered wood with stones",
+        "origin": "traditional Chinese game",
+        "significance": "freedom wager tool",
+        "condition": "meticulously arranged",
+        "symbolic_meaning": "wit over power, strategy in adversity"
+      },
+      "relationships": ["Go Board -> used_by -> Mei", "Go Board -> challenged_against -> General Zhoa", "Go Board -> placed_on -> Low Lacquered Table", "Go Board -> located_in -> Mei's Private Chamber"],
+      "narrative_role": "macguffin, central conflict prop",
+      "visual_details": "Traditional 19x19 grid wooden board with black and white stones, on low table, sunlit geometric shadows enhancing lines.",
+      "emotional_tone": "strategic suspense, intellectual thrill"
+    },
+    {
+      "suggested_tag": "OBJ_Orchids",
+      "category_prefix": "OBJ",
+      "suggested_name": "Orchids",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "orchids in various stages of bloom",
+      "description": "Orchids in ceramic pots line the shelves of Lin's Flower Shop, symbolizing delicate beauty, growth, and the nurturing love Mei seeks. Tended by Lin with fingertip care, they thrive in humid warmth, representing humility and natural purity against the brothel's artificial allure. Various bloom stages evoke life's patient progression.",
+      "inferred_details": {
+        "material": "living plants",
+        "origin": "cultivated in shop",
+        "significance": "Lin's passion and love metaphor",
+        "condition": "various bloom stages",
+        "symbolic_meaning": "fragile beauty, true affection"
+      },
+      "relationships": ["Orchids -> housed_in -> Ceramic Pots", "Orchids -> tended_by -> Lin", "Orchids -> located_in -> Lin's Flower Shop"],
+      "narrative_role": "symbol, atmosphere enhancer",
+      "visual_details": "Delicate purple/white orchids in pots, petals in bloom or bud, misty humidity, vibrant against wooden shelves.",
+      "emotional_tone": "gentle beauty, hopeful growth"
+    },
+    {
+      "suggested_tag": "OBJ_JadeComb",
+      "category_prefix": "OBJ",
+      "suggested_name": "Jade Comb",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "jade comb",
+      "description": "The jade comb is an ornate accessory likely used by Mei at her vanity, emblematic of a courtesan's refined elegance in feudal China. Carved from precious jade, it signifies status within the brothel's hierarchy and her poised allure. It adds to the chamber's luxurious yet personal decor.",
+      "inferred_details": {
+        "material": "polished jade",
+        "origin": "Chinese artisanal craft",
+        "significance": "courtesan accessory",
+        "condition": "ornate and pristine",
+        "symbolic_meaning": "refined femininity"
+      },
+      "relationships": ["Jade Comb -> used_by -> Mei", "Jade Comb -> located_at -> Vanity", "Jade Comb -> in -> Mei's Private Chamber"],
+      "narrative_role": "prop, character detail",
+      "visual_details": "Intricate green jade comb with floral motifs, holding dark hair, gleaming in bronze mirror reflection.",
+      "emotional_tone": "elegant poise"
+    },
+    {
+      "suggested_tag": "OBJ_BronzeMirrors",
+      "category_prefix": "OBJ",
+      "suggested_name": "Ornate Bronze Mirrors",
+      "confidence_tier": "explicit",
+      "confidence_score": 1.0,
+      "source_quote": "ornate bronze mirrors",
+      "description": "Ornate bronze mirrors frame Mei's reflection at her vanity in the private chamber, capturing her preparation amid dawn light and shadows. Typical of feudal Chinese luxury, they reflect both literal and metaphorical self-examination in her quest for freedom. Their patina adds historical depth.",
+      "inferred_details": {
+        "material": "polished bronze",
+        "origin": "feudal Chinese craftsmanship",
+        "significance": "vanity essential",
+        "condition": "ornate and aged",
+        "symbolic_meaning": "self-reflection, duality"
+      },
+      "relationships": ["Bronze Mirrors -> part_of -> Vanity", "Bronze Mirrors -> used_by -> Mei", "Bronze Mirrors -> in -> Mei's Private Chamber"],
+      "narrative_role": "prop, introspective symbol",
+      "visual_details": "Paired ornate bronze mirrors with filigree edges, reflecting silk-clad Mei, subtle patina, light casting shadows.",
+      "emotional_tone": "contemplative intimacy"
+    },
+    {
+      "suggested_tag": "OBJ_SilkTapestries",
+      "category_prefix": "OBJ",
+      "suggested_name": "

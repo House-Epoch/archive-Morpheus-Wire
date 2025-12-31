@@ -1,0 +1,122 @@
+/backend
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+├── app/
+│   ├── __init__.py
+│   ├── main.py                         # FastAPI app entry point
+│   ├── config.py                       # Settings & environment
+│   │
+│   ├── api/
+│   │   ├── __init__.py
+│   │   ├── deps.py                     # Dependency injection
+│   │   └── v1/
+│   │       ├── __init__.py
+│   │       ├── router.py               # Main v1 router
+│   │       ├── projects.py             # Project CRUD endpoints
+│   │       ├── entities.py             # Entity CRUD endpoints
+│   │       ├── extraction.py           # Story extraction endpoints
+│   │       ├── discovery.py            # Entity discovery/curation
+│   │       ├── foundation.py           # Foundation proposals/synthesis
+│   │       ├── profile.py              # Profile building/inference
+│   │       ├── cascade.py              # Cascade notifications
+│   │       ├── export.py               # Export endpoints
+│   │       └── import_.py              # Import endpoints
+│   │
+│   ├── core/
+│   │   ├── __init__.py
+│   │   ├── extraction_engine.py        # Story → entities
+│   │   ├── richness_analyzer.py        # Input richness scoring
+│   │   ├── proposal_engine.py          # Foundation proposals (fast)
+│   │   ├── synthesis_engine.py         # Lock-in synthesis (deep)
+│   │   ├── inference_engine.py         # Profile field inference
+│   │   ├── cascade_engine.py           # Dependency cascade logic
+│   │   ├── context_engine.py           # Micro context compilation
+│   │   ├── completion_engine.py        # Progress calculation
+│   │   └── export_engine.py            # Export generation
+│   │
+│   ├── models/
+│   │   ├── __init__.py
+│   │   ├── project.py                  # Project models
+│   │   ├── entity.py                   # Entity models
+│   │   ├── field.py                    # Field models
+│   │   ├── proposal.py                 # Proposal models
+│   │   ├── synthesis.py                # Synthesis models
+│   │   ├── extraction.py               # Extraction models
+│   │   ├── cascade.py                  # Cascade models
+│   │   ├── inference.py                # Inference models
+│   │   └── export.py                   # Export models
+│   │
+│   ├── schemas/
+│   │   ├── __init__.py
+│   │   ├── categories.py               # Entity category definitions
+│   │   ├── fields/
+│   │   │   ├── __init__.py
+│   │   │   ├── character.py            # Character field schema
+│   │   │   ├── location.py             # Location field schema
+│   │   │   ├── prop.py                 # Prop field schema
+│   │   │   ├── political.py            # Political field schema
+│   │   │   ├── species.py              # Species field schema
+│   │   │   ├── biome.py                # Biome field schema
+│   │   │   ├── celestial.py            # Celestial field schema
+│   │   │   ├── tech.py                 # Tech field schema
+│   │   │   ├── style.py                # Style field schema
+│   │   │   └── culture.py              # Culture field schema
+│   │   └── dependencies/
+│   │       ├── __init__.py
+│   │       ├── character_deps.py       # Character dependencies
+│   │       ├── location_deps.py        # Location dependencies
+│   │       └── ...                     # Other entity dependencies
+│   │
+│   ├── db/
+│   │   ├── __init__.py
+│   │   ├── supabase.py                 # Supabase client
+│   │   └── repositories/
+│   │       ├── __init__.py
+│   │       ├── base.py                 # Base repository
+│   │       ├── project_repo.py         # Project repository
+│   │       ├── entity_repo.py          # Entity repository
+│   │       ├── field_repo.py           # Field repository
+│   │       ├── proposal_repo.py        # Proposal repository
+│   │       ├── cascade_repo.py         # Cascade repository
+│   │       ├── extraction_repo.py      # Extraction repository
+│   │       └── version_repo.py         # Version history repository
+│   │
+│   ├── llm/
+│   │   ├── __init__.py
+│   │   ├── grok_client.py              # Grok API client
+│   │   ├── prompts/
+│   │   │   ├── __init__.py
+│   │   │   ├── extraction.py           # Extraction prompts
+│   │   │   ├── richness.py             # Richness analysis prompts
+│   │   │   ├── proposals.py            # Foundation proposal prompts
+│   │   │   ├── synthesis.py            # Synthesis prompts
+│   │   │   ├── inference.py            # Field inference prompts
+│   │   │   └── speculation.py          # Speculation prompts
+│   │   └── parsers/
+│   │       ├── __init__.py
+│   │       ├── extraction_parser.py    # Parse extraction results
+│   │       ├── proposal_parser.py      # Parse proposals
+│   │       └── inference_parser.py     # Parse inference results
+│   │
+│   └── utils/
+│       ├── __init__.py
+│       ├── tag_utils.py                # Tag parsing/validation
+│       ├── glyph_utils.py              # Glyph notation utilities
+│       └── json_utils.py               # JSON helpers
+│
+├── tests/
+│   ├── __init__.py
+│   ├── conftest.py
+│   ├── test_extraction.py
+│   ├── test_proposals.py
+│   ├── test_inference.py
+│   └── test_cascade.py
+│
+├── alembic/                            # Database migrations
+│   ├── versions/
+│   └── env.py
+│
+├── requirements.txt
+├── Dockerfile
+├── docker-compose.yml
+└── .env.example

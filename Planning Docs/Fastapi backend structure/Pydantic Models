@@ -1,0 +1,2468 @@
+# app/models/project.py
+
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any
+from uuid import UUID
+from datetime import datetime
+from enum import Enum
+
+
+class User(BaseModel):
+    """Authenticated user."""
+    id: UUID
+    email: str
+
+
+class ProjectStatus(str, Enum):
+    INPUT = "input"
+    EXTRACTING = "extracting"
+    DISCOVERY = "discovery"
+    BUILDING = "building"
+    COMPLETE = "complete"
+
+
+class InputType(str, Enum):
+    SYNOPSIS = "synopsis"
+    SCRIPT = "script"
+    IMPORT = "import"
+    FILE = "file"
+
+
+class WorldConfig(BaseModel):
+    """Global world configuration."""
+    era: Optional[str] = None
+    tech_level: Optional[str] = None
+    visual_style: Optional[str] = None
+    tone: Optional[str] = None
+    setting: Optional[str] = None
+    themes: List[str] = Field(default_factory=list)
+    dominant_style: Optional[str] = None
+    dominant_political: Optional[str] = None
+    dominant_biomes: List[str] = Field(default_factory=list)
+    celestial_context: Optional[str] = None
+
+
+class Project(BaseModel):
+    """World Bible Project."""
+    id: UUID
+    user_id: UUID
+    name: str
+    description: Optional[str] = None
+    input_type: Optional[InputType] = None
+    original_input: Optional[str] = None
+    richness_score: float = 0.0
+    world_config: WorldConfig = Field(default_factory=WorldConfig)
+    status: ProjectStatus = ProjectStatus.INPUT
+    overall_completion: float = 0.0
+    entity_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectCreate(BaseModel):
+    """Create project request."""
+    name: str
+    description: Optional[str] = None
+
+
+class ProjectUpdate(BaseModel):
+    """Update project request."""
+    name: Optional[str] = None
+    description: Optional[str] = None
+    world_config: Optional[WorldConfig] = None
+    status: Optional[ProjectStatus] = None
+
+
+class ProjectWithEntities(Project):
+    """Project with entity summaries."""
+    entities_by_category: Dict[str, int] = Field(default_factory=dict)
+    incomplete_count: int = 0
+    cascade_pending_count: int =
+
+    # app/models/entity.py
+
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any
+from uuid import UUID
+from datetime import datetime
+from enum import Enum
+
+
+class EntityStatus(str, Enum):
+    PENDING = "pending"
+    FOUNDATION = "foundation"
+    BUILDING = "building"
+    COMPLETE = "complete"
+    NEEDS_REVIEW = "needs_review"
+
+
+class ExtractionConfidence(str, Enum):
+    EXPLICIT = "explicit"
+    IMPLIED = "implied"
+    MANUAL = "manual"
+
+
+class TabCompletion(BaseModel):
+    """Completion status for a single tab."""
+    complete: bool = False
+    percent: float = 0.0
+
+
+class Entity(BaseModel):
+    """World Bible Entity."""
+    id: UUID
+    project_id: UUID
+    tag: str
+    category_prefix: str
+    name: str
+    parent_tag: Optional[str] = None
+    foundation_complete: bool = False
+    foundation_data: Dict[str, Any] = Field(default_factory=dict)
+    profile_data: Dict[str, Any] = Field(default_factory=dict)
+    completion_percent: float = 0.0
+    status: EntityStatus = EntityStatus.PENDING
+    tab_completion: Dict[str, TabCompletion] = Field(default_factory=dict)
+    extraction_confidence: Optional[ExtractionConfidence] = None
+    extraction_source: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class EntityCreate(BaseModel):
+    """Create entity request."""
+    tag: str
+    category_prefix: str
+    name: str
+    extraction_confidence: Optional[ExtractionConfidence] = ExtractionConfidence.MANUAL
+
+
+class EntityUpdate(BaseModel):
+    """Update entity request."""
+    name: Optional[str] = None
+    tag: Optional[str] = None  # For rename
+    status: Optional[EntityStatus] = None
+
+
+class EntitySummary(BaseModel):
+    """Entity summary for lists."""
+    id: UUID
+    tag: str
+    category_prefix: str
+    name: str
+    role: Optional[str] = None  # For characters
+    completion_percent: float
+    status: EntityStatus
+    foundation_complete: bool
+
+
+class EntityWithFields(Entity):
+    """Entity with all field data."""
+    fields: Dict[str, Any] = Field(default_factory=dict)  # Organized by tab
+
+
+class EntityMerge(BaseModel):
+    """Merge entities request."""
+    source_entity_id: UUID
+    target_entity_id: UUID
+
+    # app/models/field.py
+
+from pydantic import BaseModel, Field
+from typing import Optional, Any, List
+from uuid import UUID
+from datetime import datetime
+from enum import Enum
+
+
+class FieldSource(str, Enum):
+    EMPTY = "empty"
+    EXTRACTED = "extracted"
+    AI_GENERATED = "ai_generated"
+    USER_EDITED = "user_edited"
+    INHERITED = "inherited"
+
+
+class EntityField(BaseModel):
+    """Individual field value with metadata."""
+    id: UUID
+    entity_id: UUID
+    tab_number: int
+    field_path: str
+    field_value: Optional[str] = None
+    field_value_json: Optional[Any] = None
+    source: FieldSource = FieldSource.EMPTY
+    confidence: float = 0.0
+    stale: bool = False
+    inherited_from: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class FieldUpdate(BaseModel):
+    """Update field request."""
+    field_value: Optional[str] = None
+    field_value_json: Optional[Any] = None
+    source: Optional[FieldSource] = None
+
+
+class FieldBulkUpdate(BaseModel):
+    """Bulk update fields request."""
+    updates: List[Dict[str, Any]]
+    # Each dict: { "tab_number": 1, "field_path": "name", "value": "..." }
+
+
+class FieldVersion(BaseModel):
+    """Field version history entry."""
+    id: UUID
+    entity_id: UUID
+    field_id: Optional[UUID]
+    tab_number: int
+    field_path: str
+    old_value: Optional[str]
+    new_value: Optional[str]
+    change_type: str
+    changed_by: str
+    version_number: int
+    created_at: datetime
+
+    # app/models/proposal.py
+
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any
+from uuid import UUID
+from datetime import datetime
+from enum import Enum
+
+
+class SelectionType(str, Enum):
+    SELECT = "select"
+    MERGE = "merge"
+    CUSTOM = "custom"
+
+
+class Proposal(BaseModel):
+    """Single proposal from fast layer."""
+    id: str  # A, B, or C
+    fields: Dict[str, Any]
+    reasoning: Optional[str] = None
+
+
+class ProposalSet(BaseModel):
+    """Set of 3 proposals."""
+    id: UUID
+    entity_id: UUID
+    proposals: List[Proposal]
+    generation_context: Optional[Dict[str, Any]] = None
+    user_guidance: Optional[str] = None
+    created_at: datetime
+
+
+class ProposalRequest(BaseModel):
+    """Request for proposals."""
+    entity_id: UUID
+    user_guidance: Optional[str] = None
+    refresh: bool = False
+
+
+class ProposalSelection(BaseModel):
+    """User's selection from proposals."""
+    proposal_set_id: UUID
+    selected_id: Optional[str] = None  # A, B, or C
+    selection_type: SelectionType
+    merged_from: Optional[List[Dict[str, Any]]] = None
+    # merged_from structure: [{"proposal_id": "A", "fields": ["name", "concept"]}]
+    custom_input: Optional[str] = None
+
+# app/models/proposal.py
+
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any
+from uuid import UUID
+from datetime import datetime
+from enum import Enum
+
+
+class SelectionType(str, Enum):
+    SELECT = "select"
+    MERGE = "merge"
+    CUSTOM = "custom"
+
+
+class Proposal(BaseModel):
+    """Single proposal from fast layer."""
+    id: str  # A, B, or C
+    fields: Dict[str, Any]
+    reasoning: Optional[str] = None
+
+
+class ProposalSet(BaseModel):
+    """Set of 3 proposals."""
+    id: UUID
+    entity_id: UUID
+    proposals: List[Proposal]
+    generation_context: Optional[Dict[str, Any]] = None
+    user_guidance: Optional[str] = None
+    created_at: datetime
+
+
+class ProposalRequest(BaseModel):
+    """Request for proposals."""
+    entity_id: UUID
+    user_guidance: Optional[str] = None
+    refresh: bool = False
+
+
+class ProposalSelection(BaseModel):
+    """User's selection from proposals."""
+    proposal_set_id: UUID
+    selected_id: Optional[str] = None  # A, B, or C
+    selection_type: SelectionType
+    merged_from: Optional[List[Dict[str, Any]]] = None
+    # merged_from structure: [{"proposal_id": "A", "fields": ["name", "concept"]}]
+    custom_input: Optional[str] = None
+
+    # app/models/synthesis.py
+
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any
+from uuid import UUID
+from datetime import datetime
+
+
+class SynthesisRequest(BaseModel):
+    """Request for synthesis lock-in."""
+    entity_id: UUID
+    selection: Dict[str, Any]  # Selected/merged/custom data
+    selection_type: str
+
+
+class SynthesisResult(BaseModel):
+    """Result from synthesis pass."""
+    id: UUID
+    entity_id: UUID
+    synthesized_data: Dict[str, Any]
+    consistency_notes: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    created_at: datetime
+
+
+class FieldMetadata(BaseModel):
+    """Metadata for synthesized field."""
+    confidence: float
+    source: str
+    stale: bool = False
+# app/models/extraction.py
+
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any
+from uuid import UUID
+from datetime import datetime
+from enum import Enum
+
+
+class ExtractionTier(str, Enum):
+    EXPLICIT = "explicit"
+    IMPLIED = "implied"
+
+
+class ExtractionStatus(str, Enum):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    MERGED = "merged"
+
+
+class ExtractedEntity(BaseModel):
+    """Entity extracted from story."""
+    id: UUID
+    suggested_tag: str
+    category_prefix: str
+    suggested_name: str
+    confidence_tier: ExtractionTier
+    confidence_score: Optional[float] = None
+    source_quote: Optional[str] = None
+    status: ExtractionStatus = ExtractionStatus.PENDING
+
+
+class ExtractionRequest(BaseModel):
+    """Request to extract entities from story."""
+    project_id: UUID
+    input_text: str
+    input_type: str  # synopsis, script, file
+
+
+class ExtractionResult(BaseModel):
+    """Full extraction result."""
+    project_id: UUID
+    extraction_run_id: UUID
+    entities: List[ExtractedEntity]
+    richness_score: float
+    richness_breakdown: Dict[str, float]  # By category
+
+
+class RichnessAnalysis(BaseModel):
+    """Input richness analysis."""
+    overall_score: float
+    by_category: Dict[str, float]
+    mode: str  # building, guided, assisted, verification
+
+# app/models/cascade.py
+
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any
+from uuid import UUID
+from datetime import datetime
+from enum import Enum
+
+
+class CascadeStatus(str, Enum):
+    PENDING = "pending"
+    APPLIED = "applied"
+    DISMISSED = "dismissed"
+
+
+class CascadeNotification(BaseModel):
+    """Pending cascade suggestion."""
+    id: UUID
+    project_id: UUID
+    trigger_entity_id: UUID
+    trigger_entity_tag: str
+    trigger_field_path: str
+    trigger_old_value: Optional[str]
+    trigger_new_value: Optional[str]
+    affected_entity_id: UUID
+    affected_entity_tag: str
+    affected_field_path: str
+    affected_current_value: Optional[str]
+    suggested_action: str
+    status: CascadeStatus
+    weight: float
+    created_at: datetime
+
+
+class CascadeSummary(BaseModel):
+    """Summary of cascade notifications."""
+    total_pending: int
+    by_entity: Dict[str, int]  # tag -> count
+    high_priority: int  # weight >= 0.8
+
+
+class CascadeAction(BaseModel):
+    """Action on cascade notification."""
+    notification_id: UUID
+    action: str  # apply, dismiss, re_infer
+
+
+class CascadeBulkAction(BaseModel):
+    """Bulk action on cascades."""
+    notification_ids: List[UUID]
+    action: str  # apply_all, dismiss_all
+
+# app/models/inference.py
+
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any
+from uuid import UUID
+from datetime import datetime
+from enum import Enum
+
+
+class InferenceType(str, Enum):
+    FIELD = "field"
+    SECTION = "section"
+    ALL = "all"
+
+
+class InferenceRequest(BaseModel):
+    """Request for AI inference."""
+    entity_id: UUID
+    inference_type: InferenceType
+    tab_number: Optional[int] = None  # For section
+    field_path: Optional[str] = None  # For field
+
+
+class InferenceResult(BaseModel):
+    """Result from inference."""
+    entity_id: UUID
+    inference_type: InferenceType
+    inferred_fields: Dict[str, Any]
+    rolling_context_updated: bool
+    created_at: datetime
+
+
+class StreamingInferenceChunk(BaseModel):
+    """Streaming inference chunk."""
+    field_path: str
+    partial_value: str
+    complete: bool
+
+# app/models/export.py
+
+from pydantic import BaseModel, Field
+from typing import Optional, List, Dict, Any
+from uuid import UUID
+from enum import Enum
+
+
+class ExportFormat(str, Enum):
+    JSON = "json"
+    MARKDOWN = "markdown"
+    PDF = "pdf"
+    CSV = "csv"
+
+
+class ExportSubset(str, Enum):
+    ALL = "all"
+    CATEGORY = "category"
+    SELECTED = "selected"
+
+
+class ExportRequest(BaseModel):
+    """Export request."""
+    project_id: UUID
+    format: ExportFormat
+    subset: ExportSubset = ExportSubset.ALL
+    category_prefix: Optional[str] = None  # For category subset
+    entity_ids: Optional[List[UUID]] = None  # For selected subset
+
+
+class ExportPreview(BaseModel):
+    """Export preview."""
+    project_id: UUID
+    format: ExportFormat
+    entity_count: int
+    incomplete_count: int
+    preview_content: str  # First N lines/chars
+    estimated_size: str  # "~45 KB"
+
+
+class ImportValidation(BaseModel):
+    """Import validation result."""
+    valid: bool
+    errors: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    entity_count: int = 0
+    categories_found: List[str] = Field(default_factory=list)
+
+# app/api/v1/projects.py
+
+from fastapi import APIRouter, HTTPException, status
+from typing import List
+from uuid import UUID
+
+from app.api.deps import CurrentUser, ProjectRepo, EntityRepo, CascadeRepo
+from app.models.project import (
+    Project,
+    ProjectCreate,
+    ProjectUpdate,
+    ProjectWithEntities,
+    WorldConfig
+)
+
+router = APIRouter()
+
+
+@router.get("/", response_model=List[Project])
+async def list_projects(
+    user: CurrentUser,
+    repo: ProjectRepo
+):
+    """List all projects for current user."""
+    return await repo.list_by_user(user.id)
+
+
+@router.post("/", response_model=Project, status_code=status.HTTP_201_CREATED)
+async def create_project(
+    data: ProjectCreate,
+    user: CurrentUser,
+    repo: ProjectRepo
+):
+    """Create a new world bible project."""
+    return await repo.create(user.id, data)
+
+
+@router.get("/{project_id}", response_model=ProjectWithEntities)
+async def get_project(
+    project_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    cascade_repo: CascadeRepo
+):
+    """Get project with entity summaries."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Get entity counts by category
+    entities_by_category = await entity_repo.count_by_category(project_id)
+    incomplete_count = await entity_repo.count_incomplete(project_id)
+    cascade_pending = await cascade_repo.count_pending(project_id)
+
+    return ProjectWithEntities(
+        **project.model_dump(),
+        entities_by_category=entities_by_category,
+        incomplete_count=incomplete_count,
+        cascade_pending_count=cascade_pending
+    )
+
+
+@router.patch("/{project_id}", response_model=Project)
+async def update_project(
+    project_id: UUID,
+    data: ProjectUpdate,
+    user: CurrentUser,
+    repo: ProjectRepo
+):
+    """Update project settings."""
+    project = await repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    return await repo.update(project_id, data)
+
+
+@router.put("/{project_id}/world-config", response_model=Project)
+async def update_world_config(
+    project_id: UUID,
+    config: WorldConfig,
+    user: CurrentUser,
+    repo: ProjectRepo
+):
+    """Update world configuration."""
+    project = await repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    return await repo.update_world_config(project_id, config)
+
+
+@router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_project(
+    project_id: UUID,
+    user: CurrentUser,
+    repo: ProjectRepo
+):
+    """Delete a project and all its entities."""
+    project = await repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    await repo.delete(project_id)
+
+# app/api/v1/entities.py
+
+from fastapi import APIRouter, HTTPException, status
+from typing import List, Optional
+from uuid import UUID
+
+from app.api.deps import (
+    CurrentUser, ProjectRepo, EntityRepo, FieldRepo, VersionRepo
+)
+from app.models.entity import (
+    Entity,
+    EntityCreate,
+    EntityUpdate,
+    EntitySummary,
+    EntityWithFields,
+    EntityMerge
+)
+from app.models.field import FieldVersion
+
+router = APIRouter()
+
+
+@router.get("/project/{project_id}", response_model=List[EntitySummary])
+async def list_entities(
+    project_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    category: Optional[str] = None,
+    status_filter: Optional[str] = None
+):
+    """List all entities in a project."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    return await entity_repo.list_by_project(
+        project_id,
+        category_prefix=category,
+        status=status_filter
+    )
+
+
+@router.post("/project/{project_id}", response_model=Entity, status_code=status.HTTP_201_CREATED)
+async def create_entity(
+    project_id: UUID,
+    data: EntityCreate,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo
+):
+    """Create a new entity manually."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Validate tag format
+    if not data.tag.startswith("[") or not data.tag.endswith("]"):
+        raise HTTPException(status_code=400, detail="Tag must be wrapped in brackets")
+
+    # Check for duplicate
+    existing = await entity_repo.get_by_tag(project_id, data.tag)
+    if existing:
+        raise HTTPException(status_code=400, detail="Entity with this tag already exists")
+
+    return await entity_repo.create(project_id, data)
+
+
+@router.get("/{entity_id}", response_model=EntityWithFields)
+async def get_entity(
+    entity_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    field_repo: FieldRepo
+):
+    """Get entity with all field data."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    # Get all fields organized by tab
+    fields = await field_repo.get_all_for_entity(entity_id)
+
+    return EntityWithFields(**entity.model_dump(), fields=fields)
+
+
+@router.patch("/{entity_id}", response_model=Entity)
+async def update_entity(
+    entity_id: UUID,
+    data: EntityUpdate,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo
+):
+    """Update entity (rename, status change)."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    return await entity_repo.update(entity_id, data)
+
+
+@router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_entity(
+    entity_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo
+):
+    """Delete an entity."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    await entity_repo.delete(entity_id)
+
+
+@router.post("/merge", response_model=Entity)
+async def merge_entities(
+    data: EntityMerge,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo
+):
+    """Merge two entities into one."""
+    source = await entity_repo.get(data.source_entity_id)
+    target = await entity_repo.get(data.target_entity_id)
+
+    if not source or not target:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    if source.project_id != target.project_id:
+        raise HTTPException(status_code=400, detail="Entities must be in same project")
+
+    project = await project_repo.get(source.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    return await entity_repo.merge(data.source_entity_id, data.target_entity_id)
+
+
+@router.get("/{entity_id}/versions", response_model=List[FieldVersion])
+async def get_entity_versions(
+    entity_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    version_repo: VersionRepo,
+    limit: int = 50
+):
+    """Get version history for entity."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    return await version_repo.get_for_entity(entity_id, limit)
+
+
+@router.post("/{entity_id}/restore/{version_number}", response_model=Entity)
+async def restore_version(
+    entity_id: UUID,
+    version_number: int,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    version_repo: VersionRepo
+):
+    """Restore entity to a previous version."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    return await version_repo.restore(entity_id, version_number)
+
+    # app/api/v1/extraction.py
+
+from fastapi import APIRouter, HTTPException, status, UploadFile, File, Form
+from typing import Optional
+from uuid import UUID
+
+from app.api.deps import (
+    CurrentUser, ProjectRepo, ExtractionRepo, ExtractionEng
+)
+from app.models.extraction import (
+    ExtractionRequest,
+    ExtractionResult,
+    RichnessAnalysis
+)
+
+router = APIRouter()
+
+
+@router.post("/{project_id}/analyze", response_model=RichnessAnalysis)
+async def analyze_input(
+    project_id: UUID,
+    input_text: str,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    extraction_engine: ExtractionEng
+):
+    """Analyze input text for richness score."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    return await extraction_engine.analyze_richness(input_text)
+
+
+@router.post("/{project_id}/extract", response_model=ExtractionResult)
+async def extract_entities(
+    project_id: UUID,
+    input_text: str,
+    input_type: str,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    extraction_repo: ExtractionRepo,
+    extraction_engine: ExtractionEng
+):
+    """Extract entities from input text."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Update project with input
+    await project_repo.update_input(project_id, input_text, input_type)
+
+    # Run extraction
+    result = await extraction_engine.extract(project_id, input_text)
+
+    # Save results
+    await extraction_repo.save_results(project_id, result)
+
+    # Update project status
+    await project_repo.update_status(project_id, "discovery")
+
+    return result
+
+
+@router.post("/{project_id}/extract-file", response_model=ExtractionResult)
+async def extract_from_file(
+    project_id: UUID,
+    file: UploadFile = File(...),
+    user: CurrentUser = None,
+    project_repo: ProjectRepo = None,
+    extraction_repo: ExtractionRepo = None,
+    extraction_engine: ExtractionEng = None
+):
+    """Extract entities from uploaded file."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Read file content
+    content = await file.read()
+    text = content.decode("utf-8")
+
+    # Determine type from extension
+    input_type = "file"
+    if file.filename.endswith(".fountain"):
+        input_type = "script"
+
+    # Update project
+    await project_repo.update_input(project_id, text, input_type)
+
+    # Run extraction
+    result = await extraction_engine.extract(project_id, text)
+
+    # Save results
+    await extraction_repo.save_results(project_id, result)
+
+    # Update project status
+    await project_repo.update_status(project_id, "discovery")
+
+    return result
+
+    # app/api/v1/discovery.py
+
+from fastapi import APIRouter, HTTPException, status
+from typing import List
+from uuid import UUID
+
+from app.api.deps import (
+    CurrentUser, ProjectRepo, EntityRepo, ExtractionRepo, Grok
+)
+from app.models.extraction import ExtractedEntity, ExtractionStatus
+
+router = APIRouter()
+
+
+@router.get("/{project_id}/extracted", response_model=List[ExtractedEntity])
+async def get_extracted_entities(
+    project_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    extraction_repo: ExtractionRepo
+):
+    """Get all extracted entities for review."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    return await extraction_repo.get_pending(project_id)
+
+
+@router.post("/{project_id}/accept/{extraction_id}")
+async def accept_extracted_entity(
+    project_id: UUID,
+    extraction_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    extraction_repo: ExtractionRepo
+):
+    """Accept an extracted entity, creating it in the project."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    extracted = await extraction_repo.get(extraction_id)
+    if not extracted or extracted.status != ExtractionStatus.PENDING:
+        raise HTTPException(status_code=400, detail="Invalid extraction")
+
+    # Create entity
+    entity = await entity_repo.create_from_extraction(project_id, extracted)
+
+    # Update extraction status
+    await extraction_repo.update_status(extraction_id, ExtractionStatus.ACCEPTED)
+
+    return entity
+
+
+@router.post("/{project_id}/reject/{extraction_id}")
+async def reject_extracted_entity(
+    project_id: UUID,
+    extraction_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    extraction_repo: ExtractionRepo
+):
+    """Reject an extracted entity."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    await extraction_repo.update_status(extraction_id, ExtractionStatus.REJECTED)
+    return {"status": "rejected"}
+
+
+@router.post("/{project_id}/accept-all")
+async def accept_all_extracted(
+    project_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    extraction_repo: ExtractionRepo
+):
+    """Accept all pending extracted entities."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    pending = await extraction_repo.get_pending(project_id)
+    created = []
+
+    for extracted in pending:
+        entity = await entity_repo.create_from_extraction(project_id, extracted)
+        await extraction_repo.update_status(extracted.id, ExtractionStatus.ACCEPTED)
+        created.append(entity)
+
+    return {"created_count": len(created)}
+
+
+@router.post("/{project_id}/speculate")
+async def speculate_entities(
+    project_id: UUID,
+    categories: List[str],
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    grok: Grok
+):
+    """Ask AI to speculate additional entities."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # TODO: Implement speculation via Grok
+    # This would analyze the story and suggest entities in requested categories
+
+    return {"suggestions": []}
+
+
+@router.post("/{project_id}/complete-discovery")
+async def complete_discovery(
+    project_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo
+):
+    """Mark discovery phase complete, move to building."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    await project_repo.update_status(project_id, "building")
+    return {"status": "building"}
+
+  # app/api/v1/foundation.py
+
+from fastapi import APIRouter, HTTPException, status
+from uuid import UUID
+
+from app.api.deps import (
+    CurrentUser, ProjectRepo, EntityRepo, ProposalRepo,
+    ProposalEng, SynthesisEng
+)
+from app.models.proposal import (
+    ProposalSet,
+    ProposalRequest,
+    ProposalSelection
+)
+from app.models.synthesis import SynthesisResult
+
+router = APIRouter()
+
+
+@router.get("/{entity_id}/context")
+async def get_foundation_context(
+    entity_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo
+):
+    """Get context preview before generating proposals."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    # Return what we know from extraction
+    return {
+        "entity_tag": entity.tag,
+        "entity_name": entity.name,
+        "category": entity.category_prefix,
+        "extraction_source": entity.extraction_source,
+        "world_config": project.world_config
+    }
+
+
+@router.post("/{entity_id}/proposals", response_model=ProposalSet)
+async def generate_proposals(
+    entity_id: UUID,
+    request: ProposalRequest,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    proposal_repo: ProposalRepo,
+    proposal_engine: ProposalEng
+):
+    """Generate 3 foundation proposals."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    if entity.foundation_complete:
+        raise HTTPException(status_code=400, detail="Foundation already complete")
+
+    # Check for existing proposals if not refresh
+    if not request.refresh:
+        existing = await proposal_repo.get_latest(entity_id)
+        if existing and not request.user_guidance:
+            return existing
+
+    # Generate new proposals
+    proposals = await proposal_engine.generate(
+        entity=entity,
+        world_config=project.world_config,
+        user_guidance=request.user_guidance
+    )
+
+    # Save proposals
+    saved = await proposal_repo.create(entity_id, proposals, request.user_guidance)
+
+    # Update entity status
+    await entity_repo.update_status(entity_id, "foundation")
+
+    return saved
+
+
+@router.post("/{entity_id}/refresh", response_model=ProposalSet)
+async def refresh_proposals(
+    entity_id: UUID,
+    user_guidance: str = None,
+    user: CurrentUser = None,
+    project_repo: ProjectRepo = None,
+    entity_repo: EntityRepo = None,
+    proposal_repo: ProposalRepo = None,
+    proposal_engine: ProposalEng = None
+):
+    """Refresh proposals with new options."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    # Get previous proposals to avoid
+    previous = await proposal_repo.get_all(entity_id)
+
+    # Generate new avoiding previous
+    proposals = await proposal_engine.generate_refresh(
+        entity=entity,
+        world_config=project.world_config,
+        previous_proposals=previous,
+        user_guidance=user_guidance
+    )
+
+    saved = await proposal_repo.create(entity_id, proposals, user_guidance)
+
+    return saved
+
+
+@router.post("/{entity_id}/select", response_model=SynthesisResult)
+async def select_and_synthesize(
+    entity_id: UUID,
+    selection: ProposalSelection,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    proposal_repo: ProposalRepo,
+    synthesis_engine: SynthesisEng
+):
+    """Select proposal and run synthesis to lock in foundation."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    # Get the proposal set
+    proposal_set = await proposal_repo.get(selection.proposal_set_id)
+    if not proposal_set:
+        raise HTTPException(status_code=404, detail="Proposal set not found")
+
+    # Build selected data based on selection type
+    if selection.selection_type == "select":
+        selected_proposal = next(
+            (p for p in proposal_set.proposals if p.id == selection.selected_id),
+            None
+        )
+        if not selected_proposal:
+            raise HTTPException(status_code=400, detail="Invalid proposal selection")
+        selected_data = selected_proposal.fields
+    elif selection.selection_type == "merge":
+        selected_data = proposal_engine.merge_proposals(
+            proposal_set.proposals,
+            selection.merged_from
+        )
+    else:  # custom
+        selected_data = {"custom_input": selection.custom_input}
+
+    # Update proposal with selection
+    await proposal_repo.record_selection(selection)
+
+    # Run synthesis
+    result = await synthesis_engine.synthesize(
+        entity=entity,
+        world_config=project.world_config,
+        selected_data=selected_data,
+        selection_type=selection.selection_type
+    )
+
+    # Update entity with foundation data
+    await entity_repo.complete_foundation(entity_id, result.synthesized_data)
+
+    return result
+
+      # app/api/v1/profile.py
+
+from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import StreamingResponse
+from typing import Optional
+from uuid import UUID
+import json
+
+from app.api.deps import (
+    CurrentUser, ProjectRepo, EntityRepo, FieldRepo, VersionRepo,
+    InferenceEng, CascadeEng
+)
+from app.models.field import FieldUpdate, FieldBulkUpdate
+from app.models.inference import InferenceRequest, InferenceResult
+
+router = APIRouter()
+
+
+@router.get("/{entity_id}/tab/{tab_number}")
+async def get_tab_fields(
+    entity_id: UUID,
+    tab_number: int,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    field_repo: FieldRepo
+):
+    """Get all fields for a specific tab."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    fields = await field_repo.get_for_tab(entity_id, tab_number)
+
+    return {
+        "entity_id": entity_id,
+        "tab_number": tab_number,
+        "fields": fields,
+        "completion": entity.tab_completion.get(str(tab_number), {})
+    }
+
+
+@router.put("/{entity_id}/field/{tab_number}/{field_path:path}")
+async def update_field(
+    entity_id: UUID,
+    tab_number: int,
+    field_path: str,
+    update: FieldUpdate,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    field_repo: FieldRepo,
+    version_repo: VersionRepo,
+    cascade_engine: CascadeEng
+):
+    """Update a single field (manual edit)."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    # Get current value for version history
+    current = await field_repo.get_field(entity_id, tab_number, field_path)
+    old_value = current.field_value if current else None
+
+    # Update field
+    field = await field_repo.update_field(
+        entity_id, tab_number, field_path, update, source="user_edited"
+    )
+
+    # Create version entry
+    await version_repo.create_version(
+        entity_id=entity_id,
+        field_id=field.id,
+        tab_number=tab_number,
+        field_path=field_path,
+        old_value=old_value,
+        new_value=update.field_value,
+        change_type="edited"
+    )
+
+    # Check for cascade triggers
+    cascades = await cascade_engine.check_triggers(
+        entity=entity,
+        field_path=f"{tab_number}.{field_path}",
+        old_value=old_value,
+        new_value=update.field_value
+    )
+
+    # Update entity completion
+    await entity_repo.recalculate_completion(entity_id)
+
+    return {
+        "field": field,
+        "cascades_triggered": len(cascades)
+    }
+
+
+@router.post("/{entity_id}/infer/field")
+async def infer_field(
+    entity_id: UUID,
+    tab_number: int,
+    field_path: str,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    field_repo: FieldRepo,
+    version_repo: VersionRepo,
+    inference_engine: InferenceEng
+):
+    """Infer a single field using AI."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    # Run inference
+    result = await inference_engine.infer_field(
+        entity=entity,
+        world_config=project.world_config,
+        tab_number=tab_number,
+        field_path=field_path
+    )
+
+    # Update field
+    field = await field_repo.update_field(
+        entity_id, tab_number, field_path,
+        FieldUpdate(field_value=result),
+        source="ai_generated"
+    )
+
+    # Create version entry
+    await version_repo.create_version(
+        entity_id=entity_id,
+        field_id=field.id,
+        tab_number=tab_number,
+        field_path=field_path,
+        old_value=None,
+        new_value=result,
+        change_type="inferred"
+    )
+
+    # Update completion
+    await entity_repo.recalculate_completion(entity_id)
+
+    return field
+
+
+@router.post("/{entity_id}/infer/section/{tab_number}")
+async def infer_section(
+    entity_id: UUID,
+    tab_number: int,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    field_repo: FieldRepo,
+    version_repo: VersionRepo,
+    inference_engine: InferenceEng
+):
+    """Infer all fields in a section (streaming response)."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    async def generate():
+        async for chunk in inference_engine.infer_section_streaming(
+            entity=entity,
+            world_config=project.world_config,
+            tab_number=tab_number
+        ):
+            # Save each field as it completes
+            if chunk.complete:
+                await field_repo.update_field(
+                    entity_id, tab_number, chunk.field_path,
+                    FieldUpdate(field_value=chunk.partial_value),
+                    source="ai_generated"
+                )
+                await version_repo.create_version(
+                    entity_id=entity_id,
+                    tab_number=tab_number,
+                    field_path=chunk.field_path,
+                    old_value=None,
+                    new_value=chunk.partial_value,
+                    change_type="inferred"
+                )
+
+            yield f"data: {json.dumps(chunk.model_dump())}\n\n"
+
+        # Update completion at end
+        await entity_repo.recalculate_completion(entity_id)
+        yield f"data: {json.dumps({'complete': True})}\n\n"
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream"
+    )
+
+
+@router.post("/{entity_id}/infer/all")
+async def infer_all_remaining(
+    entity_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    field_repo: FieldRepo,
+    version_repo: VersionRepo,
+    inference_engine: InferenceEng
+):
+    """Infer all remaining empty fields (streaming response)."""
+    entity = await entity_repo.get(entity_id)
+    if not entity:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    project = await project_repo.get(entity.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Entity not found")
+
+    async def generate():
+        async for chunk in inference_engine.infer_all_streaming(
+            entity=entity,
+            world_config=project.world_config
+        ):
+            if chunk.complete:
+                tab_number = chunk.tab_number
+                await field_repo.update_field(
+                    entity_id, tab_number, chunk.field_path,
+                    FieldUpdate(field_value=chunk.partial_value),
+                    source="ai_generated"
+                )
+                await version_repo.create_version(
+                    entity_id=entity_id,
+                    tab_number=tab_number,
+                    field_path=chunk.field_path,
+                    old_value=None,
+                    new_value=chunk.partial_value,
+                    change_type="inferred"
+                )
+
+            yield f"data: {json.dumps(chunk.model_dump())}\n\n"
+
+        await entity_repo.recalculate_completion(entity_id)
+        await entity_repo.update_status(entity_id, "complete")
+        yield f"data: {json.dumps({'complete': True})}\n\n"
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream"
+    )
+    # app/api/v1/cascade.py
+
+from fastapi import APIRouter, HTTPException, status
+from typing import List
+from uuid import UUID
+
+from app.api.deps import (
+    CurrentUser, ProjectRepo, CascadeRepo, EntityRepo, FieldRepo,
+    CascadeEng, InferenceEng
+)
+from app.models.cascade import (
+    CascadeNotification,
+    CascadeSummary,
+    CascadeAction,
+    CascadeBulkAction
+)
+
+router = APIRouter()
+
+
+@router.get("/project/{project_id}", response_model=CascadeSummary)
+async def get_cascade_summary(
+    project_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    cascade_repo: CascadeRepo
+):
+    """Get summary of pending cascades for a project."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    return await cascade_repo.get_summary(project_id)
+
+
+@router.get("/project/{project_id}/pending", response_model=List[CascadeNotification])
+async def get_pending_cascades(
+    project_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    cascade_repo: CascadeRepo
+):
+    """Get all pending cascade notifications."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    return await cascade_repo.get_pending_full(project_id)
+
+
+@router.post("/action", response_model=CascadeNotification)
+async def handle_cascade_action(
+    action: CascadeAction,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    cascade_repo: CascadeRepo,
+    entity_repo: EntityRepo,
+    field_repo: FieldRepo,
+    inference_engine: InferenceEng
+):
+    """Handle action on a cascade notification."""
+    notification = await cascade_repo.get(action.notification_id)
+    if not notification:
+        raise HTTPException(status_code=404, detail="Notification not found")
+
+    project = await project_repo.get(notification.project_id)
+    if project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Notification not found")
+
+    if action.action == "dismiss":
+        await cascade_repo.update_status(action.notification_id, "dismissed")
+
+    elif action.action == "re_infer":
+        # Re-run inference on the affected field
+        entity = await entity_repo.get(notification.affected_entity_id)
+        tab_number, field_path = notification.affected_field_path.split(".", 1)
+
+        result = await inference_engine.infer_field(
+            entity=entity,
+            world_config=project.world_config,
+            tab_number=int(tab_number),
+            field_path=field_path
+        )
+
+        await field_repo.update_field(
+            notification.affected_entity_id,
+            int(tab_number),
+            field_path,
+            {"field_value": result},
+            source="ai_generated"
+        )
+
+        await cascade_repo.update_status(action.notification_id, "applied")
+
+    elif action.action == "apply":
+        # Mark as applied (user will handle manually)
+        await cascade_repo.update_status(action.notification_id, "applied")
+
+    return await cascade_repo.get(action.notification_id)
+
+
+@router.post("/bulk-action")
+async def handle_bulk_cascade_action(
+    action: CascadeBulkAction,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    cascade_repo: CascadeRepo
+):
+    """Handle bulk action on multiple cascades."""
+    # Verify all belong to user's projects
+    for notification_id in action.notification_ids:
+        notification = await cascade_repo.get(notification_id)
+        if notification:
+            project = await project_repo.get(notification.project_id)
+            if project.user_id != user.id:
+                raise HTTPException(status_code=403, detail="Not authorized")
+
+    if action.action == "dismiss_all":
+        await cascade_repo.bulk_update_status(action.notification_ids, "dismissed")
+    elif action.action == "apply_all":
+        await cascade_repo.bulk_update_status(action.notification_ids, "applied")
+
+    return {"updated_count": len(action.notification_ids)}
+
+    # app/api/v1/export.py
+
+from fastapi import APIRouter, HTTPException, status
+from fastapi.responses import Response, FileResponse
+from uuid import UUID
+import json
+
+from app.api.deps import CurrentUser, ProjectRepo, EntityRepo, FieldRepo
+from app.models.export import ExportRequest, ExportPreview, ExportFormat
+from app.core.export_engine import ExportEngine
+
+router = APIRouter()
+
+
+@router.post("/preview", response_model=ExportPreview)
+async def preview_export(
+    request: ExportRequest,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    field_repo: FieldRepo
+):
+    """Preview what will be exported."""
+    project = await project_repo.get(request.project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    export_engine = ExportEngine(project_repo, entity_repo, field_repo)
+
+    return await export_engine.preview(request)
+
+
+@router.post("/download")
+async def download_export(
+    request: ExportRequest,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo,
+    field_repo: FieldRepo
+):
+    """Generate and download export file."""
+    project = await project_repo.get(request.project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    export_engine = ExportEngine(project_repo, entity_repo, field_repo)
+
+    if request.format == ExportFormat.JSON:
+        content = await export_engine.export_json(request)
+        return Response(
+            content=json.dumps(content, indent=2),
+            media_type="application/json",
+            headers={
+                "Content-Disposition": f"attachment; filename=world_config.json"
+            }
+        )
+
+    elif request.format == ExportFormat.MARKDOWN:
+        content = await export_engine.export_markdown(request)
+        return Response(
+            content=content,
+            media_type="text/markdown",
+            headers={
+                "Content-Disposition": f"attachment; filename=world_bible.md"
+            }
+        )
+
+    elif request.format == ExportFormat.PDF:
+        file_path = await export_engine.export_pdf(request)
+        return FileResponse(
+            file_path,
+            media_type="application/pdf",
+            filename="world_bible.pdf"
+        )
+
+    elif request.format == ExportFormat.CSV:
+        content = await export_engine.export_csv(request)
+        return Response(
+            content=content,
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": f"attachment; filename=world_bible.csv"
+            }
+        )
+
+
+@router.get("/showcase/{project_id}")
+async def get_showcase(
+    project_id: UUID,
+    user: CurrentUser,
+    project_repo: ProjectRepo,
+    entity_repo: EntityRepo
+):
+    """Get showcase entities for export page."""
+    project = await project_repo.get(project_id)
+    if not project or project.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Get top characters by completion
+    top_characters = await entity_repo.get_top_by_completion(
+        project_id, "CHAR_", limit=2
+    )
+
+    # Get top locations by completion
+    top_locations = await entity_repo.get_top_by_completion(
+        project_id, "LOC_", limit=2
+    )
+
+    return {
+        "top_characters": top_characters,
+        "top_locations": top_locations
+    }
+
+    # app/api/v1/import_.py
+
+from fastapi import APIRouter, HTTPException, status, UploadFile, File
+from uuid import UUID
+import json
+
+from app.api.deps import CurrentUser, ProjectRepo, EntityRepo, FieldRepo
+from app.models.export import ImportValidation
+
+router = APIRouter()
+
+
+@router.post("/validate", response_model=ImportValidation)
+async def validate_import(
+    file: UploadFile = File(...),
+    user: CurrentUser = None
+):
+    """Validate an import file without creating anything."""
+    content = await file.read()
+
+    try:
+        data = json.loads(content.decode("utf-8"))
+    except json.JSONDecodeError as e:
+        return ImportValidation(
+            valid=False,
+            errors=[f"Invalid JSON: {str(e)}"]
+        )
+
+    errors = []
+    warnings = []
+    entity_count = 0
+    categories_found = set()
+
+    # Validate structure
+    if "world_config" not in data:
+        errors.append("Missing 'world_config' field")
+
+    # Count entities by category
+    category_keys = [
+        "characters", "locations", "props", "political",
+        "species", "biomes", "celestial", "tech", "styles", "cultures"
+    ]
+
+    for key in category_keys:
+        if key in data and isinstance(data[key], list):
+            entity_count += len(data[key])
+            if len(data[key]) > 0:
+                categories_found.add(key)
+
+                # Validate each entity has required fields
+                for entity in data[key]:
+                    if "tag" not in entity:
+                        errors.append(f"Entity in '{key}' missing 'tag' field")
+                    if "name" not in entity:
+                        warnings.append(f"Entity in '{key}' missing 'name' field")
+
+    return ImportValidation(
+        valid=len(errors) == 0,
+        errors=errors,
+        warnings=warnings,
+        entity_count=entity_count,
+        categories_found=list(categories_found)
+    )
+
+
+@router.post("/create")
+async def import_and_create(
+    file: UploadFile = File(...),
+    project_name: str = None,
+    user: CurrentUser = None,
+    project_repo: ProjectRepo = None,
+    entity_repo: EntityRepo = None,
+    field_repo: FieldRepo = None
+):
+    """Import file and create new world bible project."""
+    content = await file.read()
+
+    try:
+        data = json.loads(content.decode("utf-8"))
+    except json.JSONDecodeError as e:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON: {str(e)}")
+
+    # Create project
+    name = project_name or data.get("project_name", "Imported Project")
+    project = await project_repo.create(
+        user.id,
+        {"name": name, "description": "Imported from file"}
+    )
+
+    # Set world config
+    if "world_config" in data:
+        await project_repo.update_world_config(project.id, data["world_config"])
+
+    # Import entities
+    category_mapping = {
+        "characters": "CHAR_",
+        "locations": "LOC_",
+        "props": "PROP_",
+        "political": "POLITICAL_",
+        "species": "SPECIES_",
+        "biomes": "BIOME_",
+        "celestial": "CELESTIAL_",
+        "tech": "TECH_",
+        "styles": "STYLE_",
+        "cultures": "CULTURE_"
+    }
+
+    imported_count = 0
+
+    for key, prefix in category_mapping.items():
+        if key in data and isinstance(data[key], list):
+            for entity_data in data[key]:
+                entity = await entity_repo.create_from_import(
+                    project.id, prefix, entity_data
+                )
+
+                # Import field data
+                await field_repo.import_profile_data(
+                    entity.id, entity_data
+                )
+
+                imported_count += 1
+
+    # Update project status
+    await project_repo.update_status(project.id, "building")
+
+    return {
+        "project_id": project.id,
+        "project_name": name,
+        "imported_count": imported_count
+    }
+
+# app/core/proposal_engine.py
+
+from typing import Dict, Any, List, Optional
+from uuid import UUID
+
+from app.llm.grok_client import GrokClient
+from app.llm.prompts.proposals import build_proposal_prompt
+from app.core.context_engine import ContextEngine
+from app.models.entity import Entity
+from app.models.project import WorldConfig
+from app.models.proposal import Proposal, ProposalSet
+from app.schemas.categories import get_foundation_fields
+
+
+class ProposalEngine:
+    """
+    Fast layer: generates 3 diverse proposals for foundation stage.
+    Optimized for speed (<2s latency).
+    """
+
+    def __init__(
+        self,
+        grok_client: GrokClient,
+        context_engine: ContextEngine
+    ):
+        self.grok = grok_client
+        self.context_engine = context_engine
+
+    async def generate(
+        self,
+        entity: Entity,
+        world_config: WorldConfig,
+        user_guidance: Optional[str] = None
+    ) -> List[Proposal]:
+        """Generate 3 distinct foundation proposals."""
+
+        # Get foundation fields for this category
+        fields = get_foundation_fields(entity.category_prefix)
+
+        # Compile context
+        context = await self.context_engine.compile_for_proposals(
+            entity, world_config
+        )
+
+        # Add user guidance if provided
+        if user_guidance:
+            context["user_guidance"] = user_guidance
+
+        # Build prompt
+        prompt = build_proposal_prompt(
+            category=entity.category_prefix,
+            name=entity.name,
+            fields=fields,
+            context=context
+        )
+
+        # Call Grok Fast
+        response = await self.grok.complete_fast(
+            prompt=prompt,
+            response_format="json",
+            max_tokens=1000
+        )
+
+        # Parse proposals
+        return self._parse_proposals(response)
+
+    async def generate_refresh(
+        self,
+        entity: Entity,
+        world_config: WorldConfig,
+        previous_proposals: List[ProposalSet],
+        user_guidance: Optional[str] = None
+    ) -> List[Proposal]:
+        """Generate new proposals avoiding previous ones."""
+
+        fields = get_foundation_fields(entity.category_prefix)
+
+        context = await self.context_engine.compile_for_proposals(
+            entity, world_config
+        )
+
+        # Add avoidance instructions
+        avoid_concepts = []
+        for proposal_set in previous_proposals:
+            for proposal in proposal_set.proposals:
+                if "concept" in proposal.fields:
+                    avoid_concepts.append(proposal.fields["concept"][:100])
+
+        context["avoid"] = avoid_concepts
+
+        if user_guidance:
+            context["user_guidance"] = user_guidance
+
+        prompt = build_proposal_prompt(
+            category=entity.category_prefix,
+            name=entity.name,
+            fields=fields,
+            context=context,
+            refresh=True
+        )
+
+        response = await self.grok.complete_fast(
+            prompt=prompt,
+            response_format="json",
+            max_tokens=1000
+        )
+
+        return self._parse_proposals(response)
+
+    def merge_proposals(
+        self,
+        proposals: List[Proposal],
+        merge_instructions: List[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """Merge selected fields from multiple proposals."""
+        merged = {}
+
+        # Build lookup
+        proposal_map = {p.id: p for p in proposals}
+
+        for instruction in merge_instructions:
+            proposal_id = instruction["proposal_id"]
+            fields = instruction["fields"]
+
+            proposal = proposal_map.get(proposal_id)
+            if proposal:
+                for field in fields:
+                    if field in proposal.fields:
+                        merged[field] = proposal.fields[field]
+
+        return merged
+
+    def _parse_proposals(self, response: Dict[str, Any]) -> List[Proposal]:
+        """Parse Grok response into Proposal objects."""
+        proposals = []
+
+        for i, prop_data in enumerate(response.get("proposals", [])):
+            proposals.append(Proposal(
+                id=["A", "B", "C"][i],
+                fields=prop_data.get("fields", {}),
+                reasoning=prop_data.get("reasoning")
+            ))
+
+        # Ensure we have exactly 3
+        while len(proposals) < 3:
+            proposals.append(Proposal(
+                id=["A", "B", "C"][len(proposals)],
+                fields={},
+                reasoning="Generation incomplete"
+            ))
+
+        return proposals[:3]
+
+        # app/core/synthesis_engine.py
+
+from typing import Dict, Any, List, Optional
+from uuid import UUID
+
+from app.llm.grok_client import GrokClient
+from app.llm.prompts.synthesis import build_synthesis_prompt
+from app.core.context_engine import ContextEngine
+from app.models.entity import Entity
+from app.models.project import WorldConfig
+from app.models.synthesis import SynthesisResult
+
+
+class SynthesisEngine:
+    """
+    Deep layer: takes selected proposal and synthesizes into
+    coherent, expanded, validated profile data.
+    """
+
+    def __init__(
+        self,
+        grok_client: GrokClient,
+        context_engine: ContextEngine
+    ):
+        self.grok = grok_client
+        self.context_engine = context_engine
+
+    async def synthesize(
+        self,
+        entity: Entity,
+        world_config: WorldConfig,
+        selected_data: Dict[str, Any],
+        selection_type: str
+    ) -> SynthesisResult:
+        """
+        Deep synthesis pass on selected/merged proposal.
+        """
+
+        # Compile full context
+        context = await self.context_engine.compile_for_synthesis(
+            entity, world_config, selected_data
+        )
+
+        # Build prompt
+        prompt = build_synthesis_prompt(
+            category=entity.category_prefix,
+            name=entity.name,
+            context=context,
+            selection_type=selection_type
+        )
+
+        # Call Grok with deeper reasoning
+        response = await self.grok.complete_deep(
+            prompt=prompt,
+            response_format="json",
+            max_tokens=2000
+        )
+
+        # Parse result
+        synthesized = response.get("synthesized", {})
+        consistency_notes = response.get("consistency_notes", [])
+        warnings = self._check_consistency(
+            synthesized, world_config
+        )
+
+        return SynthesisResult(
+            id=None,  # Will be set on save
+            entity_id=entity.id,
+            synthesized_data=synthesized,
+            consistency_notes=consistency_notes,
+            warnings=warnings,
+            created_at=None
+        )
+
+    def _check_consistency(
+        self,
+        synthesized: Dict[str, Any],
+        world_config: WorldConfig
+    ) -> List[str]:
+        """Check for potential inconsistencies."""
+        warnings = []
+
+        # Example checks
+        if "age" in synthesized and "vocal" in str(synthesized):
+            age_str = str(synthesized.get("age", "")).lower()
+            if "young" in age_str and "weathered" in str(synthesized):
+                warnings.append(
+                    "Age/voice mismatch: 'young' age but 'weathered' voice description"
+                )
+
+        return warnings
+
+        # app/core/inference_engine.py
+
+from typing import Dict, Any, List, Optional, AsyncGenerator
+from uuid import UUID
+
+from app.llm.grok_client import GrokClient
+from app.llm.prompts.inference import build_inference_prompt
+from app.core.context_engine import ContextEngine
+from app.core.cascade_engine import CascadeEngine
+from app.models.entity import Entity
+from app.models.project import WorldConfig
+from app.models.inference import StreamingInferenceChunk
+from app.schemas.fields import get_fields_for_tab
+
+
+class InferenceEngine:
+    """
+    Handles AI inference for profile fields.
+    - Single field inference
+    - Section inference (streaming)
+    - Full profile inference (streaming with rolling context)
+    """
+
+    def __init__(
+        self,
+        grok_client: GrokClient,
+        context_engine: ContextEngine,
+        cascade_engine: CascadeEngine
+    ):
+        self.grok = grok_client
+        self.context_engine = context_engine
+        self.cascade_engine = cascade_engine
+
+    async def infer_field(
+        self,
+        entity: Entity,
+        world_config: WorldConfig,
+        tab_number: int,
+        field_path: str
+    ) -> str:
+        """Infer a single field value."""
+
+        # Compile upstream context
+        context = await self.context_engine.compile_for_inference(
+            entity, world_config, tab_number, field_path
+        )
+
+        # Build prompt
+        prompt = build_inference_prompt(
+            category=entity.category_prefix,
+            field_path=field_path,
+            context=context,
+            mode="single"
+        )
+
+        # Call Grok
+        response = await self.grok.complete_fast(
+            prompt=prompt,
+            response_format="json",
+            max_tokens=500
+        )
+
+        return response.get("value", "")
+
+    async def infer_section_streaming(
+        self,
+        entity: Entity,
+        world_config: WorldConfig,
+        tab_number: int
+    ) -> AsyncGenerator[StreamingInferenceChunk, None]:
+        """Infer all fields in a section with streaming."""
+
+        # Get fields for this tab
+        fields = get_fields_for_tab(entity.category_prefix, tab_number)
+
+        # Get rolling context from prior tabs
+        completed_tabs = list(range(1, tab_number))
+        rolling_context = await self.context_engine.compile_rolling_context(
+            entity, world_config, completed_tabs
+        )
+
+        # Infer each field sequentially
+        for field in fields:
+            # Build context including rolling
+            context = await self.context_engine.compile_for_inference(
+                entity, world_config, tab_number, field["path"]
+            )
+            context["rolling"] = rolling_context
+
+            # Build prompt
+            prompt = build_inference_prompt(
+                category=entity.category_prefix,
+                field_path=field["path"],
+                context=context,
+                mode="section"
+            )
+
+            # Stream response
+            async for chunk in self.grok.stream_fast(prompt):
+                yield StreamingInferenceChunk(
+                    field_path=field["path"],
+                    partial_value=chunk,
+                    complete=False
+                )
+
+            # Final value
+            final_value = await self.grok.get_streamed_result()
+            yield StreamingInferenceChunk(
+                field_path=field["path"],
+                partial_value=final_value,
+                complete=True
+            )
+
+            # Add to rolling context for next field
+            rolling_context[f"tab_{tab_number}"] = rolling_context.get(
+                f"tab_{tab_number}", {}
+            )
+            rolling_context[f"tab_{tab_number}"][field["path"]] = final_value
+
+    async def infer_all_streaming(
+        self,
+        entity: Entity,
+        world_config: WorldConfig
+    ) -> AsyncGenerator[StreamingInferenceChunk, None]:
+        """Infer all empty fields across all tabs."""
+
+        # Determine which tabs need inference
+        from app.schemas.categories import get_tab_count
+        tab_count = get_tab_count(entity.category_prefix)
+
+        rolling_context = {}
+
+        for tab_number in range(1, tab_count + 1):
+            # Check if tab needs inference
+            completion = entity.tab_completion.get(str(tab_number), {})
+            if completion.get("percent", 0) >= 100:
+                # Already complete, add to rolling context
+                fields = await self.field_repo.get_tab_values(entity.id, tab_number)
+                rolling_context[f"tab_{tab_number}"] = fields
+                continue
+
+            # Infer this tab
+            async for chunk in self.infer_section_streaming(
+                entity, world_config, tab_number
+            ):
+                chunk_with_tab = StreamingInferenceChunk(
+                    field_path=chunk.field_path,
+                    partial_value=chunk.partial_value,
+                    complete=chunk.complete,
+                    tab_number=tab_number
+                )
+                yield chunk_with_tab
+
+                if chunk.complete:
+                    rolling_context[f"tab_{tab_number}"] = rolling_context.get(
+                        f"tab_{tab_number}", {}
+                    )
+                    rolling_context[f"tab_{tab_number}"][chunk.field_path] = chunk.partial_value
+
+                    # app/core/cascade_engine.py
+
+from typing import Dict, Any, List, Optional
+from uuid import UUID
+
+from app.db.repositories.cascade_repo import CascadeRepository
+from app.db.repositories.entity_repo import EntityRepository
+from app.db.repositories.field_repo import FieldRepository
+from app.models.entity import Entity
+from app.models.cascade import CascadeNotification
+from app.schemas.dependencies import get_downstream_targets
+from app.config import settings
+
+
+class CascadeEngine:
+    """
+    Handles dependency cascade logic.
+    - Check if field change triggers cascades
+    - Create cascade notifications
+    - Query downstream/upstream dependencies
+    """
+
+    def __init__(
+        self,
+        cascade_repo: CascadeRepository,
+        entity_repo: EntityRepository,
+        field_repo: FieldRepository
+    ):
+        self.cascade_repo = cascade_repo
+        self.entity_repo = entity_repo
+        self.field_repo = field_repo
+
+    async def check_triggers(
+        self,
+        entity: Entity,
+        field_path: str,
+        old_value: Optional[str],
+        new_value: str
+    ) -> List[CascadeNotification]:
+        """
+        Check if a field change triggers cascade notifications.
+        """
+        # Get downstream targets from dependency rules
+        targets = get_downstream_targets(
+            entity.category_prefix,
+            field_path,
+            min_weight=settings.CASCADE_WEAK_THRESHOLD
+        )
+
+        notifications = []
+
+        for target in targets:
+            if target["cross_entity"]:
+                # Cross-entity cascade
+                related_entities = await self._get_related_entities(
+                    entity, target
+                )
+                for related in related_entities:
+                    notification = await self._create_notification(
+                        entity=entity,
+                        field_path=field_path,
+                        old_value=old_value,
+                        new_value=new_value,
+                        target=target,
+                        affected_entity=related
+                    )
+                    notifications.append(notification)
+            else:
+                # Same entity cascade
+                notification = await self._create_notification(
+                    entity=entity,
+                    field_path=field_path,
+                    old_value=old_value,
+                    new_value=new_value,
+                    target=target,
+                    affected_entity=entity
+                )
+                notifications.append(notification)
+
+        return notifications
+
+    async def _get_related_entities(
+        self,
+        entity: Entity,
+        target: Dict[str, Any]
+    ) -> List[Entity]:
+        """Get entities related through the target relationship."""
+        # This depends on the target category
+        target_category = target["category"]
+
+        # Find entities that reference this entity or are referenced by it
+        return await self.entity_repo.get_related(
+            entity.project_id,
+            entity.tag,
+            target_category
+        )
+
+    async def _create_notification(
+        self,
+        entity: Entity,
+        field_path: str,
+        old_value: Optional[str],
+        new_value: str,
+        target: Dict[str, Any],
+        affected_entity: Entity
+    ) -> CascadeNotification:
+        """Create a cascade notification."""
+
+        # Get current value of affected field
+        affected_tab = target["tab"]
+        affected_field = target["field"]
+
+        current_value = None
+        if affected_field != "*":
+            current_value = await self.field_repo.get_field_value(
+                affected_entity.id, affected_tab, affected_field
+            )
+
+        # Determine action
+        if target["weight"] >= settings.CASCADE_STRONG_THRESHOLD:
+            suggested_action = "re_infer"
+        else:
+            suggested_action = "review"
+
+        # Create notification
+        notification = await self.cascade_repo.create(
+            project_id=entity.project_id,
+            trigger_entity_id=entity.id,
+            trigger_field_path=field_path,
+            trigger_old_value=old_value,
+            trigger_new_value=new_value,
+            affected_entity_id=affected_entity.id,
+            affected_field_path=f"{affected_tab}.{affected_field}",
+            affected_current_value=current_value,
+            suggested_action=suggested_action,
+            weight=target["weight"]
+        )
+
+        # Mark affected field as stale
+        if affected_field != "*":
+            await self.field_repo.mark_stale(
+                affected_entity.id, affected_tab, affected_field
+            )
+
+        return notification
+
+    async def get_upstream_context(
+        self,
+        entity: Entity,
+        tab_number: int,
+        field_path: str
+    ) -> Dict[str, Any]:
+        """Get upstream values for inference context."""
+        from app.schemas.dependencies import get_derivation_sources
+
+        sources = get_derivation_sources(
+            entity.category_prefix, tab_number, field_path
+        )
+
+        upstream = {}
+        for source in sources:
+            value = await self.field_repo.get_field_value(
+                entity.id, source["tab"], source["field"]
+            )
+            if value:
+                key = f"{source['tab']}.{source['field']}"
+                upstream[key] = {
+                    "value": value,
+                    "weight": source["weight"]
+                }
+
+        return upstream
+
+

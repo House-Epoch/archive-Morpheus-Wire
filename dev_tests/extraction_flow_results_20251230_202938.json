@@ -1,0 +1,59 @@
+{
+  "run_date": "2025-12-30T20:29:38.558333",
+  "duration_seconds": 29.193686,
+  "total_tests": 4,
+  "passed": 4,
+  "failed": 0,
+  "results": [
+    {
+      "timestamp": "2025-12-30T20:29:39.772189",
+      "test": "Authentication",
+      "status": "PASS",
+      "details": "User ID: 9490b101...",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T20:29:40.635219",
+      "test": "Create Project",
+      "status": "PASS",
+      "details": "Created: The Virtuous Courtesan",
+      "data": {
+        "project_id": "113a3b89-04c8-445a-ac82-bf19b1069f37"
+      }
+    },
+    {
+      "timestamp": "2025-12-30T20:30:07.313154",
+      "test": "Entity Extraction",
+      "status": "PASS",
+      "details": "Extracted 17 entities",
+      "data": {
+        "entities": [
+          "Mei",
+          "Lin",
+          "General Zhoa",
+          "feudal China",
+          "Merchant District",
+          "Li Xuan Brothel",
+          "Lin's Flower Shop",
+          "Mei's private chamber",
+          "Go board",
+          "orchids",
+          "jade comb",
+          "bronze mirrors",
+          "silk tapestries",
+          "ceramic pots",
+          "lacquered table",
+          "latticed windows",
+          "Go"
+        ]
+      }
+    },
+    {
+      "timestamp": "2025-12-30T20:30:07.749721",
+      "test": "Cleanup",
+      "status": "PASS",
+      "details": "Test project deleted",
+      "data": null
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+# app/api/v1/router.py
+
+from fastapi import APIRouter
+
+from app.api.v1 import (
+    projects,
+    entities,
+    extraction,
+    discovery,
+    foundation,
+    profile,
+    cascade,
+    export,
+    import_
+)
+
+api_router = APIRouter()
+
+api_router.include_router(
+    projects.router,
+    prefix="/projects",
+    tags=["projects"]
+)
+
+api_router.include_router(
+    entities.router,
+    prefix="/entities",
+    tags=["entities"]
+)
+
+api_router.include_router(
+    extraction.router,
+    prefix="/extraction",
+    tags=["extraction"]
+)
+
+api_router.include_router(
+    discovery.router,
+    prefix="/discovery",
+    tags=["discovery"]
+)
+
+api_router.include_router(
+    foundation.router,
+    prefix="/foundation",
+    tags=["foundation"]
+)
+
+api_router.include_router(
+    profile.router,
+    prefix="/profile",
+    tags=["profile"]
+)
+
+api_router.include_router(
+    cascade.router,
+    prefix="/cascade",
+    tags=["cascade"]
+)
+
+api_router.include_router(
+    export.router,
+    prefix="/export",
+    tags=["export"]
+)
+
+api_router.include_router(
+    import_.router,
+    prefix="/import",
+    tags=["import"]
+)

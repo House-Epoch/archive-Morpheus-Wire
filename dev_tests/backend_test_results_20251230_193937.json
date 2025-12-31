@@ -1,0 +1,69 @@
+{
+  "run_date": "2025-12-30T19:39:37.198004",
+  "duration_seconds": 10.178069,
+  "total_tests": 8,
+  "passed": 8,
+  "failed": 0,
+  "skipped": 0,
+  "results": [
+    {
+      "timestamp": "2025-12-30T19:39:37.274863",
+      "test": "Config Loading",
+      "status": "PASS",
+      "details": "All required settings loaded",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:39:38.430043",
+      "test": "Supabase Connection",
+      "status": "PASS",
+      "details": "Connected successfully",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:39:38.920314",
+      "test": "Supabase Auth",
+      "status": "PASS",
+      "details": "User: thrivingnik@gmail.com",
+      "data": {
+        "user_id": "9490b101-dd83-4e97-84f6-480490338ba9",
+        "access_token": "eyJhbGciOiJFUzI1NiIsImtpZCI6IjU2OWZiODgyLTAyY2MtND..."
+      }
+    },
+    {
+      "timestamp": "2025-12-30T19:39:46.209372",
+      "test": "Grok API Connection",
+      "status": "PASS",
+      "details": "Response: Hello World from Bible Builder.",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:39:46.209537",
+      "test": "Models Import",
+      "status": "PASS",
+      "details": "All models imported successfully",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:39:46.214372",
+      "test": "Services Import",
+      "status": "PASS",
+      "details": "All services imported successfully",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:39:46.376921",
+      "test": "FastAPI App",
+      "status": "PASS",
+      "details": "Routes found: 49",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:39:47.375976",
+      "test": "Database Tables",
+      "status": "PASS",
+      "details": "All 6 tables exist",
+      "data": null
+    }
+  ]
+}

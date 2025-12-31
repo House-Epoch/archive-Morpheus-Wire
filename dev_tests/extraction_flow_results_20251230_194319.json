@@ -1,0 +1,37 @@
+{
+  "run_date": "2025-12-30T19:43:19.077954",
+  "duration_seconds": 1.927893,
+  "total_tests": 4,
+  "passed": 1,
+  "failed": 1,
+  "results": [
+    {
+      "timestamp": "2025-12-30T19:43:20.209231",
+      "test": "Authentication",
+      "status": "PASS",
+      "details": "User ID: 9490b101...",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:43:21.005586",
+      "test": "Create Project",
+      "status": "FAIL",
+      "details": "Status: 500, {\"error\":\"Internal server error\",\"detail\":\"{'message': 'new row violates row-level security policy for table \\\"gaia_bible_projects\\\"', 'code': '42501', 'hint': None, 'details': None}\"}",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:43:21.005764",
+      "test": "Entity Extraction",
+      "status": "SKIP",
+      "details": "No project created",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:43:21.005782",
+      "test": "Cleanup",
+      "status": "SKIP",
+      "details": "No project to clean up",
+      "data": null
+    }
+  ]
+}

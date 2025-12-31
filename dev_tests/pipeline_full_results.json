@@ -1,0 +1,413 @@
+{
+  "test_run": "2025-12-30T22:28:48.522658",
+  "model": "grok-4-1-fast",
+  "input_text": "A virtuous courtesan in feudal China stakes her freedom on a strategic game of Go against a military general, using wit and allure to escape her gilded cage and find true love with a humble florist.\n\nScene 1: Mei's private chamber overlooking the merchant district\nThe first light of dawn filters through the latticed windows of Mei's chamber, casting delicate shadows across the silk tapestries that adorn the walls of the Li Xuan Brothel. She kneels at her vanity, her reflection caught between ornate bronze mirrors.\n\nScene 2: Interior workspace behind the main display area\nThe interior of Lin's Flower Shop breathes with humid warmth, shelves lined with ceramic pots housing orchids in various stages of bloom. Lin moves between his charges with methodical precision, checking soil dampness with his fingertips.\n\nScene 3: Mei's private chamber, late afternoon\nThe afternoon sun slants through the latticed windows of Mei's chamber, casting geometric patterns across the low lacquered table where she has arranged the Go board with meticulous care. General Zhoa enters with measured military stride.\n\nCharacters: Mei (courtesan protagonist), Lin (florist love interest), General Zhoa (antagonist)\nLocations: Li Xuan Brothel, Lin's Flower Shop, Merchant District\nObjects: Go board, orchids, jade comb, bronze mirrors, silk tapestries\n",
+  "stages": {
+    "1_EXTRACTION": {
+      "timestamp": "2025-12-30T22:29:29.382490",
+      "status_code": 200,
+      "data": {
+        "project_id": "291e9f82-c97f-48a2-af03-0953b70734a4",
+        "extraction_run_id": "e63da04e-7a91-4e20-9a5b-6e1ed2a60e96",
+        "entities": [
+          {
+            "id": "5f113d73-abc9-4396-a1e6-c52d3908240d",
+            "suggested_tag": "[CHAR_Mei]",
+            "category_prefix": "CHAR_",
+            "suggested_name": "Mei",
+            "confidence_tier": "explicit",
+            "confidence_score": 1.0,
+            "source_quote": "Characters: Mei (courtesan protagonist)",
+            "status": "pending",
+            "description": "Mei is a virtuous and strategic courtesan in feudal China, renowned for her wit, allure, and proficiency in the game of Go, which she uses to challenge powerful figures for her freedom. Trapped in the opulent confines of the Li Xuan Brothel, she yearns to escape her 'gilded cage' and pursue true love with the humble florist Lin. Her actions blend elegance, intelligence, and subtle manipulation, embodying the archetype of a clever heroine in historical romance narratives.",
+            "inferred_details": {
+              "age_range": "early twenties",
+              "occupation": "courtesan",
+              "social_status": "high-class entertainer in brothel hierarchy",
+              "personality_traits": [
+                "virtuous",
+                "strategic",
+                "alluring",
+                "resilient",
+                "romantic"
+              ],
+              "motivations": [
+                "escape brothel",
+                "find true love",
+                "achieve freedom"
+              ],
+              "skills": [
+                "Go mastery",
+                "social seduction",
+                "artistic refinement",
+                "emotional intelligence"
+              ]
+            },
+            "relationships": [
+              "[CHAR_Mei] -> resides_in -> [LOC_LiXuanBrothel]",
+              "[CHAR_Mei] -> loves -> [CHAR_Lin]",
+              "[CHAR_Mei] -> challenges_in_Go -> [CHAR_GeneralZhoa]",
+              "[CHAR_Mei] -> overlooks -> [LOC_MerchantDistrict]",
+              "[CHAR_Mei] -> uses -> [PROP_GoBoard]"
+            ],
+            "narrative_role": "protagonist",
+            "visual_details": "Elegant young woman with refined features, long dark hair adorned with jade comb, wearing layered silk robes in vibrant colors typical of courtesans. Graceful kneeling posture at vanity or Go board, soft dawn light highlighting her poised expression.",
+            "emotional_tone": "yearning romanticism, quiet determination, subtle empowerment"
+          },
+          {
+            "id": "abcdf1fd-0a6a-4d51-a3dc-27663401f693",
+            "suggested_tag": "[CHAR_Lin]",
+            "category_prefix": "CHAR_",
+            "suggested_name": "Lin",
+            "confidence_tier": "explicit",
+            "confidence_score": 1.0,
+            "source_quote": "Characters: ... Lin (florist love interest)",
+            "status": "pending",
+            "description": "Lin is a humble and diligent florist in the merchant district of feudal China, tending to his orchids with meticulous care in his flower shop, representing simplicity and genuine affection in contrast to the brothel's artificial glamour. As Mei's true love interest, he embodies the archetype of the unassuming everyman whose quiet virtues win the heart of the sophisticated heroine. His methodical nature suggests a life of honest labor away from the intrigues of high society.",
+            "inferred_details": {
+              "age_range": "mid-twenties",
+              "occupation": "florist",
+              "social_status": "humble merchant",
+              "personality_traits": [
+                "methodical",
+                "gentle",
+                "precise",
+                "loyal"
+              ],
+              "motivations": [
+                "nurture plants",
+                "true love with Mei"
+              ],
+              "skills": [
+                "horticulture",
+                "plant care",
+                "patient tending"
+              ]
+            },
+            "relationships": [
+              "[CHAR_Lin] -> owns -> [LOC_LinFlowerShop]",
+              "[CHAR_Lin] -> loves -> [CHAR_Mei]",
+              "[CHAR_Lin] -> tends -> [PROP_Orchids]",
+              "[CHAR_Lin] -> located_in -> [LOC_MerchantDistrict]"
+            ],
+            "narrative_role": "love_interest, foil_to_glamour",
+            "visual_details": "Modest young man in simple merchant robes, calloused hands from soil work, surrounded by blooming orchids. Thoughtful expression while checking pots with fingertips, humid shop atmosphere adding to earthy appeal.",
+            "emotional_tone": "warm serenity, genuine tenderness, humble authenticity"
+          },
+          {
+            "id": "a2fe85ac-4c78-457f-9207-0885c51e20b7",
+            "suggested_tag": "[CHAR_GeneralZhoa]",
+            "category_prefix": "CHAR_",
+            "suggested_name": "General Zhoa",
+            "confidence_tier": "explicit",
+            "confidence_score": 1.0,
+            "source_quote": "Characters: ... General Zhoa (antagonist)",
+            "status": "pending",
+            "description": "General Zhoa is a formidable military leader in feudal China, entering scenes with a measured military stride, serving as the antagonist who wagers against Mei's freedom in a high-stakes Go game. His presence evokes authority and threat within the brothel's intimate setting, representing oppressive power structures that confine women like Mei. As a conventional antagonist, he likely underestimates her intellect, highlighting themes of wit triumphing over brute force.",
+            "inferred_details": {
+              "age_range": "forties to fifties",
+              "occupation": "military general",
+              "social_status": "high-ranking officer",
+              "personality_traits": [
+                "authoritative",
+                "arrogant",
+                "disciplined",
+                "predatory"
+              ],
+              "motivations": [
+                "dominate Mei",
+                "win Go game",
+                "maintain power"
+              ],
+              "skills": [
+                "military strategy",
+                "Go competence",
+                "command presence"
+              ]
+            },
+            "relationships": [
+              "[CHAR_GeneralZhoa] -> challenges -> [CHAR_Mei]",
+              "[CHAR_GeneralZhoa] -> enters -> [LOC_MeisPrivateChamber]",
+              "[CHAR_GeneralZhoa] -> uses -> [PROP_GoBoard]"
+            ],
+            "narrative_role": "antagonist, obstacle",
+            "visual_details": "Stern middle-aged man in ornate military armor or robes with insignia, rigid posture and stride. Shadowy figure against slanting sunlight, commanding presence dominating the low table.",
+            "emotional_tone": "threatening authority, tense confrontation, imperial coldness"
+          },
+          {
+            "id": "d4eed8f1-ab4b-4818-b4a7-30626a1f1c06",
+            "suggested_tag": "[LOC_LiXuanBrothel]",
+            "category_prefix": "LOC_",
+            "suggested_name": "Li Xuan Brothel",
+            "confidence_tier": "explicit",
+            "confidence_score": 1.0,
+            "source_quote": "Locations: Li Xuan Brothel",
+            "status": "pending",
+            "description": "The Li Xuan Brothel is an opulent establishment in feudal China's merchant district, featuring luxurious private chambers for high-class courtesans like Mei, symbolizing the 'gilded cage' of entrapment amid wealth. Its silk-adorned interiors and latticed windows create an atmosphere of refined sensuality and isolation. As a central hub for intrigue, it contrasts with the humble flower shop, underscoring social divides.",
+            "inferred_details": {
+              "size": "multi-room building",
+              "atmosphere": "opulent, intimate, gilded entrapment",
+              "time_period": "feudal China",
+              "architectural_style": "traditional Chinese brothel elegance",
+              "purpose": "entertainment and courtesan services",
+              "inhabitants": [
+                "courtesans like Mei",
+                "clients like General Zhoa",
+                "staff"
+              ]
+            },
+            "relationships": [
+              "[LOC_LiXuanBrothel] -> contains -> [LOC_MeisPrivateChamber]",
+              "[CHAR_Mei] -> resides_in -> [LOC_LiXuanBrothel]",
+              "[LOC_LiXuanBrothel] -> overlooks -> [LOC_MerchantDistrict]"
+            ],
+            "narrative_role": "primary setting, gilded cage symbol",
+            "visual_details": "Elegant wooden structure with latticed windows, silk tapestries on walls, ornate furnishings. Dawn light filtering in, creating shadow patterns.",
+            "emotional_tone": "luxurious confinement, sensual intrigue, melancholic beauty"
+          }
+        ],
+        "richness_score": 0.75,
+        "richness_breakdown": {
+          "CHR": 1.0,
+          "LOC": 0.9,
+          "OBJ": 0.8
+        }
+      }
+    },
+    "2_ACCEPT_ENTITY": {
+      "timestamp": "2025-12-30T22:29:30.094825",
+      "status_code": 200,
+      "data": {
+        "id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+        "project_id": "291e9f82-c97f-48a2-af03-0953b70734a4",
+        "tag": "[CHAR_Mei]",
+        "category_prefix": "CHAR_",
+        "name": "Mei",
+        "parent_tag": null,
+        "foundation_complete": false,
+        "foundation_data": {},
+        "profile_data": {},
+        "completion_percent": 0,
+        "status": "pending",
+        "tab_completion": {},
+        "extraction_confidence": "explicit",
+        "extraction_source": null,
+        "created_at": "2025-12-31T05:29:30.720166+00:00",
+        "updated_at": "2025-12-31T05:29:30.720166+00:00"
+      }
+    },
+    "3_PROPOSALS": {
+      "timestamp": "2025-12-30T22:29:38.489893",
+      "status_code": 200,
+      "data": {
+        "id": "ef0eb3e7-02fd-48d4-b158-b714b6631f4d",
+        "entity_id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+        "proposals": [
+          {
+            "id": "A",
+            "fields": {
+              "name": "Mei",
+              "role": "Village healer and herbalist",
+              "concept": "A compassionate young woman dedicated to caring for her rural community using traditional remedies and innate empathy",
+              "archetype": "The Caregiver",
+              "core_trait": "Nurturing selflessness"
+            },
+            "reasoning": "Conventional interpretation as a grounded, supportive female character in a fantasy or folk-tale setting, evoking classic healer tropes."
+          },
+          {
+            "id": "B",
+            "fields": {
+              "name": "Mei",
+              "role": "Rogue inventor and gadgeteer",
+              "concept": "A brilliant tinkerer who subverts steampunk technology for chaotic pranks and subtle rebellions against oppressive guilds",
+              "archetype": "The Trickster Engineer",
+              "core_trait": "Inventive mischief"
+            },
+            "reasoning": "Creative twist blending inventor archetype with roguish humor, subverting expectations of a 'Mei' as purely benevolent by adding disruptive ingenuity."
+          },
+          {
+            "id": "C",
+            "fields": {
+              "name": "Mei",
+              "role": "Echo of a forgotten empress",
+              "concept": "A spectral remnant haunting imperial ruins, whispering forgotten lore to those who dare listen, blurring lines between ghost and guide",
+              "archetype": "The Haunting Oracle",
+              "core_trait": "Ethereal melancholy"
+            },
+            "reasoning": "Unique direction reimagining Mei as a supernatural, historical echo rather than a living person, offering mystery and otherworldly depth."
+          }
+        ],
+        "generation_context": null,
+        "user_guidance": null,
+        "created_at": "2025-12-31T05:29:38.339309"
+      }
+    },
+    "4_SYNTHESIS": {
+      "timestamp": "2025-12-30T22:29:43.703536",
+      "status_code": 200,
+      "data": {
+        "id": "05236e3e-0d06-4bbb-8c65-8764281008f9",
+        "entity_id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+        "synthesized_data": {
+          "name": "Mei",
+          "role": "Village healer and herbalist",
+          "concept": "A compassionate young woman dedicated to caring for her rural community using traditional remedies and innate empathy",
+          "archetype": "The Caregiver",
+          "core_trait": "Nurturing selflessness"
+        },
+        "consistency_notes": [
+          "All selected elements are internally consistent: role, concept, archetype, and core_trait align seamlessly around a nurturing healer theme",
+          "No conflicts with provided world context (empty), establishing a coherent rural village character foundation"
+        ],
+        "warnings": [],
+        "created_at": "2025-12-31T05:29:42.531332"
+      }
+    },
+    "5_INFERENCE": {
+      "timestamp": "2025-12-30T22:29:51.916974",
+      "status_code": 200,
+      "data": {
+        "entity_id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+        "inference_type": "all",
+        "inferred_fields": {
+          "2.description": "Mei is a soft-spoken young woman in her mid-twenties, with sun-kissed skin from long days tending her herb garden, long raven-black hair braided with wildflowers and tied with a leather cord, and deep amber eyes that radiate warmth and understanding. Slender yet sturdy from rural labors, she favors flowing linen dresses in earthy tones, layered with an apron pockets overflowing with fresh leaves, roots, and vials of tinctures. Her presence is soothing, marked by a faint scent of lavender and chamomile, and her gentle hands\u2014calloused but deft\u2014work miracles with poultices, teas, and salves drawn from the surrounding woodlands.",
+          "2.notes": "- Lives in a cozy thatched hut on the village outskirts, cluttered with bundles of drying herbs, clay jars of ointments, and a bubbling cauldron over a hearth fire.\n- Inherited her knowledge from her grandmother, blending ancient folk remedies with an intuitive 'healing touch' that seems almost mystical.\n- Known for staying up all night with the sick or injured, often forgoing meals or sleep; villagers worry she'll burn herself out.\n- Keeps a journal of plant lore and patient remedies, illustrated with delicate sketches.\n- Enjoys quiet evenings weaving baskets or humming folk tunes; dislikes conflict and mediates village disputes with empathy.\n- Secretly dreams of venturing to distant lands for rare herbs but fears leaving her community vulnerable."
+        },
+        "rolling_context_updated": true,
+        "created_at": "2025-12-31T05:29:51.218165"
+      }
+    },
+    "6_FINAL_ENTITY": {
+      "timestamp": "2025-12-30T22:29:52.528471",
+      "status_code": 200,
+      "data": {
+        "id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+        "project_id": "291e9f82-c97f-48a2-af03-0953b70734a4",
+        "tag": "[CHAR_Mei]",
+        "category_prefix": "CHAR_",
+        "name": "Mei",
+        "parent_tag": null,
+        "foundation_complete": true,
+        "foundation_data": {
+          "name": "Mei",
+          "role": "Village healer and herbalist",
+          "concept": "A compassionate young woman dedicated to caring for her rural community using traditional remedies and innate empathy",
+          "archetype": "The Caregiver",
+          "core_trait": "Nurturing selflessness"
+        },
+        "profile_data": {},
+        "completion_percent": 1.0,
+        "status": "building",
+        "tab_completion": {},
+        "extraction_confidence": "explicit",
+        "extraction_source": null,
+        "created_at": "2025-12-31T05:29:30.720166Z",
+        "updated_at": "2025-12-31T05:29:52.644868Z",
+        "fields": {
+          "1": {
+            "name": {
+              "id": "686f2bd3-58b5-4d57-8e7b-1c7b5c80ee46",
+              "entity_id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+              "tab_number": 1,
+              "field_path": "name",
+              "field_value": "Mei",
+              "field_value_json": null,
+              "source": "ai_generated",
+              "confidence": 0,
+              "stale": false,
+              "inherited_from": null,
+              "created_at": "2025-12-31T05:29:43.584594+00:00",
+              "updated_at": "2025-12-31T05:29:43.584594+00:00"
+            },
+            "role": {
+              "id": "7414f5f0-166d-44da-97c3-8ab5652aaf3c",
+              "entity_id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+              "tab_number": 1,
+              "field_path": "role",
+              "field_value": "Village healer and herbalist",
+              "field_value_json": null,
+              "source": "ai_generated",
+              "confidence": 0,
+              "stale": false,
+              "inherited_from": null,
+              "created_at": "2025-12-31T05:29:43.787864+00:00",
+              "updated_at": "2025-12-31T05:29:43.787864+00:00"
+            },
+            "concept": {
+              "id": "f68442dc-161a-44f0-b13a-dfdf05cae759",
+              "entity_id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+              "tab_number": 1,
+              "field_path": "concept",
+              "field_value": "A compassionate young woman dedicated to caring for her rural community using traditional remedies and innate empathy",
+              "field_value_json": null,
+              "source": "ai_generated",
+              "confidence": 0,
+              "stale": false,
+              "inherited_from": null,
+              "created_at": "2025-12-31T05:29:43.989325+00:00",
+              "updated_at": "2025-12-31T05:29:43.989325+00:00"
+            },
+            "archetype": {
+              "id": "a06d7ac7-5658-4eb8-bb3f-3a5046ec67d6",
+              "entity_id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+              "tab_number": 1,
+              "field_path": "archetype",
+              "field_value": "The Caregiver",
+              "field_value_json": null,
+              "source": "ai_generated",
+              "confidence": 0,
+              "stale": false,
+              "inherited_from": null,
+              "created_at": "2025-12-31T05:29:44.205066+00:00",
+              "updated_at": "2025-12-31T05:29:44.205066+00:00"
+            },
+            "core_trait": {
+              "id": "234df843-f176-4043-949a-cd288fbf063f",
+              "entity_id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+              "tab_number": 1,
+              "field_path": "core_trait",
+              "field_value": "Nurturing selflessness",
+              "field_value_json": null,
+              "source": "ai_generated",
+              "confidence": 0,
+              "stale": false,
+              "inherited_from": null,
+              "created_at": "2025-12-31T05:29:44.426045+00:00",
+              "updated_at": "2025-12-31T05:29:44.426045+00:00"
+            }
+          },
+          "2": {
+            "description": {
+              "id": "1e2ee86c-4a0e-4529-a1db-8de8395a91f7",
+              "entity_id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+              "tab_number": 2,
+              "field_path": "description",
+              "field_value": "Mei is a soft-spoken young woman in her mid-twenties, with sun-kissed skin from long days tending her herb garden, long raven-black hair braided with wildflowers and tied with a leather cord, and deep amber eyes that radiate warmth and understanding. Slender yet sturdy from rural labors, she favors flowing linen dresses in earthy tones, layered with an apron pockets overflowing with fresh leaves, roots, and vials of tinctures. Her presence is soothing, marked by a faint scent of lavender and chamomile, and her gentle hands\u2014calloused but deft\u2014work miracles with poultices, teas, and salves drawn from the surrounding woodlands.",
+              "field_value_json": null,
+              "source": "ai_generated",
+              "confidence": 0,
+              "stale": false,
+              "inherited_from": null,
+              "created_at": "2025-12-31T05:29:52.204139+00:00",
+              "updated_at": "2025-12-31T05:29:52.204139+00:00"
+            },
+            "notes": {
+              "id": "18208ffe-d6ff-428c-b99e-71d63be26853",
+              "entity_id": "c9df9597-0e36-4d3e-b4ca-a5d1d08c1774",
+              "tab_number": 2,
+              "field_path": "notes",
+              "field_value": "- Lives in a cozy thatched hut on the village outskirts, cluttered with bundles of drying herbs, clay jars of ointments, and a bubbling cauldron over a hearth fire.\n- Inherited her knowledge from her grandmother, blending ancient folk remedies with an intuitive 'healing touch' that seems almost mystical.\n- Known for staying up all night with the sick or injured, often forgoing meals or sleep; villagers worry she'll burn herself out.\n- Keeps a journal of plant lore and patient remedies, illustrated with delicate sketches.\n- Enjoys quiet evenings weaving baskets or humming folk tunes; dislikes conflict and mediates village disputes with empathy.\n- Secretly dreams of venturing to distant lands for rare herbs but fears leaving her community vulnerable.",
+              "field_value_json": null,
+              "source": "ai_generated",
+              "confidence": 0,
+              "stale": false,
+              "inherited_from": null,
+              "created_at": "2025-12-31T05:29:52.42514+00:00",
+              "updated_at": "2025-12-31T05:29:52.42514+00:00"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "run_date": "2025-12-30T19:44:56.373503",
+  "duration_seconds": 29.135319,
+  "total_tests": 4,
+  "passed": 4,
+  "failed": 0,
+  "results": [
+    {
+      "timestamp": "2025-12-30T19:44:57.412841",
+      "test": "Authentication",
+      "status": "PASS",
+      "details": "User ID: 9490b101...",
+      "data": null
+    },
+    {
+      "timestamp": "2025-12-30T19:44:57.977134",
+      "test": "Create Project",
+      "status": "PASS",
+      "details": "Created: The Virtuous Courtesan",
+      "data": {
+        "project_id": "4153ada4-c322-4d7b-a17b-c0e2124583c3"
+      }
+    },
+    {
+      "timestamp": "2025-12-30T19:45:25.106876",
+      "test": "Entity Extraction",
+      "status": "PASS",
+      "details": "Extracted 0 entities",
+      "data": {
+        "entities": []
+      }
+    },
+    {
+      "timestamp": "2025-12-30T19:45:25.508111",
+      "test": "Cleanup",
+      "status": "PASS",
+      "details": "Test project deleted",
+      "data": null
+    }
+  ]
+}
