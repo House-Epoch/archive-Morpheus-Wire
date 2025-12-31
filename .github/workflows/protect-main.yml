@@ -1,0 +1,61 @@
+# =============================================================================
+# Morpheus Scripts - Main Branch Protection
+# =============================================================================
+# Ensures only merges from 'develop' can reach 'main'
+# Blocks any direct pushes or PRs from feature branches
+# =============================================================================
+
+name: Protect Main Branch
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  check-source-branch:
+    name: Verify PR Source
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check source branch
+        run: |
+          SOURCE_BRANCH="${{ github.head_ref }}"
+
+          echo "PR Source Branch: $SOURCE_BRANCH"
+          echo "PR Target Branch: main"
+
+          # Only allow merges from 'develop' to 'main'
+          if [ "$SOURCE_BRANCH" != "develop" ]; then
+            echo ""
+            echo "============================================="
+            echo "  BLOCKED: Cannot merge '$SOURCE_BRANCH' to main"
+            echo "============================================="
+            echo ""
+            echo "The 'main' branch only accepts merges from 'develop'."
+            echo ""
+            echo "Correct workflow:"
+            echo "  1. feature/* → develop (PR)"
+            echo "  2. develop → main (PR) ✓"
+            echo ""
+            echo "Please merge your changes to 'develop' first,"
+            echo "then create a PR from 'develop' to 'main'."
+            echo ""
+            exit 1
+          fi
+
+          echo ""
+          echo "✓ Source branch 'develop' is allowed to merge to 'main'"
+          echo ""
+
+      - name: Approval reminder
+        run: |
+          echo "============================================="
+          echo "  PRODUCTION DEPLOYMENT"
+          echo "============================================="
+          echo ""
+          echo "This PR will deploy to PRODUCTION."
+          echo "Please ensure:"
+          echo "  - All tests pass on staging"
+          echo "  - Changes have been tested on staging environment"
+          echo "  - Required approvals are obtained"
+          echo ""

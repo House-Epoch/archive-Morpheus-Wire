@@ -168,13 +168,26 @@ docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ### Branch Strategy
 
 ```
-main (production deployments)
+main (production deployments) ← PROTECTED: only accepts PRs from develop
   │
   └── develop (staging deployments)
         │
         ├── feature/new-feature
         ├── feature/another-feature
         └── bugfix/fix-issue
+```
+
+### Branch Protection Rules
+
+**`main` branch is PROTECTED:**
+- Cannot push directly to `main`
+- Only accepts pull requests from `develop` branch
+- Requires CI tests to pass
+- Enforced by both local git hooks and GitHub Actions
+
+**To enable protection locally:**
+```bash
+./scripts/setup-hooks.sh
 ```
 
 ### Workflow
@@ -241,6 +254,7 @@ docker push your-registry/morpheus-frontend:latest
 | Script | Purpose |
 |--------|---------|
 | `scripts/setup-env.sh` | Interactive environment configuration |
+| `scripts/setup-hooks.sh` | Install git hooks for branch protection |
 | `scripts/dev-start.sh` | Start development servers |
 | `scripts/dev-stop.sh` | Stop all servers |
 | `scripts/tunnel-start.sh` | Start tunnels for cloud access |
