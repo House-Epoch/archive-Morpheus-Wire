@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(dir \"C:\\Users\\Nikoles\\Documents\\CineProAgent\\research_scripts\")",
+      "Bash(pip install:*)",
+      "Bash(where:*)",
+      "Bash(python3 -c \"from dotenv import load_dotenv; load_dotenv(); import os; print(''ANTHROPIC:'', ''SET'' if os.getenv(''ANTHROPIC_API_KEY'') else ''NOT SET''); print(''XAI:'', ''SET'' if os.getenv(''xaI_API_KEY'') or os.getenv(''XAI_API_KEY'') else ''NOT SET''); print(''DASHSCOPE:'', ''SET'' if os.getenv(''Qwen_API_Key'') or os.getenv(''DASHSCOPE_API_KEY'') else ''NOT SET'')\")",
+      "Bash(C:UsersNikolesAppDataLocalProgramsPythonPython314python.exe --version)",
+      "Bash(py:*)",
+      "Bash(dir:*)",
+      "Bash(python test_generators.py:*)",
+      "Bash(py test_generators.py:*)",
+      "Bash(py test_dialogue.py)",
+      "Bash(py run_generators.py:*)",
+      "Bash(dir /s \"C:\\Users\\Nikoles\\Documents\\CineProAgent\")",
+      "Bash(dir \"C:\\Users\\Nikoles\\Documents\\CineProAgent\\outputs\")"
+    ]
+  }
+}

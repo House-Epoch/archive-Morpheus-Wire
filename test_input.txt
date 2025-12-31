@@ -1,0 +1,14 @@
+A virtuous courtesan in feudal China stakes her freedom on a strategic game of Go against a military general, using wit and allure to escape her gilded cage and find true love with a humble florist.
+
+Scene 1:
+Mei's private chamber overlooking the merchant district
+The first light of dawn filters through the latticed windows of [CHAR_MEI]'s chamber, casting delicate shadows across the silk tapestries that adorn the walls of the [LOC_LIXUAN_BROTHEL_DIR_E]. She kneels at her vanity, her reflection caught between ornate bronze mirrors that multiply her image into infinity—a beautiful prisoner repeated endlessly. The scent of jasmine incense mingles with the distant aroma of steaming rice and morning tea from the [LOC_MERCHANT_DISTRICT] below, where vendors are already preparing for another day of bustling commerce.
+
+Scene 2:
+Interior workspace behind the main display area
+The interior of [CHAR_LIN]'s [LOC_FLOWER_SHOP_DIR_E] breathes with humid warmth, shelves lined with ceramic pots housing orchids in various stages of bloom. [CHAR_LIN] moves between his charges with methodical precision, checking soil dampness with his fingertips.
+
+Scene 3:
+Mei's private chamber, late afternoon
+The afternoon sun slants through the latticed windows of [CHAR_MEI]'s chamber, casting geometric patterns across the low lacquered table where she has arranged the Go board with meticulous care.
+
