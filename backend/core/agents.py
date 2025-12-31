@@ -331,3 +331,272 @@ Return ONLY the JSON array, no other text."""
                 lines.append(f"{key}: {value}")
         return "\n".join(lines[:20])  # Limit to 20 lines
 
+    def build_scene_prompt(
+        self,
+        scene_data: Dict,
+        context: str,
+        previous_prose: Optional[str] = None,
+        lens: CreativeLens = CreativeLens.EXPECTED
+    ) -> tuple[str, str]:
+        """
+        Build system and user prompts for scene writing.
+
+        Returns: (system_prompt, user_prompt)
+        """
+        self._operation_start = time.time()
+
+        target_words = self.tier_config["target_words_per_scene"]
+        desc_weight = self.tier_config["description_weight"]
+        dialogue_weight = self.tier_config["dialogue_weight"]
+        action_weight = self.tier_config["action_weight"]
+
+        info_agent("Building scene prompt", {
+            "scene_number": scene_data.get("scene_number"),
+            "lens": lens.lens_name,
+            "target_words": target_words
+        })
+
+        system_prompt = f"""You are a master prose writer creating immersive fiction.
+Write vivid, emotionally resonant scenes with strong voice and sensory detail.
+
+CREATIVE LENS: {lens.lens_name}
+- Focus: {lens.focus}
+- Approach: {"Clear, grounded prose with expected beats" if lens == CreativeLens.EXPECTED else "Deep character interiority and emotional truth" if lens == CreativeLens.CHARACTER else "Unexpected angles, subverted expectations"}
+
+PROSE GUIDELINES:
+- Target length: {target_words} words
+- Balance: {int(desc_weight*100)}% description, {int(dialogue_weight*100)}% dialogue, {int(action_weight*100)}% action
+- Show, don't tell emotions
+- Use specific sensory details
+- Maintain consistent POV
+- Create momentum through conflict and tension
+
+Write ONLY the prose. No headers, comments, or meta-text."""
+
+        # Build context section
+        context_section = f"\nCONTEXT:\n{context}" if context else ""
+
+        # Build continuity section
+        continuity = ""
+        if previous_prose:
+            last_para = previous_prose.strip().split('\n\n')[-1][:500]
+            continuity = f"\n\nPREVIOUS SCENE ENDED:\n\"{last_para}...\"\n\nContinue naturally from this context."
+
+        user_prompt = f"""Write the following scene:
+
+SCENE {scene_data.get('scene_number', 1)}
+Title: {scene_data.get('title', 'Untitled')}
+Location: {scene_data.get('location_tag', 'Unknown')}
+Time: {scene_data.get('time_of_day', 'Day')}
+POV: {scene_data.get('pov_character', 'Third person limited')}
+
+CHARACTERS PRESENT: {', '.join(scene_data.get('characters', ['Protagonist']))}
+
+PURPOSE: {scene_data.get('purpose', 'Advance the plot')}
+
+BEATS TO HIT:
+{chr(10).join('- ' + beat for beat in scene_data.get('beats', ['Opening', 'Development', 'Resolution']))}
+
+TARGET EMOTION: {scene_data.get('target_emotional_point', 'Tension')}
+STAKES LEVEL: {scene_data.get('target_stakes', 0.5):.1f}/1.0
+{context_section}
+{continuity}
+
+Write the complete scene prose ({target_words} words target)."""
+
+        elapsed = (time.time() - self._operation_start) * 1000
+        debug_agent("Scene prompt built", {
+            "system_length": len(system_prompt),
+            "user_length": len(user_prompt),
+            "build_time_ms": f"{elapsed:.2f}"
+        })
+
+        return system_prompt, user_prompt
+
+    def build_verbose_event_prompt(
+        self,
+        scene_data: Dict,
+        entities: List[Dict],
+        existing_events: List[Dict] = None
+    ) -> tuple[str, str]:
+        """
+        Build prompts for generating verbose narrative events.
+
+        Returns: (system_prompt, user_prompt)
+        """
+        self._operation_start = time.time()
+
+        info_agent("Building verbose event prompt", {
+            "scene_number": scene_data.get("scene_number"),
+            "entity_count": len(entities)
+        })
+
+        system_prompt = """You are a narrative analyst creating detailed event breakdowns.
+For each significant moment in a scene, create a "verbose event" that tracks:
+- What happens (headline + summary)
+- Emotional impact on characters
+- Relationship changes
+- Story consequences
+
+Return a JSON array of events. Each event must have:
+- "headline": short (3-5 word) event title
+- "summary": 1-2 sentence description
+- "beat_type": one of ["opening", "rising", "climax", "falling", "resolution"]
+- "primary_entity": the main character affected
+- "secondary_entities": array of other characters involved
+- "emotional_valence": -1.0 (negative) to 1.0 (positive)
+- "emotional_arousal": 0.0 (calm) to 1.0 (intense)
+- "arc_significance": 0.0 (minor) to 1.0 (major turning point)
+- "relationship_impacts": array of {"from", "to", "change"} objects
+
+Return ONLY the JSON array, no other text."""
+
+        entity_context = "\nENTITIES:\n"
+        for entity in entities[:10]:
+            entity_context += f"- {entity.get('name', entity.get('entity_id'))}: {entity.get('arc_type', 'unknown arc')}\n"
+
+        existing_context = ""
+        if existing_events:
+            existing_context = "\n\nEXISTING EVENTS (don't duplicate):\n"
+            for evt in existing_events[-5:]:
+                existing_context += f"- {evt.get('headline', 'Event')}\n"
+
+        user_prompt = f"""Analyze this scene and generate verbose events:
+
+SCENE {scene_data.get('scene_number', 1)}
+Location: {scene_data.get('location_tag', 'Unknown')}
+Purpose: {scene_data.get('purpose', 'Unknown')}
+
+SUMMARY:
+{scene_data.get('summary', scene_data.get('prose', 'No content')[:500])}
+{entity_context}
+{existing_context}
+
+Generate 3-6 verbose events that capture the key moments of this scene.
+Return ONLY a JSON array."""
+
+        elapsed = (time.time() - self._operation_start) * 1000
+        debug_agent("Verbose event prompt built", {"build_time_ms": f"{elapsed:.2f}"})
+
+        return system_prompt, user_prompt
+
+    def build_conflict_resolution_prompt(
+        self,
+        conflict_data: Dict,
+        scene_context: Dict,
+        entities: List[Dict]
+    ) -> tuple[str, str]:
+        """
+        Build prompts for resolving a narrative conflict.
+
+        Returns: (system_prompt, user_prompt)
+        """
+        info_agent("Building conflict resolution prompt", {
+            "conflict_type": conflict_data.get("type"),
+            "severity": conflict_data.get("severity")
+        })
+
+        system_prompt = """You are a story editor helping resolve narrative conflicts.
+Analyze conflicts (continuity errors, character inconsistencies, plot holes) and suggest fixes.
+
+Return a JSON object with:
+- "analysis": brief explanation of the conflict
+- "resolution_type": one of ["minor_edit", "scene_revision", "character_adjustment", "plot_patch"]
+- "suggested_fix": specific prose or plot changes to resolve the conflict
+- "affected_scenes": array of scene numbers that might need updates
+- "confidence": 0.0 to 1.0 confidence in the resolution
+
+Return ONLY the JSON object, no other text."""
+
+        entity_context = "\nENTITIES INVOLVED:\n"
+        for entity in entities[:5]:
+            entity_context += f"- {entity.get('name')}: {entity.get('current_emotional_point', 'neutral')}\n"
+
+        user_prompt = f"""Resolve this narrative conflict:
+
+CONFLICT TYPE: {conflict_data.get('type', 'unknown')}
+SEVERITY: {conflict_data.get('severity', 'medium')}
+DESCRIPTION: {conflict_data.get('description', 'Unspecified conflict')}
+
+SCENE CONTEXT:
+Scene {scene_context.get('scene_number')}: {scene_context.get('purpose', 'Unknown purpose')}
+Location: {scene_context.get('location_tag', 'Unknown')}
+{entity_context}
+
+SPECIFIC ISSUE:
+{conflict_data.get('details', 'No details provided')}
+
+Provide a resolution that maintains story coherence and character consistency.
+Return ONLY a JSON object."""
+
+        return system_prompt, user_prompt
+
+    def build_act_respin_prompt(
+        self,
+        act_data: Dict,
+        story_context: Dict,
+        user_guidance: Optional[str] = None,
+        lens: CreativeLens = CreativeLens.EXPECTED
+    ) -> tuple[str, str]:
+        """
+        Build prompts for respinning an act with new options.
+
+        Returns: (system_prompt, user_prompt)
+        """
+        scenes_per_act = self.tier_config["scenes_per_act"]
+
+        info_agent("Building act respin prompt", {
+            "act_number": act_data.get("act_number"),
+            "lens": lens.lens_name
+        })
+
+        system_prompt = f"""You are a master story architect generating alternative act structures.
+Create a fresh take on this act while maintaining story continuity.
+
+CREATIVE LENS: {lens.lens_name}
+- Approach: {lens.focus}
+
+THE FOUR QUESTIONS (keep these consistent):
+1. What does the character WANT?
+2. What's STOPPING them?
+3. What are the STAKES?
+4. What would be SURPRISING but INEVITABLE?
+
+Return a JSON object with:
+- "title": new act title
+- "summary": 2-3 sentence summary
+- "scenes": array of {scenes_per_act} scene objects with scene_number, title, summary, location, characters, purpose
+- "tensions": array of key dramatic tensions
+- "emotional_arc": the emotional journey
+- "four_questions": object with want, obstacle, stakes, surprise
+- "differentiation": what makes this version unique from the original
+
+Return ONLY the JSON object, no other text."""
+
+        user_prompt = f"""Generate an alternative version of this act:
+
+ACT {act_data.get('act_number', 1)}: {act_data.get('title', 'Untitled')}
+
+ORIGINAL SUMMARY:
+{act_data.get('summary', 'No summary')}
+
+STORY CONTEXT:
+Title: {story_context.get('title', 'Untitled')}
+Genre: {story_context.get('genre', 'General Fiction')}
+Premise: {story_context.get('prompt', 'No premise')}
+
+"""
+        if user_guidance:
+            user_prompt += f"""USER GUIDANCE:
+{user_guidance}
+
+"""
+        user_prompt += f"""Generate a fresh take with {scenes_per_act} scenes that:
+- Maintains consistency with the story premise
+- Explores a different angle or emphasis
+- Has clear dramatic purpose
+
+Return ONLY a JSON object."""
+
+        return system_prompt, user_prompt
+

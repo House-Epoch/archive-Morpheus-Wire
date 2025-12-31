@@ -3,6 +3,7 @@ import logging
 from typing import List, Optional
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Depends
+from pydantic import BaseModel
 
 from core.supabase import get_supabase_client
 from core.models import Story, StoryCreate, StoryUpdate
@@ -196,13 +197,101 @@ async def approve_act(
     return result.data[0]
 
 
+class ActSpinRequest(BaseModel):
+    """Request model for act respin."""
+    user_guidance: Optional[str] = None
+
+
 @router.post("/{story_id}/acts/{act_number}/spin")
 async def spin_act(
     story_id: UUID,
     act_number: int,
+    request: Optional[ActSpinRequest] = None,
     user_id: str = Depends(get_user_id)
 ):
-    """Respin act options."""
-    # TODO: Implement act respin with LLM
-    return {"message": "Act respin started", "story_id": str(story_id), "act_number": act_number}
+    """Respin act options using LLM."""
+    import time
+    from core.llm import respin_act
+
+    start_time = time.time()
+
+    logger.info("═" * 60)
+    logger.info("[API] ACT RESPIN REQUEST")
+    logger.info(f"[API] Story ID: {story_id}")
+    logger.info(f"[API] Act number: {act_number}")
+
+    supabase = get_supabase_client()
+
+    # Get the story
+    story_result = supabase.table("morpheus_stories").select("*").eq("id", str(story_id)).eq("user_id", user_id).execute()
+    if not story_result.data:
+        raise HTTPException(status_code=404, detail="Story not found")
+
+    story = story_result.data[0]
+    length_tier = story.get("length_tier", "medium_production")
+
+    # Get current act
+    act_result = supabase.table("morpheus_acts").select("*").eq("story_id", str(story_id)).eq("act_number", act_number).eq("is_current", True).execute()
+    if not act_result.data:
+        raise HTTPException(status_code=404, detail="Act not found")
+
+    current_act = act_result.data[0]
+    current_version = current_act.get("version", 1)
+
+    try:
+        # Generate new act version
+        new_act_data = await respin_act(
+            act_data={
+                "act_number": act_number,
+                "title": current_act.get("content", {}).get("title", f"Act {act_number}"),
+                "summary": current_act.get("content", {}).get("summary", "")
+            },
+            story_context={
+                "title": story.get("title", "Untitled"),
+                "genre": story.get("genre", "General Fiction"),
+                "prompt": story.get("prompt", "")
+            },
+            user_guidance=request.user_guidance if request else None,
+            length_tier=length_tier
+        )
+
+        # Mark current act as not current
+        supabase.table("morpheus_acts").update({"is_current": False}).eq("id", current_act["id"]).execute()
+
+        # Create new act version
+        new_act_record = {
+            "story_id": str(story_id),
+            "act_number": act_number,
+            "version": current_version + 1,
+            "content": {
+                "title": new_act_data.get("title", f"Act {act_number}"),
+                "summary": new_act_data.get("summary", ""),
+                "scenes": new_act_data.get("scenes", []),
+                "tensions": new_act_data.get("tensions", []),
+                "emotional_arc": new_act_data.get("emotional_arc", ""),
+                "four_questions": new_act_data.get("four_questions", {}),
+                "differentiation": new_act_data.get("differentiation", "")
+            },
+            "status": "pending",
+            "is_current": True
+        }
+
+        result = supabase.table("morpheus_acts").insert(new_act_record).execute()
+
+        elapsed_ms = (time.time() - start_time) * 1000
+        logger.info(f"[API] ✓ Act respun in {elapsed_ms:.0f}ms")
+        logger.info(f"[API] New version: {current_version + 1}")
+        logger.info("═" * 60)
+
+        return {
+            "message": "Act respin complete",
+            "story_id": str(story_id),
+            "act_number": act_number,
+            "new_version": current_version + 1,
+            "act": result.data[0] if result.data else None
+        }
+
+    except Exception as e:
+        logger.error(f"[API] ✗ Failed to respin act: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to respin act: {str(e)}")
 
