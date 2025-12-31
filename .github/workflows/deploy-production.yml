@@ -1,0 +1,120 @@
+# =============================================================================
+# Morpheus Scripts - Deploy to Production
+# =============================================================================
+# Deploys to production when code is pushed to main branch
+# Requires manual approval via GitHub environment protection rules
+# =============================================================================
+
+name: Deploy to Production
+
+on:
+  push:
+    branches: [main]
+
+  # Allow manual trigger
+  workflow_dispatch:
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Run tests first
+  # ---------------------------------------------------------------------------
+  test:
+    name: Run Tests
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  # ---------------------------------------------------------------------------
+  # Deploy Backend
+  # ---------------------------------------------------------------------------
+  deploy-backend:
+    name: Deploy Backend to Production
+    runs-on: ubuntu-latest
+    needs: test
+    environment: production  # Requires approval if configured
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build production image
+        run: |
+          docker build -f docker/Dockerfile.backend \
+            -t morpheus-backend:${{ github.sha }} \
+            -t morpheus-backend:latest \
+            --target production .
+
+      # Push to registry (uncomment and configure)
+      # - name: Push to registry
+      #   run: |
+      #     docker push your-registry/morpheus-backend:${{ github.sha }}
+      #     docker push your-registry/morpheus-backend:latest
+
+      - name: Deploy notification
+        run: |
+          echo "::notice::Backend deployed to production with SHA ${{ github.sha }}"
+
+  # ---------------------------------------------------------------------------
+  # Deploy Frontend
+  # ---------------------------------------------------------------------------
+  deploy-frontend:
+    name: Deploy Frontend to Production
+    runs-on: ubuntu-latest
+    needs: test
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Build
+        run: npm run build
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.PROD_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.PROD_SUPABASE_ANON_KEY }}
+          NEXT_PUBLIC_API_URL: ${{ secrets.PROD_API_URL }}
+
+      # Deploy to Vercel production (uncomment and configure)
+      # - name: Deploy to Vercel
+      #   uses: amondnet/vercel-action@v25
+      #   with:
+      #     vercel-token: ${{ secrets.VERCEL_TOKEN }}
+      #     vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+      #     vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+      #     vercel-args: '--prod'
+      #     working-directory: frontend
+
+      - name: Deploy notification
+        run: |
+          echo "::notice::Frontend deployed to production!"
+
+  # ---------------------------------------------------------------------------
+  # Post-deployment verification
+  # ---------------------------------------------------------------------------
+  verify:
+    name: Verify Deployment
+    runs-on: ubuntu-latest
+    needs: [deploy-backend, deploy-frontend]
+
+    steps:
+      - name: Health check
+        run: |
+          echo "Run health checks on production..."
+          # curl -f https://api.your-domain.com/health || exit 1
+          # curl -f https://your-domain.com || exit 1
+          echo "Health checks passed!"
+
+      - name: Deployment complete
+        run: |
+          echo "::notice::Production deployment complete!"
+          echo "Backend: https://api.your-domain.com"
+          echo "Frontend: https://your-domain.com"

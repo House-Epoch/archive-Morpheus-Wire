@@ -53,3 +53,44 @@ htmlcov/
 *.bak
 *.tmp
 
+# =============================================================================
+# Claude Code / Cloud Development
+# =============================================================================
+.claude/pids/
+.claude/*.log
+.claude/*.url
+.claude/session.log
+
+# =============================================================================
+# Security - NEVER commit these
+# =============================================================================
+# Environment files with secrets (keep examples)
+!.env.example
+!.env.*.example
+!config/env.*.example
+
+# API keys and credentials
+*.pem
+*.key
+*.crt
+*.p12
+credentials.json
+service-account.json
+*-credentials.json
+
+# Tunnel configurations
+ngrok.yml
+cloudflared.yml
+
+# =============================================================================
+# Docker
+# =============================================================================
+.docker/
+
+# =============================================================================
+# Secrets management
+# =============================================================================
+.secrets/
+secrets/
+vault/
+

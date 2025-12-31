@@ -1,0 +1,31 @@
+# =============================================================================
+# Morpheus Scripts - Docker Compose (Staging)
+# =============================================================================
+# Staging environment configuration
+# Run: docker-compose -f docker-compose.yml -f docker-compose.staging.yml up
+# =============================================================================
+
+services:
+  backend:
+    build:
+      target: production
+    container_name: morpheus-backend-staging
+    environment:
+      - MORPHEUS_ENV=staging
+      - DEBUG=true
+      - LOG_LEVEL=INFO
+    volumes: []  # No source mounting in staging
+    restart: always
+
+  frontend:
+    build:
+      target: production
+      args:
+        - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}
+        - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+        - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+    container_name: morpheus-frontend-staging
+    environment:
+      - NODE_ENV=production
+    volumes: []  # No source mounting in staging
+    restart: always
