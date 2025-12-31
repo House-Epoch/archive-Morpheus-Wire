@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+:root {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  --primary: #4A90D9;
+  --secondary: #7CB342;
+  --accent: #FFB300;
+  --destructive: #E53935;
+  --muted: #757575;
+  --border: #2a2a2a;
+  --card: #1a1a1a;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+/* Entity tag colors */
+.tag-char { color: #4A90D9; }
+.tag-loc { color: #7CB342; }
+.tag-prop { color: #FFB300; }
+.tag-political { color: #E53935; }
+.tag-species { color: #8E24AA; }
+.tag-biome { color: #00897B; }
+.tag-celestial { color: #3949AB; }
+.tag-tech { color: #F4511E; }
+.tag-style { color: #D81B60; }
+.tag-culture { color: #6D4C41; }
+
+/* Glyph styling */
+.glyph {
+  font-family: "Segoe UI Symbol", "Noto Sans Symbols", sans-serif;
+}
+
+/* Chronograph styles */
+.chronograph-lane {
+  height: 40px;
+  position: relative;
+}
+
+.chronograph-point {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  position: absolute;
+  cursor: pointer;
+  transition: transform 0.2s;
+}
+
+.chronograph-point:hover {
+  transform: scale(1.5);
+}
+
+.outline-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+
+.outline-card:hover {
+  border-color: var(--primary);
+}
+
+/* Toast animations */
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.3s ease-out;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin {
+  animation: spin 1s linear infinite;
+  display: inline-block;
+}
+
