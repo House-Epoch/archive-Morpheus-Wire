@@ -1,0 +1,28 @@
+# Node
+node_modules
+.npm
+
+# Next.js build
+.next
+out
+dist
+
+# IDE
+.idea
+.vscode
+
+# Test files
+*.test.ts
+*.test.tsx
+*.spec.ts
+*.spec.tsx
+coverage/
+test-results/
+
+# Environment
+.env*
+!.env.example
+
+# Misc
+.DS_Store
+*.log

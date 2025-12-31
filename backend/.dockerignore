@@ -1,0 +1,28 @@
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+.Python
+.venv
+venv
+*.egg-info
+.pytest_cache
+htmlcov
+.coverage
+
+# Logs
+logs/
+*.log
+
+# IDE
+.idea
+.vscode
+
+# Test files (keep for dev, exclude for prod)
+# test_*.py
+# *_test.py
+# tests/
+
+# Environment
+.env*
+!.env.example
