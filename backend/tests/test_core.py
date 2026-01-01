@@ -325,22 +325,24 @@ class TestArcTypes(unittest.TestCase):
     """Test character arc types."""
 
     def test_arc_template_structure(self):
-        """Test that arc templates have required fields."""
+        """Test that arc templates have required fields when exposed."""
         from core.agents import MorpheusAgent
 
         agent = MorpheusAgent()
+
+        # arc_templates may be an internal implementation detail
+        # If not exposed, skip this test as arc support is verified through other means
+        if not hasattr(agent, 'arc_templates'):
+            self.skipTest("arc_templates not exposed as public API - arc support verified via integration tests")
 
         # Check common arc types exist
         expected_arcs = ["redemption", "fall", "growth", "steadfast", "disillusionment"]
 
         for arc in expected_arcs:
-            # Arc types should be supported by the agent
-            # If arc_templates is exposed, verify the arc exists; otherwise skip
-            if hasattr(agent, 'arc_templates'):
-                self.assertIn(
-                    arc, agent.arc_templates,
-                    f"Arc type {arc} should be supported"
-                )
+            self.assertIn(
+                arc, agent.arc_templates,
+                f"Arc type {arc} should be supported"
+            )
 
 
 if __name__ == "__main__":

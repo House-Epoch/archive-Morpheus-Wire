@@ -69,6 +69,10 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
         elif task_type == "generate_events":
             scene_id = task.get("target_scene_id")
 
+            # Get story for length tier
+            story_result = supabase.table("morpheus_stories").select("length_tier").eq("id", story_id).execute()
+            length_tier = story_result.data[0].get("length_tier", "medium_production") if story_result.data else "medium_production"
+
             # Get entities
             entities_result = supabase.table("morpheus_entity_profiles").select("*").eq("story_id", story_id).execute()
             entities = entities_result.data or []
@@ -88,7 +92,8 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
             for scene in scenes:
                 events = await generate_verbose_events(
                     scene_data=scene,
-                    entities=entities
+                    entities=entities,
+                    length_tier=length_tier
                 )
                 for event in events:
                     supabase.table("morpheus_verbose_events").insert({
@@ -115,6 +120,11 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
                 return {"success": False, "message": "Scene not found"}
 
             scene = scene_result.data[0]
+
+            # Get story for length tier
+            story_result = supabase.table("morpheus_stories").select("length_tier").eq("id", story_id).execute()
+            length_tier = story_result.data[0].get("length_tier", "medium_production") if story_result.data else "medium_production"
+
             entities_result = supabase.table("morpheus_entity_profiles").select("*").eq("story_id", story_id).execute()
 
             resolution = await resolve_conflict(
@@ -124,7 +134,8 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
                     "details": task.get("description", "")
                 },
                 scene_context=scene,
-                entities=entities_result.data or []
+                entities=entities_result.data or [],
+                length_tier=length_tier
             )
 
             result = {"success": True, "message": "Conflict resolved", "resolution": resolution}
@@ -141,7 +152,7 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
             result = {"success": False, "message": f"Unknown task type: {task_type}"}
 
     except Exception as e:
-        logger.error(f"Task execution failed: {e}")
+        logger.exception(f"Task execution failed: {e}")
         result = {"success": False, "message": str(e)}
 
     return result
@@ -233,12 +244,12 @@ async def run_task(
         }
 
     except Exception as e:
-        logger.error(f"[API] ✗ Task failed: {e}")
+        logger.exception(f"[API] ✗ Task failed: {e}")
         supabase.table("morpheus_agent_tasks").update({
             "status": "failed",
             "result": {"success": False, "message": str(e)}
         }).eq("id", str(task_id)).execute()
-        raise HTTPException(status_code=500, detail=f"Task execution failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Task execution failed: {str(e)}") from e
 
 
 @router.post("/story/{story_id}/run-all")
@@ -281,7 +292,7 @@ async def run_all_tasks(story_id: UUID, user_id: str = Depends(get_user_id)):
             })
 
         except Exception as e:
-            logger.error(f"Task {task['id']} failed: {e}")
+            logger.exception(f"Task {task['id']} failed: {e}")
             supabase.table("morpheus_agent_tasks").update({
                 "status": "failed"
             }).eq("id", task["id"]).execute()
