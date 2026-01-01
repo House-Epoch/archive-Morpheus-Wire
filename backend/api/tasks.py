@@ -185,6 +185,11 @@ async def create_task(
     """Create a new agent task."""
     supabase = get_supabase_client()
 
+    # Verify story ownership before creating task
+    story_check = supabase.table("morpheus_stories").select("user_id").eq("id", str(story_id)).execute()
+    if not story_check.data or story_check.data[0].get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized")
+
     data = task.model_dump()
     data["story_id"] = str(story_id)
     data["status"] = "pending"
@@ -324,11 +329,17 @@ async def dismiss_task(
 ):
     """Dismiss a task."""
     supabase = get_supabase_client()
-    
+
+    # Verify story ownership
+    story_check = supabase.table("morpheus_stories").select("user_id").eq("id", str(story_id)).execute()
+    if not story_check.data or story_check.data[0].get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized")
+
+    # Update task - validate it belongs to the story
     result = supabase.table("morpheus_agent_tasks").update({
         "status": "dismissed"
-    }).eq("id", str(task_id)).execute()
-    
+    }).eq("id", str(task_id)).eq("story_id", str(story_id)).execute()
+
     if not result.data:
         raise HTTPException(status_code=404, detail="Task not found")
     return {"message": "Task dismissed", "task_id": str(task_id)}
