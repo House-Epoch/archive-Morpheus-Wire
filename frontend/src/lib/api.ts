@@ -439,3 +439,116 @@ export const morpheusProjectsAPI = {
   },
 };
 
+// ═══════════════════════════════════════════════════════════════════
+// BATCH OPERATIONS API
+// ═══════════════════════════════════════════════════════════════════
+
+export interface BatchOperationResult {
+  total: number;
+  successful: number;
+  failed: number;
+  results: Array<Record<string, unknown>>;
+  elapsed_ms: number;
+}
+
+export interface BatchSceneWriteRequest {
+  scene_ids: string[];
+  parallel?: boolean;
+  max_concurrent?: number;
+}
+
+export interface BatchEventGenerateRequest {
+  scene_ids?: string[];
+  regenerate_existing?: boolean;
+}
+
+export const batchAPI = {
+  writeScenes: (storyId: string, data: BatchSceneWriteRequest) =>
+    fetchAPI<BatchOperationResult>(`/batch/story/${storyId}/write-scenes`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  generateEvents: (storyId: string, data: BatchEventGenerateRequest = {}) =>
+    fetchAPI<BatchOperationResult>(`/batch/story/${storyId}/generate-events`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  updateEntities: (storyId: string, entityIds: string[], updates: Record<string, unknown>) =>
+    fetchAPI<BatchOperationResult>(`/batch/story/${storyId}/update-entities`, {
+      method: "POST",
+      body: JSON.stringify({ entity_ids: entityIds, updates }),
+    }),
+  getStatus: (storyId: string) =>
+    fetchAPI<{
+      story_id: string;
+      story_status: string;
+      acts_count: number;
+      scenes_by_status: Record<string, number>;
+      total_scenes: number;
+      completion_percent: number;
+      total_word_count: number;
+      pending_tasks: number;
+      entities_count: number;
+      events_count: number;
+    }>(`/batch/story/${storyId}/status`),
+};
+
+// ═══════════════════════════════════════════════════════════════════
+// WEBHOOKS API
+// ═══════════════════════════════════════════════════════════════════
+
+export interface Webhook {
+  id: string;
+  url: string;
+  events: string[];
+  description: string | null;
+  active: boolean;
+  created_at: string;
+  last_triggered: string | null;
+  success_count: number;
+  failure_count: number;
+}
+
+export interface WebhookCreate {
+  url: string;
+  events: string[];
+  secret?: string;
+  description?: string;
+  active?: boolean;
+}
+
+export interface WebhookUpdate {
+  url?: string;
+  events?: string[];
+  secret?: string;
+  description?: string;
+  active?: boolean;
+}
+
+export const webhooksAPI = {
+  list: () => fetchAPI<Webhook[]>("/webhooks"),
+  create: (data: WebhookCreate) =>
+    fetchAPI<Webhook>("/webhooks", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  update: (id: string, data: WebhookUpdate) =>
+    fetchAPI<Webhook>(`/webhooks/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+  delete: (id: string) =>
+    fetchAPI<{ message: string; id: string }>(`/webhooks/${id}`, {
+      method: "DELETE",
+    }),
+  getEventTypes: () =>
+    fetchAPI<{
+      event_types: string[];
+      categories: Record<string, string[]>;
+    }>("/webhooks/events"),
+  test: (id: string) =>
+    fetchAPI<{ message: string; webhook_id: string; event_id: string }>(`/webhooks/${id}/test`, {
+      method: "POST",
+    }),
+};
+
