@@ -213,7 +213,7 @@ CREATE TABLE IF NOT EXISTS morpheus_verbose_events (
     headline TEXT NOT NULL,
     summary TEXT NOT NULL,
     beat_type TEXT NOT NULL CHECK (beat_type IN (
-        'rising', 'falling', 'climax', 'resolution', 'transition'
+        'opening', 'rising', 'falling', 'climax', 'resolution', 'transition'
     )),
     emotional_point_id TEXT NOT NULL,
     color_vector_valence DECIMAL(3,2) NOT NULL DEFAULT 0.0,

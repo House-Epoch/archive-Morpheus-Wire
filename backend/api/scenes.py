@@ -95,7 +95,15 @@ async def write_scene_prose(scene_id: UUID, user_id: str = Depends(get_user_id))
 
     # Get story for length tier
     story_result = supabase.table("morpheus_stories").select("*").eq("id", str(story_id)).execute()
-    story = story_result.data[0] if story_result.data else {}
+    if not story_result.data:
+        raise HTTPException(status_code=404, detail="Story not found")
+
+    story = story_result.data[0]
+
+    # Verify ownership before performing expensive LLM operation
+    if story.get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
     length_tier = story.get("length_tier", "medium_production")
 
     logger.info(f"[API] Story: {story.get('title', 'Unknown')}")

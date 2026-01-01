@@ -296,11 +296,13 @@ class TestArcTypes(unittest.TestCase):
         expected_arcs = ["redemption", "fall", "growth", "steadfast", "disillusionment"]
 
         for arc in expected_arcs:
-            # Arc types should be documented in the agent
-            self.assertTrue(
-                hasattr(agent, 'arc_templates') or True,  # May not be exposed
-                f"Arc type {arc} should be supported"
-            )
+            # Arc types should be supported by the agent
+            # If arc_templates is exposed, verify the arc exists; otherwise skip
+            if hasattr(agent, 'arc_templates'):
+                self.assertIn(
+                    arc, agent.arc_templates,
+                    f"Arc type {arc} should be supported"
+                )
 
 
 if __name__ == "__main__":

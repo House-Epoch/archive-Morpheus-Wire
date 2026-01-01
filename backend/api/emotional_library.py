@@ -258,16 +258,56 @@ Return ONLY the JSON object."""
 
     except Exception as e:
         logger.error(f"[API] Emotion recognition failed: {e}")
-        # Fallback to simple keyword matching
+        # Fallback to simple keyword matching with consistent response schema
         text_lower = text.lower()
 
         # Simple keyword-based fallback
         if any(word in text_lower for word in ["happy", "joy", "excited", "love"]):
-            return {"text": text[:100], "recognized_point": "E_2015", "confidence": 0.5, "fallback": True}
+            return {
+                "text": text[:100],
+                "recognized_emotion": "joyful",
+                "valence": 0.8,
+                "arousal": 0.7,
+                "confidence": 0.5,
+                "reasoning": "",
+                "matched_point": None,
+                "matched_point_id": "E_2015",
+                "fallback": True
+            }
         elif any(word in text_lower for word in ["sad", "cry", "grief", "loss"]):
-            return {"text": text[:100], "recognized_point": "E_0505", "confidence": 0.5, "fallback": True}
+            return {
+                "text": text[:100],
+                "recognized_emotion": "sad",
+                "valence": -0.7,
+                "arousal": 0.3,
+                "confidence": 0.5,
+                "reasoning": "",
+                "matched_point": None,
+                "matched_point_id": "E_0505",
+                "fallback": True
+            }
         elif any(word in text_lower for word in ["angry", "rage", "furious"]):
-            return {"text": text[:100], "recognized_point": "E_0515", "confidence": 0.5, "fallback": True}
+            return {
+                "text": text[:100],
+                "recognized_emotion": "angry",
+                "valence": -0.8,
+                "arousal": 0.8,
+                "confidence": 0.5,
+                "reasoning": "",
+                "matched_point": None,
+                "matched_point_id": "E_0515",
+                "fallback": True
+            }
         else:
-            return {"text": text[:100], "recognized_point": "E_1210", "confidence": 0.3, "fallback": True}
+            return {
+                "text": text[:100],
+                "recognized_emotion": "neutral",
+                "valence": 0.0,
+                "arousal": 0.5,
+                "confidence": 0.3,
+                "reasoning": "",
+                "matched_point": None,
+                "matched_point_id": "E_1210",
+                "fallback": True
+            }
 

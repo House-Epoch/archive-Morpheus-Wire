@@ -21,19 +21,14 @@ class TaskCreate(BaseModel):
     priority: int = 5
 
 
-# Task type handlers
-TASK_HANDLERS = {
-    "write_scene": "write_scene_task",
-    "generate_outline": "generate_outline_task",
-    "resolve_conflict": "resolve_conflict_task",
-    "generate_events": "generate_events_task",
-    "update_entity": "update_entity_task",
-}
-
-
-async def execute_task(task: dict, story_id: str, supabase) -> dict:
+async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dict:
     """Execute a task based on its type."""
     from core.llm import write_scene, generate_verbose_events, resolve_conflict
+
+    # Verify story ownership before executing any task
+    story_check = supabase.table("morpheus_stories").select("user_id").eq("id", story_id).execute()
+    if not story_check.data or story_check.data[0].get("user_id") != user_id:
+        return {"success": False, "message": "Unauthorized: story not found or access denied"}
 
     task_type = task.get("task_type", "")
     result = {"success": False, "message": "Unknown task type"}
@@ -218,7 +213,7 @@ async def run_task(
 
     try:
         # Execute the task
-        execution_result = await execute_task(task, str(story_id), supabase)
+        execution_result = await execute_task(task, str(story_id), user_id, supabase)
 
         # Update task with result
         final_status = "completed" if execution_result.get("success") else "failed"
@@ -269,7 +264,7 @@ async def run_all_tasks(story_id: UUID, user_id: str = Depends(get_user_id)):
             }).eq("id", task["id"]).execute()
 
             # Execute
-            execution_result = await execute_task(task, str(story_id), supabase)
+            execution_result = await execute_task(task, str(story_id), user_id, supabase)
 
             # Update with result
             final_status = "completed" if execution_result.get("success") else "failed"

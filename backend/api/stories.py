@@ -255,10 +255,7 @@ async def spin_act(
             length_tier=length_tier
         )
 
-        # Mark current act as not current
-        supabase.table("morpheus_acts").update({"is_current": False}).eq("id", current_act["id"]).execute()
-
-        # Create new act version
+        # Create new act version first to ensure we never leave story without a current act
         new_act_record = {
             "story_id": str(story_id),
             "act_number": act_number,
@@ -277,6 +274,12 @@ async def spin_act(
         }
 
         result = supabase.table("morpheus_acts").insert(new_act_record).execute()
+
+        if not result.data:
+            raise HTTPException(status_code=500, detail="Failed to create new act version")
+
+        # Only after successful insert, mark old act as not current
+        supabase.table("morpheus_acts").update({"is_current": False}).eq("id", current_act["id"]).execute()
 
         elapsed_ms = (time.time() - start_time) * 1000
         logger.info(f"[API] ✓ Act respun in {elapsed_ms:.0f}ms")

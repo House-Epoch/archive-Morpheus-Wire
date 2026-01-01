@@ -206,6 +206,8 @@ RETURNS UUID AS $$
 DECLARE
     v_new_story_id UUID;
     v_old_story RECORD;
+    v_act_record RECORD;
+    v_new_act_id UUID;
     v_act_mapping JSONB := '{}'::JSONB;
     v_scene_mapping JSONB := '{}'::JSONB;
     v_entity_mapping JSONB := '{}'::JSONB;
@@ -235,14 +237,14 @@ BEGIN
     RETURNING id INTO v_new_story_id;
 
     -- Clone acts (only current versions)
-    FOR v_old_story IN
+    FOR v_act_record IN
         SELECT * FROM morpheus_acts WHERE story_id = p_story_id AND is_current = TRUE
     LOOP
         INSERT INTO morpheus_acts (story_id, act_number, content, status, user_guidance, operator_mode)
-        VALUES (v_new_story_id, v_old_story.act_number, v_old_story.content, 'pending', v_old_story.user_guidance, v_old_story.operator_mode)
-        RETURNING id INTO v_act_mapping;
+        VALUES (v_new_story_id, v_act_record.act_number, v_act_record.content, 'pending', v_act_record.user_guidance, v_act_record.operator_mode)
+        RETURNING id INTO v_new_act_id;
 
-        v_act_mapping := v_act_mapping || jsonb_build_object(v_old_story.id::TEXT, v_act_mapping);
+        v_act_mapping := v_act_mapping || jsonb_build_object(v_act_record.id::TEXT, v_new_act_id::TEXT);
     END LOOP;
 
     -- Clone entity profiles
