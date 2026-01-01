@@ -231,33 +231,71 @@ class TestModels(unittest.TestCase):
 class TestEmotionalLibrary(unittest.TestCase):
     """Test emotional library functionality."""
 
+    def _flatten_emotion_data(self, emotion_data: dict) -> list:
+        """Flatten EMOTION_DATA dict into a list of emotion entries."""
+        # Map quadrant keys to expected quadrant names
+        quadrant_map = {
+            "Q1_POSITIVE_HIGH": "high_positive",
+            "Q2_NEGATIVE_HIGH": "high_negative",
+            "Q3_NEGATIVE_LOW": "low_negative",
+            "Q4_POSITIVE_LOW": "low_positive",
+        }
+
+        flattened = []
+        for quadrant_key, quadrant_data in emotion_data.items():
+            quadrant_name = quadrant_map.get(quadrant_key, quadrant_key)
+            for idx, emotion_tuple in enumerate(quadrant_data.get("emotions", [])):
+                emotion_name = emotion_tuple[0]
+                synonyms = emotion_tuple[1] if len(emotion_tuple) > 1 else []
+                narrative_use = emotion_tuple[2] if len(emotion_tuple) > 2 else ""
+
+                flattened.append({
+                    "point_id": f"{quadrant_key}_{idx}",
+                    "emotion_name": emotion_name,
+                    "quadrant": quadrant_name,
+                    "synonyms": synonyms,
+                    "narrative_use": narrative_use,
+                })
+        return flattened
+
     def test_emotion_data_structure(self):
         """Test that EMOTION_DATA has correct structure."""
         from api.emotional_library import EMOTION_DATA
 
+        # EMOTION_DATA is a dict keyed by quadrant
         self.assertGreater(len(EMOTION_DATA), 0)
+        self.assertIsInstance(EMOTION_DATA, dict)
 
-        for emotion in EMOTION_DATA:
-            self.assertIn("point_id", emotion)
-            self.assertIn("emotion_name", emotion)
-            self.assertIn("valence", emotion)
-            self.assertIn("arousal", emotion)
-            self.assertIn("quadrant", emotion)
+        # Verify each quadrant has the expected structure
+        for quadrant_key, quadrant_data in EMOTION_DATA.items():
+            self.assertIn("emotions", quadrant_data)
+            self.assertIsInstance(quadrant_data["emotions"], list)
+            self.assertGreater(len(quadrant_data["emotions"]), 0)
 
-            # Check value ranges
-            self.assertGreaterEqual(emotion["valence"], -1)
-            self.assertLessEqual(emotion["valence"], 1)
-            self.assertGreaterEqual(emotion["arousal"], 0)
-            self.assertLessEqual(emotion["arousal"], 1)
+            # Each emotion should be a tuple of (name, synonyms, narrative_use)
+            for emotion_tuple in quadrant_data["emotions"]:
+                self.assertIsInstance(emotion_tuple, tuple)
+                self.assertGreaterEqual(len(emotion_tuple), 1)
+                self.assertIsInstance(emotion_tuple[0], str)  # emotion name
 
     def test_quadrant_distribution(self):
         """Test that emotions are distributed across quadrants."""
         from api.emotional_library import EMOTION_DATA
 
+        # Map quadrant keys to expected names
+        quadrant_map = {
+            "Q1_POSITIVE_HIGH": "high_positive",
+            "Q2_NEGATIVE_HIGH": "high_negative",
+            "Q3_NEGATIVE_LOW": "low_negative",
+            "Q4_POSITIVE_LOW": "low_positive",
+        }
+
+        # Count emotions per mapped quadrant
         quadrants = {}
-        for emotion in EMOTION_DATA:
-            q = emotion["quadrant"]
-            quadrants[q] = quadrants.get(q, 0) + 1
+        for quadrant_key, quadrant_data in EMOTION_DATA.items():
+            mapped_name = quadrant_map.get(quadrant_key, quadrant_key)
+            emotion_count = len(quadrant_data.get("emotions", []))
+            quadrants[mapped_name] = quadrants.get(mapped_name, 0) + emotion_count
 
         # Should have emotions in all quadrants
         expected_quadrants = ["high_positive", "high_negative", "low_positive", "low_negative"]

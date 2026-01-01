@@ -199,8 +199,8 @@ async def run_task(
 
     supabase = get_supabase_client()
 
-    # Get the task
-    task_result = supabase.table("morpheus_agent_tasks").select("*").eq("id", str(task_id)).execute()
+    # Get the task - validate both task_id and story_id to prevent mismatched IDs
+    task_result = supabase.table("morpheus_agent_tasks").select("*").eq("id", str(task_id)).eq("story_id", str(story_id)).execute()
     if not task_result.data:
         raise HTTPException(status_code=404, detail="Task not found")
 
