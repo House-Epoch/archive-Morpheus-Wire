@@ -11,6 +11,7 @@ _SESSIONS
 _OPERATIONS
 *.bat
 *.ps1
-*.txt
 supabase/
 .claude/
+format_*.txt
+list_disks.bat
