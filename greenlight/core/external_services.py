@@ -5,14 +5,14 @@ CineProAgent — Prompt engineering engine (staging + parallel generation)
 Lucidboard   — Multi-model asset generation with timeline UI
 Quora        — Cognitive engine (vision analysis, narrative evaluation)
 
-All clients are async, use aiohttp sessions, and inject API keys from settings.
+All clients are async, use httpx (already in deps), and inject API keys from settings.
 Greenlight acts as a proxy — the frontend never talks to these services directly.
 """
 
 import logging
 from typing import Any, Optional
 
-import aiohttp
+import httpx
 
 from greenlight.core.config import settings
 
@@ -46,17 +46,16 @@ async def _request(
         headers["X-API-Key"] = api_key
 
     try:
-        timeout = aiohttp.ClientTimeout(total=timeout_s)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.request(
+        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout_s)) as client:
+            resp = await client.request(
                 method, url, json=json, params=params, headers=headers
-            ) as resp:
-                body = await resp.json()
-                if resp.status >= 400:
-                    detail = body.get("detail", body.get("error", str(body)))
-                    raise ServiceError(service_name, resp.status, str(detail))
-                return body
-    except aiohttp.ClientError as exc:
+            )
+            body = resp.json()
+            if resp.status_code >= 400:
+                detail = body.get("detail", body.get("error", str(body)))
+                raise ServiceError(service_name, resp.status_code, str(detail))
+            return body
+    except httpx.HTTPError as exc:
         raise ServiceError(service_name, 0, f"Connection error: {exc}") from exc
 
 
