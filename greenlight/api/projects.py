@@ -150,17 +150,26 @@ async def create_project(
 ) -> ProjectResponse:
     """Create a new project."""
     dal = _get_dal(user)
-    project = dal.create_project(
-        user_id=user.user_id,
-        name=request.name,
-        visual_style=request.visual_style,
-        media_type=request.media_type,
-        template=request.template,
-        logline=request.logline,
-        genre=request.genre,
-        pitch=request.pitch,
-    )
-    return _project_to_response(project)
+    try:
+        project = dal.create_project(
+            user_id=user.user_id,
+            name=request.name,
+            visual_style=request.visual_style,
+            media_type=request.media_type,
+            template=request.template,
+            logline=request.logline,
+            genre=request.genre,
+            pitch=request.pitch,
+        )
+        return _project_to_response(project)
+    except Exception as e:
+        err = str(e)
+        if "duplicate key" in err or "23505" in err:
+            raise HTTPException(
+                status_code=409,
+                detail=f"A project named '{request.name}' already exists",
+            )
+        raise HTTPException(status_code=500, detail=f"Failed to create project: {err}")
 
 
 @router.post("/create")
@@ -173,27 +182,38 @@ async def create_project_alt(
     Returns the full project dict with a success flag.
     """
     dal = _get_dal(user)
-    project = dal.create_project(
-        user_id=user.user_id,
-        name=request.name,
-        visual_style=request.visual_style,
-        media_type=request.media_type,
-        template=request.template,
-        logline=request.logline,
-        genre=request.genre,
-        pitch=request.pitch,
-    )
-    return {
-        "success": True,
-        "id": project["id"],
-        "name": project["name"],
-        "created_at": project.get("created_at", ""),
-        "last_modified": project.get("last_modified", ""),
-        **{k: project.get(k, False) for k in [
-            "has_pitch", "has_world_config", "has_script",
-            "has_visual_script", "has_storyboard",
-        ]},
-    }
+    try:
+        project = dal.create_project(
+            user_id=user.user_id,
+            name=request.name,
+            visual_style=request.visual_style,
+            media_type=request.media_type,
+            template=request.template,
+            logline=request.logline,
+            genre=request.genre,
+            pitch=request.pitch,
+        )
+        return {
+            "success": True,
+            "id": project["id"],
+            "name": project["name"],
+            "created_at": project.get("created_at", ""),
+            "last_modified": project.get("last_modified", ""),
+            **{k: project.get(k, False) for k in [
+                "has_pitch", "has_world_config", "has_script",
+                "has_visual_script", "has_storyboard",
+            ]},
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        err = str(e)
+        if "duplicate key" in err or "23505" in err:
+            raise HTTPException(
+                status_code=409,
+                detail=f"A project named '{request.name}' already exists",
+            )
+        raise HTTPException(status_code=500, detail=f"Failed to create project: {err}")
 
 
 @router.delete("/{project_id}")
