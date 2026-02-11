@@ -22,7 +22,25 @@ export interface PipelineLogEntry {
 }
 
 export interface WorkspaceMode {
-  mode: "script" | "storyboard" | "world" | "progress";
+  mode: "script" | "storyboard" | "production" | "world" | "progress";
+}
+
+// Production state for CineProAgent + Lucidboard integration
+export interface GenerationJob {
+  job_id: string;
+  type: "image" | "video" | "dialogue" | "sound";
+  frame_id: string;
+  status: "pending" | "running" | "complete" | "error";
+  progress: number;
+  model: string;
+  cost: number;
+  error?: string;
+}
+
+export interface ProductionCost {
+  cinepro: number;
+  lucidboard: number;
+  total: number;
 }
 
 // Enhanced pipeline process tracking
@@ -124,6 +142,22 @@ interface AppState extends PersistedState {
   setPendingEntityConfirmation: (pending: boolean) => void;
   entityConfirmationOpen: boolean;
   setEntityConfirmationOpen: (open: boolean) => void;
+
+  // Production state (CineProAgent + Lucidboard)
+  activeProductionId: string | null;
+  cineproSessionId: string | null;
+  lucidboardStoryboardId: string | null;
+  productionCost: ProductionCost;
+  generationJobs: GenerationJob[];
+  setProductionState: (state: Partial<{
+    activeProductionId: string | null;
+    cineproSessionId: string | null;
+    lucidboardStoryboardId: string | null;
+    productionCost: ProductionCost;
+    generationJobs: GenerationJob[];
+  }>) => void;
+  clearProductionState: () => void;
+  updateGenerationJob: (jobId: string, updates: Partial<GenerationJob>) => void;
 
   // Connection state
   isConnected: boolean;
@@ -273,6 +307,33 @@ export const useAppStore = create<AppState>()(
       setPendingEntityConfirmation: (pending) => set({ pendingEntityConfirmation: pending }),
       entityConfirmationOpen: false,
       setEntityConfirmationOpen: (open) => set({ entityConfirmationOpen: open }),
+
+      // Production state (CineProAgent + Lucidboard)
+      activeProductionId: null,
+      cineproSessionId: null,
+      lucidboardStoryboardId: null,
+      productionCost: { cinepro: 0, lucidboard: 0, total: 0 },
+      generationJobs: [],
+      setProductionState: (prodState) => set((state) => ({
+        ...state,
+        ...(prodState.activeProductionId !== undefined && { activeProductionId: prodState.activeProductionId }),
+        ...(prodState.cineproSessionId !== undefined && { cineproSessionId: prodState.cineproSessionId }),
+        ...(prodState.lucidboardStoryboardId !== undefined && { lucidboardStoryboardId: prodState.lucidboardStoryboardId }),
+        ...(prodState.productionCost !== undefined && { productionCost: prodState.productionCost }),
+        ...(prodState.generationJobs !== undefined && { generationJobs: prodState.generationJobs }),
+      })),
+      clearProductionState: () => set({
+        activeProductionId: null,
+        cineproSessionId: null,
+        lucidboardStoryboardId: null,
+        productionCost: { cinepro: 0, lucidboard: 0, total: 0 },
+        generationJobs: [],
+      }),
+      updateGenerationJob: (jobId, updates) => set((state) => ({
+        generationJobs: state.generationJobs.map(j =>
+          j.job_id === jobId ? { ...j, ...updates } : j
+        ),
+      })),
 
       // Connection state
       isConnected: false,

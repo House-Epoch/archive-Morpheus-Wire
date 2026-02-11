@@ -20,6 +20,7 @@ from .pipelines import router as pipelines_router
 from .images import router as images_router
 from .ingestion import router as ingestion_router
 from .admin import router as admin_router
+from .production import router as production_router
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,7 @@ app.include_router(pipelines_router, prefix="/api/pipelines", tags=["pipelines"]
 app.include_router(images_router, prefix="/api/images", tags=["images"])
 app.include_router(ingestion_router, prefix="/api/ingestion", tags=["ingestion"])
 app.include_router(admin_router, prefix="/api/admin", tags=["admin"])
+app.include_router(production_router, prefix="/api/production", tags=["production"])
 
 
 @app.get("/")

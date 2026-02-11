@@ -12,11 +12,13 @@ import {
   Activity,
   AlertCircle,
   Sparkles,
+  Video,
 } from "lucide-react";
 
 const navItems = [
   { id: "script" as const, label: "Script", icon: FileText },
   { id: "storyboard" as const, label: "Storyboard", icon: Image },
+  { id: "production" as const, label: "Production", icon: Video },
   { id: "world" as const, label: "World Bible", icon: Globe },
   { id: "progress" as const, label: "Progress", icon: Activity },
 ];

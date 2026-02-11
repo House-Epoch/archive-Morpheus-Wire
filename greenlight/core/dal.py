@@ -721,3 +721,102 @@ class DAL:
         if prompt.get("location"):
             tags.append(prompt.get("location"))
         return tags
+
+    # =========================================================================
+    # PRODUCTION RUNS (CineProAgent + Lucidboard)
+    # =========================================================================
+
+    def create_production_run(self, project_id: str, config: dict = None) -> str:
+        """Create a new production run. Returns the run ID."""
+        result = (
+            self.client.table("production_runs")
+            .insert({
+                "project_id": project_id,
+                "status": "initializing",
+                "progress": 0.0,
+                "generation_config": config or {},
+                "logs": [],
+            })
+            .execute()
+        )
+        return result.data[0]["id"] if result.data else ""
+
+    def update_production_run(self, run_id: str, updates: dict) -> bool:
+        """Update production run status/progress."""
+        self.client.table("production_runs").update(updates).eq("id", run_id).execute()
+        return True
+
+    def add_production_log(self, run_id: str, message: str) -> bool:
+        """Append a log message to a production run."""
+        timestamp = datetime.now().strftime('%H:%M:%S')
+        log_entry = f"[{timestamp}] {message}"
+        try:
+            self.client.rpc("append_production_log", {
+                "run_id": run_id,
+                "log_entry": log_entry,
+            }).execute()
+        except Exception:
+            row = _safe_single(
+                self.client.table("production_runs").select("logs").eq("id", run_id)
+            )
+            if row:
+                logs = row.get("logs", [])
+                logs.append(log_entry)
+                self.client.table("production_runs").update({"logs": logs}).eq("id", run_id).execute()
+        return True
+
+    def get_production_status(self, run_id: str) -> Optional[dict]:
+        """Get production run status."""
+        return _safe_single(
+            self.client.table("production_runs").select("*").eq("id", run_id)
+        )
+
+    def complete_production_run(self, run_id: str, error: str = None) -> bool:
+        """Mark a production run as complete or errored."""
+        updates = {
+            "completed_at": datetime.now().isoformat(),
+        }
+        if error:
+            updates["status"] = "error"
+            updates["error"] = error
+        else:
+            updates["status"] = "complete"
+            updates["progress"] = 1.0
+        self.client.table("production_runs").update(updates).eq("id", run_id).execute()
+        return True
+
+    def get_production_runs(self, project_id: str) -> list[dict]:
+        """Get all production runs for a project."""
+        result = (
+            self.client.table("production_runs")
+            .select("*")
+            .eq("project_id", project_id)
+            .order("started_at", desc=True)
+            .execute()
+        )
+        return result.data or []
+
+    # =========================================================================
+    # PRODUCTION MAPPINGS
+    # =========================================================================
+
+    def get_production_mapping(self, project_id: str) -> Optional[dict]:
+        """Get the CineProAgent/Lucidboard mapping for a project."""
+        return _safe_single(
+            self.client.table("production_mappings").select("*").eq("project_id", project_id)
+        )
+
+    def save_production_mapping(
+        self, project_id: str, cinepro_session_id: str = None, lucidboard_storyboard_id: str = None
+    ) -> bool:
+        """Upsert the production mapping for a project."""
+        data: dict = {"project_id": project_id, "updated_at": datetime.now().isoformat()}
+        if cinepro_session_id:
+            data["cinepro_session_id"] = cinepro_session_id
+        if lucidboard_storyboard_id:
+            data["lucidboard_storyboard_id"] = lucidboard_storyboard_id
+
+        self.client.table("production_mappings").upsert(
+            data, on_conflict="project_id"
+        ).execute()
+        return True

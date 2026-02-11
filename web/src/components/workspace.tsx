@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useAppStore } from "@/lib/store";
 import { ScriptView } from "./views/script-view";
 import { StoryboardView } from "./views/storyboard-view";
+import { ProductionView } from "./views/production-view";
 import { WorldView } from "./views/world-view";
 import { ProgressView } from "./views/progress-view";
 import { ProjectCardsView } from "./views/project-cards-view";
@@ -45,6 +46,7 @@ export function Workspace() {
     <main className="flex-1 overflow-hidden bg-background">
       {workspaceMode === "script" && <ScriptView />}
       {workspaceMode === "storyboard" && <StoryboardView />}
+      {workspaceMode === "production" && <ProductionView />}
       {workspaceMode === "world" && <WorldView />}
     </main>
   );

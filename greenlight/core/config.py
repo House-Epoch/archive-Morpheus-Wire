@@ -109,6 +109,14 @@ class Settings(BaseSettings):
     # Admin bootstrap
     initial_admin_email: str = Field(default="", alias="INITIAL_ADMIN_EMAIL")
 
+    # External Services — CineProAgent, Lucidboard, Quora
+    cinepro_api_url: str = Field(default="http://localhost:8001", alias="CINEPRO_API_URL")
+    cinepro_api_key: str = Field(default="", alias="CINEPRO_API_KEY")
+    lucidboard_api_url: str = Field(default="http://localhost:8002", alias="LUCIDBOARD_API_URL")
+    lucidboard_api_key: str = Field(default="", alias="LUCIDBOARD_API_KEY")
+    quora_api_url: str = Field(default="http://localhost:8100", alias="QUORA_API_URL")
+    quora_api_key: str = Field(default="", alias="QUORA_API_KEY")
+
     # Paths - default to /projects inside the program's root directory
     projects_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent.parent / "projects")
 

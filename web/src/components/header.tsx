@@ -4,8 +4,8 @@ import { useState, useEffect, useRef } from "react";
 import { cn, fetchAPI } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
-import { MessageSquare, Settings, FolderPlus, ChevronDown, Pen, Clapperboard, Film, Upload, X, LogOut, User, Shield } from "lucide-react";
-import { NewProjectModal, WriterModal, DirectorModal, StoryboardModal, IngestionModal, EntityConfirmationModal, OutlineModal } from "@/components/modals";
+import { MessageSquare, Settings, FolderPlus, ChevronDown, Pen, Clapperboard, Film, Upload, X, LogOut, User, Shield, Video } from "lucide-react";
+import { NewProjectModal, WriterModal, DirectorModal, StoryboardModal, IngestionModal, EntityConfirmationModal, OutlineModal, ProduceModal } from "@/components/modals";
 import { checkAdminStatus } from "@/lib/admin";
 
 interface Project {
@@ -36,6 +36,7 @@ export function Header() {
   const [ingestionOpen, setIngestionOpen] = useState(false);
   const [entityConfirmOpen, setEntityConfirmOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const [produceOpen, setProduceOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -210,17 +211,31 @@ export function Header() {
           Director
         </button>
         <button
-          onClick={() => setStoryboardOpen(true)}
+          onClick={() => setProduceOpen(true)}
           disabled={!currentProject}
           className={cn(
             "flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-medium transition-colors",
             currentProject
-              ? "bg-green-600 hover:bg-green-700 text-white"
+              ? "bg-gradient-to-r from-green-600 to-teal-600 hover:from-green-500 hover:to-teal-500 text-white shadow-sm"
               : "bg-muted text-muted-foreground cursor-not-allowed"
           )}
         >
-          <Film className="h-3.5 w-3.5" />
-          Storyboard
+          <Video className="h-3.5 w-3.5" />
+          Produce
+        </button>
+        <button
+          onClick={() => setStoryboardOpen(true)}
+          disabled={!currentProject}
+          className={cn(
+            "flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors",
+            currentProject
+              ? "bg-green-800/60 hover:bg-green-700/60 text-green-200 border border-green-700/40"
+              : "bg-muted text-muted-foreground cursor-not-allowed"
+          )}
+          title="Quick image-only storyboard generation"
+        >
+          <Film className="h-3 w-3" />
+          Quick Gen
         </button>
       </div>
 
@@ -329,6 +344,10 @@ export function Header() {
           // After outline confirmed, open director modal
           setDirectorOpen(true);
         }}
+      />
+      <ProduceModal
+        open={produceOpen}
+        onOpenChange={setProduceOpen}
       />
     </header>
   );
