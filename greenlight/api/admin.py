@@ -507,7 +507,7 @@ def _get_period_start(period: str) -> str:
 @router.get("/costs/summary")
 async def get_cost_summary(
     admin: UserContext = Depends(require_admin),
-    period: str = Query("30d", regex="^(24h|7d|30d|all)$"),
+    period: str = Query("30d", pattern="^(24h|7d|30d|all)$"),
 ):
     """Get aggregated cost summary for a time period."""
     client = get_admin_client()
@@ -554,7 +554,7 @@ async def get_cost_summary(
 @router.get("/costs/by-user")
 async def get_costs_by_user(
     admin: UserContext = Depends(require_admin),
-    period: str = Query("30d", regex="^(24h|7d|30d|all)$"),
+    period: str = Query("30d", pattern="^(24h|7d|30d|all)$"),
 ):
     """Get cost breakdown by user."""
     client = get_admin_client()
@@ -602,7 +602,7 @@ async def get_costs_by_user(
 @router.get("/costs/by-pipeline")
 async def get_costs_by_pipeline(
     admin: UserContext = Depends(require_admin),
-    period: str = Query("30d", regex="^(24h|7d|30d|all)$"),
+    period: str = Query("30d", pattern="^(24h|7d|30d|all)$"),
 ):
     """Get cost breakdown by pipeline type."""
     client = get_admin_client()
