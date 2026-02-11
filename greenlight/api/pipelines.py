@@ -19,6 +19,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 from pydantic import BaseModel
 
 from greenlight.core.auth import get_current_user, UserContext
+from greenlight.core.cost_tracker import CostTracker
 from greenlight.core.dal import DAL
 from greenlight.core.models import PipelineStatus, PipelineStage, StageInfo
 from greenlight.core.pipeline_context import PipelineContext
@@ -115,6 +116,24 @@ def _init_status(project_id: str, pipeline_type: str, stages: list[str]) -> str:
     })
     dal.add_pipeline_log(run_id, f"Starting {pipeline_type} pipeline...")
     return run_id
+
+
+def _create_cost_tracker(run_id: str, project_id: str, pipeline_type: str) -> CostTracker:
+    """Create a CostTracker for a pipeline run, resolving user_id from the project."""
+    user_id = ""
+    try:
+        dal = _get_admin_dal()
+        project = dal.get_project(project_id)
+        if project:
+            user_id = project.get("user_id", "")
+    except Exception:
+        pass
+    return CostTracker(
+        pipeline_run_id=run_id,
+        project_id=project_id,
+        user_id=user_id,
+        pipeline_type=pipeline_type,
+    )
 
 
 def _add_log(run_id: str, message: str):
@@ -387,6 +406,7 @@ async def _execute_writer_pipeline(run_id: str, request: PipelineRequest):
     """Execute the writer pipeline in the background (admin client)."""
     from greenlight.pipelines.writer import WriterPipeline
 
+    tracker = _create_cost_tracker(run_id, request.project_id, "writer")
     ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         await ctx.setup(needed=["world_bible/pitch.md"])
@@ -418,6 +438,7 @@ async def _execute_writer_pipeline(run_id: str, request: PipelineRequest):
         _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
     finally:
+        tracker.save()
         await ctx.cleanup()
 
 
@@ -461,6 +482,7 @@ async def _execute_director_pipeline(run_id: str, request: PipelineRequest):
     """Execute the director pipeline in the background (admin client)."""
     from greenlight.pipelines.director import DirectorPipeline
 
+    tracker = _create_cost_tracker(run_id, request.project_id, "director")
     ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         # Set estimated duration for time-based progress (director typically takes 60-120s)
@@ -518,6 +540,7 @@ async def _execute_director_pipeline(run_id: str, request: PipelineRequest):
         _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
     finally:
+        tracker.save()
         await ctx.cleanup()
 
 
@@ -560,6 +583,7 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
     """Execute the references pipeline in the background (admin client)."""
     from greenlight.pipelines.references import ReferencesPipeline
 
+    tracker = _create_cost_tracker(run_id, request.project_id, "references")
     ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         await ctx.setup(needed=["world_bible/world_config.json"])
@@ -588,6 +612,7 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
         _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
     finally:
+        tracker.save()
         await ctx.cleanup()
 
 
@@ -630,6 +655,7 @@ async def _execute_storyboard_pipeline(run_id: str, request: PipelineRequest):
     """Execute the storyboard pipeline in the background (admin client)."""
     from greenlight.pipelines.storyboard import StoryboardPipeline
 
+    tracker = _create_cost_tracker(run_id, request.project_id, "storyboard")
     ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         # Auto-checkpoint existing frames before regenerating
@@ -681,6 +707,7 @@ async def _execute_storyboard_pipeline(run_id: str, request: PipelineRequest):
         _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
     finally:
+        tracker.save()
         await ctx.cleanup()
 
 
@@ -730,6 +757,7 @@ async def _execute_outline_generator(run_id: str, request: PipelineRequest):
     """Execute the outline generator pipeline in the background (admin client)."""
     from greenlight.pipelines.outline_generator import OutlineGeneratorPipeline
 
+    tracker = _create_cost_tracker(run_id, request.project_id, "outline_generator")
     ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         # Set estimated duration for time-based progress (outline gen typically takes 30-60s)
@@ -777,6 +805,7 @@ async def _execute_outline_generator(run_id: str, request: PipelineRequest):
         _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
     finally:
+        tracker.save()
         await ctx.cleanup()
 
 
@@ -939,6 +968,7 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
     """Execute the world builder pipeline in the background (admin client)."""
     from greenlight.pipelines.world_builder import WorldBuilderPipeline
 
+    tracker = _create_cost_tracker(run_id, request.project_id, "world_builder")
     ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         # Auto-checkpoint existing data before regenerating
@@ -1016,6 +1046,7 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
         _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
     finally:
+        tracker.save()
         await ctx.cleanup()
 
 
@@ -1024,6 +1055,7 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
     from greenlight.pipelines.references import ReferencesPipeline
 
     ref_run_id = None
+    ref_tracker = None
     ctx = PipelineContext(project_id, get_admin_client())
     try:
         ref_run_id = _init_status(project_id, "auto_references", [
@@ -1031,6 +1063,8 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
             "Location References",
             "Prop References"
         ])
+
+        ref_tracker = _create_cost_tracker(ref_run_id, project_id, "auto_references")
 
         await ctx.setup(needed=["world_bible/world_config.json"])
         await ctx.download_all_references()
@@ -1066,6 +1100,8 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
             _add_log(ref_run_id, f"Auto-reference error: {str(e)}")
             _complete(ref_run_id, success=False, error=str(e))
     finally:
+        if ref_tracker:
+            ref_tracker.save()
         await ctx.cleanup()
 
 

@@ -106,6 +106,9 @@ class Settings(BaseSettings):
     # Frontend URL (for CORS in production)
     frontend_url: str = Field(default="", alias="FRONTEND_URL")
 
+    # Admin bootstrap
+    initial_admin_email: str = Field(default="", alias="INITIAL_ADMIN_EMAIL")
+
     # Paths - default to /projects inside the program's root directory
     projects_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent.parent / "projects")
 

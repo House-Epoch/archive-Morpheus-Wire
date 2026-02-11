@@ -44,6 +44,7 @@ class LLMClient:
         system_prompt: str = "",
         max_tokens: int = 4096,
         temperature: float = 0.7,
+        cost_tracker=None,
     ) -> str:
         """
         Generate text using Grok 4.1 Fast.
@@ -53,6 +54,7 @@ class LLMClient:
             system_prompt: Optional system instructions
             max_tokens: Maximum tokens in response
             temperature: Sampling temperature (0-1)
+            cost_tracker: Optional CostTracker instance for usage tracking
 
         Returns:
             Generated text response
@@ -83,6 +85,17 @@ class LLMClient:
                     )
                     response.raise_for_status()
                     data = response.json()
+
+                    # Track cost if tracker provided
+                    if cost_tracker:
+                        usage = data.get("usage", {})
+                        cost_tracker.record_llm_call(
+                            model=GROK_MODEL,
+                            tokens_in=usage.get("prompt_tokens", 0),
+                            tokens_out=usage.get("completion_tokens", 0),
+                            provider="xai",
+                        )
+
                     return data["choices"][0]["message"]["content"]
 
             except httpx.HTTPStatusError as e:

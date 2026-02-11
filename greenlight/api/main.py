@@ -4,21 +4,81 @@ FastAPI application for Project Greenlight.
 Simple, clean API with the essential endpoints for the frontend.
 """
 
+import logging
 import os
 import uvicorn
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from greenlight.core.config import settings
+from greenlight.core.request_logger import RequestLoggingMiddleware
 from .projects import router as projects_router
 from .pipelines import router as pipelines_router
 from .images import router as images_router
 from .ingestion import router as ingestion_router
+from .admin import router as admin_router
+
+logger = logging.getLogger(__name__)
+
+
+async def bootstrap_admin():
+    """Create the first admin user from INITIAL_ADMIN_EMAIL env var."""
+    if not settings.initial_admin_email:
+        return
+
+    try:
+        from greenlight.core.supabase_client import get_admin_client
+
+        client = get_admin_client()
+
+        # Check if any admins already exist
+        existing = client.table("admin_users").select("id").limit(1).execute()
+        if existing.data:
+            return  # Admins already exist, skip bootstrap
+
+        # Find user by email in auth.users
+        users_response = client.auth.admin.list_users()
+        if isinstance(users_response, list):
+            all_users = users_response
+        elif hasattr(users_response, 'users'):
+            all_users = users_response.users
+        else:
+            all_users = []
+
+        for u in all_users:
+            if getattr(u, 'email', '') == settings.initial_admin_email:
+                user_id = getattr(u, 'id', str(u))
+                client.table("admin_users").insert({
+                    "user_id": user_id,
+                    "email": settings.initial_admin_email,
+                    "role": "super_admin",
+                }).execute()
+                logger.info(f"Bootstrapped admin: {settings.initial_admin_email}")
+                return
+
+        logger.warning(
+            f"INITIAL_ADMIN_EMAIL '{settings.initial_admin_email}' not found in auth.users. "
+            "The user must sign up first, then restart the server."
+        )
+    except Exception as e:
+        logger.warning(f"Admin bootstrap failed: {e}")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan events."""
+    # Startup
+    await bootstrap_admin()
+    yield
+    # Shutdown (nothing needed)
+
 
 app = FastAPI(
     title="Project Greenlight API",
     description="AI-Powered Cinematic Storyboard Generation",
     version="2.0.0",
+    lifespan=lifespan,
 )
 
 # CORS middleware for frontend
@@ -35,11 +95,15 @@ app.add_middleware(
     expose_headers=["*"],  # Expose all headers for SSE and file downloads
 )
 
+# Request logging middleware
+app.add_middleware(RequestLoggingMiddleware)
+
 # Include routers
 app.include_router(projects_router, prefix="/api/projects", tags=["projects"])
 app.include_router(pipelines_router, prefix="/api/pipelines", tags=["pipelines"])
 app.include_router(images_router, prefix="/api/images", tags=["images"])
 app.include_router(ingestion_router, prefix="/api/ingestion", tags=["ingestion"])
+app.include_router(admin_router, prefix="/api/admin", tags=["admin"])
 
 
 @app.get("/")

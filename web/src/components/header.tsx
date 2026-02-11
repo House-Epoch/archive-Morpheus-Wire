@@ -4,8 +4,9 @@ import { useState, useEffect, useRef } from "react";
 import { cn, fetchAPI } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
-import { MessageSquare, Settings, FolderPlus, ChevronDown, Pen, Clapperboard, Film, Upload, X, LogOut, User } from "lucide-react";
+import { MessageSquare, Settings, FolderPlus, ChevronDown, Pen, Clapperboard, Film, Upload, X, LogOut, User, Shield } from "lucide-react";
 import { NewProjectModal, WriterModal, DirectorModal, StoryboardModal, IngestionModal, EntityConfirmationModal, OutlineModal } from "@/components/modals";
+import { checkAdminStatus } from "@/lib/admin";
 
 interface Project {
   id: string;
@@ -35,12 +36,14 @@ export function Header() {
   const [ingestionOpen, setIngestionOpen] = useState(false);
   const [entityConfirmOpen, setEntityConfirmOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     loadProjects();
+    checkAdminStatus().then((s) => setIsAdmin(s.is_admin));
   }, []);
 
   // Close dropdowns when clicking outside
@@ -262,6 +265,18 @@ export function Header() {
                 <div className="px-3 py-2 text-xs text-muted-foreground truncate">
                   {user?.email}
                 </div>
+                {isAdmin && (
+                  <>
+                    <div className="border-t border-border my-1" />
+                    <a
+                      href="/admin"
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded hover:bg-secondary text-sm text-[#a3a3a3]"
+                    >
+                      <Shield className="h-4 w-4" />
+                      Admin Dashboard
+                    </a>
+                  </>
+                )}
                 <div className="border-t border-border my-1" />
                 <button
                   onClick={handleSignOut}

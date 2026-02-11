@@ -152,8 +152,13 @@ class ImageGenerator:
         self.project_path = Path(project_path) if project_path else None
         self._replicate_client = None
 
-    async def generate(self, request: ImageRequest) -> ImageResult:
-        """Generate an image based on the request."""
+    async def generate(self, request: ImageRequest, cost_tracker=None) -> ImageResult:
+        """Generate an image based on the request.
+
+        Args:
+            request: Image generation request
+            cost_tracker: Optional CostTracker instance for usage tracking
+        """
         start_time = datetime.now()
 
         # Build the full prompt
@@ -174,6 +179,14 @@ class ImageGenerator:
             elapsed = (datetime.now() - start_time).total_seconds() * 1000
             result.generation_time_ms = int(elapsed)
             result.model_used = request.model.value
+
+            # Track cost if tracker provided and generation succeeded
+            if cost_tracker and result.success:
+                cost_tracker.record_image_generation(
+                    model=request.model.value,
+                    count=1,
+                    provider=provider,
+                )
 
             return result
 
