@@ -582,9 +582,9 @@ export function StoryboardView() {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const imageUrl = `${API_BASE_URL}/api/images/${encodeURIComponent(frame.imagePath)}`;
-      const response = await fetch(imageUrl, {
-        headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-      });
+      const headers: Record<string, string> = {};
+      if (session?.access_token) headers['Authorization'] = `Bearer ${session.access_token}`;
+      const response = await fetch(imageUrl, { headers });
       const blob = await response.blob();
 
       // Create download link
@@ -616,7 +616,8 @@ export function StoryboardView() {
 
       // Download all images and add to zip
       const { data: { session } } = await supabase.auth.getSession();
-      const authHeaders = session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {};
+      const authHeaders: Record<string, string> = {};
+      if (session?.access_token) authHeaders['Authorization'] = `Bearer ${session.access_token}`;
 
       const downloadPromises = frames
         .filter(frame => frame.imagePath)
