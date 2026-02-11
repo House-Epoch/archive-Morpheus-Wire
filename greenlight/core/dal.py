@@ -14,6 +14,19 @@ from greenlight.core.supabase_client import get_admin_client
 from greenlight.core.storage_service import StorageService
 
 
+def _safe_single(query):
+    """Execute a Supabase query expecting 0 or 1 rows, safely handling None.
+
+    Replaces .maybe_single().execute() which can return None when no rows match,
+    causing AttributeError on .data access. Uses .limit(1).execute() instead
+    and returns the first row or None.
+    """
+    result = query.limit(1).execute()
+    if result and result.data:
+        return result.data[0]
+    return None
+
+
 class DAL:
     """Data Access Layer - all database operations for the application."""
 
@@ -44,14 +57,11 @@ class DAL:
 
     def get_project(self, project_id: str) -> Optional[dict]:
         """Get a single project by ID."""
-        result = (
+        return _safe_single(
             self.client.table("projects")
             .select("*")
             .eq("id", project_id)
-            .maybe_single()
-            .execute()
         )
-        return result.data
 
     def create_project(
         self, user_id: str, name: str, visual_style: str = "live_action",
@@ -108,41 +118,20 @@ class DAL:
 
     def get_project_status(self, project_id: str) -> dict:
         """Check what data exists for a project (replaces file existence checks)."""
-        has_pitch = bool(
-            self.client.table("pitches")
-            .select("id")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
-            .data
-        )
+        has_pitch = bool(_safe_single(
+            self.client.table("pitches").select("id").eq("project_id", project_id)
+        ))
 
-        has_world_config = bool(
-            self.client.table("world_configs")
-            .select("id")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
-            .data
-        )
+        has_world_config = bool(_safe_single(
+            self.client.table("world_configs").select("id").eq("project_id", project_id)
+        ))
 
-        vs_row = (
-            self.client.table("visual_scripts")
-            .select("id")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
-            .data
-        )
-        has_visual_script = bool(vs_row)
+        has_visual_script = bool(_safe_single(
+            self.client.table("visual_scripts").select("id").eq("project_id", project_id)
+        ))
 
-        prompts_row = (
-            self.client.table("storyboard_prompts")
-            .select("id")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
-            .data
+        prompts_row = _safe_single(
+            self.client.table("storyboard_prompts").select("id").eq("project_id", project_id)
         )
 
         # Check for generated storyboard frames in storage
@@ -165,15 +154,11 @@ class DAL:
 
     def get_pitch(self, project_id: str) -> str:
         """Get pitch content for a project."""
-        result = (
-            self.client.table("pitches")
-            .select("content")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
+        row = _safe_single(
+            self.client.table("pitches").select("content").eq("project_id", project_id)
         )
-        if result.data:
-            return result.data["content"] or ""
+        if row:
+            return row["content"] or ""
         return ""
 
     def save_pitch(self, project_id: str, content: str) -> bool:
@@ -190,15 +175,11 @@ class DAL:
 
     def get_world_config(self, project_id: str) -> dict:
         """Get world config for a project."""
-        result = (
-            self.client.table("world_configs")
-            .select("config")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
+        row = _safe_single(
+            self.client.table("world_configs").select("config").eq("project_id", project_id)
         )
-        if result.data:
-            config = result.data["config"]
+        if row:
+            config = row["config"]
             # Add image URLs for entities with references
             self._add_reference_urls(project_id, config)
             return config
@@ -276,15 +257,11 @@ class DAL:
 
     def get_outlines(self, project_id: str) -> dict:
         """Get outline data for a project."""
-        result = (
-            self.client.table("outlines")
-            .select("*")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
+        row = _safe_single(
+            self.client.table("outlines").select("*").eq("project_id", project_id)
         )
-        if result.data:
-            return result.data
+        if row:
+            return row
         return {"variants": {}, "selected_variant": None, "confirmed_beats": [], "status": "pending"}
 
     def save_outlines(self, project_id: str, data: dict) -> bool:
@@ -303,15 +280,11 @@ class DAL:
 
     def get_confirmed_outline(self, project_id: str) -> Optional[dict]:
         """Get the confirmed outline for a project."""
-        result = (
-            self.client.table("outlines")
-            .select("confirmed_outline")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
+        row = _safe_single(
+            self.client.table("outlines").select("confirmed_outline").eq("project_id", project_id)
         )
-        if result.data and result.data.get("confirmed_outline"):
-            return result.data["confirmed_outline"]
+        if row and row.get("confirmed_outline"):
+            return row["confirmed_outline"]
         return None
 
     def save_confirmed_outline(self, project_id: str, outline: dict) -> bool:
@@ -334,15 +307,11 @@ class DAL:
 
     def get_visual_script(self, project_id: str) -> dict:
         """Get visual script for a project."""
-        result = (
-            self.client.table("visual_scripts")
-            .select("script")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
+        row = _safe_single(
+            self.client.table("visual_scripts").select("script").eq("project_id", project_id)
         )
-        if result.data:
-            return result.data["script"]
+        if row:
+            return row["script"]
         return {"scenes": []}
 
     def save_visual_script(self, project_id: str, script: dict) -> bool:
@@ -359,15 +328,11 @@ class DAL:
 
     def get_prompts(self, project_id: str) -> list:
         """Get storyboard prompts for a project."""
-        result = (
-            self.client.table("storyboard_prompts")
-            .select("prompts")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
+        row = _safe_single(
+            self.client.table("storyboard_prompts").select("prompts").eq("project_id", project_id)
         )
-        if result.data:
-            return result.data["prompts"]
+        if row:
+            return row["prompts"]
         return []
 
     def save_prompts(self, project_id: str, prompts: list) -> bool:
@@ -400,15 +365,11 @@ class DAL:
 
     def get_ingestion_data(self, project_id: str) -> dict:
         """Get ingestion data for a project."""
-        result = (
-            self.client.table("ingestion_data")
-            .select("*")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
+        row = _safe_single(
+            self.client.table("ingestion_data").select("*").eq("project_id", project_id)
         )
-        if result.data:
-            return result.data
+        if row:
+            return row
         return {"chunks": [], "extracted_entities": {}, "confirmed_entities": {}, "status": "pending"}
 
     def save_extracted_entities(self, project_id: str, data: dict) -> bool:
@@ -439,15 +400,11 @@ class DAL:
 
     def get_confirmed_entities(self, project_id: str) -> dict:
         """Get confirmed entities for a project."""
-        result = (
-            self.client.table("ingestion_data")
-            .select("confirmed_entities")
-            .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
+        row = _safe_single(
+            self.client.table("ingestion_data").select("confirmed_entities").eq("project_id", project_id)
         )
-        if result.data and result.data.get("confirmed_entities"):
-            return result.data["confirmed_entities"]
+        if row and row.get("confirmed_entities"):
+            return row["confirmed_entities"]
         return {}
 
     def save_chunks(self, project_id: str, chunks: list) -> bool:
@@ -534,18 +491,16 @@ class DAL:
     def restore_checkpoint(self, project_id: str, checkpoint_id: str) -> dict:
         """Restore project to a checkpoint state."""
         # Get the checkpoint
-        result = (
+        row = _safe_single(
             self.client.table("checkpoints")
             .select("*")
             .eq("id", checkpoint_id)
             .eq("project_id", project_id)
-            .maybe_single()
-            .execute()
         )
-        if not result.data:
+        if not row:
             return {"success": False, "error": "Checkpoint not found"}
 
-        snapshot = result.data.get("data_snapshot", {})
+        snapshot = row.get("data_snapshot", {})
 
         # Restore each piece of data
         if "world_config" in snapshot:
@@ -557,7 +512,7 @@ class DAL:
         if "prompts" in snapshot:
             self.save_prompts(project_id, snapshot["prompts"])
 
-        return {"success": True, "message": f"Restored to checkpoint: {result.data['name']}"}
+        return {"success": True, "message": f"Restored to checkpoint: {row['name']}"}
 
     def delete_checkpoint(self, project_id: str, checkpoint_id: str) -> dict:
         """Delete a checkpoint."""
@@ -655,29 +610,20 @@ class DAL:
     def add_pipeline_log(self, run_id: str, message: str) -> bool:
         """Append a log message to a pipeline run."""
         # Get current logs
-        result = (
-            self.client.table("pipeline_runs")
-            .select("logs")
-            .eq("id", run_id)
-            .maybe_single()
-            .execute()
+        row = _safe_single(
+            self.client.table("pipeline_runs").select("logs").eq("id", run_id)
         )
-        if result.data:
-            logs = result.data.get("logs", [])
+        if row:
+            logs = row.get("logs", [])
             logs.append(f"[{datetime.now().strftime('%H:%M:%S')}] {message}")
             self.client.table("pipeline_runs").update({"logs": logs}).eq("id", run_id).execute()
         return True
 
     def get_pipeline_status(self, run_id: str) -> Optional[dict]:
         """Get pipeline run status."""
-        result = (
-            self.client.table("pipeline_runs")
-            .select("*")
-            .eq("id", run_id)
-            .maybe_single()
-            .execute()
+        return _safe_single(
+            self.client.table("pipeline_runs").select("*").eq("id", run_id)
         )
-        return result.data
 
     def get_active_pipelines(self, project_id: str = None) -> list[dict]:
         """Get active (non-completed) pipeline runs."""
