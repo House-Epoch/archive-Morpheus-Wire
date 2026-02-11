@@ -7,83 +7,67 @@
 ## CURRENT TASK
 
 ```
-ID: ICB-REMOVAL
-Title: ICB Feature Removal + CORS Fixes
-Priority: 🟢 P3
+ID: ADMIN-DASHBOARD
+Title: Admin Dashboard + Cost Tracking + Deployment
+Priority: 🟠 P1
 Status: ◉ COMPLETE
 ```
 
 ### Description
 ```
-ICB (Intelligent Continuity Blending) feature was added to fix
-continuity issues on existing storyboard frames. Results were bad
-so the feature was removed entirely.
-
-CORS fixes applied to enable image loading from frontend.
+Full admin dashboard at /admin with whitelist-based access control.
+13 API endpoints, 8 frontend components, 3 new database tables.
+Request logging middleware, per-pipeline cost tracking.
+First admin: thrivingnik@gmail.com (super_admin).
+Deployed to Railway with INITIAL_ADMIN_EMAIL env var.
 ```
 
 ### What's Complete
 ```
-✅ CORS fixes in main.py (expose_headers)
-✅ CORS headers in images.py FileResponse
-✅ CORS headers in pipelines.py SSE StreamingResponse
-✅ ICB endpoints removed from pipelines.py
-✅ greenlight/core/icb.py deleted
-✅ ICB UI removed from storyboard-view.tsx
-✅ All ICB state/interfaces/functions cleaned up
-✅ Frontend builds successfully
-✅ Backend compiles without errors
+✅ Supabase migration 003: admin_users, request_logs, cost_tracking tables
+✅ admin_auth.py: require_admin / require_super_admin dependencies
+✅ request_logger.py: Starlette middleware for all /api/ requests
+✅ cost_tracker.py: CostTracker with pricing tables (xAI, Replicate)
+✅ admin.py: 13 endpoints (dashboard, users, runs, logs, costs, admins)
+✅ main.py: lifespan bootstrap_admin(), middleware, admin router
+✅ llm.py + image_gen.py: cost_tracker param wired through
+✅ pipelines.py: CostTracker per pipeline run
+✅ admin/page.tsx: auth guard (not admin → redirect)
+✅ 7 admin tab components (overview, users, runs, logs, costs, admins, dashboard)
+✅ header.tsx: Shield icon admin link in user menu
+✅ Pushed to GitHub + deployed to Railway
+✅ INITIAL_ADMIN_EMAIL env var set
+✅ Backend + Frontend healthy on Railway
 ```
 
 ---
 
-## AVAILABLE ACTIONS
+## DEPLOYMENT STATUS
 
-### For User Testing
 ```
-1. Run storyboard for specific scene:
-   POST /api/pipelines/storyboard/scene/1
-
-2. Regenerate single frame:
-   POST /api/pipelines/storyboard/frame/1.1.cA
-
-3. Edit prompts:
-   GET /api/pipelines/prompts/{project_path}
-   PUT /api/pipelines/prompts/{project_path}
-
-4. Manage references:
-   GET /api/pipelines/references/{project_path}
-   POST /api/pipelines/references/{project_path}/regenerate/{tag}
-
-5. Check pipeline readiness:
-   GET /api/pipelines/validate/{project_path}
+Backend:  https://backend-production-d4cb.up.railway.app  [HEALTHY]
+Frontend: https://frontend-production-1764.up.railway.app  [HEALTHY]
+/admin route: serving (HTTP 200)
 ```
 
 ---
 
 ## CONTEXT
 
-### Recent Files Modified
+### Recent Files Modified/Created
 ```
-📍 greenlight/core/ingestion.py - Full context + 3-way consensus
-📍 greenlight/pipelines/world_builder.py - Character-specific context
-```
-
-### Test Results
-```
-12/12 API tests PASSED
-- Health Check ✓
-- Pipeline Status ✓
-- Pipeline Validation ✓
-- Prompts Endpoints ✓
-- References Endpoints ✓
-- Outline Endpoints ✓
-- Project Endpoints ✓
-- Visual Script ✓
-- Storyboard Scene ✓
-- Storyboard Frame ✓
-- Ingestion Endpoints ✓
-- Image Serving ✓
+📍 greenlight/core/admin_auth.py - NEW: Admin whitelist auth
+📍 greenlight/core/request_logger.py - NEW: Request logging middleware
+📍 greenlight/core/cost_tracker.py - NEW: Cost tracking
+📍 greenlight/api/admin.py - NEW: 13 admin API endpoints
+📍 greenlight/api/main.py - MODIFIED: bootstrap, middleware, admin router
+📍 greenlight/api/pipelines.py - MODIFIED: CostTracker wired in
+📍 greenlight/core/llm.py - MODIFIED: cost_tracker param
+📍 greenlight/core/image_gen.py - MODIFIED: cost_tracker param
+📍 web/src/app/admin/page.tsx - NEW: Admin page
+📍 web/src/components/admin/*.tsx - NEW: 7 dashboard components
+📍 web/src/components/header.tsx - MODIFIED: Admin link
+📍 supabase/migrations/003_admin_tables.sql - NEW: Migration
 ```
 
 ---
@@ -91,13 +75,14 @@ CORS fixes applied to enable image loading from frontend.
 ## NEXT STEPS
 
 ```
-◇ Frontend integration with new endpoints
-◇ UI for prompt editing
-◇ UI for reference image management
-◇ Production testing with real API keys
+◇ Verify admin bootstrap (thrivingnik@gmail.com must have signed up)
+◇ Test admin dashboard end-to-end via browser
+◇ Run a pipeline to verify cost_tracking records
+◇ Optional: UI for prompt editing
+◇ Optional: UI for reference image management
 ```
 
 ---
 
 DOCUMENT_STATUS: ◆_LIVE
-TRACE: ◆📍INGEST-002
+TRACE: ◆📍ADMIN-DASHBOARD

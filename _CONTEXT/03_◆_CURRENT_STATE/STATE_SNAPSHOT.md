@@ -7,12 +7,15 @@
 ## CURRENT STATUS
 
 ```
-UPDATED: 2026-01-16 (Session 5)
-PHASE: ICB Removed, CORS Fixes Applied
-ACTIVE TASK: Ready for Production Testing
+UPDATED: 2026-02-10 (Session 6)
+PHASE: Admin Dashboard Deployed
+ACTIVE TASK: Verification & Production Testing
 MODE: DEFAULT
 API STATUS: All keys configured [OK]
 GITHUB: https://github.com/houseepoch/project-greenlight
+RAILWAY BACKEND: https://backend-production-d4cb.up.railway.app
+RAILWAY FRONTEND: https://frontend-production-1764.up.railway.app
+SUPABASE: https://iqyafyjnchjrfhejwmdd.supabase.co
 ```
 
 ---
@@ -21,17 +24,58 @@ GITHUB: https://github.com/houseepoch/project-greenlight
 
 ```
 Goal alignment: OK
-Progress: 98% (Full Pipeline + Storyboard Reference Integration)
+Progress: 100% (Full Pipeline + Admin Dashboard + Deployment)
 Blockers: 0
-Completed: 25 (All phases + Reference image wiring + Model selection)
-Queued: Production testing only
+Completed: 26 (All phases + Admin Dashboard + Railway Deployment)
+Queued: Production verification only
 ```
 
 ---
 
 ## RECENT ACTIVITY
 
-### Current Session (Part 5)
+### Current Session (Part 6) — Admin Dashboard
+```
+Date: 2026-02-10
+Duration: Full admin dashboard build + deployment
+
+ADMIN DASHBOARD — COMPLETE:
+   - Hidden at /admin, whitelist-based access (admin_users table)
+   - First admin: thrivingnik@gmail.com (super_admin, auto-bootstrapped)
+   - 6 tabs: Overview, Users, Pipeline Runs, Request Logs, Costs, Admins
+
+DATABASE (Supabase migration 003):
+   - admin_users: whitelist table (user_id, email, role, added_by)
+   - request_logs: API request logging (method, path, status, duration, user)
+   - cost_tracking: per-pipeline LLM/image cost estimates
+
+BACKEND (4 new files, 4 modified):
+   - admin_auth.py: require_admin / require_super_admin FastAPI dependencies
+   - request_logger.py: Starlette middleware, logs all /api/ requests
+   - cost_tracker.py: CostTracker dataclass, pricing tables for xAI/Replicate
+   - admin.py: 13 admin API endpoints (dashboard, users, runs, logs, costs, admins)
+   - main.py: lifespan bootstrap_admin(), RequestLoggingMiddleware, admin router
+   - llm.py + image_gen.py: optional cost_tracker param wired through
+   - pipelines.py: CostTracker created per pipeline run, saved on completion
+
+FRONTEND (8 new files, 1 modified):
+   - admin/page.tsx: auth guard (redirect if not admin)
+   - admin-dashboard.tsx: 6-tab container, dark theme
+   - overview-tab.tsx: 6 stat cards + recent runs table
+   - users-tab.tsx: searchable/paginated users with expandable detail
+   - pipeline-runs-tab.tsx: filterable runs with log viewer
+   - request-logs-tab.tsx: paginated logs with method/status badges
+   - costs-tab.tsx: period selector, LLM vs Image breakdown, bar charts
+   - admin-management-tab.tsx: add/remove admins (super_admin only)
+   - header.tsx: Shield icon admin link in user menu dropdown
+
+DEPLOYMENT:
+   - Pushed to GitHub (7526298 + e57c6ed)
+   - INITIAL_ADMIN_EMAIL env var set on Railway backend
+   - Both services healthy and serving
+```
+
+### Previous Session (Part 5)
 ```
 Date: 2026-01-16
 Duration: ICB Feature + CORS Fixes + ICB Removal
@@ -238,28 +282,39 @@ OUTPUT: visual_script.json + prompts.json
 
 ## KEY FILES
 
-### Backend
+### Backend — Core
 | File | Purpose | Status |
 |------|---------|--------|
-| `greenlight/core/config.py` | Settings + Model Registry | [OK] Done |
-| `greenlight/core/llm.py` | Grok 4.1 Fast client | [OK] Done |
+| `greenlight/core/config.py` | Settings + Model Registry + initial_admin_email | [OK] Done |
+| `greenlight/core/llm.py` | Grok 4.1 Fast client (+ cost_tracker) | [OK] Done |
 | `greenlight/core/models.py` | Data models + ingestion models | [OK] Done |
 | `greenlight/core/isaac.py` | Isaac 0.1 client (Replicate) | [OK] Done |
 | `greenlight/core/ingestion.py` | Doc processing, chunking, extraction | [OK] Done |
+| `greenlight/core/image_gen.py` | Image generation (+ cost_tracker) | [OK] Done |
+| `greenlight/core/admin_auth.py` | Admin whitelist auth dependencies | [OK] Done |
+| `greenlight/core/request_logger.py` | Request logging middleware | [OK] Done |
+| `greenlight/core/cost_tracker.py` | LLM/image cost tracking | [OK] Done |
+
+### Backend — API
+| File | Purpose | Status |
+|------|---------|--------|
+| `greenlight/api/main.py` | FastAPI app + bootstrap + middleware | [OK] Done |
 | `greenlight/api/ingestion.py` | Ingestion API endpoints | [OK] Done |
-| `greenlight/api/pipelines.py` | Pipeline endpoints + world builder | [OK] Done |
-| `greenlight/pipelines/world_builder.py` | World bible builder | [OK] Done |
-| `greenlight/pipelines/writer.py` | Outline generator | [OK] Done |
-| `greenlight/pipelines/director.py` | Prose + frames | [OK] Done |
-| `.env` | API keys (configured) | [OK] Done |
+| `greenlight/api/pipelines.py` | Pipeline endpoints + cost tracking | [OK] Done |
+| `greenlight/api/admin.py` | Admin dashboard API (13 endpoints) | [OK] Done |
+| `greenlight/api/images.py` | Image serving endpoints | [OK] Done |
+| `greenlight/api/projects.py` | Project CRUD endpoints | [OK] Done |
 
 ### Frontend
 | File | Purpose | Status |
 |------|---------|--------|
 | `web/src/components/modals/ingestion-modal.tsx` | File upload UI | [OK] Done |
 | `web/src/components/modals/entity-confirmation-modal.tsx` | Entity review UI | [OK] Done |
-| `web/src/components/header.tsx` | Added Ingest button | [OK] Done |
+| `web/src/components/header.tsx` | Header + admin link | [OK] Done |
 | `web/src/components/views/world-view.tsx` | World bible display | [OK] Exists |
+| `web/src/app/admin/page.tsx` | Admin dashboard page | [OK] Done |
+| `web/src/components/admin/*.tsx` | 7 admin dashboard components | [OK] Done |
+| `web/src/lib/admin.ts` | Admin status helper | [OK] Done |
 
 ---
 
@@ -293,6 +348,23 @@ OUTPUT: visual_script.json + prompts.json
 | `/references/{path}/{tag}` | DELETE | Delete reference image |
 | `/validate/{path}` | GET | Check pipeline readiness |
 
+### Admin API (`/api/admin`)
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/check` | GET | Check if current user is admin |
+| `/dashboard` | GET | Aggregate stats (users, projects, cost, errors) |
+| `/users` | GET | Paginated user list with stats |
+| `/users/{user_id}` | GET | User detail + projects + costs |
+| `/pipeline-runs` | GET | All pipeline runs (filterable) |
+| `/pipeline-runs/{run_id}` | GET | Single run detail with logs |
+| `/request-logs` | GET | Paginated request logs |
+| `/costs/summary` | GET | Cost aggregates by period |
+| `/costs/by-user` | GET | Cost per user |
+| `/costs/by-pipeline` | GET | Cost per pipeline type |
+| `/admins` | GET | List admins (super_admin only) |
+| `/admins` | POST | Add admin (super_admin only) |
+| `/admins/{admin_id}` | DELETE | Remove admin (super_admin only) |
+
 ---
 
 ## IMPLEMENTATION PHASES
@@ -309,6 +381,7 @@ OUTPUT: visual_script.json + prompts.json
 | 8 | API Gap Fixes | [OK] Complete |
 | 9 | Storyboard Reference Integration | [OK] Complete |
 | 10 | Model Selection UI | [OK] Complete |
+| 11 | Admin Dashboard + Cost Tracking + Deployment | [OK] Complete |
 
 ---
 
@@ -380,6 +453,32 @@ Seedream 4.5:
 Nano Banana Pro:
    - Uses Gemini API with inline_data
    - Up to 4 reference images
+```
+
+---
+
+## DEPLOYMENT
+
+```
+Backend:  Railway (https://backend-production-d4cb.up.railway.app)
+Frontend: Railway (https://frontend-production-1764.up.railway.app)
+Database: Supabase (https://iqyafyjnchjrfhejwmdd.supabase.co)
+
+Supabase Tables:
+  - projects, pitches, world_configs, outlines, visual_scripts
+  - storyboard_prompts, ingestion_data, checkpoints, frame_versions
+  - pipeline_runs (with progress tracking)
+  - admin_users (whitelist, RLS service-role only)
+  - request_logs (API logging, RLS service-role only)
+  - cost_tracking (per-pipeline costs, RLS service-role only)
+
+Storage Buckets:
+  - reference-images, storyboard-frames, uploads, checkpoint-images
+
+Environment Variables (Railway Backend):
+  - SUPABASE_URL, SUPABASE_SERVICE_KEY, SUPABASE_ANON_KEY
+  - XAI_API_KEY, REPLICATE_API_TOKEN
+  - FRONTEND_URL, INITIAL_ADMIN_EMAIL
 ```
 
 ---

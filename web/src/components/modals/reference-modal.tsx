@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import { X, Star, FileImage, Loader2, RefreshCw, Upload, Sparkles, Compass, ArrowUp, ArrowRight, ArrowDown, ArrowLeft } from 'lucide-react';
-import { fetchAPI, cn, API_BASE_URL } from '@/lib/utils';
+import { fetchAPI, fetchAPIFormData, cn, API_BASE_URL } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
 import { toast } from '@/components/toast';
 
@@ -128,15 +128,10 @@ export function ReferenceModal({
       const formData = new FormData();
       formData.append('file', file);
 
-      const response = await fetch(
-        `${API_BASE_URL}/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(tag)}`,
-        {
-          method: 'POST',
-          body: formData,
-        }
+      const result = await fetchAPIFormData<{ success: boolean; error?: string }>(
+        `/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(tag)}`,
+        formData,
       );
-
-      const result = await response.json();
 
       if (result.success) {
         await loadReferences();

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useAppStore } from "@/lib/store";
-import { fetchAPI, cn, API_BASE_URL } from "@/lib/utils";
+import { fetchAPI, fetchAPIFormData, cn, API_BASE_URL } from "@/lib/utils";
 import { Globe, User, MapPin, Package, RefreshCw, ChevronDown, ChevronUp, Save, Edit2, Sparkles, Loader2, X, Info, ImageIcon, ZoomIn, ZoomOut, Upload } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
 import * as ScrollArea from "@radix-ui/react-scroll-area";
@@ -731,16 +731,10 @@ function EntityCard({
       const formData = new FormData();
       formData.append('file', file);
 
-      // Use project ID endpoint with tag query param
-      const response = await fetch(
-        `${API_BASE_URL}/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(entity.tag)}`,
-        {
-          method: 'POST',
-          body: formData,
-        }
+      const result = await fetchAPIFormData<{ success: boolean; error?: string; message?: string }>(
+        `/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(entity.tag)}`,
+        formData,
       );
-
-      const result = await response.json();
 
       if (result.success) {
         // Bust the cache and refresh to show new image

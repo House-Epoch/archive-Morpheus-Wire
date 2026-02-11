@@ -72,14 +72,33 @@ class StorageService:
         result = self.client.storage.from_(bucket).list(folder)
         return [f["name"] for f in result] if result else []
 
+    def _list_all_files_recursive(self, bucket_key: str, folder: str) -> list[str]:
+        """Recursively list all file paths in a folder."""
+        bucket = self._bucket(bucket_key)
+        result = self.client.storage.from_(bucket).list(folder)
+        if not result:
+            return []
+
+        paths = []
+        for item in result:
+            item_path = f"{folder}/{item['name']}"
+            if item.get("id") is None:
+                # It's a folder - recurse into it
+                paths.extend(self._list_all_files_recursive(bucket_key, item_path))
+            else:
+                paths.append(item_path)
+        return paths
+
     def delete_project_files(self, project_id: str):
-        """Delete all files for a project across all buckets."""
+        """Delete all files for a project across all buckets (including nested)."""
         for bucket_key in BUCKETS:
             try:
-                files = self.list_files(bucket_key, project_id)
-                if files:
+                paths = self._list_all_files_recursive(bucket_key, project_id)
+                if paths:
                     bucket = self._bucket(bucket_key)
-                    paths = [f"{project_id}/{f}" for f in files]
-                    self.client.storage.from_(bucket).remove(paths)
+                    # Supabase storage remove() has a batch limit, chunk if needed
+                    for i in range(0, len(paths), 100):
+                        batch = paths[i:i + 100]
+                        self.client.storage.from_(bucket).remove(batch)
             except Exception:
                 pass  # Best effort cleanup

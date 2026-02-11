@@ -8,8 +8,10 @@ import logging
 import os
 import uvicorn
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
+
+from greenlight.core.auth import get_current_user
 
 from greenlight.core.config import settings
 from greenlight.core.request_logger import RequestLoggingMiddleware
@@ -94,9 +96,9 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["*"],  # Expose all headers for SSE and file downloads
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Content-Disposition"],
 )
 
 # Include routers
@@ -121,17 +123,13 @@ async def health():
 
 @app.get("/api/health")
 async def health_check():
-    """Health check endpoint."""
-    keys = settings.validate_keys()
-    return {
-        "status": "healthy",
-        "api_keys_configured": keys,
-    }
+    """Health check endpoint (public, no sensitive info)."""
+    return {"status": "healthy"}
 
 
 @app.get("/api/settings")
-async def get_settings():
-    """Get current settings (safe version without keys)."""
+async def get_settings(user=Depends(get_current_user)):
+    """Get current settings (requires auth)."""
     return {
         "default_llm": settings.default_llm,
         "default_image_model": settings.default_image_model,

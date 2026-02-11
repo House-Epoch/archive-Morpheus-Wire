@@ -5,7 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import { X, FileText, Loader2, AlertCircle } from 'lucide-react';
 import { useStore, useAppStore } from '@/lib/store';
-import { fetchAPI, API_BASE_URL } from '@/lib/utils';
+import { fetchAPI } from '@/lib/utils';
 import { toast } from '@/components/toast';
 
 interface IngestionModalProps {
@@ -72,23 +72,14 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
       addProcessLog(processId, 'Starting ingestion pipeline...', 'info');
       updatePipelineProcess(processId, { status: 'running' });
 
-      // Start ingestion
-      const formData = new FormData();
-      formData.append('project_id', projectId);
-      formData.append('pitch', pitch.trim());
-
-      const response = await fetch(`${API_BASE_URL}/api/ingestion/start`, {
+      // Start ingestion (JSON body - matches StartIngestionRequest)
+      const data = await fetchAPI<{ pipeline_id?: string }>(`/api/ingestion/start`, {
         method: 'POST',
-        body: formData,
+        body: JSON.stringify({ project_id: projectId, pitch: pitch.trim() }),
       });
 
-      if (!response.ok) {
-        throw new Error(`Ingestion failed: ${response.statusText}`);
-      }
-
-      const data = await response.json();
-
       if (data.pipeline_id) {
+        updatePipelineProcess(processId, { backendId: data.pipeline_id });
         addProcessLog(processId, `Pipeline started: ${data.pipeline_id}`, 'info');
 
         // Close modal and switch to progress view

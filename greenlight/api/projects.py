@@ -508,6 +508,14 @@ async def upload_reference(
     try:
         content = await file.read()
 
+        # Limit image upload to 20MB
+        max_size = 20 * 1024 * 1024  # 20MB
+        if len(content) > max_size:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File too large ({len(content) // (1024*1024)}MB). Maximum is 20MB.",
+            )
+
         # Open image and convert to PNG bytes
         image = Image.open(io.BytesIO(content))
         if image.mode in ("RGBA", "P"):

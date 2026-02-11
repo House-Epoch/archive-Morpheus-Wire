@@ -10,13 +10,18 @@ Auth pattern:
 """
 
 import asyncio
-import json
+import logging
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends
-from pydantic import BaseModel
+logger = logging.getLogger(__name__)
+
+# Hold strong references to background tasks to prevent GC
+_background_tasks: set[asyncio.Task] = set()
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel, field_validator
 
 from greenlight.core.auth import get_current_user, UserContext
 from greenlight.core.cost_tracker import CostTracker
@@ -33,6 +38,16 @@ router = APIRouter()
 # REQUEST / RESPONSE MODELS
 # =============================================================================
 
+def _validate_uuid(value: str) -> str:
+    """Validate that a string is a valid UUID."""
+    import uuid as _uuid
+    try:
+        _uuid.UUID(value)
+    except ValueError:
+        raise ValueError(f"Invalid project_id: must be a valid UUID, got '{value}'")
+    return value
+
+
 class PipelineRequest(BaseModel):
     """Request to start a pipeline."""
     project_id: str
@@ -44,6 +59,11 @@ class PipelineRequest(BaseModel):
     style_notes: str = ""
     scene_filter: Optional[list[int]] = None  # Generate only specific scenes
     entity_filter: Optional[list[str]] = None  # Generate only specific entity tags
+
+    @field_validator("project_id")
+    @classmethod
+    def validate_project_id(cls, v: str) -> str:
+        return _validate_uuid(v)
 
 
 class PipelineResponse(BaseModel):
@@ -232,7 +252,9 @@ def _set_time_based_progress(run_id: str, estimated_duration_s: int = None):
 
     if started_at:
         start_time = datetime.fromisoformat(started_at)
-        elapsed = (datetime.now() - start_time).total_seconds()
+        # Use timezone-aware now() if the DB timestamp is timezone-aware
+        now = datetime.now(start_time.tzinfo) if start_time.tzinfo else datetime.now()
+        elapsed = (now - start_time).total_seconds()
 
         if elapsed < est_duration:
             raw_progress = elapsed / est_duration
@@ -273,7 +295,7 @@ def _auto_checkpoint(project_id: str, pipeline_name: str) -> bool:
             )
             return True
         except Exception as e:
-            print(f"Warning: Auto-checkpoint failed: {e}")
+            logger.warning(f"Auto-checkpoint failed: {e}")
             return False
     return False
 
@@ -428,15 +450,15 @@ async def _execute_writer_pipeline(run_id: str, request: PipelineRequest):
             await ctx.sync_back(outputs=[
                 "world_bible/world_config.json",
             ])
-            _complete(run_id, success=True)
             _add_log(run_id, "Writer pipeline complete!")
+            _complete(run_id, success=True)
         else:
-            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
             _add_log(run_id, f"Writer pipeline failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
 
     except Exception as e:
-        _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
     finally:
         tracker.save()
         await ctx.cleanup()
@@ -485,9 +507,6 @@ async def _execute_director_pipeline(run_id: str, request: PipelineRequest):
     tracker = _create_cost_tracker(run_id, request.project_id, "director")
     ctx = PipelineContext(request.project_id, get_admin_client())
     try:
-        # Set estimated duration for time-based progress (director typically takes 60-120s)
-        _set_time_based_progress(run_id, estimated_duration_s=90)
-
         # Auto-checkpoint existing data before regenerating
         if _auto_checkpoint(request.project_id, "director"):
             _add_log(run_id, "Archived existing visual script before regeneration")
@@ -497,12 +516,8 @@ async def _execute_director_pipeline(run_id: str, request: PipelineRequest):
             "world_bible/world_config.json",
         ])
 
-        def track_progress(progress: float):
-            """Use time-based progress that caps at 93% until complete."""
-            _set_time_based_progress(run_id)
-
         def scene_callback(scene_num: int, total: int, message: str = None):
-            """Track scene-by-scene progress."""
+            """Track scene-by-scene progress (single source of truth for progress)."""
             progress = min(0.93, 0.05 + (scene_num / max(total, 1)) * 0.88)
             _set_progress(run_id, progress)
             if message:
@@ -520,7 +535,7 @@ async def _execute_director_pipeline(run_id: str, request: PipelineRequest):
             max_frames=request.max_frames,
             log_callback=lambda msg: _add_log(run_id, msg),
             stage_callback=lambda name, status, msg=None: _set_stage(run_id, name, status, msg),
-            progress_callback=track_progress,
+            progress_callback=lambda p: None,  # Ignore pipeline-class progress; scene_callback drives it
             scene_callback=scene_callback,
         )
 
@@ -530,11 +545,11 @@ async def _execute_director_pipeline(run_id: str, request: PipelineRequest):
             await ctx.sync_back(outputs=[
                 "storyboard/visual_script.json",
             ])
-            _complete(run_id, success=True)
             _add_log(run_id, f"Director complete! {result.get('total_frames', 0)} frames generated.")
+            _complete(run_id, success=True)
         else:
-            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
             _add_log(run_id, f"Director pipeline failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
 
     except Exception as e:
         _complete(run_id, success=False, error=str(e))
@@ -602,15 +617,15 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
 
         if result["success"]:
             await ctx.sync_reference_images()
-            _complete(run_id, success=True)
             _add_log(run_id, f"References complete! {result.get('generated', 0)} images generated.")
+            _complete(run_id, success=True)
         else:
-            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
             _add_log(run_id, f"References pipeline failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
 
     except Exception as e:
-        _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
     finally:
         tracker.save()
         await ctx.cleanup()
@@ -681,7 +696,7 @@ async def _execute_storyboard_pipeline(run_id: str, request: PipelineRequest):
             scene_filter=request.scene_filter,
             log_callback=lambda msg: _add_log(run_id, msg),
             stage_callback=lambda name, status, msg=None: _set_stage(run_id, name, status, msg),
-            progress_callback=lambda p: _set_progress(run_id, p),
+            progress_callback=lambda p: None,  # Ignore pipeline-class progress; item_callback drives it
             item_callback=update_item_progress,
         )
 
@@ -695,17 +710,18 @@ async def _execute_storyboard_pipeline(run_id: str, request: PipelineRequest):
 
         if result.get("cancelled"):
             _add_log(run_id, f"Storyboard cancelled after {result.get('completed', 0)} frames.")
+            _complete(run_id, success=False, error="Cancelled by user")
         elif result["success"]:
             await ctx.sync_generated_images()
-            _complete(run_id, success=True)
             _add_log(run_id, f"Storyboard complete! {result.get('completed', 0)}/{result.get('total', 0)} frames generated.")
+            _complete(run_id, success=True)
         else:
-            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
             _add_log(run_id, f"Storyboard pipeline failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
 
     except Exception as e:
-        _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
     finally:
         tracker.save()
         await ctx.cleanup()
@@ -781,7 +797,7 @@ async def _execute_outline_generator(run_id: str, request: PipelineRequest):
         pipeline = OutlineGeneratorPipeline(
             project_path=ctx.project_path,
             log_callback=lambda msg: _add_log(run_id, msg),
-            progress_callback=lambda p: _set_time_based_progress(run_id),
+            progress_callback=lambda p: None,  # Ignore pipeline-class progress; variant_callback drives it
             variant_callback=variant_callback,
         )
 
@@ -791,19 +807,19 @@ async def _execute_outline_generator(run_id: str, request: PipelineRequest):
 
         if result["success"]:
             await ctx.sync_back(outputs=["outlines/outline_variants.json"])
-            _complete(run_id, success=True)
             variants_info = result.get("variants", {})
             total_beats = sum(v.get("beat_count", 0) for v in variants_info.values())
             _add_log(run_id, f"Generated 3 variants with {total_beats} total beats")
             dal = _get_admin_dal()
             dal.update_pipeline_run(run_id, {"variants": variants_info})
+            _complete(run_id, success=True)
         else:
-            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
             _add_log(run_id, f"Outline generation failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
 
     except Exception as e:
-        _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
     finally:
         tracker.save()
         await ctx.cleanup()
@@ -1012,7 +1028,7 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
             project_path=ctx.project_path,
             visual_style=request.visual_style,
             log_callback=lambda msg: _add_log(run_id, msg),
-            progress_callback=lambda p: _set_progress(run_id, p),
+            progress_callback=lambda p: None,  # Ignore pipeline-class progress; field_callback drives it
             field_callback=field_callback,
             total_fields_callback=update_total_fields,
         )
@@ -1023,28 +1039,30 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
 
         if result["success"]:
             await ctx.sync_back(outputs=["world_bible/world_config.json"])
-            _complete(run_id, success=True)
             _add_log(run_id, f"World Bible complete! "
                     f"{result.get('characters', 0)} characters, "
                     f"{result.get('locations', 0)} locations, "
                     f"{result.get('props', 0)} props")
             dal = _get_admin_dal()
             dal.update_pipeline_run(run_id, {"field_updates": field_updates})
+            _complete(run_id, success=True)
 
             # Auto-start reference image generation in background
             _add_log(run_id, "Starting automatic reference image generation...")
-            asyncio.create_task(_auto_generate_references(
+            task = asyncio.create_task(_auto_generate_references(
                 project_id=request.project_id,
                 visual_style=request.visual_style,
                 image_model=request.image_model or "z_image_turbo",
             ))
+            _background_tasks.add(task)
+            task.add_done_callback(_background_tasks.discard)
         else:
-            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
             _add_log(run_id, f"World Builder failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
 
     except Exception as e:
-        _complete(run_id, success=False, error=str(e))
         _add_log(run_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
     finally:
         tracker.save()
         await ctx.cleanup()
@@ -1072,10 +1090,18 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
         def log_callback(msg: str):
             _add_log(ref_run_id, msg)
 
+        def progress_callback(p: float):
+            _set_progress(ref_run_id, p)
+
+        def stage_callback(name: str, status: str, msg: str = None):
+            _set_stage(ref_run_id, name, status, msg)
+
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
             image_model=image_model,
             log_callback=log_callback,
+            progress_callback=progress_callback,
+            stage_callback=stage_callback,
         )
 
         pipeline.visual_style = visual_style
@@ -1086,14 +1112,14 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
 
         if result.get("success"):
             await ctx.sync_reference_images()
-            _complete(ref_run_id, success=True)
             _add_log(ref_run_id, f"References complete! "
                     f"{result.get('characters', 0)} characters, "
                     f"{result.get('locations', 0)} locations, "
                     f"{result.get('props', 0)} props")
+            _complete(ref_run_id, success=True)
         else:
-            _complete(ref_run_id, success=False, error=result.get("error", "Unknown error"))
             _add_log(ref_run_id, f"References failed: {result.get('error')}")
+            _complete(ref_run_id, success=False, error=result.get("error", "Unknown error"))
 
     except Exception as e:
         if ref_run_id:

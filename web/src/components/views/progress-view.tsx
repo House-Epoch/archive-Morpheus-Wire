@@ -103,11 +103,10 @@ function ProcessCard({ process }: { process: PipelineProcess }) {
 
     setCancelling(true);
     try {
-      // Use backendId if available, otherwise try with local id
       const cancelId = process.backendId || process.id;
-      // Try unified cancel endpoint first, fall back to legacy
+      // Use the unified pipeline cancel endpoint
       await fetchAPI(
-        `/api/projects/${currentProject.id}/image-generation/cancel/${cancelId}`,
+        `/api/pipelines/cancel/${cancelId}`,
         { method: 'POST' }
       );
       addProcessLog(process.id, "Cancellation requested...", "warning");
@@ -327,7 +326,9 @@ export function ProgressView() {
   }, [_hasHydrated, pipelineProcesses]);
 
   const resumePolling = async (processId: string, backendId: string) => {
-    let lastLogIndex = 0;
+    // Initialize from existing log count to avoid re-adding logs after refresh
+    const existingProcess = pipelineProcesses.find(p => p.id === processId);
+    let lastLogIndex = existingProcess?.logs?.length ?? 0;
 
     const poll = async () => {
       try {

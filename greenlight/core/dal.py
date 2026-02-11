@@ -608,15 +608,23 @@ class DAL:
         return True
 
     def add_pipeline_log(self, run_id: str, message: str) -> bool:
-        """Append a log message to a pipeline run."""
-        # Get current logs
-        row = _safe_single(
-            self.client.table("pipeline_runs").select("logs").eq("id", run_id)
-        )
-        if row:
-            logs = row.get("logs", [])
-            logs.append(f"[{datetime.now().strftime('%H:%M:%S')}] {message}")
-            self.client.table("pipeline_runs").update({"logs": logs}).eq("id", run_id).execute()
+        """Append a log message to a pipeline run using atomic array_append."""
+        timestamp = datetime.now().strftime('%H:%M:%S')
+        log_entry = f"[{timestamp}] {message}"
+        try:
+            self.client.rpc("append_pipeline_log", {
+                "run_id": run_id,
+                "log_entry": log_entry,
+            }).execute()
+        except Exception:
+            # Fallback: read-modify-write (less safe but works without RPC)
+            row = _safe_single(
+                self.client.table("pipeline_runs").select("logs").eq("id", run_id)
+            )
+            if row:
+                logs = row.get("logs", [])
+                logs.append(log_entry)
+                self.client.table("pipeline_runs").update({"logs": logs}).eq("id", run_id).execute()
         return True
 
     def get_pipeline_status(self, run_id: str) -> Optional[dict]:

@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { fetchAPI, cn, API_BASE_URL } from "@/lib/utils";
+import { supabase } from "@/lib/supabase";
 import {
   Image as ImageIcon, RefreshCw, ZoomIn, ZoomOut, Grid, LayoutList, Camera, X,
   User, MapPin, Package, Sparkles, Calendar, Cloud, ChevronDown, ChevronRight,
@@ -579,8 +580,11 @@ export function StoryboardView() {
     if (!frame.imagePath) return;
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
       const imageUrl = `${API_BASE_URL}/api/images/${encodeURIComponent(frame.imagePath)}`;
-      const response = await fetch(imageUrl);
+      const response = await fetch(imageUrl, {
+        headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
+      });
       const blob = await response.blob();
 
       // Create download link
@@ -611,12 +615,15 @@ export function StoryboardView() {
       if (!folder) throw new Error('Failed to create zip folder');
 
       // Download all images and add to zip
+      const { data: { session } } = await supabase.auth.getSession();
+      const authHeaders = session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {};
+
       const downloadPromises = frames
         .filter(frame => frame.imagePath)
         .map(async (frame) => {
           try {
             const imageUrl = `${API_BASE_URL}/api/images/${encodeURIComponent(frame.imagePath!)}`;
-            const response = await fetch(imageUrl);
+            const response = await fetch(imageUrl, { headers: authHeaders });
             const blob = await response.blob();
             folder.file(`${frame.id}.png`, blob);
           } catch (err) {

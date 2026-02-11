@@ -18,6 +18,65 @@
 ## CHANGES
 
 ```
+[DATE] 2026-02-10 - Admin Dashboard + Cost Tracking + Deployment (Session 6)
+
+[P0] [ADD] [SQL]  supabase/migrations/003_admin_tables.sql 「3 new tables: admin_users, request_logs, cost_tracking」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅓
+
+[P0] [ADD] [CODE] greenlight/core/admin_auth.py 「Admin whitelist auth: require_admin, require_super_admin」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅑
+
+[P0] [ADD] [CODE] greenlight/core/request_logger.py 「Starlette middleware: log all /api/ requests to DB」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅑
+
+[P0] [ADD] [CODE] greenlight/core/cost_tracker.py 「CostTracker dataclass with xAI/Replicate pricing tables」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅑
+
+[P0] [ADD] [CODE] greenlight/api/admin.py 「13 admin API endpoints (751 lines)」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅑
+
+[P1] [MOD] [CODE] greenlight/api/main.py 「Added lifespan bootstrap_admin(), RequestLoggingMiddleware, admin router」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅑
+
+[P1] [MOD] [CODE] greenlight/core/llm.py 「Added optional cost_tracker param to generate()」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅑
+
+[P1] [MOD] [CODE] greenlight/core/image_gen.py 「Added optional cost_tracker param to generate()」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅑
+
+[P1] [MOD] [CODE] greenlight/api/pipelines.py 「CostTracker wired into all 7 pipeline executors」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅑
+
+[P1] [MOD] [CODE] greenlight/core/config.py 「Added initial_admin_email setting」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅑
+
+[P0] [ADD] [CODE] web/src/app/admin/page.tsx 「Admin page with auth guard」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅕
+
+[P0] [ADD] [CODE] web/src/components/admin/*.tsx 「7 admin dashboard components」
+├─ admin-dashboard.tsx (6-tab container)
+├─ overview-tab.tsx (stat cards + recent runs)
+├─ users-tab.tsx (searchable user list)
+├─ pipeline-runs-tab.tsx (filterable run logs)
+├─ request-logs-tab.tsx (API request logs)
+├─ costs-tab.tsx (cost breakdown + charts)
+└─ admin-management-tab.tsx (add/remove admins)
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅕
+
+[P1] [ADD] [CODE] web/src/lib/admin.ts 「checkAdminStatus() helper」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅕
+
+[P1] [MOD] [CODE] web/src/components/header.tsx 「Shield icon admin link in user menu」
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍🅕
+
+[P1] [DEPLOY] Railway: INITIAL_ADMIN_EMAIL=thrivingnik@gmail.com env var set
+└─ 🔗 ADMIN-DASHBOARD │ ◆📍
+
+STATS: +3638 lines, -3 lines, 20 files changed
+COMMITS: 7526298, e57c6ed
+```
+
+```
 [DATE] 2026-01-15 - Image Generation + UI Fixes (Session 2)
 
 [P1] [MOD] [CODE] greenlight/core/image_gen.py - Image generation improvements

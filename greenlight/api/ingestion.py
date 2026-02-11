@@ -11,14 +11,18 @@ TRACE: INGEST-001
 """
 
 import asyncio
+import logging
 import json
-import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
+logger = logging.getLogger(__name__)
+
+# Hold strong references to background tasks to prevent GC
+_background_tasks: set[asyncio.Task] = set()
+
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, Body
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from greenlight.core.auth import get_current_user, UserContext
@@ -123,8 +127,15 @@ async def upload_files(
                 })
                 continue
 
-            # Read file content
+            # Read file content (limit 50MB per file)
+            max_size = 50 * 1024 * 1024  # 50MB
             content = await file.read()
+            if len(content) > max_size:
+                errors.append({
+                    "filename": file.filename,
+                    "error": f"File too large ({len(content) // (1024*1024)}MB). Maximum is 50MB."
+                })
+                continue
 
             # Determine content type
             content_type_map = {
@@ -287,8 +298,10 @@ async def start_ingestion(
             if ctx:
                 await ctx.cleanup()
 
-    # Start background task
-    asyncio.create_task(run_pipeline())
+    # Start background task (retain reference to prevent GC)
+    task = asyncio.create_task(run_pipeline())
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
 
     # Build message
     if uploaded_filenames and has_pitch:

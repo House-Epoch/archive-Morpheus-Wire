@@ -97,24 +97,29 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
 
   const loadPitchData = async () => {
     try {
-      const data = await fetchAPI<PitchData>(`/api/writer/${projectId}/pitch`);
-      setPitch(data);
-    } catch (e) { console.error('Failed to load pitch:', e); }
+      const data = await fetchAPI<{ content?: string }>(`/api/projects/${projectId}/pitch`);
+      if (data.content) {
+        // Try to parse structured pitch if available, otherwise just set synopsis
+        setPitch(prev => ({ ...prev, synopsis: data.content || '' }));
+      }
+    } catch { /* Pitch may not exist yet */ }
   };
 
   const loadStyleData = async () => {
     try {
-      const data = await fetchAPI<{ visual_style?: string; style_notes?: string }>(`/api/writer/${projectId}/style`);
+      const data = await fetchAPI<{ visual_style?: string; style_notes?: string }>(`/api/projects/${projectId}`);
       setVisualStyle(data.visual_style || 'live_action');
       setStyleNotes(data.style_notes || '');
-    } catch (e) { console.error('Failed to load style:', e); }
+    } catch { /* Project data may not have style yet */ }
   };
 
   const loadPresets = async () => {
-    try {
-      const data = await fetchAPI<{ presets?: Preset[] }>('/api/writer/presets');
-      setPresets(data.presets || []);
-    } catch (e) { console.error('Failed to load presets:', e); }
+    // Presets are defined client-side since there's no backend endpoint
+    setPresets([
+      { key: 'short', name: 'Short Film', total_words: 5000, scenes: 5, shots: 15 },
+      { key: 'standard', name: 'Standard', total_words: 15000, scenes: 12, shots: 48 },
+      { key: 'feature', name: 'Feature Film', total_words: 30000, scenes: 25, shots: 100 },
+    ]);
   };
 
   const handleRun = async () => {
@@ -142,7 +147,7 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
       addProcessLog(processId, 'Starting Writer pipeline...', 'info');
       updatePipelineProcess(processId, { status: 'running' });
 
-      const response = await fetchAPI<{ pipeline_id?: string }>('/api/writer/run', {
+      const response = await fetchAPI<{ success: boolean; pipeline_id?: string; message?: string }>('/api/pipelines/writer', {
         method: 'POST',
         body: JSON.stringify({
           project_id: projectId,
@@ -150,11 +155,11 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
           media_type: selectedPreset,
           visual_style: visualStyle,
           style_notes: styleNotes,
-          pitch: pitch
         })
       });
 
       if (response.pipeline_id) {
+        updatePipelineProcess(processId, { backendId: response.pipeline_id });
         addProcessLog(processId, `Pipeline started with ID: ${response.pipeline_id}`, 'info');
         pollStatus(response.pipeline_id, processId);
       }
@@ -181,7 +186,7 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
           stage?: string;
           current_stage?: string;
           stages?: Array<{ name: string; status: string; message?: string }>;
-        }>(`/api/writer/status/${pipelineId}`);
+        }>(`/api/pipelines/status/${pipelineId}`);
 
         // Check again after async call
         if (!pollingActiveRef.current) return;

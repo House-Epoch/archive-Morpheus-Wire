@@ -7,14 +7,40 @@
 ## STATUS: ◉ ALL MAJOR TASKS COMPLETE
 
 ```
-⏰ UPDATED: 2026-01-16 (Session 5)
+⏰ UPDATED: 2026-02-10 (Session 6)
 📊 HEALTH: 🟢🟢🟢🟢🟢 (5/5)
 📦 GITHUB: https://github.com/houseepoch/project-greenlight
+🚀 BACKEND: https://backend-production-d4cb.up.railway.app
+🚀 FRONTEND: https://frontend-production-1764.up.railway.app
 ```
 
 ---
 
 ## ◉ MOST RECENT COMPLETED
+
+```
+🟢 ADMIN-DASHBOARD │ ◉🅑🅕🅓 │ 📅 02-10
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Admin Dashboard + Cost Tracking + Deployment
+
+COMPLETED:
+├─ ✅ Supabase migration 003: admin_users, request_logs, cost_tracking
+├─ ✅ admin_auth.py: require_admin / require_super_admin
+├─ ✅ request_logger.py: Starlette middleware for /api/ requests
+├─ ✅ cost_tracker.py: CostTracker with pricing tables
+├─ ✅ admin.py: 13 admin API endpoints
+├─ ✅ main.py: bootstrap_admin(), middleware, admin router
+├─ ✅ llm.py + image_gen.py: cost_tracker param
+├─ ✅ pipelines.py: CostTracker per pipeline run
+├─ ✅ admin/page.tsx + 7 tab components
+├─ ✅ header.tsx: Shield admin link
+├─ ✅ GitHub push (7526298, e57c6ed)
+├─ ✅ INITIAL_ADMIN_EMAIL env var on Railway
+├─ ✅ Both services healthy
+└─ ✅ /sync-context complete
+
+SCOPE: 20 files, +3638 lines
+```
 
 ```
 🟢 ICB-REMOVAL │ ◉🅑 │ 📅 01-16
