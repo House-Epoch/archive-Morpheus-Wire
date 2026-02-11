@@ -1,0 +1,769 @@
+"""
+Data Access Layer (DAL) for Project Greenlight.
+
+Replaces all filesystem JSON read/write operations with Supabase database calls.
+Each method maps 1:1 to a previous filesystem operation in the API layer.
+"""
+
+import json
+from datetime import datetime
+from typing import Optional
+from supabase import Client
+
+from greenlight.core.supabase_client import get_admin_client
+from greenlight.core.storage_service import StorageService
+
+
+class DAL:
+    """Data Access Layer - all database operations for the application."""
+
+    def __init__(self, client: Client):
+        self.client = client
+        self.storage = StorageService(client)
+
+    # =========================================================================
+    # PROJECTS
+    # =========================================================================
+
+    def list_projects(self, user_id: str) -> list[dict]:
+        """List all projects for a user, sorted by last_modified desc."""
+        result = (
+            self.client.table("projects")
+            .select("*")
+            .eq("user_id", user_id)
+            .order("last_modified", desc=True)
+            .execute()
+        )
+        projects = result.data or []
+
+        # Add status flags for each project
+        for project in projects:
+            project.update(self.get_project_status(project["id"]))
+
+        return projects
+
+    def get_project(self, project_id: str) -> Optional[dict]:
+        """Get a single project by ID."""
+        result = (
+            self.client.table("projects")
+            .select("*")
+            .eq("id", project_id)
+            .maybe_single()
+            .execute()
+        )
+        return result.data
+
+    def create_project(
+        self, user_id: str, name: str, visual_style: str = "live_action",
+        media_type: str = "standard", template: str = "feature_film",
+        logline: str = "", genre: str = "Drama", pitch: str = "",
+    ) -> dict:
+        """Create a new project and optionally its pitch."""
+        now = datetime.now().isoformat()
+
+        # Insert project
+        result = (
+            self.client.table("projects")
+            .insert({
+                "user_id": user_id,
+                "name": name,
+                "visual_style": visual_style,
+                "media_type": media_type,
+                "template": template,
+                "logline": logline,
+                "genre": genre,
+                "created_at": now,
+                "last_modified": now,
+            })
+            .execute()
+        )
+        project = result.data[0]
+
+        # Create pitch if provided
+        if pitch:
+            self.save_pitch(project["id"], pitch)
+
+        project.update(self.get_project_status(project["id"]))
+        return project
+
+    def update_project(self, project_id: str, updates: dict) -> dict:
+        """Update project fields."""
+        updates["last_modified"] = datetime.now().isoformat()
+        result = (
+            self.client.table("projects")
+            .update(updates)
+            .eq("id", project_id)
+            .execute()
+        )
+        return result.data[0] if result.data else {}
+
+    def delete_project(self, project_id: str) -> bool:
+        """Delete a project and all related data (cascade handles DB rows)."""
+        # Clean up storage files
+        self.storage.delete_project_files(project_id)
+
+        # Delete project row (cascades to all child tables)
+        self.client.table("projects").delete().eq("id", project_id).execute()
+        return True
+
+    def get_project_status(self, project_id: str) -> dict:
+        """Check what data exists for a project (replaces file existence checks)."""
+        has_pitch = bool(
+            self.client.table("pitches")
+            .select("id")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+            .data
+        )
+
+        has_world_config = bool(
+            self.client.table("world_configs")
+            .select("id")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+            .data
+        )
+
+        vs_row = (
+            self.client.table("visual_scripts")
+            .select("id")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+            .data
+        )
+        has_visual_script = bool(vs_row)
+
+        prompts_row = (
+            self.client.table("storyboard_prompts")
+            .select("id")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+            .data
+        )
+
+        # Check for generated storyboard frames in storage
+        has_storyboard = False
+        if prompts_row:
+            frames = self.storage.list_files("storyboard", project_id)
+            has_storyboard = len(frames) > 0
+
+        return {
+            "has_pitch": has_pitch,
+            "has_world_config": has_world_config,
+            "has_script": has_world_config,  # Script is part of world builder output
+            "has_visual_script": has_visual_script,
+            "has_storyboard": has_storyboard,
+        }
+
+    # =========================================================================
+    # PITCH
+    # =========================================================================
+
+    def get_pitch(self, project_id: str) -> str:
+        """Get pitch content for a project."""
+        result = (
+            self.client.table("pitches")
+            .select("content")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+        )
+        if result.data:
+            return result.data["content"] or ""
+        return ""
+
+    def save_pitch(self, project_id: str, content: str) -> bool:
+        """Save or update pitch content (upsert)."""
+        self.client.table("pitches").upsert(
+            {"project_id": project_id, "content": content, "updated_at": datetime.now().isoformat()},
+            on_conflict="project_id",
+        ).execute()
+        return True
+
+    # =========================================================================
+    # WORLD CONFIG
+    # =========================================================================
+
+    def get_world_config(self, project_id: str) -> dict:
+        """Get world config for a project."""
+        result = (
+            self.client.table("world_configs")
+            .select("config")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+        )
+        if result.data:
+            config = result.data["config"]
+            # Add image URLs for entities with references
+            self._add_reference_urls(project_id, config)
+            return config
+        return {"characters": [], "locations": [], "props": [], "world_context": {}}
+
+    def save_world_config(self, project_id: str, config: dict) -> bool:
+        """Save or update world config (upsert)."""
+        self.client.table("world_configs").upsert(
+            {"project_id": project_id, "config": json.dumps(config) if isinstance(config, str) else config, "updated_at": datetime.now().isoformat()},
+            on_conflict="project_id",
+        ).execute()
+        return True
+
+    def update_entity(self, project_id: str, entity_tag: str, updates: dict) -> bool:
+        """Update a single entity within the world config."""
+        config = self.get_world_config(project_id)
+
+        found = False
+        for entity_type in ["characters", "locations", "props"]:
+            entities = config.get(entity_type, [])
+            for entity in entities:
+                if entity.get("tag") == entity_tag:
+                    for field, value in updates.items():
+                        entity[field] = value
+                    found = True
+                    break
+            if found:
+                break
+
+        if not found:
+            return False
+
+        # Remove imagePath before saving (it's computed on read)
+        for entity_type in ["characters", "locations", "props"]:
+            for entity in config.get(entity_type, []):
+                entity.pop("imagePath", None)
+
+        self.save_world_config(project_id, config)
+        return True
+
+    def update_world_context_field(self, project_id: str, field_key: str, value: str) -> bool:
+        """Update a single world context field."""
+        config = self.get_world_config(project_id)
+        if "world_context" not in config:
+            config["world_context"] = {}
+
+        # Remove imagePaths before saving
+        for entity_type in ["characters", "locations", "props"]:
+            for entity in config.get(entity_type, []):
+                entity.pop("imagePath", None)
+
+        config["world_context"][field_key] = value
+        self.save_world_config(project_id, config)
+        return True
+
+    def _add_reference_urls(self, project_id: str, config: dict):
+        """Add signed image URLs to entities that have reference images."""
+        ref_files = self.storage.list_files("references", project_id)
+        ref_set = set(ref_files)
+
+        for entity_type in ["characters", "locations", "props"]:
+            for entity in config.get(entity_type, []):
+                tag = entity.get("tag", "")
+                filename = f"{tag}.png"
+                if filename in ref_set:
+                    entity["imagePath"] = self.storage.get_signed_url(
+                        "references", f"{project_id}/{filename}"
+                    )
+                else:
+                    entity["imagePath"] = None
+
+    # =========================================================================
+    # OUTLINES
+    # =========================================================================
+
+    def get_outlines(self, project_id: str) -> dict:
+        """Get outline data for a project."""
+        result = (
+            self.client.table("outlines")
+            .select("*")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+        )
+        if result.data:
+            return result.data
+        return {"variants": {}, "selected_variant": None, "confirmed_beats": [], "status": "pending"}
+
+    def save_outlines(self, project_id: str, data: dict) -> bool:
+        """Save outline data (upsert)."""
+        row = {
+            "project_id": project_id,
+            "variants": data.get("variants", {}),
+            "selected_variant": data.get("selected_variant"),
+            "confirmed_beats": data.get("confirmed_beats", []),
+            "status": data.get("status", "pending"),
+            "confirmed_at": data.get("confirmed_at"),
+            "updated_at": datetime.now().isoformat(),
+        }
+        self.client.table("outlines").upsert(row, on_conflict="project_id").execute()
+        return True
+
+    def get_confirmed_outline(self, project_id: str) -> Optional[dict]:
+        """Get the confirmed outline for a project."""
+        result = (
+            self.client.table("outlines")
+            .select("confirmed_outline")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+        )
+        if result.data and result.data.get("confirmed_outline"):
+            return result.data["confirmed_outline"]
+        return None
+
+    def save_confirmed_outline(self, project_id: str, outline: dict) -> bool:
+        """Save the confirmed outline."""
+        self.client.table("outlines").upsert(
+            {
+                "project_id": project_id,
+                "confirmed_outline": outline,
+                "status": "confirmed",
+                "confirmed_at": datetime.now().isoformat(),
+                "updated_at": datetime.now().isoformat(),
+            },
+            on_conflict="project_id",
+        ).execute()
+        return True
+
+    # =========================================================================
+    # VISUAL SCRIPT
+    # =========================================================================
+
+    def get_visual_script(self, project_id: str) -> dict:
+        """Get visual script for a project."""
+        result = (
+            self.client.table("visual_scripts")
+            .select("script")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+        )
+        if result.data:
+            return result.data["script"]
+        return {"scenes": []}
+
+    def save_visual_script(self, project_id: str, script: dict) -> bool:
+        """Save visual script (upsert)."""
+        self.client.table("visual_scripts").upsert(
+            {"project_id": project_id, "script": script, "updated_at": datetime.now().isoformat()},
+            on_conflict="project_id",
+        ).execute()
+        return True
+
+    # =========================================================================
+    # STORYBOARD PROMPTS
+    # =========================================================================
+
+    def get_prompts(self, project_id: str) -> list:
+        """Get storyboard prompts for a project."""
+        result = (
+            self.client.table("storyboard_prompts")
+            .select("prompts")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+        )
+        if result.data:
+            return result.data["prompts"]
+        return []
+
+    def save_prompts(self, project_id: str, prompts: list) -> bool:
+        """Save storyboard prompts (upsert)."""
+        self.client.table("storyboard_prompts").upsert(
+            {"project_id": project_id, "prompts": prompts, "updated_at": datetime.now().isoformat()},
+            on_conflict="project_id",
+        ).execute()
+        return True
+
+    def update_prompt(self, project_id: str, frame_id: str, new_prompt: str) -> bool:
+        """Update a single frame's prompt."""
+        prompts = self.get_prompts(project_id)
+        updated = False
+        for prompt in prompts:
+            if prompt.get("frame_id") == frame_id:
+                prompt["prompt"] = new_prompt
+                prompt["word_count"] = len(new_prompt.split())
+                prompt["generated"] = False
+                updated = True
+                break
+
+        if updated:
+            self.save_prompts(project_id, prompts)
+        return updated
+
+    # =========================================================================
+    # INGESTION
+    # =========================================================================
+
+    def get_ingestion_data(self, project_id: str) -> dict:
+        """Get ingestion data for a project."""
+        result = (
+            self.client.table("ingestion_data")
+            .select("*")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+        )
+        if result.data:
+            return result.data
+        return {"chunks": [], "extracted_entities": {}, "confirmed_entities": {}, "status": "pending"}
+
+    def save_extracted_entities(self, project_id: str, data: dict) -> bool:
+        """Save extracted entities from ingestion."""
+        self.client.table("ingestion_data").upsert(
+            {
+                "project_id": project_id,
+                "extracted_entities": data,
+                "status": "pending_confirmation",
+                "updated_at": datetime.now().isoformat(),
+            },
+            on_conflict="project_id",
+        ).execute()
+        return True
+
+    def save_confirmed_entities(self, project_id: str, data: dict) -> bool:
+        """Save confirmed entities after user review."""
+        self.client.table("ingestion_data").upsert(
+            {
+                "project_id": project_id,
+                "confirmed_entities": data,
+                "status": "confirmed",
+                "updated_at": datetime.now().isoformat(),
+            },
+            on_conflict="project_id",
+        ).execute()
+        return True
+
+    def get_confirmed_entities(self, project_id: str) -> dict:
+        """Get confirmed entities for a project."""
+        result = (
+            self.client.table("ingestion_data")
+            .select("confirmed_entities")
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+        )
+        if result.data and result.data.get("confirmed_entities"):
+            return result.data["confirmed_entities"]
+        return {}
+
+    def save_chunks(self, project_id: str, chunks: list) -> bool:
+        """Save ingestion text chunks."""
+        self.client.table("ingestion_data").upsert(
+            {"project_id": project_id, "chunks": chunks, "updated_at": datetime.now().isoformat()},
+            on_conflict="project_id",
+        ).execute()
+        return True
+
+    def add_entity(self, project_id: str, entity_type: str, entity_data: dict) -> bool:
+        """Add a new entity to confirmed entities."""
+        confirmed = self.get_confirmed_entities(project_id)
+        if not confirmed:
+            confirmed = {"characters": [], "locations": [], "props": []}
+
+        type_key = f"{entity_type}s" if not entity_type.endswith("s") else entity_type
+        if type_key not in confirmed:
+            confirmed[type_key] = []
+        confirmed[type_key].append(entity_data)
+
+        self.save_confirmed_entities(project_id, confirmed)
+        return True
+
+    def remove_entity(self, project_id: str, tag: str) -> bool:
+        """Remove an entity from confirmed entities by tag."""
+        confirmed = self.get_confirmed_entities(project_id)
+        if not confirmed:
+            return False
+
+        for type_key in ["characters", "locations", "props"]:
+            entities = confirmed.get(type_key, [])
+            confirmed[type_key] = [e for e in entities if e.get("tag") != tag]
+
+        self.save_confirmed_entities(project_id, confirmed)
+        return True
+
+    # =========================================================================
+    # CHECKPOINTS
+    # =========================================================================
+
+    def create_checkpoint(
+        self, project_id: str, name: str, description: str = "",
+        checkpoint_type: str = "manual", data_snapshot: dict = None,
+    ) -> dict:
+        """Create a new checkpoint."""
+        # Gather current state as snapshot
+        if data_snapshot is None:
+            data_snapshot = {
+                "world_config": self.get_world_config(project_id),
+                "outlines": self.get_outlines(project_id),
+                "visual_script": self.get_visual_script(project_id),
+                "prompts": self.get_prompts(project_id),
+            }
+            # Remove computed fields
+            for entity_type in ["characters", "locations", "props"]:
+                for entity in data_snapshot["world_config"].get(entity_type, []):
+                    entity.pop("imagePath", None)
+
+        result = (
+            self.client.table("checkpoints")
+            .insert({
+                "project_id": project_id,
+                "name": name,
+                "description": description,
+                "checkpoint_type": checkpoint_type,
+                "data_snapshot": data_snapshot,
+            })
+            .execute()
+        )
+        return result.data[0] if result.data else {}
+
+    def get_checkpoints(self, project_id: str) -> list[dict]:
+        """Get all checkpoints for a project."""
+        result = (
+            self.client.table("checkpoints")
+            .select("*")
+            .eq("project_id", project_id)
+            .order("created_at", desc=True)
+            .execute()
+        )
+        return result.data or []
+
+    def restore_checkpoint(self, project_id: str, checkpoint_id: str) -> dict:
+        """Restore project to a checkpoint state."""
+        # Get the checkpoint
+        result = (
+            self.client.table("checkpoints")
+            .select("*")
+            .eq("id", checkpoint_id)
+            .eq("project_id", project_id)
+            .maybe_single()
+            .execute()
+        )
+        if not result.data:
+            return {"success": False, "error": "Checkpoint not found"}
+
+        snapshot = result.data.get("data_snapshot", {})
+
+        # Restore each piece of data
+        if "world_config" in snapshot:
+            self.save_world_config(project_id, snapshot["world_config"])
+        if "outlines" in snapshot:
+            self.save_outlines(project_id, snapshot["outlines"])
+        if "visual_script" in snapshot:
+            self.save_visual_script(project_id, snapshot["visual_script"])
+        if "prompts" in snapshot:
+            self.save_prompts(project_id, snapshot["prompts"])
+
+        return {"success": True, "message": f"Restored to checkpoint: {result.data['name']}"}
+
+    def delete_checkpoint(self, project_id: str, checkpoint_id: str) -> dict:
+        """Delete a checkpoint."""
+        self.client.table("checkpoints").delete().eq("id", checkpoint_id).eq("project_id", project_id).execute()
+        return {"success": True}
+
+    # =========================================================================
+    # FRAME VERSIONS
+    # =========================================================================
+
+    def save_frame_version(
+        self, project_id: str, frame_id: str, image_data: bytes,
+        prompt: str = "", healing_notes: str = "",
+    ) -> dict:
+        """Save a new version of a frame."""
+        # Get current version count
+        result = (
+            self.client.table("frame_versions")
+            .select("version_number")
+            .eq("project_id", project_id)
+            .eq("frame_id", frame_id)
+            .order("version_number", desc=True)
+            .limit(1)
+            .execute()
+        )
+        next_version = (result.data[0]["version_number"] + 1) if result.data else 1
+
+        # Upload image to storage
+        filename = f"versions/{frame_id}_v{next_version}.png"
+        storage_path = self.storage.upload_image("checkpoints", project_id, filename, image_data)
+
+        # Insert version record
+        version_result = (
+            self.client.table("frame_versions")
+            .insert({
+                "project_id": project_id,
+                "frame_id": frame_id,
+                "version_number": next_version,
+                "image_storage_path": storage_path,
+                "prompt_snapshot": prompt,
+                "healing_notes": healing_notes,
+                "file_size_bytes": len(image_data),
+            })
+            .execute()
+        )
+        return version_result.data[0] if version_result.data else {}
+
+    def get_frame_versions(self, project_id: str, frame_id: str = None) -> list[dict]:
+        """Get frame versions, optionally filtered by frame_id."""
+        query = (
+            self.client.table("frame_versions")
+            .select("*")
+            .eq("project_id", project_id)
+        )
+        if frame_id:
+            query = query.eq("frame_id", frame_id)
+
+        result = query.order("created_at", desc=True).execute()
+        versions = result.data or []
+
+        # Add signed URLs
+        for v in versions:
+            if v.get("image_storage_path"):
+                v["image_url"] = self.storage.get_signed_url("checkpoints", v["image_storage_path"])
+
+        return versions
+
+    # =========================================================================
+    # PIPELINE RUNS
+    # =========================================================================
+
+    def create_pipeline_run(
+        self, project_id: str, pipeline_type: str, stages: list[dict] = None,
+    ) -> str:
+        """Create a new pipeline run record. Returns the run ID."""
+        result = (
+            self.client.table("pipeline_runs")
+            .insert({
+                "project_id": project_id,
+                "pipeline_type": pipeline_type,
+                "status": "initializing",
+                "progress": 0.0,
+                "stages": stages or [],
+                "logs": [],
+            })
+            .execute()
+        )
+        return result.data[0]["id"] if result.data else ""
+
+    def update_pipeline_run(self, run_id: str, updates: dict) -> bool:
+        """Update pipeline run status/progress."""
+        self.client.table("pipeline_runs").update(updates).eq("id", run_id).execute()
+        return True
+
+    def add_pipeline_log(self, run_id: str, message: str) -> bool:
+        """Append a log message to a pipeline run."""
+        # Get current logs
+        result = (
+            self.client.table("pipeline_runs")
+            .select("logs")
+            .eq("id", run_id)
+            .maybe_single()
+            .execute()
+        )
+        if result.data:
+            logs = result.data.get("logs", [])
+            logs.append(f"[{datetime.now().strftime('%H:%M:%S')}] {message}")
+            self.client.table("pipeline_runs").update({"logs": logs}).eq("id", run_id).execute()
+        return True
+
+    def get_pipeline_status(self, run_id: str) -> Optional[dict]:
+        """Get pipeline run status."""
+        result = (
+            self.client.table("pipeline_runs")
+            .select("*")
+            .eq("id", run_id)
+            .maybe_single()
+            .execute()
+        )
+        return result.data
+
+    def get_active_pipelines(self, project_id: str = None) -> list[dict]:
+        """Get active (non-completed) pipeline runs."""
+        query = (
+            self.client.table("pipeline_runs")
+            .select("*")
+            .in_("status", ["initializing", "running"])
+        )
+        if project_id:
+            query = query.eq("project_id", project_id)
+
+        result = query.order("started_at", desc=True).execute()
+        return result.data or []
+
+    def complete_pipeline_run(self, run_id: str, error: str = None) -> bool:
+        """Mark a pipeline run as complete or errored."""
+        updates = {
+            "completed_at": datetime.now().isoformat(),
+        }
+        if error:
+            updates["status"] = "error"
+            updates["error"] = error
+        else:
+            updates["status"] = "complete"
+            updates["progress"] = 1.0
+
+        self.client.table("pipeline_runs").update(updates).eq("id", run_id).execute()
+        return True
+
+    # =========================================================================
+    # STORYBOARD HELPERS (for building frame responses with image URLs)
+    # =========================================================================
+
+    def get_storyboard_frames(self, project_id: str) -> dict:
+        """Get storyboard frames with image URLs for the frontend."""
+        prompts = self.get_prompts(project_id)
+        visual_script = self.get_visual_script(project_id)
+
+        # Get list of generated frame images
+        generated_files = set(self.storage.list_files("storyboard", project_id))
+
+        frames = []
+        for prompt in prompts:
+            frame_id = prompt.get("frame_id", "")
+            clean_id = frame_id.strip("[]")
+            parts = clean_id.split(".")
+            scene_num = int(parts[0]) if parts else 1
+            frame_num = int(parts[1]) if len(parts) > 1 else 1
+            camera = parts[2] if len(parts) > 2 else "cA"
+
+            # Check if image exists in storage
+            filename = f"{clean_id}.png"
+            has_image = filename in generated_files
+
+            image_url = None
+            if has_image:
+                image_url = self.storage.get_signed_url(
+                    "storyboard", f"{project_id}/{filename}"
+                )
+
+            frames.append({
+                "id": frame_id,
+                "scene": scene_num,
+                "frame": frame_num,
+                "camera": camera,
+                "prompt": prompt.get("prompt", ""),
+                "imagePath": image_url,
+                "tags": self._extract_tags(prompt),
+                "camera_notation": prompt.get("shot_type", "MS"),
+                "characters": prompt.get("characters", []),
+                "generated": prompt.get("generated", has_image),
+                "word_count": prompt.get("word_count", len(prompt.get("prompt", "").split())),
+            })
+
+        return {
+            "frames": frames,
+            "visual_script": visual_script if visual_script.get("scenes") else None,
+        }
+
+    @staticmethod
+    def _extract_tags(prompt: dict) -> list[str]:
+        """Extract all tags from a prompt."""
+        tags = []
+        characters = prompt.get("characters", [])
+        if isinstance(characters, list):
+            tags.extend(characters)
+        if prompt.get("location"):
+            tags.append(prompt.get("location"))
+        return tags

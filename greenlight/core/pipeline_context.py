@@ -1,0 +1,228 @@
+"""
+Pipeline Context adapter for Project Greenlight.
+
+Creates a temporary filesystem that mirrors the project directory structure.
+Syncs data from Supabase before pipeline execution and uploads results after.
+
+This adapter allows ALL existing pipeline code to run unchanged - they still
+use Path(project_path) for file I/O, but the path points to a temp directory.
+"""
+
+import json
+import shutil
+import tempfile
+from pathlib import Path
+
+from greenlight.core.dal import DAL
+from greenlight.core.storage_service import StorageService
+
+
+class PipelineContext:
+    """
+    Manages a temporary project directory for pipeline execution.
+
+    Usage:
+        ctx = PipelineContext(project_id, supabase_client)
+        await ctx.setup(needed=["world_bible/pitch.md", "world_bible/world_config.json"])
+
+        # Pipeline runs against temp directory
+        pipeline = WriterPipeline(project_path=ctx.project_path, ...)
+        result = await pipeline.run()
+
+        # Sync results back to Supabase
+        await ctx.sync_back(outputs=["world_bible/world_config.json"])
+        await ctx.cleanup()
+    """
+
+    def __init__(self, project_id: str, client):
+        self.project_id = project_id
+        self.dal = DAL(client)
+        self.storage = StorageService(client)
+        self.temp_dir: Path | None = None
+
+    @property
+    def project_path(self) -> Path:
+        """Return the temp directory path (drop-in replacement for project_path)."""
+        if self.temp_dir is None:
+            raise RuntimeError("PipelineContext not set up. Call setup() first.")
+        return self.temp_dir
+
+    async def setup(self, needed: list[str] = None):
+        """
+        Create temp directory and download needed files from Supabase.
+
+        Args:
+            needed: List of relative file paths the pipeline needs.
+                    e.g., ["world_bible/pitch.md", "world_bible/world_config.json"]
+        """
+        self.temp_dir = Path(tempfile.mkdtemp(prefix=f"gl_{self.project_id[:8]}_"))
+
+        # Create standard directory structure
+        for subdir in [
+            "world_bible", "scripts", "storyboard", "references",
+            "storyboard_output/generated", "outlines", "ingestion",
+            "checkpoints",
+        ]:
+            (self.temp_dir / subdir).mkdir(parents=True, exist_ok=True)
+
+        if not needed:
+            return
+
+        # Download each needed file
+        for file_path in needed:
+            await self._download_file(file_path)
+
+    async def _download_file(self, relative_path: str):
+        """Download a file from Supabase to the temp directory."""
+        target = self.temp_dir / relative_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        # Map file paths to DAL methods
+        if relative_path == "world_bible/pitch.md":
+            content = self.dal.get_pitch(self.project_id)
+            target.write_text(content, encoding="utf-8")
+
+        elif relative_path == "world_bible/world_config.json":
+            config = self.dal.get_world_config(self.project_id)
+            # Remove computed imagePath fields
+            for entity_type in ["characters", "locations", "props"]:
+                for entity in config.get(entity_type, []):
+                    entity.pop("imagePath", None)
+            target.write_text(json.dumps(config, indent=2), encoding="utf-8")
+
+        elif relative_path == "outlines/outline_variants.json":
+            data = self.dal.get_outlines(self.project_id)
+            # Extract just the variants data
+            target.write_text(json.dumps(data.get("variants", {}), indent=2), encoding="utf-8")
+
+        elif relative_path == "outlines/confirmed_outline.json":
+            data = self.dal.get_confirmed_outline(self.project_id)
+            if data:
+                target.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        elif relative_path == "storyboard/visual_script.json":
+            script = self.dal.get_visual_script(self.project_id)
+            target.write_text(json.dumps(script, indent=2), encoding="utf-8")
+
+        elif relative_path == "storyboard/prompts.json":
+            prompts = self.dal.get_prompts(self.project_id)
+            target.write_text(json.dumps(prompts, indent=2), encoding="utf-8")
+
+        elif relative_path == "ingestion/confirmed_entities.json":
+            entities = self.dal.get_confirmed_entities(self.project_id)
+            target.write_text(json.dumps(entities, indent=2), encoding="utf-8")
+
+        elif relative_path == "ingestion/extracted_entities.json":
+            data = self.dal.get_ingestion_data(self.project_id)
+            target.write_text(json.dumps(data.get("extracted_entities", {}), indent=2), encoding="utf-8")
+
+        elif relative_path.startswith("references/"):
+            # Download reference image from storage
+            filename = Path(relative_path).name
+            try:
+                image_data = self.storage.download_image(
+                    "references", f"{self.project_id}/{filename}"
+                )
+                target.write_bytes(image_data)
+            except Exception:
+                pass  # Reference might not exist yet
+
+    async def download_all_references(self):
+        """Download all reference images for the project."""
+        files = self.storage.list_files("references", self.project_id)
+        for filename in files:
+            try:
+                image_data = self.storage.download_image(
+                    "references", f"{self.project_id}/{filename}"
+                )
+                target = self.temp_dir / "references" / filename
+                target.write_bytes(image_data)
+            except Exception:
+                pass
+
+    async def sync_back(self, outputs: list[str] = None):
+        """
+        Upload output files from temp directory back to Supabase.
+
+        Args:
+            outputs: List of relative file paths the pipeline produced.
+        """
+        if not outputs or self.temp_dir is None:
+            return
+
+        for file_path in outputs:
+            await self._upload_file(file_path)
+
+    async def _upload_file(self, relative_path: str):
+        """Upload a file from temp directory to Supabase."""
+        source = self.temp_dir / relative_path
+
+        if not source.exists():
+            return
+
+        # Map file paths to DAL methods
+        if relative_path == "world_bible/world_config.json":
+            config = json.loads(source.read_text(encoding="utf-8"))
+            self.dal.save_world_config(self.project_id, config)
+
+        elif relative_path == "scripts/script.md":
+            # Script is informational, saved as part of world config or separately
+            pass
+
+        elif relative_path == "outlines/outline_variants.json":
+            data = json.loads(source.read_text(encoding="utf-8"))
+            self.dal.save_outlines(self.project_id, {"variants": data, "status": "draft"})
+
+        elif relative_path == "outlines/confirmed_outline.json":
+            data = json.loads(source.read_text(encoding="utf-8"))
+            self.dal.save_confirmed_outline(self.project_id, data)
+
+        elif relative_path == "storyboard/visual_script.json":
+            script = json.loads(source.read_text(encoding="utf-8"))
+            self.dal.save_visual_script(self.project_id, script)
+
+        elif relative_path == "storyboard/prompts.json":
+            prompts = json.loads(source.read_text(encoding="utf-8"))
+            self.dal.save_prompts(self.project_id, prompts)
+
+        elif relative_path == "ingestion/extracted_entities.json":
+            data = json.loads(source.read_text(encoding="utf-8"))
+            self.dal.save_extracted_entities(self.project_id, data)
+
+        elif relative_path == "ingestion/confirmed_entities.json":
+            data = json.loads(source.read_text(encoding="utf-8"))
+            self.dal.save_confirmed_entities(self.project_id, data)
+
+        elif relative_path == "ingestion/chunks.json":
+            chunks = json.loads(source.read_text(encoding="utf-8"))
+            self.dal.save_chunks(self.project_id, chunks)
+
+    async def sync_generated_images(self):
+        """Upload all generated storyboard images from temp directory to storage."""
+        gen_dir = self.temp_dir / "storyboard_output" / "generated"
+        if not gen_dir.exists():
+            return
+
+        for image_file in gen_dir.glob("*.png"):
+            image_data = image_file.read_bytes()
+            self.storage.upload_image(
+                "storyboard", self.project_id, image_file.name, image_data
+            )
+
+    async def sync_reference_images(self):
+        """Upload all reference images from temp directory to storage."""
+        refs_dir = self.temp_dir / "references"
+        if not refs_dir.exists():
+            return
+
+        for image_file in refs_dir.glob("*.png"):
+            image_data = image_file.read_bytes()
+            self.storage.upload_image(
+                "references", self.project_id, image_file.name, image_data
+            )
+
+    async def cleanup(self):
+        """Remove the temporary directory."""
+        if self.temp_dir and self.temp_dir.exists():
+            shutil.rmtree(self.temp_dir, ignore_errors=True)
+            self.temp_dir = None

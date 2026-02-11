@@ -98,6 +98,14 @@ class Settings(BaseSettings):
     default_llm: str = "grok-4-1-fast"  # Primary: Grok 4.1 Fast
     default_image_model: str = "flux_2_pro"  # Primary: FLUX 2 Pro (high quality)
 
+    # Supabase
+    supabase_url: str = Field(default="", alias="SUPABASE_URL")
+    supabase_anon_key: str = Field(default="", alias="SUPABASE_ANON_KEY")
+    supabase_service_key: str = Field(default="", alias="SUPABASE_SERVICE_KEY")
+
+    # Frontend URL (for CORS in production)
+    frontend_url: str = Field(default="", alias="FRONTEND_URL")
+
     # Paths - default to /projects inside the program's root directory
     projects_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent.parent / "projects")
 
@@ -128,6 +136,7 @@ class Settings(BaseSettings):
             "xai": bool(self.xai_api_key),
             "together": bool(self.together_api_key),
             "replicate": bool(self.replicate_api_token),
+            "supabase": bool(self.supabase_url and self.supabase_anon_key),
         }
 
 

@@ -4,6 +4,7 @@ FastAPI application for Project Greenlight.
 Simple, clean API with the essential endpoints for the frontend.
 """
 
+import os
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,9 +22,13 @@ app = FastAPI(
 )
 
 # CORS middleware for frontend
+_cors_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+if settings.frontend_url:
+    _cors_origins.append(settings.frontend_url)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

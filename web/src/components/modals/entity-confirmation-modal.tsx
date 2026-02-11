@@ -90,7 +90,7 @@ export function EntityConfirmationModal({
   onOpenChange,
   onConfirmComplete
 }: EntityConfirmationModalProps) {
-  const { projectPath } = useStore();
+  const { projectId } = useStore();
   const {
     addPipelineProcess,
     updatePipelineProcess,
@@ -130,14 +130,14 @@ export function EntityConfirmationModal({
 
   // Load extracted entities
   const loadEntities = useCallback(async () => {
-    if (!projectPath) return;
+    if (!projectId) return;
 
     setLoading(true);
     setError(null);
 
     try {
       const data = await fetchAPI<ExtractedEntitiesData>(
-        `/api/ingestion/entities/${encodeURIComponent(projectPath)}`
+        `/api/ingestion/entities/${projectId}`
       );
 
       // Process entities with default selection (all selected)
@@ -161,7 +161,7 @@ export function EntityConfirmationModal({
     } finally {
       setLoading(false);
     }
-  }, [projectPath]);
+  }, [projectId]);
 
   useEffect(() => {
     if (open) {
@@ -263,7 +263,7 @@ export function EntityConfirmationModal({
 
   // Confirm entities and start world builder
   const handleConfirm = async () => {
-    if (!projectPath) return;
+    if (!projectId) return;
 
     setIsConfirming(true);
 
@@ -307,7 +307,7 @@ export function EntityConfirmationModal({
       await fetchAPI('/api/ingestion/confirm-entities', {
         method: 'POST',
         body: JSON.stringify({
-          project_path: projectPath,
+          project_id: projectId,
           entities: confirmedEntities,
         }),
       });
@@ -332,7 +332,7 @@ export function EntityConfirmationModal({
         {
           method: 'POST',
           body: JSON.stringify({
-            project_path: projectPath,
+            project_id: projectId,
             visual_style: 'live_action',
           }),
         }

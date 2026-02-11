@@ -53,7 +53,7 @@ const LLM_OPTIONS = [
 ];
 
 export function WriterModal({ open, onOpenChange }: WriterModalProps) {
-  const { projectPath } = useStore();
+  const { projectId } = useStore();
   const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
   const [activeTab, setActiveTab] = useState('pitch');
   const [isRunning, setIsRunning] = useState(false);
@@ -88,23 +88,23 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
 
   // Load data when modal opens
   useEffect(() => {
-    if (open && projectPath) {
+    if (open && projectId) {
       loadPitchData();
       loadStyleData();
       loadPresets();
     }
-  }, [open, projectPath]);
+  }, [open, projectId]);
 
   const loadPitchData = async () => {
     try {
-      const data = await fetchAPI<PitchData>(`/api/writer/${encodeURIComponent(projectPath)}/pitch`);
+      const data = await fetchAPI<PitchData>(`/api/writer/${projectId}/pitch`);
       setPitch(data);
     } catch (e) { console.error('Failed to load pitch:', e); }
   };
 
   const loadStyleData = async () => {
     try {
-      const data = await fetchAPI<{ visual_style?: string; style_notes?: string }>(`/api/writer/${encodeURIComponent(projectPath)}/style`);
+      const data = await fetchAPI<{ visual_style?: string; style_notes?: string }>(`/api/writer/${projectId}/style`);
       setVisualStyle(data.visual_style || 'live_action');
       setStyleNotes(data.style_notes || '');
     } catch (e) { console.error('Failed to load style:', e); }
@@ -118,7 +118,7 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
   };
 
   const handleRun = async () => {
-    if (!projectPath) return;
+    if (!projectId) return;
     setIsRunning(true);
     setProgress(0);
     setLogs([]);
@@ -145,7 +145,7 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
       const response = await fetchAPI<{ pipeline_id?: string }>('/api/writer/run', {
         method: 'POST',
         body: JSON.stringify({
-          project_path: projectPath,
+          project_id: projectId,
           llm: selectedLLM,
           media_type: selectedPreset,
           visual_style: visualStyle,
@@ -395,7 +395,7 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
             <button onClick={() => onOpenChange(false)} className="px-4 py-2 text-sm bg-gray-700 hover:bg-gray-600 border border-gray-600 rounded-md font-medium text-white transition-colors">
               Cancel
             </button>
-            <button onClick={handleRun} disabled={isRunning || !projectPath}
+            <button onClick={handleRun} disabled={isRunning || !projectId}
               className="px-4 py-2 text-sm bg-green-600 hover:bg-green-500 border border-green-500 rounded-md font-medium text-white flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
               {isRunning ? <><Loader2 className="w-4 h-4 animate-spin" /> Running...</> : <><Play className="w-4 h-4" /> Run Pipeline</>}
             </button>

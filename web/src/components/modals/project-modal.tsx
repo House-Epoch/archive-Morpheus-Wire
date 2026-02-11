@@ -14,7 +14,7 @@ interface NewProjectModalProps {
 }
 
 export function NewProjectModal({ open, onOpenChange, onProjectCreated }: NewProjectModalProps) {
-  const { setProjectPath, setCurrentProject } = useStore();
+  const { setProjectId, setCurrentProject } = useStore();
   const [name, setName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -25,24 +25,24 @@ export function NewProjectModal({ open, onOpenChange, onProjectCreated }: NewPro
     setError(null);
 
     try {
-      const response = await fetchAPI<{ success: boolean; project_path?: string; name?: string }>('/api/projects/create', {
+      const response = await fetchAPI<{ success: boolean; id?: string; name?: string }>('/api/projects', {
         method: 'POST',
         body: JSON.stringify({
           name: name.trim()
         })
       });
 
-      if (response.project_path) {
-        setProjectPath(response.project_path);
+      if (response.id) {
+        setProjectId(response.id);
         setCurrentProject({
           name: response.name || name.trim(),
-          path: response.project_path
+          id: response.id
         });
         setName('');
         onOpenChange(false);
         onProjectCreated?.();
       } else {
-        setError('No project path returned from server');
+        setError('No project ID returned from server');
       }
     } catch (e) {
       console.error('Failed to create project:', e);

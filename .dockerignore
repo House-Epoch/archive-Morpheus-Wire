@@ -1,0 +1,16 @@
+__pycache__
+*.pyc
+.git
+.env
+.env.local
+node_modules
+web/node_modules
+web/.next
+_CONTEXT
+_SESSIONS
+_OPERATIONS
+*.bat
+*.ps1
+*.txt
+supabase/
+.claude/

@@ -21,7 +21,7 @@ interface ReferenceModalProps {
   tag: string;
   name: string;
   tagType: string;
-  projectPath: string;
+  projectId: string;
   onRefresh?: () => void;
 }
 
@@ -41,7 +41,7 @@ export function ReferenceModal({
   tag,
   name,
   tagType,
-  projectPath,
+  projectId,
   onRefresh
 }: ReferenceModalProps) {
   const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
@@ -82,12 +82,12 @@ export function ReferenceModal({
   ];
 
   const loadReferences = async () => {
-    if (!projectPath || !tag) return;
+    if (!projectId || !tag) return;
     setLoading(true);
     setError(null);
     try {
       const data = await fetchAPI<{ images: ReferenceImage[] }>(
-        `/api/projects/${encodeURIComponent(projectPath)}/references/${encodeURIComponent(tag)}`
+        `/api/projects/${projectId}/references/${encodeURIComponent(tag)}`
       );
       // Parse direction from filename for location images
       const imagesWithDirection = (data.images || []).map(img => {
@@ -113,7 +113,7 @@ export function ReferenceModal({
     if (open) {
       loadReferences();
     }
-  }, [open, projectPath, tag]);
+  }, [open, projectId, tag]);
 
   const uploadFile = async (file: File) => {
     if (!ALLOWED_TYPES.includes(file.type)) {
@@ -129,7 +129,7 @@ export function ReferenceModal({
       formData.append('file', file);
 
       const response = await fetch(
-        `${API_BASE_URL}/api/projects/path-data/references/upload?path=${encodeURIComponent(projectPath)}&tag=${encodeURIComponent(tag)}`,
+        `${API_BASE_URL}/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(tag)}`,
         {
           method: 'POST',
           body: formData,
@@ -183,12 +183,12 @@ export function ReferenceModal({
     if (files && files.length > 0) {
       uploadFile(files[0]);
     }
-  }, [projectPath, tag]);
+  }, [projectId, tag]);
 
   const handleSetKeyReference = async (imagePath: string) => {
     setSettingKey(imagePath);
     try {
-      await fetchAPI(`/api/projects/${encodeURIComponent(projectPath)}/references/${encodeURIComponent(tag)}/set-key`, {
+      await fetchAPI(`/api/projects/${projectId}/references/${encodeURIComponent(tag)}/set-key`, {
         method: 'POST',
         body: JSON.stringify({ imagePath })
       });
@@ -224,7 +224,7 @@ export function ReferenceModal({
       updatePipelineProcess(localProcessId, { status: 'running' });
 
       const result = await fetchAPI<{ success: boolean; message: string; process_id?: string }>(
-        `/api/projects/${encodeURIComponent(projectPath)}/references/${encodeURIComponent(tag)}/generate-sheet`,
+        `/api/projects/${projectId}/references/${encodeURIComponent(tag)}/generate-sheet`,
         {
           method: 'POST',
           body: JSON.stringify({ imagePath, model: selectedModel })
@@ -263,7 +263,7 @@ export function ReferenceModal({
           logs: string[];
           output_path?: string;
           error?: string;
-        }>(`/api/projects/${encodeURIComponent(projectPath)}/image-generation/status/${backendProcessId}`);
+        }>(`/api/projects/${projectId}/image-generation/status/${backendProcessId}`);
 
         // Check again after async call
         if (!pollingActiveRef.current) return;
@@ -338,7 +338,7 @@ export function ReferenceModal({
       updatePipelineProcess(localProcessId, { status: 'running' });
 
       const result = await fetchAPI<{ success: boolean; message: string; process_id?: string }>(
-        `/api/projects/${encodeURIComponent(projectPath)}/references/${encodeURIComponent(tag)}/generate`,
+        `/api/projects/${projectId}/references/${encodeURIComponent(tag)}/generate`,
         {
           method: 'POST',
           body: JSON.stringify({ model: selectedModel })
@@ -385,7 +385,7 @@ export function ReferenceModal({
       updatePipelineProcess(localProcessId, { status: 'running' });
 
       const result = await fetchAPI<{ success: boolean; message: string; process_id?: string }>(
-        `/api/projects/${encodeURIComponent(projectPath)}/references/${encodeURIComponent(tag)}/generate-directions`,
+        `/api/projects/${projectId}/references/${encodeURIComponent(tag)}/generate-directions`,
         {
           method: 'POST',
           body: JSON.stringify({ model: selectedModel })

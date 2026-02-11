@@ -117,7 +117,7 @@ interface ContinuityBatchReport {
 }
 
 interface ContinuityReport {
-  project_path: string;
+  project_id: string;
   total_frames: number;
   batches_analyzed: number;
   overall_consistency_score: number;
@@ -217,7 +217,7 @@ export function StoryboardView() {
     setActionLoading(frameId);
     try {
       const result = await fetchAPI<{ success: boolean; error?: string }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard/frame/update-prompt`,
+        `/api/projects/${currentProject.id}/storyboard/frame/update-prompt`,
         { method: 'POST', body: JSON.stringify({ frame_id: frameId, prompt: newPrompt }) }
       );
       if (result.success) {
@@ -242,7 +242,7 @@ export function StoryboardView() {
     setActionLoading(frameId);
     try {
       const result = await fetchAPI<{ success: boolean; error?: string; message?: string }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard/frame/regenerate`,
+        `/api/projects/${currentProject.id}/storyboard/frame/regenerate`,
         { method: 'POST', body: JSON.stringify({ frame_id: frameId }) }
       );
       if (result.success) {
@@ -267,7 +267,7 @@ export function StoryboardView() {
     setActionLoading(frameId);
     try {
       const result = await fetchAPI<{ success: boolean; error?: string; frame_id?: string }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard/frame/add-camera`,
+        `/api/projects/${currentProject.id}/storyboard/frame/add-camera`,
         { method: 'POST', body: JSON.stringify({ frame_id: frameId, prompt }) }
       );
       if (result.success) {
@@ -290,7 +290,7 @@ export function StoryboardView() {
     setActionLoading(frameId);
     try {
       const result = await fetchAPI<{ success: boolean; error?: string }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard/frame/${encodeURIComponent(frameId)}`,
+        `/api/projects/${currentProject.id}/storyboard/frame/${encodeURIComponent(frameId)}`,
         { method: 'DELETE' }
       );
       if (result.success) {
@@ -324,7 +324,7 @@ export function StoryboardView() {
         {
           method: 'POST',
           body: JSON.stringify({
-            project_path: currentProject.path,
+            project_id: currentProject.id,
             frame_id: frameId,
             prompt: prompt,
             model: "nano_banana_pro",
@@ -365,7 +365,7 @@ export function StoryboardView() {
         {
           method: 'POST',
           body: JSON.stringify({
-            project_path: currentProject.path,
+            project_id: currentProject.id,
             frame_id: selectedFrame.id,
             edit_instruction: imageEditInstruction,
             model: "nano_banana_pro",
@@ -411,7 +411,7 @@ export function StoryboardView() {
         {
           method: 'POST',
           body: JSON.stringify({
-            project_path: currentProject.path,
+            project_id: currentProject.id,
             frame_ids: [], // Empty = all frames
             batch_size: 8,
           })
@@ -441,7 +441,7 @@ export function StoryboardView() {
         report?: ContinuityReport;
         message?: string;
       }>(
-        `/api/pipelines/continuity-report/${encodeURIComponent(currentProject.path)}?latest=true`
+        `/api/pipelines/continuity-report/${currentProject.id}?latest=true`
       );
 
       if (result.success && result.report) {
@@ -470,10 +470,10 @@ export function StoryboardView() {
     try {
       const [checkpointData, versionData] = await Promise.all([
         fetchAPI<{ checkpoints: Checkpoint[]; storage: StorageStats }>(
-          `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard/checkpoints`
+          `/api/projects/${currentProject.id}/storyboard/checkpoints`
         ),
         fetchAPI<{ frames: Record<string, FrameVersion[]> }>(
-          `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard/versions`
+          `/api/projects/${currentProject.id}/storyboard/versions`
         )
       ]);
       setCheckpoints(checkpointData.checkpoints || []);
@@ -495,7 +495,7 @@ export function StoryboardView() {
     setVersionLoading(true);
     try {
       const result = await fetchAPI<{ success: boolean; checkpoint: Checkpoint }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard/checkpoints/create`,
+        `/api/projects/${currentProject.id}/storyboard/checkpoints/create`,
         { method: 'POST', body: JSON.stringify({ name, description }) }
       );
       if (result.success) {
@@ -516,7 +516,7 @@ export function StoryboardView() {
     setVersionLoading(true);
     try {
       const result = await fetchAPI<{ success: boolean; error?: string }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard/checkpoints/restore`,
+        `/api/projects/${currentProject.id}/storyboard/checkpoints/restore`,
         { method: 'POST', body: JSON.stringify({ checkpoint_id: checkpointId }) }
       );
       if (result.success) {
@@ -540,7 +540,7 @@ export function StoryboardView() {
     setVersionLoading(true);
     try {
       const result = await fetchAPI<{ success: boolean; error?: string }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard/versions/restore`,
+        `/api/projects/${currentProject.id}/storyboard/versions/restore`,
         { method: 'POST', body: JSON.stringify({ frame_id: frameId, version_id: versionId }) }
       );
       if (result.success) {
@@ -563,7 +563,7 @@ export function StoryboardView() {
 
     try {
       const result = await fetchAPI<{ success: boolean }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard/checkpoints/${encodeURIComponent(checkpointId)}`,
+        `/api/projects/${currentProject.id}/storyboard/checkpoints/${encodeURIComponent(checkpointId)}`,
         { method: 'DELETE' }
       );
       if (result.success) {
@@ -649,7 +649,7 @@ export function StoryboardView() {
     setError(null);
     try {
       const data = await fetchAPI<{ frames: Frame[]; visual_script?: VisualScriptData }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard`
+        `/api/projects/${currentProject.id}/storyboard`
       );
 
       // Merge frame data with visual_script metadata
@@ -1064,7 +1064,7 @@ export function StoryboardView() {
                             >
                               <div className="aspect-video bg-black relative">
                                 <img
-                                  src={`${API_BASE_URL}/api/projects/${encodeURIComponent(currentProject?.path || '')}/storyboard/versions/image/${encodeURIComponent(version.version_id)}?thumbnail=true`}
+                                  src={`${API_BASE_URL}/api/projects/${currentProject?.id || ''}/storyboard/versions/image/${encodeURIComponent(version.version_id)}?thumbnail=true`}
                                   alt={`Version ${version.iteration}`}
                                   className="w-full h-full object-contain"
                                 />

@@ -620,7 +620,7 @@ export function OutlineModal({
   onOpenChange,
   onConfirmComplete,
 }: OutlineModalProps) {
-  const { projectPath } = useStore();
+  const { projectId } = useStore();
   const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
 
   const [loading, setLoading] = useState(true);
@@ -657,14 +657,14 @@ export function OutlineModal({
 
   // Load existing outlines
   const loadOutlines = useCallback(async () => {
-    if (!projectPath) return;
+    if (!projectId) return;
 
     setLoading(true);
     setError(null);
 
     try {
       const response = await fetchAPI<{ success: boolean; data?: OutlineData; error?: string }>(
-        `/api/pipelines/outlines/${encodeURIComponent(projectPath)}`
+        `/api/pipelines/outlines/${projectId}`
       );
 
       if (response.success && response.data) {
@@ -681,7 +681,7 @@ export function OutlineModal({
     } finally {
       setLoading(false);
     }
-  }, [projectPath]);
+  }, [projectId]);
 
   useEffect(() => {
     if (open) {
@@ -691,7 +691,7 @@ export function OutlineModal({
 
   // Generate new outlines
   const handleGenerate = async () => {
-    if (!projectPath) return;
+    if (!projectId) return;
 
     setGenerating(true);
     setError(null);
@@ -717,7 +717,7 @@ export function OutlineModal({
         '/api/pipelines/outline-generator',
         {
           method: 'POST',
-          body: JSON.stringify({ project_path: projectPath }),
+          body: JSON.stringify({ project_id: projectId }),
         }
       );
 
@@ -947,12 +947,12 @@ export function OutlineModal({
 
   // Save beats to backend
   const saveBeats = async (beats: string[]) => {
-    if (!projectPath) return;
+    if (!projectId) return;
 
     try {
       await fetchAPI('/api/pipelines/outlines/update-beats', {
         method: 'POST',
-        body: JSON.stringify({ project_path: projectPath, beats }),
+        body: JSON.stringify({ project_id: projectId, beats }),
       });
     } catch (err) {
       console.error('Failed to save beats:', err);
@@ -961,7 +961,7 @@ export function OutlineModal({
 
   // Confirm and proceed
   const handleConfirm = async () => {
-    if (!projectPath || customBeats.length === 0) return;
+    if (!projectId || customBeats.length === 0) return;
 
     setIsConfirming(true);
 
@@ -970,7 +970,7 @@ export function OutlineModal({
         '/api/pipelines/outlines/confirm',
         {
           method: 'POST',
-          body: JSON.stringify({ project_path: projectPath }),
+          body: JSON.stringify({ project_id: projectId }),
         }
       );
 

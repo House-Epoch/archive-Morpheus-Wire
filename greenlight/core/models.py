@@ -265,7 +265,8 @@ class PipelineStatus(BaseModel):
 
 class PipelineRequest(BaseModel):
     """Request to start a pipeline."""
-    project_path: str
+    project_id: str
+    project_path: str = ""  # Deprecated, kept for backwards compat
     image_model: str = "seedream"
     max_frames: Optional[int] = None
     media_type: str = "standard"
@@ -282,7 +283,6 @@ class PipelineResponse(BaseModel):
 class ProjectCreateRequest(BaseModel):
     """Request to create a new project."""
     name: str
-    path: Optional[str] = None
     visual_style: str = "live_action"
     media_type: str = "standard"
     pitch: str = ""  # Initial pitch text
@@ -290,13 +290,13 @@ class ProjectCreateRequest(BaseModel):
 
 class ProjectResponse(BaseModel):
     """Response with project information."""
+    id: str
     name: str
-    path: str
     created_at: str
     last_modified: str
     has_pitch: bool = False
     has_world_config: bool = False
-    has_story_outline: bool = False
+    has_script: bool = False
     has_visual_script: bool = False
     has_storyboard: bool = False
 
@@ -363,7 +363,8 @@ class EntityConfirmation(BaseModel):
 
 class ConfirmEntitiesRequest(BaseModel):
     """Request to confirm entities after ingestion."""
-    project_path: str
+    project_id: str
+    project_path: str = ""  # Deprecated
     entities: list[EntityConfirmation]
 
 
@@ -439,14 +440,14 @@ class ReferenceImage(BaseModel):
 
 class GenerateReferenceRequest(BaseModel):
     """Request to generate a reference image."""
-    project_path: str
+    project_id: str
     entity_tag: str
     entity_type: str  # character, location, prop
 
 
 class UploadReferenceRequest(BaseModel):
     """Request to upload a reference image replacement."""
-    project_path: str
+    project_id: str
     entity_tag: str
     entity_type: str
 

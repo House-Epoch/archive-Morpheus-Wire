@@ -1,51 +1,50 @@
 """
 Images API router.
 
-Serves generated images and reference images.
+Serves images via Supabase Storage signed URL redirects.
 """
 
-from pathlib import Path
+from fastapi import APIRouter, Depends
+from fastapi.responses import RedirectResponse
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from greenlight.core.auth import get_current_user, UserContext
+from greenlight.core.supabase_client import get_user_client
+from greenlight.core.storage_service import StorageService
 
 router = APIRouter()
 
 
-@router.get("/{path:path}")
-async def get_image(path: str):
-    """Serve an image file.
+@router.get("/references/{project_id}/{filename}")
+async def get_reference_image(
+    project_id: str,
+    filename: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """Redirect to signed URL for a reference image."""
+    storage = StorageService(get_user_client(user.access_token))
+    signed_url = storage.get_signed_url("references", f"{project_id}/{filename}")
+    return RedirectResponse(url=signed_url)
 
-    Supports serving:
-    - Generated storyboard frames
-    - Reference images
-    - Any image within a project directory
-    """
-    image_path = Path(path)
 
-    if not image_path.exists():
-        raise HTTPException(status_code=404, detail="Image not found")
+@router.get("/storyboard/{project_id}/{filename}")
+async def get_storyboard_image(
+    project_id: str,
+    filename: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """Redirect to signed URL for a storyboard frame."""
+    storage = StorageService(get_user_client(user.access_token))
+    signed_url = storage.get_signed_url("storyboard", f"{project_id}/{filename}")
+    return RedirectResponse(url=signed_url)
 
-    # Verify it's an image file
-    valid_extensions = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
-    if image_path.suffix.lower() not in valid_extensions:
-        raise HTTPException(status_code=400, detail="Invalid image type")
 
-    # Determine media type
-    media_types = {
-        ".png": "image/png",
-        ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".gif": "image/gif",
-        ".webp": "image/webp",
-    }
-    media_type = media_types.get(image_path.suffix.lower(), "image/png")
-
-    return FileResponse(
-        path=image_path,
-        media_type=media_type,
-        headers={
-            "Cache-Control": "max-age=3600",
-            "Access-Control-Allow-Origin": "*",
-        },
-    )
+@router.get("/checkpoints/{project_id}/{filename:path}")
+async def get_checkpoint_image(
+    project_id: str,
+    filename: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """Redirect to signed URL for a checkpoint/version image."""
+    storage = StorageService(get_user_client(user.access_token))
+    signed_url = storage.get_signed_url("checkpoints", f"{project_id}/{filename}")
+    return RedirectResponse(url=signed_url)

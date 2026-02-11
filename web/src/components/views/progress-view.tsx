@@ -107,7 +107,7 @@ function ProcessCard({ process }: { process: PipelineProcess }) {
       const cancelId = process.backendId || process.id;
       // Try unified cancel endpoint first, fall back to legacy
       await fetchAPI(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/image-generation/cancel/${cancelId}`,
+        `/api/projects/${currentProject.id}/image-generation/cancel/${cancelId}`,
         { method: 'POST' }
       );
       addProcessLog(process.id, "Cancellation requested...", "warning");

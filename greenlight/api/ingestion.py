@@ -2,9 +2,9 @@
 Ingestion API Router for Project Greenlight.
 
 Handles:
-- File uploads (documents, images, archives)
-- Ingestion pipeline execution
-- Entity confirmation
+- File uploads (documents, images, archives) to Supabase Storage
+- Ingestion pipeline execution via PipelineContext
+- Entity confirmation via DAL
 - World builder triggering
 
 TRACE: INGEST-001
@@ -12,16 +12,18 @@ TRACE: INGEST-001
 
 import asyncio
 import json
-import shutil
 import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, BackgroundTasks
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, Body
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 
+from greenlight.core.auth import get_current_user, UserContext
 from greenlight.core.config import settings
+from greenlight.core.dal import DAL
 from greenlight.core.ingestion import IngestionPipeline
 from greenlight.core.models import (
     ConfirmEntitiesRequest,
@@ -30,11 +32,48 @@ from greenlight.core.models import (
     EntityType,
     PipelineStage,
 )
+from greenlight.core.pipeline_context import PipelineContext
+from greenlight.core.storage_service import StorageService
+from greenlight.core.supabase_client import get_user_client, get_admin_client
 
 router = APIRouter()
 
-# Track running ingestion pipelines
-_running_pipelines: dict[str, dict] = {}
+
+# =============================================================================
+# REQUEST MODELS
+# =============================================================================
+
+class StartIngestionRequest(BaseModel):
+    project_id: str
+    pitch: Optional[str] = None
+
+
+class AddEntityRequest(BaseModel):
+    project_id: str
+    name: str
+    entity_type: str
+    tag: str
+
+
+class RemoveEntityRequest(BaseModel):
+    project_id: str
+    tag: str
+
+
+# =============================================================================
+# HELPERS
+# =============================================================================
+
+def _get_dal(user: UserContext) -> DAL:
+    """Create a DAL instance using the authenticated user's client."""
+    client = get_user_client(user.access_token)
+    return DAL(client)
+
+
+def _get_storage(user: UserContext) -> StorageService:
+    """Create a StorageService instance using the authenticated user's client."""
+    client = get_user_client(user.access_token)
+    return StorageService(client)
 
 
 # =============================================================================
@@ -43,24 +82,26 @@ _running_pipelines: dict[str, dict] = {}
 
 @router.post("/upload")
 async def upload_files(
-    project_path: str = Form(...),
+    project_id: str = Body(..., embed=True),
     files: list[UploadFile] = File(...),
+    user: UserContext = Depends(get_current_user),
 ):
     """
-    Upload files to a project for ingestion.
+    Upload files to Supabase Storage for ingestion.
 
     Supported formats:
     - Documents: .txt, .md, .pdf, .docx
     - Images: .png, .jpg, .jpeg, .gif, .webp
     - Archives: .zip (will be extracted)
     """
-    project_dir = Path(project_path)
-    if not project_dir.exists():
+    dal = _get_dal(user)
+
+    # Verify project exists and belongs to user
+    project = dal.get_project(project_id)
+    if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    # Create uploads directory
-    uploads_dir = project_dir / "uploads"
-    uploads_dir.mkdir(parents=True, exist_ok=True)
+    storage = StorageService(get_admin_client())
 
     uploaded_files = []
     errors = []
@@ -82,15 +123,33 @@ async def upload_files(
                 })
                 continue
 
-            # Save file
-            file_path = uploads_dir / file.filename
-            with open(file_path, "wb") as f:
-                content = await file.read()
-                f.write(content)
+            # Read file content
+            content = await file.read()
+
+            # Determine content type
+            content_type_map = {
+                ".txt": "text/plain",
+                ".md": "text/markdown",
+                ".pdf": "application/pdf",
+                ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                ".png": "image/png",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".gif": "image/gif",
+                ".webp": "image/webp",
+                ".zip": "application/zip",
+            }
+            content_type = content_type_map.get(suffix, "application/octet-stream")
+
+            # Upload to Supabase Storage 'uploads' bucket
+            storage_path = storage.upload_image(
+                "uploads", project_id, file.filename, content,
+                content_type=content_type,
+            )
 
             uploaded_files.append({
                 "filename": file.filename,
-                "path": str(file_path),
+                "storage_path": storage_path,
                 "size": len(content),
                 "type": suffix[1:],  # Remove the dot
             })
@@ -117,91 +176,125 @@ async def upload_files(
 
 @router.post("/start")
 async def start_ingestion(
-    project_path: str = Form(...),
-    pitch: Optional[str] = Form(None),
-    background_tasks: BackgroundTasks = None,
+    request: StartIngestionRequest,
+    user: UserContext = Depends(get_current_user),
 ):
     """
     Start the ingestion pipeline for uploaded files and/or pitch.
 
     This will:
-    1. Process all files in the uploads directory (if any)
+    1. Download uploaded files from Supabase Storage to a temp directory
     2. Extract text from documents
     3. Analyze images with Isaac 0.1
-    4. Chunk text content
-    5. Extract entities from chunks (and pitch if provided)
-    6. Save chunks.json and extracted_entities.json
+    4. Extract entities from full text (and pitch if provided)
+    5. Sync extracted_entities.json back to Supabase via DAL
     """
-    project_dir = Path(project_path)
-    if not project_dir.exists():
+    dal = _get_dal(user)
+
+    # Verify project exists
+    project = dal.get_project(request.project_id)
+    if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    uploads_dir = project_dir / "uploads"
-
-    # Collect all files
-    file_paths = []
-    if uploads_dir.exists():
-        for f in uploads_dir.iterdir():
-            if f.is_file() and not f.name.startswith('.'):
-                file_paths.append(f)
-
-    # Check if we have either files or pitch
+    project_id = request.project_id
+    pitch = request.pitch
     has_pitch = pitch and pitch.strip()
-    if not file_paths and not has_pitch:
-        raise HTTPException(status_code=400, detail="No files to process and no pitch provided")
 
-    # Create pipeline ID
-    pipeline_id = f"ingest-{uuid.uuid4().hex[:8]}"
+    # Check for uploaded files in Supabase Storage
+    storage = StorageService(get_admin_client())
+    uploaded_filenames = storage.list_files("uploads", project_id)
 
-    # Initialize pipeline status
-    _running_pipelines[pipeline_id] = {
-        "status": PipelineStage.INITIALIZING.value,
-        "progress": 0.0,
-        "message": "Starting ingestion...",
-        "logs": [],
-        "started_at": datetime.now().isoformat(),
-    }
+    if not uploaded_filenames and not has_pitch:
+        raise HTTPException(
+            status_code=400,
+            detail="No files to process and no pitch provided",
+        )
+
+    # Create pipeline run in DAL
+    admin_dal = DAL(get_admin_client())
+    pipeline_id = admin_dal.create_pipeline_run(
+        project_id=project_id,
+        pipeline_type="ingestion",
+    )
+
+    if not pipeline_id:
+        raise HTTPException(status_code=500, detail="Failed to create pipeline run")
 
     # Run pipeline in background
     async def run_pipeline():
+        ctx = None
         try:
             def log_callback(msg: str):
-                _running_pipelines[pipeline_id]["logs"].append(msg)
-                _running_pipelines[pipeline_id]["message"] = msg
+                admin_dal.add_pipeline_log(pipeline_id, msg)
 
             def progress_callback(progress: float):
-                _running_pipelines[pipeline_id]["progress"] = progress
+                admin_dal.update_pipeline_run(pipeline_id, {"progress": progress})
 
-            _running_pipelines[pipeline_id]["status"] = PipelineStage.RUNNING.value
+            admin_dal.update_pipeline_run(pipeline_id, {"status": "running"})
 
+            # Set up PipelineContext with temp directory
+            ctx = PipelineContext(project_id, get_admin_client())
+            await ctx.setup()
+
+            # Download uploaded files from Supabase Storage into temp dir
+            file_paths = []
+            uploads_dir = ctx.project_path / "uploads"
+            uploads_dir.mkdir(parents=True, exist_ok=True)
+
+            for filename in uploaded_filenames:
+                try:
+                    file_data = storage.download_image(
+                        "uploads", f"{project_id}/{filename}"
+                    )
+                    local_path = uploads_dir / filename
+                    local_path.write_bytes(file_data)
+                    file_paths.append(local_path)
+                except Exception as e:
+                    log_callback(f"Failed to download {filename}: {e}")
+
+            # Create and run the IngestionPipeline against temp dir
             pipeline = IngestionPipeline(
-                project_path=project_dir,
+                project_path=ctx.project_path,
                 log_callback=log_callback,
                 progress_callback=progress_callback,
             )
 
-            # Pass pitch to ingestion if provided
-            result = await pipeline.ingest_files(file_paths, pitch=pitch if has_pitch else None)
+            result = await pipeline.ingest_files(
+                file_paths, pitch=pitch if has_pitch else None
+            )
 
             if result.get("success"):
-                _running_pipelines[pipeline_id]["status"] = PipelineStage.COMPLETE.value
-                _running_pipelines[pipeline_id]["result"] = result
+                # Sync extracted_entities.json and source_text.json back via PipelineContext
+                await ctx.sync_back(outputs=[
+                    "ingestion/extracted_entities.json",
+                    "ingestion/source_text.json",
+                ])
+
+                # Also sync chunks if they were produced
+                chunks_path = ctx.project_path / "ingestion" / "chunks.json"
+                if chunks_path.exists():
+                    await ctx.sync_back(outputs=["ingestion/chunks.json"])
+
+                admin_dal.complete_pipeline_run(pipeline_id)
             else:
-                _running_pipelines[pipeline_id]["status"] = PipelineStage.ERROR.value
-                _running_pipelines[pipeline_id]["error"] = result.get("error")
+                admin_dal.complete_pipeline_run(
+                    pipeline_id, error=result.get("error", "Unknown error")
+                )
 
         except Exception as e:
-            _running_pipelines[pipeline_id]["status"] = PipelineStage.ERROR.value
-            _running_pipelines[pipeline_id]["error"] = str(e)
+            admin_dal.complete_pipeline_run(pipeline_id, error=str(e))
+        finally:
+            if ctx:
+                await ctx.cleanup()
 
     # Start background task
     asyncio.create_task(run_pipeline())
 
     # Build message
-    if file_paths and has_pitch:
-        msg = f"Ingestion started for {len(file_paths)} files with pitch"
-    elif file_paths:
-        msg = f"Ingestion started for {len(file_paths)} files"
+    if uploaded_filenames and has_pitch:
+        msg = f"Ingestion started for {len(uploaded_filenames)} files with pitch"
+    elif uploaded_filenames:
+        msg = f"Ingestion started for {len(uploaded_filenames)} files"
     else:
         msg = "Ingestion started with pitch only"
 
@@ -209,104 +302,106 @@ async def start_ingestion(
         "success": True,
         "pipeline_id": pipeline_id,
         "message": msg,
-        "files": [f.name for f in file_paths],
-        "has_pitch": has_pitch,
+        "files": uploaded_filenames,
+        "has_pitch": bool(has_pitch),
     }
 
 
 @router.get("/status/{pipeline_id}")
-async def get_ingestion_status(pipeline_id: str):
+async def get_ingestion_status(
+    pipeline_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """Get the status of a running ingestion pipeline."""
-    if pipeline_id not in _running_pipelines:
+    dal = _get_dal(user)
+    status = dal.get_pipeline_status(pipeline_id)
+
+    if not status:
         raise HTTPException(status_code=404, detail="Pipeline not found")
 
-    return _running_pipelines[pipeline_id]
+    return status
 
 
-@router.get("/entities/{project_path:path}")
-async def get_extracted_entities(project_path: str):
+@router.get("/entities/{project_id}")
+async def get_extracted_entities(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """
     Get extracted entities for user confirmation.
 
-    Returns the pre-confirmation entity list from extracted_entities.json.
+    Returns the pre-confirmation entity list from the ingestion_data table.
     """
-    project_dir = Path(project_path)
-    entities_path = project_dir / "ingestion" / "extracted_entities.json"
+    dal = _get_dal(user)
+    data = dal.get_ingestion_data(project_id)
 
-    if not entities_path.exists():
+    extracted = data.get("extracted_entities")
+    if not extracted:
         raise HTTPException(
             status_code=404,
             detail="No extracted entities found. Run ingestion first."
         )
 
-    try:
-        data = json.loads(entities_path.read_text(encoding="utf-8"))
-        return data
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to load entities: {e}")
+    return extracted
 
 
-@router.get("/pending-confirmation/{project_path:path}")
-async def check_pending_confirmation(project_path: str):
+@router.get("/pending-confirmation/{project_id}")
+async def check_pending_confirmation(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """
     Check if there are entities pending confirmation.
 
-    Returns true if extracted_entities.json exists and status is not 'confirmed'.
+    Returns true if extracted entities exist and status is not 'confirmed'.
     This allows the UI to show a recovery option for interrupted entity confirmation.
     """
-    project_dir = Path(project_path)
-    entities_path = project_dir / "ingestion" / "extracted_entities.json"
-    confirmed_path = project_dir / "ingestion" / "confirmed_entities.json"
+    dal = _get_dal(user)
+    data = dal.get_ingestion_data(project_id)
+
+    status = data.get("status", "pending")
+    extracted = data.get("extracted_entities")
+    confirmed = data.get("confirmed_entities")
 
     # No extracted entities = nothing pending
-    if not entities_path.exists():
+    if not extracted:
         return {
             "pending": False,
-            "reason": "no_extracted_entities"
+            "reason": "no_extracted_entities",
         }
 
-    try:
-        data = json.loads(entities_path.read_text(encoding="utf-8"))
-        status = data.get("status", "pending")
-
-        # If already confirmed, check if confirmed_entities exists
-        if status == "confirmed" and confirmed_path.exists():
-            return {
-                "pending": False,
-                "reason": "already_confirmed"
-            }
-
-        # Count entities to confirm
-        entities = data.get("entities", {})
-        total_entities = (
-            len(entities.get("characters", [])) +
-            len(entities.get("locations", [])) +
-            len(entities.get("props", []))
-        )
-
-        if total_entities == 0:
-            return {
-                "pending": False,
-                "reason": "no_entities_found"
-            }
-
-        return {
-            "pending": True,
-            "status": status,
-            "entity_counts": {
-                "characters": len(entities.get("characters", [])),
-                "locations": len(entities.get("locations", [])),
-                "props": len(entities.get("props", [])),
-                "total": total_entities,
-            },
-            "created_at": data.get("created_at"),
-        }
-    except Exception as e:
+    # If already confirmed and confirmed entities exist
+    if status == "confirmed" and confirmed:
         return {
             "pending": False,
-            "reason": "error",
-            "error": str(e)
+            "reason": "already_confirmed",
         }
+
+    # Count entities to confirm
+    entities = extracted.get("entities", {})
+    total_entities = (
+        len(entities.get("characters", []))
+        + len(entities.get("locations", []))
+        + len(entities.get("props", []))
+    )
+
+    if total_entities == 0:
+        return {
+            "pending": False,
+            "reason": "no_entities_found",
+        }
+
+    return {
+        "pending": True,
+        "status": status,
+        "entity_counts": {
+            "characters": len(entities.get("characters", [])),
+            "locations": len(entities.get("locations", [])),
+            "props": len(entities.get("props", [])),
+            "total": total_entities,
+        },
+        "created_at": extracted.get("created_at"),
+    }
 
 
 # =============================================================================
@@ -314,23 +409,34 @@ async def check_pending_confirmation(project_path: str):
 # =============================================================================
 
 @router.post("/confirm-entities")
-async def confirm_entities(request: ConfirmEntitiesRequest):
+async def confirm_entities(
+    request: ConfirmEntitiesRequest,
+    user: UserContext = Depends(get_current_user),
+):
     """
     Confirm extracted entities and assign canonical tags.
 
     This is called after the user reviews the entity confirmation modal.
     Confirmed entities will be used to trigger the world builder pipeline.
+
+    NOTE: ConfirmEntitiesRequest.project_path will be renamed to project_id
+    in models.py. For now, we read whichever field is present.
     """
-    project_dir = Path(request.project_path)
-    if not project_dir.exists():
+    dal = _get_dal(user)
+
+    # Support both project_path (current) and project_id (future) field names
+    project_id = getattr(request, "project_id", None) or getattr(request, "project_path", None)
+    if not project_id:
+        raise HTTPException(status_code=400, detail="project_id is required")
+
+    # Verify project exists
+    project = dal.get_project(project_id)
+    if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    entities_path = project_dir / "ingestion" / "extracted_entities.json"
-    if not entities_path.exists():
-        raise HTTPException(status_code=404, detail="No extracted entities found")
-
-    # Load existing entities
-    data = json.loads(entities_path.read_text(encoding="utf-8"))
+    # Get existing ingestion data to extract world_hints
+    ingestion_data = dal.get_ingestion_data(project_id)
+    extracted = ingestion_data.get("extracted_entities", {})
 
     # Process confirmations
     confirmed_entities = {
@@ -350,7 +456,6 @@ async def confirm_entities(request: ConfirmEntitiesRequest):
         }
 
         if entity.type == EntityType.CHARACTER:
-            # Include role_hint for characters (protagonist, antagonist, etc.)
             if entity.role_hint:
                 entity_data["role_hint"] = entity.role_hint
             confirmed_entities["characters"].append(entity_data)
@@ -359,21 +464,16 @@ async def confirm_entities(request: ConfirmEntitiesRequest):
         elif entity.type == EntityType.PROP:
             confirmed_entities["props"].append(entity_data)
 
-    # Save confirmed entities
-    confirmed_path = project_dir / "ingestion" / "confirmed_entities.json"
-    confirmed_path.write_text(
-        json.dumps({
-            "created_at": datetime.now().isoformat(),
-            "status": "confirmed",
-            "world_hints": data.get("world_hints", {}),
-            "entities": confirmed_entities,
-        }, indent=2),
-        encoding="utf-8"
-    )
+    # Build confirmed data payload
+    confirmed_data = {
+        "created_at": datetime.now().isoformat(),
+        "status": "confirmed",
+        "world_hints": extracted.get("world_hints", {}),
+        "entities": confirmed_entities,
+    }
 
-    # Update original file status
-    data["status"] = "confirmed"
-    entities_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    # Save confirmed entities via DAL
+    dal.save_confirmed_entities(project_id, confirmed_data)
 
     return ConfirmEntitiesResponse(
         success=True,
@@ -386,99 +486,68 @@ async def confirm_entities(request: ConfirmEntitiesRequest):
 
 @router.post("/add-entity")
 async def add_entity(
-    project_path: str = Form(...),
-    name: str = Form(...),
-    entity_type: str = Form(...),
-    tag: str = Form(...),
+    request: AddEntityRequest,
+    user: UserContext = Depends(get_current_user),
 ):
     """
     Manually add an entity that wasn't extracted.
 
     Users can add entities they know exist but weren't found by extraction.
     """
-    project_dir = Path(project_path)
-    confirmed_path = project_dir / "ingestion" / "confirmed_entities.json"
+    dal = _get_dal(user)
 
-    if not confirmed_path.exists():
-        # Create initial file
-        data = {
-            "created_at": datetime.now().isoformat(),
-            "status": "confirmed",
-            "world_hints": {},
-            "entities": {
-                "characters": [],
-                "locations": [],
-                "props": [],
-            }
-        }
-    else:
-        data = json.loads(confirmed_path.read_text(encoding="utf-8"))
+    # Verify project exists
+    project = dal.get_project(request.project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
 
-    # Add entity to appropriate list
+    # Validate entity type
+    entity_type_lower = request.entity_type.lower()
+    if entity_type_lower not in ("character", "location", "prop"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid entity type: {request.entity_type}",
+        )
+
     entity_data = {
-        "name": name,
-        "tag": tag.upper(),
+        "name": request.name,
+        "tag": request.tag.upper(),
         "confirmed": True,
         "manually_added": True,
     }
 
-    entity_type_lower = entity_type.lower()
-    if entity_type_lower == "character":
-        data["entities"]["characters"].append(entity_data)
-    elif entity_type_lower == "location":
-        data["entities"]["locations"].append(entity_data)
-    elif entity_type_lower == "prop":
-        data["entities"]["props"].append(entity_data)
-    else:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Invalid entity type: {entity_type}"
-        )
-
-    # Save
-    confirmed_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    dal.add_entity(request.project_id, entity_type_lower, entity_data)
 
     return {
         "success": True,
-        "message": f"Added {entity_type} '{name}' with tag {tag}",
+        "message": f"Added {request.entity_type} '{request.name}' with tag {request.tag}",
     }
 
 
 @router.delete("/remove-entity")
 async def remove_entity(
-    project_path: str = Form(...),
-    tag: str = Form(...),
+    request: RemoveEntityRequest,
+    user: UserContext = Depends(get_current_user),
 ):
     """Remove an entity from the confirmed list."""
-    project_dir = Path(project_path)
-    confirmed_path = project_dir / "ingestion" / "confirmed_entities.json"
+    dal = _get_dal(user)
 
-    if not confirmed_path.exists():
-        raise HTTPException(status_code=404, detail="No confirmed entities found")
+    # Verify project exists
+    project = dal.get_project(request.project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
 
-    data = json.loads(confirmed_path.read_text(encoding="utf-8"))
-    tag_upper = tag.upper()
-
-    # Search and remove from all lists
-    removed = False
-    for entity_list in ["characters", "locations", "props"]:
-        original_len = len(data["entities"][entity_list])
-        data["entities"][entity_list] = [
-            e for e in data["entities"][entity_list]
-            if e.get("tag", "").upper() != tag_upper
-        ]
-        if len(data["entities"][entity_list]) < original_len:
-            removed = True
+    removed = dal.remove_entity(request.project_id, request.tag.upper())
 
     if not removed:
-        raise HTTPException(status_code=404, detail=f"Entity with tag '{tag}' not found")
-
-    # Save
-    confirmed_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        raise HTTPException(
+            status_code=404,
+            detail=f"Entity with tag '{request.tag}' not found",
+        )
 
     return {
         "success": True,
-        "message": f"Removed entity with tag {tag}",
+        "message": f"Removed entity with tag {request.tag}",
     }
 
 
@@ -486,30 +555,37 @@ async def remove_entity(
 # UTILITY ENDPOINTS
 # =============================================================================
 
-@router.get("/chunks/{project_path:path}")
-async def get_chunks(project_path: str):
+@router.get("/chunks/{project_id}")
+async def get_chunks(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """Get the processed text chunks."""
-    project_dir = Path(project_path)
-    chunks_path = project_dir / "ingestion" / "chunks.json"
+    dal = _get_dal(user)
+    data = dal.get_ingestion_data(project_id)
 
-    if not chunks_path.exists():
+    chunks = data.get("chunks")
+    if not chunks:
         raise HTTPException(status_code=404, detail="No chunks found")
 
+    return chunks
+
+
+@router.delete("/clear-uploads/{project_id}")
+async def clear_uploads(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """Clear all uploaded files for a project from Supabase Storage."""
+    storage = StorageService(get_admin_client())
+
     try:
-        data = json.loads(chunks_path.read_text(encoding="utf-8"))
-        return data
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to load chunks: {e}")
-
-
-@router.delete("/clear-uploads/{project_path:path}")
-async def clear_uploads(project_path: str):
-    """Clear all uploaded files from a project."""
-    project_dir = Path(project_path)
-    uploads_dir = project_dir / "uploads"
-
-    if uploads_dir.exists():
-        shutil.rmtree(uploads_dir)
+        files = storage.list_files("uploads", project_id)
+        if files:
+            for filename in files:
+                storage.delete_image("uploads", f"{project_id}/{filename}")
+    except Exception:
+        pass  # Best effort cleanup
 
     return {
         "success": True,

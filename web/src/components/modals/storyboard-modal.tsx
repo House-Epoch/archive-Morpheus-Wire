@@ -31,7 +31,7 @@ interface VisualScriptData {
 }
 
 export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
-  const { projectPath } = useStore();
+  const { projectId } = useStore();
   const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -59,11 +59,11 @@ export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
   }, []);
 
   useEffect(() => {
-    if (open && projectPath) {
+    if (open && projectId) {
       loadModels();
       loadVisualScript();
     }
-  }, [open, projectPath]);
+  }, [open, projectId]);
 
   const loadModels = async () => {
     try {
@@ -85,7 +85,7 @@ export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
 
   const loadVisualScript = async () => {
     try {
-      const data = await fetchAPI<{ visual_script?: VisualScriptData }>(`/api/projects/${encodeURIComponent(projectPath)}/storyboard`);
+      const data = await fetchAPI<{ visual_script?: VisualScriptData }>(`/api/projects/${projectId}/storyboard`);
       if (data.visual_script) {
         setVisualScript(data.visual_script);
       }
@@ -95,7 +95,7 @@ export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
   };
 
   const handleGenerate = async () => {
-    if (!projectPath || !visualScript) return;
+    if (!projectId || !visualScript) return;
     setIsRunning(true);
     setProgress(0);
     setLogs([]);
@@ -127,7 +127,7 @@ export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
       const response = await fetchAPI<{ pipeline_id?: string }>('/api/pipelines/storyboard', {
         method: 'POST',
         body: JSON.stringify({
-          project_path: projectPath,
+          project_id: projectId,
           image_model: selectedModel,
           advanced_mode: advancedMode
         })

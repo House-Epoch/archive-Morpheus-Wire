@@ -142,7 +142,7 @@ export function WorldView() {
     setError(null);
     try {
       const data = await fetchAPI<WorldData>(
-        `/api/projects/path-data/world?path=${encodeURIComponent(currentProject.path)}`
+        `/api/projects/${currentProject.id}/world`
       );
       setWorldData(data);
     } catch (err) {
@@ -202,7 +202,7 @@ export function WorldView() {
         success: boolean;
         message: string;
         process_id?: string;
-      }>(`/api/projects/${encodeURIComponent(currentProject.path)}/references/generate-all`, {
+      }>(`/api/projects/${currentProject.id}/references/generate-all`, {
         method: 'POST',
         body: JSON.stringify({
           tagType: activeTab,
@@ -252,7 +252,7 @@ export function WorldView() {
           total: number;
           errors: string[];
           error?: string;
-        }>(`/api/projects/${encodeURIComponent(currentProject.path)}/references/status/${backendProcessId}`);
+        }>(`/api/projects/${currentProject.id}/references/status/${backendProcessId}`);
 
         // Update progress
         updatePipelineProcess(localProcessId, { progress: status.progress });
@@ -427,7 +427,7 @@ export function WorldView() {
             tabType={activeTab}
             expandedCards={expandedCards}
             onToggleCard={toggleCard}
-            projectPath={currentProject?.path}
+            projectId={currentProject?.id}
             onRefresh={loadWorld}
             columns={zoomLevel}
           />
@@ -438,7 +438,7 @@ export function WorldView() {
       <Tabs.Content value="world" className="flex-1 overflow-hidden">
         <WorldSettingsTab
           worldData={worldData}
-          projectPath={currentProject?.path}
+          projectId={currentProject?.id}
           onSave={loadWorld}
         />
       </Tabs.Content>
@@ -519,7 +519,7 @@ function EntityGrid({
   tabType,
   expandedCards,
   onToggleCard,
-  projectPath,
+  projectId,
   onRefresh,
   columns = 4
 }: {
@@ -527,7 +527,7 @@ function EntityGrid({
   tabType: string;
   expandedCards: Set<string>;
   onToggleCard: (tag: string) => void;
-  projectPath?: string;
+  projectId?: string;
   onRefresh?: () => void;
   columns?: number;
 }) {
@@ -570,7 +570,7 @@ function EntityGrid({
                 tabType={tabType}
                 isExpanded={expandedCards.has(entity.tag)}
                 onToggle={() => onToggleCard(entity.tag)}
-                projectPath={projectPath}
+                projectId={projectId}
                 onRefresh={onRefresh}
               />
             ))}
@@ -589,14 +589,14 @@ function EntityCard({
   tabType,
   isExpanded,
   onToggle,
-  projectPath,
+  projectId,
   onRefresh
 }: {
   entity: WorldEntity;
   tabType: string;
   isExpanded: boolean;
   onToggle: () => void;
-  projectPath?: string;
+  projectId?: string;
   onRefresh?: () => void;
 }) {
   const [detailModalOpen, setDetailModalOpen] = useState(false);
@@ -637,10 +637,10 @@ function EntityCard({
   };
 
   const saveEntity = async () => {
-    if (!projectPath) return;
+    if (!projectId) return;
     setIsSaving(true);
     try {
-      await fetchAPI(`/api/projects/path-data/world/entity/${entity.tag}?path=${encodeURIComponent(projectPath)}`, {
+      await fetchAPI(`/api/projects/${projectId}/world/entity/${entity.tag}`, {
         method: 'PATCH',
         body: JSON.stringify(editedEntity)
       });
@@ -684,12 +684,12 @@ function EntityCard({
 
   // Handle single reference generation using z_image_turbo
   const handleGenerateReference = async () => {
-    if (!projectPath || isGenerating) return;
+    if (!projectId || isGenerating) return;
 
     setIsGenerating(true);
     try {
       const response = await fetchAPI<{ success: boolean; message?: string; error?: string; path?: string }>(
-        `/api/projects/path-data/references/generate?path=${encodeURIComponent(projectPath)}`,
+        `/api/projects/${projectId}/references/generate`,
         {
           method: 'POST',
           body: JSON.stringify({
@@ -717,7 +717,7 @@ function EntityCard({
   // Handle image upload
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !projectPath) return;
+    if (!file || !projectId) return;
 
     // Validate file type
     const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
@@ -731,9 +731,9 @@ function EntityCard({
       const formData = new FormData();
       formData.append('file', file);
 
-      // Use path-data endpoint with query params for path and tag
+      // Use project ID endpoint with tag query param
       const response = await fetch(
-        `${API_BASE_URL}/api/projects/path-data/references/upload?path=${encodeURIComponent(projectPath)}&tag=${encodeURIComponent(entity.tag)}`,
+        `${API_BASE_URL}/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(entity.tag)}`,
         {
           method: 'POST',
           body: formData,
@@ -1508,11 +1508,11 @@ function EditableField({
 // World Settings Tab - displays world_context fields and media type
 function WorldSettingsTab({
   worldData,
-  projectPath,
+  projectId,
   onSave
 }: {
   worldData: WorldData | null;
-  projectPath?: string;
+  projectId?: string;
   onSave?: () => void;
 }) {
   const [visualStyle, setVisualStyle] = useState(worldData?.visual_style || 'live_action');
@@ -1541,9 +1541,9 @@ function WorldSettingsTab({
   ];
 
   const handleSaveContextField = async (fieldKey: string, newValue: string) => {
-    if (!projectPath) return;
+    if (!projectId) return;
     try {
-      await fetchAPI(`/api/projects/path-data/world/context/${fieldKey}?path=${encodeURIComponent(projectPath)}`, {
+      await fetchAPI(`/api/projects/${projectId}/world/context/${fieldKey}`, {
         method: 'PATCH',
         body: JSON.stringify({ value: newValue })
       });
@@ -1555,10 +1555,10 @@ function WorldSettingsTab({
   };
 
   const handleVisualStyleChange = async (newStyle: string) => {
-    if (!projectPath || newStyle === visualStyle) return;
+    if (!projectId || newStyle === visualStyle) return;
     setIsSavingStyle(true);
     try {
-      await fetchAPI(`/api/projects/path-data/visual-style?path=${encodeURIComponent(projectPath)}`, {
+      await fetchAPI(`/api/projects/${projectId}/visual-style`, {
         method: 'PUT',
         body: JSON.stringify({ visual_style: newStyle })
       });

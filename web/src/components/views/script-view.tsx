@@ -68,7 +68,7 @@ export function ScriptView() {
       // Load pitch
       try {
         const pitchData = await fetchAPI<{ content: string; exists: boolean }>(
-          `/api/projects/${encodeURIComponent(currentProject.path)}/pitch`
+          `/api/projects/${currentProject.id}/pitch`
         );
         setPitch(pitchData.content || "");
       } catch {
@@ -87,7 +87,7 @@ export function ScriptView() {
             tags?: string[];
           }>;
         }>(
-          `/api/projects/${encodeURIComponent(currentProject.path)}/storyboard`
+          `/api/projects/${currentProject.id}/storyboard`
         );
         // Convert storyboard frames to prompt format
         const framePrompts: Prompt[] = (storyboardData.frames || []).map(frame => ({
@@ -159,7 +159,7 @@ export function ScriptView() {
 
       {/* Pitch Tab */}
       <Tabs.Content value="pitch" className="flex-1 overflow-hidden">
-        <PitchTab pitch={pitch} setPitch={setPitch} projectPath={currentProject?.path || ""} />
+        <PitchTab pitch={pitch} setPitch={setPitch} projectId={currentProject?.id || ""} />
       </Tabs.Content>
 
       {/* Prompts Tab */}
@@ -173,7 +173,7 @@ export function ScriptView() {
 interface PitchTabProps {
   pitch: string;
   setPitch: (pitch: string) => void;
-  projectPath: string;
+  projectId: string;
 }
 
 interface WorldEntity {
@@ -182,7 +182,7 @@ interface WorldEntity {
   description: string;
 }
 
-function PitchTab({ pitch, setPitch, projectPath }: PitchTabProps) {
+function PitchTab({ pitch, setPitch, projectId }: PitchTabProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(pitch);
   const [saving, setSaving] = useState(false);
@@ -191,7 +191,7 @@ function PitchTab({ pitch, setPitch, projectPath }: PitchTabProps) {
 
   // Load entities from world API
   useEffect(() => {
-    if (!projectPath) return;
+    if (!projectId) return;
     const loadEntities = async () => {
       try {
         const data = await fetchAPI<{
@@ -199,7 +199,7 @@ function PitchTab({ pitch, setPitch, projectPath }: PitchTabProps) {
           locations?: WorldEntity[];
           props?: WorldEntity[];
           entities?: WorldEntity[];
-        }>(`/api/projects/path-data/world?path=${encodeURIComponent(projectPath)}`);
+        }>(`/api/projects/${projectId}/world`);
 
         const allEntities = [
           ...(data.characters || []).map(e => ({ tag: e.tag, name: e.name, type: "character" as const })),
@@ -212,7 +212,7 @@ function PitchTab({ pitch, setPitch, projectPath }: PitchTabProps) {
       }
     };
     loadEntities();
-  }, [projectPath]);
+  }, [projectId]);
 
   // Convert storage format to display format for editing
   const storageToDisplay = (text: string) => {
@@ -240,13 +240,13 @@ function PitchTab({ pitch, setPitch, projectPath }: PitchTabProps) {
   }, [pitch, entities]);
 
   const handleSave = async () => {
-    if (!projectPath) return;
+    if (!projectId) return;
     setSaving(true);
     setSaveError(null);
     try {
       // Convert display format (@Name) to storage format ([TAG]) before saving
       const storageContent = displayToStorage(editContent);
-      await fetchAPI(`/api/projects/${encodeURIComponent(projectPath)}/pitch`, {
+      await fetchAPI(`/api/projects/${projectId}/pitch`, {
         method: 'POST',
         body: JSON.stringify({ content: storageContent })
       });
@@ -452,12 +452,12 @@ function PromptsTab({ prompts: initialPrompts, onRefresh }: { prompts: Prompt[];
 
   // Save a single prompt without regenerating
   const savePrompt = async (promptId: string) => {
-    if (!currentProject?.path) return;
+    if (!currentProject?.id) return;
 
     setSaving(promptId);
     try {
       const response = await fetchAPI<{ success: boolean; message: string }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/prompts/${encodeURIComponent(promptId)}/save`,
+        `/api/projects/${currentProject.id}/prompts/${encodeURIComponent(promptId)}/save`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -490,7 +490,7 @@ function PromptsTab({ prompts: initialPrompts, onRefresh }: { prompts: Prompt[];
 
   // Save all edited prompts
   const saveAllPrompts = async () => {
-    if (!currentProject?.path) return;
+    if (!currentProject?.id) return;
 
     const editedPrompts = prompts.filter(p => p.edited);
     if (editedPrompts.length === 0) return;
@@ -498,7 +498,7 @@ function PromptsTab({ prompts: initialPrompts, onRefresh }: { prompts: Prompt[];
     setSavingAll(true);
     try {
       const response = await fetchAPI<{ success: boolean; message: string; saved_count: number }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/prompts/save`,
+        `/api/projects/${currentProject.id}/prompts/save`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -521,12 +521,12 @@ function PromptsTab({ prompts: initialPrompts, onRefresh }: { prompts: Prompt[];
   };
 
   const regeneratePrompt = async (promptId: string) => {
-    if (!currentProject?.path) return;
+    if (!currentProject?.id) return;
 
     setRegenerating(promptId);
     try {
       const response = await fetchAPI<{ success: boolean; message: string; output_path?: string }>(
-        `/api/projects/${encodeURIComponent(currentProject.path)}/prompts/regenerate`,
+        `/api/projects/${currentProject.id}/prompts/regenerate`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

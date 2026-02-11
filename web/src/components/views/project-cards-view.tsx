@@ -10,7 +10,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 
 interface ProjectInfo {
   name: string;
-  path: string;
+  id: string;
   created_at: string;
   last_modified: string;
   has_pitch: boolean;
@@ -34,7 +34,7 @@ interface ProjectCardsViewProps {
 }
 
 export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
-  const { setCurrentProject, setProjectPath } = useAppStore();
+  const { setCurrentProject, setProjectId } = useAppStore();
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<ProjectInfo | null>(null);
@@ -58,8 +58,8 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
   };
 
   const handleSelectProject = (project: ProjectInfo) => {
-    setCurrentProject({ name: project.name, path: project.path });
-    setProjectPath(project.path);
+    setCurrentProject({ name: project.name, id: project.id });
+    setProjectId(project.id);
   };
 
   const handleDeleteProject = async () => {
@@ -67,11 +67,11 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
 
     setIsDeleting(true);
     try {
-      await fetchAPI(`/api/projects/path-data/project?path=${encodeURIComponent(deleteTarget.path)}`, {
+      await fetchAPI(`/api/projects/${deleteTarget.id}`, {
         method: 'DELETE'
       });
       // Remove from local state
-      setProjects(projects.filter(p => p.path !== deleteTarget.path));
+      setProjects(projects.filter(p => p.id !== deleteTarget.id));
       setDeleteTarget(null);
       setDeleteConfirmText("");
     } catch (e) {
@@ -151,7 +151,7 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
               const progress = getPipelineProgress(project);
               return (
                 <div
-                  key={project.path}
+                  key={project.id}
                   className="group relative text-left p-4 bg-card border border-border rounded-lg hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5 transition-all cursor-pointer"
                   onClick={() => handleSelectProject(project)}
                 >

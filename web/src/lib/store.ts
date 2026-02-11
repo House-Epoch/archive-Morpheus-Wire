@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import type { Session, User } from "@supabase/supabase-js";
 
 export interface Project {
+  id: string;
   name: string;
-  path: string;
   lastModified?: string;
 }
 
@@ -59,7 +60,7 @@ export interface PipelineProcess {
 // Session state that persists across browser sessions
 interface PersistedState {
   // Last project for auto-restore
-  lastProjectPath: string | null;
+  lastProjectId: string | null;
 
   // Workspace preferences
   workspaceMode: WorkspaceMode["mode"];
@@ -71,12 +72,19 @@ interface PersistedState {
 }
 
 interface AppState extends PersistedState {
+  // Auth state
+  session: Session | null;
+  user: User | null;
+  isAuthenticated: boolean;
+  setSession: (session: Session | null) => void;
+  signOut: () => void;
+
   // Project state
   currentProject: Project | null;
-  projectPath: string;
+  projectId: string;
   projects: Project[];
   setCurrentProject: (project: Project | null) => void;
-  setProjectPath: (path: string) => void;
+  setProjectId: (id: string) => void;
   setProjects: (projects: Project[]) => void;
 
   // Workspace state
@@ -134,7 +142,7 @@ export const useAppStore = create<AppState>()(
   persist(
     (set, get) => ({
       // Persisted state defaults
-      lastProjectPath: null,
+      lastProjectId: null,
       workspaceMode: "script",
       sidebarOpen: true,
       progressPanelOpen: true,
@@ -144,17 +152,38 @@ export const useAppStore = create<AppState>()(
       _hasHydrated: false,
       setHasHydrated: (hydrated) => set({ _hasHydrated: hydrated }),
 
+      // Auth state
+      session: null,
+      user: null,
+      isAuthenticated: false,
+      setSession: (session) => set({
+        session,
+        user: session?.user ?? null,
+        isAuthenticated: !!session,
+      }),
+      signOut: () => set({
+        session: null,
+        user: null,
+        isAuthenticated: false,
+        currentProject: null,
+        projectId: "",
+        lastProjectId: null,
+        projects: [],
+        pipelineProcesses: [],
+        pipelineLogs: [],
+      }),
+
       // Project state
       currentProject: null,
-      projectPath: "",
+      projectId: "",
       projects: [],
       setCurrentProject: (project) => set({
         currentProject: project,
-        projectPath: project?.path || "",
-        lastProjectPath: project?.path || null,
+        projectId: project?.id || "",
+        lastProjectId: project?.id || null,
         lastSessionTime: new Date().toISOString(),
       }),
-      setProjectPath: (path) => set({ projectPath: path }),
+      setProjectId: (id) => set({ projectId: id }),
       setProjects: (projects) => set({ projects }),
 
       // Workspace state
@@ -252,9 +281,12 @@ export const useAppStore = create<AppState>()(
       // Session management
       updateLastSessionTime: () => set({ lastSessionTime: new Date().toISOString() }),
       clearSession: () => set({
-        lastProjectPath: null,
+        session: null,
+        user: null,
+        isAuthenticated: false,
+        lastProjectId: null,
         currentProject: null,
-        projectPath: "",
+        projectId: "",
         workspaceMode: "script",
         pipelineProcesses: [],
         pipelineLogs: [],
@@ -265,7 +297,7 @@ export const useAppStore = create<AppState>()(
       storage: createJSONStorage(() => localStorage),
       // Only persist specific fields including pipeline processes
       partialize: (state) => ({
-        lastProjectPath: state.lastProjectPath,
+        lastProjectId: state.lastProjectId,
         workspaceMode: state.workspaceMode,
         sidebarOpen: state.sidebarOpen,
         progressPanelOpen: state.progressPanelOpen,

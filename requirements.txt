@@ -18,5 +18,8 @@ replicate>=0.22.0
 # HTTP Client
 httpx>=0.26.0
 
+# Supabase
+supabase>=2.0.0
+
 # Environment
 python-dotenv>=1.0.0

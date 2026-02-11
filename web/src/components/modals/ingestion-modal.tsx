@@ -15,7 +15,7 @@ interface IngestionModalProps {
 }
 
 export function IngestionModal({ open, onOpenChange, onIngestionComplete }: IngestionModalProps) {
-  const { projectPath } = useStore();
+  const { projectId } = useStore();
   const {
     addPipelineProcess,
     updatePipelineProcess,
@@ -45,7 +45,7 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
   }, []);
 
   const handleStartIngestion = async () => {
-    if (!projectPath || !pitch.trim()) return;
+    if (!projectId || !pitch.trim()) return;
 
     setIsSubmitting(true);
     setError(null);
@@ -63,7 +63,7 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
     try {
       // Save pitch first
       addProcessLog(processId, 'Saving pitch...', 'info');
-      await fetchAPI(`/api/projects/path-data/pitch?path=${encodeURIComponent(projectPath)}`, {
+      await fetchAPI(`/api/projects/${projectId}/pitch`, {
         method: 'PUT',
         body: JSON.stringify({ content: pitch.trim() })
       });
@@ -74,7 +74,7 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
 
       // Start ingestion
       const formData = new FormData();
-      formData.append('project_path', projectPath);
+      formData.append('project_id', projectId);
       formData.append('pitch', pitch.trim());
 
       const response = await fetch(`${API_BASE_URL}/api/ingestion/start`, {

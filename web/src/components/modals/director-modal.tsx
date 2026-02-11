@@ -28,7 +28,7 @@ const LLM_OPTIONS = [
 ];
 
 export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
-  const { projectPath } = useStore();
+  const { projectId } = useStore();
   const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -54,10 +54,10 @@ export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
   }, []);
 
   useEffect(() => {
-    if (open && projectPath) {
+    if (open && projectId) {
       loadOutlineData();
     }
-  }, [open, projectPath]);
+  }, [open, projectId]);
 
   const loadOutlineData = async () => {
     setLoading(true);
@@ -67,12 +67,12 @@ export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
         pipelines: {
           director: { ready: boolean; missing_requirements: string[] };
         };
-      }>(`/api/pipelines/validate/${encodeURIComponent(projectPath)}`);
+      }>(`/api/pipelines/validate/${projectId}`);
 
       if (validation.pipelines.director.ready) {
         // Try to load the confirmed outline
         const response = await fetchAPI<{ success: boolean; data?: { confirmed_beats?: string[]; title?: string } }>(
-          `/api/pipelines/outlines/${encodeURIComponent(projectPath)}`
+          `/api/pipelines/outlines/${projectId}`
         );
 
         if (response.success && response.data?.confirmed_beats && response.data.confirmed_beats.length > 0) {
@@ -96,7 +96,7 @@ export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
   };
 
   const handleRun = async () => {
-    if (!projectPath || !outlineExists) return;
+    if (!projectId || !outlineExists) return;
     setIsRunning(true);
     setProgress(0);
     setLogs([]);
@@ -124,7 +124,7 @@ export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
         {
           method: 'POST',
           body: JSON.stringify({
-            project_path: projectPath,
+            project_id: projectId,
             llm: selectedLLM
           })
         }

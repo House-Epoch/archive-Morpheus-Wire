@@ -2,6 +2,11 @@
 Pipelines API router.
 
 Handles all pipeline operations: writer, director, references, storyboard.
+All data persistence uses Supabase via the DAL and PipelineContext adapter.
+
+Auth pattern:
+- User-facing endpoints: DAL(get_user_client(user.access_token)) for RLS
+- Background tasks:      DAL(get_admin_client()) to bypass RLS
 """
 
 import asyncio
@@ -10,21 +15,26 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter, BackgroundTasks, Depends
 from pydantic import BaseModel
 
+from greenlight.core.auth import get_current_user, UserContext
+from greenlight.core.dal import DAL
 from greenlight.core.models import PipelineStatus, PipelineStage, StageInfo
+from greenlight.core.pipeline_context import PipelineContext
+from greenlight.core.supabase_client import get_user_client, get_admin_client
+from greenlight.core.storage_service import StorageService
 
 router = APIRouter()
 
-# In-memory pipeline status storage
-# In production, this could be Redis or a database
-pipeline_status: dict[str, dict] = {}
 
+# =============================================================================
+# REQUEST / RESPONSE MODELS
+# =============================================================================
 
 class PipelineRequest(BaseModel):
     """Request to start a pipeline."""
-    project_path: str
+    project_id: str
     llm: str = "claude-haiku-4.5"
     image_model: str = "flux_2_pro"
     max_frames: Optional[int] = None
@@ -42,158 +52,208 @@ class PipelineResponse(BaseModel):
     pipeline_id: Optional[str] = None
 
 
+class SelectVariantRequest(BaseModel):
+    """Request to select an outline variant."""
+    project_id: str
+    variant_key: str
+
+
+class UpdateBeatsRequest(BaseModel):
+    """Request to update outline beats."""
+    project_id: str
+    beats: list[str] = []
+
+
+class ConfirmOutlineRequest(BaseModel):
+    """Request to confirm an outline."""
+    project_id: str
+
+
+class GenerateImageRequest(BaseModel):
+    """Request to generate a single storyboard image."""
+    project_id: str
+    frame_id: str
+    prompt: str
+    model: str = "nano_banana_pro"  # nano_banana, nano_banana_pro, flux_2_pro
+    aspect_ratio: str = "16:9"
+    resolution: str = "2K"  # 1K, 2K, 4K (for Nano Banana Pro)
+    reference_tags: list[str] = []  # Entity tags to include as references
+    style_suffix: str = ""  # Additional style instructions
+
+
+class EditImageRequest(BaseModel):
+    """Request to edit/correct an existing storyboard image."""
+    project_id: str
+    frame_id: str
+    edit_instruction: str  # What to change (semantic masking)
+    model: str = "nano_banana_pro"
+    additional_references: list[str] = []  # Extra reference images for the edit
+
+
 # =============================================================================
-# STATUS TRACKING HELPERS
+# STATUS TRACKING HELPERS (DAL-backed, admin client for background tasks)
 # =============================================================================
 
-def _init_status(pipeline_id: str, name: str, stages: list[str]):
-    """Initialize pipeline status."""
-    pipeline_status[pipeline_id] = {
-        "name": name,
+def _get_admin_dal() -> DAL:
+    """Get a DAL instance using admin client (for background tasks)."""
+    return DAL(get_admin_client())
+
+
+def _init_status(project_id: str, pipeline_type: str, stages: list[str]) -> str:
+    """Initialize pipeline status in the database. Returns the run ID."""
+    dal = _get_admin_dal()
+    stage_records = [{"name": s, "status": PipelineStage.PENDING.value} for s in stages]
+    run_id = dal.create_pipeline_run(
+        project_id=project_id,
+        pipeline_type=pipeline_type,
+        stages=stage_records,
+    )
+    dal.update_pipeline_run(run_id, {
         "status": PipelineStage.RUNNING.value,
         "progress": 0.0,
-        "message": "Starting...",
-        "logs": [f"Starting {name} pipeline..."],
-        "stages": [{"name": s, "status": PipelineStage.PENDING.value} for s in stages],
-        "current_stage": None,
-        "total_items": 0,
-        "completed_items": 0,
-        "current_item": None,
-        "total_fields": 0,  # For World Builder - total fields to populate
-        "completed_fields": 0,  # For World Builder - populated fields
-        "started_at": datetime.now().isoformat(),  # Track start time for duration-based estimation
-        "estimated_duration_s": None,  # Estimated duration in seconds
-    }
+        "started_at": datetime.now().isoformat(),
+    })
+    dal.add_pipeline_log(run_id, f"Starting {pipeline_type} pipeline...")
+    return run_id
 
 
-def _add_log(pipeline_id: str, message: str):
-    """Add a log message."""
-    if pipeline_id in pipeline_status:
-        pipeline_status[pipeline_id]["logs"].append(message)
-        pipeline_status[pipeline_id]["message"] = message
+def _add_log(run_id: str, message: str):
+    """Add a log message to the pipeline run."""
+    dal = _get_admin_dal()
+    dal.add_pipeline_log(run_id, message)
 
 
-def _set_stage(pipeline_id: str, stage_name: str, status: str, message: str = None):
-    """Update a stage's status."""
-    if pipeline_id not in pipeline_status:
+def _set_stage(run_id: str, stage_name: str, status: str, message: str = None):
+    """Update a stage's status within a pipeline run."""
+    dal = _get_admin_dal()
+    run = dal.get_pipeline_status(run_id)
+    if not run:
         return
 
-    ps = pipeline_status[pipeline_id]
-    for stage in ps["stages"]:
+    stages = run.get("stages", [])
+    for stage in stages:
         if stage["name"] == stage_name:
             stage["status"] = status
             if message:
                 stage["message"] = message
             if status == PipelineStage.RUNNING.value:
                 stage["started_at"] = datetime.now().isoformat()
-                ps["current_stage"] = stage_name
             elif status in [PipelineStage.COMPLETE.value, PipelineStage.ERROR.value]:
                 stage["completed_at"] = datetime.now().isoformat()
             break
 
+    updates = {"stages": stages}
+    if status == PipelineStage.RUNNING.value:
+        updates["current_stage"] = stage_name
+    dal.update_pipeline_run(run_id, updates)
 
-def _set_progress(pipeline_id: str, progress: float):
+
+def _set_progress(run_id: str, progress: float):
     """Update progress (0.0 to 1.0)."""
-    if pipeline_id in pipeline_status:
-        pipeline_status[pipeline_id]["progress"] = min(1.0, max(0.0, progress))
+    dal = _get_admin_dal()
+    dal.update_pipeline_run(run_id, {
+        "progress": min(1.0, max(0.0, progress)),
+    })
 
 
-def _complete(pipeline_id: str, success: bool = True, error: str = None):
+def _complete(run_id: str, success: bool = True, error: str = None):
     """Mark pipeline as complete."""
-    if pipeline_id in pipeline_status:
-        ps = pipeline_status[pipeline_id]
-        ps["status"] = PipelineStage.COMPLETE.value if success else PipelineStage.ERROR.value
-        ps["progress"] = 1.0 if success else ps["progress"]
-        ps["completed_at"] = datetime.now().isoformat()
-        if error:
-            ps["error"] = error
+    dal = _get_admin_dal()
+    if error:
+        dal.complete_pipeline_run(run_id, error=error)
+    else:
+        dal.complete_pipeline_run(run_id)
 
 
-def _set_field_progress(pipeline_id: str, completed_fields: int, total_fields: int):
+def _set_field_progress(run_id: str, completed_fields: int, total_fields: int):
     """Update field-based progress for World Builder."""
-    if pipeline_id in pipeline_status:
-        ps = pipeline_status[pipeline_id]
-        ps["completed_fields"] = completed_fields
-        ps["total_fields"] = total_fields
-        if total_fields > 0:
-            # Reserve 5% for init and 5% for save
-            ps["progress"] = 0.05 + (completed_fields / total_fields) * 0.90
+    dal = _get_admin_dal()
+    updates = {
+        "completed_fields": completed_fields,
+        "total_fields": total_fields,
+    }
+    if total_fields > 0:
+        # Reserve 5% for init and 5% for save
+        updates["progress"] = 0.05 + (completed_fields / total_fields) * 0.90
+    dal.update_pipeline_run(run_id, updates)
 
 
-def _set_item_progress(pipeline_id: str, completed: int, total: int, current_item: str = None):
+def _set_item_progress(run_id: str, completed: int, total: int, current_item: str = None):
     """Update item-based progress (for Storyboard frames, etc.)."""
-    if pipeline_id in pipeline_status:
-        ps = pipeline_status[pipeline_id]
-        ps["completed_items"] = completed
-        ps["total_items"] = total
-        if current_item:
-            ps["current_item"] = current_item
-        if total > 0:
-            # Reserve 10% for init and 5% for save
-            ps["progress"] = 0.10 + (completed / total) * 0.85
+    dal = _get_admin_dal()
+    updates = {
+        "completed_items": completed,
+        "total_items": total,
+    }
+    if current_item:
+        updates["current_item"] = current_item
+    if total > 0:
+        # Reserve 10% for init and 5% for save
+        updates["progress"] = 0.10 + (completed / total) * 0.85
+    dal.update_pipeline_run(run_id, updates)
 
 
-def _set_time_based_progress(pipeline_id: str, estimated_duration_s: int = None):
+def _set_time_based_progress(run_id: str, estimated_duration_s: int = None):
     """Set time-based progress that pauses at 93% until completion.
 
     Used for Director pipeline where we can't easily track individual items.
     """
-    if pipeline_id not in pipeline_status:
+    dal = _get_admin_dal()
+    run = dal.get_pipeline_status(run_id)
+    if not run:
         return
 
-    ps = pipeline_status[pipeline_id]
+    updates = {}
 
-    # Set or use estimated duration
     if estimated_duration_s:
-        ps["estimated_duration_s"] = estimated_duration_s
+        updates["estimated_duration_s"] = estimated_duration_s
 
-    est_duration = ps.get("estimated_duration_s", 120)  # Default 2 minutes
-    started_at = ps.get("started_at")
+    est_duration = run.get("estimated_duration_s", estimated_duration_s or 120)
+    started_at = run.get("started_at")
 
     if started_at:
         start_time = datetime.fromisoformat(started_at)
         elapsed = (datetime.now() - start_time).total_seconds()
 
-        # Calculate progress based on elapsed time
         if elapsed < est_duration:
             raw_progress = elapsed / est_duration
-            # Cap at 93% until complete
-            ps["progress"] = min(0.93, raw_progress * 0.93)
+            updates["progress"] = min(0.93, raw_progress * 0.93)
         else:
-            # Over time estimate - stay at 93%
-            ps["progress"] = 0.93
+            updates["progress"] = 0.93
+
+    if updates:
+        dal.update_pipeline_run(run_id, updates)
 
 
-def _auto_checkpoint(project_path: str, pipeline_name: str) -> bool:
+def _auto_checkpoint(project_id: str, pipeline_name: str) -> bool:
     """Create an auto-checkpoint before running a pipeline if data exists."""
-    from greenlight.core.checkpoints import CheckpointService
-    from greenlight.core.models import CheckpointType
+    dal = _get_admin_dal()
 
-    project_dir = Path(project_path)
-    service = CheckpointService(project_dir)
-
-    # Check if there's existing data worth archiving
     has_data = False
     if pipeline_name == "world_builder":
-        has_data = (project_dir / "world_bible" / "world_config.json").exists()
+        config = dal.get_world_config(project_id)
+        has_data = bool(config.get("characters") or config.get("locations") or config.get("props"))
     elif pipeline_name == "director":
-        has_data = (project_dir / "storyboard" / "visual_script.json").exists()
+        script = dal.get_visual_script(project_id)
+        has_data = bool(script.get("scenes"))
     elif pipeline_name == "outline":
-        has_data = (project_dir / "outlines" / "confirmed_outline.json").exists()
+        outline = dal.get_confirmed_outline(project_id)
+        has_data = bool(outline)
     elif pipeline_name == "storyboard":
-        gen_dir = project_dir / "storyboard_output" / "generated"
-        has_data = gen_dir.exists() and any(gen_dir.glob("*.png"))
+        storage = StorageService(get_admin_client())
+        frames = storage.list_files("storyboard", project_id)
+        has_data = len(frames) > 0
 
     if has_data:
         try:
-            service.create_checkpoint(
+            dal.create_checkpoint(
+                project_id=project_id,
                 name=f"Before {pipeline_name.replace('_', ' ').title()}",
                 description=f"Auto-checkpoint before re-running {pipeline_name}",
-                checkpoint_type=CheckpointType.AUTO,
+                checkpoint_type="auto",
             )
             return True
         except Exception as e:
-            # Log but don't fail the pipeline
             print(f"Warning: Auto-checkpoint failed: {e}")
             return False
     return False
@@ -204,42 +264,61 @@ def _auto_checkpoint(project_path: str, pipeline_name: str) -> bool:
 # =============================================================================
 
 @router.get("/active")
-async def get_active_pipelines():
+async def get_active_pipelines(user: UserContext = Depends(get_current_user)):
     """Get all active (running) pipelines."""
+    dal = DAL(get_user_client(user.access_token))
+    runs = dal.get_active_pipelines()
+
     active = []
-    for pid, status in pipeline_status.items():
-        if status.get("status") == PipelineStage.RUNNING.value:
+    for run in runs:
+        if run.get("status") in ["initializing", "running"]:
             active.append({
-                "id": pid,
-                "name": status.get("name", pid),
-                "status": status.get("status"),
-                "progress": status.get("progress", 0),
-                "message": status.get("message", ""),
-                "current_stage": status.get("current_stage"),
+                "id": run["id"],
+                "name": run.get("pipeline_type", ""),
+                "status": run.get("status"),
+                "progress": run.get("progress", 0),
+                "message": (run.get("logs", []) or [""])[-1] if run.get("logs") else "",
+                "current_stage": run.get("current_stage"),
             })
     return {"active_pipelines": active, "count": len(active)}
 
 
 @router.get("/all")
-async def get_all_pipelines():
+async def get_all_pipelines(user: UserContext = Depends(get_current_user)):
     """Get status of all tracked pipelines."""
-    result = []
-    for pid, status in pipeline_status.items():
-        result.append({
-            "id": pid,
-            "name": status.get("name", pid),
-            "status": status.get("status"),
-            "progress": status.get("progress", 0),
-            "message": status.get("message", ""),
+    dal = DAL(get_user_client(user.access_token))
+
+    result = (
+        dal.client.table("pipeline_runs")
+        .select("*")
+        .order("started_at", desc=True)
+        .limit(50)
+        .execute()
+    )
+    runs = result.data or []
+
+    pipelines = []
+    for run in runs:
+        pipelines.append({
+            "id": run["id"],
+            "name": run.get("pipeline_type", ""),
+            "status": run.get("status"),
+            "progress": run.get("progress", 0),
+            "message": (run.get("logs", []) or [""])[-1] if run.get("logs") else "",
         })
-    return {"pipelines": result, "count": len(result)}
+    return {"pipelines": pipelines, "count": len(pipelines)}
 
 
-@router.get("/status/{pipeline_id:path}")
-async def get_pipeline_status(pipeline_id: str):
+@router.get("/status/{pipeline_id}")
+async def get_pipeline_status(
+    pipeline_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """Get status of a pipeline by ID."""
-    if pipeline_id in pipeline_status:
-        return pipeline_status[pipeline_id]
+    dal = DAL(get_user_client(user.access_token))
+    run = dal.get_pipeline_status(pipeline_id)
+    if run:
+        return run
     return {
         "name": pipeline_id,
         "status": PipelineStage.IDLE.value,
@@ -249,13 +328,20 @@ async def get_pipeline_status(pipeline_id: str):
     }
 
 
-@router.post("/cancel/{pipeline_id:path}")
-async def cancel_pipeline(pipeline_id: str):
+@router.post("/cancel/{pipeline_id}")
+async def cancel_pipeline(
+    pipeline_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """Cancel a running pipeline."""
-    if pipeline_id in pipeline_status:
-        current = pipeline_status[pipeline_id].get("status", "")
-        if current == PipelineStage.RUNNING.value:
-            pipeline_status[pipeline_id]["status"] = PipelineStage.CANCELLED.value
+    dal = DAL(get_user_client(user.access_token))
+    run = dal.get_pipeline_status(pipeline_id)
+    if run:
+        current = run.get("status", "")
+        if current in ["initializing", "running"]:
+            # Use admin DAL to update since background task owns the row
+            admin_dal = _get_admin_dal()
+            admin_dal.update_pipeline_run(pipeline_id, {"status": PipelineStage.CANCELLED.value})
             _add_log(pipeline_id, "Cancellation requested by user")
             return {"success": True, "message": "Cancellation requested"}
         return {"success": False, "message": f"Pipeline not running (status: {current})"}
@@ -269,15 +355,15 @@ async def cancel_pipeline(pipeline_id: str):
 @router.post("/writer")
 async def run_writer_pipeline(
     request: PipelineRequest,
-    background_tasks: BackgroundTasks
+    background_tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user),
 ) -> PipelineResponse:
     """
     Run the Writer pipeline.
 
     Generates world config and script from pitch.
     """
-    pipeline_id = f"writer_{request.project_path}"
-    _init_status(pipeline_id, "writer", [
+    run_id = _init_status(request.project_id, "writer", [
         "Load Pitch",
         "Extract World Config",
         "Generate Script",
@@ -286,45 +372,53 @@ async def run_writer_pipeline(
 
     background_tasks.add_task(
         _execute_writer_pipeline,
-        pipeline_id,
-        request
+        run_id,
+        request,
     )
 
     return PipelineResponse(
         success=True,
         message="Writer pipeline started",
-        pipeline_id=pipeline_id
+        pipeline_id=run_id,
     )
 
 
-async def _execute_writer_pipeline(pipeline_id: str, request: PipelineRequest):
-    """Execute the writer pipeline."""
+async def _execute_writer_pipeline(run_id: str, request: PipelineRequest):
+    """Execute the writer pipeline in the background (admin client)."""
     from greenlight.pipelines.writer import WriterPipeline
 
+    ctx = PipelineContext(request.project_id, get_admin_client())
     try:
+        await ctx.setup(needed=["world_bible/pitch.md"])
+
         pipeline = WriterPipeline(
-            project_path=Path(request.project_path),
+            project_path=ctx.project_path,
             llm_model=request.llm,
             visual_style=request.visual_style,
             style_notes=request.style_notes,
             media_type=request.media_type,
-            log_callback=lambda msg: _add_log(pipeline_id, msg),
-            stage_callback=lambda name, status, msg=None: _set_stage(pipeline_id, name, status, msg),
-            progress_callback=lambda p: _set_progress(pipeline_id, p),
+            log_callback=lambda msg: _add_log(run_id, msg),
+            stage_callback=lambda name, status, msg=None: _set_stage(run_id, name, status, msg),
+            progress_callback=lambda p: _set_progress(run_id, p),
         )
 
         result = await pipeline.run()
 
         if result["success"]:
-            _complete(pipeline_id, success=True)
-            _add_log(pipeline_id, "Writer pipeline complete!")
+            await ctx.sync_back(outputs=[
+                "world_bible/world_config.json",
+            ])
+            _complete(run_id, success=True)
+            _add_log(run_id, "Writer pipeline complete!")
         else:
-            _complete(pipeline_id, success=False, error=result.get("error", "Unknown error"))
-            _add_log(pipeline_id, f"Writer pipeline failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
+            _add_log(run_id, f"Writer pipeline failed: {result.get('error')}")
 
     except Exception as e:
-        _complete(pipeline_id, success=False, error=str(e))
-        _add_log(pipeline_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
+        _add_log(run_id, f"Error: {str(e)}")
+    finally:
+        await ctx.cleanup()
 
 
 # =============================================================================
@@ -334,7 +428,8 @@ async def _execute_writer_pipeline(pipeline_id: str, request: PipelineRequest):
 @router.post("/director")
 async def run_director_pipeline(
     request: PipelineRequest,
-    background_tasks: BackgroundTasks
+    background_tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user),
 ) -> PipelineResponse:
     """
     Run the Director pipeline.
@@ -342,8 +437,7 @@ async def run_director_pipeline(
     Transforms confirmed outline beats into visual frames with cinematic prompts.
     Each beat becomes a scene with 2-5 frames for image generation.
     """
-    pipeline_id = f"director_{request.project_path}"
-    _init_status(pipeline_id, "director", [
+    run_id = _init_status(request.project_id, "director", [
         "Load Confirmed Outline",
         "Load World Config",
         "Generate Frames",
@@ -352,58 +446,58 @@ async def run_director_pipeline(
 
     background_tasks.add_task(
         _execute_director_pipeline,
-        pipeline_id,
-        request
+        run_id,
+        request,
     )
 
     return PipelineResponse(
         success=True,
         message="Director pipeline started",
-        pipeline_id=pipeline_id
+        pipeline_id=run_id,
     )
 
 
-async def _execute_director_pipeline(pipeline_id: str, request: PipelineRequest):
-    """Execute the director pipeline."""
+async def _execute_director_pipeline(run_id: str, request: PipelineRequest):
+    """Execute the director pipeline in the background (admin client)."""
     from greenlight.pipelines.director import DirectorPipeline
 
+    ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         # Set estimated duration for time-based progress (director typically takes 60-120s)
-        _set_time_based_progress(pipeline_id, estimated_duration_s=90)
+        _set_time_based_progress(run_id, estimated_duration_s=90)
 
         # Auto-checkpoint existing data before regenerating
-        if _auto_checkpoint(request.project_path, "director"):
-            _add_log(pipeline_id, "Archived existing visual script before regeneration")
+        if _auto_checkpoint(request.project_id, "director"):
+            _add_log(run_id, "Archived existing visual script before regeneration")
 
-        # Track scene completion for progress updates
-        scenes_completed = [0]  # Use list for closure access
-        total_scenes = [1]  # Will be updated when known
+        await ctx.setup(needed=[
+            "outlines/confirmed_outline.json",
+            "world_bible/world_config.json",
+        ])
 
         def track_progress(progress: float):
             """Use time-based progress that caps at 93% until complete."""
-            _set_time_based_progress(pipeline_id)
+            _set_time_based_progress(run_id)
 
         def scene_callback(scene_num: int, total: int, message: str = None):
             """Track scene-by-scene progress."""
-            scenes_completed[0] = scene_num
-            total_scenes[0] = max(total, 1)
-            # Calculate progress: 5% init + 88% scenes (cap at 93%)
-            progress = min(0.93, 0.05 + (scene_num / total_scenes[0]) * 0.88)
-            _set_progress(pipeline_id, progress)
+            progress = min(0.93, 0.05 + (scene_num / max(total, 1)) * 0.88)
+            _set_progress(run_id, progress)
             if message:
-                _add_log(pipeline_id, f"[Scene {scene_num}/{total}] {message}")
-            # Update current item for UI display
-            if pipeline_id in pipeline_status:
-                pipeline_status[pipeline_id]["current_item"] = f"Scene {scene_num}/{total}"
-                pipeline_status[pipeline_id]["completed_items"] = scene_num
-                pipeline_status[pipeline_id]["total_items"] = total
+                _add_log(run_id, f"[Scene {scene_num}/{total}] {message}")
+            dal = _get_admin_dal()
+            dal.update_pipeline_run(run_id, {
+                "current_item": f"Scene {scene_num}/{total}",
+                "completed_items": scene_num,
+                "total_items": total,
+            })
 
         pipeline = DirectorPipeline(
-            project_path=Path(request.project_path),
+            project_path=ctx.project_path,
             llm_model=request.llm,
             max_frames=request.max_frames,
-            log_callback=lambda msg: _add_log(pipeline_id, msg),
-            stage_callback=lambda name, status, msg=None: _set_stage(pipeline_id, name, status, msg),
+            log_callback=lambda msg: _add_log(run_id, msg),
+            stage_callback=lambda name, status, msg=None: _set_stage(run_id, name, status, msg),
             progress_callback=track_progress,
             scene_callback=scene_callback,
         )
@@ -411,15 +505,20 @@ async def _execute_director_pipeline(pipeline_id: str, request: PipelineRequest)
         result = await pipeline.run()
 
         if result["success"]:
-            _complete(pipeline_id, success=True)
-            _add_log(pipeline_id, f"Director complete! {result.get('total_frames', 0)} frames generated.")
+            await ctx.sync_back(outputs=[
+                "storyboard/visual_script.json",
+            ])
+            _complete(run_id, success=True)
+            _add_log(run_id, f"Director complete! {result.get('total_frames', 0)} frames generated.")
         else:
-            _complete(pipeline_id, success=False, error=result.get("error", "Unknown error"))
-            _add_log(pipeline_id, f"Director pipeline failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
+            _add_log(run_id, f"Director pipeline failed: {result.get('error')}")
 
     except Exception as e:
-        _complete(pipeline_id, success=False, error=str(e))
-        _add_log(pipeline_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
+        _add_log(run_id, f"Error: {str(e)}")
+    finally:
+        await ctx.cleanup()
 
 
 # =============================================================================
@@ -429,15 +528,15 @@ async def _execute_director_pipeline(pipeline_id: str, request: PipelineRequest)
 @router.post("/references")
 async def run_references_pipeline(
     request: PipelineRequest,
-    background_tasks: BackgroundTasks
+    background_tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user),
 ) -> PipelineResponse:
     """
     Run the References pipeline.
 
     Generates reference images for characters, locations, and props.
     """
-    pipeline_id = f"references_{request.project_path}"
-    _init_status(pipeline_id, "references", [
+    run_id = _init_status(request.project_id, "references", [
         "Load World Config",
         "Character References",
         "Location References",
@@ -446,43 +545,50 @@ async def run_references_pipeline(
 
     background_tasks.add_task(
         _execute_references_pipeline,
-        pipeline_id,
-        request
+        run_id,
+        request,
     )
 
     return PipelineResponse(
         success=True,
         message="References pipeline started",
-        pipeline_id=pipeline_id
+        pipeline_id=run_id,
     )
 
 
-async def _execute_references_pipeline(pipeline_id: str, request: PipelineRequest):
-    """Execute the references pipeline."""
+async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
+    """Execute the references pipeline in the background (admin client)."""
     from greenlight.pipelines.references import ReferencesPipeline
 
+    ctx = PipelineContext(request.project_id, get_admin_client())
     try:
+        await ctx.setup(needed=["world_bible/world_config.json"])
+        await ctx.download_all_references()
+
         pipeline = ReferencesPipeline(
-            project_path=Path(request.project_path),
+            project_path=ctx.project_path,
             image_model=request.image_model,
             entity_filter=request.entity_filter,
-            log_callback=lambda msg: _add_log(pipeline_id, msg),
-            stage_callback=lambda name, status, msg=None: _set_stage(pipeline_id, name, status, msg),
-            progress_callback=lambda p: _set_progress(pipeline_id, p),
+            log_callback=lambda msg: _add_log(run_id, msg),
+            stage_callback=lambda name, status, msg=None: _set_stage(run_id, name, status, msg),
+            progress_callback=lambda p: _set_progress(run_id, p),
         )
 
         result = await pipeline.run()
 
         if result["success"]:
-            _complete(pipeline_id, success=True)
-            _add_log(pipeline_id, f"References complete! {result.get('generated', 0)} images generated.")
+            await ctx.sync_reference_images()
+            _complete(run_id, success=True)
+            _add_log(run_id, f"References complete! {result.get('generated', 0)} images generated.")
         else:
-            _complete(pipeline_id, success=False, error=result.get("error", "Unknown error"))
-            _add_log(pipeline_id, f"References pipeline failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
+            _add_log(run_id, f"References pipeline failed: {result.get('error')}")
 
     except Exception as e:
-        _complete(pipeline_id, success=False, error=str(e))
-        _add_log(pipeline_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
+        _add_log(run_id, f"Error: {str(e)}")
+    finally:
+        await ctx.cleanup()
 
 
 # =============================================================================
@@ -492,15 +598,15 @@ async def _execute_references_pipeline(pipeline_id: str, request: PipelineReques
 @router.post("/storyboard")
 async def run_storyboard_pipeline(
     request: PipelineRequest,
-    background_tasks: BackgroundTasks
+    background_tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user),
 ) -> PipelineResponse:
     """
     Run the Storyboard pipeline.
 
     Generates storyboard images from visual script.
     """
-    pipeline_id = f"storyboard_{request.project_path}"
-    _init_status(pipeline_id, "storyboard", [
+    run_id = _init_status(request.project_id, "storyboard", [
         "Load Visual Script",
         "Prepare Prompts",
         "Generate Images",
@@ -509,62 +615,73 @@ async def run_storyboard_pipeline(
 
     background_tasks.add_task(
         _execute_storyboard_pipeline,
-        pipeline_id,
-        request
+        run_id,
+        request,
     )
 
     return PipelineResponse(
         success=True,
         message="Storyboard pipeline started",
-        pipeline_id=pipeline_id
+        pipeline_id=run_id,
     )
 
 
-async def _execute_storyboard_pipeline(pipeline_id: str, request: PipelineRequest):
-    """Execute the storyboard pipeline."""
+async def _execute_storyboard_pipeline(run_id: str, request: PipelineRequest):
+    """Execute the storyboard pipeline in the background (admin client)."""
     from greenlight.pipelines.storyboard import StoryboardPipeline
 
+    ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         # Auto-checkpoint existing frames before regenerating
-        if _auto_checkpoint(request.project_path, "storyboard"):
-            _add_log(pipeline_id, "Archived existing storyboard frames before regeneration")
+        if _auto_checkpoint(request.project_id, "storyboard"):
+            _add_log(run_id, "Archived existing storyboard frames before regeneration")
 
-        # Update status tracking for item progress with frame tags
+        await ctx.setup(needed=[
+            "storyboard/visual_script.json",
+            "storyboard/prompts.json",
+            "world_bible/world_config.json",
+        ])
+        await ctx.download_all_references()
+
         def update_item_progress(completed: int, total: int, current: str = None):
-            _set_item_progress(pipeline_id, completed, total, current)
-            # Log progress with frame indicator
+            _set_item_progress(run_id, completed, total, current)
             if current:
-                _add_log(pipeline_id, f"[Frame {completed}/{total}] {current}")
+                _add_log(run_id, f"[Frame {completed}/{total}] {current}")
 
         pipeline = StoryboardPipeline(
-            project_path=Path(request.project_path),
+            project_path=ctx.project_path,
             image_model=request.image_model,
             max_frames=request.max_frames,
             scene_filter=request.scene_filter,
-            log_callback=lambda msg: _add_log(pipeline_id, msg),
-            stage_callback=lambda name, status, msg=None: _set_stage(pipeline_id, name, status, msg),
-            progress_callback=lambda p: _set_progress(pipeline_id, p),
+            log_callback=lambda msg: _add_log(run_id, msg),
+            stage_callback=lambda name, status, msg=None: _set_stage(run_id, name, status, msg),
+            progress_callback=lambda p: _set_progress(run_id, p),
             item_callback=update_item_progress,
         )
 
         # Check for cancellation during execution
         def check_cancelled():
-            return pipeline_status.get(pipeline_id, {}).get("status") == PipelineStage.CANCELLED.value
+            dal = _get_admin_dal()
+            run = dal.get_pipeline_status(run_id)
+            return run and run.get("status") == PipelineStage.CANCELLED.value
 
         result = await pipeline.run(check_cancelled=check_cancelled)
 
         if result.get("cancelled"):
-            _add_log(pipeline_id, f"Storyboard cancelled after {result.get('completed', 0)} frames.")
+            _add_log(run_id, f"Storyboard cancelled after {result.get('completed', 0)} frames.")
         elif result["success"]:
-            _complete(pipeline_id, success=True)
-            _add_log(pipeline_id, f"Storyboard complete! {result.get('completed', 0)}/{result.get('total', 0)} frames generated.")
+            await ctx.sync_generated_images()
+            _complete(run_id, success=True)
+            _add_log(run_id, f"Storyboard complete! {result.get('completed', 0)}/{result.get('total', 0)} frames generated.")
         else:
-            _complete(pipeline_id, success=False, error=result.get("error", "Unknown error"))
-            _add_log(pipeline_id, f"Storyboard pipeline failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
+            _add_log(run_id, f"Storyboard pipeline failed: {result.get('error')}")
 
     except Exception as e:
-        _complete(pipeline_id, success=False, error=str(e))
-        _add_log(pipeline_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
+        _add_log(run_id, f"Error: {str(e)}")
+    finally:
+        await ctx.cleanup()
 
 
 # =============================================================================
@@ -574,7 +691,8 @@ async def _execute_storyboard_pipeline(pipeline_id: str, request: PipelineReques
 @router.post("/outline-generator")
 async def run_outline_generator(
     request: PipelineRequest,
-    background_tasks: BackgroundTasks
+    background_tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user),
 ) -> PipelineResponse:
     """
     Generate 3 story outline variants from world_config.json.
@@ -587,8 +705,7 @@ async def run_outline_generator(
     Requires: world_config.json from World Builder phase.
     Outputs: outline_variants.json with 3 variants for user selection.
     """
-    pipeline_id = f"outline_generator_{request.project_path}"
-    _init_status(pipeline_id, "outline_generator", [
+    run_id = _init_status(request.project_id, "outline_generator", [
         "Load World Config",
         "Generate Dramatic Arc",
         "Generate Mystery Unfolding",
@@ -598,211 +715,183 @@ async def run_outline_generator(
 
     background_tasks.add_task(
         _execute_outline_generator,
-        pipeline_id,
-        request
+        run_id,
+        request,
     )
 
     return PipelineResponse(
         success=True,
         message="Outline Generator started",
-        pipeline_id=pipeline_id
+        pipeline_id=run_id,
     )
 
 
-async def _execute_outline_generator(pipeline_id: str, request: PipelineRequest):
-    """Execute the outline generator pipeline."""
+async def _execute_outline_generator(run_id: str, request: PipelineRequest):
+    """Execute the outline generator pipeline in the background (admin client)."""
     from greenlight.pipelines.outline_generator import OutlineGeneratorPipeline
 
+    ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         # Set estimated duration for time-based progress (outline gen typically takes 30-60s)
-        _set_time_based_progress(pipeline_id, estimated_duration_s=45)
+        _set_time_based_progress(run_id, estimated_duration_s=45)
 
         # Auto-checkpoint existing outline before regenerating
-        if _auto_checkpoint(request.project_path, "outline"):
-            _add_log(pipeline_id, "Archived existing outline before regeneration")
+        if _auto_checkpoint(request.project_id, "outline"):
+            _add_log(run_id, "Archived existing outline before regeneration")
 
-        # Track variant completion - update time-based progress
+        await ctx.setup(needed=["world_bible/world_config.json"])
+
+        # Track variant completion
         variants_completed = [0]  # Use list for closure access
 
         def variant_callback(name: str, description: str, beats: list):
             variants_completed[0] += 1
-            _add_log(pipeline_id, f"[OK] {name}: {len(beats)} beats")
-            # Each variant is ~1/3 of the work, cap at 90%
+            _add_log(run_id, f"[OK] {name}: {len(beats)} beats")
             progress = min(0.90, 0.10 + (variants_completed[0] / 3) * 0.80)
-            _set_progress(pipeline_id, progress)
+            _set_progress(run_id, progress)
 
         pipeline = OutlineGeneratorPipeline(
-            project_path=Path(request.project_path),
-            log_callback=lambda msg: _add_log(pipeline_id, msg),
-            progress_callback=lambda p: _set_time_based_progress(pipeline_id),  # Use time-based
+            project_path=ctx.project_path,
+            log_callback=lambda msg: _add_log(run_id, msg),
+            progress_callback=lambda p: _set_time_based_progress(run_id),
             variant_callback=variant_callback,
         )
 
-        _set_stage(pipeline_id, "Load World Config", PipelineStage.RUNNING.value)
+        _set_stage(run_id, "Load World Config", PipelineStage.RUNNING.value)
 
         result = await pipeline.run()
 
         if result["success"]:
-            _complete(pipeline_id, success=True)
+            await ctx.sync_back(outputs=["outlines/outline_variants.json"])
+            _complete(run_id, success=True)
             variants_info = result.get("variants", {})
             total_beats = sum(v.get("beat_count", 0) for v in variants_info.values())
-            _add_log(pipeline_id, f"Generated 3 variants with {total_beats} total beats")
-            # Store variants info
-            pipeline_status[pipeline_id]["variants"] = variants_info
+            _add_log(run_id, f"Generated 3 variants with {total_beats} total beats")
+            dal = _get_admin_dal()
+            dal.update_pipeline_run(run_id, {"variants": variants_info})
         else:
-            _complete(pipeline_id, success=False, error=result.get("error", "Unknown error"))
-            _add_log(pipeline_id, f"Outline generation failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
+            _add_log(run_id, f"Outline generation failed: {result.get('error')}")
 
     except Exception as e:
-        _complete(pipeline_id, success=False, error=str(e))
-        _add_log(pipeline_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
+        _add_log(run_id, f"Error: {str(e)}")
+    finally:
+        await ctx.cleanup()
 
 
 # =============================================================================
-# OUTLINE MANAGEMENT ENDPOINTS
+# OUTLINE MANAGEMENT ENDPOINTS (user-scoped DAL)
 # =============================================================================
 
-@router.get("/outlines/{project_path:path}")
-async def get_outline_variants(project_path: str):
+@router.get("/outlines/{project_id}")
+async def get_outline_variants(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """Get the generated outline variants for selection."""
-    import json
+    dal = DAL(get_user_client(user.access_token))
+    data = dal.get_outlines(project_id)
 
-    project_dir = Path(project_path)
-    outlines_path = project_dir / "outlines" / "outline_variants.json"
-
-    if not outlines_path.exists():
+    if not data.get("variants"):
         return {
             "success": False,
             "error": "No outlines found. Run outline generator first.",
         }
 
-    try:
-        data = json.loads(outlines_path.read_text(encoding="utf-8"))
-        return {
-            "success": True,
-            "data": data,
-        }
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-
-
-class SelectVariantRequest(BaseModel):
-    """Request to select an outline variant."""
-    project_path: str
-    variant_key: str
+    return {
+        "success": True,
+        "data": data,
+    }
 
 
 @router.post("/outlines/select")
-async def select_outline_variant(request: SelectVariantRequest):
+async def select_outline_variant(
+    request: SelectVariantRequest,
+    user: UserContext = Depends(get_current_user),
+):
     """Select a variant as the starting point for editing."""
-    import json
+    dal = DAL(get_user_client(user.access_token))
+    data = dal.get_outlines(request.project_id)
 
-    project_dir = Path(request.project_path)
-    variant_key = request.variant_key
-    outlines_path = project_dir / "outlines" / "outline_variants.json"
-
-    if not outlines_path.exists():
+    if not data.get("variants"):
         return {"success": False, "error": "No outlines found"}
 
-    try:
-        data = json.loads(outlines_path.read_text(encoding="utf-8"))
+    variant_key = request.variant_key
+    if variant_key not in data.get("variants", {}):
+        return {"success": False, "error": f"Unknown variant: {variant_key}"}
 
-        if variant_key not in data.get("variants", {}):
-            return {"success": False, "error": f"Unknown variant: {variant_key}"}
+    # Set selected variant and copy beats to confirmed_beats
+    data["selected_variant"] = variant_key
+    data["confirmed_beats"] = data["variants"][variant_key]["beats"].copy()
+    data["status"] = "editing"
 
-        # Set selected variant and copy beats to confirmed_beats
-        data["selected_variant"] = variant_key
-        data["confirmed_beats"] = data["variants"][variant_key]["beats"].copy()
-        data["status"] = "editing"
+    dal.save_outlines(request.project_id, data)
 
-        outlines_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-        return {
-            "success": True,
-            "message": f"Selected {variant_key} variant",
-            "beats": data["confirmed_beats"],
-        }
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-
-
-class UpdateBeatsRequest(BaseModel):
-    """Request to update outline beats."""
-    project_path: str
-    beats: list[str] = []
+    return {
+        "success": True,
+        "message": f"Selected {variant_key} variant",
+        "beats": data["confirmed_beats"],
+    }
 
 
 @router.post("/outlines/update-beats")
-async def update_outline_beats(request: UpdateBeatsRequest):
+async def update_outline_beats(
+    request: UpdateBeatsRequest,
+    user: UserContext = Depends(get_current_user),
+):
     """Update the confirmed beats (after user editing)."""
-    import json
+    dal = DAL(get_user_client(user.access_token))
+    data = dal.get_outlines(request.project_id)
 
-    project_dir = Path(request.project_path)
-    beats = request.beats
-    outlines_path = project_dir / "outlines" / "outline_variants.json"
-
-    if not outlines_path.exists():
+    if not data.get("variants"):
         return {"success": False, "error": "No outlines found"}
 
-    try:
-        data = json.loads(outlines_path.read_text(encoding="utf-8"))
-        data["confirmed_beats"] = beats
-        data["status"] = "editing"
+    data["confirmed_beats"] = request.beats
+    data["status"] = "editing"
 
-        outlines_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    dal.save_outlines(request.project_id, data)
 
-        return {
-            "success": True,
-            "message": f"Updated {len(beats)} beats",
-        }
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-
-
-class ConfirmOutlineRequest(BaseModel):
-    """Request to confirm an outline."""
-    project_path: str
+    return {
+        "success": True,
+        "message": f"Updated {len(request.beats)} beats",
+    }
 
 
 @router.post("/outlines/confirm")
-async def confirm_outline(request: ConfirmOutlineRequest):
+async def confirm_outline(
+    request: ConfirmOutlineRequest,
+    user: UserContext = Depends(get_current_user),
+):
     """Confirm the outline and prepare for Director pipeline."""
-    import json
-    from datetime import datetime
+    dal = DAL(get_user_client(user.access_token))
+    data = dal.get_outlines(request.project_id)
 
-    project_dir = Path(request.project_path)
-    outlines_path = project_dir / "outlines" / "outline_variants.json"
-
-    if not outlines_path.exists():
+    if not data.get("variants"):
         return {"success": False, "error": "No outlines found"}
 
-    try:
-        data = json.loads(outlines_path.read_text(encoding="utf-8"))
+    if not data.get("confirmed_beats"):
+        return {"success": False, "error": "No beats to confirm. Select a variant first."}
 
-        if not data.get("confirmed_beats"):
-            return {"success": False, "error": "No beats to confirm. Select a variant first."}
+    # Mark as confirmed
+    now = datetime.now().isoformat()
+    data["status"] = "confirmed"
+    data["confirmed_at"] = now
 
-        # Mark as confirmed
-        data["status"] = "confirmed"
-        data["confirmed_at"] = datetime.now().isoformat()
+    dal.save_outlines(request.project_id, data)
 
-        outlines_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    # Save a clean confirmed_outline for Director
+    confirmed_outline = {
+        "title": data.get("title", "Untitled"),
+        "beats": data["confirmed_beats"],
+        "confirmed_at": now,
+    }
+    dal.save_confirmed_outline(request.project_id, confirmed_outline)
 
-        # Save a clean confirmed_outline.json for Director
-        confirmed_path = project_dir / "outlines" / "confirmed_outline.json"
-        confirmed_path.write_text(json.dumps({
-            "title": data.get("title", "Untitled"),
-            "beats": data["confirmed_beats"],
-            "confirmed_at": data["confirmed_at"],
-        }, indent=2), encoding="utf-8")
-
-        return {
-            "success": True,
-            "message": f"Outline confirmed with {len(data['confirmed_beats'])} beats",
-            "confirmed_path": str(confirmed_path),
-        }
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    return {
+        "success": True,
+        "message": f"Outline confirmed with {len(data['confirmed_beats'])} beats",
+    }
 
 
 # =============================================================================
@@ -812,7 +901,8 @@ async def confirm_outline(request: ConfirmOutlineRequest):
 @router.post("/world-builder")
 async def run_world_builder_pipeline(
     request: PipelineRequest,
-    background_tasks: BackgroundTasks
+    background_tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user),
 ) -> PipelineResponse:
     """
     Run the World Builder pipeline.
@@ -823,8 +913,7 @@ async def run_world_builder_pipeline(
     Requires: confirmed_entities.json from ingestion phase.
     Outputs: world_config.json in world_bible directory.
     """
-    pipeline_id = f"world_builder_{request.project_path}"
-    _init_status(pipeline_id, "world_builder", [
+    run_id = _init_status(request.project_id, "world_builder", [
         "Load Confirmed Entities",
         "Generate World Context",
         "Generate Character Descriptions",
@@ -835,31 +924,33 @@ async def run_world_builder_pipeline(
 
     background_tasks.add_task(
         _execute_world_builder_pipeline,
-        pipeline_id,
-        request
+        run_id,
+        request,
     )
 
     return PipelineResponse(
         success=True,
         message="World Builder pipeline started",
-        pipeline_id=pipeline_id
+        pipeline_id=run_id,
     )
 
 
-async def _execute_world_builder_pipeline(pipeline_id: str, request: PipelineRequest):
-    """Execute the world builder pipeline."""
+async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest):
+    """Execute the world builder pipeline in the background (admin client)."""
     from greenlight.pipelines.world_builder import WorldBuilderPipeline
 
+    ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         # Auto-checkpoint existing data before regenerating
-        if _auto_checkpoint(request.project_path, "world_builder"):
-            _add_log(pipeline_id, "Archived existing world bible before regeneration")
+        if _auto_checkpoint(request.project_id, "world_builder"):
+            _add_log(run_id, "Archived existing world bible before regeneration")
+
+        await ctx.setup(needed=["ingestion/confirmed_entities.json"])
 
         # Track field updates for real-time UI
         field_updates = []
         completed_fields = 0
 
-        # Calculate total fields based on entity counts
         # Will be updated once we load the entities
         total_fields = [0]  # Use list to allow modification in closure
 
@@ -871,105 +962,111 @@ async def _execute_world_builder_pipeline(pipeline_id: str, request: PipelineReq
                 "status": status,
             })
             completed_fields += 1
-            # Update progress based on field completion
-            _set_field_progress(pipeline_id, completed_fields, total_fields[0])
-            # Update current item to show which field is being worked on
-            if pipeline_id in pipeline_status:
-                pipeline_status[pipeline_id]["current_item"] = field_name
-            _add_log(pipeline_id, f"[OK] {field_name}")
+            _set_field_progress(run_id, completed_fields, total_fields[0])
+            dal = _get_admin_dal()
+            dal.update_pipeline_run(run_id, {"current_item": field_name})
+            _add_log(run_id, f"[OK] {field_name}")
 
         def update_total_fields(char_count: int, loc_count: int, prop_count: int):
             """Calculate total fields to populate based on entity counts."""
-            # World context: 10 fields (time_period, setting, cultural_context, etc.)
+            # World context: 10 fields
             # Characters: 4 fields each (appearance, clothing, personality, summary)
             # Locations: 5 fields each (description, view_north/east/south/west)
             # Props: 1 field each (description)
             total_fields[0] = 10 + (char_count * 4) + (loc_count * 5) + prop_count
-            if pipeline_id in pipeline_status:
-                pipeline_status[pipeline_id]["total_fields"] = total_fields[0]
-            _add_log(pipeline_id, f"Will populate {total_fields[0]} fields ({char_count} chars, {loc_count} locs, {prop_count} props)")
+            dal = _get_admin_dal()
+            dal.update_pipeline_run(run_id, {"total_fields": total_fields[0]})
+            _add_log(run_id, f"Will populate {total_fields[0]} fields ({char_count} chars, {loc_count} locs, {prop_count} props)")
 
         pipeline = WorldBuilderPipeline(
-            project_path=Path(request.project_path),
+            project_path=ctx.project_path,
             visual_style=request.visual_style,
-            log_callback=lambda msg: _add_log(pipeline_id, msg),
-            progress_callback=lambda p: _set_progress(pipeline_id, p),
+            log_callback=lambda msg: _add_log(run_id, msg),
+            progress_callback=lambda p: _set_progress(run_id, p),
             field_callback=field_callback,
             total_fields_callback=update_total_fields,
         )
 
-        # Stage progression
-        _set_stage(pipeline_id, "Load Confirmed Entities", PipelineStage.RUNNING.value)
+        _set_stage(run_id, "Load Confirmed Entities", PipelineStage.RUNNING.value)
 
         result = await pipeline.run()
 
         if result["success"]:
-            _complete(pipeline_id, success=True)
-            _add_log(pipeline_id, f"World Bible complete! "
+            await ctx.sync_back(outputs=["world_bible/world_config.json"])
+            _complete(run_id, success=True)
+            _add_log(run_id, f"World Bible complete! "
                     f"{result.get('characters', 0)} characters, "
                     f"{result.get('locations', 0)} locations, "
                     f"{result.get('props', 0)} props")
-            # Store field updates in result
-            pipeline_status[pipeline_id]["field_updates"] = field_updates
+            dal = _get_admin_dal()
+            dal.update_pipeline_run(run_id, {"field_updates": field_updates})
 
             # Auto-start reference image generation in background
-            _add_log(pipeline_id, "Starting automatic reference image generation...")
+            _add_log(run_id, "Starting automatic reference image generation...")
             asyncio.create_task(_auto_generate_references(
-                project_path=request.project_path,
+                project_id=request.project_id,
                 visual_style=request.visual_style,
-                image_model=request.image_model or "z_image_turbo"
+                image_model=request.image_model or "z_image_turbo",
             ))
         else:
-            _complete(pipeline_id, success=False, error=result.get("error", "Unknown error"))
-            _add_log(pipeline_id, f"World Builder failed: {result.get('error')}")
+            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
+            _add_log(run_id, f"World Builder failed: {result.get('error')}")
 
     except Exception as e:
-        _complete(pipeline_id, success=False, error=str(e))
-        _add_log(pipeline_id, f"Error: {str(e)}")
+        _complete(run_id, success=False, error=str(e))
+        _add_log(run_id, f"Error: {str(e)}")
+    finally:
+        await ctx.cleanup()
 
 
-async def _auto_generate_references(project_path: str, visual_style: str, image_model: str):
-    """Auto-generate reference images after world builder completes."""
+async def _auto_generate_references(project_id: str, visual_style: str, image_model: str):
+    """Auto-generate reference images after world builder completes (admin client)."""
     from greenlight.pipelines.references import ReferencesPipeline
 
+    ref_run_id = None
+    ctx = PipelineContext(project_id, get_admin_client())
     try:
-        # Create a separate pipeline ID for reference generation
-        ref_pipeline_id = f"auto_references_{project_path}"
-        _init_status(ref_pipeline_id, "auto_references", [
+        ref_run_id = _init_status(project_id, "auto_references", [
             "Character References",
             "Location References",
             "Prop References"
         ])
 
+        await ctx.setup(needed=["world_bible/world_config.json"])
+        await ctx.download_all_references()
+
         def log_callback(msg: str):
-            _add_log(ref_pipeline_id, msg)
+            _add_log(ref_run_id, msg)
 
         pipeline = ReferencesPipeline(
-            project_path=Path(project_path),
+            project_path=ctx.project_path,
             image_model=image_model,
             log_callback=log_callback,
         )
 
-        # Set visual style
         pipeline.visual_style = visual_style
 
-        _add_log(ref_pipeline_id, "Starting automatic reference generation...")
+        _add_log(ref_run_id, "Starting automatic reference generation...")
 
-        # Run the references pipeline
         result = await pipeline.run()
 
         if result.get("success"):
-            _complete(ref_pipeline_id, success=True)
-            _add_log(ref_pipeline_id, f"References complete! "
+            await ctx.sync_reference_images()
+            _complete(ref_run_id, success=True)
+            _add_log(ref_run_id, f"References complete! "
                     f"{result.get('characters', 0)} characters, "
                     f"{result.get('locations', 0)} locations, "
                     f"{result.get('props', 0)} props")
         else:
-            _complete(ref_pipeline_id, success=False, error=result.get("error", "Unknown error"))
-            _add_log(ref_pipeline_id, f"References failed: {result.get('error')}")
+            _complete(ref_run_id, success=False, error=result.get("error", "Unknown error"))
+            _add_log(ref_run_id, f"References failed: {result.get('error')}")
 
     except Exception as e:
-        _add_log(ref_pipeline_id, f"Auto-reference error: {str(e)}")
+        if ref_run_id:
+            _add_log(ref_run_id, f"Auto-reference error: {str(e)}")
+            _complete(ref_run_id, success=False, error=str(e))
+    finally:
+        await ctx.cleanup()
 
 
 # =============================================================================
@@ -980,7 +1077,8 @@ async def _auto_generate_references(project_path: str, visual_style: str, image_
 async def run_storyboard_scene(
     scene_number: int,
     request: PipelineRequest,
-    background_tasks: BackgroundTasks
+    background_tasks: BackgroundTasks,
+    user: UserContext = Depends(get_current_user),
 ) -> PipelineResponse:
     """
     Generate storyboard for a single scene.
@@ -990,8 +1088,7 @@ async def run_storyboard_scene(
     # Override scene_filter to target specific scene
     request.scene_filter = [scene_number]
 
-    pipeline_id = f"storyboard_scene_{scene_number}_{request.project_path}"
-    _init_status(pipeline_id, f"storyboard_scene_{scene_number}", [
+    run_id = _init_status(request.project_id, f"storyboard_scene_{scene_number}", [
         "Load Visual Script",
         "Prepare References",
         "Generate Images",
@@ -1000,23 +1097,24 @@ async def run_storyboard_scene(
 
     background_tasks.add_task(
         _execute_storyboard_pipeline,
-        pipeline_id,
-        request
+        run_id,
+        request,
     )
 
     return PipelineResponse(
         success=True,
         message=f"Storyboard generation started for scene {scene_number}",
-        pipeline_id=pipeline_id
+        pipeline_id=run_id,
     )
 
 
 @router.post("/storyboard/frame/{frame_id}")
 async def regenerate_storyboard_frame(
     frame_id: str,
-    project_path: str = "",
+    project_id: str = "",
     image_model: str = "flux_2_pro",
     force: bool = True,
+    user: UserContext = Depends(get_current_user),
 ):
     """
     Regenerate a single storyboard frame.
@@ -1026,81 +1124,83 @@ async def regenerate_storyboard_frame(
     """
     from greenlight.pipelines.storyboard import StoryboardPipeline
 
-    if not project_path:
-        return {"success": False, "error": "project_path is required"}
+    if not project_id:
+        return {"success": False, "error": "project_id is required"}
 
+    ctx = PipelineContext(project_id, get_admin_client())
     try:
+        await ctx.setup(needed=[
+            "storyboard/visual_script.json",
+            "storyboard/prompts.json",
+            "world_bible/world_config.json",
+        ])
+        await ctx.download_all_references()
+
         pipeline = StoryboardPipeline(
-            project_path=Path(project_path),
+            project_path=ctx.project_path,
             image_model=image_model,
         )
 
         result = await pipeline.generate_single_frame(frame_id, force=force)
 
+        if result.get("success"):
+            await ctx.sync_generated_images()
+
         return result
 
     except Exception as e:
         return {"success": False, "error": str(e)}
+    finally:
+        await ctx.cleanup()
 
 
 # =============================================================================
-# PROMPT EDITING ENDPOINTS
+# PROMPT EDITING ENDPOINTS (user-scoped DAL)
 # =============================================================================
 
-@router.get("/prompts/{project_path:path}")
-async def get_prompts(project_path: str):
+@router.get("/prompts/{project_id}")
+async def get_prompts(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """
     Get frame prompts for editing.
 
-    Returns prompts from prompts.json if it exists,
-    otherwise generates from visual_script.json.
+    Returns prompts from storyboard_prompts table if they exist,
+    otherwise generates from visual_script.
     """
-    import json
+    dal = DAL(get_user_client(user.access_token))
 
-    project_dir = Path(project_path)
-    storyboard_dir = project_dir / "storyboard"
+    # Try saved prompts first (user-edited version)
+    prompts = dal.get_prompts(project_id)
+    if prompts:
+        return {
+            "success": True,
+            "source": "prompts",
+            "prompts": prompts,
+        }
 
-    # Try prompts.json first (user-edited version)
-    prompts_path = storyboard_dir / "prompts.json"
-    if prompts_path.exists():
-        try:
-            data = json.loads(prompts_path.read_text(encoding="utf-8"))
-            return {
-                "success": True,
-                "source": "prompts.json",
-                "prompts": data,
+    # Fall back to visual script
+    vs = dal.get_visual_script(project_id)
+    if vs.get("frames"):
+        prompts = [
+            {
+                "frame_id": f.get("frame_id", ""),
+                "scene_number": f.get("scene_number", 1),
+                "prompt": f.get("prompt", ""),
+                "visual_description": f.get("visual_description", ""),
+                "camera_notation": f.get("camera_notation", ""),
+                "tags": f.get("tags", {}),
+                "location_direction": f.get("location_direction", "NORTH"),
             }
-        except Exception as e:
-            return {"success": False, "error": f"Failed to load prompts.json: {e}"}
+            for f in vs["frames"]
+        ]
 
-    # Fall back to visual_script.json
-    vs_path = storyboard_dir / "visual_script.json"
-    if vs_path.exists():
-        try:
-            vs_data = json.loads(vs_path.read_text(encoding="utf-8"))
-            frames = vs_data.get("frames", [])
-
-            # Extract prompt data for editing
-            prompts = [
-                {
-                    "frame_id": f.get("frame_id", ""),
-                    "scene_number": f.get("scene_number", 1),
-                    "prompt": f.get("prompt", ""),
-                    "visual_description": f.get("visual_description", ""),
-                    "camera_notation": f.get("camera_notation", ""),
-                    "tags": f.get("tags", {}),
-                    "location_direction": f.get("location_direction", "NORTH"),
-                }
-                for f in frames
-            ]
-
-            return {
-                "success": True,
-                "source": "visual_script.json",
-                "prompts": prompts,
-            }
-        except Exception as e:
-            return {"success": False, "error": f"Failed to load visual_script.json: {e}"}
+        return {
+            "success": True,
+            "source": "visual_script",
+            "prompts": prompts,
+        }
 
     return {
         "success": False,
@@ -1108,67 +1208,53 @@ async def get_prompts(project_path: str):
     }
 
 
-@router.put("/prompts/{project_path:path}")
-async def save_prompts(project_path: str, body: dict):
+@router.put("/prompts/{project_id}")
+async def save_prompts(
+    project_id: str,
+    body: dict,
+    user: UserContext = Depends(get_current_user),
+):
     """
     Save edited prompts.
 
-    Saves to prompts.json which takes priority over visual_script.json
+    Saves to storyboard_prompts table which takes priority over visual_script
     for storyboard generation.
     """
-    import json
-
-    project_dir = Path(project_path)
-    storyboard_dir = project_dir / "storyboard"
-    storyboard_dir.mkdir(parents=True, exist_ok=True)
+    dal = DAL(get_user_client(user.access_token))
 
     prompts = body.get("prompts", [])
     if not prompts:
         return {"success": False, "error": "No prompts provided"}
 
-    prompts_path = storyboard_dir / "prompts.json"
-
     try:
-        prompts_path.write_text(
-            json.dumps(prompts, indent=2),
-            encoding="utf-8"
-        )
-
+        dal.save_prompts(project_id, prompts)
         return {
             "success": True,
             "message": f"Saved {len(prompts)} prompts",
-            "path": str(prompts_path),
         }
     except Exception as e:
         return {"success": False, "error": str(e)}
 
 
-@router.put("/prompts/{project_path:path}/frame/{frame_id}")
+@router.put("/prompts/{project_id}/frame/{frame_id}")
 async def update_single_prompt(
-    project_path: str,
+    project_id: str,
     frame_id: str,
     body: dict,
+    user: UserContext = Depends(get_current_user),
 ):
     """
     Update a single frame's prompt.
 
-    Updates the prompt in prompts.json (creates if doesn't exist).
+    Updates the prompt in the storyboard_prompts table (creates if doesn't exist).
     """
-    import json
-
-    project_dir = Path(project_path)
-    storyboard_dir = project_dir / "storyboard"
-    storyboard_dir.mkdir(parents=True, exist_ok=True)
-
-    prompts_path = storyboard_dir / "prompts.json"
+    dal = DAL(get_user_client(user.access_token))
 
     # Load existing prompts or create from visual_script
-    if prompts_path.exists():
-        prompts = json.loads(prompts_path.read_text(encoding="utf-8"))
-    else:
-        vs_path = storyboard_dir / "visual_script.json"
-        if vs_path.exists():
-            vs_data = json.loads(vs_path.read_text(encoding="utf-8"))
+    prompts = dal.get_prompts(project_id)
+    if not prompts:
+        vs = dal.get_visual_script(project_id)
+        if vs.get("frames"):
             prompts = [
                 {
                     "frame_id": f.get("frame_id", ""),
@@ -1177,7 +1263,7 @@ async def update_single_prompt(
                     "tags": f.get("tags", {}),
                     "location_direction": f.get("location_direction", "NORTH"),
                 }
-                for f in vs_data.get("frames", [])
+                for f in vs.get("frames", [])
             ]
         else:
             return {"success": False, "error": "No prompts or visual_script found"}
@@ -1196,8 +1282,7 @@ async def update_single_prompt(
     if not updated:
         return {"success": False, "error": f"Frame {frame_id} not found"}
 
-    # Save updated prompts
-    prompts_path.write_text(json.dumps(prompts, indent=2), encoding="utf-8")
+    dal.save_prompts(project_id, prompts)
 
     return {
         "success": True,
@@ -1206,63 +1291,68 @@ async def update_single_prompt(
 
 
 # =============================================================================
-# REFERENCE IMAGE MANAGEMENT ENDPOINTS
+# REFERENCE IMAGE MANAGEMENT ENDPOINTS (user-scoped DAL + admin StorageService)
 # =============================================================================
 
-@router.get("/references/{project_path:path}")
-async def list_references(project_path: str):
+@router.get("/references/{project_id}")
+async def list_references(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """
     List all reference images in a project.
 
     Returns list of entity tags with their reference image status.
     """
-    import json
+    dal = DAL(get_user_client(user.access_token))
+    storage = StorageService(get_admin_client())
 
-    project_dir = Path(project_path)
-    refs_dir = project_dir / "references"
-    world_config_path = project_dir / "world_bible" / "world_config.json"
+    world_config = dal.get_world_config(project_id)
+    if not (world_config.get("characters") or world_config.get("locations") or world_config.get("props")):
+        return {"success": False, "error": "No world_config found"}
 
-    if not world_config_path.exists():
-        return {"success": False, "error": "No world_config.json found"}
-
-    world_config = json.loads(world_config_path.read_text(encoding="utf-8"))
+    # Get list of existing reference images from storage
+    ref_files = set(storage.list_files("references", project_id))
 
     references = []
 
     # Check characters
     for char in world_config.get("characters", []):
         tag = char.get("tag", "")
-        ref_path = refs_dir / f"{tag}.png"
+        filename = f"{tag}.png"
+        has_ref = filename in ref_files
         references.append({
             "tag": tag,
             "name": char.get("name", ""),
             "type": "character",
-            "has_reference": ref_path.exists(),
-            "path": str(ref_path) if ref_path.exists() else None,
+            "has_reference": has_ref,
+            "url": storage.get_signed_url("references", f"{project_id}/{filename}") if has_ref else None,
         })
 
     # Check locations
     for loc in world_config.get("locations", []):
         tag = loc.get("tag", "")
-        ref_path = refs_dir / f"{tag}.png"
+        filename = f"{tag}.png"
+        has_ref = filename in ref_files
         references.append({
             "tag": tag,
             "name": loc.get("name", ""),
             "type": "location",
-            "has_reference": ref_path.exists(),
-            "path": str(ref_path) if ref_path.exists() else None,
+            "has_reference": has_ref,
+            "url": storage.get_signed_url("references", f"{project_id}/{filename}") if has_ref else None,
         })
 
     # Check props
     for prop in world_config.get("props", []):
         tag = prop.get("tag", "")
-        ref_path = refs_dir / f"{tag}.png"
+        filename = f"{tag}.png"
+        has_ref = filename in ref_files
         references.append({
             "tag": tag,
             "name": prop.get("name", ""),
             "type": "prop",
-            "has_reference": ref_path.exists(),
-            "path": str(ref_path) if ref_path.exists() else None,
+            "has_reference": has_ref,
+            "url": storage.get_signed_url("references", f"{project_id}/{filename}") if has_ref else None,
         })
 
     return {
@@ -1273,27 +1363,22 @@ async def list_references(project_path: str):
     }
 
 
-@router.post("/references/{project_path:path}/regenerate/{tag}")
+@router.post("/references/{project_id}/regenerate/{tag}")
 async def regenerate_reference(
-    project_path: str,
+    project_id: str,
     tag: str,
     image_model: str = "z_image_turbo",
+    user: UserContext = Depends(get_current_user),
 ):
     """
     Regenerate a single entity's reference image.
 
     Deletes existing reference and generates a new one.
     """
-    import json
     from greenlight.pipelines.references import ReferencesPipeline
 
-    project_dir = Path(project_path)
-    world_config_path = project_dir / "world_bible" / "world_config.json"
-
-    if not world_config_path.exists():
-        return {"success": False, "error": "No world_config.json found"}
-
-    world_config = json.loads(world_config_path.read_text(encoding="utf-8"))
+    dal = DAL(get_user_client(user.access_token))
+    world_config = dal.get_world_config(project_id)
 
     # Determine entity type
     entity_type = None
@@ -1315,23 +1400,34 @@ async def regenerate_reference(
     if not entity_type:
         return {"success": False, "error": f"Entity {tag} not found"}
 
+    ctx = PipelineContext(project_id, get_admin_client())
     try:
+        await ctx.setup(needed=["world_bible/world_config.json"])
+        await ctx.download_all_references()
+
         pipeline = ReferencesPipeline(
-            project_path=project_dir,
+            project_path=ctx.project_path,
             image_model=image_model,
         )
 
         result = await pipeline.generate_single(entity_type, tag)
+
+        if result.get("success"):
+            await ctx.sync_reference_images()
+
         return result
 
     except Exception as e:
         return {"success": False, "error": str(e)}
+    finally:
+        await ctx.cleanup()
 
 
-@router.post("/references/{project_path:path}/generate")
+@router.post("/references/{project_id}/generate")
 async def generate_single_reference(
-    project_path: str,
+    project_id: str,
     body: dict,
+    user: UserContext = Depends(get_current_user),
 ):
     """
     Generate a single entity's reference image.
@@ -1341,11 +1437,10 @@ async def generate_single_reference(
     - model: image model to use (default: z_image_turbo)
     - overwrite: whether to overwrite existing (default: false)
     """
-    import json
     from greenlight.pipelines.references import ReferencesPipeline
 
-    project_dir = Path(project_path)
-    world_config_path = project_dir / "world_bible" / "world_config.json"
+    dal = DAL(get_user_client(user.access_token))
+    storage = StorageService(get_admin_client())
 
     tag = body.get("tag", "")
     model = body.get("model", "z_image_turbo")
@@ -1354,10 +1449,7 @@ async def generate_single_reference(
     if not tag:
         return {"success": False, "error": "tag is required"}
 
-    if not world_config_path.exists():
-        return {"success": False, "error": "No world_config.json found"}
-
-    world_config = json.loads(world_config_path.read_text(encoding="utf-8"))
+    world_config = dal.get_world_config(project_id)
 
     # Determine entity type
     entity_type = None
@@ -1380,41 +1472,51 @@ async def generate_single_reference(
         return {"success": False, "error": f"Entity {tag} not found"}
 
     # Check if reference already exists
-    refs_dir = project_dir / "references"
-    ref_path = refs_dir / f"{tag}.png"
+    ref_files = set(storage.list_files("references", project_id))
+    filename = f"{tag}.png"
+    if filename in ref_files and not overwrite:
+        url = storage.get_signed_url("references", f"{project_id}/{filename}")
+        return {"success": True, "message": "Reference already exists", "url": url}
 
-    if ref_path.exists() and not overwrite:
-        return {"success": True, "message": "Reference already exists", "path": str(ref_path)}
-
+    ctx = PipelineContext(project_id, get_admin_client())
     try:
+        await ctx.setup(needed=["world_bible/world_config.json"])
+        await ctx.download_all_references()
+
         pipeline = ReferencesPipeline(
-            project_path=project_dir,
+            project_path=ctx.project_path,
             image_model=model,
         )
 
         result = await pipeline.generate_single(entity_type, tag)
+
+        if result.get("success"):
+            await ctx.sync_reference_images()
+
         return result
 
     except Exception as e:
         return {"success": False, "error": str(e)}
+    finally:
+        await ctx.cleanup()
 
 
-@router.delete("/references/{project_path:path}/{tag}")
-async def delete_reference(project_path: str, tag: str):
+@router.delete("/references/{project_id}/{tag}")
+async def delete_reference(
+    project_id: str,
+    tag: str,
+    user: UserContext = Depends(get_current_user),
+):
     """
     Delete a reference image.
 
     This allows regeneration on next pipeline run.
     """
-    project_dir = Path(project_path)
-    refs_dir = project_dir / "references"
-    ref_path = refs_dir / f"{tag}.png"
-
-    if not ref_path.exists():
-        return {"success": False, "error": f"Reference for {tag} not found"}
+    storage = StorageService(get_admin_client())
 
     try:
-        ref_path.unlink()
+        path = f"{project_id}/{tag}.png"
+        storage.delete_image("references", path)
         return {
             "success": True,
             "message": f"Deleted reference for {tag}",
@@ -1427,29 +1529,11 @@ async def delete_reference(project_path: str, tag: str):
 # STORYBOARD IMAGE GENERATION (NANO BANANA PRO)
 # =============================================================================
 
-class GenerateImageRequest(BaseModel):
-    """Request to generate a single storyboard image."""
-    project_path: str
-    frame_id: str
-    prompt: str
-    model: str = "nano_banana_pro"  # nano_banana, nano_banana_pro, flux_2_pro
-    aspect_ratio: str = "16:9"
-    resolution: str = "2K"  # 1K, 2K, 4K (for Nano Banana Pro)
-    reference_tags: list[str] = []  # Entity tags to include as references
-    style_suffix: str = ""  # Additional style instructions
-
-
-class EditImageRequest(BaseModel):
-    """Request to edit/correct an existing storyboard image."""
-    project_path: str
-    frame_id: str
-    edit_instruction: str  # What to change (semantic masking)
-    model: str = "nano_banana_pro"
-    additional_references: list[str] = []  # Extra reference images for the edit
-
-
 @router.post("/generate-image")
-async def generate_storyboard_image(request: GenerateImageRequest):
+async def generate_storyboard_image(
+    request: GenerateImageRequest,
+    user: UserContext = Depends(get_current_user),
+):
     """
     Generate a single storyboard image using Nano Banana Pro.
 
@@ -1461,39 +1545,39 @@ async def generate_storyboard_image(request: GenerateImageRequest):
     - Reference image injection for consistency
     - Style suffix for visual customization
     """
-    import json
     from greenlight.core.image_gen import ImageGenerator, ImageRequest, ImageModel
 
-    project_dir = Path(request.project_path)
-
-    if not project_dir.exists():
-        return {"success": False, "error": "Project not found"}
-
-    # Gather reference images based on tags
-    refs_dir = project_dir / "references"
-    reference_images = []
-
-    for tag in request.reference_tags:
-        ref_path = refs_dir / f"{tag}.png"
-        if ref_path.exists():
-            reference_images.append(ref_path)
-
-    # Map model name to enum
-    model_map = {
-        "nano_banana": ImageModel.NANO_BANANA,
-        "nano_banana_pro": ImageModel.NANO_BANANA_PRO,
-        "flux_2_pro": ImageModel.FLUX_2_PRO,
-        "seedream": ImageModel.SEEDREAM,
-    }
-    model = model_map.get(request.model, ImageModel.NANO_BANANA_PRO)
-
-    # Prepare output path
-    output_dir = project_dir / "storyboard_output" / "generated"
-    output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / f"{request.frame_id}.png"
-
+    ctx = PipelineContext(request.project_id, get_admin_client())
     try:
-        generator = ImageGenerator(project_path=project_dir)
+        await ctx.setup(needed=["world_bible/world_config.json"])
+
+        # Download reference images based on tags
+        for tag in request.reference_tags:
+            await ctx._download_file(f"references/{tag}.png")
+
+        # Gather reference images
+        refs_dir = ctx.project_path / "references"
+        reference_images = []
+        for tag in request.reference_tags:
+            ref_path = refs_dir / f"{tag}.png"
+            if ref_path.exists():
+                reference_images.append(ref_path)
+
+        # Map model name to enum
+        model_map = {
+            "nano_banana": ImageModel.NANO_BANANA,
+            "nano_banana_pro": ImageModel.NANO_BANANA_PRO,
+            "flux_2_pro": ImageModel.FLUX_2_PRO,
+            "seedream": ImageModel.SEEDREAM,
+        }
+        model = model_map.get(request.model, ImageModel.NANO_BANANA_PRO)
+
+        # Prepare output path in temp dir
+        output_dir = ctx.project_path / "storyboard_output" / "generated"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / f"{request.frame_id}.png"
+
+        generator = ImageGenerator(project_path=ctx.project_path)
 
         img_request = ImageRequest(
             prompt=request.prompt,
@@ -1511,10 +1595,12 @@ async def generate_storyboard_image(request: GenerateImageRequest):
         result = await generator.generate(img_request)
 
         if result.success:
+            # Sync generated image back to Supabase storage
+            await ctx.sync_generated_images()
+
             return {
                 "success": True,
                 "frame_id": request.frame_id,
-                "image_path": str(result.image_path),
                 "model_used": result.model_used,
                 "generation_time_ms": result.generation_time_ms,
                 "references_used": len(reference_images),
@@ -1528,10 +1614,15 @@ async def generate_storyboard_image(request: GenerateImageRequest):
 
     except Exception as e:
         return {"success": False, "error": str(e), "frame_id": request.frame_id}
+    finally:
+        await ctx.cleanup()
 
 
 @router.post("/edit-image")
-async def edit_storyboard_image(request: EditImageRequest):
+async def edit_storyboard_image(
+    request: EditImageRequest,
+    user: UserContext = Depends(get_current_user),
+):
     """
     Edit/correct an existing storyboard image using Nano Banana Pro.
 
@@ -1549,45 +1640,50 @@ async def edit_storyboard_image(request: EditImageRequest):
     - "Remove the car in the background"
     - "Add a sword to the character's hand"
     """
-    import json
     from greenlight.core.image_gen import ImageGenerator, ImageRequest, ImageModel
 
-    project_dir = Path(request.project_path)
-
-    if not project_dir.exists():
-        return {"success": False, "error": "Project not found"}
-
-    # Find the source image
-    output_dir = project_dir / "storyboard_output" / "generated"
-    source_path = output_dir / f"{request.frame_id}.png"
-
-    if not source_path.exists():
-        return {
-            "success": False,
-            "error": f"Source image not found: {request.frame_id}",
-            "hint": "Generate the image first using /generate-image"
-        }
-
-    # Gather additional reference images
-    refs_dir = project_dir / "references"
-    reference_images = []
-
-    for tag in request.additional_references:
-        ref_path = refs_dir / f"{tag}.png"
-        if ref_path.exists():
-            reference_images.append(ref_path)
-
-    # Create backup of original
-    backup_dir = output_dir / "backups"
-    backup_dir.mkdir(exist_ok=True)
-    import shutil
-    from datetime import datetime
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    backup_path = backup_dir / f"{request.frame_id}_{timestamp}.png"
-    shutil.copy2(source_path, backup_path)
+    storage = StorageService(get_admin_client())
+    ctx = PipelineContext(request.project_id, get_admin_client())
 
     try:
-        generator = ImageGenerator(project_path=project_dir)
+        await ctx.setup()
+
+        # Download the source frame image from storage
+        frame_filename = f"{request.frame_id}.png"
+        source_path = ctx.project_path / "storyboard_output" / "generated" / frame_filename
+
+        try:
+            image_data = storage.download_image(
+                "storyboard", f"{request.project_id}/{frame_filename}"
+            )
+            source_path.parent.mkdir(parents=True, exist_ok=True)
+            source_path.write_bytes(image_data)
+        except Exception:
+            return {
+                "success": False,
+                "error": f"Source image not found: {request.frame_id}",
+                "hint": "Generate the image first using /generate-image",
+            }
+
+        # Download additional reference images
+        for tag in request.additional_references:
+            await ctx._download_file(f"references/{tag}.png")
+
+        refs_dir = ctx.project_path / "references"
+        reference_images = []
+        for tag in request.additional_references:
+            ref_path = refs_dir / f"{tag}.png"
+            if ref_path.exists():
+                reference_images.append(ref_path)
+
+        # Create backup of original in storage
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        backup_filename = f"backups/{request.frame_id}_{timestamp}.png"
+        storage.upload_image(
+            "storyboard", request.project_id, backup_filename, image_data
+        )
+
+        generator = ImageGenerator(project_path=ctx.project_path)
 
         img_request = ImageRequest(
             prompt=request.edit_instruction,
@@ -1602,21 +1698,23 @@ async def edit_storyboard_image(request: EditImageRequest):
         result = await generator.edit_image(img_request)
 
         if result.success:
+            # Sync edited image back to storage
+            await ctx.sync_generated_images()
+
             return {
                 "success": True,
                 "frame_id": request.frame_id,
-                "image_path": str(result.image_path),
-                "backup_path": str(backup_path),
                 "model_used": result.model_used,
                 "generation_time_ms": result.generation_time_ms,
                 "edit_instruction": request.edit_instruction,
+                "backup_filename": backup_filename,
             }
         else:
             return {
                 "success": False,
                 "error": result.error,
                 "frame_id": request.frame_id,
-                "backup_path": str(backup_path),  # Still have backup
+                "backup_filename": backup_filename,  # Still have backup
             }
 
     except Exception as e:
@@ -1624,172 +1722,189 @@ async def edit_storyboard_image(request: EditImageRequest):
             "success": False,
             "error": str(e),
             "frame_id": request.frame_id,
-            "backup_path": str(backup_path),
         }
+    finally:
+        await ctx.cleanup()
 
 
 @router.post("/restore-image")
 async def restore_image_from_backup(
-    project_path: str,
+    project_id: str,
     frame_id: str,
     backup_filename: Optional[str] = None,
+    user: UserContext = Depends(get_current_user),
 ):
     """
     Restore an image from its backup.
 
     If backup_filename is not provided, restores the most recent backup.
     """
-    import shutil
-
-    project_dir = Path(project_path)
-    output_dir = project_dir / "storyboard_output" / "generated"
-    backup_dir = output_dir / "backups"
-
-    if not backup_dir.exists():
-        return {"success": False, "error": "No backups found"}
-
-    # Find the backup file
-    if backup_filename:
-        backup_path = backup_dir / backup_filename
-    else:
-        # Find most recent backup for this frame
-        backups = sorted(
-            backup_dir.glob(f"{frame_id}_*.png"),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True
-        )
-        if not backups:
-            return {"success": False, "error": f"No backups found for {frame_id}"}
-        backup_path = backups[0]
-
-    if not backup_path.exists():
-        return {"success": False, "error": f"Backup not found: {backup_path.name}"}
+    storage = StorageService(get_admin_client())
 
     try:
-        target_path = output_dir / f"{frame_id}.png"
-        shutil.copy2(backup_path, target_path)
+        if backup_filename:
+            backup_path = f"{project_id}/{backup_filename}"
+        else:
+            # List backup files for this frame
+            backup_files = storage.list_files("storyboard", project_id, prefix="backups")
+            frame_backups = sorted(
+                [f for f in backup_files if f.startswith(f"{frame_id}_")],
+                reverse=True,
+            )
+            if not frame_backups:
+                return {"success": False, "error": f"No backups found for {frame_id}"}
+            backup_path = f"{project_id}/backups/{frame_backups[0]}"
+
+        # Download backup
+        backup_data = storage.download_image("storyboard", backup_path)
+
+        # Upload as the current frame
+        storage.upload_image("storyboard", project_id, f"{frame_id}.png", backup_data)
 
         return {
             "success": True,
-            "message": f"Restored from {backup_path.name}",
-            "image_path": str(target_path),
+            "message": "Restored from backup",
         }
     except Exception as e:
         return {"success": False, "error": str(e)}
 
 
-@router.get("/image-backups/{project_path:path}/{frame_id}")
-async def list_image_backups(project_path: str, frame_id: str):
+@router.get("/image-backups/{project_id}/{frame_id}")
+async def list_image_backups(
+    project_id: str,
+    frame_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """List all backups for a specific frame."""
-    project_dir = Path(project_path)
-    backup_dir = project_dir / "storyboard_output" / "generated" / "backups"
+    storage = StorageService(get_admin_client())
 
-    if not backup_dir.exists():
-        return {"success": True, "backups": []}
+    try:
+        backup_files = storage.list_files("storyboard", project_id, prefix="backups")
+        frame_backups = sorted(
+            [f for f in backup_files if f.startswith(f"{frame_id}_")],
+            reverse=True,
+        )
 
-    backups = []
-    for backup_path in sorted(
-        backup_dir.glob(f"{frame_id}_*.png"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True
-    ):
-        backups.append({
-            "filename": backup_path.name,
-            "path": str(backup_path),
-            "timestamp": backup_path.stat().st_mtime,
-        })
+        backups = []
+        for filename in frame_backups:
+            backups.append({
+                "filename": filename,
+                "path": f"backups/{filename}",
+            })
 
-    return {
-        "success": True,
-        "frame_id": frame_id,
-        "backups": backups,
-        "total": len(backups),
-    }
+        return {
+            "success": True,
+            "frame_id": frame_id,
+            "backups": backups,
+            "total": len(backups),
+        }
+    except Exception as e:
+        return {"success": True, "backups": [], "total": 0}
 
 
 # =============================================================================
-# PIPELINE VALIDATION ENDPOINT
+# PIPELINE VALIDATION ENDPOINT (user-scoped DAL)
 # =============================================================================
 
-@router.get("/validate/{project_path:path}")
-async def validate_pipeline_readiness(project_path: str):
+@router.get("/validate/{project_id}")
+async def validate_pipeline_readiness(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+):
     """
     Validate what pipelines can be run based on current project state.
 
     Returns which pipelines are ready and which have missing prerequisites.
     """
-    import json
+    dal = DAL(get_user_client(user.access_token))
+    storage = StorageService(get_admin_client())
 
-    project_dir = Path(project_path)
-
-    status = {
-        "project_exists": project_dir.exists(),
-        "pipelines": {},
-    }
-
-    if not project_dir.exists():
-        return status
-
-    # Check each pipeline's prerequisites
-    pipelines = {
-        "writer": {
-            "requires": ["world_bible/pitch.md"],
-            "produces": ["world_bible/world_config.json", "story_outline.json"],
-        },
-        "ingestion": {
-            "requires": ["uploads/"],
-            "produces": ["ingestion/chunks.json", "ingestion/extracted_entities.json"],
-        },
-        "world_builder": {
-            "requires": ["ingestion/confirmed_entities.json"],
-            "produces": ["world_bible/world_config.json"],
-        },
-        "outline_generator": {
-            "requires": ["world_bible/world_config.json"],
-            "produces": ["outlines/outline_variants.json"],
-        },
-        "director": {
-            "requires": ["outlines/confirmed_outline.json", "world_bible/world_config.json"],
-            "produces": ["storyboard/visual_script.json"],
-        },
-        "references": {
-            "requires": ["world_bible/world_config.json"],
-            "produces": ["references/"],
-        },
-        "storyboard": {
-            "requires": ["storyboard/visual_script.json", "references/"],
-            "produces": ["storyboard_output/generated/"],
-        },
-    }
-
-    for pipeline_name, config in pipelines.items():
-        missing = []
-        for req in config["requires"]:
-            req_path = project_dir / req
-            if req.endswith("/"):
-                # Directory check
-                if not req_path.exists() or not any(req_path.iterdir()) if req_path.exists() else True:
-                    missing.append(req)
-            else:
-                # File check
-                if not req_path.exists():
-                    missing.append(req)
-
-        outputs_exist = []
-        for prod in config["produces"]:
-            prod_path = project_dir / prod
-            if prod.endswith("/"):
-                if prod_path.exists() and any(prod_path.iterdir()):
-                    outputs_exist.append(prod)
-            else:
-                if prod_path.exists():
-                    outputs_exist.append(prod)
-
-        status["pipelines"][pipeline_name] = {
-            "ready": len(missing) == 0,
-            "missing_requirements": missing,
-            "outputs_exist": outputs_exist,
-            "complete": len(outputs_exist) == len(config["produces"]),
+    # Check project existence
+    project = dal.get_project(project_id)
+    if not project:
+        return {
+            "project_exists": False,
+            "pipelines": {},
         }
 
-    return status
+    # Check what data exists
+    project_status = dal.get_project_status(project_id)
+
+    has_pitch = project_status.get("has_pitch", False)
+    has_world_config = project_status.get("has_world_config", False)
+    has_visual_script = project_status.get("has_visual_script", False)
+    has_storyboard = project_status.get("has_storyboard", False)
+
+    # Check outline-related data
+    outlines = dal.get_outlines(project_id)
+    has_outline_variants = bool(outlines.get("variants"))
+    has_confirmed_outline = bool(dal.get_confirmed_outline(project_id))
+
+    # Check ingestion data
+    ingestion = dal.get_ingestion_data(project_id)
+    has_confirmed_entities = bool(ingestion.get("confirmed_entities"))
+
+    # Check for reference images
+    ref_files = storage.list_files("references", project_id)
+    has_references = len(ref_files) > 0
+
+    # Check for uploads
+    upload_files = storage.list_files("uploads", project_id)
+    has_uploads = len(upload_files) > 0
+
+    # Build pipeline readiness info
+    pipelines = {
+        "writer": {
+            "ready": has_pitch,
+            "missing_requirements": [] if has_pitch else ["pitch"],
+            "outputs_exist": ["world_config"] if has_world_config else [],
+            "complete": has_world_config,
+        },
+        "ingestion": {
+            "ready": has_uploads,
+            "missing_requirements": [] if has_uploads else ["uploads"],
+            "outputs_exist": ["confirmed_entities"] if has_confirmed_entities else [],
+            "complete": has_confirmed_entities,
+        },
+        "world_builder": {
+            "ready": has_confirmed_entities,
+            "missing_requirements": [] if has_confirmed_entities else ["confirmed_entities"],
+            "outputs_exist": ["world_config"] if has_world_config else [],
+            "complete": has_world_config,
+        },
+        "outline_generator": {
+            "ready": has_world_config,
+            "missing_requirements": [] if has_world_config else ["world_config"],
+            "outputs_exist": ["outline_variants"] if has_outline_variants else [],
+            "complete": has_outline_variants,
+        },
+        "director": {
+            "ready": has_confirmed_outline and has_world_config,
+            "missing_requirements": (
+                ([] if has_confirmed_outline else ["confirmed_outline"])
+                + ([] if has_world_config else ["world_config"])
+            ),
+            "outputs_exist": ["visual_script"] if has_visual_script else [],
+            "complete": has_visual_script,
+        },
+        "references": {
+            "ready": has_world_config,
+            "missing_requirements": [] if has_world_config else ["world_config"],
+            "outputs_exist": ["references"] if has_references else [],
+            "complete": has_references,
+        },
+        "storyboard": {
+            "ready": has_visual_script and has_references,
+            "missing_requirements": (
+                ([] if has_visual_script else ["visual_script"])
+                + ([] if has_references else ["references"])
+            ),
+            "outputs_exist": ["storyboard_frames"] if has_storyboard else [],
+            "complete": has_storyboard,
+        },
+    }
+
+    return {
+        "project_exists": True,
+        "pipelines": pipelines,
+    }

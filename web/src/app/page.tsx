@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useCallback, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Sidebar } from "@/components/sidebar";
 import { Header } from "@/components/header";
 import { Workspace } from "@/components/workspace";
@@ -20,6 +21,7 @@ interface ActivePipeline {
 }
 
 export default function Home() {
+  const router = useRouter();
   const hasHydrated = useHasHydrated();
   const [isRestoring, setIsRestoring] = useState(true);
   const [showWelcomeBack, setShowWelcomeBack] = useState(false);
@@ -33,15 +35,23 @@ export default function Home() {
     setEntityConfirmationOpen,
     pendingEntityConfirmation,
     setPendingEntityConfirmation,
-    projectPath,
+    projectId,
     currentProject,
-    lastProjectPath,
+    lastProjectId,
     lastSessionTime,
+    isAuthenticated,
     setCurrentProject,
     setProjects,
     hasRunningProcesses,
     setWorkspaceMode,
   } = useAppStore();
+
+  // Redirect to login if not authenticated
+  useEffect(() => {
+    if (hasHydrated && !isAuthenticated) {
+      router.push("/login");
+    }
+  }, [hasHydrated, isAuthenticated, router]);
 
   // Check for active pipelines on backend
   const checkActivePipelines = useCallback(async () => {
@@ -60,7 +70,7 @@ export default function Home() {
 
   // Restore last project on startup
   const restoreLastProject = useCallback(async () => {
-    if (!lastProjectPath) {
+    if (!lastProjectId) {
       setIsRestoring(false);
       return;
     }
@@ -71,7 +81,7 @@ export default function Home() {
       setProjects(projects);
 
       // Find the last project
-      const lastProject = projects.find((p) => p.path === lastProjectPath);
+      const lastProject = projects.find((p) => p.id === lastProjectId);
       if (lastProject) {
         setCurrentProject(lastProject);
 
@@ -93,22 +103,24 @@ export default function Home() {
     } finally {
       setIsRestoring(false);
     }
-  }, [lastProjectPath, lastSessionTime, setCurrentProject, setProjects, checkActivePipelines]);
+  }, [lastProjectId, lastSessionTime, setCurrentProject, setProjects, checkActivePipelines]);
 
   // Restore session after hydration
   useEffect(() => {
-    if (hasHydrated && !currentProject) {
+    if (hasHydrated && isAuthenticated && !currentProject) {
       restoreLastProject();
-    } else if (hasHydrated) {
+    } else if (hasHydrated && isAuthenticated) {
       setIsRestoring(false);
       // Still check for active pipelines even if we have a project
       checkActivePipelines();
+    } else if (hasHydrated) {
+      setIsRestoring(false);
     }
-  }, [hasHydrated, currentProject, restoreLastProject, checkActivePipelines]);
+  }, [hasHydrated, isAuthenticated, currentProject, restoreLastProject, checkActivePipelines]);
 
   // Check for pending entity confirmation when project loads
   const checkPendingConfirmation = useCallback(async () => {
-    if (!projectPath) {
+    if (!projectId) {
       setPendingEntityConfirmation(false);
       return;
     }
@@ -117,14 +129,14 @@ export default function Home() {
       const result = await fetchAPI<{
         pending: boolean;
         entity_counts?: { total: number };
-      }>(`/api/ingestion/pending-confirmation/${encodeURIComponent(projectPath)}`);
+      }>(`/api/ingestion/pending-confirmation/${projectId}`);
 
       setPendingEntityConfirmation(result.pending);
     } catch {
       // Silently fail - project may not have any ingestion data yet
       setPendingEntityConfirmation(false);
     }
-  }, [projectPath, setPendingEntityConfirmation]);
+  }, [projectId, setPendingEntityConfirmation]);
 
   // Check on project change
   useEffect(() => {
@@ -157,8 +169,8 @@ export default function Home() {
     setShowActiveAlert(false);
   }, [setWorkspaceMode]);
 
-  // Show loading state while restoring
-  if (!hasHydrated || isRestoring) {
+  // Show loading state while restoring or not authenticated
+  if (!hasHydrated || isRestoring || !isAuthenticated) {
     return (
       <div className="h-screen flex items-center justify-center bg-background">
         <div className="text-center">

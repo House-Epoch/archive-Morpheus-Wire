@@ -3,28 +3,31 @@
 import { useState, useEffect, useRef } from "react";
 import { cn, fetchAPI } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
-import { MessageSquare, Settings, Wifi, WifiOff, FolderPlus, ChevronDown, Pen, Clapperboard, Film, Upload, X } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { MessageSquare, Settings, FolderPlus, ChevronDown, Pen, Clapperboard, Film, Upload, X, LogOut, User } from "lucide-react";
 import { NewProjectModal, WriterModal, DirectorModal, StoryboardModal, IngestionModal, EntityConfirmationModal, OutlineModal } from "@/components/modals";
 
 interface Project {
+  id: string;
   name: string;
-  path: string;
 }
 
 export function Header() {
   const {
-    isConnected,
     assistantOpen,
     setAssistantOpen,
     settingsOpen,
     setSettingsOpen,
     currentProject,
     setCurrentProject,
-    setProjectPath
+    setProjectId,
+    user,
+    signOut,
   } = useAppStore();
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [writerOpen, setWriterOpen] = useState(false);
   const [directorOpen, setDirectorOpen] = useState(false);
@@ -34,26 +37,30 @@ export function Header() {
   const [outlineOpen, setOutlineOpen] = useState(false);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     loadProjects();
   }, []);
 
-  // Close dropdown when clicking outside
+  // Close dropdowns when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setDropdownOpen(false);
       }
+      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+        setUserMenuOpen(false);
+      }
     };
 
-    if (dropdownOpen) {
+    if (dropdownOpen || userMenuOpen) {
       document.addEventListener("mousedown", handleClickOutside);
     }
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [dropdownOpen]);
+  }, [dropdownOpen, userMenuOpen]);
 
   const loadProjects = async () => {
     try {
@@ -66,9 +73,15 @@ export function Header() {
   };
 
   const handleSelectProject = (project: Project) => {
-    setCurrentProject({ name: project.name, path: project.path });
-    setProjectPath(project.path);
+    setCurrentProject({ id: project.id, name: project.name });
+    setProjectId(project.id);
     setDropdownOpen(false);
+  };
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    signOut();
+    setUserMenuOpen(false);
   };
 
   return (
@@ -113,7 +126,7 @@ export function Header() {
                   <button
                     onClick={() => {
                       setCurrentProject(null);
-                      setProjectPath("");
+                      setProjectId("");
                       setDropdownOpen(false);
                     }}
                     className="w-full flex items-center gap-2 px-3 py-2 rounded hover:bg-secondary text-sm text-muted-foreground"
@@ -129,11 +142,11 @@ export function Header() {
                   <div className="p-2 max-h-60 overflow-y-auto">
                     {projects.map((project) => (
                       <button
-                        key={project.path}
+                        key={project.id}
                         onClick={() => handleSelectProject(project)}
                         className={cn(
                           "w-full text-left px-3 py-2 rounded text-sm hover:bg-secondary",
-                          currentProject?.path === project.path && "bg-secondary"
+                          currentProject?.id === project.id && "bg-secondary"
                         )}
                       >
                         {project.name}
@@ -210,28 +223,6 @@ export function Header() {
 
       {/* Right: Actions */}
       <div className="flex items-center gap-2">
-        {/* Connection Status */}
-        <div
-          className={cn(
-            "flex items-center gap-1.5 px-2 py-1 rounded text-xs",
-            isConnected
-              ? "bg-success/10 text-success"
-              : "bg-error/10 text-error"
-          )}
-        >
-          {isConnected ? (
-            <>
-              <Wifi className="h-3 w-3" />
-              <span>Connected</span>
-            </>
-          ) : (
-            <>
-              <WifiOff className="h-3 w-3" />
-              <span>Disconnected</span>
-            </>
-          )}
-        </div>
-
         {/* Settings */}
         <button
           onClick={() => setSettingsOpen(true)}
@@ -252,6 +243,37 @@ export function Header() {
         >
           <MessageSquare className="h-4 w-4" />
         </button>
+
+        {/* User Menu */}
+        <div className="relative" ref={userMenuRef}>
+          <button
+            onClick={() => setUserMenuOpen(!userMenuOpen)}
+            className="flex items-center gap-1.5 px-2 py-1.5 rounded hover:bg-secondary text-sm"
+          >
+            <User className="h-4 w-4 text-muted-foreground" />
+            <span className="text-xs text-muted-foreground max-w-[120px] truncate">
+              {user?.email || "Account"}
+            </span>
+          </button>
+
+          {userMenuOpen && (
+            <div className="absolute top-full right-0 mt-1 w-48 bg-card border border-border rounded-md shadow-lg z-50">
+              <div className="p-2">
+                <div className="px-3 py-2 text-xs text-muted-foreground truncate">
+                  {user?.email}
+                </div>
+                <div className="border-t border-border my-1" />
+                <button
+                  onClick={handleSignOut}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded hover:bg-secondary text-sm text-red-400"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sign Out
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Pipeline Modals */}
@@ -296,4 +318,3 @@ export function Header() {
     </header>
   );
 }
-
