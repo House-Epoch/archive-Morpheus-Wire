@@ -86,6 +86,10 @@ _cors_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
 if settings.frontend_url:
     _cors_origins.append(settings.frontend_url)
 
+# NOTE: Middleware execution order is REVERSE of addition order in Starlette.
+# RequestLoggingMiddleware is added first so it runs AFTER CORSMiddleware,
+# ensuring CORS headers are already set before logging runs.
+app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_cors_origins,
@@ -94,9 +98,6 @@ app.add_middleware(
     allow_headers=["*"],
     expose_headers=["*"],  # Expose all headers for SSE and file downloads
 )
-
-# Request logging middleware
-app.add_middleware(RequestLoggingMiddleware)
 
 # Include routers
 app.include_router(projects_router, prefix="/api/projects", tags=["projects"])
