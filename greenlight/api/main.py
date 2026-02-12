@@ -20,7 +20,7 @@ from .pipelines import router as pipelines_router
 from .images import router as images_router
 from .ingestion import router as ingestion_router
 from .admin import router as admin_router
-from .production import router as production_router
+from .orchestration import router as orchestration_router
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +79,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Project Greenlight API",
-    description="AI-Powered Cinematic Storyboard Generation",
+    description="AI-Powered Media Production Platform",
     version="2.0.0",
     lifespan=lifespan,
 )
@@ -113,7 +113,7 @@ app.include_router(pipelines_router, prefix="/api/pipelines", tags=["pipelines"]
 app.include_router(images_router, prefix="/api/images", tags=["images"])
 app.include_router(ingestion_router, prefix="/api/ingestion", tags=["ingestion"])
 app.include_router(admin_router, prefix="/api/admin", tags=["admin"])
-app.include_router(production_router, prefix="/api/production", tags=["production"])
+app.include_router(orchestration_router, prefix="/api/projects", tags=["orchestration"])
 
 
 @app.get("/")
@@ -142,35 +142,6 @@ async def get_settings(user=Depends(get_current_user)):
         "default_image_model": settings.default_image_model,
         "api_keys_configured": settings.validate_keys(),
     }
-
-
-@app.get("/api/settings/storyboard-models")
-async def get_storyboard_models():
-    """Get available image generation models for storyboard generation."""
-    models = [
-        {
-            "key": "flux_2_pro",
-            "display_name": "Flux 2 Pro",
-            "provider": "Replicate",
-            "description": "High quality, up to 8 reference images. Best for character consistency.",
-            "default": True,
-        },
-        {
-            "key": "seedream",
-            "display_name": "Seedream 4.5",
-            "provider": "Replicate",
-            "description": "Fast, up to 14 reference images. Great character likeness preservation.",
-            "default": False,
-        },
-        {
-            "key": "nano_banana_pro",
-            "display_name": "Nano Banana Pro",
-            "provider": "Replicate",
-            "description": "Fast generation with good quality. Supports reference images.",
-            "default": False,
-        },
-    ]
-    return {"models": models}
 
 
 def start_server(host: str = "0.0.0.0", port: int = 8000, reload: bool = False):

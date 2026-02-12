@@ -4,8 +4,8 @@ import { useState, useEffect, useRef } from "react";
 import { cn, fetchAPI } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
-import { MessageSquare, Settings, FolderPlus, ChevronDown, Pen, Clapperboard, Film, Upload, X, LogOut, User, Shield, Video } from "lucide-react";
-import { NewProjectModal, WriterModal, DirectorModal, StoryboardModal, IngestionModal, EntityConfirmationModal, OutlineModal, ProduceModal } from "@/components/modals";
+import { MessageSquare, Settings, FolderPlus, ChevronDown, Upload, X, LogOut, User, Shield } from "lucide-react";
+import { NewProjectModal, IngestionModal, EntityConfirmationModal } from "@/components/modals";
 import { checkAdminStatus } from "@/lib/admin";
 
 interface Project {
@@ -30,13 +30,8 @@ export function Header() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const [writerOpen, setWriterOpen] = useState(false);
-  const [directorOpen, setDirectorOpen] = useState(false);
-  const [storyboardOpen, setStoryboardOpen] = useState(false);
   const [ingestionOpen, setIngestionOpen] = useState(false);
   const [entityConfirmOpen, setEntityConfirmOpen] = useState(false);
-  const [outlineOpen, setOutlineOpen] = useState(false);
-  const [produceOpen, setProduceOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -169,7 +164,7 @@ export function Header() {
         </div>
       </div>
 
-      {/* Center: Pipeline Buttons */}
+      {/* Center: Ingest Button */}
       <div className="flex items-center gap-2">
         <button
           onClick={() => setIngestionOpen(true)}
@@ -183,59 +178,6 @@ export function Header() {
         >
           <Upload className="h-3.5 w-3.5" />
           Ingest
-        </button>
-        <button
-          onClick={() => setOutlineOpen(true)}
-          disabled={!currentProject}
-          className={cn(
-            "flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-medium transition-colors",
-            currentProject
-              ? "bg-red-600 hover:bg-red-700 text-white"
-              : "bg-muted text-muted-foreground cursor-not-allowed"
-          )}
-        >
-          <Pen className="h-3.5 w-3.5" />
-          Outline
-        </button>
-        <button
-          onClick={() => setDirectorOpen(true)}
-          disabled={!currentProject}
-          className={cn(
-            "flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-medium transition-colors",
-            currentProject
-              ? "bg-amber-500 hover:bg-amber-600 text-white"
-              : "bg-muted text-muted-foreground cursor-not-allowed"
-          )}
-        >
-          <Clapperboard className="h-3.5 w-3.5" />
-          Director
-        </button>
-        <button
-          onClick={() => setProduceOpen(true)}
-          disabled={!currentProject}
-          className={cn(
-            "flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-medium transition-colors",
-            currentProject
-              ? "bg-gradient-to-r from-green-600 to-teal-600 hover:from-green-500 hover:to-teal-500 text-white shadow-sm"
-              : "bg-muted text-muted-foreground cursor-not-allowed"
-          )}
-        >
-          <Video className="h-3.5 w-3.5" />
-          Produce
-        </button>
-        <button
-          onClick={() => setStoryboardOpen(true)}
-          disabled={!currentProject}
-          className={cn(
-            "flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors",
-            currentProject
-              ? "bg-green-800/60 hover:bg-green-700/60 text-green-200 border border-green-700/40"
-              : "bg-muted text-muted-foreground cursor-not-allowed"
-          )}
-          title="Quick image-only storyboard generation"
-        >
-          <Film className="h-3 w-3" />
-          Quick Gen
         </button>
       </div>
 
@@ -306,19 +248,15 @@ export function Header() {
         </div>
       </div>
 
-      {/* Pipeline Modals */}
+      {/* Modals */}
       <NewProjectModal
         open={newProjectOpen}
         onOpenChange={setNewProjectOpen}
         onProjectCreated={() => {
           loadProjects();
-          // Open ingestion modal after project is created
           setIngestionOpen(true);
         }}
       />
-      <WriterModal open={writerOpen} onOpenChange={setWriterOpen} />
-      <DirectorModal open={directorOpen} onOpenChange={setDirectorOpen} />
-      <StoryboardModal open={storyboardOpen} onOpenChange={setStoryboardOpen} />
       <IngestionModal
         open={ingestionOpen}
         onOpenChange={setIngestionOpen}
@@ -332,22 +270,7 @@ export function Header() {
         onOpenChange={setEntityConfirmOpen}
         onConfirmComplete={() => {
           setEntityConfirmOpen(false);
-          // After world builder, open outline modal
-          setOutlineOpen(true);
         }}
-      />
-      <OutlineModal
-        open={outlineOpen}
-        onOpenChange={setOutlineOpen}
-        onConfirmComplete={() => {
-          setOutlineOpen(false);
-          // After outline confirmed, open director modal
-          setDirectorOpen(true);
-        }}
-      />
-      <ProduceModal
-        open={produceOpen}
-        onOpenChange={setProduceOpen}
       />
     </header>
   );

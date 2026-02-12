@@ -18,6 +18,90 @@
 ## CHANGES
 
 ```
+[DATE] 2026-02-11 - CineProAgent + Lucidboard Production Integration (Session 8)
+
+[P0] [ADD] [CODE] greenlight/core/external_services.py 「Async httpx clients: CineProClient, LucidboardClient, QuoraClient」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅑
+
+[P0] [ADD] [CODE] greenlight/core/production_transform.py 「3 data format converters between Greenlight↔CineProAgent↔Lucidboard」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅑
+
+[P0] [ADD] [CODE] greenlight/api/production.py 「10 production API endpoints (produce, status, cancel, estimate, sessions, storyboard, assets, generate, jobs, costs)」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅑
+
+[P0] [ADD] [SQL]  supabase/migrations/006_production_tables.sql 「production_runs + production_mappings tables with RLS + append_production_log RPC」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅓
+
+[P1] [MOD] [CODE] greenlight/core/config.py 「Added 6 external service env vars (CINEPRO/LUCIDBOARD/QUORA URL+KEY)」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅑
+
+[P1] [MOD] [CODE] greenlight/core/dal.py 「+99 lines: production_runs + production_mappings CRUD methods」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅑
+
+[P1] [MOD] [CODE] greenlight/api/main.py 「Registered production router」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅑
+
+[P0] [ADD] [CODE] web/src/components/modals/produce-modal.tsx 「Production config modal: model selection, resolution, cost estimate」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅕
+
+[P0] [ADD] [CODE] web/src/components/views/production-view.tsx 「Timeline view: status bar, scene cards, asset panel with 5 tabs」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅕
+
+[P1] [MOD] [CODE] web/src/lib/store.ts 「Added "production" workspace mode, GenerationJob/ProductionCost state」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅕
+
+[P1] [MOD] [CODE] web/src/components/header.tsx 「Produce button (gradient green→teal) + Quick Gen (demoted storyboard)」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅕
+
+[P1] [MOD] [CODE] web/src/components/sidebar.tsx 「Production nav item between Storyboard and World Bible」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅕
+
+[P1] [MOD] [CODE] web/src/components/workspace.tsx 「ProductionView routing」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅕
+
+[P2] [MOD] [CODE] web/src/components/modals/index.ts 「Added ProduceModal export」
+└─ 🔗 PRODUCTION-INTEGRATION │ ◆📍🅕
+
+[P1] [FIX] [CODE] greenlight/core/external_services.py 「Replaced aiohttp with httpx (aiohttp not in requirements.txt)」
+└─ 🔗 PRODUCTION-INTEGRATION │ 🐛📍🅑
+
+STATS: ~2000 lines, 14 files changed
+COMMITS: 5306324, a2fe98a
+DEPLOY: Backend SUCCESS (ad5e5364), Frontend SUCCESS
+```
+
+```
+[DATE] 2026-02-10 to 2026-02-11 - QoL Audit + Bugfixes + DB Migrations (Session 7)
+
+[P1] [FIX] [CODE] greenlight/api/pipelines.py 「Fixed dual progress callbacks in 3 pipelines」
+└─ 🔗 QOL-AUDIT │ 🐛📍🅑
+
+[P1] [FIX] [CODE] web/src/lib/store.ts 「Fixed log duplication on refresh (initialize lastLogIndex)」
+└─ 🔗 QOL-AUDIT │ 🐛📍🅕
+
+[P1] [FIX] [CODE] web/src/components/modals/ingestion-modal.tsx 「Fixed FormData→JSON (backend expects JSON)」
+└─ 🔗 QOL-AUDIT │ 🐛📍🅕
+
+[P1] [FIX] [CODE] greenlight/api/main.py 「Fixed CORS: added http/https variant of FRONTEND_URL」
+└─ 🔗 QOL-AUDIT │ 🐛📍🅑
+
+[P2] [FIX] [CODE] web/src/components/views/storyboard-view.tsx 「Fixed TypeScript auth headers type」
+└─ 🔗 QOL-AUDIT │ 🐛📍🅕
+
+[P1] [ADD] [SQL]  supabase/migrations/004_pipeline_log_rpc.sql 「RPC function for atomic log append」
+└─ 🔗 QOL-AUDIT │ ◆📍🅓
+
+[P1] [ADD] [SQL]  supabase/migrations/005_pipeline_runs_columns.sql 「9 missing columns added to pipeline_runs」
+└─ 🔗 QOL-AUDIT │ ◆📍🅓
+
+[P2] [MOD] [DOC]  MEMORY.md 「Updated with Railway/CLI deployment info」
+└─ 🔗 QOL-AUDIT │ ◆📍
+
+STATS: 97 issues audited, critical fixes applied
+COMMITS: ba5c899, b455409, a03104e, 2023588
+```
+
+```
 [DATE] 2026-02-10 - Admin Dashboard + Cost Tracking + Deployment (Session 6)
 
 [P0] [ADD] [SQL]  supabase/migrations/003_admin_tables.sql 「3 new tables: admin_users, request_logs, cost_tracking」
@@ -281,20 +365,20 @@ Example entries:
 ## STATISTICS
 
 ```
-TOTAL CHANGES: 19
+TOTAL CHANGES: 42
 
 By Type:
-➕ Added: 8
-📝 Modified: 11
+➕ Added: 18
+📝 Modified: 18
 ➖ Removed: 0
-🐛 Bugfixes: 0
-✨ Features: 12
+🐛 Bugfixes: 6
+✨ Features: 22
 
 By Priority:
-🔴 Critical: 7
-🟠 High: 7
-🟡 Medium: 0
-🟢 Low: 5
+🔴 Critical: 11
+🟠 High: 18
+🟡 Medium: 5
+🟢 Low: 8
 ```
 
 ---

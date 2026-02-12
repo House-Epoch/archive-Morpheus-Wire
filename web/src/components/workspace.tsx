@@ -2,13 +2,28 @@
 
 import { useState } from "react";
 import { useAppStore } from "@/lib/store";
-import { ScriptView } from "./views/script-view";
-import { StoryboardView } from "./views/storyboard-view";
-import { ProductionView } from "./views/production-view";
 import { WorldView } from "./views/world-view";
 import { ProgressView } from "./views/progress-view";
 import { ProjectCardsView } from "./views/project-cards-view";
 import { NewProjectModal, IngestionModal } from "./modals";
+import { PenLine, Clapperboard, Scissors, Download } from "lucide-react";
+
+function PlaceholderView({ title, icon: Icon, description }: { title: string; icon: React.ElementType; description: string }) {
+  return (
+    <div className="flex-1 flex items-center justify-center">
+      <div className="text-center space-y-4">
+        <Icon className="h-12 w-12 text-muted-foreground mx-auto" />
+        <div>
+          <h3 className="font-medium text-lg">{title}</h3>
+          <p className="text-sm text-muted-foreground mt-1">{description}</p>
+        </div>
+        <div className="px-3 py-1.5 bg-secondary rounded-full text-xs text-muted-foreground inline-block">
+          Coming in a future sprint
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function Workspace() {
   const { workspaceMode, currentProject } = useAppStore();
@@ -44,11 +59,35 @@ export function Workspace() {
 
   return (
     <main className="flex-1 overflow-hidden bg-background">
-      {workspaceMode === "script" && <ScriptView />}
-      {workspaceMode === "storyboard" && <StoryboardView />}
-      {workspaceMode === "production" && <ProductionView />}
+      {workspaceMode === "write" && (
+        <PlaceholderView
+          title="Write"
+          icon={PenLine}
+          description="Morpheus writing service — scripts, outlines, and prose"
+        />
+      )}
       {workspaceMode === "world" && <WorldView />}
+      {workspaceMode === "produce" && (
+        <PlaceholderView
+          title="Produce"
+          icon={Clapperboard}
+          description="CineProAgent prompt generation + Lucidboard production"
+        />
+      )}
+      {workspaceMode === "edit" && (
+        <PlaceholderView
+          title="Edit"
+          icon={Scissors}
+          description="Review and refine produced media"
+        />
+      )}
+      {workspaceMode === "export" && (
+        <PlaceholderView
+          title="Export"
+          icon={Download}
+          description="Package and download final deliverables"
+        />
+      )}
     </main>
   );
 }
-

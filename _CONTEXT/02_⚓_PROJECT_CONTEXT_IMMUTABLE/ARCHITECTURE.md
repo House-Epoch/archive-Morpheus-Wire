@@ -1,395 +1,529 @@
-# Architecture (Immutable)
+# Architecture — v2/beta
 
-> **System design and architectural decisions.**
-> **Only modify via `/set-project-context` command.**
+> **System design for the media production platform.**
+> **Defines service boundaries, data flow, and deployment.**
 
 ---
 
 ## SYSTEM OVERVIEW
 
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                       PROJECT GREENLIGHT                                 │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│   ┌─────────────┐     ┌─────────────┐     ┌─────────────┐               │
-│   │   Next.js   │────▶│   FastAPI   │────▶│   Grok 4.1  │               │
-│   │   Frontend  │◀────│   Backend   │◀────│   Fast API  │               │
-│   └─────────────┘     └─────────────┘     └─────────────┘               │
-│         │                   │                    │                       │
-│         │                   │              ┌─────────────┐               │
-│         │                   │              │  Isaac 0.1  │               │
-│         │                   │              │  (Replicate)│               │
-│         │                   │              └─────────────┘               │
-│         │                   ▼                                            │
-│         │           ┌─────────────┐                                      │
-│         │           │  Pipelines  │                                      │
-│         │           │  Ingestion  │ ← NEW                                │
-│         │           │  WorldBuilder│ ← NEW                               │
-│         │           │  Writer     │ ← Refactored                         │
-│         │           │  Director   │ ← Refactored                         │
-│         │           │  References │                                      │
-│         │           │  Storyboard │                                      │
-│         │           └─────────────┘                                      │
-│         │                   │                                            │
-│         ▼                   ▼                                            │
-│   ┌─────────────────────────────────────┐                                │
-│   │           File System                │                                │
-│   │  uploads/ world_bible/ storyboard/   │                                │
-│   └─────────────────────────────────────┘                                │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
++-------------------------------------------------------------------+
+|                    GREENLIGHT PLATFORM (Hub)                        |
+|                                                                     |
+|  +----------+   +----------+   +----------+   +----------+         |
+|  | Next.js  |   | FastAPI  |   | Supabase |   | Railway  |         |
+|  | Frontend |<->| Backend  |<->| Database |   | Deploy   |         |
+|  +----------+   +----------+   +----------+   +----------+         |
+|        |              |                                             |
+|        |    +---------+---------+---------+                         |
+|        |    |         |         |         |                         |
+|        |    v         v         v         v                         |
+|        |  +------+ +------+ +------+ +------+                      |
+|        |  |MORPH | |CINEP | |LUCID | |QUORA |                      |
+|        |  |HEUS  | |RO    | |BOARD | |      |                      |
+|        |  |      | |AGENT | |      | |cogn. |                      |
+|        |  |write | |prompt| |prod. | |eval. |                      |
+|        |  +------+ +------+ +------+ +------+                      |
+|        |  Railway   Railway   Railway   Separate                    |
+|        |                                                            |
+|        +--- Single frontend hosts all workspace views               |
++-------------------------------------------------------------------+
 ```
 
 ---
 
-## COMPLETE PIPELINE FLOW ⚓
+## SERVICE DEFINITIONS
 
+### Greenlight (Platform Hub)
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                     DOCUMENT/IMAGE INGESTION                             │
-│                     (NEW - Replaces Pitch-Only)                          │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  SUPPORTED INPUTS:                                                       │
-│  .zip, .png, .jpeg, .jpg, .txt, .md, .pdf, .docx                        │
-│                                                                          │
-│  [1] FILE EXTRACTION                                                     │
-│      - Unzip if .zip                                                     │
-│      - Validate file types                                               │
-│      - Generate content hashes                                           │
-│                                                                          │
-│  [2] DOCUMENT PROCESSING                                                 │
-│      - Text/MD: Direct read                                              │
-│      - PDF: pypdf text extraction                                        │
-│      - DOCX: python-docx text extraction                                 │
-│      - Images: Isaac 0.1 via Replicate                                   │
-│        └─ Returns: description, entities, scene_type                     │
-│                                                                          │
-│  [3] CHUNKING                                                            │
-│      - Fixed token chunks (500-1000 tokens)                              │
-│      - 10% overlap between chunks                                        │
-│      - Token counting via tiktoken                                       │
-│      - Chunk metadata preserved                                          │
-│                                                                          │
-│  [4] ENTITY EXTRACTION                                                   │
-│      - LLM analysis of all chunks                                        │
-│      - Extract entity names                                              │
-│      - Suggest entity types (CHAR_/LOC_/PROP_)                          │
-│      - Confidence scoring                                                │
-│      - Deduplication across chunks                                       │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                    ENTITY CONFIRMATION MODAL ⏸                           │
-│                    (User Review Point)                                   │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  USER ACTIONS:                                                           │
-│  - Review extracted entity names                                         │
-│  - Assign type per entity (Character / Location / Prop / Remove)        │
-│  - Add new entities manually                                             │
-│  - Remove false positives                                                │
-│  - Confirm to launch World Builder                                       │
-│                                                                          │
-│  OUTPUT: Confirmed entity list with user-assigned types                  │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                       WORLD BIBLE BUILDER                                │
-│                       (Progressive Population)                           │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  [1] INITIALIZE FIELDS                                                   │
-│      - Create all world bible fields (pending status)                    │
-│      - Categories: general, characters, locations, props, themes         │
-│                                                                          │
-│  [2] GENERATE CORE FIELDS (parallel)                                     │
-│      - setting_overview (10-24 words)                                    │
-│      - time_period (10-24 words)                                         │
-│      - tone_mood (10-24 words)                                           │
-│      - visual_style (10-24 words)                                        │
-│                                                                          │
-│  [3] GENERATE ENTITY FIELDS (parallel per entity)                        │
-│      Characters:                                                         │
-│        - appearance (10-24 words)                                        │
-│        - clothing (10-24 words)                                          │
-│        - personality (10-24 words)                                       │
-│        - summary (10-24 words)                                           │
-│      Locations:                                                          │
-│        - description (10-24 words)                                       │
-│        - atmosphere (10-24 words)                                        │
-│        - view_north/east/south/west                                      │
-│      Props:                                                              │
-│        - description (10-24 words)                                       │
-│        - significance (10-24 words)                                      │
-│                                                                          │
-│  [4] PROGRESSIVE UPDATES                                                 │
-│      - Fields update in real-time as LLM completes                       │
-│      - Status per field: pending → generating → complete                 │
-│      - Frontend polls for updates                                        │
-│                                                                          │
-│  OUTPUT: world_config.json (populated progressively)                     │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                       WORLD BIBLE PAGE ⏸                                 │
-│                       (User Edit Point)                                  │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  USER ACTIONS:                                                           │
-│  - View fields as they populate                                          │
-│  - Edit any field inline                                                 │
-│  - Regenerate individual fields                                          │
-│  - Generate reference images (on-demand)                                 │
-│  - Upload images to replace AI references                                │
-│  - Proceed to Writer when satisfied                                      │
-│                                                                          │
-│  REFERENCE IMAGES:                                                       │
-│  - On-demand generation (user clicks per entity)                         │
-│  - Upload replaces AI-generated reference                                │
-│  - Old references archived to _archive/                                  │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                       WRITER PIPELINE                                    │
-│                       (Fast Outline Only)                                │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  INPUT: world_config.json (confirmed entities + world context)           │
-│                                                                          │
-│  PROCESS:                                                                │
-│  - Generate story outline (events/beats)                                 │
-│  - Scene-by-scene structure                                              │
-│  - Character assignments per scene                                       │
-│  - Location assignments per scene                                        │
-│  - Fast, light descriptions                                              │
-│                                                                          │
-│  OUTPUT: story_outline.json (status: "draft")                            │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                    USER CONFIRMS/EDITS OUTLINE ⏸                         │
-└─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼ (status: "confirmed")
-┌─────────────────────────────────────────────────────────────────────────┐
-│                       DIRECTOR PIPELINE                                  │
-│                       (Full Prose + Frames + Prompts)                    │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  INPUT: story_outline.json (confirmed) + world_config.json               │
-│                                                                          │
-│  [1] FULL PROSE SCENE WRITING                                            │
-│      - Complete prose for each scene                                     │
-│      - Dialogue, action, emotion                                         │
-│      - World context informs all descriptions                            │
-│                                                                          │
-│  [2] FRAME-BY-FRAME BREAKDOWN                                            │
-│      - 3-6 frames per scene                                              │
-│      - Camera notation (WS, MS, CU, ECU, OTS)                           │
-│      - Location direction (N/E/S/W)                                      │
-│      - Entity tags per frame                                             │
-│                                                                          │
-│  [3] IMAGE PROMPT GENERATION                                             │
-│      - One detailed prompt per frame                                     │
-│      - Cinematic, specific descriptions                                  │
-│      - Character clothing/appearance injected                            │
-│      - Location atmosphere injected                                      │
-│                                                                          │
-│  OUTPUT:                                                                 │
-│  - visual_script.json (prose + frames + prompts)                         │
-│  - prompts.json (editable prompts for image generation)                  │
-│  - visual_script.md (readable version)                                   │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
-                                    │
-                                    ▼
-┌─────────────────────────────────────────────────────────────────────────┐
-│                    STORYBOARD PIPELINE                                   │
-│                    (Image Generation)                                    │
-├─────────────────────────────────────────────────────────────────────────┤
-│                                                                          │
-│  - Generate images from prompts                                          │
-│  - Reference images used for consistency                                 │
-│  - Frame-by-frame output                                                 │
-│                                                                          │
-└─────────────────────────────────────────────────────────────────────────┘
+Role: Project management, world-building, orchestration
+Port: 8000 (backend)
+Repo path: project-greenlight/greenlight/
+
+OWNS:
+  - User auth (Supabase JWT)
+  - Project CRUD
+  - File ingestion + entity extraction
+  - Entity confirmation (user checkpoint)
+  - World bible generation
+  - Reference image generation/management
+  - Format selection routing
+  - Service orchestration
+  - Admin dashboard
+  - Cost tracking aggregation
+  - Supabase storage
+
+PIPELINES (kept):
+  - Ingestion pipeline
+  - World builder pipeline
+  - References pipeline
+
+PIPELINES (removed — relocated):
+  - Outline generator → Morpheus
+  - Director → CineProAgent
+  - Storyboard → Lucidboard
+  - Quick Gen → deprecated (replaced by format picker)
+```
+
+### Morpheus Suite (Writing Engine)
+```
+Role: Story writing and narrative structure
+Port: 8003
+Repo path: project-greenlight/morpheus/
+
+OWNS:
+  - Interactive writing sessions
+  - Outline generation (3 narrative variants)
+  - Script drafting at user-controlled length
+  - Script revision and editing
+  - Format awareness (screenplay, prose, comic script)
+
+INPUT: User idea / logline / concept
+OUTPUT: Complete script (passed to Greenlight ingestion)
+```
+
+### CineProAgent (Prompt Engineering Engine)
+```
+Role: Format-aware production prompt engineering
+Port: 8001
+Repo path: project-greenlight/cinepro/
+
+OWNS:
+  - Director-level scene analysis
+  - Format-specific prompt engineering
+  - Multi-modality prompt generation
+  - Prompt optimization for target models
+
+FORMAT MODES:
+  Comic:
+    - Page-based structure (1-5 beats per page)
+    - 3:4 aspect ratio panel prompts
+    - Dialogue + beat prompts combined per panel
+  Video:
+    - Scene-based structure
+    - 4 modalities: image, video, dialogue, sound
+    - Camera coverage + transitions
+  Storyboard:
+    - Frame-based structure
+    - Image prompt + caption per frame
+    - Camera notation (WS, MS, CU, ECU, OTS)
+
+INPUT: Confirmed package (script + world_config + references + format)
+OUTPUT: Format-specific staged prompt package
+```
+
+### Lucidboard (Production + Editing Engine)
+```
+Role: Asset generation, lightweight editing, final export
+Port: 8002
+Repo path: project-greenlight/lucidboard/
+
+OWNS:
+  - Multi-model asset generation (images, video, audio)
+  - Lightweight editor per format:
+    - Video: timeline, audio lineup, music/SFX drop-in
+    - Comic: page layout, panel arrangement, speech bubbles
+    - Storyboard: frame sequence, captions, annotations
+  - Export pipeline per format
+  - Per-asset regeneration
+  - Cost tracking per generation
+
+GENERATION MODELS:
+  Images: Flux 2 Pro, Seedream 4.5, Nano Banana Pro
+  Video: Veo, Kling, Luma, Wan
+  Audio: ElevenLabs (dialogue), music/SFX libraries
+
+INPUT: Format-specific staged prompt package
+OUTPUT: Finished deliverable (video, comic, storyboard)
+```
+
+### Quora (Cognitive Engine)
+```
+Role: Quality evaluation and narrative analysis
+Deployment: Separate (not in monorepo Railway project)
+Domain: lucidlines
+
+OWNS:
+  - Narrative coherence evaluation
+  - Visual consistency checking
+  - Pacing analysis
+  - Isaac vision integration
+
+INTERACTION: Background evaluation at key pipeline stages
 ```
 
 ---
 
-## ARCHITECTURAL PATTERNS
-
-| Pattern | Description | Where Used |
-|---------|-------------|------------|
-| Document Ingestion | Multi-format file processing | Ingestion pipeline |
-| Isaac Vision Analysis | Image understanding via Replicate | Image processing |
-| Fixed Token Chunking | Consistent chunk sizes with overlap | Text processing |
-| Entity Confirmation | User review before world building | Entity modal |
-| Progressive Population | Fields update as LLM completes | World builder |
-| On-Demand References | User-triggered image generation | Reference images |
-| Upload-to-Replace | User uploads override AI references | Reference images |
-| Canonical Tagging | Consistent CHAR_/LOC_/PROP_ prefixes | All entities |
-| JSON-First Output | Structured data for editability | All pipeline outputs |
-
----
-
-## DATA FLOW
+## COMPLETE PIPELINE FLOW
 
 ```
-User Upload (documents/images)
-    │
-    ▼
-File Extraction + Type Validation
-    │
-    ▼
-Document Processing
-    │
-    ├── Text/MD: Direct read
-    ├── PDF: pypdf extraction
-    ├── DOCX: python-docx extraction
-    └── Images: Isaac 0.1 analysis
-    │
-    ▼
-Chunking (500-1000 tokens, 10% overlap)
-    │
-    ▼
-Entity Extraction from Chunks
-    │
-    ▼
-USER REVIEW: Entity Confirmation ⏸
-    │
-    ▼
-World Bible Building (progressive)
-    │
-    ├── Core fields (setting, time, tone, style)
-    ├── Characters (appearance, clothing, personality)
-    ├── Locations (description, N/E/S/W views)
-    └── Props (description, significance)
-    │
-    ▼
-USER EDIT: World Bible Page ⏸
-    │
-    ▼
-Writer Pipeline (fast outline)
-    │
-    ▼
-USER CONFIRM: Story Outline ⏸
-    │
-    ▼
-Director Pipeline (prose + frames + prompts)
-    │
-    ▼
-Visual Script + Image Prompts
-```
-
----
-
-## KEY DECISIONS ⚓
-
-| Decision | Choice | Rationale | Locked |
-|----------|--------|-----------|--------|
-| LLM Provider | Grok 4.1 Fast only | Speed, simplicity, cost | ⚓ |
-| Vision Model | Isaac 0.1 via Replicate | Best-in-class image analysis | ⚓ |
-| Chunking | Fixed tokens (500-1000) | Consistent, predictable | ⚓ |
-| Overlap | 10% token overlap | Context preservation | ⚓ |
-| Entity Types | User assigns in modal | Accuracy over automation | ⚓ |
-| Field Length | 10-24 words per field | Concise, scannable | ⚓ |
-| Reference Timing | On-demand generation | User control, cost savings | ⚓ |
-| Upload Behavior | Replace AI reference | Clear ownership | ⚓ |
-| Tag Format | PREFIX_UPPER_SNAKE | Consistency across pipeline | ⚓ |
-
----
-
-## FILE STRUCTURE
-
-```
-project_path/
-├── project.json               # Project metadata
-├── uploads/                   # Uploaded source documents
-│   ├── documents/             # Text, PDF, DOCX files
-│   └── images/                # Source images
-├── ingestion/                 # Ingestion artifacts
-│   ├── chunks.json            # Processed chunks
-│   └── extracted_entities.json # Pre-confirmation entities
-├── world_bible/
-│   ├── pitch.md               # Legacy (optional)
-│   └── world_config.json      # World context + entities
-├── story_outline.json         # Editable scene breakdown
-├── storyboard/
-│   ├── visual_script.json     # Prose + frames + prompts
-│   ├── visual_script.md       # Human-readable version
-│   └── prompts.json           # Editable image prompts
-├── references/                # Entity reference images
-│   ├── _archive/              # Replaced references
-│   └── CHAR_NAME.png          # Current references
-└── storyboard_output/
-    └── generated/             # Final storyboard images
++---------------------------------------------------------------+
+|  ENTRY: User creates project                                    |
++---------------------------------------------------------------+
+          |
+     +----+----+
+     |         |
+     v         v
++---------+ +---------+
+| "I have | | "I have |
+| an idea"| |a script"|
++---------+ +---------+
+     |         |
+     v         |
++---------+    |
+|MORPHEUS |    |
+|         |    |
+| Write & |    |
+| outline |    |
+| story   |    |
+|         |    |
+| Output: |    |
+| script  |    |
++---------+    |
+     |         |
+     +----+----+
+          |
+          v  (script ready)
++---------------------------------------------------------------+
+|  GREENLIGHT — Confirm the World                                 |
+|                                                                  |
+|  [1] Ingest script (from Morpheus or upload)                    |
+|  [2] Extract entities (3-way consensus)                         |
+|  [3] User confirms entities [PAUSE]                             |
+|  [4] Generate world bible (progressive fields)                  |
+|  [5] User confirms/edits world bible [PAUSE]                   |
+|  [6] Generate reference images (on-demand)                      |
+|  [7] User confirms visual direction [PAUSE]                    |
+|                                                                  |
+|  Output: Confirmed package                                       |
+|  { script, world_config, reference_images }                     |
++---------------------------------------------------------------+
+          |
+          v
++---------------------------------------------------------------+
+|  FORMAT SELECTION                                                |
+|                                                                  |
+|  "What are you making?"                                         |
+|   o Video                                                       |
+|   o Comic Book                                                  |
+|   o Storyboard                                                  |
++---------------------------------------------------------------+
+          |
+          v  (format chosen)
++---------------------------------------------------------------+
+|  CINEPRO AGENT — Engineer Prompts                                |
+|                                                                  |
+|  Takes: confirmed package + format                               |
+|                                                                  |
+|  Comic mode:                                                    |
+|    - Breaks script into pages (1-5 beats per page)              |
+|    - Panel prompts at 3:4 ratio                                 |
+|    - Dialogue + beat descriptions combined                      |
+|                                                                  |
+|  Video mode:                                                    |
+|    - Scene-by-scene breakdown                                   |
+|    - Per scene: image, video, dialogue, sound prompts           |
+|    - Camera coverage + transitions                              |
+|                                                                  |
+|  Storyboard mode:                                               |
+|    - Frame-by-frame breakdown                                   |
+|    - Image prompt + caption per frame                           |
+|    - Camera notation                                            |
+|                                                                  |
+|  Output: Format-specific prompt package                          |
++---------------------------------------------------------------+
+          |
+          v
++---------------------------------------------------------------+
+|  LUCIDBOARD — Generate + Edit + Export                           |
+|                                                                  |
+|  GENERATE:                                                       |
+|    - Assets per format (images, video clips, audio)             |
+|    - Multi-model selection                                       |
+|                                                                  |
+|  EDIT (lightweight editor):                                      |
+|    Video: timeline + audio lineup + music/SFX                   |
+|    Comic: page layout + panels + speech bubbles                 |
+|    Storyboard: frame sequence + captions                        |
+|                                                                  |
+|  EXPORT:                                                         |
+|    Video: .mp4 / .mov                                           |
+|    Comic: .pdf / .cbz / .png pages                              |
+|    Storyboard: .pdf / .png sequence                             |
++---------------------------------------------------------------+
 ```
 
 ---
 
-## API STRUCTURE
+## MONOREPO STRUCTURE
 
-### Ingestion Router (`/api/ingestion/`)
-| Method | Endpoint | Purpose |
-|--------|----------|---------|
-| POST | `/upload` | Upload files (multipart, zip support) |
-| GET | `/status/{session_id}` | Get ingestion status |
-| POST | `/extract-entities` | Run entity extraction |
-| GET | `/entities/{session_id}` | Get entities for confirmation |
-| POST | `/confirm-entities` | Submit confirmed entities |
-| POST | `/cancel/{session_id}` | Cancel session |
-
-### Projects Router (`/api/projects/`)
-| Method | Endpoint | Purpose |
-|--------|----------|---------|
-| GET | `/{name}/world-bible` | Get world bible with fields |
-| PATCH | `/{name}/world-bible/field/{key}` | Update single field |
-| POST | `/{name}/world-bible/regenerate/{key}` | Regenerate field |
-| POST | `/{name}/references/{tag}/upload` | Upload replacement reference |
-
-### Pipelines Router (`/api/pipelines/`)
-| Method | Endpoint | Purpose |
-|--------|----------|---------|
-| POST | `/world-builder` | Run world builder |
-| POST | `/writer` | Run writer (outline) |
-| POST | `/director` | Run director (prose + frames) |
-| GET | `/status/{pipeline_id}` | Get pipeline status |
+```
+project-greenlight/
+|
+|-- greenlight/                  # Platform hub (FastAPI)
+|   |-- api/
+|   |   |-- main.py              # App entry, CORS, middleware
+|   |   |-- projects.py          # Project CRUD
+|   |   |-- ingestion.py         # Upload + entity extraction
+|   |   |-- pipelines.py         # World builder + references
+|   |   |-- admin.py             # Admin dashboard
+|   |   |-- images.py            # Image serving
+|   |   +-- orchestration.py     # NEW: Service routing
+|   |-- core/
+|   |   |-- config.py            # Settings + service URLs
+|   |   |-- dal.py               # Data access layer
+|   |   |-- auth.py              # Supabase JWT auth
+|   |   |-- supabase_client.py   # DB clients
+|   |   |-- storage_service.py   # File storage
+|   |   |-- pipeline_context.py  # Temp filesystem adapter
+|   |   |-- llm.py               # Grok 4.1 Fast client
+|   |   |-- image_gen.py         # Image generation
+|   |   |-- cost_tracker.py      # Cost tracking
+|   |   +-- external_services.py # Service clients
+|   +-- pipelines/
+|       |-- ingestion.py         # KEEP: Document processing
+|       |-- world_builder.py     # KEEP: World bible generation
+|       +-- references.py        # KEEP: Reference image generation
+|
+|-- morpheus/                    # Writing engine (FastAPI)
+|   |-- api/
+|   |   |-- main.py
+|   |   +-- writing.py           # Writing session endpoints
+|   |-- core/
+|   |   |-- config.py
+|   |   +-- llm.py               # LLM client for writing
+|   +-- pipelines/
+|       |-- outline_generator.py # MOVED from greenlight
+|       |-- script_writer.py     # NEW: Full script generation
+|       +-- revision.py          # NEW: Script revision
+|
+|-- cinepro/                     # Prompt engineering (FastAPI)
+|   |-- api/
+|   |   |-- main.py
+|   |   +-- staging.py           # Prompt staging endpoints
+|   |-- core/
+|   |   |-- config.py
+|   |   +-- llm.py               # LLM client for prompt eng.
+|   +-- engines/
+|       |-- comic_engine.py      # Page/panel/beat structure
+|       |-- video_engine.py      # Scene/modality structure
+|       |-- storyboard_engine.py # Frame/caption structure
+|       +-- base_engine.py       # Shared prompt patterns
+|
+|-- lucidboard/                  # Production engine (FastAPI)
+|   |-- api/
+|   |   |-- main.py
+|   |   |-- production.py        # Generation endpoints
+|   |   |-- editor.py            # Editor state endpoints
+|   |   +-- export.py            # Export endpoints
+|   |-- core/
+|   |   |-- config.py
+|   |   |-- generation.py        # Multi-model generation
+|   |   +-- cost_tracker.py      # Per-asset cost tracking
+|   +-- editors/
+|       |-- video_editor.py      # Timeline + audio
+|       |-- comic_editor.py      # Page layout + bubbles
+|       +-- storyboard_editor.py # Frame sequence
+|
+|-- web/                         # Single frontend (Next.js)
+|   +-- src/
+|       |-- app/
+|       |   |-- page.tsx         # Landing / project list
+|       |   |-- login/page.tsx   # Auth
+|       |   +-- admin/page.tsx   # Admin dashboard
+|       |-- components/
+|       |   |-- header.tsx       # Nav + phase indicator
+|       |   |-- sidebar.tsx      # Phase-based navigation
+|       |   |-- workspace.tsx    # Phase view router
+|       |   |-- auth-provider.tsx
+|       |   |-- views/
+|       |   |   |-- write-view.tsx       # Morpheus workspace
+|       |   |   |-- world-view.tsx       # World bible + refs
+|       |   |   |-- produce-view.tsx     # Format picker + staging
+|       |   |   |-- edit-view.tsx        # Lucidboard editor
+|       |   |   +-- export-view.tsx      # Download center
+|       |   +-- modals/
+|       |       |-- ingestion-modal.tsx
+|       |       |-- entity-confirmation-modal.tsx
+|       |       +-- format-picker-modal.tsx  # NEW
+|       +-- lib/
+|           |-- store.ts         # Zustand (phase-based state)
+|           |-- utils.ts
+|           +-- supabase.ts
+|
+|-- supabase/
+|   +-- migrations/              # All schema migrations
+|
+|-- _CONTEXT/                    # Agent context system
+|-- _OPERATIONS/                 # Plans, TODOs, handoffs
+|-- _SESSIONS/                   # Conversation logs
+|-- _LOGS/                       # Changelogs, decisions
+|
+|-- Dockerfile.backend           # Greenlight backend
+|-- Dockerfile.morpheus          # Morpheus service
+|-- Dockerfile.cinepro           # CineProAgent service
+|-- Dockerfile.lucidboard        # Lucidboard service
+|-- web/Dockerfile.frontend      # Frontend
++-- railway.toml                 # Railway config (all services)
+```
 
 ---
 
-## CONSTRAINTS
+## DATABASE SCHEMA (Supabase)
 
-### Technical Constraints
-```
-- Single LLM provider (Grok 4.1 Fast via xAI API)
-- Vision model via Replicate (Isaac 0.1)
-- No database (file-based storage)
-- Async-first Python backend
-- Next.js React frontend with Zustand state
-```
+```sql
+-- Projects (Greenlight owns)
+projects
+  id uuid PK
+  user_id uuid FK auth.users
+  title text
+  current_phase: writing | world | staging | production | complete
+  output_format: video | comic | storyboard | null
+  created_at, updated_at
 
-### Scaling Considerations
-```
-- Parallel LLM calls for field generation
-- Chunked processing for large documents
-- Progressive updates to reduce perceived latency
-- On-demand reference generation for cost control
+-- Scripts (from Morpheus or upload)
+scripts
+  id uuid PK
+  project_id uuid FK projects
+  source: morpheus | upload
+  content text
+  format: screenplay | prose | comic_script
+  status: draft | final
+
+-- Entities (Greenlight extracts + user confirms)
+entities
+  id uuid PK
+  project_id uuid FK projects
+  name text
+  type: character | location | prop
+  tag text (CHAR_/LOC_/PROP_ prefix)
+  description jsonb
+  status: extracted | confirmed
+
+-- World Config (Greenlight generates + user confirms)
+world_configs
+  id uuid PK
+  project_id uuid FK projects
+  config jsonb
+  status: generating | generated | confirmed
+
+-- Reference Images
+reference_images
+  id uuid PK
+  entity_id uuid FK entities
+  project_id uuid FK projects
+  image_url text
+  source: generated | uploaded
+  status: active | archived
+
+-- Writing Sessions (Morpheus)
+writing_sessions
+  id uuid PK
+  project_id uuid FK projects
+  outline jsonb
+  preferences jsonb
+  status: outlining | writing | revising | complete
+
+-- Prompt Packages (CineProAgent)
+prompt_packages
+  id uuid PK
+  project_id uuid FK projects
+  format: video | comic | storyboard
+  status: staging | staged | approved
+
+prompt_items
+  id uuid PK
+  package_id uuid FK prompt_packages
+  sequence integer
+  page_number integer (comic)
+  panel_number integer (comic)
+  scene_number integer (video)
+  frame_number integer (storyboard)
+  image_prompt text
+  video_prompt text
+  dialogue_prompt text
+  sound_prompt text
+  aspect_ratio text
+
+-- Production Runs (Lucidboard)
+production_runs
+  id uuid PK
+  project_id uuid FK projects
+  prompt_package_id uuid FK prompt_packages
+  format text
+  status: generating | editing | exporting | complete | failed
+  cost_total numeric
+  logs jsonb[]
+
+assets
+  id uuid PK
+  production_run_id uuid FK production_runs
+  prompt_item_id uuid FK prompt_items
+  type: image | video | audio | dialogue | sfx | music
+  url text
+  model_used text
+  cost numeric
+  status: generating | complete | failed
+
+exports
+  id uuid PK
+  production_run_id uuid FK production_runs
+  format: mp4 | mov | pdf | cbz | png_sequence
+  url text
+  file_size bigint
+  created_at
+
+-- Existing tables (kept from v1)
+pipeline_runs, ingestion_data, checkpoints, frame_versions
+admin_users, request_logs, cost_tracking
 ```
 
 ---
 
-DOCUMENT_STATUS: ⚓_IMMUTABLE
-TRACE: ●⚓🅐📍
+## DEPLOYMENT (Railway — Monorepo)
+
+```
+Railway Project: greenlight
+
+Services:
+  greenlight-backend   port 8000  (Dockerfile.backend)
+  greenlight-frontend  port 3000  (web/Dockerfile.frontend)
+  morpheus             port 8003  (Dockerfile.morpheus)
+  cinepro-agent        port 8001  (Dockerfile.cinepro)
+  lucidboard           port 8002  (Dockerfile.lucidboard)
+
+Separate:
+  quora                port 8100  (own infrastructure)
+
+Shared Environment Variables:
+  SUPABASE_URL, SUPABASE_SERVICE_KEY, SUPABASE_ANON_KEY
+  XAI_API_KEY, REPLICATE_API_TOKEN
+  FRONTEND_URL
+
+Per-Service Variables:
+  Greenlight: MORPHEUS_URL, CINEPRO_URL, LUCIDBOARD_URL, QUORA_URL
+  Morpheus: GREENLIGHT_URL
+  CinePro: GREENLIGHT_URL
+  Lucidboard: GREENLIGHT_URL
+```
+
+---
+
+## KEY DECISIONS
+
+| Decision | Choice | Rationale |
+|----------|--------|-----------|
+| Monorepo | All services in project-greenlight/ | Easier dev, shared types, single deploy |
+| Service split | 4 engines + 1 hub | Clean separation, each domain distinct |
+| CineProAgent | Universal staging (all formats) | One prompt brain adapts to any output |
+| Lucidboard | All final outputs | One engine: video, comic, storyboard |
+| Morpheus last | Beta works without it | Core value is world→prompts→output |
+| Format picker | Replaces Quick Gen | User picks format, routes CinePro→Lucidboard |
+| Single frontend | All views in one app | User never leaves the platform |
+
+---
+
+DOCUMENT_STATUS: ⚓_FOUNDATIONAL
+TRACE: ●⚓_v2
+VERSION: 2.0 (v2/beta restructure)

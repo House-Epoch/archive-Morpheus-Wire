@@ -3,24 +3,26 @@
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import {
-  FileText,
-  Image,
+  PenLine,
   Globe,
+  Clapperboard,
+  Scissors,
+  Download,
   FolderOpen,
   ChevronLeft,
   ChevronRight,
   Activity,
   AlertCircle,
   Sparkles,
-  Video,
 } from "lucide-react";
 
 const navItems = [
-  { id: "script" as const, label: "Script", icon: FileText },
-  { id: "storyboard" as const, label: "Storyboard", icon: Image },
-  { id: "production" as const, label: "Production", icon: Video },
-  { id: "world" as const, label: "World Bible", icon: Globe },
-  { id: "progress" as const, label: "Progress", icon: Activity },
+  { id: "write" as const, label: "Write", icon: PenLine, phase: "write" },
+  { id: "world" as const, label: "World", icon: Globe, phase: "world_building" },
+  { id: "produce" as const, label: "Produce", icon: Clapperboard, phase: "producing" },
+  { id: "edit" as const, label: "Edit", icon: Scissors, phase: "editing" },
+  { id: "export" as const, label: "Export", icon: Download, phase: "exported" },
+  { id: "progress" as const, label: "Progress", icon: Activity, phase: null },
 ];
 
 export function Sidebar() {
@@ -92,7 +94,7 @@ export function Sidebar() {
           <button
             onClick={() => {
               setEntityConfirmationOpen(true);
-              setWorkspaceMode('progress');  // Also switch to progress view
+              setWorkspaceMode('progress');
             }}
             className={cn(
               "w-full flex items-center gap-3 px-3 py-2 rounded-md transition-colors mt-2",
@@ -115,11 +117,10 @@ export function Sidebar() {
       <div className="p-3 border-t border-border">
         {sidebarOpen && (
           <div className="text-xs text-muted-foreground">
-            Project Greenlight
+            Project Greenlight v2
           </div>
         )}
       </div>
     </aside>
   );
 }
-

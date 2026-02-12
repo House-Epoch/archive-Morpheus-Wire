@@ -1,73 +1,60 @@
-# Active Focus
+# Active Focus — v2/beta
 
 > **What we're working on RIGHT NOW.**
 
 ---
 
-## CURRENT TASK
+## CURRENT SPRINT
 
 ```
-ID: ADMIN-DASHBOARD
-Title: Admin Dashboard + Cost Tracking + Deployment
-Priority: 🟠 P1
-Status: ◉ COMPLETE
+ID: SPRINT-1
+Title: Clean Greenlight
+Priority: P0
+Status: ◆ ACTIVE
+Branch: v2/beta
 ```
 
 ### Description
 ```
-Full admin dashboard at /admin with whitelist-based access control.
-13 API endpoints, 8 frontend components, 3 new database tables.
-Request logging middleware, per-pipeline cost tracking.
-First admin: thrivingnik@gmail.com (super_admin).
-Deployed to Railway with INITIAL_ADMIN_EMAIL env var.
+Strip Greenlight down to its new role as the platform hub.
+Remove deprecated pipelines (outline, director, storyboard, quick gen).
+Add phase-based frontend navigation.
+Add format picker and orchestration endpoint.
+Update database schema for v2 architecture.
+```
+
+### Task Summary
+```
+Backend — Remove Deprecated: 8 tasks
+Backend — Add Architecture:  5 tasks
+Frontend — Phase Navigation: 8 tasks
+Testing + Deploy:            2 tasks
+Total:                       23 tasks
 ```
 
 ### What's Complete
 ```
-✅ Supabase migration 003: admin_users, request_logs, cost_tracking tables
-✅ admin_auth.py: require_admin / require_super_admin dependencies
-✅ request_logger.py: Starlette middleware for all /api/ requests
-✅ cost_tracker.py: CostTracker with pricing tables (xAI, Replicate)
-✅ admin.py: 13 endpoints (dashboard, users, runs, logs, costs, admins)
-✅ main.py: lifespan bootstrap_admin(), middleware, admin router
-✅ llm.py + image_gen.py: cost_tracker param wired through
-✅ pipelines.py: CostTracker per pipeline run
-✅ admin/page.tsx: auth guard (not admin → redirect)
-✅ 7 admin tab components (overview, users, runs, logs, costs, admins, dashboard)
-✅ header.tsx: Shield icon admin link in user menu
-✅ Pushed to GitHub + deployed to Railway
-✅ INITIAL_ADMIN_EMAIL env var set
-✅ Backend + Frontend healthy on Railway
+(Nothing yet — Sprint 1 starting)
 ```
 
 ---
 
-## DEPLOYMENT STATUS
+## PREVIOUS (Sprint 0 — Context Restructure)
 
 ```
-Backend:  https://backend-production-d4cb.up.railway.app  [HEALTHY]
-Frontend: https://frontend-production-1764.up.railway.app  [HEALTHY]
-/admin route: serving (HTTP 200)
-```
+ID: SPRINT-0
+Title: Context Restructure for v2/beta
+Status: ◉ COMPLETE
 
----
-
-## CONTEXT
-
-### Recent Files Modified/Created
-```
-📍 greenlight/core/admin_auth.py - NEW: Admin whitelist auth
-📍 greenlight/core/request_logger.py - NEW: Request logging middleware
-📍 greenlight/core/cost_tracker.py - NEW: Cost tracking
-📍 greenlight/api/admin.py - NEW: 13 admin API endpoints
-📍 greenlight/api/main.py - MODIFIED: bootstrap, middleware, admin router
-📍 greenlight/api/pipelines.py - MODIFIED: CostTracker wired in
-📍 greenlight/core/llm.py - MODIFIED: cost_tracker param
-📍 greenlight/core/image_gen.py - MODIFIED: cost_tracker param
-📍 web/src/app/admin/page.tsx - NEW: Admin page
-📍 web/src/components/admin/*.tsx - NEW: 7 dashboard components
-📍 web/src/components/header.tsx - MODIFIED: Admin link
-📍 supabase/migrations/003_admin_tables.sql - NEW: Migration
+✅ v2/beta branch created
+✅ GOAL_DEFINITION.md — updated (media production platform)
+✅ ARCHITECTURE.md — rewritten (4-service architecture)
+✅ DATA_CONTRACTS.md — created (JSON shapes)
+✅ BETA_PLAN.md — created (5 sprints)
+✅ TODO.md — reset for Sprint 1
+✅ SESSION_HANDOFF.md — created
+✅ COMPLETED_V1.md — v1 history archived
+✅ STATE_SNAPSHOT.md — updated
 ```
 
 ---
@@ -75,14 +62,15 @@ Frontend: https://frontend-production-1764.up.railway.app  [HEALTHY]
 ## NEXT STEPS
 
 ```
-◇ Verify admin bootstrap (thrivingnik@gmail.com must have signed up)
-◇ Test admin dashboard end-to-end via browser
-◇ Run a pipeline to verify cost_tracking records
-◇ Optional: UI for prompt editing
-◇ Optional: UI for reference image management
+1. Start Sprint 1: CLEAN-001 through CLEAN-008 (remove deprecated code)
+2. Then ARCH-001 through ARCH-005 (add new architecture)
+3. Then UI-001 through UI-008 (phase-based frontend)
+4. Then TEST-001 + DEPLOY-001
+5. Sprint 2 begins after Sprint 1 deploys
 ```
 
 ---
 
 DOCUMENT_STATUS: ◆_LIVE
-TRACE: ◆📍ADMIN-DASHBOARD
+TRACE: ◆📍_SPRINT1
+VERSION: 2.0

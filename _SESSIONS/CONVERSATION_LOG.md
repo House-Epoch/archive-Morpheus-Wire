@@ -7,25 +7,120 @@
 
 ## LATEST SESSION
 
-### SESSION: S-20260210-ADMIN-DASHBOARD
+### SESSION: S-20260211-PRODUCTION-INTEGRATION
 **MODE:** DEFAULT
-**TASK:** Admin Dashboard + Cost Tracking + Deployment
+**TASK:** CineProAgent + Lucidboard Production Pipeline Integration
 
 ---
 
 ## SESSION STATS
 ```
-📊 SESSION STATS
-├─ ✅ 9 completed tasks (full admin system)
-├─ 💥 0 errors
+📊 SESSION STATS (Session 8)
+├─ ✅ 15 completed tasks (full production integration)
+├─ 💥 1 error (aiohttp import — fixed)
 ├─ ⏸ 0 pending decisions
-├─ 🔴2 🟠4 🟡2 🟢1 by priority
-└─ 🚀 Deployed to Railway
+├─ 🔴2 🟠8 🟡3 🟢2 by priority
+└─ 🚀 Deployed to Railway (both services)
 ```
 
 ---
 
 ## LOG ENTRIES
+
+```
+════════════════════════════════════════════════════
+⏰ SESSION START: 2026-02-11T00:00:00Z
+📋 ID: S-20260211-PRODUCTION-INTEGRATION
+📥 CONTEXT: CineProAgent + Lucidboard integration plan approved
+⏮️ PREVIOUS: S-20260210-QOL-AUDIT
+════════════════════════════════════════════════════
+
+⏰ 2026-02-11T06:00:00Z │ 🟢
+├─ ✅📤 /sync-context completed
+├─ 📝 Updated: STATE_SNAPSHOT.md
+├─ 📝 Updated: ACTIVE_FOCUS.md
+├─ 📝 Updated: TODO.md
+├─ 📝 Updated: CHANGELOG.md
+├─ 📝 Updated: CONVERSATION_LOG.md
+└─ 🔗 → Context sync
+
+⏰ 2026-02-11T05:30:00Z │ 🟢
+├─ ✅📤 Deployment verified healthy
+├─ ⚡ Backend deploy ad5e5364: SUCCESS
+├─ ⚡ Railway logs: "Application startup complete"
+├─ ⚡ All 6 Supabase migrations confirmed
+└─ 🔗 → PRODUCTION-INTEGRATION
+
+⏰ 2026-02-11T05:00:00Z │ 🔴
+├─ 💥 Backend crash: ModuleNotFoundError: No module named 'aiohttp'
+├─ 🔍 external_services.py used aiohttp, but project uses httpx
+├─ ⚡ Rewrote external_services.py to use httpx.AsyncClient
+├─ ⚡ Commit a2fe98a pushed, redeployed
+└─ 🔗 → PRODUCTION-INTEGRATION (bugfix)
+
+⏰ 2026-02-11T04:30:00Z │ 🟢
+├─ ✅📤 Frontend Phase 3-4 complete
+├─ ⚡ store.ts: "production" workspace mode, GenerationJob/ProductionCost state
+├─ ⚡ header.tsx: Produce button (gradient green→teal) + Quick Gen
+├─ ⚡ sidebar.tsx: Production nav item
+├─ ⚡ workspace.tsx: ProductionView routing
+├─ ⚡ produce-modal.tsx: Model selection, resolution, cost estimate
+├─ ⚡ production-view.tsx: Status bar, scene timeline, asset panel (5 tabs)
+├─ ⚡ 0 TypeScript errors on build
+├─ ⚡ Commit 5306324 pushed
+└─ 🔗 → PRODUCTION-INTEGRATION
+
+⏰ 2026-02-11T03:00:00Z │ 🟢
+├─ ✅📤 Backend Phase 1-2 complete
+├─ ⚡ config.py: 6 new env vars
+├─ ⚡ external_services.py: CineProClient + LucidboardClient + QuoraClient
+├─ ⚡ production_transform.py: 3 data format converters
+├─ ⚡ production.py: 10 API endpoints
+├─ ⚡ dal.py: +99 lines production CRUD
+├─ ⚡ migration 006: production_runs + production_mappings + RLS
+├─ ⚡ main.py: production router registered
+└─ 🔗 → PRODUCTION-INTEGRATION
+
+⏰ 2026-02-11T01:00:00Z │ 🟢
+├─ ⚡ Plan reviewed and approved from prior session
+├─ ⚡ 6-phase integration plan (prancy-exploring-harp.md)
+├─ 📋 Phase 1: Backend service layer (config + clients + transforms)
+├─ 📋 Phase 2: API router + database migration
+├─ 📋 Phase 3: Frontend store + header + sidebar
+├─ 📋 Phase 4: Production view
+├─ 📋 Phase 5: Storyboard integration (deferred)
+├─ 📋 Phase 6: Cost display (deferred)
+└─ 🔗 → PRODUCTION-INTEGRATION
+
+════════════════════════════════════════════════════
+⏰ SESSION START: 2026-02-10T12:00:00Z
+📋 ID: S-20260210-QOL-AUDIT
+📥 CONTEXT: Quality of life audit + bugfixes
+⏮️ PREVIOUS: S-20260210-ADMIN-DASHBOARD
+════════════════════════════════════════════════════
+
+⏰ 2026-02-10T18:00:00Z │ 🟢
+├─ ✅📤 97-issue audit complete, critical fixes deployed
+├─ ⚡ Fixed dual progress callbacks in 3 pipelines
+├─ ⚡ Fixed log duplication on page refresh
+├─ ⚡ Fixed ingestion modal FormData→JSON
+├─ ⚡ Fixed CORS http/https variant
+├─ ⚡ Fixed TypeScript auth headers in storyboard-view.tsx
+├─ ⚡ Migration 004: RPC function for log append
+├─ ⚡ Migration 005: 9 missing columns to pipeline_runs
+├─ ⚡ Commits: ba5c899, b455409, a03104e, 2023588
+└─ 🔗 → QOL-AUDIT
+
+⏰ 2026-02-10T12:00:00Z │ 🟢
+├─ ⚡ Started comprehensive QoL audit
+├─ ⚡ 97 issues identified across backend/frontend/infrastructure
+├─ 📋 Priority: progress tracking, log duplication, CORS, DB schema
+└─ 🔗 → QOL-AUDIT
+```
+
+---
+
+### PREVIOUS SESSION: S-20260210-ADMIN-DASHBOARD
 
 ```
 ════════════════════════════════════════════════════
@@ -402,6 +497,9 @@
 | ARCH-002 | Vision provider | Isaac 0.1 via Replicate | 2026-01-14 |
 | ARCH-003 | Storage | File-based only | 2026-01-14 |
 | ARCH-004 | Storyboard models | Flux 2 Pro, Seedream 4.5, Nano Banana Pro | 2026-01-15 |
+| ARCH-005 | Production proxy pattern | Frontend→Greenlight→CineProAgent/Lucidboard (single auth) | 2026-02-11 |
+| ARCH-006 | HTTP client | httpx (not aiohttp) — consistent with existing deps | 2026-02-11 |
+| ARCH-007 | External services | CineProAgent(:8001), Lucidboard(:8002), Quora(:8100) | 2026-02-11 |
 
 ---
 

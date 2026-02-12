@@ -1,4 +1,4 @@
-# 🎯 Primary Goal Definition
+# Primary Goal Definition
 
 > **This defines WHAT we're building and WHY.**
 > All decisions must align with this document.
@@ -9,133 +9,147 @@
 
 ### What Are We Building?
 ```
-Project Greenlight: AI-powered cinematic storyboard generator
+Project Greenlight: AI-powered media production platform
 
-A pipeline system that transforms source documents and images into
-complete visual storyboards with:
-- Multi-format document/image ingestion
-- Entity extraction with user confirmation
-- Progressive world bible generation
-- Story outline creation
-- Full prose scene writing
-- Frame-by-frame image prompts
-- Reference image generation/management
+An orchestrated pipeline that transforms ideas and scripts into
+finished media outputs through specialized engines:
+
+  Morpheus (Writing) → Greenlight (World-Building) →
+  CineProAgent (Prompt Engineering) → Lucidboard (Production + Export)
+
+Supported output formats:
+  - Video (assembled clips + dialogue + music/SFX)
+  - Comic Book (paneled pages + speech bubbles + layout)
+  - Storyboard (frame sequences + captions + directions)
 ```
 
 ### Why Does This Exist?
 ```
-To dramatically accelerate the pre-production process for
-filmmakers, animators, and content creators by:
-- Automating entity extraction from source materials
-- Maintaining visual consistency through world bibles
-- Generating production-ready storyboard frames
-- Providing user control at every stage
+To provide a complete idea-to-deliverable pipeline for
+filmmakers, animators, comic creators, and content creators by:
+
+  - Helping users write and structure their stories (Morpheus)
+  - Extracting and confirming visual worlds from scripts (Greenlight)
+  - Engineering production-ready prompts per output format (CineProAgent)
+  - Generating assets, editing, and exporting finished media (Lucidboard)
+  - Evaluating quality throughout the process (Quora)
 ```
 
 ### Who Is This For?
 ```
 - Independent filmmakers planning productions
 - Animation studios doing pre-visualization
-- Content creators building visual narratives
+- Comic book creators building visual narratives
+- Content creators producing short-form video
 - Writers wanting to visualize their stories
+- Anyone with an idea who wants finished media output
 ```
 
 ---
 
-## OPERATIONAL FUNCTIONS
+## THE USER JOURNEY
 
-### User Interactions (Inputs)
 ```
-INGESTION:
-- Upload documents (.txt, .md, .pdf, .docx)
-- Upload images (.png, .jpg, .jpeg)
-- Upload archives (.zip with mixed content)
+USER HAS: An idea, a script, a pitch, reference images, whatever
 
-ENTITY CONFIRMATION:
-- Review extracted entity names
-- Assign types (Character / Location / Prop)
-- Add new entities
-- Remove false positives
-- Confirm to launch world builder
+STEP 1 — WRITE (Morpheus Suite)
+  "I have an idea" → Morpheus helps write it into a script
+  "I have a script" → Skip to Step 2
+  User controls length, format, narrative structure
+  Outline generation lives here (moved from original Greenlight)
 
-WORLD BIBLE:
-- View fields as they populate (10-24 words each)
-- Edit any field inline
-- Regenerate individual fields
-- Generate reference images (on-demand)
-- Upload images to replace AI references
+STEP 2 — CONFIRM THE WORLD (Greenlight Platform)
+  Script enters Greenlight (from Morpheus or upload)
+  → Entity extraction (characters, locations, props)
+  → User confirms entities [PAUSE]
+  → World bible generation (descriptions, attributes)
+  → User confirms world bible [PAUSE]
+  → Reference image generation
+  → User confirms visual direction [PAUSE]
+  Output: Confirmed package (script + world_config + references)
 
-STORY OUTLINE:
-- Review generated scene outline
-- Edit scenes and beats
-- Confirm to launch Director
+STEP 3 — PICK YOUR FORMAT
+  User chooses output type:
+  → Video
+  → Comic Book
+  → Storyboard
 
-VISUAL SCRIPT:
-- View prose scenes
-- Review frame prompts
-- Edit prompts before generation
-```
+STEP 4 — ENGINEER PROMPTS (CineProAgent)
+  Takes confirmed package + chosen format
+  Engineers production-ready prompts adapted to format:
+  → Comic: page-based (1-5 beats/page, 3:4 ratio, dialogue per panel)
+  → Video: scene-based (image/video/dialogue/sound per scene)
+  → Storyboard: frame-based (image prompt + caption per frame)
+  Output: Format-specific prompt package
 
-### Desired Outputs
-```
-INGESTION OUTPUT:
-- chunks.json (processed document chunks)
-- extracted_entities.json (pre-confirmation entities)
-
-WORLD BUILDER OUTPUT:
-- world_config.json (complete world bible)
-  - World context (setting, time, culture)
-  - Characters (appearance, clothing, personality)
-  - Locations (description, N/E/S/W views)
-  - Props (description, significance)
-
-WRITER OUTPUT:
-- story_outline.json (scene-by-scene breakdown)
-
-DIRECTOR OUTPUT:
-- visual_script.json (prose + frames + prompts)
-- visual_script.md (human-readable)
-- prompts.json (editable image prompts)
-
-REFERENCE OUTPUT:
-- Entity reference images (on-demand)
-- User-uploaded replacements
-
-STORYBOARD OUTPUT:
-- Generated frame images
+STEP 5 — PRODUCE + EDIT + EXPORT (Lucidboard)
+  Generates all assets from staged prompts
+  User edits in lightweight editor:
+  → Video: timeline + audio lineup + music/SFX
+  → Comic: page layout + speech bubbles + panel arrangement
+  → Storyboard: frame sequence + captions + annotations
+  User exports final deliverable:
+  → Video: .mp4 / .mov
+  → Comic: .pdf / .cbz / .png pages
+  → Storyboard: .pdf / .png sequence
 ```
 
-### System Behaviors
+---
+
+## SERVICE ARCHITECTURE
+
 ```
-INGESTION:
-- Extract text from PDF, DOCX, TXT, MD
-- Analyze images with Isaac 0.1 via Replicate
-- Chunk text at 500-1000 tokens with 10% overlap
-- Extract entities from chunks with LLM
-- Deduplicate entities across chunks
++-----------------------------------------------------------+
+|                   GREENLIGHT PLATFORM                       |
+|   Auth | Projects | Storage | Orchestration | Admin         |
+|                                                             |
+|   +-----------+  +-----------+  +-----------+              |
+|   | MORPHEUS  |  | CINEPRO   |  | LUCIDBOARD|              |
+|   | Writing   |  | Prompts   |  | Production|              |
+|   | Engine    |  | Engine    |  | Engine    |              |
+|   +-----------+  +-----------+  +-----------+              |
+|                                                             |
+|   +-----------+                                             |
+|   | QUORA     |  (separate deployment)                      |
+|   | Cognitive |                                             |
+|   +-----------+                                             |
++-----------------------------------------------------------+
 
-WORLD BUILDER:
-- Initialize all fields as pending
-- Generate fields in parallel (10-24 words each)
-- Update fields progressively as LLM completes
-- Support individual field regeneration
+Service Roles:
+  Morpheus    = The Screenwriter    (idea → script)
+  Greenlight  = The Producer        (script → confirmed world)
+  CineProAgent = The DP             (world → production prompts)
+  Lucidboard  = Post-Production     (prompts → finished media)
+  Quora       = The Script Doctor   (quality evaluation throughout)
 
-WRITER:
-- Generate fast story outline from world config
-- Create scenes with beats, characters, locations
-- Status: "draft" until user confirms
+Deployment:
+  Railway (monorepo): Greenlight + Morpheus + CineProAgent + Lucidboard
+  Separate: Quora only
+```
 
-DIRECTOR:
-- Require confirmed story outline
-- Generate full prose per scene
-- Create 3-6 frames per scene
-- Generate detailed image prompt per frame
-- Inject character/location details into prompts
+---
 
-REFERENCES:
-- Generate on-demand (user clicks per entity)
-- Replace AI reference when user uploads
-- Archive old references to _archive/
+## GREENLIGHT'S ROLE (Platform Hub)
+
+```
+GREENLIGHT OWNS:
+  - User authentication + project management
+  - Ingestion (document processing + entity extraction)
+  - Entity confirmation UI
+  - World Bible (generation + user confirmation)
+  - Reference image management
+  - Format selection
+  - Service orchestration (routing between engines)
+  - Admin dashboard + cost tracking
+  - Storage (Supabase)
+
+GREENLIGHT DOES NOT OWN:
+  - Story writing (→ Morpheus)
+  - Outline generation (→ Morpheus)
+  - Prompt engineering (→ CineProAgent)
+  - Asset generation (→ Lucidboard)
+  - Editing + export (→ Lucidboard)
+  - Cognitive evaluation (→ Quora)
 ```
 
 ---
@@ -145,25 +159,28 @@ REFERENCES:
 When making any decision, ask:
 ```
 1. Does this serve the PRIMARY GOAL?
-   - Does it help create visual storyboards?
-   - Does it improve entity/world consistency?
+   - Does it help transform ideas into finished media?
+   - Does it maintain the clean service boundary?
 
-2. Does this enable the OPERATIONAL FUNCTIONS?
-   - Does it support the ingestion → outline → director flow?
-   - Does it give users control at review points?
+2. Does this enable the USER JOURNEY?
+   - Does it support the write → confirm → produce → export flow?
+   - Does it give users control at confirmation points?
 
-3. Does this stay within BOUNDARIES?
-   - Grok 4.1 Fast for LLM
-   - Isaac 0.1 for vision
-   - File-based storage
-   - Progressive updates
+3. Does this respect SERVICE BOUNDARIES?
+   - Is this the right service to own this capability?
+   - Does data flow through the defined contracts?
+
+4. Does this move us toward BETA?
+   - Is this in the current sprint scope?
+   - Does it unblock the next sprint?
 
 YES to all → Proceed
-NO to any  → ⏸ Discuss with user
+NO to any  → PAUSE. Discuss with user
 ```
 
 ---
 
 DOCUMENT_STATUS: ●_FOUNDATIONAL
-TRACE: ●🎯
-LAST_VERIFIED: 2026-01-14
+TRACE: ●
+LAST_VERIFIED: 2026-02-11
+VERSION: 2.0 (v2/beta restructure)
