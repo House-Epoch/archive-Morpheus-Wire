@@ -4,9 +4,10 @@ import { useState } from "react";
 import { useAppStore } from "@/lib/store";
 import { WorldView } from "./views/world-view";
 import { ProgressView } from "./views/progress-view";
+import { ProduceView } from "./views/produce-view";
 import { ProjectCardsView } from "./views/project-cards-view";
 import { NewProjectModal, IngestionModal } from "./modals";
-import { PenLine, Clapperboard, Scissors, Download } from "lucide-react";
+import { PenLine, Scissors, Download } from "lucide-react";
 
 function PlaceholderView({ title, icon: Icon, description }: { title: string; icon: React.ElementType; description: string }) {
   return (
@@ -67,13 +68,7 @@ export function Workspace() {
         />
       )}
       {workspaceMode === "world" && <WorldView />}
-      {workspaceMode === "produce" && (
-        <PlaceholderView
-          title="Produce"
-          icon={Clapperboard}
-          description="CineProAgent prompt generation + Lucidboard production"
-        />
-      )}
+      {workspaceMode === "produce" && <ProduceView />}
       {workspaceMode === "edit" && (
         <PlaceholderView
           title="Edit"

@@ -1,0 +1,283 @@
+"""
+Video format engine.
+
+Uses the scene graph from staging + all 4 generators in parallel:
+  - IMAGE (SCENE WRITER GPT) — visual poetry per frame
+  - VIDEO (MOTION POET GPT) — temporal flow / motion choreography
+  - DIALOGUE (VOICE DIRECTOR GPT) — ElevenLabs v3 tagged performance
+  - SOUND (SOUND SCULPTOR GPT) — 3-layer sonic landscape
+
+Output shape (DATA_CONTRACTS.md):
+{
+  "project_id": "uuid",
+  "package_id": "uuid",
+  "format": "video",
+  "total_scenes": N,
+  "scenes": [{scene_number, title, frames: [{
+    frame_number, image_prompt, video_prompt, dialogue_prompt, sound_prompt,
+    camera, duration, characters, location
+  }]}],
+  "reference_urls": {tag: url}
+}
+"""
+
+import asyncio
+import json
+import logging
+import uuid
+
+from greenlight.core.dal import DAL
+from greenlight.core.llm import LLMClient
+from greenlight.cinepro.engine import extract_json
+from greenlight.cinepro.prompts import (
+    IMAGE_SYSTEM_PROMPT, IMAGE_USER_TEMPLATE,
+    VIDEO_SYSTEM_PROMPT, VIDEO_USER_TEMPLATE,
+    DIALOGUE_SYSTEM_PROMPT, DIALOGUE_USER_TEMPLATE,
+    SOUND_SYSTEM_PROMPT, SOUND_USER_TEMPLATE,
+)
+
+logger = logging.getLogger(__name__)
+
+
+async def generate_video(
+    scene_graph: dict,
+    world_context: str,
+    entity_tags: str,
+    entity_lookups: dict,
+    reference_urls: dict,
+    project_id: str,
+    run_id: str,
+    dal: DAL,
+) -> dict:
+    """
+    Generate video-format StagedPromptPackage.
+
+    For each scene in the scene graph, runs all 4 generators in parallel,
+    then merges results into multi-modal frames.
+    """
+    llm = LLMClient()
+    graph_scenes = scene_graph.get("scenes", [])
+
+    dal.add_production_log(run_id, f"Video: running 4 generators on {len(graph_scenes)} scenes")
+    dal.update_production_run(run_id, {
+        "progress": 0.35,
+        "image_prompts_count": 0,
+        "video_prompts_count": 0,
+        "dialogue_prompts_count": 0,
+        "sound_prompts_count": 0,
+    })
+
+    async def run_generator(graph_scene: dict, system_prompt: str, user_template: str,
+                            max_tokens: int = 16000, extra_fields: dict | None = None) -> dict | None:
+        """Run a single generator on one scene."""
+        scene_json = json.dumps(graph_scene, indent=2)
+        fmt_fields = {
+            "world_context": world_context,
+            "scene_graph_json": scene_json,
+        }
+        if extra_fields:
+            fmt_fields.update(extra_fields)
+        user_prompt = user_template.format(**fmt_fields)
+        try:
+            response = await llm.generate(
+                prompt=user_prompt,
+                system_prompt=system_prompt,
+                max_tokens=max_tokens,
+                temperature=0.7,
+            )
+            return extract_json(response)
+        except Exception as e:
+            logger.error(f"Generator failed: {e}")
+            return None
+
+    async def process_scene(graph_scene: dict, scene_idx: int) -> dict | None:
+        """Run all 4 generators in parallel on one scene, merge into video scene."""
+        image_result, video_result, dialogue_result, sound_result = await asyncio.gather(
+            run_generator(graph_scene, IMAGE_SYSTEM_PROMPT, IMAGE_USER_TEMPLATE,
+                          extra_fields={"entity_tags": entity_tags}),
+            run_generator(graph_scene, VIDEO_SYSTEM_PROMPT, VIDEO_USER_TEMPLATE),
+            run_generator(graph_scene, DIALOGUE_SYSTEM_PROMPT, DIALOGUE_USER_TEMPLATE, max_tokens=8000),
+            run_generator(graph_scene, SOUND_SYSTEM_PROMPT, SOUND_USER_TEMPLATE, max_tokens=8000),
+        )
+
+        if not image_result:
+            logger.warning(f"Scene {scene_idx + 1}: no image result, skipping")
+            return None
+
+        image_prompts = image_result.get("image_prompts", [])
+
+        # Build video prompt lookup
+        video_lookup = {}
+        if video_result:
+            for vs in video_result.get("video_prompts", {}).get("scenes", []):
+                for ft in vs.get("frame_timeline", []):
+                    video_lookup[ft.get("ref", "")] = ft
+
+        # Build dialogue lookup
+        dialogue_lookup = {}
+        if dialogue_result:
+            for sd in dialogue_result.get("dialogue_prompts", {}).get("scenes", []):
+                for line in sd.get("lines", []):
+                    ref = line.get("frame_ref", "")
+                    if ref:
+                        dialogue_lookup[ref] = {
+                            "character": line.get("speaker", ""),
+                            "line": line.get("script_plain", ""),
+                            "tagged": line.get("script_tagged", ""),
+                            "emotion": "",
+                            "voice_settings": line.get("voice_settings", {}),
+                        }
+
+        # Build sound data (scene-level, not per-frame)
+        scene_sound = None
+        if sound_result:
+            sound_scenes = sound_result.get("sound_prompts", {}).get("scenes", [])
+            if sound_scenes:
+                scene_sound = sound_scenes[0]
+
+        # Get video sequence prompt (scene-level)
+        scene_video_prompt = ""
+        scene_video_detailed = ""
+        if video_result:
+            video_scenes = video_result.get("video_prompts", {}).get("scenes", [])
+            if video_scenes:
+                scene_video_prompt = video_scenes[0].get("sequence_prompt", "")
+                scene_video_detailed = video_scenes[0].get("sequence_prompt_detailed", "")
+
+        # Assemble frames
+        frames = []
+        for ip in image_prompts:
+            frame_id = ip.get("frame_id", "")
+
+            # Get video data for this frame
+            vdata = video_lookup.get(frame_id, {})
+
+            # Get dialogue for this frame
+            ddata = dialogue_lookup.get(frame_id)
+            if not ddata:
+                # Fall back to scene graph dialogue
+                for gf in graph_scene.get("frames", []):
+                    if gf.get("dialogue") and frame_id.startswith(gf.get("id", "")):
+                        ddata = {
+                            "character": "",
+                            "line": gf["dialogue"],
+                            "tagged": gf["dialogue"],
+                            "emotion": "",
+                            "voice_settings": {},
+                        }
+                        break
+
+            # Get duration from video timeline or scene graph
+            duration = vdata.get("duration", 4.0)
+            if not duration:
+                for gf in graph_scene.get("frames", []):
+                    if gf.get("id") and frame_id.startswith(gf["id"]):
+                        duration = gf.get("duration", 4.0)
+                        break
+
+            # Build sound prompt string from scene sound data
+            sound_prompt = ""
+            if scene_sound:
+                ambient = scene_sound.get("ambient_bed", {}).get("description", "")
+                music = scene_sound.get("music", {}).get("suno_prompt", "")
+                sound_prompt = f"Ambient: {ambient}" if ambient else ""
+                if music:
+                    sound_prompt += f" | Music: {music}" if sound_prompt else f"Music: {music}"
+
+            frame = {
+                "frame_number": len(frames) + 1,
+                "image_prompt": ip.get("prompt", ""),
+                "video_prompt": vdata.get("camera_motion", scene_video_prompt[:200] if scene_video_prompt else ""),
+                "dialogue_prompt": ddata if ddata else None,
+                "sound_prompt": sound_prompt,
+                "camera": ip.get("composition", {}).get("shot_type", "MS"),
+                "duration": f"{duration}s" if isinstance(duration, (int, float)) else str(duration),
+                "characters": ip.get("subjects", []),
+                "location": graph_scene.get("location", ""),
+            }
+            frames.append(frame)
+
+        if not frames:
+            return None
+
+        return {
+            "scene_number": scene_idx + 1,
+            "title": graph_scene.get("title", f"Scene {scene_idx + 1}"),
+            "beat": graph_scene.get("summary", ""),
+            "duration_estimate": f"{sum(float(str(f.get('duration', '4')).rstrip('s')) for f in frames):.0f}s",
+            "frames": frames,
+            "video_sequence": scene_video_prompt,
+            "video_sequence_detailed": scene_video_detailed,
+            "sound_design": scene_sound,
+        }
+
+    # Process all scenes in parallel
+    tasks = [
+        process_scene(gs, idx)
+        for idx, gs in enumerate(graph_scenes)
+    ]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+
+    # Collect scenes
+    all_scenes = []
+    image_count = 0
+    video_count = 0
+    dialogue_count = 0
+    sound_count = 0
+    completed = 0
+    failed = 0
+
+    for idx, result in enumerate(results):
+        if isinstance(result, Exception):
+            logger.error(f"Scene {idx + 1}: exception - {result}")
+            failed += 1
+            continue
+        if not result:
+            failed += 1
+            continue
+
+        result["scene_number"] = len(all_scenes) + 1
+        frames = result.get("frames", [])
+        for f in frames:
+            if f.get("image_prompt"):
+                image_count += 1
+            if f.get("video_prompt"):
+                video_count += 1
+            if f.get("dialogue_prompt"):
+                dialogue_count += 1
+            if f.get("sound_prompt"):
+                sound_count += 1
+
+        all_scenes.append(result)
+        completed += 1
+
+        progress = 0.35 + (0.55 * (idx + 1) / len(graph_scenes))
+        dal.update_production_run(run_id, {
+            "progress": min(progress, 0.90),
+            "image_prompts_count": image_count,
+            "video_prompts_count": video_count,
+            "dialogue_prompts_count": dialogue_count,
+            "sound_prompts_count": sound_count,
+        })
+
+    dal.add_production_log(
+        run_id,
+        f"Video: {completed} scenes OK, {failed} failed. "
+        f"Prompts: {image_count} image, {video_count} video, "
+        f"{dialogue_count} dialogue, {sound_count} sound"
+    )
+
+    total_frames = sum(len(s.get("frames", [])) for s in all_scenes)
+
+    package = {
+        "project_id": project_id,
+        "package_id": str(uuid.uuid4()),
+        "format": "video",
+        "total_scenes": len(all_scenes),
+        "total_frames": total_frames,
+        "scenes": all_scenes,
+        "reference_urls": reference_urls,
+        "contract_version": "2.0",
+    }
+
+    return package

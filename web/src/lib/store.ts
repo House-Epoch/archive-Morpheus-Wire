@@ -125,6 +125,12 @@ interface AppState extends PersistedState {
   entityConfirmationOpen: boolean;
   setEntityConfirmationOpen: (open: boolean) => void;
 
+  // Production state (CineProAgent)
+  productionRunId: string | null;
+  setProductionRunId: (runId: string | null) => void;
+  productionFormat: string | null;
+  setProductionFormat: (format: string | null) => void;
+
   // Connection state
   isConnected: boolean;
   setIsConnected: (connected: boolean) => void;
@@ -267,6 +273,12 @@ export const useAppStore = create<AppState>()(
       // Modal state
       settingsOpen: false,
       setSettingsOpen: (open) => set({ settingsOpen: open }),
+
+      // Production state
+      productionRunId: null,
+      setProductionRunId: (runId) => set({ productionRunId: runId }),
+      productionFormat: null,
+      setProductionFormat: (format) => set({ productionFormat: format }),
 
       // Entity confirmation state
       pendingEntityConfirmation: false,

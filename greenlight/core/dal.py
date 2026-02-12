@@ -820,3 +820,88 @@ class DAL:
             data, on_conflict="project_id"
         ).execute()
         return True
+
+    # =========================================================================
+    # STAGED PROMPTS (CineProAgent output)
+    # =========================================================================
+
+    def save_staged_prompts(
+        self, run_id: str, project_id: str, format: str, package: dict
+    ) -> bool:
+        """Save a StagedPromptPackage from CineProAgent."""
+        self.client.table("staged_prompts").upsert(
+            {
+                "production_run_id": run_id,
+                "project_id": project_id,
+                "format": format,
+                "package": package,
+                "updated_at": datetime.now().isoformat(),
+            },
+            on_conflict="production_run_id",
+        ).execute()
+        return True
+
+    def get_staged_prompts(self, run_id: str) -> Optional[dict]:
+        """Get staged prompts for a production run."""
+        return _safe_single(
+            self.client.table("staged_prompts")
+            .select("*")
+            .eq("production_run_id", run_id)
+        )
+
+    def get_staged_prompts_by_project(self, project_id: str) -> Optional[dict]:
+        """Get the most recent staged prompts for a project."""
+        result = (
+            self.client.table("staged_prompts")
+            .select("*")
+            .eq("project_id", project_id)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        return result.data[0] if result.data else None
+
+    def update_staged_prompt_item(
+        self, run_id: str, item_path: str, updates: dict
+    ) -> bool:
+        """Update a single prompt item within the package JSONB.
+
+        item_path format: "frames.0" or "pages.0.panels.1" etc.
+        Updates are merged into the item at that path.
+        """
+        row = self.get_staged_prompts(run_id)
+        if not row:
+            return False
+
+        package = row.get("package", {})
+
+        # Navigate the path to find and update the item
+        parts = item_path.split(".")
+        target = package
+        for part in parts[:-1]:
+            if part.isdigit():
+                target = target[int(part)]
+            else:
+                target = target[part]
+
+        last = parts[-1]
+        if last.isdigit():
+            item = target[int(last)]
+        else:
+            item = target[last]
+
+        if isinstance(item, dict):
+            item.update(updates)
+        else:
+            # Direct value replacement
+            if last.isdigit():
+                target[int(last)] = updates
+            else:
+                target[last] = updates
+
+        # Save back
+        self.client.table("staged_prompts").update({
+            "package": package,
+            "updated_at": datetime.now().isoformat(),
+        }).eq("production_run_id", run_id).execute()
+        return True

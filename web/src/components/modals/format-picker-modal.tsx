@@ -45,7 +45,7 @@ const formats = [
 ];
 
 export function FormatPickerModal({ open, onOpenChange, onFormatSelected }: FormatPickerModalProps) {
-  const { currentProject } = useStore();
+  const { currentProject, setProductionRunId, setProductionFormat, setWorkspaceMode } = useStore();
   const [selected, setSelected] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +56,18 @@ export function FormatPickerModal({ open, onOpenChange, onFormatSelected }: Form
     setError(null);
 
     try {
-      await fetchAPI(`/api/projects/${currentProject.id}/produce`, {
-        method: 'POST',
-        body: JSON.stringify({ format: selected }),
-      });
+      const result = await fetchAPI<{ run_id: string; status: string }>(
+        `/api/projects/${currentProject.id}/produce`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ format: selected }),
+        },
+      );
+
+      // Store the run_id and format for status polling
+      setProductionRunId(result.run_id);
+      setProductionFormat(selected);
+      setWorkspaceMode('produce');
 
       onOpenChange(false);
       onFormatSelected?.(selected);

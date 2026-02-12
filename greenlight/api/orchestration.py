@@ -2,22 +2,23 @@
 Orchestration API — v2/beta.
 
 Handles the "Produce" action: user selects a format, Greenlight assembles
-a ConfirmedPackage and routes it to CineProAgent → Lucidboard.
+a ConfirmedPackage and routes it to CineProAgent for prompt staging.
 
-This is a stub for Sprint 1. The actual service calls will be implemented
-in Sprint 2 (CineProAgent) and Sprint 3 (Lucidboard).
+Sprint 2: CineProAgent runs as an internal module (not a separate service).
+The produce endpoint launches staging as a background task.
 """
 
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 
 from greenlight.core.auth import get_current_user, UserContext
 from greenlight.core.dal import DAL
 from greenlight.core.supabase_client import get_user_client, get_admin_client
 from greenlight.core.storage_service import StorageService
+from greenlight.cinepro.engine import stage_project
 
 logger = logging.getLogger(__name__)
 
@@ -41,15 +42,27 @@ class ProduceRequest(BaseModel):
         return v
 
 
-class ConfirmedPackageResponse(BaseModel):
-    """The ConfirmedPackage assembled by Greenlight."""
-    project_id: str
-    format: str
-    has_script: bool
-    has_world_config: bool
-    has_references: bool
-    entity_count: int
-    reference_count: int
+class PromptUpdateRequest(BaseModel):
+    """Request to update a single prompt item."""
+    updates: dict
+
+
+# =============================================================================
+# BACKGROUND TASK
+# =============================================================================
+
+async def _run_staging(project_id: str, format: str, run_id: str):
+    """Background task: run CineProAgent staging."""
+    admin_dal = DAL(get_admin_client())
+    storage = StorageService(get_admin_client())
+
+    await stage_project(
+        project_id=project_id,
+        format=format,
+        run_id=run_id,
+        dal=admin_dal,
+        storage=storage,
+    )
 
 
 # =============================================================================
@@ -60,17 +73,17 @@ class ConfirmedPackageResponse(BaseModel):
 async def produce(
     project_id: str,
     request: ProduceRequest,
+    background_tasks: BackgroundTasks,
     user: UserContext = Depends(get_current_user),
 ):
     """
     Start production for a project.
 
-    1. Validates project has required data (world_config, references)
+    1. Validates project has required data (world_config)
     2. Updates project phase to 'producing'
-    3. Assembles ConfirmedPackage
-    4. (Sprint 2+) Routes to CineProAgent → Lucidboard
-
-    Returns the assembled package info for now (stub).
+    3. Creates a production_run
+    4. Launches CineProAgent staging as background task
+    5. Returns run_id for status polling
     """
     dal = DAL(get_user_client(user.access_token))
     storage = StorageService(get_admin_client())
@@ -88,10 +101,8 @@ async def produce(
             detail="World config required. Run World Builder first."
         )
 
-    # Count references
+    # Count references and entities
     ref_files = storage.list_files("references", project_id)
-
-    # Count entities
     entity_count = (
         len(world_config.get("characters", []))
         + len(world_config.get("locations", []))
@@ -105,21 +116,125 @@ async def produce(
         "output_format": request.format,
     }).eq("id", project_id).execute()
 
-    logger.info(f"Production started: project={project_id}, format={request.format}")
+    # Create production run
+    run_id = admin_dal.create_production_run(project_id, config={
+        "format": request.format,
+        "entity_count": entity_count,
+        "reference_count": len(ref_files),
+    })
+
+    admin_dal.add_production_log(run_id, f"Production initiated: format={request.format}")
+
+    # Launch CineProAgent as background task
+    background_tasks.add_task(_run_staging, project_id, request.format, run_id)
+
+    logger.info(f"Production started: project={project_id}, format={request.format}, run={run_id}")
 
     return {
         "success": True,
-        "message": f"Production initiated for {request.format} format",
-        "package": {
+        "run_id": run_id,
+        "status": "staging",
+        "message": f"CineProAgent staging started for {request.format} format",
+        "package_summary": {
             "project_id": project_id,
             "format": request.format,
-            "has_world_config": True,
-            "has_references": len(ref_files) > 0,
             "entity_count": entity_count,
             "reference_count": len(ref_files),
         },
-        "next_step": "CineProAgent staging (Sprint 2)",
     }
+
+
+@router.get("/{project_id}/produce/{run_id}/status")
+async def get_staging_status(
+    project_id: str,
+    run_id: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """Get the status of a production/staging run."""
+    dal = DAL(get_user_client(user.access_token))
+
+    # Verify project access
+    project = dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    status = dal.get_production_status(run_id)
+    if not status:
+        raise HTTPException(status_code=404, detail="Production run not found")
+
+    return {
+        "run_id": run_id,
+        "status": status.get("status", "unknown"),
+        "progress": status.get("progress", 0.0),
+        "cinepro_status": status.get("cinepro_status", "pending"),
+        "lucidboard_status": status.get("lucidboard_status", "pending"),
+        "image_prompts_count": status.get("image_prompts_count", 0),
+        "video_prompts_count": status.get("video_prompts_count", 0),
+        "dialogue_prompts_count": status.get("dialogue_prompts_count", 0),
+        "sound_prompts_count": status.get("sound_prompts_count", 0),
+        "error": status.get("error"),
+        "logs": status.get("logs", []),
+    }
+
+
+@router.get("/{project_id}/produce/{run_id}/prompts")
+async def get_staged_prompts(
+    project_id: str,
+    run_id: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """Get the StagedPromptPackage for a completed staging run."""
+    dal = DAL(get_user_client(user.access_token))
+
+    # Verify project access
+    project = dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    row = dal.get_staged_prompts(run_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="No staged prompts found for this run")
+
+    return {
+        "run_id": run_id,
+        "format": row.get("format"),
+        "package": row.get("package", {}),
+        "created_at": row.get("created_at"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+@router.put("/{project_id}/produce/{run_id}/prompts/{item_path:path}")
+async def update_prompt_item(
+    project_id: str,
+    run_id: str,
+    item_path: str,
+    body: PromptUpdateRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    """
+    Update a single prompt item within the StagedPromptPackage.
+
+    item_path examples:
+    - "frames.0" (storyboard frame 0)
+    - "pages.0.panels.1" (comic page 0, panel 1)
+    - "scenes.0.frames.1" (video scene 0, frame 1)
+    """
+    # Use admin DAL for the update (RLS on staged_prompts is service_role write)
+    user_dal = DAL(get_user_client(user.access_token))
+
+    # Verify project access
+    project = user_dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    admin_dal = DAL(get_admin_client())
+    success = admin_dal.update_staged_prompt_item(run_id, item_path, body.updates)
+
+    if not success:
+        raise HTTPException(status_code=404, detail="Prompt item not found")
+
+    return {"success": True, "updated_path": item_path}
 
 
 @router.get("/{project_id}/package")
@@ -131,7 +246,6 @@ async def get_confirmed_package(
     Get the ConfirmedPackage for a project.
 
     Assembles the data contract shape defined in DATA_CONTRACTS.md.
-    Used by CineProAgent to receive the world data for prompt engineering.
     """
     dal = DAL(get_user_client(user.access_token))
     storage = StorageService(get_admin_client())
@@ -183,3 +297,19 @@ async def get_confirmed_package(
         "references": references,
         "contract_version": "2.0",
     }
+
+
+@router.get("/{project_id}/produce/runs")
+async def list_production_runs(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """List all production runs for a project."""
+    dal = DAL(get_user_client(user.access_token))
+
+    project = dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    runs = dal.get_production_runs(project_id)
+    return {"runs": runs}
