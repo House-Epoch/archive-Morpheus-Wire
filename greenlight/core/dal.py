@@ -407,6 +407,18 @@ class DAL:
             return row["confirmed_entities"]
         return {}
 
+    def save_source_text(self, project_id: str, text: str) -> bool:
+        """Save full source text from ingestion."""
+        self.client.table("ingestion_data").upsert(
+            {
+                "project_id": project_id,
+                "source_text": text,
+                "updated_at": datetime.now().isoformat(),
+            },
+            on_conflict="project_id",
+        ).execute()
+        return True
+
     def save_chunks(self, project_id: str, chunks: list) -> bool:
         """Save ingestion text chunks."""
         self.client.table("ingestion_data").upsert(

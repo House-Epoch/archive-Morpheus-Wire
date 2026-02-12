@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import { cn } from "@/lib/utils";
+import { normalizePackage } from "@/lib/normalize-package";
+import type { StagedPromptsResponse } from "@/lib/lucidboard-types";
 import {
   Clapperboard,
   Loader2,
@@ -15,6 +17,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { FormatPickerModal } from "@/components/modals/format-picker-modal";
+import { Lucidboard } from "@/components/lucidboard/lucidboard";
 
 interface StagingStatus {
   run_id: string;
@@ -36,11 +39,18 @@ export function ProduceView() {
     productionFormat,
     setProductionRunId,
     setProductionFormat,
+    lucidboardCards,
+    setLucidboardCards,
+    setLucidboardSelectedId,
+    setLucidboardReferenceUrls,
+    clearGenStatuses,
   } = useAppStore();
 
   const [status, setStatus] = useState<StagingStatus | null>(null);
   const [isPolling, setIsPolling] = useState(false);
   const [formatPickerOpen, setFormatPickerOpen] = useState(false);
+  const [lucidboardReady, setLucidboardReady] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const pollStatus = useCallback(async () => {
     if (!currentProject || !productionRunId) return;
@@ -74,10 +84,57 @@ export function ProduceView() {
     return () => clearInterval(interval);
   }, [productionRunId, currentProject, pollStatus]);
 
-  // Stop polling interval when done
+  // When staging completes, fetch prompts and normalize into cards
+  const isComplete = status?.status === "staged" || status?.status === "complete";
+
   useEffect(() => {
-    if (!isPolling) return;
-  }, [isPolling]);
+    if (!isComplete || !currentProject || !productionRunId || lucidboardReady) return;
+
+    // If we already have cards (e.g. from a previous load), just mark ready
+    if (lucidboardCards.length > 0) {
+      setLucidboardReady(true);
+      return;
+    }
+
+    let cancelled = false;
+
+    async function loadPrompts() {
+      try {
+        const data = await fetchAPI<StagedPromptsResponse>(
+          `/api/projects/${currentProject!.id}/produce/${productionRunId}/prompts`
+        );
+
+        if (cancelled) return;
+
+        const cards = normalizePackage(
+          data.package as Record<string, unknown>,
+          data.format,
+        );
+
+        // Store reference URLs if present
+        const pkg = data.package as Record<string, unknown>;
+        const refUrls = (pkg.reference_urls || {}) as Record<string, string>;
+        setLucidboardReferenceUrls(refUrls);
+
+        setLucidboardCards(cards);
+        clearGenStatuses();
+
+        // Auto-select first card
+        if (cards.length > 0) {
+          setLucidboardSelectedId(cards[0].id);
+        }
+
+        setLucidboardReady(true);
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : "Failed to load prompts");
+        }
+      }
+    }
+
+    loadPrompts();
+    return () => { cancelled = true; };
+  }, [isComplete, currentProject, productionRunId, lucidboardReady, lucidboardCards.length, setLucidboardCards, setLucidboardSelectedId, setLucidboardReferenceUrls, clearGenStatuses]);
 
   const formatIcon = productionFormat === "comic"
     ? BookOpen
@@ -114,9 +171,19 @@ export function ProduceView() {
     );
   }
 
-  // Active production run — show status
+  // Lucidboard is ready — show it
+  if (lucidboardReady && lucidboardCards.length > 0) {
+    return (
+      <Lucidboard
+        projectId={currentProject!.id}
+        runId={productionRunId}
+        format={productionFormat || "storyboard"}
+      />
+    );
+  }
+
+  // Active production run — show staging status
   const isRunning = status?.status === "staging" || status?.status === "initializing";
-  const isComplete = status?.status === "staged" || status?.status === "complete";
   const isError = status?.status === "error";
   const progress = status?.progress ?? 0;
 
@@ -147,7 +214,7 @@ export function ProduceView() {
         <div className="space-y-2">
           <div className="flex items-center justify-between text-sm">
             <span className="text-muted-foreground">
-              {isComplete ? "Complete" : isError ? "Error" : "Generating prompts..."}
+              {isComplete ? "Loading Lucidboard..." : isError ? "Error" : "Generating prompts..."}
             </span>
             <span className="font-mono text-muted-foreground">
               {Math.round(progress * 100)}%
@@ -169,14 +236,15 @@ export function ProduceView() {
         {/* Status Icon */}
         <div className="flex items-center gap-2 text-sm">
           {isRunning && <Loader2 className="h-4 w-4 animate-spin text-primary" />}
-          {isComplete && <CheckCircle2 className="h-4 w-4 text-green-400" />}
+          {isComplete && <Loader2 className="h-4 w-4 animate-spin text-green-400" />}
           {isError && <XCircle className="h-4 w-4 text-red-400" />}
           <span className={cn(
             isComplete ? "text-green-400"
               : isError ? "text-red-400"
               : "text-muted-foreground"
           )}>
-            {status?.cinepro_status === "running" ? "CineProAgent processing..."
+            {isComplete && !loadError ? "Loading prompts into Lucidboard..."
+              : status?.cinepro_status === "running" ? "CineProAgent processing..."
               : status?.cinepro_status === "complete" ? "Prompts generated successfully"
               : status?.status || "Initializing..."}
           </span>
@@ -208,6 +276,13 @@ export function ProduceView() {
           </div>
         )}
 
+        {/* Load Error */}
+        {loadError && (
+          <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-lg text-sm text-destructive">
+            {loadError}
+          </div>
+        )}
+
         {/* Error */}
         {isError && status?.error && (
           <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-lg text-sm text-destructive">
@@ -231,11 +306,6 @@ export function ProduceView() {
 
         {/* Actions */}
         <div className="flex gap-3">
-          {isComplete && (
-            <div className="p-3 bg-green-500/10 border border-green-500/30 rounded-lg text-sm text-green-400 flex-1">
-              Prompts are ready. Lucidboard production coming in Sprint 3.
-            </div>
-          )}
           {isError && (
             <button
               onClick={() => {

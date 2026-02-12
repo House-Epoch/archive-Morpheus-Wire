@@ -112,6 +112,14 @@ class PipelineContext:
             entities = self.dal.get_confirmed_entities(self.project_id)
             target.write_text(json.dumps(entities, indent=2), encoding="utf-8")
 
+        elif relative_path == "ingestion/source_text.json":
+            data = self.dal.get_ingestion_data(self.project_id)
+            source_text = data.get("source_text", "")
+            target.write_text(json.dumps({
+                "text": source_text,
+                "char_count": len(source_text),
+            }, indent=2), encoding="utf-8")
+
         elif relative_path == "ingestion/extracted_entities.json":
             data = self.dal.get_ingestion_data(self.project_id)
             target.write_text(json.dumps(data.get("extracted_entities", {}), indent=2), encoding="utf-8")
@@ -192,6 +200,11 @@ class PipelineContext:
         elif relative_path == "ingestion/confirmed_entities.json":
             data = json.loads(source.read_text(encoding="utf-8"))
             self.dal.save_confirmed_entities(self.project_id, data)
+
+        elif relative_path == "ingestion/source_text.json":
+            data = json.loads(source.read_text(encoding="utf-8"))
+            text = data.get("text", "")
+            self.dal.save_source_text(self.project_id, text)
 
         elif relative_path == "ingestion/chunks.json":
             chunks = json.loads(source.read_text(encoding="utf-8"))

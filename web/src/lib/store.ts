@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { Session, User } from "@supabase/supabase-js";
+import type { TimelineCard, CardGenStatus } from "./lucidboard-types";
 
 export interface Project {
   id: string;
@@ -130,6 +131,21 @@ interface AppState extends PersistedState {
   setProductionRunId: (runId: string | null) => void;
   productionFormat: string | null;
   setProductionFormat: (format: string | null) => void;
+
+  // Lucidboard state (Sprint 3 — runtime only, NOT persisted)
+  lucidboardCards: TimelineCard[];
+  setLucidboardCards: (cards: TimelineCard[]) => void;
+  updateCardImageUrl: (cardId: string, imageUrl: string, modelUsed?: string) => void;
+  updateCardPrompt: (cardId: string, newPrompt: string) => void;
+  lucidboardSelectedId: string | null;
+  setLucidboardSelectedId: (id: string | null) => void;
+  lucidboardGenStatus: Record<string, CardGenStatus>;
+  setCardGenStatus: (cardId: string, status: CardGenStatus) => void;
+  clearGenStatuses: () => void;
+  lucidboardGeneratingAll: boolean;
+  setLucidboardGeneratingAll: (generating: boolean) => void;
+  lucidboardReferenceUrls: Record<string, string>;
+  setLucidboardReferenceUrls: (urls: Record<string, string>) => void;
 
   // Connection state
   isConnected: boolean;
@@ -279,6 +295,33 @@ export const useAppStore = create<AppState>()(
       setProductionRunId: (runId) => set({ productionRunId: runId }),
       productionFormat: null,
       setProductionFormat: (format) => set({ productionFormat: format }),
+
+      // Lucidboard state (Sprint 3 — runtime only, NOT persisted)
+      lucidboardCards: [],
+      setLucidboardCards: (cards) => set({ lucidboardCards: cards }),
+      updateCardImageUrl: (cardId, imageUrl, modelUsed) => set((state) => ({
+        lucidboardCards: state.lucidboardCards.map((c) =>
+          c.id === cardId
+            ? { ...c, imageUrl, generatedAt: new Date().toISOString(), modelUsed: modelUsed || c.modelUsed }
+            : c
+        ),
+      })),
+      updateCardPrompt: (cardId, newPrompt) => set((state) => ({
+        lucidboardCards: state.lucidboardCards.map((c) =>
+          c.id === cardId ? { ...c, imagePrompt: newPrompt } : c
+        ),
+      })),
+      lucidboardSelectedId: null,
+      setLucidboardSelectedId: (id) => set({ lucidboardSelectedId: id }),
+      lucidboardGenStatus: {},
+      setCardGenStatus: (cardId, status) => set((state) => ({
+        lucidboardGenStatus: { ...state.lucidboardGenStatus, [cardId]: status },
+      })),
+      clearGenStatuses: () => set({ lucidboardGenStatus: {} }),
+      lucidboardGeneratingAll: false,
+      setLucidboardGeneratingAll: (generating) => set({ lucidboardGeneratingAll: generating }),
+      lucidboardReferenceUrls: {},
+      setLucidboardReferenceUrls: (urls) => set({ lucidboardReferenceUrls: urls }),
 
       // Entity confirmation state
       pendingEntityConfirmation: false,
