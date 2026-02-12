@@ -3,7 +3,7 @@
 import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import type { FormatConfig, GenerateFrameResponse } from "@/lib/lucidboard-types";
-import { Sparkles, Square, ImageIcon, CheckCircle2 } from "lucide-react";
+import { Sparkles, Square, ImageIcon, CheckCircle2, ChevronDown } from "lucide-react";
 
 interface ToolbarProps {
   projectId: string;
@@ -20,6 +20,8 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
     updateCardImageUrl,
     setLucidboardSelectedId,
     lucidboardGenStatus,
+    lucidboardModel,
+    setLucidboardModel,
   } = useAppStore();
 
   const generatedCount = lucidboardCards.filter((c) => c.imageUrl).length;
@@ -53,7 +55,7 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
             method: "POST",
             body: JSON.stringify({
               item_path: card.itemPath,
-              model: "flux_2_pro",
+              model: useAppStore.getState().lucidboardModel,
             }),
           }
         );
@@ -118,8 +120,21 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
         </div>
       </div>
 
-      {/* Right: Generate All */}
+      {/* Right: Model selector + Generate All */}
       <div className="flex items-center gap-2">
+        <div className="relative">
+          <select
+            value={lucidboardModel}
+            onChange={(e) => setLucidboardModel(e.target.value as "flux_2_pro" | "nano_banana_pro")}
+            disabled={lucidboardGeneratingAll}
+            className="appearance-none bg-secondary text-foreground text-xs font-medium pl-2 pr-6 py-1.5 rounded-lg border border-border cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
+          >
+            <option value="flux_2_pro">FLUX 2 Pro</option>
+            <option value="nano_banana_pro">Nano Banana Pro</option>
+          </select>
+          <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground pointer-events-none" />
+        </div>
+
         {lucidboardGeneratingAll ? (
           <button
             onClick={handleCancel}

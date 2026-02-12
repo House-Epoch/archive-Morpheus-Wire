@@ -88,12 +88,17 @@ app = FastAPI(
 # CORS middleware for frontend
 _cors_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
 if settings.frontend_url:
-    _cors_origins.append(settings.frontend_url)
-    # Also allow https variant if http was provided, and vice versa
-    if settings.frontend_url.startswith("http://"):
-        _cors_origins.append(settings.frontend_url.replace("http://", "https://", 1))
-    elif settings.frontend_url.startswith("https://"):
-        _cors_origins.append(settings.frontend_url.replace("https://", "http://", 1))
+    # Support comma-separated list of frontend URLs (e.g. production + staging)
+    for _url in settings.frontend_url.split(","):
+        _url = _url.strip()
+        if not _url:
+            continue
+        _cors_origins.append(_url)
+        # Also allow https variant if http was provided, and vice versa
+        if _url.startswith("http://"):
+            _cors_origins.append(_url.replace("http://", "https://", 1))
+        elif _url.startswith("https://"):
+            _cors_origins.append(_url.replace("https://", "http://", 1))
 
 # NOTE: Middleware execution order is REVERSE of addition order in Starlette.
 # RequestLoggingMiddleware is added first so it runs AFTER CORSMiddleware,
