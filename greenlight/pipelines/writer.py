@@ -89,10 +89,7 @@ Include elements that establish the world even if not plot-critical.""",
 
 ENTITY_EXTRACTION_TEMPLATE = """{perspective}
 
-WORLD CONTEXT (use for reference):
-Time Period: {time_period}
-Cultural Context: {cultural_context}
-Setting: {setting_rules}
+{world_context_str}
 
 PITCH TEXT:
 {pitch}
@@ -205,6 +202,38 @@ class WriterPipeline:
         self._progress = progress_callback or (lambda x: None)
 
         self.llm = LLMClient()
+
+    def _build_full_world_context(self, world_context: WorldContext) -> str:
+        """Build the complete world context string for entity prompts.
+
+        Mirrors the pattern used by build_world_context() in cinepro/engine.py
+        so all entity descriptions are generated with the same full context
+        that downstream prompts will use.
+        """
+        lines = ["WORLD CONTEXT (use for reference):"]
+
+        if world_context.time_period:
+            lines.append(f"Time Period: {world_context.time_period}")
+        if world_context.cultural_context:
+            lines.append(f"Cultural Context: {world_context.cultural_context}")
+        if world_context.social_structure:
+            lines.append(f"Social Structure: {world_context.social_structure}")
+        if world_context.clothing_norms:
+            lines.append(f"Clothing Norms: {world_context.clothing_norms}")
+        if world_context.architecture_style:
+            lines.append(f"Architecture: {world_context.architecture_style}")
+        if world_context.technology_level:
+            lines.append(f"Technology Level: {world_context.technology_level}")
+        if world_context.color_palette:
+            lines.append(f"Color Palette: {world_context.color_palette}")
+        if world_context.lighting_style:
+            lines.append(f"Lighting: {world_context.lighting_style}")
+        if world_context.mood:
+            lines.append(f"Mood: {world_context.mood}")
+        if world_context.setting_rules:
+            lines.append(f"Setting Rules: {', '.join(world_context.setting_rules)}")
+
+        return "\n".join(lines)
 
     async def run(self) -> dict:
         """Execute the writer pipeline."""
@@ -378,13 +407,12 @@ Output only valid JSON."""
         This removes hallucinated entities.
         """
         # Build prompts for all 5 agents
+        world_str = self._build_full_world_context(world_context)
         prompts = []
         for perspective_name, perspective_prompt in AGENT_PERSPECTIVES.items():
             prompt = ENTITY_EXTRACTION_TEMPLATE.format(
                 perspective=perspective_prompt,
-                time_period=world_context.time_period,
-                cultural_context=world_context.cultural_context,
-                setting_rules=", ".join(world_context.setting_rules),
+                world_context_str=world_str,
                 pitch=pitch,
             )
             prompts.append((prompt, ""))  # No system prompt, it's in the user prompt
@@ -470,18 +498,15 @@ Output only valid JSON."""
         # Build prompts for all characters
         prompts = []
         for char in characters:
+            world_str = self._build_full_world_context(world_context)
             prompt = f"""Enrich this character:
 Tag: {char['tag']}
 Name: {char['name']}
 Role: {char.get('role', 'supporting')}
 
-WORLD CONTEXT (character must fit this setting):
-Time Period: {world_context.time_period}
-Cultural Context: {world_context.cultural_context}
-Clothing Norms: {world_context.clothing_norms}
-Social Structure: {world_context.social_structure}
+{world_str}
 
-Generate appearance, clothing (MUST match world context clothing norms), personality, and summary.
+Generate appearance, clothing (MUST match world context clothing norms and color palette), personality, and summary.
 Output only valid JSON."""
 
             prompts.append((prompt, CHARACTER_ENRICHMENT_SYSTEM))
@@ -539,15 +564,12 @@ Output only valid JSON."""
         # Build prompts for all locations
         prompts = []
         for loc in locations:
+            world_str = self._build_full_world_context(world_context)
             prompt = f"""Enrich this location:
 Tag: {loc['tag']}
 Name: {loc['name']}
 
-WORLD CONTEXT (location must fit this setting):
-Time Period: {world_context.time_period}
-Architecture Style: {world_context.architecture_style}
-Cultural Context: {world_context.cultural_context}
-Lighting Style: {world_context.lighting_style}
+{world_str}
 
 Generate description and 4 directional views (what you see looking N/E/S/W).
 Output only valid JSON."""

@@ -148,6 +148,9 @@ def build_world_context(world_config: dict) -> str:
 
     Character descriptions are formatted prominently to reinforce
     visual consistency in generated prompts.
+
+    All world context fields are included to match the full context
+    used during world bible generation (WorldBuilderPipeline).
     """
     world_context = world_config.get("world_context", {})
     characters = world_config.get("characters", [])
@@ -157,20 +160,22 @@ def build_world_context(world_config: dict) -> str:
 
     if world_context.get("time_period"):
         lines.append(f"Period: {world_context['time_period']}")
+    if world_context.get("cultural_context"):
+        lines.append(f"Cultural Context: {world_context['cultural_context']}")
+    if world_context.get("social_structure"):
+        lines.append(f"Social Structure: {world_context['social_structure']}")
     if world_context.get("clothing_norms"):
         lines.append(f"Clothing: {world_context['clothing_norms']}")
     if world_context.get("architecture_style"):
         lines.append(f"Architecture: {world_context['architecture_style']}")
-    if world_context.get("lighting_style"):
-        lines.append(f"Lighting: {world_context['lighting_style']}")
+    if world_context.get("technology_level"):
+        lines.append(f"Technology: {world_context['technology_level']}")
     if world_context.get("color_palette"):
         lines.append(f"Color Palette: {world_context['color_palette']}")
-    if world_context.get("setting_overview"):
-        lines.append(f"Setting: {world_context['setting_overview']}")
-    if world_context.get("tone_mood"):
-        lines.append(f"Tone: {world_context['tone_mood']}")
-    if world_context.get("visual_style"):
-        lines.append(f"Visual Style: {world_context['visual_style']}")
+    if world_context.get("lighting_style"):
+        lines.append(f"Lighting: {world_context['lighting_style']}")
+    if world_context.get("mood"):
+        lines.append(f"Mood: {world_context['mood']}")
 
     if characters:
         lines.append("\n" + "=" * 50)

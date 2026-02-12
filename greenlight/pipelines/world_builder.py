@@ -505,11 +505,7 @@ Generate the {field_name.replace('_', ' ')} for this story world."""
             prompts = []
             field_names = list(CHARACTER_FIELD_PROMPTS.keys())
 
-            world_context_str = f"""WORLD CONTEXT:
-Time Period: {world_context.time_period}
-Cultural Context: {world_context.cultural_context}
-Clothing Norms: {world_context.clothing_norms}
-Social Structure: {world_context.social_structure}"""
+            world_context_str = self._build_full_world_context(world_context)
 
             # Extract character-specific context from full story
             char_context = self._extract_character_context(char_name, source_text)
@@ -583,11 +579,7 @@ Generate the {field_name} for this character."""
             prompts = []
             field_names = list(LOCATION_FIELD_PROMPTS.keys())
 
-            world_context_str = f"""WORLD CONTEXT:
-Time Period: {world_context.time_period}
-Architecture Style: {world_context.architecture_style}
-Lighting Style: {world_context.lighting_style}
-Color Palette: {world_context.color_palette}"""
+            world_context_str = self._build_full_world_context(world_context)
 
             # Extract location-specific context from full story
             loc_context = self._extract_entity_context(loc_name, source_text)
@@ -653,9 +645,7 @@ Generate the {field_name.replace('_', ' ')} for this location."""
             prop_name = prop_data.get("name", "Unknown")
             prop_tag = prop_data.get("tag") or re.sub(r'[^a-z0-9]+', '_', prop_name.lower()).strip('_')
 
-            world_context_str = f"""WORLD CONTEXT:
-Time Period: {world_context.time_period}
-Technology Level: {world_context.technology_level}"""
+            world_context_str = self._build_full_world_context(world_context)
 
             # Extract prop-specific context from full story
             prop_context = self._extract_entity_context(prop_name, source_text)
@@ -695,6 +685,38 @@ Generate a brief description (10-24 words) of this prop's appearance and signifi
                 props.append(Prop(tag=prop_tag, name=prop_name))
 
         return props
+
+    def _build_full_world_context(self, world_context: WorldContext) -> str:
+        """Build the complete world context string for entity generation.
+
+        Mirrors the pattern used by build_world_context() in cinepro/engine.py
+        so that entity descriptions are generated with the same full context
+        that downstream prompts (staging, image gen, video, sound) will use.
+        All world context fields are included to ensure visual consistency
+        across the entire pipeline.
+        """
+        lines = ["WORLD CONTEXT:"]
+
+        if world_context.time_period:
+            lines.append(f"Time Period: {world_context.time_period}")
+        if world_context.cultural_context:
+            lines.append(f"Cultural Context: {world_context.cultural_context}")
+        if world_context.social_structure:
+            lines.append(f"Social Structure: {world_context.social_structure}")
+        if world_context.clothing_norms:
+            lines.append(f"Clothing Norms: {world_context.clothing_norms}")
+        if world_context.architecture_style:
+            lines.append(f"Architecture: {world_context.architecture_style}")
+        if world_context.technology_level:
+            lines.append(f"Technology Level: {world_context.technology_level}")
+        if world_context.color_palette:
+            lines.append(f"Color Palette: {world_context.color_palette}")
+        if world_context.lighting_style:
+            lines.append(f"Lighting: {world_context.lighting_style}")
+        if world_context.mood:
+            lines.append(f"Mood: {world_context.mood}")
+
+        return "\n".join(lines)
 
     def _extract_character_context(self, char_name: str, source_text: str, max_chars: int = 4000) -> str:
         """Extract paragraphs mentioning a specific character from the source text.
