@@ -17,6 +17,7 @@ TRACE: INGEST-003
 import asyncio
 import json
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
@@ -496,7 +497,7 @@ Generate the {field_name.replace('_', ' ')} for this story world."""
 
         for char_data in char_entities:
             char_name = char_data.get("name", "Unknown")
-            char_tag = char_data.get("tag", f"CHAR_{char_name.upper().replace(' ', '_')}")
+            char_tag = char_data.get("tag") or re.sub(r'[^a-z0-9]+', '_', char_name.lower()).strip('_')
 
             self._log(f"  Generating {char_name}...")
 
@@ -574,7 +575,7 @@ Generate the {field_name} for this character."""
 
         for loc_data in loc_entities:
             loc_name = loc_data.get("name", "Unknown")
-            loc_tag = loc_data.get("tag", f"LOC_{loc_name.upper().replace(' ', '_')}")
+            loc_tag = loc_data.get("tag") or re.sub(r'[^a-z0-9]+', '_', loc_name.lower()).strip('_')
 
             self._log(f"  Generating {loc_name}...")
 
@@ -650,7 +651,7 @@ Generate the {field_name.replace('_', ' ')} for this location."""
         # Props are simpler - just description
         for prop_data in prop_entities:
             prop_name = prop_data.get("name", "Unknown")
-            prop_tag = prop_data.get("tag", f"PROP_{prop_name.upper().replace(' ', '_')}")
+            prop_tag = prop_data.get("tag") or re.sub(r'[^a-z0-9]+', '_', prop_name.lower()).strip('_')
 
             world_context_str = f"""WORLD CONTEXT:
 Time Period: {world_context.time_period}

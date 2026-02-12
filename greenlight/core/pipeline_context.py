@@ -37,7 +37,8 @@ class PipelineContext:
     def __init__(self, project_id: str, client):
         self.project_id = project_id
         self.dal = DAL(client)
-        self.storage = StorageService(client)
+        # Storage uses admin client to bypass bucket RLS for pipeline writes
+        self.storage = StorageService()
         self.temp_dir: Path | None = None
 
     @property
