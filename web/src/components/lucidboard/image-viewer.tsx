@@ -17,7 +17,6 @@ export function ImageViewer({ card, projectId, runId }: ImageViewerProps) {
     lucidboardGenStatus,
     setCardGenStatus,
     updateCardImageUrl,
-    lucidboardModel,
   } = useAppStore();
 
   const genStatus = lucidboardGenStatus[card.id];
@@ -43,7 +42,7 @@ export function ImageViewer({ card, projectId, runId }: ImageViewerProps) {
           method: "POST",
           body: JSON.stringify({
             item_path: card.itemPath,
-            model: lucidboardModel,
+            model: "z_image_turbo",
           }),
         }
       );

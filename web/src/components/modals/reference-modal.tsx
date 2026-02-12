@@ -25,14 +25,6 @@ interface ReferenceModalProps {
   onRefresh?: () => void;
 }
 
-const MODEL_OPTIONS = [
-  { key: 'z_image_turbo', name: 'Z-Image Turbo (Default)' },
-  { key: 'nano_banana_pro', name: 'Nano Banana Pro (Best)' },
-  { key: 'seedream', name: 'Seedream 4.5 (Fast)' },
-  { key: 'flux_2_pro', name: 'FLUX 2 Pro (8 refs, text)' },
-  { key: 'p_image_edit', name: 'P-Image-Edit ($0.01, fast)' },
-];
-
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
 
 export function ReferenceModal({
@@ -47,7 +39,6 @@ export function ReferenceModal({
   const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
   const [images, setImages] = useState<ReferenceImage[]>([]);
   const [loading, setLoading] = useState(false);
-  const [selectedModel, setSelectedModel] = useState('z_image_turbo');
   const [generatingSheet, setGeneratingSheet] = useState<string | null>(null);
   const [settingKey, setSettingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -199,7 +190,6 @@ export function ReferenceModal({
   const handleGenerateSheet = async (imagePath: string) => {
     // Create a local process ID for tracking
     const localProcessId = `sheet-${tag}-${Date.now()}`;
-    const modelLabel = MODEL_OPTIONS.find(m => m.key === selectedModel)?.name || selectedModel;
 
     addPipelineProcess({
       id: localProcessId,
@@ -215,14 +205,13 @@ export function ReferenceModal({
 
     try {
       addProcessLog(localProcessId, `Starting ${tagType} sheet generation for ${tag}...`, 'info');
-      addProcessLog(localProcessId, `Using model: ${modelLabel}`, 'info');
       updatePipelineProcess(localProcessId, { status: 'running' });
 
       const result = await fetchAPI<{ success: boolean; message: string; process_id?: string }>(
         `/api/projects/${projectId}/references/${encodeURIComponent(tag)}/generate-sheet`,
         {
           method: 'POST',
-          body: JSON.stringify({ imagePath, model: selectedModel })
+          body: JSON.stringify({ imagePath })
         }
       );
 
@@ -313,7 +302,6 @@ export function ReferenceModal({
   const handleGenerateReference = async () => {
     // Create a local process ID for tracking
     const localProcessId = `ref-${tag}-${Date.now()}`;
-    const modelLabel = MODEL_OPTIONS.find(m => m.key === selectedModel)?.name || selectedModel;
 
     addPipelineProcess({
       id: localProcessId,
@@ -329,14 +317,13 @@ export function ReferenceModal({
 
     try {
       addProcessLog(localProcessId, `Starting ${tagType} reference generation for ${tag}...`, 'info');
-      addProcessLog(localProcessId, `Using model: ${modelLabel}`, 'info');
       updatePipelineProcess(localProcessId, { status: 'running' });
 
       const result = await fetchAPI<{ success: boolean; message: string; process_id?: string }>(
         `/api/projects/${projectId}/references/${encodeURIComponent(tag)}/generate`,
         {
           method: 'POST',
-          body: JSON.stringify({ model: selectedModel })
+          body: JSON.stringify({})
         }
       );
 
@@ -360,7 +347,6 @@ export function ReferenceModal({
   // Generate all directional references for a location
   const handleGenerateAllDirections = async () => {
     const localProcessId = `loc-dirs-${tag}-${Date.now()}`;
-    const modelLabel = MODEL_OPTIONS.find(m => m.key === selectedModel)?.name || selectedModel;
 
     addPipelineProcess({
       id: localProcessId,
@@ -375,7 +361,6 @@ export function ReferenceModal({
 
     try {
       addProcessLog(localProcessId, `Starting directional reference generation for ${tag}...`, 'info');
-      addProcessLog(localProcessId, `Using model: ${modelLabel}`, 'info');
       addProcessLog(localProcessId, `Generating 4 views: North, East, South, West`, 'info');
       updatePipelineProcess(localProcessId, { status: 'running' });
 
@@ -383,7 +368,7 @@ export function ReferenceModal({
         `/api/projects/${projectId}/references/${encodeURIComponent(tag)}/generate-directions`,
         {
           method: 'POST',
-          body: JSON.stringify({ model: selectedModel })
+          body: JSON.stringify({})
         }
       );
 
@@ -470,29 +455,8 @@ export function ReferenceModal({
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
           >
-            {/* Model Selection & Upload */}
-            <div className="flex items-center justify-between gap-4 mb-4 pb-4 border-b border-border">
-              <div className="flex items-center gap-4">
-                <span className="text-sm text-muted-foreground">Generation Model:</span>
-                <div className="flex gap-2">
-                  {MODEL_OPTIONS.map((model) => (
-                    <button
-                      key={model.key}
-                      onClick={() => setSelectedModel(model.key)}
-                      className={cn(
-                        "px-3 py-1.5 text-sm rounded transition-colors",
-                        selectedModel === model.key
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-secondary hover:bg-secondary/80"
-                      )}
-                    >
-                      {model.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Generate & Upload Buttons */}
+            {/* Upload & Generate */}
+            <div className="flex items-center justify-end gap-4 mb-4 pb-4 border-b border-border">
               <div className="flex items-center gap-2">
                 <input
                   ref={fileInputRef}

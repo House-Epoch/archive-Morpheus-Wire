@@ -13,69 +13,6 @@ from functools import lru_cache
 
 
 # =============================================================================
-# MODEL IDENTIFIERS (Updated 2026-01-14)
-# =============================================================================
-
-# LLM Models
-class LLMModels:
-    """Available LLM model identifiers."""
-    # xAI Grok
-    GROK_4_1_FAST = "grok-4-1-fast"  # Alias for grok-4-1-fast-reasoning
-    GROK_4_1_FAST_REASONING = "grok-4-1-fast-reasoning"  # 2M context, agentic
-    GROK_4_1_FAST_NON_REASONING = "grok-4-1-fast-non-reasoning"  # Fast, no CoT
-    GROK_4 = "grok-4"  # Base Grok 4
-
-    # Google Gemini
-    GEMINI_3_PRO = "gemini-3-pro"
-
-    # Anthropic Claude
-    CLAUDE_HAIKU = "claude-haiku-4.5"
-    CLAUDE_SONNET = "claude-sonnet-4"
-    CLAUDE_OPUS = "claude-opus-4.5"
-
-
-# Image Models (Replicate)
-class ImageModels:
-    """Available image model identifiers on Replicate."""
-    # Vision/Analysis
-    ISAAC_01 = "perceptron-ai-inc/isaac-0.1"  # 2B VLM, grounded perception
-
-    # Text-to-Image Generation
-    SEEDREAM_45 = "bytedance/seedream-4.5"  # Cinematic, portraits, fast
-    FLUX_2_PRO = "black-forest-labs/flux-2-pro"  # 4MP, high-fidelity
-    FLUX_2_DEV = "black-forest-labs/flux-2-dev"  # Development version
-
-    # Google Gemini Image
-    GEMINI_IMAGE = "gemini-3-pro-image-preview"  # Nano Banana Pro, 4K
-
-
-# Model aliases for user-friendly names
-MODEL_ALIASES = {
-    # LLM aliases
-    "grok": LLMModels.GROK_4_1_FAST,
-    "grok-fast": LLMModels.GROK_4_1_FAST,
-    "gemini": LLMModels.GEMINI_3_PRO,
-    "claude": LLMModels.CLAUDE_SONNET,
-    "claude-haiku": LLMModels.CLAUDE_HAIKU,
-    "claude-opus": LLMModels.CLAUDE_OPUS,
-
-    # Image aliases
-    "isaac": ImageModels.ISAAC_01,
-    "seedream": ImageModels.SEEDREAM_45,
-    "flux": ImageModels.FLUX_2_PRO,
-    "flux-pro": ImageModels.FLUX_2_PRO,
-    "flux-dev": ImageModels.FLUX_2_DEV,
-    "gemini-image": ImageModels.GEMINI_IMAGE,
-    "nano-banana": ImageModels.GEMINI_IMAGE,
-}
-
-
-def resolve_model(alias: str) -> str:
-    """Resolve a model alias to its full identifier."""
-    return MODEL_ALIASES.get(alias.lower(), alias)
-
-
-# =============================================================================
 # SETTINGS
 # =============================================================================
 
@@ -93,10 +30,6 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
     debug: bool = False
-
-    # Default LLM settings
-    default_llm: str = "grok-4-1-fast"  # Primary: Grok 4.1 Fast
-    default_image_model: str = "flux_2_pro"  # Primary: FLUX 2 Pro (high quality)
 
     # Supabase
     supabase_url: str = Field(default="", alias="SUPABASE_URL")

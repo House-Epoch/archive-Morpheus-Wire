@@ -50,8 +50,6 @@ def _validate_uuid(value: str) -> str:
 class PipelineRequest(BaseModel):
     """Request to start a pipeline."""
     project_id: str
-    llm: str = "claude-haiku-4.5"
-    image_model: str = "flux_2_pro"
     media_type: str = "standard"
     visual_style: str = "live_action"
     style_notes: str = ""
@@ -391,7 +389,7 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
             task = asyncio.create_task(_auto_generate_references(
                 project_id=request.project_id,
                 visual_style=request.visual_style,
-                image_model=request.image_model or "flux_2_pro",
+                image_model="z_image_turbo",
             ))
             _background_tasks.add(task)
             task.add_done_callback(_background_tasks.discard)
@@ -500,7 +498,7 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
 
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
-            image_model=request.image_model,
+            image_model="z_image_turbo",
             entity_filter=request.entity_filter,
             log_callback=lambda msg: _add_log(run_id, msg),
             stage_callback=lambda name, status, msg=None: _set_stage(run_id, name, status, msg),
@@ -570,7 +568,6 @@ async def list_references(
 async def regenerate_reference(
     project_id: str,
     tag: str,
-    image_model: str = "flux_2_pro",
     user: UserContext = Depends(get_current_user),
 ):
     """Regenerate a single entity's reference image."""
@@ -596,7 +593,7 @@ async def regenerate_reference(
         await ctx.setup(needed=["world_bible/world_config.json"])
         await ctx.download_all_references()
 
-        pipeline = ReferencesPipeline(project_path=ctx.project_path, image_model=image_model)
+        pipeline = ReferencesPipeline(project_path=ctx.project_path, image_model="z_image_turbo")
         result = await pipeline.generate_single(entity_type, tag)
 
         if result.get("success"):
@@ -621,7 +618,6 @@ async def generate_single_reference(
     storage = StorageService(get_admin_client())
 
     tag = body.get("tag", "")
-    model = body.get("model", "flux_2_pro")
     overwrite = body.get("overwrite", False)
 
     if not tag:
@@ -652,7 +648,7 @@ async def generate_single_reference(
         await ctx.setup(needed=["world_bible/world_config.json"])
         await ctx.download_all_references()
 
-        pipeline = ReferencesPipeline(project_path=ctx.project_path, image_model=model)
+        pipeline = ReferencesPipeline(project_path=ctx.project_path, image_model="z_image_turbo")
         result = await pipeline.generate_single(entity_type, tag)
 
         if result.get("success"):

@@ -145,8 +145,6 @@ async def health_check():
 async def get_settings(user=Depends(get_current_user)):
     """Get current settings (requires auth)."""
     return {
-        "default_llm": settings.default_llm,
-        "default_image_model": settings.default_image_model,
         "api_keys_configured": settings.validate_keys(),
     }
 

@@ -146,9 +146,6 @@ interface AppState extends PersistedState {
   setLucidboardGeneratingAll: (generating: boolean) => void;
   lucidboardReferenceUrls: Record<string, string>;
   setLucidboardReferenceUrls: (urls: Record<string, string>) => void;
-  lucidboardModel: "flux_2_pro" | "nano_banana_pro";
-  setLucidboardModel: (model: "flux_2_pro" | "nano_banana_pro") => void;
-
   // Connection state
   isConnected: boolean;
   setIsConnected: (connected: boolean) => void;
@@ -324,9 +321,6 @@ export const useAppStore = create<AppState>()(
       setLucidboardGeneratingAll: (generating) => set({ lucidboardGeneratingAll: generating }),
       lucidboardReferenceUrls: {},
       setLucidboardReferenceUrls: (urls) => set({ lucidboardReferenceUrls: urls }),
-      lucidboardModel: "flux_2_pro" as const,
-      setLucidboardModel: (model) => set({ lucidboardModel: model }),
-
       // Entity confirmation state
       pendingEntityConfirmation: false,
       setPendingEntityConfirmation: (pending) => set({ pendingEntityConfirmation: pending }),

@@ -266,9 +266,6 @@ class PipelineStatus(BaseModel):
 class PipelineRequest(BaseModel):
     """Request to start a pipeline."""
     project_id: str
-    project_path: str = ""  # Deprecated, kept for backwards compat
-    image_model: str = "seedream"
-    max_frames: Optional[int] = None
     media_type: str = "standard"
     visual_style: str = "live_action"
 

@@ -62,13 +62,11 @@ class UpdatePromptRequest(BaseModel):
 class RegenerateFrameRequest(BaseModel):
     """Request to regenerate a single frame."""
     frame_id: str
-    image_model: str = "flux_2_pro"
 
 
 class GenerateReferenceRequest(BaseModel):
     """Request to generate a reference image."""
     tag: str
-    model: str = "z_image_turbo"
     overwrite: bool = False
 
 
@@ -426,7 +424,7 @@ async def regenerate_frame(
 
         pipeline = StoryboardPipeline(
             project_path=ctx.project_path,
-            image_model=body.image_model,
+            image_model="z_image_turbo",
         )
         result = await pipeline.generate_single_frame(body.frame_id, force=True)
 
@@ -599,7 +597,7 @@ async def generate_reference(
 
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
-            image_model=body.model,
+            image_model="z_image_turbo",
         )
         result = await pipeline.generate_single(entity_type, body.tag)
 

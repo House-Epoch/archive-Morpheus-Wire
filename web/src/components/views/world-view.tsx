@@ -9,13 +9,6 @@ import * as ScrollArea from "@radix-ui/react-scroll-area";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
 
-const MODEL_OPTIONS = [
-  { key: 'z_image_turbo', name: 'Z-Image Turbo (Default)' },
-  { key: 'nano_banana_pro', name: 'Nano Banana Pro (Best)' },
-  { key: 'seedream', name: 'Seedream 4.5 (Fast)' },
-  { key: 'flux_2_pro', name: 'FLUX 2 Pro (8 refs, text)' },
-  { key: 'p_image_edit', name: 'P-Image-Edit ($0.01, fast)' },
-];
 
 const VISUAL_STYLES = [
   { key: 'live_action', name: 'Live Action', description: 'Photorealistic live-action cinematography' },
@@ -130,8 +123,6 @@ export function WorldView() {
 
   // FAB state for bulk reference generation
   const [generatingAll, setGeneratingAll] = useState(false);
-  const [fabModel, setFabModel] = useState('z_image_turbo');
-  const [fabMenuOpen, setFabMenuOpen] = useState(false);
 
   // Zoom level for entity grid (2-6 columns, default 4)
   const [zoomLevel, setZoomLevel] = useState(4);
@@ -173,13 +164,11 @@ export function WorldView() {
     if (!currentProject || generatingAll) return;
 
     setGeneratingAll(true);
-    setFabMenuOpen(false);
     setProcessedLogs(new Set());
 
     // Create a local process ID for the store (different from backend process_id)
     const localProcessId = `references-${Date.now()}`;
     const tabLabel = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);
-    const modelLabel = MODEL_OPTIONS.find(m => m.key === fabModel)?.name || fabModel;
 
     addPipelineProcess({
       id: localProcessId,
@@ -194,7 +183,6 @@ export function WorldView() {
 
     try {
       addProcessLog(localProcessId, `Starting reference generation for ${tabLabel}...`, 'info');
-      addProcessLog(localProcessId, `Using model: ${modelLabel}`, 'info');
       updatePipelineProcess(localProcessId, { status: 'running' });
 
       // Start the background process - returns immediately with process_id
@@ -206,7 +194,6 @@ export function WorldView() {
         method: 'POST',
         body: JSON.stringify({
           tagType: activeTab,
-          model: fabModel,
           overwrite: false,
           visual_style: worldData?.style?.visual_style || 'live_action'
         })
@@ -446,68 +433,25 @@ export function WorldView() {
       {/* Generate All References FAB - only show on entity tabs */}
       {activeTab !== "world" && (
         <div className="fixed bottom-6 right-6 z-40">
-          {/* FAB with dropdown */}
-          <div className="relative">
-            {fabMenuOpen && (
-              <div className="absolute bottom-full right-0 mb-2 w-48 bg-card border border-border rounded-lg shadow-xl overflow-hidden">
-                <div className="p-2 border-b border-border">
-                  <span className="text-xs text-muted-foreground">Select Model</span>
-                </div>
-                {MODEL_OPTIONS.map((model) => (
-                  <button
-                    key={model.key}
-                    onClick={() => setFabModel(model.key)}
-                    className={cn(
-                      "w-full text-left px-3 py-2 text-sm hover:bg-secondary transition-colors",
-                      fabModel === model.key && "bg-secondary text-primary"
-                    )}
-                  >
-                    {model.name}
-                    {fabModel === model.key && " ✓"}
-                  </button>
-                ))}
-                <div className="border-t border-border p-2">
-                  <button
-                    onClick={handleGenerateAll}
-                    disabled={generatingAll}
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-primary text-primary-foreground rounded text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
-                  >
-                    {generatingAll ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Generating...
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="h-4 w-4" />
-                        Generate All
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
+          <button
+            onClick={handleGenerateAll}
+            disabled={generatingAll}
+            className={cn(
+              "flex items-center gap-2 px-4 py-3 rounded-full shadow-lg transition-all",
+              generatingAll
+                ? "bg-muted text-muted-foreground"
+                : "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-xl"
             )}
-
-            <button
-              onClick={() => setFabMenuOpen(!fabMenuOpen)}
-              disabled={generatingAll}
-              className={cn(
-                "flex items-center gap-2 px-4 py-3 rounded-full shadow-lg transition-all",
-                generatingAll
-                  ? "bg-muted text-muted-foreground"
-                  : "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-xl"
-              )}
-            >
-              {generatingAll ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <Sparkles className="h-5 w-5" />
-              )}
-              <span className="font-medium">
-                {generatingAll ? "Generating..." : "Generate All References"}
-              </span>
-            </button>
-          </div>
+          >
+            {generatingAll ? (
+              <Loader2 className="h-5 w-5 animate-spin" />
+            ) : (
+              <Sparkles className="h-5 w-5" />
+            )}
+            <span className="font-medium">
+              {generatingAll ? "Generating..." : "Generate All References"}
+            </span>
+          </button>
         </div>
       )}
     </Tabs.Root>

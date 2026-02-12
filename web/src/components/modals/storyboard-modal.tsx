@@ -13,14 +13,6 @@ interface StoryboardModalProps {
   onOpenChange: (open: boolean) => void;
 }
 
-interface ImageModel {
-  key: string;
-  display_name: string;
-  provider: string;
-  description: string;
-  default?: boolean;
-}
-
 interface VisualScriptData {
   total_frames: number;
   total_scenes: number;
@@ -36,8 +28,6 @@ export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
-  const [models, setModels] = useState<ImageModel[]>([]);
-  const [selectedModel, setSelectedModel] = useState('flux_2_pro');
   const [visualScript, setVisualScript] = useState<VisualScriptData | null>(null);
   const [backendPipelineId, setBackendPipelineId] = useState<string | null>(null);
   const [processId, setProcessId] = useState<string | null>(null);
@@ -60,28 +50,9 @@ export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
 
   useEffect(() => {
     if (open && projectId) {
-      loadModels();
       loadVisualScript();
     }
   }, [open, projectId]);
-
-  const loadModels = async () => {
-    try {
-      // Use storyboard-models endpoint for curated list (Seedream, Nano Banana Pro, FLUX Kontext)
-      const data = await fetchAPI<{ models?: ImageModel[] }>('/api/settings/storyboard-models');
-      const modelList = data.models || [];
-      setModels(modelList);
-      // Default to flux_2_pro (or first model marked as default)
-      const defaultModel = modelList.find(m => m.default) || modelList.find(m => m.key === 'flux_2_pro');
-      if (defaultModel) {
-        setSelectedModel(defaultModel.key);
-      } else if (modelList.length > 0) {
-        setSelectedModel(modelList[0].key);
-      }
-    } catch (e) {
-      console.error('Failed to load models:', e);
-    }
-  };
 
   const loadVisualScript = async () => {
     try {
@@ -128,7 +99,6 @@ export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
         method: 'POST',
         body: JSON.stringify({
           project_id: projectId,
-          image_model: selectedModel,
           advanced_mode: advancedMode
         })
       });
@@ -275,7 +245,6 @@ export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
   };
 
   const tagCounts = getTagCounts();
-  const selectedModelData = models.find(m => m.key === selectedModel);
   const estMinutes = visualScript ? Math.ceil((visualScript.total_frames * 20) / 60) : 0;
 
   return (
@@ -319,18 +288,6 @@ export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
                     {tagCounts.locs > 0 && <span className="text-xs bg-gl-bg-dark px-2 py-1 rounded">📍 {tagCounts.locs} locations</span>}
                     {tagCounts.props > 0 && <span className="text-xs bg-gl-bg-dark px-2 py-1 rounded">🎭 {tagCounts.props} props</span>}
                   </div>
-                </div>
-
-                {/* Model Selection */}
-                <div>
-                  <label className="block text-sm text-gl-text-secondary mb-1">🤖 Image Generation Model</label>
-                  <select value={selectedModel} onChange={e => setSelectedModel(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#2a2a2a] border border-gl-border rounded text-gray-100 [&>option]:bg-[#2a2a2a] [&>option]:text-gray-100">
-                    {models.map(m => <option key={m.key} value={m.key} className="bg-[#2a2a2a] text-gray-100">{m.display_name} ({m.provider})</option>)}
-                  </select>
-                  {selectedModelData && (
-                    <p className="text-xs text-gl-text-muted mt-1">{selectedModelData.description}</p>
-                  )}
                 </div>
 
                 {/* Advanced Mode Toggle */}

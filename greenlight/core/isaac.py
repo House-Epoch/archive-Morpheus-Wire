@@ -16,14 +16,14 @@ from typing import Optional
 
 import httpx
 
-from .config import settings, ImageModels
+from .config import settings
 
 logger = logging.getLogger(__name__)
 
 # Isaac 0.1 on Replicate
 # Model: perceptron-ai-inc/isaac-0.1
 # 2B parameter open-weight VLM for grounded perception, OCR, spatial reasoning
-ISAAC_MODEL = ImageModels.ISAAC_01
+ISAAC_MODEL = "perceptron-ai-inc/isaac-0.1"
 REPLICATE_API_URL = "https://api.replicate.com/v1/predictions"
 
 
