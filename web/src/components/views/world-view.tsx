@@ -771,7 +771,7 @@ function EntityCard({
           {entity.imagePath ? (
             <>
               <img
-                src={`${API_BASE_URL}/api/images/${encodeURIComponent(entity.imagePath)}?t=${imageCacheBuster}`}
+                src={entity.imagePath.startsWith("http") ? `${entity.imagePath}&t=${imageCacheBuster}` : `${API_BASE_URL}/api/images/${encodeURIComponent(entity.imagePath)}?t=${imageCacheBuster}`}
                 alt={entity.name}
                 className="w-full h-full object-contain bg-black"
               />

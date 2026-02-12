@@ -606,7 +606,12 @@ async def generate_reference(
         # Sync reference images back to Supabase Storage
         await ctx.sync_reference_images()
 
-        return result
+        # Return signed URL for the generated image
+        storage = StorageService()
+        signed_url = storage.get_signed_url(
+            "references", f"{project_id}/{body.tag}.png"
+        )
+        return {"success": True, "imagePath": signed_url}
 
     except HTTPException:
         raise

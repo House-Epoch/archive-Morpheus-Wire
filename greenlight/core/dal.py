@@ -33,6 +33,8 @@ class DAL:
     def __init__(self, client: Client):
         self.client = client
         self.storage = StorageService(client)
+        # Admin storage for bucket operations (RLS blocks user-level storage reads)
+        self._admin_storage = StorageService()
 
     # =========================================================================
     # PROJECTS
@@ -237,7 +239,7 @@ class DAL:
 
     def _add_reference_urls(self, project_id: str, config: dict):
         """Add signed image URLs to entities that have reference images."""
-        ref_files = self.storage.list_files("references", project_id)
+        ref_files = self._admin_storage.list_files("references", project_id)
         ref_set = set(ref_files)
 
         for entity_type in ["characters", "locations", "props"]:
@@ -245,7 +247,7 @@ class DAL:
                 tag = entity.get("tag", "")
                 filename = f"{tag}.png"
                 if filename in ref_set:
-                    entity["imagePath"] = self.storage.get_signed_url(
+                    entity["imagePath"] = self._admin_storage.get_signed_url(
                         "references", f"{project_id}/{filename}"
                     )
                 else:
