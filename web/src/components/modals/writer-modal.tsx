@@ -41,15 +41,9 @@ const VISUAL_STYLES = [
   { key: 'anime', name: 'Anime' },
   { key: 'animation_2d', name: '2D Animation' },
   { key: 'animation_3d', name: '3D Animation' },
-  { key: 'mixed_reality', name: 'Mixed Reality' },
-];
-
-const LLM_OPTIONS = [
-  { key: 'claude-haiku-4.5', name: 'Claude Haiku 4.5' },
-  { key: 'claude-opus-4.5', name: 'Claude Opus 4.5' },
-  { key: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' },
-  { key: 'gemini-3-pro', name: 'Gemini 3 Pro' },
-  { key: 'grok-4', name: 'Grok 4' },
+  { key: 'cartoon', name: 'Cartoon' },
+  { key: 'claymation', name: 'Claymation' },
+  { key: 'mixed', name: 'Mixed Media' },
 ];
 
 export function WriterModal({ open, onOpenChange }: WriterModalProps) {
@@ -82,7 +76,6 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
     title: '', logline: '', genre: '', synopsis: '', characters: '', locations: ''
   });
   const [selectedPreset, setSelectedPreset] = useState('standard');
-  const [selectedLLM, setSelectedLLM] = useState('claude-haiku-4.5');
   const [visualStyle, setVisualStyle] = useState('live_action');
   const [styleNotes, setStyleNotes] = useState('');
 
@@ -151,7 +144,6 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
         method: 'POST',
         body: JSON.stringify({
           project_id: projectId,
-          llm: selectedLLM,
           media_type: selectedPreset,
           visual_style: visualStyle,
           style_notes: styleNotes,
@@ -352,13 +344,6 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
                     ~{selectedPresetData.total_words} words, {selectedPresetData.scenes} scenes, {selectedPresetData.shots} shots
                   </p>
                 )}
-              </div>
-              <div>
-                <label className="block text-sm text-gl-text-secondary mb-1">AI Model</label>
-                <select value={selectedLLM} onChange={e => setSelectedLLM(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#2a2a2a] border border-gl-border rounded text-gray-100 [&>option]:bg-[#2a2a2a] [&>option]:text-gray-100">
-                  {LLM_OPTIONS.map(l => <option key={l.key} value={l.key} className="bg-[#2a2a2a] text-gray-100">{l.name}</option>)}
-                </select>
               </div>
               <div>
                 <label className="block text-sm text-gl-text-secondary mb-1">Visual Style</label>

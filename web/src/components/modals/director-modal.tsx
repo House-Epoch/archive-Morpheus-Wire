@@ -19,14 +19,6 @@ interface OutlineData {
   confirmed_at?: string;
 }
 
-const LLM_OPTIONS = [
-  { key: 'claude-opus-4.5', name: 'Claude Opus 4.5' },
-  { key: 'claude-haiku-4.5', name: 'Claude Haiku 4.5' },
-  { key: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' },
-  { key: 'gemini-3-pro', name: 'Gemini 3 Pro' },
-  { key: 'grok-4', name: 'Grok 4' },
-];
-
 export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
   const { projectId } = useStore();
   const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
@@ -36,7 +28,6 @@ export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
   const [outlineData, setOutlineData] = useState<OutlineData | null>(null);
   const [outlineExists, setOutlineExists] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [selectedLLM, setSelectedLLM] = useState('claude-haiku-4.5');
 
   // Polling cleanup refs
   const pollingActiveRef = useRef(false);
@@ -125,7 +116,6 @@ export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
           method: 'POST',
           body: JSON.stringify({
             project_id: projectId,
-            llm: selectedLLM
           })
         }
       );
@@ -300,15 +290,6 @@ export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
                       </div>
                     ))}
                   </div>
-                </div>
-
-                {/* LLM Selection */}
-                <div>
-                  <label className="block text-sm text-gl-text-secondary mb-1">AI Model</label>
-                  <select value={selectedLLM} onChange={e => setSelectedLLM(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#2a2a2a] border border-gl-border rounded text-gray-100 [&>option]:bg-[#2a2a2a] [&>option]:text-gray-100">
-                    {LLM_OPTIONS.map(l => <option key={l.key} value={l.key} className="bg-[#2a2a2a] text-gray-100">{l.name}</option>)}
-                  </select>
                 </div>
 
                 {/* Progress */}

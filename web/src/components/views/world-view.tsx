@@ -638,7 +638,6 @@ function EntityCard({
           method: 'POST',
           body: JSON.stringify({
             tag: entity.tag,
-            model: 'z_image_turbo',  // Default to z_image_turbo for reference images
             overwrite: true
           })
         }
