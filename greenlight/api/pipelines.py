@@ -335,7 +335,10 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
         if _auto_checkpoint(request.project_id, "world_builder"):
             _add_log(run_id, "Archived existing world bible before regeneration")
 
-        await ctx.setup(needed=["ingestion/confirmed_entities.json"])
+        await ctx.setup(needed=[
+            "ingestion/confirmed_entities.json",
+            "ingestion/source_text.json",
+        ])
 
         field_updates = []
         completed_fields = 0
