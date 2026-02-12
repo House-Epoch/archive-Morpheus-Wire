@@ -301,12 +301,15 @@ export function ProgressView() {
   const { pipelineProcesses, clearCompletedProcesses, updatePipelineProcess, addProcessLog, _hasHydrated } = useAppStore();
   const pollingRefs = useRef<Map<string, NodeJS.Timeout>>(new Map());
 
-  // Resume polling for running processes after page refresh
+  // Resume polling for running processes after page refresh.
+  // Only depends on _hasHydrated — the polling map prevents duplicates,
+  // and we don't want the cleanup to fire on every process state change.
   useEffect(() => {
     if (!_hasHydrated) return;
 
     // Find running processes that have backend IDs and resume polling
-    const runningWithBackendId = pipelineProcesses.filter(
+    const processes = useAppStore.getState().pipelineProcesses;
+    const runningWithBackendId = processes.filter(
       p => (p.status === "running" || p.status === "initializing") && p.backendId
     );
 
@@ -318,12 +321,12 @@ export function ProgressView() {
       resumePolling(process.id, process.backendId!);
     });
 
-    // Cleanup polling on unmount
+    // Cleanup polling on unmount only
     return () => {
       pollingRefs.current.forEach(timeout => clearTimeout(timeout));
       pollingRefs.current.clear();
     };
-  }, [_hasHydrated, pipelineProcesses]);
+  }, [_hasHydrated]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const resumePolling = async (processId: string, backendId: string) => {
     // Initialize from existing log count to avoid re-adding logs after refresh

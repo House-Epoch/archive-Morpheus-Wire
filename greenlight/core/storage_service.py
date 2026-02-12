@@ -40,7 +40,7 @@ class StorageService:
         return path
 
     def get_signed_url(
-        self, bucket_key: str, path: str, expires_in: int = 3600,
+        self, bucket_key: str, path: str, expires_in: int = 7200,
     ) -> str:
         """Get a signed URL for a storage object."""
         bucket = self._bucket(bucket_key)

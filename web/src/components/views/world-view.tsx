@@ -127,9 +127,12 @@ export function WorldView() {
   // Zoom level for entity grid (2-6 columns, default 4)
   const [zoomLevel, setZoomLevel] = useState(4);
 
-  const loadWorld = async () => {
+  // Track mount count to force refresh on every mount (tab switch / return from progress)
+  const mountRef = useRef(0);
+
+  const loadWorld = async (showSpinner = true) => {
     if (!currentProject) return;
-    setLoading(true);
+    if (showSpinner) setLoading(true);
     setError(null);
     try {
       const data = await fetchAPI<WorldData>(
@@ -144,8 +147,11 @@ export function WorldView() {
     }
   };
 
+  // Load on mount and when project changes — always refreshes
   useEffect(() => {
-    loadWorld();
+    mountRef.current += 1;
+    const isFirstLoad = worldData === null;
+    loadWorld(isFirstLoad); // only show spinner on first load, silent refresh after
   }, [currentProject]);
 
   const toggleCard = (tag: string) => {
@@ -315,7 +321,7 @@ export function WorldView() {
       <div className="flex-1 flex items-center justify-center">
         <div className="text-center space-y-2">
           <p className="text-destructive">{error}</p>
-          <button onClick={loadWorld} className="text-sm text-primary hover:underline">
+          <button onClick={() => loadWorld()} className="text-sm text-primary hover:underline">
             Retry
           </button>
         </div>
@@ -627,12 +633,14 @@ function EntityCard({
   );
 
   // Handle single reference generation using z_image_turbo
+  const [localImageUrl, setLocalImageUrl] = useState<string | null>(null);
+
   const handleGenerateReference = async () => {
     if (!projectId || isGenerating) return;
 
     setIsGenerating(true);
     try {
-      const response = await fetchAPI<{ success: boolean; message?: string; error?: string; path?: string }>(
+      const response = await fetchAPI<{ success: boolean; message?: string; error?: string; imagePath?: string }>(
         `/api/projects/${projectId}/references/generate`,
         {
           method: 'POST',
@@ -644,8 +652,12 @@ function EntityCard({
       );
 
       if (response.success) {
-        // Bust the cache and refresh to show new image
+        // Use the signed URL returned by backend immediately — no full reload needed
+        if (response.imagePath) {
+          setLocalImageUrl(response.imagePath);
+        }
         setImageCacheBuster(Date.now());
+        // Background refresh so other components stay in sync
         onRefresh?.();
       } else {
         console.error('Generation failed:', response.error || response.message);
@@ -674,13 +686,16 @@ function EntityCard({
       const formData = new FormData();
       formData.append('file', file);
 
-      const result = await fetchAPIFormData<{ success: boolean; error?: string; message?: string }>(
+      const result = await fetchAPIFormData<{ success: boolean; error?: string; message?: string; imagePath?: string }>(
         `/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(entity.tag)}`,
         formData,
       );
 
       if (result.success) {
-        // Bust the cache and refresh to show new image
+        // Use the signed URL returned by backend immediately
+        if (result.imagePath) {
+          setLocalImageUrl(result.imagePath);
+        }
         setImageCacheBuster(Date.now());
         onRefresh?.();
       } else {
@@ -711,10 +726,13 @@ function EntityCard({
       <div className="bg-card rounded-lg border border-border overflow-hidden hover:border-primary/50 transition-colors">
         {/* Image Section */}
         <div className="aspect-[16/12] bg-secondary flex items-center justify-center relative group">
-          {entity.imagePath ? (
+          {(localImageUrl || entity.imagePath) ? (
             <>
               <img
-                src={entity.imagePath.startsWith("http") ? `${entity.imagePath}&t=${imageCacheBuster}` : `${API_BASE_URL}/api/images/${encodeURIComponent(entity.imagePath)}?t=${imageCacheBuster}`}
+                src={(() => {
+                  const url = localImageUrl || entity.imagePath!;
+                  return url.startsWith("http") ? url : `${API_BASE_URL}/api/images/${encodeURIComponent(url)}?t=${imageCacheBuster}`;
+                })()}
                 alt={entity.name}
                 className="w-full h-full object-contain bg-black"
               />

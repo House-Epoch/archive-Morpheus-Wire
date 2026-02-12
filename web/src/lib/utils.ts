@@ -8,13 +8,55 @@ export function cn(...inputs: ClassValue[]) {
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+// ---------------------------------------------------------------------------
+// Session token cache — avoids calling supabase.auth.getSession() per request.
+// The Supabase client fires onAuthStateChange whenever the token refreshes,
+// so we listen once and keep a hot reference. Cuts ~100-300ms per API call
+// on deployed environments.
+// ---------------------------------------------------------------------------
+let _cachedToken: string | null = null;
+
+if (typeof window !== "undefined") {
+  // Seed from current session on module load (async, non-blocking)
+  supabase.auth.getSession().then(({ data: { session } }) => {
+    _cachedToken = session?.access_token ?? null;
+  });
+  // Keep token hot on refresh / sign-in / sign-out
+  supabase.auth.onAuthStateChange((_event, session) => {
+    _cachedToken = session?.access_token ?? null;
+  });
+}
+
+/** Get a valid auth token — uses cache, only falls back to getSession if empty. */
+async function getToken(): Promise<string | null> {
+  if (_cachedToken) return _cachedToken;
+  const { data: { session } } = await supabase.auth.getSession();
+  _cachedToken = session?.access_token ?? null;
+  return _cachedToken;
+}
+
+// ---------------------------------------------------------------------------
+// Parse error responses from FastAPI
+// ---------------------------------------------------------------------------
+function parseErrorBody(errorData: Record<string, unknown>): string {
+  if (errorData.detail) {
+    if (Array.isArray(errorData.detail)) {
+      return errorData.detail
+        .map((d: { msg?: string; loc?: string[] }) => d.msg || JSON.stringify(d))
+        .join(", ");
+    }
+    if (typeof errorData.detail === "string") return errorData.detail;
+    return JSON.stringify(errorData.detail);
+  }
+  if (typeof errorData.error === "string") return errorData.error;
+  return "";
+}
+
 export async function fetchAPI<T>(
   endpoint: string,
   options?: RequestInit
 ): Promise<T> {
-  // Get current session token from Supabase
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
+  const token = await getToken();
 
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
@@ -25,8 +67,9 @@ export async function fetchAPI<T>(
     },
   });
 
-  // Handle 401 - redirect to login
+  // Handle 401 — clear cached token so next call refreshes
   if (response.status === 401) {
+    _cachedToken = null;
     if (typeof window !== "undefined") {
       window.location.href = "/login";
     }
@@ -34,24 +77,11 @@ export async function fetchAPI<T>(
   }
 
   if (!response.ok) {
-    // Try to get error detail from response body
     let errorMessage = `API Error: ${response.status} ${response.statusText}`;
     try {
       const errorData = await response.json();
-      if (errorData.detail) {
-        // FastAPI validation errors return detail as array of objects
-        if (Array.isArray(errorData.detail)) {
-          errorMessage = errorData.detail.map((d: { msg?: string; loc?: string[] }) =>
-            d.msg || JSON.stringify(d)
-          ).join(', ');
-        } else if (typeof errorData.detail === 'string') {
-          errorMessage = errorData.detail;
-        } else {
-          errorMessage = JSON.stringify(errorData.detail);
-        }
-      } else if (errorData.error) {
-        errorMessage = errorData.error;
-      }
+      const parsed = parseErrorBody(errorData);
+      if (parsed) errorMessage = parsed;
     } catch {
       // If we can't parse JSON, use the default message
     }
@@ -69,8 +99,7 @@ export async function fetchAPIFormData<T>(
   formData: FormData,
   method: string = "POST",
 ): Promise<T> {
-  const { data: { session } } = await supabase.auth.getSession();
-  const token = session?.access_token;
+  const token = await getToken();
 
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     method,
@@ -81,6 +110,7 @@ export async function fetchAPIFormData<T>(
   });
 
   if (response.status === 401) {
+    _cachedToken = null;
     if (typeof window !== "undefined") {
       window.location.href = "/login";
     }
@@ -91,7 +121,8 @@ export async function fetchAPIFormData<T>(
     let errorMessage = `API Error: ${response.status} ${response.statusText}`;
     try {
       const errorData = await response.json();
-      errorMessage = errorData.detail || errorData.error || errorMessage;
+      const parsed = parseErrorBody(errorData);
+      if (parsed) errorMessage = parsed;
     } catch {}
     throw new Error(errorMessage);
   }

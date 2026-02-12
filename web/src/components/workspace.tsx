@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useAppStore } from "@/lib/store";
 import { WorldView } from "./views/world-view";
 import { ProgressView } from "./views/progress-view";
@@ -31,6 +31,15 @@ export function Workspace() {
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [ingestionOpen, setIngestionOpen] = useState(false);
 
+  // Increment key every time we switch TO a view so it remounts fresh
+  // This ensures WorldView refetches data when returning from Progress
+  const viewKeyRef = useRef(0);
+  const prevModeRef = useRef(workspaceMode);
+  if (prevModeRef.current !== workspaceMode) {
+    prevModeRef.current = workspaceMode;
+    viewKeyRef.current += 1;
+  }
+
   // Progress view doesn't require a project to be loaded
   if (workspaceMode === "progress") {
     return (
@@ -43,7 +52,7 @@ export function Workspace() {
   if (!currentProject) {
     return (
       <main className="flex-1 overflow-hidden bg-background">
-        <ProjectCardsView onNewProject={() => setNewProjectOpen(true)} />
+        <ProjectCardsView key={`cards-${viewKeyRef.current}`} onNewProject={() => setNewProjectOpen(true)} />
         <NewProjectModal
           open={newProjectOpen}
           onOpenChange={setNewProjectOpen}
@@ -67,8 +76,8 @@ export function Workspace() {
           description="Morpheus writing service — scripts, outlines, and prose"
         />
       )}
-      {workspaceMode === "world" && <WorldView />}
-      {workspaceMode === "produce" && <ProduceView />}
+      {workspaceMode === "world" && <WorldView key={`world-${viewKeyRef.current}`} />}
+      {workspaceMode === "produce" && <ProduceView key={`produce-${viewKeyRef.current}`} />}
       {workspaceMode === "edit" && (
         <PlaceholderView
           title="Edit"
