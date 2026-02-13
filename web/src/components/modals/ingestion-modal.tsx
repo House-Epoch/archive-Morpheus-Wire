@@ -20,7 +20,6 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
     addPipelineProcess,
     updatePipelineProcess,
     addProcessLog,
-    setWorkspaceMode,
     setPendingEntityConfirmation,
     setEntityConfirmationOpen,
   } = useAppStore();
@@ -82,9 +81,8 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
         updatePipelineProcess(processId, { backendId: data.pipeline_id });
         addProcessLog(processId, `Pipeline started: ${data.pipeline_id}`, 'info');
 
-        // Close modal and switch to progress view
+        // Close modal — floating progress stack shows status
         onOpenChange(false);
-        setWorkspaceMode('progress');
 
         // Start polling for status
         pollIngestionStatus(data.pipeline_id, processId);

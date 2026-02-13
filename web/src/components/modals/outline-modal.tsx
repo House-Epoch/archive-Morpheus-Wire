@@ -621,7 +621,7 @@ export function OutlineModal({
   onConfirmComplete,
 }: OutlineModalProps) {
   const { projectId } = useStore();
-  const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
+  const { addPipelineProcess, updatePipelineProcess, addProcessLog } = useAppStore();
 
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
@@ -709,9 +709,8 @@ export function OutlineModal({
       addProcessLog(processId, 'Starting outline generation...', 'info');
       updatePipelineProcess(processId, { status: 'running' });
 
-      // Close modal and switch to progress view
+      // Close modal — floating progress stack shows status
       onOpenChange(false);
-      setWorkspaceMode('progress');
 
       const response = await fetchAPI<{ success: boolean; pipeline_id?: string; message?: string }>(
         '/api/pipelines/outline-generator',

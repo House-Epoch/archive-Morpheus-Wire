@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
+import { SidebarJobStack } from "@/components/job-progress-stack";
 import {
   PenLine,
   Globe,
@@ -11,9 +12,6 @@ import {
   FolderOpen,
   ChevronLeft,
   ChevronRight,
-  Activity,
-  AlertCircle,
-  Sparkles,
 } from "lucide-react";
 
 const navItems = [
@@ -22,7 +20,6 @@ const navItems = [
   { id: "produce" as const, label: "Produce", icon: Clapperboard, phase: "producing" },
   { id: "edit" as const, label: "Edit", icon: Scissors, phase: "editing" },
   { id: "export" as const, label: "Export", icon: Download, phase: "exported" },
-  { id: "progress" as const, label: "Progress", icon: Activity, phase: null },
 ];
 
 export function Sidebar() {
@@ -32,8 +29,6 @@ export function Sidebar() {
     sidebarOpen,
     setSidebarOpen,
     currentProject,
-    pendingEntityConfirmation,
-    setEntityConfirmationOpen,
   } = useAppStore();
 
   return (
@@ -89,29 +84,10 @@ export function Sidebar() {
           );
         })}
 
-        {/* Pending Entity Confirmation Alert */}
-        {pendingEntityConfirmation && currentProject && (
-          <button
-            onClick={() => {
-              setEntityConfirmationOpen(true);
-              setWorkspaceMode('progress');
-            }}
-            className={cn(
-              "w-full flex items-center gap-3 px-3 py-2 rounded-md transition-colors mt-2",
-              "bg-amber-500/20 hover:bg-amber-500/30 text-amber-400 border border-amber-500/30"
-            )}
-            title="Resume entity confirmation"
-          >
-            <div className="relative shrink-0">
-              <Sparkles className="h-4 w-4" />
-              <AlertCircle className="h-2.5 w-2.5 absolute -top-1 -right-1 text-amber-500" />
-            </div>
-            {sidebarOpen && (
-              <span className="text-sm font-medium">Confirm Entities</span>
-            )}
-          </button>
-        )}
       </nav>
+
+      {/* Job Progress Stack */}
+      <SidebarJobStack sidebarOpen={sidebarOpen} />
 
       {/* Footer */}
       <div className="p-3 border-t border-border">

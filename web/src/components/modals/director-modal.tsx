@@ -21,7 +21,7 @@ interface OutlineData {
 
 export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
   const { projectId } = useStore();
-  const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
+  const { addPipelineProcess, updatePipelineProcess, addProcessLog } = useAppStore();
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
@@ -102,9 +102,8 @@ export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
       startTime: new Date(),
     });
 
-    // Close modal and switch to progress view
+    // Close modal — floating progress stack shows status
     onOpenChange(false);
-    setWorkspaceMode('progress');
 
     try {
       addProcessLog(processId, 'Starting Director pipeline...', 'info');

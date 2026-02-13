@@ -114,7 +114,7 @@ function getTagColor(tag: string): string {
 }
 
 export function WorldView() {
-  const { currentProject, addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
+  const { currentProject, addPipelineProcess, updatePipelineProcess, addProcessLog } = useAppStore();
   const [worldData, setWorldData] = useState<WorldData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -183,9 +183,6 @@ export function WorldView() {
       progress: 0,
       startTime: new Date(),
     });
-
-    // Switch to progress view to show the generation
-    setWorkspaceMode('progress');
 
     try {
       addProcessLog(localProcessId, `Starting reference generation for ${tabLabel}...`, 'info');

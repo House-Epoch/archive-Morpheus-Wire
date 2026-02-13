@@ -36,7 +36,7 @@ export function ReferenceModal({
   projectId,
   onRefresh
 }: ReferenceModalProps) {
-  const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
+  const { addPipelineProcess, updatePipelineProcess, addProcessLog } = useAppStore();
   const [images, setImages] = useState<ReferenceImage[]>([]);
   const [loading, setLoading] = useState(false);
   const [generatingSheet, setGeneratingSheet] = useState<string | null>(null);
@@ -199,9 +199,8 @@ export function ReferenceModal({
       startTime: new Date(),
     });
 
-    // Close modal and switch to progress view
+    // Close modal — floating progress stack shows status
     onOpenChange(false);
-    setWorkspaceMode('progress');
 
     try {
       addProcessLog(localProcessId, `Starting ${tagType} sheet generation for ${tag}...`, 'info');
@@ -311,9 +310,8 @@ export function ReferenceModal({
       startTime: new Date(),
     });
 
-    // Close modal and switch to progress view
+    // Close modal — floating progress stack shows status
     onOpenChange(false);
-    setWorkspaceMode('progress');
 
     try {
       addProcessLog(localProcessId, `Starting ${tagType} reference generation for ${tag}...`, 'info');
@@ -357,7 +355,6 @@ export function ReferenceModal({
     });
 
     onOpenChange(false);
-    setWorkspaceMode('progress');
 
     try {
       addProcessLog(localProcessId, `Starting directional reference generation for ${tag}...`, 'info');

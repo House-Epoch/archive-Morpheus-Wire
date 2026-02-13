@@ -95,7 +95,6 @@ export function EntityConfirmationModal({
     addPipelineProcess,
     updatePipelineProcess,
     addProcessLog,
-    setWorkspaceMode,
     setPendingEntityConfirmation,
   } = useAppStore();
 
@@ -323,9 +322,8 @@ export function EntityConfirmationModal({
       addProcessLog(processId, 'Starting World Bible Builder...', 'info');
       updatePipelineProcess(processId, { status: 'running' });
 
-      // Close modal and switch to progress view
+      // Close modal — floating progress stack shows status
       onOpenChange(false);
-      setWorkspaceMode('progress');
 
       const response = await fetchAPI<{ success: boolean; pipeline_id?: string; message?: string }>(
         '/api/pipelines/world-builder',

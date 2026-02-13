@@ -48,7 +48,7 @@ const VISUAL_STYLES = [
 
 export function WriterModal({ open, onOpenChange }: WriterModalProps) {
   const { projectId } = useStore();
-  const { addPipelineProcess, updatePipelineProcess, addProcessLog, setWorkspaceMode } = useAppStore();
+  const { addPipelineProcess, updatePipelineProcess, addProcessLog } = useAppStore();
   const [activeTab, setActiveTab] = useState('pitch');
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -132,9 +132,8 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
       startTime: new Date(),
     });
 
-    // Close modal and switch to progress view
+    // Close modal — floating progress stack shows status
     onOpenChange(false);
-    setWorkspaceMode('progress');
 
     try {
       addProcessLog(processId, 'Starting Writer pipeline...', 'info');

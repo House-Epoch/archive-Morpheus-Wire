@@ -3,7 +3,6 @@
 import { useState, useRef } from "react";
 import { useAppStore } from "@/lib/store";
 import { WorldView } from "./views/world-view";
-import { ProgressView } from "./views/progress-view";
 import { ProduceView } from "./views/produce-view";
 import { ProjectCardsView } from "./views/project-cards-view";
 import { NewProjectModal, IngestionModal } from "./modals";
@@ -38,15 +37,6 @@ export function Workspace() {
   if (prevModeRef.current !== workspaceMode) {
     prevModeRef.current = workspaceMode;
     viewKeyRef.current += 1;
-  }
-
-  // Progress view doesn't require a project to be loaded
-  if (workspaceMode === "progress") {
-    return (
-      <main className="flex-1 overflow-hidden bg-background">
-        <ProgressView />
-      </main>
-    );
   }
 
   if (!currentProject) {

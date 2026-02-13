@@ -23,7 +23,7 @@ export interface PipelineLogEntry {
 }
 
 export interface WorkspaceMode {
-  mode: "write" | "world" | "produce" | "edit" | "export" | "progress";
+  mode: "write" | "world" | "produce" | "edit" | "export";
 }
 
 // Enhanced pipeline process tracking
@@ -66,7 +66,6 @@ interface PersistedState {
   // Workspace preferences
   workspaceMode: WorkspaceMode["mode"];
   sidebarOpen: boolean;
-  progressPanelOpen: boolean;
 
   // Session metadata
   lastSessionTime: string | null;
@@ -108,13 +107,13 @@ interface AppState extends PersistedState {
   toggleProcessExpanded: (processId: string) => void;
   clearCompletedProcesses: () => void;
   cancelProcess: (processId: string) => void;
+  removeProcess: (processId: string) => void;
   hasRunningProcesses: () => boolean;
 
   // UI state
   setSidebarOpen: (open: boolean) => void;
   assistantOpen: boolean;
   setAssistantOpen: (open: boolean) => void;
-  setProgressPanelOpen: (open: boolean) => void;
 
   // Modal state
   settingsOpen: boolean;
@@ -166,7 +165,6 @@ export const useAppStore = create<AppState>()(
       lastProjectId: null,
       workspaceMode: "world",
       sidebarOpen: true,
-      progressPanelOpen: true,
       lastSessionTime: null,
 
       // Hydration state
@@ -272,6 +270,9 @@ export const useAppStore = create<AppState>()(
             : p
         )
       })),
+      removeProcess: (processId) => set((state) => ({
+        pipelineProcesses: state.pipelineProcesses.filter(p => p.id !== processId)
+      })),
       hasRunningProcesses: () => {
         const state = get();
         return state.pipelineProcesses.some(
@@ -283,7 +284,6 @@ export const useAppStore = create<AppState>()(
       setSidebarOpen: (open) => set({ sidebarOpen: open }),
       assistantOpen: false,
       setAssistantOpen: (open) => set({ assistantOpen: open }),
-      setProgressPanelOpen: (open) => set({ progressPanelOpen: open }),
 
       // Modal state
       settingsOpen: false,
@@ -353,7 +353,6 @@ export const useAppStore = create<AppState>()(
         lastProjectId: state.lastProjectId,
         workspaceMode: state.workspaceMode,
         sidebarOpen: state.sidebarOpen,
-        progressPanelOpen: state.progressPanelOpen,
         lastSessionTime: state.lastSessionTime,
         // Persist pipeline processes so they survive refresh
         pipelineProcesses: state.pipelineProcesses.map(p => ({
@@ -370,6 +369,10 @@ export const useAppStore = create<AppState>()(
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);
+        // If persisted workspaceMode was "progress" (removed), default to "world"
+        if (state && (state.workspaceMode as string) === "progress") {
+          state.workspaceMode = "world";
+        }
         // Restore Date objects from ISO strings after rehydration
         if (state?.pipelineProcesses) {
           state.pipelineProcesses = state.pipelineProcesses.map(p => ({

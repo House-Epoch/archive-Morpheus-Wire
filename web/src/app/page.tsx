@@ -9,24 +9,12 @@ import { AssistantPanel } from "@/components/assistant-panel";
 import { SettingsModal, EntityConfirmationModal } from "@/components/modals";
 import { useAppStore, useHasHydrated, Project } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
-import { AlertTriangle, X, Activity } from "lucide-react";
-
-interface ActivePipeline {
-  id: string;
-  name: string;
-  status: string;
-  progress: number;
-  message: string;
-  current_stage?: string;
-}
 
 export default function Home() {
   const router = useRouter();
   const hasHydrated = useHasHydrated();
   const [isRestoring, setIsRestoring] = useState(true);
   const [showWelcomeBack, setShowWelcomeBack] = useState(false);
-  const [activePipelines, setActivePipelines] = useState<ActivePipeline[]>([]);
-  const [showActiveAlert, setShowActiveAlert] = useState(false);
 
   const {
     settingsOpen,
@@ -43,7 +31,6 @@ export default function Home() {
     setCurrentProject,
     setProjects,
     hasRunningProcesses,
-    setWorkspaceMode,
   } = useAppStore();
 
   // Redirect to login if not authenticated
@@ -52,21 +39,6 @@ export default function Home() {
       router.push("/login");
     }
   }, [hasHydrated, isAuthenticated, router]);
-
-  // Check for active pipelines on backend
-  const checkActivePipelines = useCallback(async () => {
-    try {
-      const result = await fetchAPI<{ active_pipelines: ActivePipeline[]; count: number }>(
-        "/api/pipelines/active"
-      );
-      if (result.count > 0) {
-        setActivePipelines(result.active_pipelines);
-        setShowActiveAlert(true);
-      }
-    } catch {
-      // Backend might not be running yet
-    }
-  }, []);
 
   // Restore last project on startup
   const restoreLastProject = useCallback(async () => {
@@ -96,14 +68,12 @@ export default function Home() {
         }
       }
 
-      // Also check for active pipelines
-      await checkActivePipelines();
     } catch (error) {
       console.error("Failed to restore last project:", error);
     } finally {
       setIsRestoring(false);
     }
-  }, [lastProjectId, lastSessionTime, setCurrentProject, setProjects, checkActivePipelines]);
+  }, [lastProjectId, lastSessionTime, setCurrentProject, setProjects]);
 
   // Restore session after hydration
   useEffect(() => {
@@ -111,12 +81,10 @@ export default function Home() {
       restoreLastProject();
     } else if (hasHydrated && isAuthenticated) {
       setIsRestoring(false);
-      // Still check for active pipelines even if we have a project
-      checkActivePipelines();
     } else if (hasHydrated) {
       setIsRestoring(false);
     }
-  }, [hasHydrated, isAuthenticated, currentProject, restoreLastProject, checkActivePipelines]);
+  }, [hasHydrated, isAuthenticated, currentProject, restoreLastProject]);
 
   // Check for pending entity confirmation when project loads
   const checkPendingConfirmation = useCallback(async () => {
@@ -163,12 +131,6 @@ export default function Home() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [hasRunningProcesses]);
 
-  // Navigate to progress view when clicking on active pipeline alert
-  const handleViewProgress = useCallback(() => {
-    setWorkspaceMode("progress");
-    setShowActiveAlert(false);
-  }, [setWorkspaceMode]);
-
   // Show loading state while restoring or not authenticated
   if (!hasHydrated || isRestoring || !isAuthenticated) {
     return (
@@ -191,35 +153,6 @@ export default function Home() {
         <Workspace />
         <AssistantPanel />
       </div>
-
-      {/* Active Pipelines Alert */}
-      {showActiveAlert && activePipelines.length > 0 && (
-        <div className="fixed top-16 right-4 bg-amber-500/10 border border-amber-500/30 text-amber-400 px-4 py-3 rounded-lg shadow-lg animate-in slide-in-from-right-2 z-50 max-w-sm">
-          <div className="flex items-start gap-3">
-            <Activity className="h-5 w-5 shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p className="text-sm font-medium text-amber-300">
-                {activePipelines.length} pipeline{activePipelines.length > 1 ? "s" : ""} running
-              </p>
-              <p className="text-xs text-amber-400/80 mt-1">
-                {activePipelines.map((p) => p.name).join(", ")}
-              </p>
-              <button
-                onClick={handleViewProgress}
-                className="text-xs text-amber-300 hover:text-amber-200 underline mt-2"
-              >
-                View Progress
-              </button>
-            </div>
-            <button
-              onClick={() => setShowActiveAlert(false)}
-              className="p-1 hover:bg-amber-500/20 rounded"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Welcome back toast */}
       {showWelcomeBack && currentProject && (
