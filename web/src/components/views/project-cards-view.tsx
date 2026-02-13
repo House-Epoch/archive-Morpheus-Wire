@@ -58,7 +58,15 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
   };
 
   const handleSelectProject = (project: ProjectInfo) => {
-    setCurrentProject({ name: project.name, id: project.id });
+    setCurrentProject({
+      name: project.name,
+      id: project.id,
+      has_pitch: project.has_pitch,
+      has_world_config: project.has_world_config,
+      has_script: project.has_script,
+      has_visual_script: project.has_visual_script,
+      has_storyboard: project.has_storyboard,
+    });
     setProjectId(project.id);
   };
 
@@ -120,8 +128,33 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="text-muted-foreground">Loading projects...</div>
+      <div className="flex-1 overflow-auto p-8">
+        <div className="max-w-5xl mx-auto space-y-8">
+          {/* Skeleton header */}
+          <div className="flex items-center justify-between">
+            <div>
+              <div className="skeleton h-7 w-32 mb-2" />
+              <div className="skeleton h-4 w-56" />
+            </div>
+            <div className="skeleton h-10 w-32 rounded-md" />
+          </div>
+          {/* Skeleton cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="p-4 bg-card border border-border rounded-lg space-y-3">
+                <div className="skeleton h-5 w-3/4" />
+                <div className="skeleton h-3 w-1/3" />
+                <div className="skeleton h-1.5 w-full rounded-full" />
+                <div className="flex gap-2">
+                  {[1, 2, 3, 4, 5].map((j) => (
+                    <div key={j} className="skeleton h-7 w-7 rounded-full" />
+                  ))}
+                </div>
+                <div className="skeleton h-3 w-2/5" />
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
@@ -259,20 +292,61 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
             })}
           </div>
         ) : (
-          <div className="text-center py-16 border border-dashed border-border rounded-lg">
-            <div className="w-16 h-16 bg-secondary rounded-full flex items-center justify-center mx-auto">
-              <FolderPlus className="h-8 w-8 text-muted-foreground" />
+          <div className="py-12">
+            {/* Empty state hero */}
+            <div className="text-center mb-10">
+              <div className="w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mx-auto">
+                <FolderPlus className="h-8 w-8 text-primary" />
+              </div>
+              <h3 className="mt-4 text-xl font-semibold">Welcome to Greenlight</h3>
+              <p className="text-muted-foreground mt-1">
+                Create your first project to start building your storyboard pipeline
+              </p>
             </div>
-            <h3 className="mt-4 font-semibold">No Projects Yet</h3>
-            <p className="text-sm text-muted-foreground mt-1">
-              Create your first project to get started
-            </p>
-            <button
-              onClick={onNewProject}
-              className="mt-4 px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-md font-medium transition-colors"
-            >
-              Create Project
-            </button>
+
+            {/* Getting started steps */}
+            <div className="max-w-lg mx-auto border border-border rounded-lg bg-card overflow-hidden">
+              <div className="px-5 py-3 border-b border-border bg-secondary/30">
+                <h4 className="text-sm font-semibold flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-primary" />
+                  Getting Started
+                </h4>
+              </div>
+              <ol className="divide-y divide-border">
+                <li className="flex items-start gap-3 px-5 py-3">
+                  <span className="mt-0.5 flex items-center justify-center w-5 h-5 rounded-full bg-primary text-primary-foreground text-xs font-bold shrink-0">1</span>
+                  <div>
+                    <p className="text-sm font-medium">Create a new project</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Click the button below or use the <span className="font-mono bg-secondary px-1 rounded">New Project</span> option in the header</p>
+                  </div>
+                </li>
+                <li className="flex items-start gap-3 px-5 py-3">
+                  <span className="mt-0.5 flex items-center justify-center w-5 h-5 rounded-full bg-secondary text-muted-foreground text-xs font-bold shrink-0">2</span>
+                  <div>
+                    <p className="text-sm font-medium">Ingest your pitch document</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Paste your script, synopsis, or story outline to extract characters, locations, and world details</p>
+                  </div>
+                </li>
+                <li className="flex items-start gap-3 px-5 py-3">
+                  <span className="mt-0.5 flex items-center justify-center w-5 h-5 rounded-full bg-secondary text-muted-foreground text-xs font-bold shrink-0">3</span>
+                  <div>
+                    <p className="text-sm font-medium">Run the pipeline</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Generate your world bible, outline, director notes, and storyboard frames step by step</p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+
+            {/* CTA */}
+            <div className="text-center mt-8">
+              <button
+                onClick={onNewProject}
+                className="inline-flex items-center gap-2 px-6 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-md font-medium transition-colors"
+              >
+                <FolderPlus className="h-4 w-4" />
+                Create Your First Project
+              </button>
+            </div>
           </div>
         )}
       </div>

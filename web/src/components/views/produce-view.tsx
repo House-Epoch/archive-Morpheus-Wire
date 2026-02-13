@@ -144,23 +144,74 @@ export function ProduceView() {
 
   const FormatIcon = formatIcon;
 
-  // No active production run — show start state
+  // No active production run — show enhanced start state
   if (!productionRunId) {
+    const hasWorld = currentProject?.has_world_config ?? false;
+    const hasPitch = currentProject?.has_pitch ?? false;
+
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="text-center space-y-4">
-          <Clapperboard className="h-12 w-12 text-muted-foreground mx-auto" />
+      <div className="flex-1 flex items-center justify-center animate-view-fade-in">
+        <div className="max-w-md mx-auto text-center space-y-5 px-6">
+          <div className="w-16 h-16 bg-purple-500/15 rounded-2xl flex items-center justify-center mx-auto">
+            <Clapperboard className="h-8 w-8 text-purple-400" />
+          </div>
           <div>
-            <h3 className="font-medium text-lg">Produce</h3>
-            <p className="text-sm text-muted-foreground mt-1">
-              Choose an output format to start generating prompts
+            <h3 className="text-lg font-semibold">Produce</h3>
+            <p className="text-muted-foreground mt-1">
+              Turn your world into visual sequences
             </p>
           </div>
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            {!hasPitch
+              ? "Start by ingesting a pitch document. Production requires a completed world bible to generate visual prompts."
+              : !hasWorld
+                ? "Your pitch is ingested — complete the world building step first. Production needs a world bible with characters, locations, and settings."
+                : "Choose an output format (Comic, Video, or Storyboard) to start generating visual prompts from your world bible."}
+          </p>
+
+          {/* Progress checklist */}
+          <div className="bg-card/50 border border-border rounded-lg divide-y divide-border text-left">
+            <div className={cn("flex items-center gap-2.5 px-4 py-2.5", hasPitch ? "" : "bg-primary/5")}>
+              {hasPitch ? (
+                <CheckCircle2 className="h-4 w-4 text-green-400 shrink-0" />
+              ) : (
+                <div className="w-4 h-4 rounded-full border-2 border-muted-foreground shrink-0" />
+              )}
+              <span className={cn("text-sm", hasPitch ? "text-muted-foreground" : "text-foreground font-medium")}>
+                Ingest pitch document
+              </span>
+            </div>
+            <div className={cn("flex items-center gap-2.5 px-4 py-2.5", hasPitch && !hasWorld ? "bg-primary/5" : "")}>
+              {hasWorld ? (
+                <CheckCircle2 className="h-4 w-4 text-green-400 shrink-0" />
+              ) : (
+                <div className="w-4 h-4 rounded-full border-2 border-muted-foreground shrink-0" />
+              )}
+              <span className={cn("text-sm", hasWorld ? "text-muted-foreground" : hasPitch ? "text-foreground font-medium" : "text-muted-foreground")}>
+                Build world bible
+              </span>
+            </div>
+            <div className={cn("flex items-center gap-2.5 px-4 py-2.5", hasWorld ? "bg-primary/5" : "")}>
+              <div className="w-4 h-4 rounded-full border-2 border-muted-foreground shrink-0" />
+              <span className={cn("text-sm", hasWorld ? "text-foreground font-medium" : "text-muted-foreground")}>
+                Choose format & produce
+              </span>
+            </div>
+          </div>
+
           <button
-            onClick={() => setFormatPickerOpen(true)}
-            className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
+            onClick={() => {
+              if (!hasPitch) {
+                window.dispatchEvent(new CustomEvent("greenlight:open-ingestion"));
+              } else if (!hasWorld) {
+                useAppStore.getState().setWorkspaceMode("world");
+              } else {
+                setFormatPickerOpen(true);
+              }
+            }}
+            className="px-5 py-2.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
           >
-            Choose Format
+            {!hasPitch ? "Ingest a Pitch First" : !hasWorld ? "Build World Bible" : "Choose Format"}
           </button>
         </div>
         <FormatPickerModal

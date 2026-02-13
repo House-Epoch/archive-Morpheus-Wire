@@ -15,11 +15,42 @@ import {
 } from "lucide-react";
 
 const navItems = [
-  { id: "write" as const, label: "Write", icon: PenLine, phase: "write" },
-  { id: "world" as const, label: "World", icon: Globe, phase: "world_building" },
-  { id: "produce" as const, label: "Produce", icon: Clapperboard, phase: "producing" },
-  { id: "edit" as const, label: "Edit", icon: Scissors, phase: "editing" },
-  { id: "export" as const, label: "Export", icon: Download, phase: "exported" },
+  {
+    id: "write" as const,
+    label: "Write",
+    icon: PenLine,
+    phase: "write",
+    // Match pipeline process names that relate to this tab
+    processKeywords: ["ingestion", "writer"],
+  },
+  {
+    id: "world" as const,
+    label: "World",
+    icon: Globe,
+    phase: "world_building",
+    processKeywords: ["world", "bible", "reference"],
+  },
+  {
+    id: "produce" as const,
+    label: "Produce",
+    icon: Clapperboard,
+    phase: "producing",
+    processKeywords: ["produce", "cinepro", "director", "storyboard", "staging"],
+  },
+  {
+    id: "edit" as const,
+    label: "Edit",
+    icon: Scissors,
+    phase: "editing",
+    processKeywords: [],
+  },
+  {
+    id: "export" as const,
+    label: "Export",
+    icon: Download,
+    phase: "exported",
+    processKeywords: [],
+  },
 ];
 
 export function Sidebar() {
@@ -29,7 +60,20 @@ export function Sidebar() {
     sidebarOpen,
     setSidebarOpen,
     currentProject,
+    pipelineProcesses,
   } = useAppStore();
+
+  // Determine which tabs have active processes
+  const runningProcessNames = pipelineProcesses
+    .filter((p) => p.status === "running" || p.status === "initializing")
+    .map((p) => p.name.toLowerCase());
+
+  const getTabHasActiveProcess = (keywords: string[]) => {
+    if (keywords.length === 0) return false;
+    return runningProcessNames.some((name) =>
+      keywords.some((kw) => name.includes(kw))
+    );
+  };
 
   return (
     <aside
@@ -65,25 +109,50 @@ export function Sidebar() {
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = workspaceMode === item.id;
+          const hasProcess = getTabHasActiveProcess(item.processKeywords);
+
           return (
             <button
               key={item.id}
               onClick={() => setWorkspaceMode(item.id)}
               className={cn(
-                "w-full flex items-center gap-3 px-3 py-2 rounded-md transition-colors",
+                "w-full flex items-center gap-3 px-3 py-2 rounded-md transition-colors relative",
                 isActive
                   ? "bg-primary text-primary-foreground"
                   : "hover:bg-secondary text-muted-foreground hover:text-foreground"
               )}
             >
-              <Icon className="h-4 w-4 shrink-0" />
+              <div className="relative shrink-0">
+                <Icon className={cn(
+                  "h-4 w-4",
+                  hasProcess && !isActive && "text-primary"
+                )} />
+                {/* Active process indicator dot */}
+                {hasProcess && (
+                  <span className={cn(
+                    "absolute -top-1 -right-1 w-2 h-2 rounded-full",
+                    isActive ? "bg-primary-foreground" : "bg-primary",
+                    "animate-pulse-gentle"
+                  )} />
+                )}
+              </div>
               {sidebarOpen && (
-                <span className="text-sm font-medium">{item.label}</span>
+                <span className={cn(
+                  "text-sm font-medium flex-1 text-left",
+                  hasProcess && !isActive && "text-foreground"
+                )}>
+                  {item.label}
+                </span>
+              )}
+              {/* Processing badge - expanded sidebar only */}
+              {sidebarOpen && hasProcess && !isActive && (
+                <span className="text-[9px] px-1.5 py-0.5 bg-primary/15 text-primary rounded-full shrink-0 animate-pulse-gentle">
+                  active
+                </span>
               )}
             </button>
           );
         })}
-
       </nav>
 
       {/* Job Progress Stack */}

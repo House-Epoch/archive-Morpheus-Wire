@@ -307,8 +307,34 @@ export function WorldView() {
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
+      <div className="h-full flex flex-col">
+        {/* Skeleton tab bar */}
+        <div className="flex border-b border-border px-4 bg-card/50 gap-1">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="px-4 py-3">
+              <div className="skeleton h-4 w-20" />
+            </div>
+          ))}
+        </div>
+        {/* Skeleton zoom bar */}
+        <div className="flex items-center justify-end gap-3 px-4 py-2 border-b border-border bg-card/30">
+          <div className="skeleton h-4 w-32" />
+        </div>
+        {/* Skeleton entity grid */}
+        <div className="flex-1 p-4">
+          <div className="grid grid-cols-4 gap-4">
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+              <div key={i} className="bg-card rounded-lg border border-border overflow-hidden">
+                <div className="aspect-[16/12] skeleton" />
+                <div className="p-3 space-y-2">
+                  <div className="skeleton h-3 w-16" />
+                  <div className="skeleton h-4 w-3/4" />
+                  <div className="skeleton h-3 w-full" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
@@ -326,16 +352,47 @@ export function WorldView() {
     );
   }
 
-  if (!worldData) {
+  if (!worldData || (worldData.characters.length === 0 && worldData.locations.length === 0 && worldData.props.length === 0 && !worldData.world_context)) {
+    const hasPitch = currentProject?.has_pitch ?? false;
+
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="text-center space-y-4">
-          <Globe className="h-12 w-12 text-muted-foreground mx-auto" />
+      <div className="flex-1 flex items-center justify-center animate-view-fade-in">
+        <div className="max-w-md mx-auto text-center space-y-5 px-6">
+          <div className="w-16 h-16 bg-green-500/15 rounded-2xl flex items-center justify-center mx-auto">
+            <Globe className="h-8 w-8 text-green-400" />
+          </div>
           <div>
-            <h3 className="font-medium">No World Data</h3>
-            <p className="text-sm text-muted-foreground mt-1">
-              Run the Writer pipeline to generate world data
+            <h3 className="text-lg font-semibold">World</h3>
+            <p className="text-muted-foreground mt-1">
+              Your characters, locations, and props live here
             </p>
+          </div>
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            {hasPitch
+              ? "Your pitch has been ingested. Confirm your extracted entities to build the world bible, or run the World Builder pipeline."
+              : "Before you can explore your world, you need to ingest a pitch document. Your story's characters, locations, and props will appear here."}
+          </p>
+          <div className="flex justify-center gap-3">
+            {!hasPitch ? (
+              <button
+                onClick={() => window.dispatchEvent(new CustomEvent("greenlight:open-ingestion"))}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-medium text-sm transition-colors"
+              >
+                <Upload className="h-4 w-4" />
+                Ingest a Pitch
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  const { setPendingEntityConfirmation, setEntityConfirmationOpen } = useAppStore.getState();
+                  setEntityConfirmationOpen(true);
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-medium text-sm transition-colors"
+              >
+                <Sparkles className="h-4 w-4" />
+                Confirm Entities
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -491,15 +548,24 @@ function EntityGrid({
 
   if (entities.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="text-center space-y-4">
-          <Icon className="h-12 w-12 text-muted-foreground mx-auto" />
+      <div className="flex-1 flex items-center justify-center animate-view-fade-in">
+        <div className="text-center space-y-4 px-6">
+          <div className="w-14 h-14 bg-secondary rounded-xl flex items-center justify-center mx-auto">
+            <Icon className="h-7 w-7 text-muted-foreground" />
+          </div>
           <div>
             <h3 className="font-medium">No {tabType} found</h3>
-            <p className="text-sm text-muted-foreground mt-1">
-              Run the Writer pipeline to extract {tabType}
+            <p className="text-sm text-muted-foreground mt-1 max-w-xs mx-auto">
+              Ingest a pitch document and confirm entities to populate your {tabType}.
             </p>
           </div>
+          <button
+            onClick={() => window.dispatchEvent(new CustomEvent("greenlight:open-ingestion"))}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-md text-sm font-medium transition-colors"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Ingest a Pitch
+          </button>
         </div>
       </div>
     );

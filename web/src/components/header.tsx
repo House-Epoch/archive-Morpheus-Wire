@@ -40,6 +40,11 @@ export function Header() {
   useEffect(() => {
     loadProjects();
     checkAdminStatus().then((s) => setIsAdmin(s.is_admin));
+
+    // Listen for ingestion modal open events from landing pages
+    const handleOpenIngestion = () => setIngestionOpen(true);
+    window.addEventListener("greenlight:open-ingestion", handleOpenIngestion);
+    return () => window.removeEventListener("greenlight:open-ingestion", handleOpenIngestion);
   }, []);
 
   // Close dropdowns when clicking outside

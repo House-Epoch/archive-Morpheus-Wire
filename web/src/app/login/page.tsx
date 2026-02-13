@@ -1,16 +1,25 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { useAppStore } from "@/lib/store";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { isAuthenticated, sessionChecked } = useAppStore();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isSignUp, setIsSignUp] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+
+  // If already authenticated, redirect home
+  useEffect(() => {
+    if (sessionChecked && isAuthenticated) {
+      router.push("/");
+    }
+  }, [sessionChecked, isAuthenticated, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

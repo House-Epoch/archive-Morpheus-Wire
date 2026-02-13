@@ -7,6 +7,12 @@ export interface Project {
   id: string;
   name: string;
   lastModified?: string;
+  // Pipeline completion state (fetched when project is selected)
+  has_pitch?: boolean;
+  has_world_config?: boolean;
+  has_script?: boolean;
+  has_visual_script?: boolean;
+  has_storyboard?: boolean;
 }
 
 export interface PipelineStatus {
@@ -145,9 +151,18 @@ interface AppState extends PersistedState {
   setLucidboardGeneratingAll: (generating: boolean) => void;
   lucidboardReferenceUrls: Record<string, string>;
   setLucidboardReferenceUrls: (urls: Record<string, string>) => void;
+  // Pipeline stepper widget state
+  pipelineStepperMinimized: boolean;
+  setPipelineStepperMinimized: (minimized: boolean) => void;
+  updateProjectPipelineState: (updates: Partial<Pick<Project, 'has_pitch' | 'has_world_config' | 'has_script' | 'has_visual_script' | 'has_storyboard'>>) => void;
+
   // Connection state
   isConnected: boolean;
   setIsConnected: (connected: boolean) => void;
+
+  // Auth check complete (Supabase getSession resolved)
+  sessionChecked: boolean;
+  setSessionChecked: (checked: boolean) => void;
 
   // Session hydration state
   _hasHydrated: boolean;
@@ -326,6 +341,19 @@ export const useAppStore = create<AppState>()(
       setPendingEntityConfirmation: (pending) => set({ pendingEntityConfirmation: pending }),
       entityConfirmationOpen: false,
       setEntityConfirmationOpen: (open) => set({ entityConfirmationOpen: open }),
+
+      // Auth check complete
+      sessionChecked: false,
+      setSessionChecked: (checked) => set({ sessionChecked: checked }),
+
+      // Pipeline stepper widget state
+      pipelineStepperMinimized: false,
+      setPipelineStepperMinimized: (minimized) => set({ pipelineStepperMinimized: minimized }),
+      updateProjectPipelineState: (updates) => set((state) => ({
+        currentProject: state.currentProject
+          ? { ...state.currentProject, ...updates }
+          : null,
+      })),
 
       // Connection state
       isConnected: false,
