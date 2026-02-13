@@ -242,15 +242,16 @@ class ImageGenerator:
         # Handle model-specific parameters
         if request.model == ImageModel.Z_IMAGE_TURBO:
             # Z-Image-Turbo uses height parameter instead of aspect_ratio
-            # All z_image_turbo outputs target 0.5 MP (~500k pixels)
+            # All z_image_turbo outputs target ~0.5 MP (~500k pixels)
+            # Heights must be divisible by 16 (model constraint)
             aspect_to_height = {
-                "1:1": 707,   # 707x707 ≈ 0.5 MP
-                "16:9": 530,  # 942x530 ≈ 0.5 MP
-                "9:16": 942,  # 530x942 ≈ 0.5 MP
-                "4:3": 612,   # 816x612 ≈ 0.5 MP
-                "3:4": 816,   # 612x816 ≈ 0.5 MP
+                "1:1": 704,   # 704x704 ≈ 0.50 MP
+                "16:9": 528,  # 944x528 ≈ 0.50 MP
+                "9:16": 944,  # 528x944 ≈ 0.50 MP
+                "4:3": 608,   # 816x608 ≈ 0.50 MP
+                "3:4": 816,   # 608x816 ≈ 0.50 MP
             }
-            input_data["height"] = aspect_to_height.get(request.aspect_ratio, 707)
+            input_data["height"] = aspect_to_height.get(request.aspect_ratio, 704)
         else:
             # Most models use aspect_ratio
             if request.aspect_ratio:
