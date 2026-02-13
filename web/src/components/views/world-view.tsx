@@ -546,6 +546,7 @@ function EntityCard({
   projectId?: string;
   onRefresh?: () => void;
 }) {
+  const { addPipelineProcess, updatePipelineProcess } = useAppStore();
   const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [imageCacheBuster, setImageCacheBuster] = useState(Date.now());
@@ -637,7 +638,20 @@ function EntityCard({
     if (!projectId || isGenerating) return;
 
     setIsGenerating(true);
+
+    // Register with sidebar job system
+    const processId = `ref-single-${entity.tag}-${Date.now()}`;
+    addPipelineProcess({
+      id: processId,
+      name: `Generate Reference: ${entity.name}`,
+      status: 'running',
+      progress: 0.1,
+      startTime: new Date(),
+    });
+
     try {
+      updatePipelineProcess(processId, { progress: 0.3, currentStage: 'Generating image' });
+
       const response = await fetchAPI<{ success: boolean; message?: string; error?: string; imagePath?: string }>(
         `/api/projects/${projectId}/references/generate`,
         {
@@ -650,6 +664,8 @@ function EntityCard({
       );
 
       if (response.success) {
+        updatePipelineProcess(processId, { progress: 0.8, currentStage: 'Loading image' });
+
         // Preload into browser cache before swapping — prevents blank flash
         if (response.imagePath) {
           const url = response.imagePath.startsWith("http")
@@ -665,13 +681,17 @@ function EntityCard({
           setLocalImageUrl(response.imagePath);
         }
         setImageCacheBuster(Date.now());
-        // Background refresh so other components stay in sync
         onRefresh?.();
+        updatePipelineProcess(processId, { status: 'complete', progress: 1, endTime: new Date() });
       } else {
-        console.error('Generation failed:', response.error || response.message);
+        const errMsg = response.error || response.message || 'Generation failed';
+        console.error('Generation failed:', errMsg);
+        updatePipelineProcess(processId, { status: 'error', error: errMsg, endTime: new Date() });
       }
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Failed to generate reference';
       console.error('Failed to generate reference:', err);
+      updatePipelineProcess(processId, { status: 'error', error: errMsg, endTime: new Date() });
     } finally {
       setIsGenerating(false);
     }

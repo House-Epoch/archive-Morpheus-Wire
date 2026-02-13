@@ -66,6 +66,15 @@ credentials.json
 
 # Temp files
 tmpclaude-*
+temp_*_b64.txt
+temp_*_decoded.txt
+C*temp_*_b64.txt
+
+# Local utility scripts (not project code)
+*.ps1
+*.bat
+format_*.txt
+list_disks.bat
 
 # Claude Code (entire directory)
 .claude/
@@ -88,6 +97,13 @@ tests/cinestage_output/
 tests/cinestage_output_batched/
 tests/image_generation/
 style_tests/
+
+# Ad-hoc test scripts and reports
+tests/*_REPORT.md
+tests/*_LOG.md
+tests/prose_samples.py
+tests/full_prose_report.py
+tests/test_morpheus_*.py
 
 # Legacy/unused
 /src/

@@ -20,6 +20,8 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
     updateCardImageUrl,
     setLucidboardSelectedId,
     lucidboardGenStatus,
+    addPipelineProcess,
+    updatePipelineProcess,
   } = useAppStore();
 
   const generatedCount = lucidboardCards.filter((c) => c.imageUrl).length;
@@ -38,13 +40,36 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
 
     // Filter to cards that don't have images yet
     const cardsToGenerate = lucidboardCards.filter((c) => !c.imageUrl);
+    const total = cardsToGenerate.length;
+
+    // Register with sidebar job system
+    const processId = `generate-all-${Date.now()}`;
+    addPipelineProcess({
+      id: processId,
+      name: `Generate All ${config.cardLabel}s`,
+      status: 'running',
+      progress: 0,
+      startTime: new Date(),
+      totalItems: total,
+      completedItems: 0,
+    });
+
+    let completed = 0;
+    let errors = 0;
 
     for (const card of cardsToGenerate) {
       // Check if cancelled
-      if (!useAppStore.getState().lucidboardGeneratingAll) break;
+      if (!useAppStore.getState().lucidboardGeneratingAll) {
+        updatePipelineProcess(processId, { status: 'cancelled', endTime: new Date() });
+        break;
+      }
 
       setLucidboardSelectedId(card.id);
       setCardGenStatus(card.id, { state: "generating" });
+      updatePipelineProcess(processId, {
+        currentStage: `Generating ${config.cardLabel.toLowerCase()}`,
+        currentItem: `${completed + 1}/${total}`,
+      });
 
       try {
         const result = await fetchAPI<GenerateFrameResponse>(
@@ -69,16 +94,35 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
             state: "error",
             error: result.error || "Generation failed",
           });
+          errors++;
         }
       } catch (err) {
         setCardGenStatus(card.id, {
           state: "error",
           error: err instanceof Error ? err.message : "Generation failed",
         });
+        errors++;
       }
+
+      completed++;
+      updatePipelineProcess(processId, {
+        progress: completed / total,
+        completedItems: completed,
+      });
     }
 
     setLucidboardGeneratingAll(false);
+
+    // Mark process complete (unless already cancelled above)
+    const proc = useAppStore.getState().pipelineProcesses.find((p) => p.id === processId);
+    if (proc?.status === 'running') {
+      updatePipelineProcess(processId, {
+        status: errors > 0 ? 'error' : 'complete',
+        progress: 1,
+        endTime: new Date(),
+        ...(errors > 0 ? { error: `${errors} of ${total} failed` } : {}),
+      });
+    }
   };
 
   const handleCancel = () => {
