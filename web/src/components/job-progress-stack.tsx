@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useAppStore, PipelineProcess, PipelineStage } from "@/lib/store";
 import { cn, fetchAPI } from "@/lib/utils";
 import { toast } from "@/components/toast";
@@ -52,14 +52,35 @@ function JobItem({
   onDismiss,
   fadingOut,
   expanded,
+  highlighted,
+  onHighlightEnd,
 }: {
   process: PipelineProcess;
   onDismiss: (id: string) => void;
   fadingOut: boolean;
   expanded: boolean;
+  highlighted: boolean;
+  onHighlightEnd: () => void;
 }) {
   const { cancelProcess, addProcessLog, currentProject } = useAppStore();
   const [cancelling, setCancelling] = useState(false);
+  const [pinging, setPinging] = useState(false);
+  const itemRef = useRef<HTMLDivElement>(null);
+
+  // Trigger ping animation when highlighted
+  useEffect(() => {
+    if (highlighted) {
+      setPinging(true);
+      // Scroll into view
+      itemRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      // Clear highlight after animation completes
+      const timer = setTimeout(() => {
+        setPinging(false);
+        onHighlightEnd();
+      }, 600);
+      return () => clearTimeout(timer);
+    }
+  }, [highlighted, onHighlightEnd]);
 
   const isActive = process.status === "running" || process.status === "initializing";
 
@@ -82,9 +103,11 @@ function JobItem({
   if (!expanded) {
     return (
       <div
+        ref={itemRef}
         className={cn(
           "flex items-center justify-center py-1 transition-all duration-300",
           fadingOut && "opacity-0",
+          pinging && "animate-job-ping",
         )}
         title={`${process.name} — ${isActive ? `${Math.round(process.progress * 100)}%` : process.status}`}
       >
@@ -96,6 +119,7 @@ function JobItem({
   // Expanded sidebar — full compact card
   return (
     <div
+      ref={itemRef}
       className={cn(
         "rounded-md overflow-hidden transition-all duration-300",
         fadingOut && "opacity-0 scale-95",
@@ -103,6 +127,7 @@ function JobItem({
         process.status === "complete" && "bg-green-500/5",
         process.status === "error" && "bg-red-500/5",
         process.status === "cancelled" && "bg-yellow-500/5",
+        pinging && "animate-job-ping ring-1 ring-primary/40",
       )}
     >
       {/* Name row */}
@@ -191,6 +216,8 @@ export function SidebarJobStack({ sidebarOpen }: { sidebarOpen: boolean }) {
     pendingEntityConfirmation,
     currentProject,
     setEntityConfirmationOpen,
+    highlightedProcessId,
+    setHighlightedProcessId,
   } = useAppStore();
 
   const pollingRefs = useRef<Map<string, NodeJS.Timeout>>(new Map());
@@ -446,6 +473,8 @@ export function SidebarJobStack({ sidebarOpen }: { sidebarOpen: boolean }) {
             onDismiss={handleDismiss}
             fadingOut={fadingIds.has(process.id)}
             expanded={sidebarOpen}
+            highlighted={highlightedProcessId === process.id}
+            onHighlightEnd={() => setHighlightedProcessId(null)}
           />
         ))}
       </div>

@@ -61,6 +61,38 @@
   animation: pulse-gentle 2s ease-in-out infinite;
 }
 
+/* Job ping: scale bounce to highlight a running job in the sidebar */
+@keyframes job-ping {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 hsl(var(--primary) / 0.4);
+  }
+  15% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 4px hsl(var(--primary) / 0.25);
+  }
+  30% {
+    transform: scale(0.97);
+    box-shadow: 0 0 0 0 hsl(var(--primary) / 0);
+  }
+  45% {
+    transform: scale(1.03);
+  }
+  60% {
+    transform: scale(0.99);
+  }
+  75% {
+    transform: scale(1.01);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-job-ping {
+  animation: job-ping 0.6s ease-out;
+}
+
 /* Modal slide-in (for Radix Dialog overlays) */
 @keyframes modal-overlay-in {
   from { opacity: 0; }

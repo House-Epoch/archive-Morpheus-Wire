@@ -115,6 +115,8 @@ interface AppState extends PersistedState {
   cancelProcess: (processId: string) => void;
   removeProcess: (processId: string) => void;
   hasRunningProcesses: () => boolean;
+  highlightedProcessId: string | null;
+  setHighlightedProcessId: (id: string | null) => void;
 
   // UI state
   setSidebarOpen: (open: boolean) => void;
@@ -234,9 +236,26 @@ export const useAppStore = create<AppState>()(
 
       // Enhanced pipeline process tracking
       pipelineProcesses: [],
-      addPipelineProcess: (process) => set((state) => ({
-        pipelineProcesses: [...state.pipelineProcesses, { ...process, logs: [], stages: [], expanded: true, lastLogIndex: 0 }]
-      })),
+      highlightedProcessId: null,
+      setHighlightedProcessId: (id) => set({ highlightedProcessId: id }),
+      addPipelineProcess: (process) => {
+        const state = get();
+        // Extract the base name (before any colon/count suffix) for duplicate detection
+        const baseName = process.name.split(":")[0].trim().toLowerCase();
+        const duplicate = state.pipelineProcesses.find(
+          (p) =>
+            (p.status === "running" || p.status === "initializing") &&
+            p.name.split(":")[0].trim().toLowerCase() === baseName
+        );
+        if (duplicate) {
+          // Don't add a new process — highlight the existing one
+          set({ highlightedProcessId: duplicate.id });
+          return;
+        }
+        set({
+          pipelineProcesses: [...state.pipelineProcesses, { ...process, logs: [], stages: [], expanded: true, lastLogIndex: 0 }]
+        });
+      },
       updatePipelineProcess: (id, updates) => set((state) => ({
         pipelineProcesses: state.pipelineProcesses.map(p =>
           p.id === id ? { ...p, ...updates } : p
