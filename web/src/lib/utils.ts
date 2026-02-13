@@ -36,6 +36,29 @@ async function getToken(): Promise<string | null> {
 }
 
 // ---------------------------------------------------------------------------
+// Handle 401 — clear Supabase session so login page won't bounce back
+// ---------------------------------------------------------------------------
+let _handlingUnauthorized = false;
+
+async function handleUnauthorized(): Promise<void> {
+  _cachedToken = null;
+  // Prevent multiple 401s from racing (e.g. parallel API calls)
+  if (_handlingUnauthorized) return;
+  _handlingUnauthorized = true;
+  try {
+    // Sign out of Supabase — clears localStorage session tokens.
+    // This is critical: without it the login page sees a stale session
+    // and immediately redirects back to /, creating an infinite loop.
+    await supabase.auth.signOut();
+  } catch {
+    // If signOut fails, still redirect — the store listener will clear state
+  }
+  if (typeof window !== "undefined") {
+    window.location.href = "/login";
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Parse error responses from FastAPI
 // ---------------------------------------------------------------------------
 function parseErrorBody(errorData: Record<string, unknown>): string {
@@ -67,12 +90,9 @@ export async function fetchAPI<T>(
     },
   });
 
-  // Handle 401 — clear cached token so next call refreshes
+  // Handle 401 — sign out fully so login page doesn't bounce back
   if (response.status === 401) {
-    _cachedToken = null;
-    if (typeof window !== "undefined") {
-      window.location.href = "/login";
-    }
+    await handleUnauthorized();
     throw new Error("Unauthorized - please sign in");
   }
 
@@ -109,11 +129,9 @@ export async function fetchAPIFormData<T>(
     },
   });
 
+  // Handle 401 — sign out fully so login page doesn't bounce back
   if (response.status === 401) {
-    _cachedToken = null;
-    if (typeof window !== "undefined") {
-      window.location.href = "/login";
-    }
+    await handleUnauthorized();
     throw new Error("Unauthorized - please sign in");
   }
 
