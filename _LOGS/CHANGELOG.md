@@ -18,6 +18,76 @@
 ## CHANGES
 
 ```
+[DATE] 2026-02-12 - Context Sync (Session: S-20260212-CONTEXT-SYNC)
+
+[P1] [MOD] [DOC] _CONTEXT/03_STATE/STATE_SNAPSHOT.md 「Synced to v3.0: Sprints 0-3 complete, actual architecture documented」
+└─ 🔗 CONTEXT-SYNC │ ◆📍
+
+[P1] [MOD] [DOC] _OPERATIONS/TODO.md 「Synced to v3.0: All Sprint 1-3 tasks marked complete, Sprint 4-5 queued」
+└─ 🔗 CONTEXT-SYNC │ ◆📍
+
+[P1] [MOD] [DOC] _CONTEXT/03_STATE/ACTIVE_FOCUS.md 「Updated to post-Sprint 3 focus」
+└─ 🔗 CONTEXT-SYNC │ ◆📍
+
+[P1] [MOD] [DOC] _SESSIONS/SESSION_HANDOFF.md 「Updated for next session cold start」
+└─ 🔗 CONTEXT-SYNC │ ◆📍
+
+[P2] [MOD] [DOC] _SESSIONS/CONVERSATION_LOG.md 「Added context sync session entry」
+└─ 🔗 CONTEXT-SYNC │ ◆📍
+
+STATS: 5 context docs updated to match codebase reality
+```
+
+```
+[DATE] 2026-02-11 to 2026-02-12 - Sprint 1-3 + Refinements (Multiple Sessions)
+
+SPRINT 1: CLEAN GREENLIGHT
+[P0] [DEL] [CODE] greenlight/pipelines/outline_generator.py 「Removed — relocating to Morpheus」
+[P0] [DEL] [CODE] greenlight/pipelines/director.py 「Removed — relocated to cinepro/」
+[P0] [DEL] [CODE] greenlight/pipelines/storyboard.py 「Removed — relocated to cinepro/」
+[P0] [DEL] [CODE] greenlight/api/production.py 「Removed old proxy — replaced by orchestration.py」
+[P0] [DEL] [CODE] greenlight/core/external_services.py 「Removed — service URLs in config.py」
+[P0] [DEL] [CODE] greenlight/core/production_transform.py 「Removed — staging in cinepro/engine.py」
+[P0] [MOD] [CODE] greenlight/api/pipelines.py 「Cleaned to world-builder + references only」
+[P0] [ADD] [CODE] greenlight/api/orchestration.py 「Production flow: produce, status, prompts, package endpoints」
+[P0] [ADD] [SQL]  supabase/migrations/007_project_phase_format.sql 「current_phase + output_format on projects」
+[P0] [MOD] [CODE] web/src/components/sidebar.tsx 「Phase-based nav: Write | World | Produce | Edit | Export」
+[P0] [MOD] [CODE] web/src/components/workspace.tsx 「Route by workspaceMode」
+[P0] [MOD] [CODE] web/src/lib/store.ts 「Phase-based state, removed old workspace modes」
+[P0] [MOD] [CODE] web/src/components/header.tsx 「Removed Quick Gen + old Produce button」
+[P0] [ADD] [CODE] web/src/components/modals/format-picker-modal.tsx 「Video / Comic / Storyboard picker」
+└─ 🔗 SPRINT-1 │ ◉📍
+
+SPRINT 2: CINEPRO AGENT (Internal Module)
+[P0] [ADD] [CODE] greenlight/cinepro/engine.py 「stage_project() orchestration」
+[P0] [ADD] [CODE] greenlight/cinepro/prompts.py 「Prompt generation templates」
+[P0] [ADD] [CODE] greenlight/cinepro/storyboard_engine.py 「Frame-based staging」
+[P0] [ADD] [CODE] greenlight/cinepro/comic_engine.py 「Page/panel staging」
+[P0] [ADD] [CODE] greenlight/cinepro/video_engine.py 「Scene-based staging」
+[P0] [ADD] [SQL]  supabase/migrations/008_staged_prompts.sql 「staged_prompts table」
+└─ 🔗 SPRINT-2 │ ◉📍
+
+SPRINT 3: LUCIDBOARD
+[P0] [ADD] [CODE] greenlight/api/generation.py 「Image generation API (Flux, z_image_turbo)」
+[P0] [ADD] [CODE] web/src/components/lucidboard/*.tsx 「Timeline, image viewer, detail panel, toolbar, prompt editor」
+[P0] [ADD] [CODE] web/src/components/views/produce-view.tsx 「Format picker → staging → lucidboard」
+[P0] [ADD] [CODE] web/src/components/job-progress-stack.tsx 「Sidebar job notification stack」
+└─ 🔗 SPRINT-3 │ ◉📍
+
+POST-SPRINT REFINEMENTS
+[P1] [MOD] [CODE] Multiple modals 「Removed all LLM/image model selectors, hardcoded z_image_turbo」
+[P0] [FIX] [CODE] greenlight/pipelines/writer.py 「Fixed world builder hallucinated characters — missing source text」
+[P1] [ADD] [SQL]  supabase/migrations/009_ingestion_source_text.sql 「Source text preservation」
+[P1] [DEL] [CODE] web/src/components/views/progress-view.tsx 「Removed — replaced by sidebar stack」
+[P1] [DEL] [CODE] web/src/components/progress-panel.tsx 「Removed — replaced by sidebar stack」
+[P1] [MOD] [CODE] greenlight/api/*.py 「Optimized live updates + API performance」
+└─ 🔗 REFINEMENTS │ ◉📍
+
+STATS: ~30 commits, 28+ files changed in last 5 commits alone (659+/1257-)
+MIGRATIONS: 007, 008, 009 applied
+```
+
+```
 [DATE] 2026-02-11 - CineProAgent + Lucidboard Production Integration (Session 8)
 
 [P0] [ADD] [CODE] greenlight/core/external_services.py 「Async httpx clients: CineProClient, LucidboardClient, QuoraClient」

@@ -631,6 +631,7 @@ function EntityCard({
 
   // Handle single reference generation using z_image_turbo
   const [localImageUrl, setLocalImageUrl] = useState<string | null>(null);
+  const [refImgLoaded, setRefImgLoaded] = useState(!!entity.imagePath);
 
   const handleGenerateReference = async () => {
     if (!projectId || isGenerating) return;
@@ -649,8 +650,18 @@ function EntityCard({
       );
 
       if (response.success) {
-        // Use the signed URL returned by backend immediately — no full reload needed
+        // Preload into browser cache before swapping — prevents blank flash
         if (response.imagePath) {
+          const url = response.imagePath.startsWith("http")
+            ? response.imagePath
+            : `${API_BASE_URL}/api/images/${encodeURIComponent(response.imagePath)}?t=${Date.now()}`;
+          await new Promise<void>((resolve) => {
+            const img = new window.Image();
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+            img.src = url;
+          });
+          setRefImgLoaded(false); // reset for fade-in
           setLocalImageUrl(response.imagePath);
         }
         setImageCacheBuster(Date.now());
@@ -689,8 +700,18 @@ function EntityCard({
       );
 
       if (result.success) {
-        // Use the signed URL returned by backend immediately
+        // Preload into browser cache before swapping
         if (result.imagePath) {
+          const url = result.imagePath.startsWith("http")
+            ? result.imagePath
+            : `${API_BASE_URL}/api/images/${encodeURIComponent(result.imagePath)}?t=${Date.now()}`;
+          await new Promise<void>((resolve) => {
+            const img = new window.Image();
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+            img.src = url;
+          });
+          setRefImgLoaded(false);
           setLocalImageUrl(result.imagePath);
         }
         setImageCacheBuster(Date.now());
@@ -731,7 +752,11 @@ function EntityCard({
                   return url.startsWith("http") ? url : `${API_BASE_URL}/api/images/${encodeURIComponent(url)}?t=${imageCacheBuster}`;
                 })()}
                 alt={entity.name}
-                className="w-full h-full object-contain bg-black"
+                onLoad={() => setRefImgLoaded(true)}
+                className={cn(
+                  "w-full h-full object-contain bg-black transition-opacity duration-200",
+                  refImgLoaded ? "opacity-100" : "opacity-0"
+                )}
               />
               <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
                 {/* Upload Button */}

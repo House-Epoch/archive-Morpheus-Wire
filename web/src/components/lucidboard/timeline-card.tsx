@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useRef, useEffect } from "react";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
@@ -23,6 +24,16 @@ export function TimelineCardItem({ card, config }: TimelineCardItemProps) {
   const isError = genStatus?.state === "error";
   const is16x9 = config.aspectRatio === "16:9";
 
+  const [thumbLoaded, setThumbLoaded] = useState(false);
+  const prevUrlRef = useRef(card.imageUrl);
+
+  useEffect(() => {
+    if (prevUrlRef.current !== card.imageUrl) {
+      prevUrlRef.current = card.imageUrl;
+      setThumbLoaded(false);
+    }
+  }, [card.imageUrl]);
+
   return (
     <button
       onClick={() => setLucidboardSelectedId(card.id)}
@@ -37,11 +48,15 @@ export function TimelineCardItem({ card, config }: TimelineCardItemProps) {
     >
       {/* Content */}
       {card.imageUrl ? (
-        // Has image — show thumbnail
+        // Has image — show thumbnail with fade-in
         <img
           src={card.imageUrl}
           alt={card.label}
-          className="w-full h-full object-cover"
+          onLoad={() => setThumbLoaded(true)}
+          className={cn(
+            "w-full h-full object-cover transition-opacity duration-150",
+            thumbLoaded ? "opacity-100" : "opacity-0"
+          )}
         />
       ) : (
         // No image — show prompt preview

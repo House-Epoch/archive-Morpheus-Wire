@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useCallback, useRef, useEffect } from "react";
 import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import type { TimelineCard, GenerateFrameResponse } from "@/lib/lucidboard-types";
@@ -22,6 +23,18 @@ export function ImageViewer({ card, projectId, runId }: ImageViewerProps) {
   const genStatus = lucidboardGenStatus[card.id];
   const isGenerating = genStatus?.state === "generating";
   const isError = genStatus?.state === "error";
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const prevUrlRef = useRef(card.imageUrl);
+
+  // Reset loaded state when URL changes (switching cards or new generation)
+  useEffect(() => {
+    if (prevUrlRef.current !== card.imageUrl) {
+      prevUrlRef.current = card.imageUrl;
+      setImgLoaded(false);
+    }
+  }, [card.imageUrl]);
+
+  const handleImgLoad = useCallback(() => setImgLoaded(true), []);
 
   const handleGenerate = async () => {
     // Flush pending prompt edit
@@ -48,6 +61,15 @@ export function ImageViewer({ card, projectId, runId }: ImageViewerProps) {
       );
 
       if (result.success && result.image_url) {
+        // Preload image into browser cache before updating state.
+        // This prevents the flash where spinner disappears but image
+        // hasn't loaded yet — the swap is now atomic.
+        await new Promise<void>((resolve) => {
+          const img = new window.Image();
+          img.onload = () => resolve();
+          img.onerror = () => resolve(); // still swap on error — fallback to broken img
+          img.src = result.image_url!;
+        });
         updateCardImageUrl(card.id, result.image_url, result.model_used);
         setCardGenStatus(card.id, {
           state: "complete",
@@ -103,11 +125,21 @@ export function ImageViewer({ card, projectId, runId }: ImageViewerProps) {
 
   // State 3: Has image — show it with re-generate overlay on hover
   return (
-    <div className="h-full relative group">
+    <div className="h-full relative group bg-black/20">
+      {/* Subtle loading pulse until image bytes arrive */}
+      {!imgLoaded && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground/40" />
+        </div>
+      )}
       <img
         src={card.imageUrl!}
         alt={card.label}
-        className="w-full h-full object-contain bg-black/20"
+        onLoad={handleImgLoad}
+        className={cn(
+          "w-full h-full object-contain transition-opacity duration-200",
+          imgLoaded ? "opacity-100" : "opacity-0"
+        )}
       />
 
       {/* Hover overlay with re-generate */}

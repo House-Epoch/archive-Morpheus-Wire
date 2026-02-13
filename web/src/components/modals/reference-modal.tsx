@@ -8,6 +8,22 @@ import { fetchAPI, fetchAPIFormData, cn, API_BASE_URL } from '@/lib/utils';
 import { useAppStore } from '@/lib/store';
 import { toast } from '@/components/toast';
 
+/** Gallery image with fade-in on load */
+function GalleryImg({ src, alt }: { src: string; alt: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <img
+      src={src}
+      alt={alt}
+      onLoad={() => setLoaded(true)}
+      className={cn(
+        "w-full h-full object-contain transition-opacity duration-200",
+        loaded ? "opacity-100" : "opacity-0"
+      )}
+    />
+  );
+}
+
 interface ReferenceImage {
   path: string;
   name: string;
@@ -618,10 +634,9 @@ export function ReferenceModal({
                     >
                       {/* Image */}
                       <div className="aspect-square relative bg-black">
-                        <img
+                        <GalleryImg
                           src={`${API_BASE_URL}/api/images/${encodeURIComponent(image.path)}`}
                           alt={image.name}
-                          className="w-full h-full object-contain"
                         />
                         {image.isKey && (
                           <div className="absolute top-2 left-2 px-2 py-1 bg-yellow-500 text-black text-xs font-bold rounded">
