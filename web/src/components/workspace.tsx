@@ -6,7 +6,6 @@ import { WorldView } from "./views/world-view";
 import { ProduceView } from "./views/produce-view";
 import { ProjectCardsView } from "./views/project-cards-view";
 import { NewProjectModal, IngestionModal, EntityConfirmationModal } from "./modals";
-import { PipelineStepper } from "./pipeline-stepper";
 import { TabLandingPage } from "./tab-landing-page";
 
 export function Workspace() {
@@ -65,9 +64,6 @@ export function Workspace() {
           <TabLandingPage tab="export" key={`export-${viewKeyRef.current}`} />
         )}
       </div>
-
-      {/* Pipeline Stepper Notification Widget */}
-      <PipelineStepper />
 
       {/* Ingestion Modals - triggered from landing pages */}
       <IngestionModal

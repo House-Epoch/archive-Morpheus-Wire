@@ -3,6 +3,7 @@
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { SidebarJobStack } from "@/components/job-progress-stack";
+import { PipelineStepper } from "@/components/pipeline-stepper";
 import {
   PenLine,
   Globe,
@@ -158,14 +159,8 @@ export function Sidebar() {
       {/* Job Progress Stack */}
       <SidebarJobStack sidebarOpen={sidebarOpen} />
 
-      {/* Footer */}
-      <div className="p-3 border-t border-border">
-        {sidebarOpen && (
-          <div className="text-xs text-muted-foreground">
-            Project Greenlight v2
-          </div>
-        )}
-      </div>
+      {/* Pipeline Progress Stepper */}
+      <PipelineStepper sidebarOpen={sidebarOpen} />
     </aside>
   );
 }
