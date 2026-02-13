@@ -57,7 +57,7 @@ export function Timeline({ config }: TimelineProps) {
   return (
     <div className="h-full flex flex-col">
       {/* Layer label */}
-      <div className="flex items-center gap-1.5 px-4 pt-2 pb-1">
+      <div className="flex items-center gap-1.5 px-3 pt-1.5 pb-0.5">
         <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
           {config.layers[0]} Layer
         </span>
@@ -69,7 +69,7 @@ export function Timeline({ config }: TimelineProps) {
       {/* Scrollable timeline */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-x-auto overflow-y-hidden px-4 pb-2"
+        className="flex-1 overflow-x-auto overflow-y-hidden px-3 pb-1"
       >
         <div className="flex items-start gap-1 h-full">
           {groups.map((group, gi) => (

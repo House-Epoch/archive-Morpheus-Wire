@@ -83,7 +83,7 @@ export function PromptEditor({ card, projectId, runId, config }: PromptEditorPro
   }, []);
 
   return (
-    <div className="p-4 space-y-3">
+    <div className="p-3 space-y-2">
       {/* Card label */}
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">{card.label}</h3>

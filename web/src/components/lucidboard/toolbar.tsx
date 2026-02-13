@@ -55,9 +55,15 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
       completedItems: 0,
     });
 
-    let completed = 0;
+    let prestaged = 0;
+    let refined = 0;
     let errors = 0;
 
+    // Track background refinement promises
+    const refinementPromises: Promise<void>[] = [];
+
+    // ── PHASE 1: Run all z_image_turbo prestages ahead ──
+    // Refinements fire in the background as each prestage completes
     for (const card of cardsToGenerate) {
       // Check if cancelled
       if (!useAppStore.getState().lucidboardGeneratingAll) {
@@ -68,11 +74,11 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
       setLucidboardSelectedId(card.id);
 
       try {
-        // ── PASS 1: Fast prestage with z_image_turbo (0.5 MP) ──
+        // ── Fast prestage with z_image_turbo (0.5 MP) ──
         setCardGenStatus(card.id, { state: "prestaging" });
         updatePipelineProcess(processId, {
           currentStage: `Prestaging ${config.cardLabel.toLowerCase()}`,
-          currentItem: `${completed + 1}/${total}`,
+          currentItem: `${prestaged + 1}/${total}`,
         });
 
         const prestageResult = await fetchAPI<GenerateFrameResponse>(
@@ -94,16 +100,15 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
             error: prestageResult.error || "Prestage generation failed",
           });
           errors++;
-          completed++;
+          prestaged++;
           updatePipelineProcess(processId, {
-            progress: completed / total,
-            completedItems: completed,
+            progress: prestaged / (total * 2),
+            completedItems: prestaged,
           });
           continue;
         }
 
-        // Show prestage image immediately with yellow highlight
-        // Preload into browser cache first
+        // Show prestage image immediately
         await new Promise<void>((resolve) => {
           const img = new window.Image();
           img.onload = () => resolve();
@@ -116,66 +121,82 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
           prestageUrl: prestageResult.image_url,
         });
 
-        // Check if cancelled between passes
-        if (!useAppStore.getState().lucidboardGeneratingAll) {
-          updatePipelineProcess(processId, { status: 'cancelled', endTime: new Date() });
-          break;
-        }
-
-        // ── PASS 2: Refine with flux_2_pro + references + source frame ──
+        prestaged++;
         updatePipelineProcess(processId, {
-          currentStage: `Refining ${config.cardLabel.toLowerCase()}`,
-          currentItem: `${completed + 1}/${total}`,
+          progress: prestaged / (total * 2),
+          completedItems: prestaged,
+          currentStage: `Prestaging ${config.cardLabel.toLowerCase()}`,
+          currentItem: `${prestaged}/${total} prestaged`,
         });
 
-        const refineResult = await fetchAPI<GenerateFrameResponse>(
-          `/api/projects/${projectId}/produce/${runId}/generate`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              item_path: card.itemPath,
-              model: "flux_2_pro",
-              comic_prefix: isComic,
-              source_frame_url: prestageResult.image_url,
-            }),
-          }
-        );
+        // ── Fire refinement in background — runs concurrently with next prestage ──
+        const refinePromise = (async () => {
+          try {
+            const refineResult = await fetchAPI<GenerateFrameResponse>(
+              `/api/projects/${projectId}/produce/${runId}/generate`,
+              {
+                method: "POST",
+                body: JSON.stringify({
+                  item_path: card.itemPath,
+                  model: "flux_2_pro",
+                  comic_prefix: isComic,
+                  source_frame_url: prestageResult.image_url,
+                }),
+              }
+            );
 
-        if (refineResult.success && refineResult.image_url) {
-          // Preload refined image before swapping
-          await new Promise<void>((resolve) => {
-            const img = new window.Image();
-            img.onload = () => resolve();
-            img.onerror = () => resolve();
-            img.src = refineResult.image_url!;
+            if (refineResult.success && refineResult.image_url) {
+              await new Promise<void>((resolve) => {
+                const img = new window.Image();
+                img.onload = () => resolve();
+                img.onerror = () => resolve();
+                img.src = refineResult.image_url!;
+              });
+              useAppStore.getState().updateCardImageUrl(card.id, refineResult.image_url, refineResult.model_used);
+              useAppStore.getState().setCardGenStatus(card.id, {
+                state: "complete",
+                generationTimeMs: (prestageResult.generation_time_ms || 0) + (refineResult.generation_time_ms || 0),
+              });
+            } else {
+              useAppStore.getState().setCardGenStatus(card.id, {
+                state: "error",
+                error: `Refinement failed: ${refineResult.error || "Unknown error"} (prestage image kept)`,
+              });
+              errors++;
+            }
+          } catch (err) {
+            useAppStore.getState().setCardGenStatus(card.id, {
+              state: "error",
+              error: err instanceof Error ? err.message : "Refinement failed",
+            });
+            errors++;
+          }
+          refined++;
+          updatePipelineProcess(processId, {
+            progress: (prestaged + refined) / (total * 2),
+            currentStage: `Refining ${config.cardLabel.toLowerCase()}`,
+            currentItem: `${refined}/${total} refined`,
           });
-          updateCardImageUrl(card.id, refineResult.image_url, refineResult.model_used);
-          setCardGenStatus(card.id, {
-            state: "complete",
-            generationTimeMs: (prestageResult.generation_time_ms || 0) + (refineResult.generation_time_ms || 0),
-          });
-        } else {
-          // Refinement failed but prestage succeeded — keep prestage image, mark error
-          setCardGenStatus(card.id, {
-            state: "error",
-            error: `Refinement failed: ${refineResult.error || "Unknown error"} (prestage image kept)`,
-          });
-          errors++;
-        }
+        })();
+
+        refinementPromises.push(refinePromise);
+
       } catch (err) {
         setCardGenStatus(card.id, {
           state: "error",
           error: err instanceof Error ? err.message : "Generation failed",
         });
         errors++;
+        prestaged++;
       }
-
-      completed++;
-      updatePipelineProcess(processId, {
-        progress: completed / total,
-        completedItems: completed,
-      });
     }
+
+    // ── PHASE 2: Wait for all background refinements to finish ──
+    updatePipelineProcess(processId, {
+      currentStage: `Finishing refinements`,
+      currentItem: `${refined}/${total} refined`,
+    });
+    await Promise.all(refinementPromises);
 
     setLucidboardGeneratingAll(false);
 

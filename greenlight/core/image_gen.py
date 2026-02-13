@@ -257,9 +257,12 @@ class ImageGenerator:
             if request.aspect_ratio:
                 input_data["aspect_ratio"] = request.aspect_ratio
 
-        # Add seed - use provided seed or generate random one for variation
-        # This ensures each generation is unique unless explicitly seeded
-        seed = request.seed if request.seed is not None else random.randint(0, 2147483647)
+        # Add seed - z_image_turbo locked to fixed seed for consistency,
+        # other models use provided seed or generate random one for variation
+        if request.model == ImageModel.Z_IMAGE_TURBO:
+            seed = 333666999
+        else:
+            seed = request.seed if request.seed is not None else random.randint(0, 2147483647)
         input_data["seed"] = seed
         logger.debug(f"Using seed: {seed}")
 

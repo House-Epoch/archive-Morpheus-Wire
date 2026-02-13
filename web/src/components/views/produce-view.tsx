@@ -51,6 +51,47 @@ export function ProduceView() {
   const [formatPickerOpen, setFormatPickerOpen] = useState(false);
   const [lucidboardReady, setLucidboardReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [isCheckingRuns, setIsCheckingRuns] = useState(false);
+
+  // Auto-restore: check backend for existing production runs when arriving with no active run
+  useEffect(() => {
+    if (productionRunId || !currentProject || isCheckingRuns) return;
+
+    let cancelled = false;
+
+    async function checkExistingRuns() {
+      setIsCheckingRuns(true);
+      try {
+        const data = await fetchAPI<{ runs: Array<{
+          id: string;
+          status: string;
+          generation_config?: { format?: string };
+        }> }>(
+          `/api/projects/${currentProject!.id}/produce/runs`
+        );
+
+        if (cancelled) return;
+
+        // Find the most recent usable run (not errored)
+        const usableRun = (data.runs || []).find(
+          (r) => r.status === "staged" || r.status === "complete" ||
+                 r.status === "staging" || r.status === "initializing"
+        );
+
+        if (usableRun) {
+          setProductionRunId(usableRun.id);
+          setProductionFormat(usableRun.generation_config?.format || null);
+        }
+      } catch {
+        // No runs found or API error — stay on onboarding screen
+      } finally {
+        if (!cancelled) setIsCheckingRuns(false);
+      }
+    }
+
+    checkExistingRuns();
+    return () => { cancelled = true; };
+  }, [currentProject, productionRunId, isCheckingRuns, setProductionRunId, setProductionFormat]);
 
   const pollStatus = useCallback(async () => {
     if (!currentProject || !productionRunId) return;
@@ -144,8 +185,17 @@ export function ProduceView() {
 
   const FormatIcon = formatIcon;
 
-  // No active production run — show enhanced start state
+  // No active production run — show loading spinner or onboarding
   if (!productionRunId) {
+    // Still checking backend for existing runs — show spinner to prevent flash
+    if (isCheckingRuns) {
+      return (
+        <div className="flex-1 flex items-center justify-center animate-view-fade-in">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </div>
+      );
+    }
+
     const hasWorld = currentProject?.has_world_config ?? false;
     const hasPitch = currentProject?.has_pitch ?? false;
 
