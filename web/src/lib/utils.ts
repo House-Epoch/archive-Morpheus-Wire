@@ -129,3 +129,28 @@ export async function fetchAPIFormData<T>(
 
   return response.json();
 }
+
+/**
+ * Convert a Supabase signed storage URL to a resized thumbnail URL.
+ *
+ * Supabase supports image transforms via the `render/image/sign` endpoint.
+ * Input:  .../storage/v1/object/sign/{bucket}/{path}?token=xxx
+ * Output: .../storage/v1/render/image/sign/{bucket}/{path}?token=xxx&width=W&height=H&resize=cover
+ *
+ * Falls back to the original URL if it's not a Supabase signed URL.
+ */
+export function getThumbnailUrl(
+  url: string,
+  width: number,
+  height: number,
+): string {
+  if (!url) return url;
+  // Only transform Supabase signed object URLs
+  if (!url.includes("/storage/v1/object/sign/")) return url;
+  const transformed = url.replace(
+    "/storage/v1/object/sign/",
+    "/storage/v1/render/image/sign/",
+  );
+  const sep = transformed.includes("?") ? "&" : "?";
+  return `${transformed}${sep}width=${width}&height=${height}&resize=cover&quality=60`;
+}

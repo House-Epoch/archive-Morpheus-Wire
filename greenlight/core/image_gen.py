@@ -123,6 +123,7 @@ class ImageRequest:
     source_image: Optional[Path] = None  # Image to edit (for inpainting/editing)
     edit_instruction: Optional[str] = None  # Specific edit instruction
     resolution: str = "2K"  # For Nano Banana Pro: "1K", "2K", "4K"
+    low_res: bool = False  # Generate at 0.5 MP for fast prestaging
 
 
 @dataclass
@@ -241,16 +242,15 @@ class ImageGenerator:
         # Handle model-specific parameters
         if request.model == ImageModel.Z_IMAGE_TURBO:
             # Z-Image-Turbo uses height parameter instead of aspect_ratio
-            # Convert aspect ratio to height (width is auto-calculated)
-            # Note: Z-Image-Turbo is primarily used for reference images (1:1 portraits)
+            # All z_image_turbo outputs target 0.5 MP (~500k pixels)
             aspect_to_height = {
-                "1:1": 768,
-                "16:9": 576,
-                "9:16": 1024,
-                "4:3": 672,
-                "3:4": 896,
+                "1:1": 707,   # 707x707 ≈ 0.5 MP
+                "16:9": 530,  # 942x530 ≈ 0.5 MP
+                "9:16": 942,  # 530x942 ≈ 0.5 MP
+                "4:3": 612,   # 816x612 ≈ 0.5 MP
+                "3:4": 816,   # 612x816 ≈ 0.5 MP
             }
-            input_data["height"] = aspect_to_height.get(request.aspect_ratio, 768)
+            input_data["height"] = aspect_to_height.get(request.aspect_ratio, 707)
         else:
             # Most models use aspect_ratio
             if request.aspect_ratio:

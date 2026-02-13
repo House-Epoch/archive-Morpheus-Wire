@@ -46,6 +46,7 @@ export function DetailPanel({ projectId, runId, config }: DetailPanelProps) {
           card={selectedCard}
           projectId={projectId}
           runId={runId}
+          config={config}
         />
       </div>
     </div>

@@ -26,6 +26,7 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
 
   const generatedCount = lucidboardCards.filter((c) => c.imageUrl).length;
   const totalCount = lucidboardCards.length;
+  const isComic = config.format === "comic";
 
   const handleGenerateAll = async () => {
     if (lucidboardGeneratingAll) return;
@@ -65,34 +66,99 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
       }
 
       setLucidboardSelectedId(card.id);
-      setCardGenStatus(card.id, { state: "generating" });
-      updatePipelineProcess(processId, {
-        currentStage: `Generating ${config.cardLabel.toLowerCase()}`,
-        currentItem: `${completed + 1}/${total}`,
-      });
 
       try {
-        const result = await fetchAPI<GenerateFrameResponse>(
+        // ── PASS 1: Fast prestage with z_image_turbo (0.5 MP) ──
+        setCardGenStatus(card.id, { state: "prestaging" });
+        updatePipelineProcess(processId, {
+          currentStage: `Prestaging ${config.cardLabel.toLowerCase()}`,
+          currentItem: `${completed + 1}/${total}`,
+        });
+
+        const prestageResult = await fetchAPI<GenerateFrameResponse>(
           `/api/projects/${projectId}/produce/${runId}/generate`,
           {
             method: "POST",
             body: JSON.stringify({
               item_path: card.itemPath,
               model: "z_image_turbo",
+              low_res: true,
+              comic_prefix: isComic,
             }),
           }
         );
 
-        if (result.success && result.image_url) {
-          updateCardImageUrl(card.id, result.image_url, result.model_used);
-          setCardGenStatus(card.id, {
-            state: "complete",
-            generationTimeMs: result.generation_time_ms,
-          });
-        } else {
+        if (!prestageResult.success || !prestageResult.image_url) {
           setCardGenStatus(card.id, {
             state: "error",
-            error: result.error || "Generation failed",
+            error: prestageResult.error || "Prestage generation failed",
+          });
+          errors++;
+          completed++;
+          updatePipelineProcess(processId, {
+            progress: completed / total,
+            completedItems: completed,
+          });
+          continue;
+        }
+
+        // Show prestage image immediately with yellow highlight
+        // Preload into browser cache first
+        await new Promise<void>((resolve) => {
+          const img = new window.Image();
+          img.onload = () => resolve();
+          img.onerror = () => resolve();
+          img.src = prestageResult.image_url!;
+        });
+        updateCardImageUrl(card.id, prestageResult.image_url, "z_image_turbo (prestage)");
+        setCardGenStatus(card.id, {
+          state: "refining",
+          prestageUrl: prestageResult.image_url,
+        });
+
+        // Check if cancelled between passes
+        if (!useAppStore.getState().lucidboardGeneratingAll) {
+          updatePipelineProcess(processId, { status: 'cancelled', endTime: new Date() });
+          break;
+        }
+
+        // ── PASS 2: Refine with flux_2_pro + references + source frame ──
+        updatePipelineProcess(processId, {
+          currentStage: `Refining ${config.cardLabel.toLowerCase()}`,
+          currentItem: `${completed + 1}/${total}`,
+        });
+
+        const refineResult = await fetchAPI<GenerateFrameResponse>(
+          `/api/projects/${projectId}/produce/${runId}/generate`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              item_path: card.itemPath,
+              model: "flux_2_pro",
+              comic_prefix: isComic,
+              source_frame_url: prestageResult.image_url,
+            }),
+          }
+        );
+
+        if (refineResult.success && refineResult.image_url) {
+          // Preload refined image before swapping
+          await new Promise<void>((resolve) => {
+            const img = new window.Image();
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+            img.src = refineResult.image_url!;
+          });
+          updateCardImageUrl(card.id, refineResult.image_url, refineResult.model_used);
+          setCardGenStatus(card.id, {
+            state: "complete",
+            generationTimeMs: (prestageResult.generation_time_ms || 0) + (refineResult.generation_time_ms || 0),
+          });
+        } else {
+          // Refinement failed but prestage succeeded — keep prestage image, mark error
+          setCardGenStatus(card.id, {
+            state: "error",
+            error: `Refinement failed: ${refineResult.error || "Unknown error"} (prestage image kept)`,
           });
           errors++;
         }

@@ -63,12 +63,13 @@ export interface TimelineCard {
 }
 
 // Generation state
-export type CardGenState = "idle" | "generating" | "complete" | "error";
+export type CardGenState = "idle" | "generating" | "prestaging" | "refining" | "complete" | "error";
 
 export interface CardGenStatus {
   state: CardGenState;
   error?: string;
   generationTimeMs?: number;
+  prestageUrl?: string; // z_image_turbo fast preview URL
 }
 
 // API response types

@@ -536,6 +536,20 @@ function EntityGrid({
   columns?: number;
 }) {
   const Icon = getEntityIcon(tabType);
+  const [currentPage, setCurrentPage] = useState(0);
+
+  // Items per page based on grid columns (2 rows per page)
+  const itemsPerPage = columns * 2;
+  const totalPages = Math.ceil(entities.length / itemsPerPage);
+  const paginatedEntities = entities.slice(
+    currentPage * itemsPerPage,
+    (currentPage + 1) * itemsPerPage
+  );
+
+  // Reset page when tab changes or entities change
+  useEffect(() => {
+    setCurrentPage(0);
+  }, [tabType, entities.length]);
 
   // Map column count to Tailwind grid classes
   const gridColsClass = {
@@ -572,11 +586,11 @@ function EntityGrid({
   }
 
   return (
-    <div className="flex-1 overflow-hidden">
-      <ScrollArea.Root className="h-full">
+    <div className="flex-1 overflow-hidden flex flex-col">
+      <ScrollArea.Root className="flex-1">
         <ScrollArea.Viewport className="h-full w-full">
           <div className={cn("grid gap-4 p-4", gridColsClass)}>
-            {entities.map((entity) => (
+            {paginatedEntities.map((entity) => (
               <EntityCard
                 key={entity.tag}
                 entity={entity}
@@ -593,6 +607,83 @@ function EntityGrid({
           <ScrollArea.Thumb className="flex-1 bg-muted-foreground rounded-full" />
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
+
+      {/* Pagination Controls */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-2 px-4 py-3 border-t border-border bg-card/50">
+          <button
+            onClick={() => setCurrentPage(0)}
+            disabled={currentPage === 0}
+            className="px-2 py-1 text-xs rounded hover:bg-secondary transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            First
+          </button>
+          <button
+            onClick={() => setCurrentPage(Math.max(0, currentPage - 1))}
+            disabled={currentPage === 0}
+            className="px-2.5 py-1 text-xs rounded hover:bg-secondary transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            ‹ Prev
+          </button>
+
+          {/* Page numbers */}
+          <div className="flex items-center gap-1">
+            {Array.from({ length: totalPages }, (_, i) => i).map((page) => {
+              // Show first, last, current, and neighbors
+              const showPage =
+                page === 0 ||
+                page === totalPages - 1 ||
+                Math.abs(page - currentPage) <= 1;
+              const showEllipsis =
+                !showPage &&
+                (page === 1 && currentPage > 2) ||
+                (page === totalPages - 2 && currentPage < totalPages - 3);
+
+              if (!showPage && !showEllipsis) return null;
+              if (showEllipsis) {
+                return (
+                  <span key={page} className="px-1 text-xs text-muted-foreground">
+                    …
+                  </span>
+                );
+              }
+              return (
+                <button
+                  key={page}
+                  onClick={() => setCurrentPage(page)}
+                  className={cn(
+                    "w-7 h-7 text-xs rounded transition-colors",
+                    page === currentPage
+                      ? "bg-primary text-primary-foreground"
+                      : "hover:bg-secondary text-muted-foreground"
+                  )}
+                >
+                  {page + 1}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            onClick={() => setCurrentPage(Math.min(totalPages - 1, currentPage + 1))}
+            disabled={currentPage >= totalPages - 1}
+            className="px-2.5 py-1 text-xs rounded hover:bg-secondary transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            Next ›
+          </button>
+          <button
+            onClick={() => setCurrentPage(totalPages - 1)}
+            disabled={currentPage >= totalPages - 1}
+            className="px-2 py-1 text-xs rounded hover:bg-secondary transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+          >
+            Last
+          </button>
+
+          <span className="text-[10px] text-muted-foreground ml-2">
+            {currentPage * itemsPerPage + 1}–{Math.min((currentPage + 1) * itemsPerPage, entities.length)} of {entities.length}
+          </span>
+        </div>
+      )}
     </div>
   );
 }

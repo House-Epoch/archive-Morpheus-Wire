@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useAppStore } from "@/lib/store";
-import { cn } from "@/lib/utils";
+import { cn, getThumbnailUrl } from "@/lib/utils";
 import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
 import { Loader2, AlertCircle, Camera } from "lucide-react";
 
@@ -21,8 +21,16 @@ export function TimelineCardItem({ card, config }: TimelineCardItemProps) {
   const isSelected = lucidboardSelectedId === card.id;
   const genStatus = lucidboardGenStatus[card.id];
   const isGenerating = genStatus?.state === "generating";
+  const isPrestaging = genStatus?.state === "prestaging";
+  const isRefining = genStatus?.state === "refining";
   const isError = genStatus?.state === "error";
+  const isWorking = isGenerating || isPrestaging || isRefining;
   const is16x9 = config.aspectRatio === "16:9";
+
+  // Thumbnail pixel dimensions for proxy
+  const thumbW = is16x9 ? 320 : 192; // 2x for retina
+  const thumbH = is16x9 ? 180 : 256;
+  const thumbSrc = card.imageUrl ? getThumbnailUrl(card.imageUrl, thumbW, thumbH) : null;
 
   const [thumbLoaded, setThumbLoaded] = useState(false);
   const prevUrlRef = useRef(card.imageUrl);
@@ -41,16 +49,18 @@ export function TimelineCardItem({ card, config }: TimelineCardItemProps) {
         "relative rounded-md overflow-hidden border-2 transition-all flex-shrink-0",
         "hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         is16x9 ? "w-[160px] h-[90px]" : "w-[96px] h-[128px]",
-        isSelected
-          ? "border-primary ring-1 ring-primary/30"
-          : "border-border/50",
+        (isPrestaging || isRefining)
+          ? "border-yellow-500 ring-1 ring-yellow-500/30"
+          : isSelected
+            ? "border-primary ring-1 ring-primary/30"
+            : "border-border/50",
       )}
     >
       {/* Content */}
-      {card.imageUrl ? (
-        // Has image — show thumbnail with fade-in
+      {thumbSrc ? (
+        // Has image — show thumbnail with fade-in (proxy-resized)
         <img
-          src={card.imageUrl}
+          src={thumbSrc}
           alt={card.label}
           onLoad={() => setThumbLoaded(true)}
           className={cn(
@@ -70,10 +80,21 @@ export function TimelineCardItem({ card, config }: TimelineCardItemProps) {
         </div>
       )}
 
-      {/* Generating spinner overlay */}
+      {/* Generating / prestaging spinner overlay */}
+      {isPrestaging && !card.imageUrl && (
+        <div className="absolute inset-0 bg-yellow-500/10 flex items-center justify-center">
+          <Loader2 className="h-5 w-5 animate-spin text-yellow-400" />
+        </div>
+      )}
       {isGenerating && (
         <div className="absolute inset-0 bg-background/60 flex items-center justify-center">
           <Loader2 className="h-5 w-5 animate-spin text-primary" />
+        </div>
+      )}
+      {/* Refining badge overlay */}
+      {isRefining && (
+        <div className="absolute bottom-0 left-0 right-0 bg-yellow-500/80 px-1 py-0.5 text-center">
+          <span className="text-[7px] font-medium text-black">REFINING</span>
         </div>
       )}
 
