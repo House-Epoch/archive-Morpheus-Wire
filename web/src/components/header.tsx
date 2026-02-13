@@ -4,8 +4,8 @@ import { useState, useEffect, useRef } from "react";
 import { cn, fetchAPI } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
-import { MessageSquare, Settings, FolderPlus, ChevronDown, Upload, X, LogOut, User, Shield } from "lucide-react";
-import { NewProjectModal, IngestionModal, EntityConfirmationModal } from "@/components/modals";
+import { MessageSquare, Settings, FolderPlus, ChevronDown, X, LogOut, User, Shield } from "lucide-react";
+import { NewProjectModal } from "@/components/modals";
 import { checkAdminStatus } from "@/lib/admin";
 
 interface Project {
@@ -30,8 +30,6 @@ export function Header() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const [ingestionOpen, setIngestionOpen] = useState(false);
-  const [entityConfirmOpen, setEntityConfirmOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -40,11 +38,6 @@ export function Header() {
   useEffect(() => {
     loadProjects();
     checkAdminStatus().then((s) => setIsAdmin(s.is_admin));
-
-    // Listen for ingestion modal open events from landing pages
-    const handleOpenIngestion = () => setIngestionOpen(true);
-    window.addEventListener("greenlight:open-ingestion", handleOpenIngestion);
-    return () => window.removeEventListener("greenlight:open-ingestion", handleOpenIngestion);
   }, []);
 
   // Close dropdowns when clicking outside
@@ -89,7 +82,7 @@ export function Header() {
   };
 
   return (
-    <header className="h-12 bg-card border-b border-border flex items-center justify-between px-4">
+    <header className="h-12 bg-card border-b border-border flex items-center justify-between px-4 shrink-0">
       {/* Left: Logo + Project Selector */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">
@@ -169,23 +162,6 @@ export function Header() {
         </div>
       </div>
 
-      {/* Center: Ingest Button */}
-      <div className="flex items-center gap-2">
-        <button
-          onClick={() => setIngestionOpen(true)}
-          disabled={!currentProject}
-          className={cn(
-            "flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-medium transition-colors",
-            currentProject
-              ? "bg-purple-600 hover:bg-purple-700 text-white"
-              : "bg-muted text-muted-foreground cursor-not-allowed"
-          )}
-        >
-          <Upload className="h-3.5 w-3.5" />
-          Ingest
-        </button>
-      </div>
-
       {/* Right: Actions */}
       <div className="flex items-center gap-2">
         {/* Settings */}
@@ -259,22 +235,6 @@ export function Header() {
         onOpenChange={setNewProjectOpen}
         onProjectCreated={() => {
           loadProjects();
-          setIngestionOpen(true);
-        }}
-      />
-      <IngestionModal
-        open={ingestionOpen}
-        onOpenChange={setIngestionOpen}
-        onIngestionComplete={() => {
-          setIngestionOpen(false);
-          setEntityConfirmOpen(true);
-        }}
-      />
-      <EntityConfirmationModal
-        open={entityConfirmOpen}
-        onOpenChange={setEntityConfirmOpen}
-        onConfirmComplete={() => {
-          setEntityConfirmOpen(false);
         }}
       />
     </header>

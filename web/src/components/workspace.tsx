@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useAppStore } from "@/lib/store";
 import { WorldView } from "./views/world-view";
 import { ProduceView } from "./views/produce-view";
 import { ProjectCardsView } from "./views/project-cards-view";
-import { NewProjectModal, IngestionModal } from "./modals";
+import { NewProjectModal, IngestionModal, EntityConfirmationModal } from "./modals";
 import { PipelineStepper } from "./pipeline-stepper";
 import { TabLandingPage } from "./tab-landing-page";
 
@@ -13,6 +13,14 @@ export function Workspace() {
   const { workspaceMode, currentProject } = useAppStore();
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [ingestionOpen, setIngestionOpen] = useState(false);
+  const [entityConfirmOpen, setEntityConfirmOpen] = useState(false);
+
+  // Listen for ingestion modal open events from landing pages
+  useEffect(() => {
+    const handleOpenIngestion = () => setIngestionOpen(true);
+    window.addEventListener("greenlight:open-ingestion", handleOpenIngestion);
+    return () => window.removeEventListener("greenlight:open-ingestion", handleOpenIngestion);
+  }, []);
 
   // Increment key every time we switch TO a view so it remounts fresh
   // This ensures WorldView refetches data when returning from Progress
@@ -60,6 +68,23 @@ export function Workspace() {
 
       {/* Pipeline Stepper Notification Widget */}
       <PipelineStepper />
+
+      {/* Ingestion Modals - triggered from landing pages */}
+      <IngestionModal
+        open={ingestionOpen}
+        onOpenChange={setIngestionOpen}
+        onIngestionComplete={() => {
+          setIngestionOpen(false);
+          setEntityConfirmOpen(true);
+        }}
+      />
+      <EntityConfirmationModal
+        open={entityConfirmOpen}
+        onOpenChange={setEntityConfirmOpen}
+        onConfirmComplete={() => {
+          setEntityConfirmOpen(false);
+        }}
+      />
     </main>
   );
 }
