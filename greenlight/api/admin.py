@@ -30,6 +30,11 @@ class AddAdminRequest(BaseModel):
     role: str = "admin"  # 'admin' or 'super_admin'
 
 
+class AddWhitelistRequest(BaseModel):
+    emails: list[str]
+    note: str = ""
+
+
 # ─── Admin Check (no 403, used by frontend) ──────────────────────────────────
 
 
@@ -747,5 +752,88 @@ async def remove_admin(
         raise HTTPException(status_code=400, detail="Cannot remove yourself as admin")
 
     client.table("admin_users").delete().eq("id", admin_id).execute()
+
+    return {"success": True, "removed_email": record.data["email"]}
+
+
+# ─── Email Whitelist Management ──────────────────────────────────────────────
+
+
+@router.get("/whitelist")
+async def list_whitelist(admin: UserContext = Depends(require_admin)):
+    """List all approved emails in the whitelist."""
+    client = get_admin_client()
+
+    result = (
+        client.table("approved_emails")
+        .select("*")
+        .order("created_at", desc=False)
+        .execute()
+    )
+
+    return {"emails": result.data or []}
+
+
+@router.post("/whitelist")
+async def add_to_whitelist(
+    request: AddWhitelistRequest,
+    admin: UserContext = Depends(require_admin),
+):
+    """Add one or more emails to the approved whitelist."""
+    client = get_admin_client()
+
+    if not request.emails:
+        raise HTTPException(status_code=400, detail="At least one email is required")
+
+    added = []
+    skipped = []
+
+    for email_raw in request.emails:
+        email = email_raw.strip().lower()
+        if not email:
+            continue
+
+        try:
+            result = (
+                client.table("approved_emails")
+                .upsert(
+                    {
+                        "email": email,
+                        "added_by": admin.user_id,
+                        "note": request.note,
+                    },
+                    on_conflict="email",
+                )
+                .execute()
+            )
+            if result.data:
+                added.append(email)
+        except Exception:
+            skipped.append(email)
+
+    return {"success": True, "added": added, "skipped": skipped}
+
+
+@router.delete("/whitelist/{entry_id}")
+async def remove_from_whitelist(
+    entry_id: str,
+    admin: UserContext = Depends(require_admin),
+):
+    """Remove an email from the approved whitelist."""
+    client = get_admin_client()
+
+    # Verify the entry exists
+    record = (
+        client.table("approved_emails")
+        .select("id, email")
+        .eq("id", entry_id)
+        .maybe_single()
+        .execute()
+    )
+
+    if not record.data:
+        raise HTTPException(status_code=404, detail="Whitelist entry not found")
+
+    client.table("approved_emails").delete().eq("id", entry_id).execute()
 
     return {"success": True, "removed_email": record.data["email"]}

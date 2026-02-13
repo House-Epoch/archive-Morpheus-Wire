@@ -9,6 +9,7 @@ import {
   Globe,
   DollarSign,
   Shield,
+  ListChecks,
 } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -18,8 +19,9 @@ import { PipelineRunsTab } from "./pipeline-runs-tab";
 import { RequestLogsTab } from "./request-logs-tab";
 import { CostsTab } from "./costs-tab";
 import { AdminManagementTab } from "./admin-management-tab";
+import { WhitelistTab } from "./whitelist-tab";
 
-type TabId = "overview" | "users" | "pipelines" | "requests" | "costs" | "admins";
+type TabId = "overview" | "users" | "pipelines" | "requests" | "costs" | "whitelist" | "admins";
 
 interface Tab {
   id: TabId;
@@ -34,6 +36,7 @@ const tabs: Tab[] = [
   { id: "pipelines", label: "Pipeline Runs", icon: <Workflow className="h-4 w-4" /> },
   { id: "requests", label: "Request Logs", icon: <Globe className="h-4 w-4" /> },
   { id: "costs", label: "Costs", icon: <DollarSign className="h-4 w-4" /> },
+  { id: "whitelist", label: "Whitelist", icon: <ListChecks className="h-4 w-4" /> },
   { id: "admins", label: "Admins", icon: <Shield className="h-4 w-4" />, superAdminOnly: true },
 ];
 
@@ -60,6 +63,8 @@ export function AdminDashboard({ role }: AdminDashboardProps) {
         return <RequestLogsTab />;
       case "costs":
         return <CostsTab />;
+      case "whitelist":
+        return <WhitelistTab />;
       case "admins":
         return role === "super_admin" ? <AdminManagementTab /> : null;
       default:

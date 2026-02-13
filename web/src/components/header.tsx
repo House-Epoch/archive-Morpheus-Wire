@@ -5,6 +5,7 @@ import { cn, fetchAPI } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
 import { MessageSquare, Settings, FolderPlus, ChevronDown, X, LogOut, User, Shield } from "lucide-react";
+import Link from "next/link";
 import { NewProjectModal } from "@/components/modals";
 import { checkAdminStatus } from "@/lib/admin";
 
@@ -206,13 +207,14 @@ export function Header() {
                 {isAdmin && (
                   <>
                     <div className="border-t border-border my-1" />
-                    <a
+                    <Link
                       href="/admin"
+                      onClick={() => setUserMenuOpen(false)}
                       className="w-full flex items-center gap-2 px-3 py-2 rounded hover:bg-secondary text-sm text-[#a3a3a3]"
                     >
                       <Shield className="h-4 w-4" />
                       Admin Dashboard
-                    </a>
+                    </Link>
                   </>
                 )}
                 <div className="border-t border-border my-1" />
