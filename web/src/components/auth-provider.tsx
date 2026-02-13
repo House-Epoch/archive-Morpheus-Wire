@@ -1,34 +1,36 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { useAppStore } from "@/lib/store";
 import { API_BASE_URL } from "@/lib/utils";
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [whitelistDenied, setWhitelistDenied] = useState(false);
+  const checkingRef = useRef(false); // prevent concurrent checks
 
   useEffect(() => {
-    // Check existing session (Supabase persists tokens in localStorage)
+    // On mount: restore existing session without whitelist re-check.
+    // Approved users shouldn't be re-verified on every page load —
+    // the backend enforces the whitelist on every API call anyway.
     supabase.auth.getSession().then(({ data: { session } }) => {
       useAppStore.getState().setSession(session);
       useAppStore.getState().setSessionChecked(true);
-
-      // Check whitelist for existing sessions
-      if (session?.user?.email) {
-        checkWhitelistStatus(session.user.email);
-      }
     });
 
-    // Listen for auth changes (token refresh, sign-in, sign-out)
+    // Listen for auth changes
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       useAppStore.getState().setSession(session);
 
-      if (session?.user?.email) {
+      // Only check whitelist on fresh sign-in (not token refresh, not initial load)
+      if (event === "SIGNED_IN" && session?.user?.email) {
         checkWhitelistStatus(session.user.email);
-      } else {
-        setWhitelistDenied(false);
+      }
+
+      if (event === "SIGNED_OUT") {
+        // Don't clear whitelistDenied here — let the denied screen stay
+        // until user clicks "Back to login"
       }
     });
 
@@ -36,6 +38,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const checkWhitelistStatus = async (email: string) => {
+    // Prevent concurrent/recursive checks
+    if (checkingRef.current) return;
+    checkingRef.current = true;
+
     try {
       const res = await fetch(`${API_BASE_URL}/api/auth/check-whitelist`, {
         method: "POST",
@@ -45,14 +51,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         const data = await res.json();
         if (data.approved === false) {
-          setWhitelistDenied(true);
-          // Sign out the unapproved user
+          // Sign out first, then show denied screen
           await supabase.auth.signOut();
           useAppStore.getState().signOut();
+          setWhitelistDenied(true);
         }
       }
+      // If fetch fails (CORS, network), don't block — backend enforces on API calls
     } catch {
-      // If check fails (network issue, table missing), don't block
+      // Silent fail — backend is the real gatekeeper
+    } finally {
+      checkingRef.current = false;
     }
   };
 
