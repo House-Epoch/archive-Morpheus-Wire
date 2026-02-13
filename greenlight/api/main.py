@@ -20,7 +20,6 @@ from .pipelines import router as pipelines_router
 from .images import router as images_router
 from .ingestion import router as ingestion_router
 from .admin import router as admin_router
-from .auth_routes import router as auth_router
 from .orchestration import router as orchestration_router
 from .generation import router as generation_router
 
@@ -59,17 +58,6 @@ async def bootstrap_admin():
                     "email": settings.initial_admin_email,
                     "role": "super_admin",
                 }).execute()
-
-                # Auto-approve admin email in whitelist
-                try:
-                    client.table("approved_emails").upsert({
-                        "email": settings.initial_admin_email,
-                        "added_by": user_id,
-                        "note": "Auto-approved: initial admin",
-                    }, on_conflict="email").execute()
-                except Exception:
-                    pass  # Table may not exist yet
-
                 logger.info(f"Bootstrapped admin: {settings.initial_admin_email}")
                 return
 
@@ -131,7 +119,6 @@ app.include_router(pipelines_router, prefix="/api/pipelines", tags=["pipelines"]
 app.include_router(images_router, prefix="/api/images", tags=["images"])
 app.include_router(ingestion_router, prefix="/api/ingestion", tags=["ingestion"])
 app.include_router(admin_router, prefix="/api/admin", tags=["admin"])
-app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
 app.include_router(orchestration_router, prefix="/api/projects", tags=["orchestration"])
 app.include_router(generation_router, prefix="/api/projects", tags=["generation"])
 

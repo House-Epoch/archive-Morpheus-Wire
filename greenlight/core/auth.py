@@ -2,7 +2,6 @@
 Authentication middleware for Project Greenlight.
 
 Validates Supabase JWT tokens and provides user context to API endpoints.
-Enforces email whitelist — only approved emails can access the API.
 """
 
 from dataclasses import dataclass
@@ -29,9 +28,6 @@ async def get_current_user(
     """
     FastAPI dependency that validates the JWT and returns user context.
 
-    Also enforces email whitelist: if the user's email is not in the
-    approved_emails table, a 403 is raised.
-
     Usage in endpoints:
         @router.get("/something")
         async def my_endpoint(user: UserContext = Depends(get_current_user)):
@@ -51,30 +47,6 @@ async def get_current_user(
             )
 
         user = user_response.user
-
-        # ── Whitelist check ──────────────────────────────────────────
-        # Ensure user's email is in the approved_emails table.
-        # Uses ilike for case-insensitive matching.
-        try:
-            approved = (
-                client.table("approved_emails")
-                .select("id")
-                .ilike("email", user.email or "")
-                .maybe_single()
-                .execute()
-            )
-            if not approved.data:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Account not approved. This platform is currently in development.",
-                )
-        except HTTPException:
-            raise
-        except Exception:
-            # If the approved_emails table doesn't exist yet (pre-migration),
-            # allow access to avoid locking out all users during deployment.
-            pass
-
         return UserContext(
             user_id=user.id,
             access_token=token,
