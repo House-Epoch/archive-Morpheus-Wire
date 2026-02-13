@@ -218,23 +218,23 @@ Clean gradient background, professional character design quality, consistent pro
 # LOCATION AND PROP TEMPLATES
 # =============================================================================
 
-LOCATION_REF_PROMPT = """Establishing shot of {name}.
+LOCATION_REF_PROMPT = """Establishing shot of {name}. Empty location with absolutely no people, no characters, no figures, no silhouettes, no human presence whatsoever.
 
 {description}
 
 Visual Style: {media_style_prompt}
 {style_notes}
 
-Cinematic wide shot, atmospheric lighting, architectural reference quality, depth and atmosphere."""
+Cinematic wide shot, atmospheric lighting, architectural reference quality, depth and atmosphere. Completely empty scene — zero people, zero characters. Environment only."""
 
-PROP_REF_PROMPT = """Product photography of {name}.
+PROP_REF_PROMPT = """Product display photography of {name}. Object only — absolutely no people, no hands, no human presence, no characters holding or interacting with the item.
 
 {description}
 
 Visual Style: {media_style_prompt}
 {style_notes}
 
-Clean studio lighting, neutral background, detailed product shot, sharp focus."""
+Clean studio lighting, plain neutral background, isolated product display, detailed product shot, sharp focus. Object centered on display surface. No people, no hands, no figures anywhere in frame."""
 
 
 def get_character_prompt_template(visual_style: str) -> str:
