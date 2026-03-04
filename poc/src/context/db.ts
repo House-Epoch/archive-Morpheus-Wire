@@ -315,6 +315,150 @@ export function initDatabase(dbPath: string): Database.Database {
       context TEXT
     );
 
+    -- ═══════════════════════════════════════════════════════════
+    -- NARRATIVE INTELLIGENCE TABLES
+    -- ═══════════════════════════════════════════════════════════
+
+    -- Narrative anchors — key story moments (turning points, climaxes, revelations)
+    CREATE TABLE IF NOT EXISTS narrative_anchors (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      anchor_type TEXT NOT NULL,
+      label TEXT NOT NULL,
+      description TEXT,
+      story_offset INTEGER,
+      story_pct REAL,
+      segment_name TEXT,
+      characters_involved TEXT,
+      tension_before REAL,
+      tension_after REAL,
+      computed_at TEXT DEFAULT (datetime('now'))
+    );
+
+    -- Character arcs — trajectory per character with milestone tracking
+    CREATE TABLE IF NOT EXISTS character_arcs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_name TEXT NOT NULL,
+      arc_type TEXT,
+      start_state TEXT,
+      midpoint_state TEXT,
+      end_state TEXT,
+      trajectory REAL,
+      intensity REAL,
+      agency_score REAL,
+      turning_point_offset INTEGER,
+      turning_point_label TEXT,
+      computed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(entity_name)
+    );
+
+    -- Story roles — functional narrative role per entity
+    CREATE TABLE IF NOT EXISTS story_roles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_name TEXT NOT NULL,
+      role_type TEXT NOT NULL,
+      confidence REAL DEFAULT 0,
+      evidence TEXT,
+      computed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(entity_name, role_type)
+    );
+
+    -- Scene beats — what each scene does narratively
+    CREATE TABLE IF NOT EXISTS scene_beats (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      scene_index INTEGER NOT NULL,
+      scene_label TEXT,
+      beat_type TEXT,
+      tension_level REAL,
+      dominant_emotion TEXT,
+      entity_count INTEGER,
+      dialogue_density REAL,
+      computed_at TEXT DEFAULT (datetime('now'))
+    );
+
+    -- Thematic threads — themes mapped to characters and story positions
+    CREATE TABLE IF NOT EXISTS thematic_threads (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      theme_name TEXT NOT NULL,
+      description TEXT,
+      characters_embodying TEXT,
+      first_appearance_pct REAL,
+      peak_pct REAL,
+      progression TEXT,
+      computed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(theme_name)
+    );
+
+    -- Conflict pairs — tracked conflicts between entities
+    CREATE TABLE IF NOT EXISTS conflict_pairs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_a TEXT NOT NULL,
+      entity_b TEXT NOT NULL,
+      conflict_type TEXT,
+      intensity REAL,
+      hostile_exchanges INTEGER DEFAULT 0,
+      tense_exchanges INTEGER DEFAULT 0,
+      resolution_type TEXT,
+      computed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(entity_a, entity_b)
+    );
+
+    -- Tension curve — story-wide tension mapped by position
+    CREATE TABLE IF NOT EXISTS tension_curve (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      position_pct REAL NOT NULL,
+      tension_value REAL NOT NULL,
+      segment_label TEXT,
+      contributing_factors TEXT,
+      computed_at TEXT DEFAULT (datetime('now'))
+    );
+
+    -- Narrative profile — dynamic story-level fields (mirrors entity_profiles pattern)
+    CREATE TABLE IF NOT EXISTS narrative_profile (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      field_name TEXT NOT NULL,
+      field_label TEXT,
+      field_value TEXT,
+      field_index INTEGER DEFAULT 0,
+      story_pct_start REAL,
+      story_pct_end REAL,
+      characters_involved TEXT,
+      tension_level REAL,
+      beat_type TEXT,
+      knowledge_state TEXT DEFAULT 'empty',
+      source TEXT DEFAULT 'engine',
+      computed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(field_name)
+    );
+
+    -- Emotional throughline — dominant emotion per story slice
+    CREATE TABLE IF NOT EXISTS emotional_throughline (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      position_pct REAL NOT NULL,
+      hostile REAL DEFAULT 0,
+      warm REAL DEFAULT 0,
+      tense REAL DEFAULT 0,
+      fearful REAL DEFAULT 0,
+      playful REAL DEFAULT 0,
+      reverent REAL DEFAULT 0,
+      neutral REAL DEFAULT 0,
+      dominant_emotion TEXT,
+      segment_label TEXT,
+      computed_at TEXT DEFAULT (datetime('now'))
+    );
+
+    -- Pacing rhythm — narrative density per story slice
+    CREATE TABLE IF NOT EXISTS pacing_rhythm (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      position_pct REAL NOT NULL,
+      entity_density REAL DEFAULT 0,
+      dialogue_ratio REAL DEFAULT 0,
+      action_density REAL DEFAULT 0,
+      pace_score REAL DEFAULT 0,
+      pace_label TEXT,
+      segment_label TEXT,
+      computed_at TEXT DEFAULT (datetime('now'))
+    );
+
     -- Extraction log
     CREATE TABLE IF NOT EXISTS extraction_log (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -426,6 +570,86 @@ export function migrateSchema(db: Database.Database): void {
       db.exec(`ALTER TABLE graph_signals ADD COLUMN graph_mode TEXT DEFAULT 'source'`);
     } catch { /* table was dropped and will be recreated by graph-engine */ }
   }
+
+  // ─── Narrative intelligence tables ───────────────────────
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS narrative_anchors (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      anchor_type TEXT NOT NULL, label TEXT NOT NULL, description TEXT,
+      story_offset INTEGER, story_pct REAL, segment_name TEXT,
+      characters_involved TEXT, tension_before REAL, tension_after REAL,
+      computed_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS character_arcs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_name TEXT NOT NULL, arc_type TEXT,
+      start_state TEXT, midpoint_state TEXT, end_state TEXT,
+      trajectory REAL, intensity REAL, agency_score REAL,
+      turning_point_offset INTEGER, turning_point_label TEXT,
+      computed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(entity_name)
+    );
+    CREATE TABLE IF NOT EXISTS story_roles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_name TEXT NOT NULL, role_type TEXT NOT NULL,
+      confidence REAL DEFAULT 0, evidence TEXT,
+      computed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(entity_name, role_type)
+    );
+    CREATE TABLE IF NOT EXISTS scene_beats (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      scene_index INTEGER NOT NULL, scene_label TEXT,
+      beat_type TEXT, tension_level REAL, dominant_emotion TEXT,
+      entity_count INTEGER, dialogue_density REAL,
+      computed_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS thematic_threads (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      theme_name TEXT NOT NULL, description TEXT,
+      characters_embodying TEXT, first_appearance_pct REAL, peak_pct REAL,
+      progression TEXT, computed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(theme_name)
+    );
+    CREATE TABLE IF NOT EXISTS conflict_pairs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_a TEXT NOT NULL, entity_b TEXT NOT NULL,
+      conflict_type TEXT, intensity REAL,
+      hostile_exchanges INTEGER DEFAULT 0, tense_exchanges INTEGER DEFAULT 0,
+      resolution_type TEXT, computed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(entity_a, entity_b)
+    );
+    CREATE TABLE IF NOT EXISTS tension_curve (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      position_pct REAL NOT NULL, tension_value REAL NOT NULL,
+      segment_label TEXT, contributing_factors TEXT,
+      computed_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS narrative_profile (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      field_name TEXT NOT NULL, field_label TEXT, field_value TEXT,
+      field_index INTEGER DEFAULT 0, story_pct_start REAL, story_pct_end REAL,
+      characters_involved TEXT, tension_level REAL, beat_type TEXT,
+      knowledge_state TEXT DEFAULT 'empty', source TEXT DEFAULT 'engine',
+      computed_at TEXT DEFAULT (datetime('now')),
+      UNIQUE(field_name)
+    );
+    CREATE TABLE IF NOT EXISTS emotional_throughline (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      position_pct REAL NOT NULL,
+      hostile REAL DEFAULT 0, warm REAL DEFAULT 0, tense REAL DEFAULT 0,
+      fearful REAL DEFAULT 0, playful REAL DEFAULT 0, reverent REAL DEFAULT 0, neutral REAL DEFAULT 0,
+      dominant_emotion TEXT, segment_label TEXT,
+      computed_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS pacing_rhythm (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      position_pct REAL NOT NULL,
+      entity_density REAL DEFAULT 0, dialogue_ratio REAL DEFAULT 0,
+      action_density REAL DEFAULT 0, pace_score REAL DEFAULT 0,
+      pace_label TEXT, segment_label TEXT,
+      computed_at TEXT DEFAULT (datetime('now'))
+    );
+  `);
 }
 
 // ─── Insert helpers ────────────────────────────────────────────────

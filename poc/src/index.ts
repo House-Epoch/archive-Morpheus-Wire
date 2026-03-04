@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import 'dotenv/config';
 import { Command } from 'commander';
-import { resolve, basename } from 'path';
+import { resolve, basename, dirname } from 'path';
 import { writeFileSync, readFileSync, mkdirSync } from 'fs';
 
 const program = new Command();
@@ -992,6 +992,34 @@ program
     const summaryPath = resolve(dbDir, `${dbName}.template-init.json`);
     writeFileSync(summaryPath, JSON.stringify(result, null, 2));
     console.log(`Template init summary saved: ${summaryPath}`);
+
+    db.close();
+  });
+
+program
+  .command('narrative <dbFile> <scriptFile>')
+  .description('Run narrative intelligence engine — tension curves, arcs, themes, swimlane')
+  .action(async (dbFile, scriptFile) => {
+    const Database = (await import('better-sqlite3')).default;
+    const { migrateSchema } = await import('./context/db.js');
+    const { runNarrativeEngine } = await import('./narrative/narrative-engine.js');
+
+    const dbPath = resolve(dbFile);
+    const scriptPath = resolve(scriptFile);
+    const scriptText = readFileSync(scriptPath, 'utf-8');
+
+    const db = new Database(dbPath);
+    db.pragma('journal_mode = WAL');
+    migrateSchema(db);
+
+    const result = await runNarrativeEngine(db, scriptText);
+
+    // Save result summary
+    const dbDir = dirname(dbPath);
+    const dbName = basename(dbPath, '.db');
+    const summaryPath = resolve(dbDir, `${dbName}.narrative.json`);
+    writeFileSync(summaryPath, JSON.stringify(result, null, 2));
+    console.log(`Narrative summary saved: ${summaryPath}`);
 
     db.close();
   });
