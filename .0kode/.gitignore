@@ -1,0 +1,6 @@
+# 0kode internal — keep out of version control
+vault/.env.master
+vault/keys/
+cognitive/episodes.db
+rollback/
+*.backup.json

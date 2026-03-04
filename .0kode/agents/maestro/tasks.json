@@ -1,0 +1,53 @@
+﻿{
+  "agent": "maestro",
+  "tasks": [
+    {
+      "id": "MT1",
+      "title": "Phase P0 — Context Engine POC oversight",
+      "status": "completed",
+      "milestone": "M1-M5",
+      "created": "2026-03-03T14:00:00.000Z",
+      "completed": "2026-03-03T20:00:00.000Z"
+    },
+    {
+      "id": "MT2",
+      "title": "Phase P0.5 — Entity Pipeline oversight (wash/audit/polish/graph)",
+      "status": "completed",
+      "milestone": "M6-M10",
+      "created": "2026-03-03T20:00:00.000Z",
+      "completed": "2026-03-04T03:00:00.000Z"
+    },
+    {
+      "id": "MT3",
+      "title": "Phase P1 — Profile Stage & Local Inference oversight",
+      "status": "completed",
+      "milestone": "M11-M14",
+      "created": "2026-03-04T06:00:00.000Z",
+      "completed": "2026-03-04T16:00:00.000Z"
+    },
+    {
+      "id": "MT4",
+      "title": "Phase P2 — Concrete Graph & Knowledge State Model",
+      "status": "in_progress",
+      "milestone": "M15-M18",
+      "created": "2026-03-04T16:00:00.000Z",
+      "completed": null
+    },
+    {
+      "id": "MT5",
+      "title": "M15 — Schema-Driven Entity Template System",
+      "status": "completed",
+      "milestone": "M15",
+      "created": "2026-03-04T16:00:00.000Z",
+      "completed": "2026-03-04T20:00:00.000Z"
+    },
+    {
+      "id": "MT6",
+      "title": "State file population — backfill viewer data",
+      "status": "in_progress",
+      "milestone": null,
+      "created": "2026-03-04T20:30:00.000Z",
+      "completed": null
+    }
+  ]
+}

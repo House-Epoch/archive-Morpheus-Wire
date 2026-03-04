@@ -1,0 +1,40 @@
+# Environment variables — NEVER commit
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+dist/
+
+# Output artifacts (databases, test results)
+poc/output/
+*.db
+
+# OS
+.DS_Store
+Thumbs.db
+nul
+
+# IDE
+.vscode/
+.idea/
+
+# Tool configs (user-specific)
+.kimi/
+.qodo/
+.claude/
+.mcp.json
+
+# 0kode internal
+.0kode/vault/
+
+# Large files
+*.zip
+*.onnx
+
+# Model cache
+poc/.cache/
+
+# Backup directories
+poc/backup-*/

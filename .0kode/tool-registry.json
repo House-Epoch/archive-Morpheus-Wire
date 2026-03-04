@@ -1,0 +1,116 @@
+{
+  "version": "1.0.0",
+  "registeredAt": "2026-03-03T14:08:12.917Z",
+  "lastUpdated": "2026-03-03T14:08:12.917Z",
+  "machine": {
+    "platform": "win32",
+    "arch": "x64",
+    "hostname": "Zion-1",
+    "nodeVersion": "v22.15.0"
+  },
+  "tools": [
+    {
+      "name": "node",
+      "version": "22.15.0",
+      "path": "C:\\Program Files\\nodejs\\node.exe",
+      "category": "runtime"
+    },
+    {
+      "name": "python",
+      "version": "3.10.6",
+      "path": "C:\\Users\\thriv\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+      "category": "runtime"
+    },
+    {
+      "name": "python3",
+      "version": "installed",
+      "path": "C:\\Users\\thriv\\AppData\\Local\\Microsoft\\WindowsApps\\python3.exe",
+      "category": "runtime"
+    },
+    {
+      "name": "java",
+      "version": "2025-04-15\r",
+      "path": "C:\\Program Files\\Common Files\\Oracle\\Java\\javapath\\java.exe",
+      "category": "runtime"
+    },
+    {
+      "name": "npm",
+      "version": "10.9.2",
+      "path": "C:\\Program Files\\nodejs\\npm",
+      "category": "package-manager"
+    },
+    {
+      "name": "pnpm",
+      "version": "10.14.0",
+      "path": "C:\\Users\\thriv\\AppData\\Roaming\\npm\\pnpm",
+      "category": "package-manager"
+    },
+    {
+      "name": "pip",
+      "version": "23.1.2",
+      "path": "C:\\Users\\thriv\\AppData\\Local\\Programs\\Python\\Python310\\Scripts\\pip.exe",
+      "category": "package-manager"
+    },
+    {
+      "name": "git",
+      "version": "2.53.0",
+      "path": "C:\\Program Files\\Git\\cmd\\git.exe",
+      "category": "vcs"
+    },
+    {
+      "name": "gh",
+      "version": "2.83.2",
+      "path": "C:\\Program Files\\GitHub CLI\\gh.exe",
+      "category": "vcs"
+    },
+    {
+      "name": "cmake",
+      "version": "3.29.0",
+      "path": "C:\\Users\\thriv\\AppData\\Local\\Programs\\Python\\Python310\\Scripts\\cmake.exe",
+      "category": "build"
+    },
+    {
+      "name": "docker",
+      "version": "29.2.0",
+      "path": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker",
+      "category": "container"
+    },
+    {
+      "name": "kubectl",
+      "version": "installed",
+      "path": "C:\\Program Files\\Docker\\Docker\\resources\\bin\\kubectl.exe",
+      "category": "container"
+    },
+    {
+      "name": "code",
+      "version": "0.49.6",
+      "path": "C:\\Users\\thriv\\AppData\\Local\\Programs\\cursor\\resources\\app\\bin\\code",
+      "category": "editor"
+    },
+    {
+      "name": "cursor",
+      "version": "0.49.6",
+      "path": "C:\\Users\\thriv\\AppData\\Local\\Programs\\cursor\\resources\\app\\bin\\cursor",
+      "category": "editor"
+    },
+    {
+      "name": "curl",
+      "version": "8.16.0",
+      "path": "C:\\Windows\\System32\\curl.exe",
+      "category": "utility"
+    },
+    {
+      "name": "ffmpeg",
+      "version": "14.2.0",
+      "path": "C:\\ffmpeg\\ffmpeg.exe",
+      "category": "utility"
+    },
+    {
+      "name": "ssh",
+      "version": "installed",
+      "path": "C:\\Windows\\System32\\OpenSSH\\ssh.exe",
+      "category": "utility"
+    }
+  ],
+  "usageLog": []
+}

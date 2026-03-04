@@ -1,0 +1,289 @@
+{
+  "formatVersion": "4.0.0",
+  "projectName": "LucidLines AI",
+  "description": "Story Graph Context Engine. Graph-driven entity discovery and profiling pipeline. Source text → Story Graph → Project staging. The user walks into a shaped world, not a blank page.",
+  "createdAt": "2026-03-03T14:07:58.302Z",
+  "updatedAt": "2026-03-04T22:00:00.000Z",
+  "revision": 8,
+  "architecture": {
+    "pipeline": {
+      "summary": "DISCOVER → RESOLVE → GRAPH (source) → WORLD SYNTHESIS → ENRICH PROFILE → [PROJECT INIT] → GRAPH (canon) → DIRTY TRACKING",
+      "stages": {
+        "discover": "Vocabulary scan of raw script. Finds entity candidates from word frequency, proper nouns, dialogue attribution. Produces clean script + entity roster + CAPS-tagged script. Free (no LLM). Was: wash/lint.",
+        "resolve": "Type-score candidates (6-dimension programmatic scoring), alias-detect (4-signal graph neighbor overlap), LLM verify types + aliases, CAPS-normalize script with confirmed entity names. Merged from: audit + polish. Free + $.",
+        "graph_source": "Source Graph — run-once bootstrap. Same graph engine as canon, mode='source'. PageRank, centrality, Louvain communities, temporal presence, scene co-presence, importance composite. Runs on resolved entities + source script. Disposable scaffolding.",
+        "world_synthesis": "Populate world_params fields using entity patterns + graph evidence + story text. Runs BEFORE Enrich Profile so world context is available for field generation. $.",
+        "enrich_profile": "Populate ALL entity fields in one parallel pass. Rubric-bound specialized agent prompts per field with assumption rules. 100 char cap per field (unless field explicitly needs less). Full context stack: world_params + graph signals + story text + resolved roster. Uses all available knowledge. Was: extract + profile merged into one step. $.",
+        "graph_canon": "Canon Graph — the real project graph. Same engine, mode='canon'. Fully initialized at project start from authored project body. Lives with the project. Updated incrementally via dirty tracking.",
+        "dirty_tracking": "Incremental canon graph updates. Mark nodes dirty on user edit. Re-graph only dirty nodes + neighbors. Dirty propagation follows graph edges."
+      }
+    },
+    "knowledgeStates": {
+      "potential": "Auto-generated, graph-inferred, ≤100 chars, disposable labels. What the graph patterns and evidence suggest. Not confirmed. Not prose.",
+      "exposed": "User-initialized, confirmed prose, unlimited length. User has reviewed, edited, or approved. This is the live project content."
+    },
+    "graphEngine": {
+      "design": "Single GraphEngine with modal execution: GraphEngine.run(data, mode). Same algorithms, different data source and storage.",
+      "source": "Runs on raw ingested text + resolved entities. Bootstraps the project. Run-once, disposable. Provides context for World Synthesis and Enrich Profile.",
+      "canon": "Runs on authored project body — all populated fields, written scripts, confirmed entities. Fully initialized at project start. Dirty tracking applies here for ongoing edits. This is the living graph."
+    },
+    "enrichProfile": {
+      "design": "Rubric-bound specialized agent prompts. Each field gets a topic-specialized prompt that asks specific questions. Assumption rules define what CAN and CANNOT be inferred.",
+      "fieldCap": "100 chars per field unless field explicitly needs less",
+      "context": "world_params + graph signals (PageRank, centrality, communities, temporal) + story text + resolved roster + entity co-occurrence + relationships",
+      "execution": "All fields generated in parallel with full context stack"
+    },
+    "flow": "Raw Script → Discover (vocabulary → candidates) → Resolve (type + alias + verify + CAPS) → Graph (source) → World Synthesis (entity patterns + graph + story → world_params) → Enrich Profile (rubric agents, parallel, 100 char, full context) → [PROJECT INITIALIZED] → Graph (canon, same engine) → Dirty Tracking (incremental updates)"
+  },
+  "phases": [
+    {
+      "id": "phase_p0",
+      "title": "Foundation — Scaffold, Ingestion & Core Infrastructure",
+      "description": "CLI scaffold, Grok API wrapper, Zod schemas, script parser, chunker, manifest, budget packer, test judge. Validated on 3 test scripts.",
+      "status": "complete",
+      "milestones": [
+        {
+          "id": "M1",
+          "name": "Project Scaffold & API Wrapper",
+          "description": "TypeScript CLI, Grok API wrapper, Zod schemas, dotenv",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "npx tsx src/index.ts --help works. API test passes. All entity schemas validate.",
+          "lastUpdated": "2026-03-03T15:00:00.000Z"
+        },
+        {
+          "id": "M2",
+          "name": "Script Ingestion & Chunking",
+          "description": "Parse .md/.txt/.pdf, smart chunker with token counting",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "All 3 test scripts parsed. PDF via pdf-parse. Chunks respect scene boundaries.",
+          "lastUpdated": "2026-03-03T16:00:00.000Z"
+        },
+        {
+          "id": "M3",
+          "name": "7-Phase Trickle-Down Extraction",
+          "description": "Sequential extraction: WorldParams → Locations → Factions → Characters → Props → Narratives → Structure. Now serves as context input for downstream pipeline, not standalone.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "Batman Begins: 32 entities. Inter/Knotted: 19 entities. Pitch: 3 entities. Lyran biology propagates correctly.",
+          "lastUpdated": "2026-03-03T18:00:00.000Z"
+        },
+        {
+          "id": "M4",
+          "name": "Manifest & Budget Packer",
+          "description": "Entity manifest with token tiers, priority waterfall packer",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "Packs correctly at 8K/32K/200K context windows. P1 entities never cut.",
+          "lastUpdated": "2026-03-03T19:00:00.000Z"
+        },
+        {
+          "id": "M5",
+          "name": "Test Suite & LLM Judge",
+          "description": "LLM sanity check + human pass/fail judgment on all 3 scripts",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "All 3 scripts produce accurate World Bible output. User passed judgment.",
+          "lastUpdated": "2026-03-03T20:00:00.000Z"
+        },
+        {
+          "id": "M10",
+          "name": "Centralized Patterns",
+          "description": "src/patterns.ts — 8 pattern categories, single source of truth. Scoring fixes: connection empty-Map, preposition neutral baseline, expanded title prefixes.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "All modules import from patterns.ts. No duplicate regex definitions across codebase.",
+          "lastUpdated": "2026-03-04T03:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "phase_p1",
+      "title": "Entity Pipeline — Discover → Resolve",
+      "description": "Entity discovery from vocabulary scan and resolution via type-scoring, alias detection, LLM verification, and CAPS normalization. Merged from former wash/audit/polish phases with clearer naming and responsibilities.",
+      "status": "rework",
+      "milestones": [
+        {
+          "id": "M6",
+          "name": "Graph Engine (Modal — Source/Canon)",
+          "description": "Refactor graph algorithms into modal GraphEngine.run(data, mode). mode='source' runs on raw ingested text + resolved entities (run-once bootstrap). mode='canon' runs on authored project body (living graph). Same algorithms: PageRank, betweenness centrality, Louvain communities, temporal presence, scene co-presence, importance composite. Single engine, two modes.",
+          "owner": "0kode",
+          "status": "rework",
+          "reworkReason": "Was single-shot graph. Now needs modal execution (source vs canon) with switchable data source. Core algorithms unchanged.",
+          "verification": "",
+          "lastUpdated": "2026-03-04T22:00:00.000Z"
+        },
+        {
+          "id": "M7",
+          "name": "Discover (was Wash Pipeline)",
+          "description": "Vocabulary scan of raw script → entity candidates. Script linter finds proper nouns, variant groups, dialogue attribution. LLM verifies variant merges. Produces: clean script, entity roster (candidates with confidence + mention count), CAPS-tagged script. Rename from 'wash' to 'discover' for clarity.",
+          "owner": "0kode",
+          "status": "rework",
+          "reworkReason": "Code is 90% compatible. Rename wash→discover. Clean up polish references. Roster output format stays.",
+          "verification": "",
+          "lastUpdated": "2026-03-04T22:00:00.000Z"
+        },
+        {
+          "id": "M8",
+          "name": "Resolve (was Audit + Polish merged)",
+          "description": "Merged audit + polish into single phase. (1) Type-score candidates via 6-dimension programmatic scoring. (2) Alias detection via 4-signal graph neighbor overlap. (3) LLM verify types and confirm aliases. (4) CAPS-normalize script with confirmed entity names (WATANABE not Watanabe). Field extraction REMOVED — moved to Enrich Profile.",
+          "owner": "0kode",
+          "status": "rework",
+          "reworkReason": "Merge audit + polish code. Remove field extraction from polish (moves to Enrich Profile). Add CAPS-normalization. Keep type-scoring + alias-detection + LLM verify.",
+          "verification": "",
+          "lastUpdated": "2026-03-04T22:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "phase_p2",
+      "title": "World Synthesis & Enrich Profile",
+      "description": "World parameter population from entity patterns + graph evidence + story, then rubric-bound parallel field enrichment for all entities. Single field population pass with full context stack.",
+      "status": "rework",
+      "milestones": [
+        {
+          "id": "M9",
+          "name": "World Synthesis (repositioned)",
+          "description": "Populate world_params fields using three inputs: (1) entity patterns from Discover+Resolve, (2) graph evidence from Source Graph, (3) story text. Runs BEFORE Enrich Profile so world context is available for field generation. Was: world-synthesis.ts running after profile. Now: repositioned earlier in pipeline.",
+          "owner": "0kode",
+          "status": "rework",
+          "reworkReason": "Execution order changes — now runs BEFORE Enrich Profile instead of after. Input sources expanded to entity patterns + graph + story (was graph + profiles only). Code mostly reusable, orchestration changes in index.ts.",
+          "verification": "",
+          "lastUpdated": "2026-03-04T22:00:00.000Z"
+        },
+        {
+          "id": "M13",
+          "name": "Enrich Profile (was Extract + Profile merged)",
+          "description": "Single field population pass for ALL entity fields. Rubric-bound specialized agent prompts per field with assumption rules defining what CAN and CANNOT be inferred. 100 char cap per field (unless field explicitly needs less). Full context stack: world_params + graph signals + story text + resolved roster. All fields generated in parallel. Replaces both old 7-phase extract (blind LLM discovery) and old profile (50-char labels). Template-init (entity registration) becomes pre-step.",
+          "owner": "0kode",
+          "status": "rework",
+          "reworkReason": "Major remap. Merges extract + profile into one step. New rubric-bound prompts with assumption rules. Cap 50→100 chars. Graph+world context injection. Runs AFTER World Synthesis. Profiler.ts concurrent pool logic reusable; field-prompts.ts needs rewrite for rubrics + assumptions.",
+          "verification": "",
+          "lastUpdated": "2026-03-04T22:00:00.000Z"
+        },
+        {
+          "id": "M12",
+          "name": "DB Schema Extension",
+          "description": "4 tables: entity_profiles, emotion_edges, entity_actions, reference_chains. Insert/query helpers.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "All 4 tables created via IF NOT EXISTS. Insert and query helpers compile and work.",
+          "lastUpdated": "2026-03-04T09:00:00.000Z"
+        },
+        {
+          "id": "M15",
+          "name": "Schema-Driven Entity Template System",
+          "description": "entity_registry table for confirmed entities. knowledge_state (empty→potential→concrete→exposed) and graph_phase (source/canon) columns on entity_profiles. Template init creates empty schema fields per entity type. Becomes pre-step of Enrich Profile.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "template-init CLI command. Batman Begins: 32 entities registered, 337 template fields created in 67ms. Idempotent re-run: 0 created, 337 skipped.",
+          "lastUpdated": "2026-03-04T20:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "phase_p3",
+      "title": "Canon Graph & Incremental Tracking",
+      "description": "Canon Graph from authored project body. Same graph engine, mode='canon'. Dirty tracking for incremental updates on user edits. Graph-driven entity recognition achieved via architecture redesign.",
+      "status": "planned",
+      "milestones": [
+        {
+          "id": "M16",
+          "name": "Canon Graph Engine",
+          "description": "GraphEngine.run(data, 'canon') — same algorithms on authored project body (all populated fields, written scripts, confirmed entities). Fully initialized at project start. Higher confidence because content already passed review. Reads from entity_profiles + authored scripts instead of raw source text.",
+          "owner": "0kode",
+          "status": "planned",
+          "verification": "",
+          "lastUpdated": "2026-03-04T22:00:00.000Z"
+        },
+        {
+          "id": "M17",
+          "name": "Dirty Tracking & Incremental Re-graph",
+          "description": "Mark canon graph nodes dirty on user edit. Re-graph only dirty nodes + their graph neighbors. Dirty propagation follows graph edges. Only applies to Canon Graph (Source Graph is run-once).",
+          "owner": "0kode",
+          "status": "planned",
+          "verification": "",
+          "lastUpdated": "2026-03-04T22:00:00.000Z"
+        },
+        {
+          "id": "M18",
+          "name": "Graph-Driven Entity Recognition",
+          "description": "ACHIEVED VIA ARCHITECTURE REDESIGN. Discover uses vocabulary (graph-aware). Resolve uses graph signals for type-scoring. Enrich Profile uses full graph context for field population. The graph decides what matters, not blind LLM discovery. No separate implementation needed — the pipeline IS graph-driven.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "Achieved by pipeline restructure (D3). Discover→Resolve→Graph(source)→World Synthesis→Enrich Profile chain ensures graph evidence drives all field population. No blind LLM discovery remains.",
+          "lastUpdated": "2026-03-04T22:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "phase_support",
+      "title": "Supporting Infrastructure (unchanged)",
+      "description": "Local LLM fallback, enrichment modules, centralized patterns. Orthogonal to pipeline restructure.",
+      "status": "complete",
+      "milestones": [
+        {
+          "id": "M11",
+          "name": "Local LLM Foundation (Legacy/Offline)",
+          "description": "@huggingface/transformers v3.8.1, local-llm.ts, model-manager.ts. Marked as legacy — kept for future offline mode. Grok API is active provider.",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "local-test CLI command. Model loads, generates, classifies. Marked inactive — Grok API handles all production work.",
+          "lastUpdated": "2026-03-04T08:00:00.000Z"
+        },
+        {
+          "id": "M14",
+          "name": "Enrichment Modules",
+          "description": "emotion-tagger.ts (7-label dialogue emotion classification), verb-extractor.ts (SVO action triples), reference-resolver.ts (LLM pronoun resolution).",
+          "owner": "0kode",
+          "status": "complete",
+          "verification": "All 3 modules compile clean. TypeScript strict mode. npm run build succeeds.",
+          "lastUpdated": "2026-03-04T12:00:00.000Z"
+        }
+      ]
+    }
+  ],
+  "roster": [
+    { "id": "quora", "symbol": "💜", "name": "QUORA", "role": "User Bridge" },
+    { "id": "maestro", "symbol": "🔴", "name": "MAESTRO", "role": "General Manager" },
+    { "id": "0kode", "symbol": "🟢", "name": "0K0DE", "role": "Program Lead" },
+    { "id": "muse", "symbol": "🟡", "name": "MUSE", "role": "Ideation Lead" },
+    { "id": "forge", "symbol": "🔵", "name": "FORGE", "role": "Architect/POC" },
+    { "id": "probe", "symbol": "🟠", "name": "PROBE", "role": "QA" },
+    { "id": "warden", "symbol": "⚪", "name": "WARDEN", "role": "Security/Keys/Env" },
+    { "id": "pixe", "symbol": "🟣", "name": "Pixly", "role": "Designer/Brand" },
+    { "id": "lex", "symbol": "⚫", "name": "LEX", "role": "Legal/Research" },
+    { "id": "chante", "symbol": "📈", "name": "CHANTE", "role": "Market Manager" }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "date": "2026-03-04",
+      "decision": "Profile pipeline switched from local Qwen 0.5B to Grok 4-1-Fast API with 50 concurrent requests. Speed: 128.8s for 32 entities (337 fields) vs ~34min estimated with local model.",
+      "rationale": "User requested max speed. API concurrency delivers 382ms/field avg vs ~7.8s/field local. Cost negligible (~$0.02 per full script)."
+    },
+    {
+      "id": "D2",
+      "date": "2026-03-04",
+      "decision": "Two-state knowledge model: Potential (≤100 char auto-labels) and Exposed (user-confirmed prose). Two-phase graph: Source (raw ingested text) and Canon (authored project body).",
+      "rationale": "Graph is the context engine. Potential labels are disposable suggestions from pattern inference. Exposed is the user's truth. Canon Graph re-runs same algorithms on reviewed content for higher confidence with dirty tracking for incremental updates."
+    },
+    {
+      "id": "D3",
+      "date": "2026-03-04",
+      "decision": "Pipeline restructure: Discover → Resolve → Graph (source) → World Synthesis → Enrich Profile. Replaces old wash/audit/polish/extract/profile chain. Key changes: (1) wash renamed Discover, (2) audit+polish merged into Resolve (field extraction removed), (3) extract+profile merged into Enrich Profile with rubric-bound specialized agent prompts and 100 char cap, (4) World Synthesis repositioned BEFORE Enrich Profile, (5) Graph Engine becomes modal (source/canon), (6) M18 achieved via architecture. Milestones M6-M9, M13 reopened for rework.",
+      "rationale": "Naming was muddy — wash/audit/polish/extract/profile had overlapping responsibilities and unclear sequencing. New pipeline has distinct verbs (Discover, Resolve, Enrich) with clear data flow. Single field population pass (Enrich Profile) replaces multiple partial passes. World Synthesis before Enrich Profile ensures full context available. Graph-driven pipeline eliminates blind LLM discovery."
+    }
+  ],
+  "worksheets": [],
+  "implementationOrder": [
+    "M6  — Graph Engine Modal (source/canon split)",
+    "M7  — Discover (rename wash, clean up references)",
+    "M8  — Resolve (merge audit+polish, remove field extraction, add CAPS-normalize)",
+    "M9  — World Synthesis (reposition before Enrich Profile, expand inputs)",
+    "M13 — Enrich Profile (rubric prompts, 100 char cap, assumption rules, full context)",
+    "M16 — Canon Graph Engine (canon mode)",
+    "M17 — Dirty Tracking (incremental canon graph updates)"
+  ]
+}

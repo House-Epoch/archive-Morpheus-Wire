@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "0kode-team": {
+      "command": "node",
+      "args": [
+        "C:/Users/thriv/Documents/0kode_agent/0kode-server/dist/index.js"
+      ],
+      "env": {
+        "OKODE_PATH": "C:/Users/thriv/Documents/LucidLinesAI/.0kode"
+      }
+    }
+  }
+}
