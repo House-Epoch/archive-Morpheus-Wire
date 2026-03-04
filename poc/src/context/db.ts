@@ -468,6 +468,31 @@ export function initDatabase(dbPath: string): Database.Database {
       duration_ms INTEGER,
       extracted_at TEXT DEFAULT (datetime('now'))
     );
+
+    -- ═══════════════════════════════════════════════════════════
+    -- REACTIVITY TABLES — Dirty tracking & incremental recomputation
+    -- ═══════════════════════════════════════════════════════════
+
+    -- Change ledger — tracks mutations to detect what changed
+    CREATE TABLE IF NOT EXISTS change_ledger (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      change_type TEXT NOT NULL,
+      table_name TEXT,
+      entity_name TEXT,
+      field_name TEXT,
+      old_value TEXT,
+      new_value TEXT,
+      impact_category INTEGER NOT NULL,
+      processed INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+
+    -- Computation state — tracks hashes/counts of what was last computed against
+    CREATE TABLE IF NOT EXISTS computation_state (
+      key TEXT PRIMARY KEY,
+      value TEXT,
+      updated_at TEXT DEFAULT (datetime('now'))
+    );
   `);
 
   return db;
@@ -648,6 +673,19 @@ export function migrateSchema(db: Database.Database): void {
       action_density REAL DEFAULT 0, pace_score REAL DEFAULT 0,
       pace_label TEXT, segment_label TEXT,
       computed_at TEXT DEFAULT (datetime('now'))
+    );
+
+    -- Reactivity tables
+    CREATE TABLE IF NOT EXISTS change_ledger (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      change_type TEXT NOT NULL, table_name TEXT, entity_name TEXT,
+      field_name TEXT, old_value TEXT, new_value TEXT,
+      impact_category INTEGER NOT NULL, processed INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS computation_state (
+      key TEXT PRIMARY KEY, value TEXT,
+      updated_at TEXT DEFAULT (datetime('now'))
     );
   `);
 }
@@ -1003,6 +1041,49 @@ export function getReferenceChains(db: Database.Database) {
 }
 
 // ─── Bible summary ──────────────────────────────────────────────
+
+// ─── Reactivity helpers ──────────────────────────────────────
+
+export function insertChangeLedger(
+  db: Database.Database,
+  changeType: string, tableName: string | null,
+  entityName: string | null, fieldName: string | null,
+  oldValue: string | null, newValue: string | null,
+  impactCategory: number
+): void {
+  db.prepare(
+    `INSERT INTO change_ledger (change_type, table_name, entity_name, field_name, old_value, new_value, impact_category)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(changeType, tableName, entityName, fieldName, oldValue, newValue, impactCategory);
+}
+
+export function getUnprocessedChanges(db: Database.Database) {
+  return db.prepare(
+    'SELECT * FROM change_ledger WHERE processed = 0 ORDER BY created_at'
+  ).all() as Array<{
+    id: number; change_type: string; table_name: string | null;
+    entity_name: string | null; field_name: string | null;
+    old_value: string | null; new_value: string | null;
+    impact_category: number; processed: number; created_at: string;
+  }>;
+}
+
+export function markChangesProcessed(db: Database.Database, ids: number[]): void {
+  if (ids.length === 0) return;
+  const placeholders = ids.map(() => '?').join(',');
+  db.prepare(`UPDATE change_ledger SET processed = 1 WHERE id IN (${placeholders})`).run(...ids);
+}
+
+export function setComputationState(db: Database.Database, key: string, value: string): void {
+  db.prepare(
+    `INSERT OR REPLACE INTO computation_state (key, value, updated_at) VALUES (?, ?, datetime('now'))`
+  ).run(key, value);
+}
+
+export function getComputationState(db: Database.Database, key: string): string | null {
+  const row = db.prepare('SELECT value FROM computation_state WHERE key = ?').get(key) as { value: string } | undefined;
+  return row?.value ?? null;
+}
 
 export function getBibleSummary(db: Database.Database) {
   const chars = db.prepare('SELECT COUNT(*) as count FROM characters').get() as { count: number };

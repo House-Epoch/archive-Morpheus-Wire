@@ -142,22 +142,129 @@ const ENTITY_STOPWORDS = new Set([
   // Common false-positive entities from this pipeline
   'attention', 'dress', 'surface', 'post', 'sign', 'matter',
   'sense', 'order', 'power', 'change', 'reason', 'kind', 'sort',
+  // Temporal / adverb / manner words that slip through as entities
+  'tonight', 'today', 'tomorrow', 'yesterday', 'now', 'then', 'later',
+  'slowly', 'quickly', 'quietly', 'softly', 'suddenly', 'carefully',
+  'finally', 'already', 'nearly', 'barely', 'simply', 'gently',
+  'great', 'outside', 'inside', 'above', 'below', 'beneath', 'beyond',
+  'between', 'behind', 'before', 'after', 'around', 'across', 'along',
+  'forward', 'toward', 'towards', 'against', 'without', 'within',
 ]);
 
+// Pattern-based suffix filters — catch noise entities without hardcoding names
+const NOISE_SUFFIXES = /^.+(tion|ment|ness|ity|ance|ence|ure|ism|ful|less|ous|ive|able|ible|ly|ing|ment)$/i;
+
 function isStopwordEntity(name: string): boolean {
-  return ENTITY_STOPWORDS.has(name.toLowerCase());
+  const lower = name.toLowerCase();
+  // Direct stopword match
+  if (ENTITY_STOPWORDS.has(lower)) return true;
+  // Single-word entities only — multi-word names are likely real entities
+  if (name.includes(' ')) return false;
+  // Too short (≤3 chars) — unlikely to be a meaningful entity name
+  if (lower.length <= 3) return true;
+  // Single-word entity matching common English word suffixes (abstract nouns, adjectives, adverbs)
+  if (NOISE_SUFFIXES.test(lower)) return true;
+  return false;
 }
 
 function filterStopwords<T extends { entity_name: string }>(rows: T[]): T[] {
   return rows.filter(r => !isStopwordEntity(r.entity_name));
 }
 
+/**
+ * Deduplicate entities that are substrings of other entities.
+ * E.g., "Watanabe" merges into "Dr. Watanabe" — keeps the longer canonical form.
+ * Rewrites entity_name in-place on all rows so downstream analysis uses one identity.
+ */
+function deduplicateEntities<T extends { entity_name: string }>(rows: T[]): { rows: T[]; mergeMap: Map<string, string> } {
+  // Collect unique names (case-insensitive)
+  const names = [...new Set(rows.map(r => r.entity_name))];
+  const mergeMap = new Map<string, string>(); // short → canonical
+
+  // Check if short name appears as a whole word within the longer name
+  // E.g., "Watanabe" is a whole word in "Dr. Watanabe" but "Lyra" is NOT in "Lyran"
+  function isWholeWordIn(short: string, long: string): boolean {
+    const escaped = short.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`\\b${escaped}\\b`, 'i').test(long);
+  }
+
+  for (let i = 0; i < names.length; i++) {
+    const a = names[i];
+    if (mergeMap.has(a)) continue;
+    for (let j = 0; j < names.length; j++) {
+      if (i === j) continue;
+      const b = names[j];
+      if (mergeMap.has(b)) continue;
+      // Short name must be a whole word within the longer name
+      if (b.length > a.length && isWholeWordIn(a, b)) {
+        mergeMap.set(a, b); // a is short form, b is canonical
+        break;
+      }
+      if (a.length > b.length && isWholeWordIn(b, a)) {
+        mergeMap.set(b, a); // b is short form, a is canonical
+      }
+    }
+  }
+
+  if (mergeMap.size > 0) {
+    for (const row of rows) {
+      const canonical = mergeMap.get(row.entity_name);
+      if (canonical) row.entity_name = canonical;
+    }
+    console.log(`    Merged ${mergeMap.size} alias entities: ${[...mergeMap.entries()].map(([k, v]) => `${k} → ${v}`).join(', ')}`);
+  }
+
+  return { rows, mergeMap };
+}
+
+/**
+ * Fix entity names with duplicated tokens.
+ * Pattern: "Dr. Watanabe Watanabe" → "Dr. Watanabe" (last word duplicates an earlier word).
+ * Applied before all narrative analysis.
+ */
+function fixDuplicateNameTokens<T extends { entity_name: string }>(rows: T[]): T[] {
+  let fixCount = 0;
+  for (const row of rows) {
+    const words = row.entity_name.split(/\s+/);
+    if (words.length < 2) continue;
+    const lastWord = words[words.length - 1].toLowerCase();
+    // Check if last word appears earlier in the name (case-insensitive)
+    for (let i = 0; i < words.length - 1; i++) {
+      if (words[i].toLowerCase() === lastWord) {
+        const fixed = words.slice(0, words.length - 1).join(' ');
+        row.entity_name = fixed;
+        fixCount++;
+        break;
+      }
+    }
+  }
+  if (fixCount > 0) {
+    console.log(`    Fixed ${fixCount} entities with duplicate name tokens`);
+  }
+  return rows;
+}
+
+function safeCountTable(db: Database.Database, table: string): number {
+  try {
+    const row = db.prepare(`SELECT COUNT(*) as count FROM ${table}`).get() as { count: number };
+    return row.count;
+  } catch { return 0; }
+}
+
 // ─── Main Engine ────────────────────────────────────────────
+
+export interface NarrativeEngineOptions {
+  /** When true, only re-run LLM passes (scene beats, story roles, arcs, themes, profile).
+   *  Programmatic passes (tension, emotion, pacing, conflicts, anchors) are skipped. */
+  llmOnly?: boolean;
+}
 
 export async function runNarrativeEngine(
   db: Database.Database,
-  scriptText: string
+  scriptText: string,
+  options?: NarrativeEngineOptions
 ): Promise<NarrativeEngineResult> {
+  const llmOnly = options?.llmOnly ?? false;
   const startTime = Date.now();
   const result: NarrativeEngineResult = {
     tensionPoints: 0, anchors: 0, sceneBeats: 0,
@@ -166,26 +273,39 @@ export async function runNarrativeEngine(
     narrativeProfile: 0, durationMs: 0, errors: [],
   };
 
+  const modeLabel = llmOnly ? 'LLM-Only Recomputation' : 'Story Intelligence Analysis';
   console.log(`\n${'═'.repeat(60)}`);
-  console.log('NARRATIVE ENGINE — Story Intelligence Analysis');
+  console.log(`NARRATIVE ENGINE — ${modeLabel}`);
   console.log(`${'═'.repeat(60)}\n`);
 
   // ─── Ensure tables exist ────────────────────────────────
   ensureNarrativeTables(db);
 
   // ─── Clear previous narrative data ──────────────────────
-  db.exec(`
-    DELETE FROM tension_curve;
-    DELETE FROM narrative_anchors;
-    DELETE FROM scene_beats;
-    DELETE FROM character_arcs;
-    DELETE FROM story_roles;
-    DELETE FROM conflict_pairs;
-    DELETE FROM thematic_threads;
-    DELETE FROM emotional_throughline;
-    DELETE FROM pacing_rhythm;
-    DELETE FROM narrative_profile;
-  `);
+  if (llmOnly) {
+    // LLM-only mode: only clear LLM-dependent tables
+    db.exec(`
+      DELETE FROM scene_beats;
+      DELETE FROM character_arcs;
+      DELETE FROM story_roles;
+      DELETE FROM thematic_threads;
+      DELETE FROM narrative_profile;
+    `);
+  } else {
+    // Full mode: clear everything
+    db.exec(`
+      DELETE FROM tension_curve;
+      DELETE FROM narrative_anchors;
+      DELETE FROM scene_beats;
+      DELETE FROM character_arcs;
+      DELETE FROM story_roles;
+      DELETE FROM conflict_pairs;
+      DELETE FROM thematic_threads;
+      DELETE FROM emotional_throughline;
+      DELETE FROM pacing_rhythm;
+      DELETE FROM narrative_profile;
+    `);
+  }
 
   // ─── Load all evidence ──────────────────────────────────
   console.log('  [1/10] Loading evidence from graph tables...');
@@ -206,6 +326,24 @@ export async function runNarrativeEngine(
     console.log(`    Filtered ${filteredCount} stopword entities from analysis`);
   }
 
+  // ─── Fix duplicate-token entity names ──────────────────
+  fixDuplicateNameTokens(temporal);
+  fixDuplicateNameTokens(graph);
+  fixDuplicateNameTokens(dialogue);
+
+  // ─── Deduplicate alias entities ────────────────────────
+  // Merges short-form names into canonical longer forms (e.g., "Watanabe" → "Dr. Watanabe")
+  const { mergeMap } = deduplicateEntities(temporal);
+  // Apply same merge map to other arrays for consistency
+  for (const row of graph) {
+    const canonical = mergeMap.get(row.entity_name);
+    if (canonical) row.entity_name = canonical;
+  }
+  for (const row of dialogue) {
+    const canonical = mergeMap.get(row.entity_name);
+    if (canonical) row.entity_name = canonical;
+  }
+
   const scriptLen = scriptText.length;
 
   console.log(`    temporal: ${temporal.length}, graph: ${graph.length}, emotions: ${emotions.length}`);
@@ -219,25 +357,37 @@ export async function runNarrativeEngine(
     return result;
   }
 
-  // ═══ STEP 1: TENSION CURVE ════════════════════════════════
-  console.log('  [2/10] Computing tension curve...');
-  result.tensionPoints = computeTensionCurve(db, scriptText, temporal, emotions, copresence, dialogue);
-  console.log(`    ${result.tensionPoints} tension points mapped\n`);
+  // ═══ PROGRAMMATIC STEPS (skipped in llmOnly mode) ═════════
+  if (!llmOnly) {
+    // ═══ STEP 1: TENSION CURVE ════════════════════════════════
+    console.log('  [2/10] Computing tension curve...');
+    result.tensionPoints = computeTensionCurve(db, scriptText, temporal, emotions, copresence, dialogue);
+    console.log(`    ${result.tensionPoints} tension points mapped\n`);
 
-  // ═══ STEP 2: EMOTIONAL THROUGHLINE ═════════════════════════
-  console.log('  [3/10] Computing emotional throughline...');
-  result.emotionalThroughline = computeEmotionalThroughline(db, scriptText, temporal, emotions);
-  console.log(`    ${result.emotionalThroughline} emotion slices mapped\n`);
+    // ═══ STEP 2: EMOTIONAL THROUGHLINE ═════════════════════════
+    console.log('  [3/10] Computing emotional throughline...');
+    result.emotionalThroughline = computeEmotionalThroughline(db, scriptText, temporal, emotions);
+    console.log(`    ${result.emotionalThroughline} emotion slices mapped\n`);
 
-  // ═══ STEP 3: PACING RHYTHM ════════════════════════════════
-  console.log('  [4/10] Computing pacing rhythm...');
-  result.pacingRhythm = computePacingRhythm(db, scriptText, temporal, dialogue, actions);
-  console.log(`    ${result.pacingRhythm} pacing slices mapped\n`);
+    // ═══ STEP 3: PACING RHYTHM ════════════════════════════════
+    console.log('  [4/10] Computing pacing rhythm...');
+    result.pacingRhythm = computePacingRhythm(db, scriptText, temporal, dialogue, actions);
+    console.log(`    ${result.pacingRhythm} pacing slices mapped\n`);
 
-  // ═══ STEP 4: CONFLICT PAIRS ═══════════════════════════════
-  console.log('  [5/10] Detecting conflict pairs...');
-  result.conflictPairs = computeConflictPairs(db, emotions);
-  console.log(`    ${result.conflictPairs} conflict pairs detected\n`);
+    // ═══ STEP 4: CONFLICT PAIRS ═══════════════════════════════
+    console.log('  [5/10] Detecting conflict pairs...');
+    result.conflictPairs = computeConflictPairs(db, emotions);
+    console.log(`    ${result.conflictPairs} conflict pairs detected\n`);
+  } else {
+    console.log('  [SKIP] Programmatic steps (tension, emotion, pacing, conflicts) — llmOnly mode\n');
+    // Load existing counts from DB for summary
+    result.tensionPoints = safeCountTable(db, 'tension_curve');
+    result.emotionalThroughline = safeCountTable(db, 'emotional_throughline');
+    result.pacingRhythm = safeCountTable(db, 'pacing_rhythm');
+    result.conflictPairs = safeCountTable(db, 'conflict_pairs');
+  }
+
+  // ═══ LLM STEPS (always run) ═══════════════════════════════
 
   // ═══ STEP 5: SCENE BEATS + STORY ROLES (LLM) ═════════════
   console.log('  [6/10] Classifying scene beats + story roles (LLM)...');
@@ -247,10 +397,14 @@ export async function runNarrativeEngine(
   console.log(`    ${result.sceneBeats} scene beats classified`);
   console.log(`    ${result.storyRoles} story roles assigned\n`);
 
-  // ═══ STEP 6: NARRATIVE ANCHORS ════════════════════════════
-  console.log('  [7/10] Detecting narrative anchors...');
-  result.anchors = computeNarrativeAnchors(db, scriptText, temporal, graph);
-  console.log(`    ${result.anchors} anchors detected\n`);
+  if (!llmOnly) {
+    // ═══ STEP 6: NARRATIVE ANCHORS ════════════════════════════
+    console.log('  [7/10] Detecting narrative anchors...');
+    result.anchors = computeNarrativeAnchors(db, scriptText, temporal, graph);
+    console.log(`    ${result.anchors} anchors detected\n`);
+  } else {
+    result.anchors = safeCountTable(db, 'narrative_anchors');
+  }
 
   // ═══ STEP 8: CHARACTER ARCS + THEMES ══════════════════════
   console.log('  [8/10] Computing character arcs + themes...');
@@ -1108,13 +1262,36 @@ function computeEmotionalThroughline(
   const EMOTIONS = ['hostile', 'warm', 'tense', 'fearful', 'playful', 'reverent', 'neutral'] as const;
 
   // Emotion word lists for text-based detection (fallback when emotion_edges empty)
-  const EMOTION_LEXICON: Record<string, RegExp> = {
-    hostile: /\b(kill|fight|attack|destroy|hate|rage|fury|anger|scream|threat|betray|enemy|war|blood|death|die|murder|cruel|violent|slash|stab|shoot|punch|smash|wrath)\b/g,
-    warm: /\b(love|kiss|embrace|tender|gentle|care|comfort|smile|laugh|joy|happy|warm|safe|trust|hope|friend|hug|caress|sweet|cherish|adore|devotion|affection)\b/g,
-    tense: /\b(fear|afraid|danger|risk|trap|escape|chase|flee|panic|worry|desperate|urgent|shock|gasp|tremble|sweat|nerve|dread|anxiety|suspense|cornered|tense)\b/g,
-    fearful: /\b(terror|horror|nightmare|scream|dark|shadow|monster|creep|haunt|shiver|chill|fright|petrified|helpless|doom)\b/g,
-    playful: /\b(laugh|joke|tease|play|fun|grin|wink|dance|skip|tickle|giggle|silly|mischief|prank|game)\b/g,
-    reverent: /\b(sacred|divine|pray|worship|awe|wonder|miracle|holy|blessing|ancient|ritual|spirit|solemn|humble|grace)\b/g,
+  // Weights: hostile/tense/fearful words are rarer in prose but more story-significant,
+  // so they get a multiplier. Warm words are common in all prose (even tense scenes),
+  // so we use a tighter list and lower multiplier.
+  const EMOTION_LEXICON: Record<string, { pattern: RegExp; weight: number }> = {
+    hostile: {
+      pattern: /\b(kill|fight|attack|destroy|hate|rage|fury|anger|threat|betray|enemy|war|blood|death|die|murder|cruel|violent|slash|stab|shoot|punch|smash|wrath|scream(?:ed|ing)?|yell(?:ed|ing)?|snarl|growl|glare|clench|fist|weapon|blade|gun|wound|hurt|pain|suffer|agony|venom|spit|curse|damn|hostile|confront|clash|strike|shatter|explode|burn)\b/g,
+      weight: 2.0,
+    },
+    warm: {
+      // Tightened: removed overly common words (smile, laugh, safe, hope, friend, care)
+      // that appear in non-warm contexts
+      pattern: /\b(love|kiss|embrace|tender|comfort|joy|happy|hug|caress|cherish|adore|devotion|affection|warmth|reunite|forgive|healing|soothe|cradle|nestle)\b/g,
+      weight: 1.0,
+    },
+    tense: {
+      pattern: /\b(fear|afraid|danger|risk|trap|escape|chase|flee|panic|worry|desperate|urgent|shock|gasp|tremble|sweat|nerve|dread|anxiety|suspense|cornered|tense|stalk|lurk|frozen|strain|squeeze|brace|clutch|wary|uneasy|ominous|foreboding|threaten|menace|loom|prowl)\b/g,
+      weight: 1.8,
+    },
+    fearful: {
+      pattern: /\b(terror|horror|nightmare|scream|dark|shadow|monster|haunt|shiver|chill|fright|petrified|helpless|doom|dread|abyss|void|black|phantom|specter|ghast|macabre|sinister)\b/g,
+      weight: 1.5,
+    },
+    playful: {
+      pattern: /\b(joke|tease|play|fun|grin|wink|dance|skip|tickle|giggle|silly|mischief|prank|game|laugh(?:ed|ing|ter)?|chuckle|amuse|delight|romp)\b/g,
+      weight: 1.2,
+    },
+    reverent: {
+      pattern: /\b(sacred|divine|pray|worship|awe|wonder|miracle|holy|blessing|ancient|ritual|spirit|solemn|humble|grace|cathedral|temple|altar|ceremony|sanctity)\b/g,
+      weight: 1.3,
+    },
   };
 
   let count = 0;
@@ -1141,13 +1318,15 @@ function computeEmotionalThroughline(
     const edgeTotal = Object.values(tally).reduce((s, v) => s + v, 0);
     if (edgeTotal < 0.01) {
       const sliceTextLower = scriptText.slice(Math.round(sliceStart), Math.round(sliceEnd)).toLowerCase();
-      for (const [emo, pattern] of Object.entries(EMOTION_LEXICON)) {
+      for (const [emo, { pattern, weight }] of Object.entries(EMOTION_LEXICON)) {
+        // Reset lastIndex for global regex
+        pattern.lastIndex = 0;
         const matches = sliceTextLower.match(pattern);
-        tally[emo] = matches ? matches.length : 0;
+        tally[emo] = (matches ? matches.length : 0) * weight;
       }
       // Neutral gets a baseline so it doesn't dominate when no emotion words found
       const emoWordTotal = Object.entries(tally).filter(([k]) => k !== 'neutral').reduce((s, [, v]) => s + v, 0);
-      tally['neutral'] = Math.max(1, emoWordTotal * 0.3); // neutral is present but doesn't dominate
+      tally['neutral'] = Math.max(0.5, emoWordTotal * 0.15); // low neutral floor — let real emotions dominate
     }
 
     // Normalize
@@ -1225,6 +1404,12 @@ function computePacingRhythm(
      VALUES (?, ?, ?, ?, ?, ?, ?)`
   );
 
+  // Regex for text-based action verb detection (physical, dynamic verbs)
+  const ACTION_VERBS = /\b(run|ran|sprint|rush|grab|pull|push|throw|threw|jump|leap|climb|crawl|slam|crash|burst|charge|dodge|duck|swing|kick|strike|race|bolt|dart|lunge|dive|roll|drag|hurl|rip|tear|tore|snap|break|broke|shove|yank|wrench|twist|spin|drop|fall|fell|stumble|collapse|explode|fire|shoot|shot|launch|catch|caught|block|hit|smash|shatter)\b/g;
+
+  // Regex for text-based dialogue detection (lines that look like speech)
+  const DIALOGUE_LINE = /[""\u201c].{5,}[""\u201d]|^[A-Z][A-Z\s]+:/gm;
+
   let count = 0;
   for (let i = 0; i < SLICES; i++) {
     const sliceStart = i * sliceSize;
@@ -1238,39 +1423,53 @@ function computePacingRhythm(
     }
     const entityDensity = Math.min(entityCount / Math.max(entityPeaks.size * 0.25, 1), 1);
 
-    // Dialogue ratio — approximate from speaker peaks in this slice
-    let dialogueInSlice = 0;
+    const sliceText = scriptText.slice(Math.round(sliceStart), Math.round(sliceEnd));
+    const sliceLines = sliceText.split('\n').filter(l => l.trim().length > 0);
+    const totalSliceLines = Math.max(sliceLines.length, 1);
+
+    // Dialogue ratio — text-based: count lines containing quoted speech or speaker labels
+    DIALOGUE_LINE.lastIndex = 0;
+    const dialogueMatches = sliceText.match(DIALOGUE_LINE);
+    const dialogueLineCount = dialogueMatches ? dialogueMatches.length : 0;
+    // Also add graph-based dialogue from speaker peaks (as before, but additive)
+    let graphDialogueBoost = 0;
     for (const d of dialogue) {
       const peak = entityPeaks.get(d.entity_name);
       if (peak !== undefined && peak >= sliceStart && peak < sliceEnd) {
-        dialogueInSlice += d.word_count;
+        graphDialogueBoost += d.word_count;
       }
     }
-    const dialogueRatio = Math.min(dialogueInSlice / (totalDialogueWords * 0.15), 1);
+    const dialogueRatio = Math.min(
+      (dialogueLineCount / totalSliceLines) + (graphDialogueBoost / (totalDialogueWords * 0.15)) * 0.3,
+      1
+    );
 
-    // Action density — actions with offsets in this slice
-    let actionCount = 0;
+    // Action density — text-based: count action verbs in slice
+    ACTION_VERBS.lastIndex = 0;
+    const actionMatches = sliceText.toLowerCase().match(ACTION_VERBS);
+    const textActionCount = actionMatches ? actionMatches.length : 0;
+    // Also include graph-based action offsets (if any exist)
+    let graphActionCount = 0;
     for (const off of actionOffsets) {
-      if (off >= sliceStart && off < sliceEnd) actionCount++;
+      if (off >= sliceStart && off < sliceEnd) graphActionCount++;
     }
-    const actionDensity = Math.min(actionCount / Math.max(actionOffsets.length * 0.2, 1), 1);
+    // Normalize: ~10 action verbs per slice = high density
+    const actionDensity = Math.min((textActionCount + graphActionCount) / 10, 1);
 
-    // Script text features for pacing
-    const sliceText = scriptText.slice(Math.round(sliceStart), Math.round(sliceEnd));
-    const avgLineLen = sliceText.split('\n').reduce((s, l) => s + l.length, 0) / Math.max(sliceText.split('\n').length, 1);
-    const shortLineRatio = sliceText.split('\n').filter(l => l.trim().length > 0 && l.trim().length < 40).length / Math.max(sliceText.split('\n').length, 1);
+    // Short line ratio (rapid-fire dialogue, stage directions)
+    const shortLineRatio = sliceLines.filter(l => l.trim().length < 40).length / totalSliceLines;
 
-    // Pace score: high entity density + high dialogue + short lines = fast
+    // Pace score: rebalanced weights
     const paceScore = Math.min(1, Math.max(0,
-      entityDensity * 0.25 +
-      dialogueRatio * 0.30 +
-      actionDensity * 0.20 +
+      entityDensity * 0.15 +
+      dialogueRatio * 0.35 +
+      actionDensity * 0.25 +
       shortLineRatio * 0.25
     ));
 
     let paceLabel: string;
-    if (paceScore > 0.6) paceLabel = 'fast';
-    else if (paceScore > 0.35) paceLabel = 'moderate';
+    if (paceScore > 0.55) paceLabel = 'fast';
+    else if (paceScore > 0.30) paceLabel = 'moderate';
     else paceLabel = 'slow';
 
     let segLabel = '';

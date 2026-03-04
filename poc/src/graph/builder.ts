@@ -128,7 +128,10 @@ export function buildGraphFromDb(db: Database.Database): Graph {
     }
   }
 
-  // 4. Build adjacency lists (bidirectional for undirected analysis)
+  // 4. Load dialogue edges (speaker ↔ addressee conversations)
+  loadDialogueEdges(db, edges);
+
+  // 5. Build adjacency lists (bidirectional for undirected analysis)
   buildAdjacency(edges, adjacency);
 
   return { nodes, edges, adjacency };
@@ -163,8 +166,7 @@ export function buildGraphFromCanon(db: Database.Database): Graph {
     }
   }
 
-  // 2. Build edges from entity_profiles relationships
-  // Canon graph uses populated profile data, not raw co-occurrences
+  // 2. Load co-occurrence edges
   if (tableExists(db, 'entity_co_occurrences')) {
     const coOccs = db.prepare('SELECT * FROM entity_co_occurrences').all() as Array<{
       entity_a: string;
@@ -219,10 +221,29 @@ export function buildGraphFromCanon(db: Database.Database): Graph {
     }
   }
 
-  // 4. Build adjacency lists
+  // 4. Load dialogue edges (speaker ↔ addressee conversations)
+  loadDialogueEdges(db, edges);
+
+  // 5. Build adjacency lists
   buildAdjacency(edges, adjacency);
 
   return { nodes, edges, adjacency };
+}
+
+/** Load dialogue_edges table as graph edges (if table exists) */
+function loadDialogueEdges(db: Database.Database, edges: GraphEdge[]): void {
+  if (!tableExists(db, 'dialogue_edges')) return;
+  const dEdges = db.prepare('SELECT speaker, addressee, exchange_count FROM dialogue_edges').all() as Array<{
+    speaker: string; addressee: string; exchange_count: number;
+  }>;
+  for (const d of dEdges) {
+    edges.push({
+      source: d.speaker,
+      target: d.addressee,
+      weight: d.exchange_count,
+      edgeType: 'dialogue',
+    });
+  }
 }
 
 /** Shared adjacency builder — bidirectional for undirected analysis */

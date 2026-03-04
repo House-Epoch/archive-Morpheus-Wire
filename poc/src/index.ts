@@ -1025,6 +1025,337 @@ program
   });
 
 program
+  .command('react <dbFile> <scriptFile>')
+  .description('Detect changes and selectively recompute only affected engines')
+  .option('--full', 'Force full recomputation regardless of dirty state')
+  .option('--snapshot-only', 'Just snapshot current state without recomputing')
+  .action(async (dbFile, scriptFile, opts) => {
+    const Database = (await import('better-sqlite3')).default;
+    const { migrateSchema } = await import('./context/db.js');
+    const { detectChanges, reactToChanges, snapshotComputationState } = await import('./react/change-detector.js');
+
+    const dbPath = resolve(dbFile);
+    const scriptPath = resolve(scriptFile);
+    const scriptText = readFileSync(scriptPath, 'utf-8');
+
+    const db = new Database(dbPath);
+    db.pragma('journal_mode = WAL');
+    migrateSchema(db);
+
+    if (opts.snapshotOnly) {
+      snapshotComputationState(db, scriptText);
+      console.log('\nComputation state snapshot saved. Future `react` runs will diff against this baseline.\n');
+      db.close();
+      return;
+    }
+
+    // Detect changes
+    console.log('\nCHANGE DETECTION');
+    console.log(`${'─'.repeat(50)}`);
+    const detection = detectChanges(db, scriptText);
+
+    if (opts.full) {
+      // Force full recomputation
+      detection.dirty.graph = true;
+      detection.dirty.temporal = true;
+      detection.dirty.narrative = true;
+      detection.dirty.narrativeLLM = true;
+      detection.changes.push({ category: 0, type: 'forced', description: 'Full recomputation forced via --full flag' });
+    }
+
+    if (detection.changes.length === 0) {
+      console.log('  No changes detected. Everything is up-to-date.\n');
+      db.close();
+      return;
+    }
+
+    for (const change of detection.changes) {
+      const cat = change.category === 0 ? 'INIT' : `CAT${change.category}`;
+      console.log(`  [${cat}] ${change.description}`);
+    }
+    console.log();
+
+    // Show recomputation plan
+    console.log('RECOMPUTATION PLAN');
+    console.log(`${'─'.repeat(50)}`);
+    const { dirty } = detection;
+    console.log(`  ${dirty.graph ? '[RUN]' : '[SKIP]'}  Graph engine (canon)`);
+    console.log(`  ${dirty.temporal ? '[RUN]' : '[SKIP]'}  Temporal positions`);
+    if (dirty.narrative) {
+      console.log(`  [RUN]   Narrative engine (full)`);
+    } else if (dirty.narrativeLLM) {
+      console.log(`  [RUN]   Narrative engine (LLM-only)`);
+    } else {
+      console.log(`  [SKIP]  Narrative engine`);
+    }
+    console.log();
+
+    // Execute
+    const reactResult = await reactToChanges(db, scriptText, detection);
+
+    // Summary
+    console.log(`\nREACTIVITY SUMMARY`);
+    console.log(`${'─'.repeat(50)}`);
+    if (reactResult.skipped.length > 0) {
+      console.log(`  Skipped: ${reactResult.skipped.join(', ')}`);
+    }
+    if (reactResult.ran.length > 0) {
+      console.log(`  Ran: ${reactResult.ran.join(', ')}`);
+    }
+    console.log(`  Duration: ${(reactResult.durationMs / 1000).toFixed(1)}s`);
+
+    // Save result summary
+    const dbDir = dirname(dbPath);
+    const dbName = basename(dbPath, '.db');
+    const summaryPath = resolve(dbDir, `${dbName}.react.json`);
+    writeFileSync(summaryPath, JSON.stringify({
+      changes: detection.changes,
+      dirty: detection.dirty,
+      ran: reactResult.ran,
+      skipped: reactResult.skipped,
+      durationMs: reactResult.durationMs,
+    }, null, 2));
+    console.log(`\nReact summary saved: ${summaryPath}\n`);
+
+    db.close();
+  });
+
+// ─── Pipeline Command ─────────────────────────────────
+program
+  .command('pipeline <scriptFile>')
+  .description('Run full end-to-end pipeline: discover → resolve → graph → profile → narrative')
+  .option('-o, --output <path>', 'Output directory', './output')
+  .option('--skip-llm', 'Skip all LLM calls (free mode: no verify, no polish, no profile)')
+  .option('--skip-profile', 'Skip profile enrichment (graph + narrative only)')
+  .option('--concurrency <n>', 'Max parallel API calls', '50')
+  .option('--temperature <n>', 'LLM temperature', '0.2')
+  .action(async (scriptFile, opts) => {
+    const pipelineStart = Date.now();
+    const skipLLM = opts.skipLlm ?? false;
+    const skipProfile = opts.skipProfile ?? false;
+    const concurrency = parseInt(opts.concurrency ?? '50', 10);
+    const temperature = parseFloat(opts.temperature ?? '0.2');
+
+    // ─── Derive paths ─────────────────────────────────
+    const scriptPath = resolve(scriptFile);
+    const projectName = basename(scriptPath).replace(/\.[^.]+$/, '').replace(/\s+/g, '-');
+    const outputDir = resolve(opts.output, projectName);
+    mkdirSync(outputDir, { recursive: true });
+
+    const dbPath = resolve(outputDir, `${projectName}.db`);
+    const rosterPath = resolve(outputDir, `${projectName}.roster.json`);
+    const resolvePath = resolve(outputDir, `${projectName}.resolve.json`);
+
+    console.log(`\n${'█'.repeat(60)}`);
+    console.log(`  LUCIDLINES PIPELINE — ${projectName}`);
+    console.log(`  Mode: ${skipLLM ? 'FREE (no LLM)' : skipProfile ? 'GRAPH+NARRATIVE (no profile)' : 'FULL'}`);
+    console.log(`${'█'.repeat(60)}\n`);
+
+    // Read script text
+    const scriptText = readFileSync(scriptPath, 'utf-8');
+    console.log(`Script: ${scriptPath} (${(scriptText.length / 1024).toFixed(1)} KB)\n`);
+
+    // ─── STEP 1: DISCOVER ──────────────────────────────
+    console.log(`${'─'.repeat(50)}`);
+    console.log(`STEP 1/7: DISCOVER (entity candidates + clean script)`);
+    console.log(`${'─'.repeat(50)}`);
+    const discoverStart = Date.now();
+
+    const { runDiscoverPipeline } = await import('./discover/discover-pipeline.js');
+    const discoverResult = await runDiscoverPipeline(scriptPath, opts.output, {
+      skipVerify: skipLLM,
+      concurrency: skipLLM ? 1 : 5,
+      minMentions: 2,
+    });
+
+    const discoverMs = Date.now() - discoverStart;
+    console.log(`  ✓ Discover: ${discoverResult.roster.length} candidates (${(discoverMs / 1000).toFixed(1)}s)\n`);
+
+    // ─── STEP 2: RESOLVE ──────────────────────────────
+    console.log(`${'─'.repeat(50)}`);
+    console.log(`STEP 2/7: RESOLVE (type scoring + alias detection)`);
+    console.log(`${'─'.repeat(50)}`);
+    const resolveStart = Date.now();
+
+    const { runResolve } = await import('./resolve/resolve-pipeline.js');
+
+    // Load clean script for resolve
+    const cleanPath = resolve(outputDir, `${projectName}.clean.txt`);
+    let cleanText: string;
+    try {
+      cleanText = readFileSync(cleanPath, 'utf-8');
+    } catch {
+      cleanText = scriptText;
+    }
+
+    // Load blocklist if available
+    let blocklist: Array<{ termA: string; termB: string }> = [];
+    const verifyPath = resolve(outputDir, `${projectName}.verification.json`);
+    try {
+      const verifyData = JSON.parse(readFileSync(verifyPath, 'utf-8'));
+      blocklist = verifyData.blockList ?? [];
+    } catch { /* no verification data */ }
+
+    const resolveResult = await runResolve(discoverResult.roster as any, cleanText, {
+      minMentions: 2,
+      confirmThreshold: 0.7,
+      graphEdges: new Map(),
+      communities: new Map(),
+      blocklist,
+      pitchMode: false,
+      skipPolish: skipLLM,
+      skipAliases: skipLLM,
+      concurrency: skipLLM ? 1 : 3,
+      temperature,
+    });
+
+    // Save resolve JSON
+    writeFileSync(resolvePath, JSON.stringify({
+      audit: {
+        confirmed: resolveResult.audit.confirmed.map((e: any) => ({
+          name: e.name, mentionCount: e.mentionCount,
+          type: e.deducedType, confidence: e.confidence, reasoning: e.reasoning,
+        })),
+        noise: resolveResult.audit.noise.length,
+        partials: resolveResult.audit.partials.length,
+        confirmedAliases: resolveResult.audit.confirmedAliases,
+        scenes: resolveResult.audit.scenes.stats,
+      },
+      polish: resolveResult.polish ? {
+        entities: resolveResult.polish.entities.map((e: any) => ({
+          name: e.name, confirmedType: e.confirmedType,
+          typeCorrection: e.typeCorrection, confidence: e.confidence,
+          aliases: e.aliases, relationships: e.relationships,
+        })),
+        typeCorrections: resolveResult.polish.typeCorrections,
+      } : null,
+      stats: resolveResult.stats,
+    }, null, 2));
+
+    const confirmedCount = resolveResult.audit.confirmed.length;
+    const resolveMs = Date.now() - resolveStart;
+    console.log(`  ✓ Resolve: ${confirmedCount} confirmed entities (${(resolveMs / 1000).toFixed(1)}s)\n`);
+
+    // ─── STEP 3: TEMPLATE INIT ──────────────────────────
+    console.log(`${'─'.repeat(50)}`);
+    console.log(`STEP 3/7: TEMPLATE INIT (register entities in DB)`);
+    console.log(`${'─'.repeat(50)}`);
+    const templateStart = Date.now();
+
+    const { initDatabase } = await import('./context/db.js');
+    const { initEntityTemplates } = await import('./profile/entity-templates.js');
+
+    const db = initDatabase(dbPath);
+
+    // Load resolve data for template init
+    const resolveData = JSON.parse(readFileSync(resolvePath, 'utf-8'));
+    let polishedEntities = resolveData.polish?.entities ?? null;
+    if ((!polishedEntities || polishedEntities.length === 0) && resolveData.audit?.confirmed) {
+      polishedEntities = resolveData.audit.confirmed.map((e: any) => ({
+        name: e.name, confirmedType: e.type, confidence: e.confidence,
+        mentionCount: e.mentionCount, fields: {}, aliases: [], relationships: [],
+      }));
+    }
+    if (!polishedEntities) polishedEntities = resolveData;
+
+    const templateResult = initEntityTemplates(db, polishedEntities);
+    const templateMs = Date.now() - templateStart;
+    console.log(`  ✓ Template init: ${templateResult.entitiesRegistered} entities, ${templateResult.fieldsCreated} fields (${(templateMs / 1000).toFixed(1)}s)\n`);
+
+    // ─── STEP 4: GRAPH ENGINE ──────────────────────────
+    console.log(`${'─'.repeat(50)}`);
+    console.log(`STEP 4/7: GRAPH ENGINE (co-occurrences, PageRank, communities)`);
+    console.log(`${'─'.repeat(50)}`);
+    const graphStart = Date.now();
+
+    const { runGraphEngine } = await import('./graph/graph-engine.js');
+    const graphResult = await runGraphEngine(db, scriptText, 'canon');
+    const graphMs = Date.now() - graphStart;
+    console.log(`  ✓ Graph: ${graphResult.edgeCount} edges, ${graphResult.nodeCount} nodes (${(graphMs / 1000).toFixed(1)}s)\n`);
+
+    // ─── STEP 5: PROFILE (optional) ──────────────────────
+    let profileMs = 0;
+    if (!skipProfile && !skipLLM) {
+      console.log(`${'─'.repeat(50)}`);
+      console.log(`STEP 5/7: PROFILE (world synthesis + entity enrichment)`);
+      console.log(`${'─'.repeat(50)}`);
+      const profileStart = Date.now();
+
+      // World synthesis
+      try {
+        const { runWorldSynthesis } = await import('./profile/world-synthesis.js');
+        await runWorldSynthesis(db, scriptText, { temperature });
+      } catch (err) {
+        console.log(`  World synthesis skipped: ${err instanceof Error ? err.message : 'error'}`);
+      }
+
+      // Profile enrichment
+      const { runProfile } = await import('./profile/profiler.js');
+      const profileResult = await runProfile(db, scriptText, polishedEntities, {
+        skipExisting: true, temperature, concurrency,
+      });
+
+      profileMs = Date.now() - profileStart;
+      console.log(`  ✓ Profile: ${profileResult.entitiesProcessed} entities, ${profileResult.fieldsGenerated} fields (${(profileMs / 1000).toFixed(1)}s)\n`);
+    } else {
+      console.log(`\nSTEP 5/7: PROFILE — SKIPPED (${skipLLM ? '--skip-llm' : '--skip-profile'})\n`);
+    }
+
+    // ─── STEP 6: NARRATIVE ENGINE ──────────────────────
+    console.log(`${'─'.repeat(50)}`);
+    console.log(`STEP 6/7: NARRATIVE ENGINE (tension, arcs, roles, emotions)`);
+    console.log(`${'─'.repeat(50)}`);
+    const narrativeStart = Date.now();
+
+    const { runNarrativeEngine } = await import('./narrative/narrative-engine.js');
+    const narrativeResult = await runNarrativeEngine(db, scriptText);
+    const narrativeMs = Date.now() - narrativeStart;
+    console.log(`  ✓ Narrative: ${narrativeResult.anchors} anchors, ${narrativeResult.characterArcs} arcs, ${narrativeResult.conflictPairs} conflicts (${(narrativeMs / 1000).toFixed(1)}s)\n`);
+
+    // ─── STEP 7: SNAPSHOT STATE ──────────────────────
+    console.log(`${'─'.repeat(50)}`);
+    console.log(`STEP 7/7: SNAPSHOT (baseline for future react runs)`);
+    console.log(`${'─'.repeat(50)}`);
+
+    const { snapshotComputationState } = await import('./react/change-detector.js');
+    snapshotComputationState(db, scriptText);
+    console.log(`  ✓ Computation state snapshot saved\n`);
+
+    // ─── Save pipeline summary ──────────────────────
+    const totalMs = Date.now() - pipelineStart;
+    const summary = {
+      project: projectName,
+      script: scriptPath,
+      mode: skipLLM ? 'free' : skipProfile ? 'graph+narrative' : 'full',
+      steps: {
+        discover: { roster: discoverResult.roster.length, durationMs: discoverMs },
+        resolve: { confirmed: confirmedCount, durationMs: resolveMs },
+        templateInit: { registered: templateResult.entitiesRegistered, fields: templateResult.fieldsCreated, durationMs: templateMs },
+        graph: { nodes: graphResult.nodeCount, edges: graphResult.edgeCount, durationMs: graphMs },
+        profile: skipProfile || skipLLM ? 'skipped' : { durationMs: profileMs },
+        narrative: {
+          anchors: narrativeResult.anchors, arcs: narrativeResult.characterArcs,
+          conflicts: narrativeResult.conflictPairs, durationMs: narrativeMs,
+        },
+      },
+      totalDurationMs: totalMs,
+    };
+
+    const summaryPath = resolve(outputDir, `${projectName}.pipeline.json`);
+    writeFileSync(summaryPath, JSON.stringify(summary, null, 2));
+
+    console.log(`${'█'.repeat(60)}`);
+    console.log(`  PIPELINE COMPLETE — ${projectName}`);
+    console.log(`  Total: ${(totalMs / 1000).toFixed(1)}s`);
+    console.log(`  Output: ${outputDir}`);
+    console.log(`  DB: ${dbPath}`);
+    console.log(`  Summary: ${summaryPath}`);
+    console.log(`${'█'.repeat(60)}\n`);
+
+    db.close();
+  });
+
+program
   .command('api-test')
   .description('Test Grok API connection')
   .action(async () => {
