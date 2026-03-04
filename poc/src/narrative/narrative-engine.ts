@@ -104,6 +104,54 @@ interface ProfileRow {
   field_value: string | null;
 }
 
+// ─── Stopword Filter ────────────────────────────────────────
+// Common English words that get falsely extracted as entities.
+// Applied before narrative analysis to remove noise.
+
+const ENTITY_STOPWORDS = new Set([
+  // Common verbs / actions
+  'is', 'are', 'was', 'were', 'be', 'been', 'being', 'have', 'has', 'had',
+  'do', 'does', 'did', 'will', 'would', 'could', 'should', 'may', 'might',
+  'come', 'go', 'get', 'got', 'make', 'made', 'take', 'took', 'give', 'gave',
+  'say', 'said', 'tell', 'told', 'know', 'knew', 'think', 'thought',
+  'see', 'saw', 'look', 'find', 'found', 'want', 'need', 'use', 'try',
+  'work', 'call', 'keep', 'let', 'put', 'set', 'run', 'move', 'live',
+  'turn', 'start', 'show', 'hear', 'play', 'stand', 'open', 'close',
+  'hold', 'bring', 'brought', 'leave', 'left', 'feel', 'felt', 'seem',
+  // Common nouns that aren't story entities
+  'hand', 'hands', 'eye', 'eyes', 'head', 'face', 'body', 'arm', 'arms',
+  'leg', 'legs', 'foot', 'feet', 'finger', 'fingers', 'ear', 'ears',
+  'nose', 'mouth', 'hair', 'skin', 'back', 'heart', 'mind',
+  'time', 'day', 'night', 'morning', 'evening', 'year', 'moment',
+  'way', 'thing', 'things', 'part', 'place', 'point', 'end',
+  'door', 'room', 'house', 'floor', 'wall', 'window', 'table', 'chair',
+  'water', 'air', 'fire', 'light', 'dark', 'sound', 'voice',
+  'man', 'woman', 'girl', 'boy', 'child', 'people', 'person',
+  'word', 'words', 'name', 'side', 'line', 'rest',
+  // Common adjectives / adverbs
+  'long', 'small', 'large', 'big', 'old', 'new', 'good', 'bad',
+  'first', 'last', 'next', 'few', 'much', 'many', 'little',
+  'right', 'wrong', 'sure', 'real', 'own', 'enough',
+  // Pronouns / determiners / conjunctions
+  'something', 'nothing', 'everything', 'anything',
+  'together', 'away', 'still', 'even', 'just', 'though', 'yet',
+  // Screenplay format words
+  'cut', 'int', 'ext', 'cont', 'fade', 'dissolve', 'angle',
+  'shot', 'close', 'wide', 'pan', 'title', 'scene', 'act',
+  'episode', 'section', 'chapter', 'page', 'note', 'beat',
+  // Common false-positive entities from this pipeline
+  'attention', 'dress', 'surface', 'post', 'sign', 'matter',
+  'sense', 'order', 'power', 'change', 'reason', 'kind', 'sort',
+]);
+
+function isStopwordEntity(name: string): boolean {
+  return ENTITY_STOPWORDS.has(name.toLowerCase());
+}
+
+function filterStopwords<T extends { entity_name: string }>(rows: T[]): T[] {
+  return rows.filter(r => !isStopwordEntity(r.entity_name));
+}
+
 // ─── Main Engine ────────────────────────────────────────────
 
 export async function runNarrativeEngine(
@@ -141,13 +189,22 @@ export async function runNarrativeEngine(
 
   // ─── Load all evidence ──────────────────────────────────
   console.log('  [1/10] Loading evidence from graph tables...');
-  const temporal = loadTable<TemporalRow>(db, 'SELECT * FROM temporal_positions ORDER BY first_offset');
-  const graph = loadTable<GraphRow>(db, 'SELECT * FROM graph_signals ORDER BY importance_composite DESC');
+  const rawTemporal = loadTable<TemporalRow>(db, 'SELECT * FROM temporal_positions ORDER BY first_offset');
+  const rawGraph = loadTable<GraphRow>(db, 'SELECT * FROM graph_signals ORDER BY importance_composite DESC');
   const emotions = loadTable<EmotionRow>(db, 'SELECT * FROM emotion_edges ORDER BY confidence DESC');
-  const dialogue = loadTable<DialogueRow>(db, 'SELECT * FROM dialogue_stats ORDER BY line_count DESC');
+  const rawDialogue = loadTable<DialogueRow>(db, 'SELECT * FROM dialogue_stats ORDER BY line_count DESC');
   const copresence = loadTable<CopresenceRow>(db, 'SELECT * FROM scene_copresence ORDER BY structure_id, mention_count DESC');
   const actions = loadTable<ActionRow>(db, 'SELECT * FROM entity_actions ORDER BY entity_name');
   const profiles = loadTable<ProfileRow>(db, "SELECT * FROM entity_profiles WHERE field_value IS NOT NULL AND field_value != ''");
+
+  // ─── Apply stopword filter ──────────────────────────────
+  const temporal = filterStopwords(rawTemporal);
+  const graph = filterStopwords(rawGraph);
+  const dialogue = filterStopwords(rawDialogue);
+  const filteredCount = (rawTemporal.length - temporal.length) + (rawGraph.length - graph.length) + (rawDialogue.length - dialogue.length);
+  if (filteredCount > 0) {
+    console.log(`    Filtered ${filteredCount} stopword entities from analysis`);
+  }
 
   const scriptLen = scriptText.length;
 
@@ -182,28 +239,26 @@ export async function runNarrativeEngine(
   result.conflictPairs = computeConflictPairs(db, emotions);
   console.log(`    ${result.conflictPairs} conflict pairs detected\n`);
 
-  // ═══ STEP 5: SCENE BEATS ══════════════════════════════════
-  console.log('  [6/10] Classifying scene beats...');
-  result.sceneBeats = computeSceneBeats(db, scriptText, copresence, emotions, dialogue);
-  console.log(`    ${result.sceneBeats} scene beats classified\n`);
+  // ═══ STEP 5: SCENE BEATS + STORY ROLES (LLM) ═════════════
+  console.log('  [6/10] Classifying scene beats + story roles (LLM)...');
+  const llmNarrative = await classifyNarrativeElements(db, scriptText, graph, temporal, dialogue, copresence, actions, profiles);
+  result.sceneBeats = llmNarrative.sceneBeats;
+  result.storyRoles = llmNarrative.storyRoles;
+  console.log(`    ${result.sceneBeats} scene beats classified`);
+  console.log(`    ${result.storyRoles} story roles assigned\n`);
 
   // ═══ STEP 6: NARRATIVE ANCHORS ════════════════════════════
   console.log('  [7/10] Detecting narrative anchors...');
   result.anchors = computeNarrativeAnchors(db, scriptText, temporal, graph);
   console.log(`    ${result.anchors} anchors detected\n`);
 
-  // ═══ STEP 7: STORY ROLES ═════════════════════════════════
-  console.log('  [8/10] Classifying story roles...');
-  result.storyRoles = computeStoryRoles(db, graph, temporal, dialogue, emotions);
-  console.log(`    ${result.storyRoles} story roles assigned\n`);
-
   // ═══ STEP 8: CHARACTER ARCS + THEMES ══════════════════════
-  console.log('  [9/10] Computing character arcs + themes...');
+  console.log('  [8/10] Computing character arcs + themes...');
   result.characterArcs = await computeCharacterArcs(db, scriptText, graph, temporal, dialogue, actions, profiles, result);
   console.log(`    ${result.characterArcs} character arcs computed\n`);
 
   // ═══ STEP 9: NARRATIVE PROFILE (SWIMLANE) ═════════════════
-  console.log('  [10/10] Building narrative profile...');
+  console.log('  [9/10] Building narrative profile...');
   result.narrativeProfile = await buildNarrativeProfile(db, scriptText, result);
   console.log(`    ${result.narrativeProfile} narrative beats profiled\n`);
 
@@ -289,23 +344,41 @@ function computeTensionCurve(
     }
     entityDensity = Math.min(entityDensity / Math.max(entityPeaks.size * 0.3, 1), 1);
 
-    // Factor 2: Temporal clustering — entities actively present in this region
+    // Factor 2: Temporal clustering — relative change in entity density (not absolute)
     let activeEntities = 0;
     for (const t of temporal) {
       if (t.first_offset <= sliceEnd && t.last_offset >= sliceStart) activeEntities++;
     }
-    const clusterDensity = Math.min(activeEntities / Math.max(temporal.length * 0.5, 1), 1);
+    // Normalize against max possible in any slice, not total entities
+    // This prevents the "always 1.0" problem when most entities span full story
+    const maxActive = temporal.length > 0
+      ? Math.max(...Array.from({ length: SLICES }, (_, j) => {
+          const s = j * sliceSize;
+          const e = s + sliceSize;
+          return temporal.filter(t => t.first_offset <= e && t.last_offset >= s).length;
+        }))
+      : 1;
+    const clusterDensity = activeEntities / Math.max(maxActive, 1);
 
-    // Factor 3: Emotion heat — based on hostile/tense speaker presence
-    // (we approximate by checking if high-conflict speakers peak near this slice)
-    let emotionHeat = 0;
+    // Factor 3: Emotion heat — inline text-based emotion detection
+    // (doesn't depend on emotion_edges table being populated)
+    const sliceTextForEmotion = scriptText.slice(Math.round(sliceStart), Math.round(sliceEnd)).toLowerCase();
+    const hostileWords = (sliceTextForEmotion.match(/\b(kill|fight|attack|destroy|hate|rage|fury|anger|scream|threat|betray|enemy|war|slash|stab|shoot|blood|death|die|murder|cruel|violent)\b/g) || []).length;
+    const tenseWords = (sliceTextForEmotion.match(/\b(fear|afraid|danger|risk|trap|escape|chase|flee|panic|worry|desperate|urgent|shock|gasp|tremble|sweat|nerve|dread|anxiety|suspense|cornered)\b/g) || []).length;
+    const warmWords = (sliceTextForEmotion.match(/\b(love|kiss|embrace|tender|gentle|care|comfort|smile|laugh|joy|happy|warm|safe|trust|hope|friend|hug|caress|sweet|cherish)\b/g) || []).length;
+    const totalEmoWords = hostileWords + tenseWords + warmWords + 1;
+    // Also use emotion_edges if available
+    let edgeEmotionHeat = 0;
     for (const [speaker, counts] of emotionCounts) {
       const speakerPeak = entityPeaks.get(speaker);
       if (speakerPeak !== undefined && speakerPeak >= sliceStart && speakerPeak < sliceEnd) {
-        emotionHeat += (counts.hostile * 1.0 + counts.tense * 0.6) / Math.max(counts.total, 1);
+        edgeEmotionHeat += (counts.hostile * 1.0 + counts.tense * 0.6) / Math.max(counts.total, 1);
       }
     }
-    emotionHeat = Math.min(emotionHeat / 2, 1);
+    edgeEmotionHeat = Math.min(edgeEmotionHeat / 2, 1);
+    // Blend: text-based emotion + edge-based (if available)
+    const textEmotionHeat = Math.min((hostileWords * 0.08 + tenseWords * 0.06) / Math.max(totalEmoWords * 0.1, 1), 1);
+    const emotionHeat = Math.max(textEmotionHeat, edgeEmotionHeat); // take whichever is stronger
 
     // Factor 4: Story position weighting (natural arc: low→rising→peak→falling)
     // Classical tension curve: peaks around 65-80% of story
@@ -417,114 +490,230 @@ function computeConflictPairs(
 }
 
 // ═══════════════════════════════════════════════════════════════
-// STEP 3: SCENE BEATS
-// Classifies what each scene does narratively
+// STEP 5: SCENE BEATS + STORY ROLES (LLM-classified)
+// Single LLM call to classify both scene beats and character roles
+// with strong narrative understanding
 // ═══════════════════════════════════════════════════════════════
 
-function computeSceneBeats(
+async function classifyNarrativeElements(
   db: Database.Database,
   scriptText: string,
+  graph: GraphRow[],
+  temporal: TemporalRow[],
+  dialogue: DialogueRow[],
   copresence: CopresenceRow[],
-  emotions: EmotionRow[],
-  dialogue: DialogueRow[]
-): number {
-  // Group copresence by scene
-  const scenes = new Map<string, { title: string; entities: string[]; totalMentions: number }>();
-  for (const cp of copresence) {
-    if (!scenes.has(cp.structure_id)) {
-      scenes.set(cp.structure_id, { title: cp.structure_title || cp.structure_id, entities: [], totalMentions: 0 });
+  actions: ActionRow[],
+  profiles: ProfileRow[]
+): Promise<{ sceneBeats: number; storyRoles: number }> {
+  const scriptLen = scriptText.length;
+  const temporalMap = new Map(temporal.map(t => [t.entity_name, t]));
+  const dialogueMap = new Map(dialogue.map(d => [d.entity_name, d]));
+
+  // Build character evidence for top characters
+  const characters = graph
+    .filter(g => temporal.some(t => t.entity_name === g.entity_name && t.entity_type === 'character'))
+    .sort((a, b) => b.importance_composite - a.importance_composite)
+    .slice(0, 20);
+
+  // Group profiles by entity
+  const profileMap = new Map<string, Map<string, string>>();
+  for (const p of profiles) {
+    if (!profileMap.has(p.entity_name)) profileMap.set(p.entity_name, new Map());
+    if (p.field_value) profileMap.get(p.entity_name)!.set(p.field_name, p.field_value);
+  }
+
+  // Group actions by entity
+  const actionMap = new Map<string, string[]>();
+  for (const a of actions) {
+    if (!actionMap.has(a.entity_name)) actionMap.set(a.entity_name, []);
+    actionMap.get(a.entity_name)!.push(a.object ? `${a.verb} ${a.object}` : a.verb);
+  }
+
+  // Build character summaries
+  const charSummaries = characters.map(g => {
+    const t = temporalMap.get(g.entity_name);
+    const d = dialogueMap.get(g.entity_name);
+    const prof = profileMap.get(g.entity_name);
+    const acts = actionMap.get(g.entity_name) ?? [];
+    const parts = [`${g.entity_name}: importance=${g.importance_composite.toFixed(2)}, community=${g.community_id}`];
+    if (t) parts.push(`span=${(t.presence_ratio * 100).toFixed(0)}%, enters=${(t.first_offset / scriptLen * 100).toFixed(0)}%, peaks=${(t.peak_offset / scriptLen * 100).toFixed(0)}%`);
+    if (d) parts.push(`dialogue: ${d.line_count} lines, ${d.word_count} words, talks to ${d.unique_addressees}`);
+    if (acts.length > 0) parts.push(`actions: ${acts.slice(0, 5).join(', ')}`);
+    if (prof) {
+      const role = prof.get('role');
+      const personality = prof.get('personality');
+      if (role) parts.push(`role: ${role}`);
+      if (personality) parts.push(`personality: ${personality}`);
     }
-    const s = scenes.get(cp.structure_id)!;
-    s.entities.push(cp.entity_name);
-    s.totalMentions += cp.mention_count;
-  }
+    return parts.join(' | ');
+  }).join('\n');
 
-  if (scenes.size === 0) {
-    // No structure data — create synthetic scenes from script divisions
-    const SYNTH_COUNT = 10;
-    const sliceSize = scriptText.length / SYNTH_COUNT;
-    for (let i = 0; i < SYNTH_COUNT; i++) {
-      scenes.set(`synth_${i}`, {
-        title: `Section ${i + 1}`,
-        entities: [],
-        totalMentions: 0,
-      });
+  // Build scene excerpts (divide script into 8-12 segments, grab key excerpts)
+  const SCENE_COUNT = Math.min(12, Math.max(8, Math.ceil(scriptLen / 10000)));
+  const segSize = scriptLen / SCENE_COUNT;
+  const sceneExcerpts = Array.from({ length: SCENE_COUNT }, (_, i) => {
+    const start = Math.round(i * segSize);
+    const excerpt = scriptText.slice(start, Math.min(start + 600, scriptLen)).trim();
+    const pctStart = (start / scriptLen * 100).toFixed(0);
+    const pctEnd = (Math.min((i + 1) * segSize, scriptLen) / scriptLen * 100).toFixed(0);
+    return `[${pctStart}%-${pctEnd}%]: ${excerpt.slice(0, 400)}`;
+  }).join('\n\n');
+
+  // Load world context
+  let worldGenre = '', worldConflict = '', worldThemes = '';
+  try {
+    const wp = db.prepare('SELECT genre, central_conflict, themes FROM world_params WHERE id = 1').get() as {
+      genre: string | null; central_conflict: string | null; themes: string | null;
+    } | undefined;
+    if (wp) {
+      worldGenre = wp.genre ?? '';
+      worldConflict = wp.central_conflict ?? '';
+      worldThemes = wp.themes ?? '';
     }
-  }
+  } catch { /* no world_params */ }
 
-  // Build emotion profile per speaker
-  const speakerEmotions = new Map<string, Map<string, number>>();
-  for (const e of emotions) {
-    if (!speakerEmotions.has(e.speaker)) speakerEmotions.set(e.speaker, new Map());
-    const m = speakerEmotions.get(e.speaker)!;
-    m.set(e.emotion, (m.get(e.emotion) ?? 0) + 1);
-  }
+  // Load tension curve for context
+  const tensionData = db.prepare('SELECT position_pct, tension_value FROM tension_curve ORDER BY position_pct').all() as Array<{
+    position_pct: number; tension_value: number;
+  }>;
+  const tensionSummary = tensionData.map(t =>
+    `${(t.position_pct * 100).toFixed(0)}%: ${t.tension_value.toFixed(2)}`
+  ).join(', ');
 
-  const totalDialogueLines = dialogue.reduce((sum, d) => sum + d.line_count, 0) || 1;
-  const sceneCount = scenes.size;
+  try {
+    const response = await chat(
+      [
+        {
+          role: 'system' as const,
+          content: `You are a master story analyst — a script reader for a major studio who identifies the narrative DNA of screenplays.
 
-  const insert = db.prepare(
-    `INSERT INTO scene_beats (scene_index, scene_label, beat_type, tension_level, dominant_emotion, entity_count, dialogue_density)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  );
+Given evidence about a story — character data, scene excerpts, tension curve, and world context — produce a JSON object with two keys:
 
-  let count = 0;
-  let idx = 0;
-  for (const [, scene] of scenes) {
-    const pct = idx / Math.max(sceneCount - 1, 1);
+1. "scene_beats" — array of 8-12 scene/act divisions. Each beat captures WHAT happens narratively:
+   {
+     "scene_label": "A vivid, specific scene title (not 'Section 1')",
+     "beat_type": "exposition" | "inciting_incident" | "rising_action" | "midpoint" | "complication" | "crisis" | "climax" | "falling_action" | "resolution",
+     "tension_level": number (0 to 1),
+     "dominant_emotion": "hostile" | "warm" | "tense" | "fearful" | "playful" | "reverent" | "neutral",
+     "characters_present": ["who is in this scene"],
+     "one_line": "One sentence — what happens in this beat"
+   }
 
-    // Entity count
-    const entityCount = scene.entities.length;
+2. "story_roles" — array of role assignments for each character. A character can have ONE primary role:
+   {
+     "name": "CharacterName",
+     "role": "protagonist" | "deuteragonist" | "antagonist" | "mentor" | "foil" | "catalyst" | "love_interest" | "guardian" | "trickster" | "herald" | "supporting",
+     "confidence": number (0 to 1),
+     "evidence": "One sentence — why this role fits based on their actions and position in the story"
+   }
 
-    // Dominant emotion from entities in this scene
-    const emotionTally = new Map<string, number>();
-    for (const ent of scene.entities) {
-      const eMap = speakerEmotions.get(ent);
-      if (eMap) {
-        for (const [emotion, cnt] of eMap) {
-          emotionTally.set(emotion, (emotionTally.get(emotion) ?? 0) + cnt);
-        }
+RULES:
+- Output ONLY valid JSON. No markdown, no explanation.
+- Scene beats should follow the ACTUAL story progression from the excerpts, not generic templates.
+- Every listed character gets exactly ONE role (their PRIMARY narrative function).
+- Use protagonist for the character the audience follows most. Use deuteragonist for the #2 lead.
+- Antagonist doesn't mean evil — it means the primary force OPPOSING the protagonist's goal.
+- Roles should be informed by what characters DO, not just their screen time.
+- Be specific in scene labels — "Lyra's Dress Fitting" not "Scene 3".
+- Tension levels should rise and fall naturally, matching the tension curve data provided.`,
+        },
+        {
+          role: 'user' as const,
+          content: `WORLD CONTEXT:
+Genre: ${worldGenre || 'unknown'}
+Central Conflict: ${worldConflict || 'unknown'}
+Themes: ${worldThemes || 'unknown'}
+
+TENSION CURVE: ${tensionSummary || 'not computed'}
+
+CHARACTERS (${characters.length}):
+${charSummaries}
+
+STORY EXCERPTS (${SCENE_COUNT} segments):
+${sceneExcerpts}
+
+Analyze the narrative structure. Classify scene beats and character roles.`,
+        },
+      ] as any,
+      { temperature: 0.3, maxTokens: 3000 }
+    );
+
+    const jsonText = response.content.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
+    let parsed: { scene_beats: any[]; story_roles: any[] };
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch {
+      const match = jsonText.match(/\{[\s\S]*\}/);
+      if (match) {
+        parsed = JSON.parse(match[0]);
+      } else {
+        throw new Error('LLM response not valid JSON');
       }
     }
-    let dominantEmotion = 'neutral';
-    let maxEmoCount = 0;
-    for (const [emotion, cnt] of emotionTally) {
-      if (cnt > maxEmoCount) { dominantEmotion = emotion; maxEmoCount = cnt; }
+
+    // Store scene beats
+    const beatInsert = db.prepare(
+      `INSERT INTO scene_beats (scene_index, scene_label, beat_type, tension_level, dominant_emotion, entity_count, dialogue_density)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    let beatCount = 0;
+    for (let i = 0; i < (parsed.scene_beats ?? []).length; i++) {
+      const beat = parsed.scene_beats[i];
+      const chars = beat.characters_present ?? [];
+      beatInsert.run(
+        i, beat.scene_label ?? `Scene ${i + 1}`,
+        beat.beat_type ?? 'rising_action',
+        beat.tension_level ?? 0.5,
+        beat.dominant_emotion ?? 'neutral',
+        chars.length,
+        0 // dialogue_density not computed in LLM path
+      );
+      beatCount++;
+      const tensionBar = '█'.repeat(Math.round((beat.tension_level ?? 0.5) * 20));
+      console.log(`    ${String(i + 1).padStart(2)}. [${(beat.beat_type ?? '').padEnd(16)}] ${(beat.scene_label ?? '').substring(0, 35).padEnd(35)} ${tensionBar} ${(beat.one_line ?? '').substring(0, 50)}`);
     }
 
-    // Tension from emotion mix
-    const hostile = emotionTally.get('hostile') ?? 0;
-    const tense = emotionTally.get('tense') ?? 0;
-    const warm = emotionTally.get('warm') ?? 0;
-    const totalEmo = hostile + tense + warm + (emotionTally.get('neutral') ?? 0) + 1;
-    const tensionLevel = Math.min((hostile * 1.0 + tense * 0.6) / totalEmo + pct * 0.15, 1);
+    // Store story roles
+    const roleInsert = db.prepare(
+      `INSERT OR REPLACE INTO story_roles (entity_name, role_type, confidence, evidence) VALUES (?, ?, ?, ?)`
+    );
+    let roleCount = 0;
+    console.log();
+    for (const role of (parsed.story_roles ?? [])) {
+      roleInsert.run(
+        role.name ?? '', role.role ?? 'supporting',
+        role.confidence ?? 0.5, role.evidence ?? ''
+      );
+      roleCount++;
+      console.log(`    ${(role.name ?? '').padEnd(22)} → ${(role.role ?? '').padEnd(14)} (${((role.confidence ?? 0.5) * 100).toFixed(0)}%)  ${(role.evidence ?? '').substring(0, 50)}`);
+    }
 
-    // Dialogue density (approximate)
-    const entityDialogueLines = scene.entities.reduce((sum, ent) => {
-      const d = dialogue.find(dd => dd.entity_name === ent);
-      return sum + (d?.line_count ?? 0);
-    }, 0);
-    const dialogueDensity = Math.min(entityDialogueLines / Math.max(totalDialogueLines * 0.1, 1), 1);
+    return { sceneBeats: beatCount, storyRoles: roleCount };
 
-    // Classify beat type
-    let beatType: string;
-    if (pct < 0.12) beatType = 'exposition';
-    else if (pct < 0.25) beatType = 'setup';
-    else if (pct < 0.50) beatType = 'rising_action';
-    else if (pct < 0.75) beatType = 'confrontation';
-    else if (pct < 0.88) beatType = 'climax';
-    else beatType = 'resolution';
+  } catch (error) {
+    const errMsg = error instanceof Error ? error.message : String(error);
+    console.log(`    LLM classification error: ${errMsg.slice(0, 80)}`);
+    console.log(`    Falling back to position-based classification...`);
 
-    // Override based on emotion signals
-    if (hostile > tense + warm && hostile > 2) beatType = 'confrontation';
-    if (warm > hostile + tense && pct > 0.85) beatType = 'resolution';
-
-    insert.run(idx, scene.title, beatType, tensionLevel, dominantEmotion, entityCount, dialogueDensity);
-    count++;
-    idx++;
+    // Fallback: simple position-based classification
+    const SYNTH_COUNT = 10;
+    const beatInsert = db.prepare(
+      `INSERT INTO scene_beats (scene_index, scene_label, beat_type, tension_level, dominant_emotion, entity_count, dialogue_density)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (let i = 0; i < SYNTH_COUNT; i++) {
+      const pct = i / (SYNTH_COUNT - 1);
+      let beatType = 'rising_action';
+      if (pct < 0.12) beatType = 'exposition';
+      else if (pct < 0.25) beatType = 'inciting_incident';
+      else if (pct < 0.50) beatType = 'rising_action';
+      else if (pct < 0.75) beatType = 'complication';
+      else if (pct < 0.88) beatType = 'climax';
+      else beatType = 'resolution';
+      beatInsert.run(i, `Act ${Math.floor(pct * 3) + 1} — Scene ${i + 1}`, beatType, pct * 0.8, 'neutral', 0, 0);
+    }
+    return { sceneBeats: SYNTH_COUNT, storyRoles: 0 };
   }
-
-  return count;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -654,137 +843,7 @@ function computeNarrativeAnchors(
   return count;
 }
 
-// ═══════════════════════════════════════════════════════════════
-// STEP 5: STORY ROLES
-// Functional role classification from graph signals + temporal + dialogue
-// ═══════════════════════════════════════════════════════════════
-
-function computeStoryRoles(
-  db: Database.Database,
-  graph: GraphRow[],
-  temporal: TemporalRow[],
-  dialogue: DialogueRow[],
-  emotions: EmotionRow[]
-): number {
-  const insert = db.prepare(
-    `INSERT OR REPLACE INTO story_roles (entity_name, role_type, confidence, evidence) VALUES (?, ?, ?, ?)`
-  );
-
-  // Only classify characters in graph
-  const characters = graph.filter(g => {
-    const t = temporal.find(tt => tt.entity_name === g.entity_name);
-    return t && t.entity_type === 'character';
-  });
-
-  if (characters.length === 0) return 0;
-
-  // Build auxiliary maps
-  const dialogueMap = new Map(dialogue.map(d => [d.entity_name, d]));
-  const temporalMap = new Map(temporal.filter(t => t.entity_type === 'character').map(t => [t.entity_name, t]));
-
-  // Emotion profile per character
-  const emotionProfile = new Map<string, { hostile: number; warm: number; tense: number; total: number }>();
-  for (const e of emotions) {
-    if (!emotionProfile.has(e.speaker)) emotionProfile.set(e.speaker, { hostile: 0, warm: 0, tense: 0, total: 0 });
-    const p = emotionProfile.get(e.speaker)!;
-    if (e.emotion === 'hostile') p.hostile++;
-    else if (e.emotion === 'warm') p.warm++;
-    else if (e.emotion === 'tense') p.tense++;
-    p.total++;
-  }
-
-  let count = 0;
-  const sorted = [...characters].sort((a, b) => b.importance_composite - a.importance_composite);
-
-  for (let i = 0; i < sorted.length; i++) {
-    const g = sorted[i];
-    const t = temporalMap.get(g.entity_name);
-    const d = dialogueMap.get(g.entity_name);
-    const emo = emotionProfile.get(g.entity_name);
-
-    if (!t) continue;
-
-    const roles: Array<{ role: string; confidence: number; evidence: string }> = [];
-
-    // PROTAGONIST signals: highest importance + high presence + high dialogue
-    if (i === 0 && g.importance_composite > 0.4) {
-      roles.push({
-        role: 'protagonist',
-        confidence: g.importance_composite,
-        evidence: `Highest importance (${g.importance_composite.toFixed(2)}), presence ${(t.presence_ratio * 100).toFixed(0)}%`,
-      });
-    }
-
-    // ANTAGONIST signals: high importance + hostile emotion dominance
-    if (emo && emo.hostile > emo.warm && emo.hostile > 2 && i > 0) {
-      const hostileRatio = emo.hostile / Math.max(emo.total, 1);
-      if (hostileRatio > 0.3) {
-        roles.push({
-          role: 'antagonist',
-          confidence: hostileRatio * g.importance_composite,
-          evidence: `Hostile emotion ratio ${(hostileRatio * 100).toFixed(0)}%, importance ${g.importance_composite.toFixed(2)}`,
-        });
-      }
-    }
-
-    // MENTOR signals: warm emotion + high betweenness (bridge connector) + moderate presence
-    if (g.betweenness > 0.05 && emo && emo.warm > emo.hostile) {
-      const warmRatio = emo.warm / Math.max(emo.total, 1);
-      if (warmRatio > 0.3 && t.presence_ratio > 0.3) {
-        roles.push({
-          role: 'mentor',
-          confidence: warmRatio * g.betweenness * 2,
-          evidence: `Bridge connector (bet: ${g.betweenness.toFixed(2)}), warm ratio ${(warmRatio * 100).toFixed(0)}%`,
-        });
-      }
-    }
-
-    // FOIL signals: same community as protagonist but contrasting emotion
-    if (i > 0 && sorted[0]) {
-      const protComm = sorted[0].community_id;
-      if (g.community_id === protComm && g.importance_composite > 0.2) {
-        const protEmo = emotionProfile.get(sorted[0].entity_name);
-        if (protEmo && emo) {
-          const protHR = protEmo.hostile / Math.max(protEmo.total, 1);
-          const thisHR = emo.hostile / Math.max(emo.total, 1);
-          if (Math.abs(protHR - thisHR) > 0.2) {
-            roles.push({
-              role: 'foil',
-              confidence: 0.5 * g.importance_composite,
-              evidence: `Same community as ${sorted[0].entity_name}, contrasting emotion profile`,
-            });
-          }
-        }
-      }
-    }
-
-    // CATALYST signals: high betweenness + low presence (appears briefly but connects clusters)
-    if (g.betweenness > 0.1 && t.presence_ratio < 0.4) {
-      roles.push({
-        role: 'catalyst',
-        confidence: g.betweenness,
-        evidence: `High bridge score (${g.betweenness.toFixed(2)}) with short presence (${(t.presence_ratio * 100).toFixed(0)}%)`,
-      });
-    }
-
-    // SUPPORTING — fallback for important-enough characters without strong signal
-    if (roles.length === 0 && g.importance_composite > 0.15) {
-      roles.push({
-        role: 'supporting',
-        confidence: g.importance_composite,
-        evidence: `Importance ${g.importance_composite.toFixed(2)}, presence ${(t.presence_ratio * 100).toFixed(0)}%`,
-      });
-    }
-
-    for (const r of roles) {
-      insert.run(g.entity_name, r.role, r.confidence, r.evidence);
-      count++;
-      console.log(`    ${g.entity_name.padEnd(22)} → ${r.role.padEnd(12)} (${(r.confidence * 100).toFixed(0)}%)`);
-    }
-  }
-
-  return count;
-}
+// (computeStoryRoles removed — now handled by classifyNarrativeElements LLM pass above)
 
 // ═══════════════════════════════════════════════════════════════
 // STEP 6: CHARACTER ARCS + STEP 7: THEMATIC THREADS
@@ -1048,6 +1107,16 @@ function computeEmotionalThroughline(
 
   const EMOTIONS = ['hostile', 'warm', 'tense', 'fearful', 'playful', 'reverent', 'neutral'] as const;
 
+  // Emotion word lists for text-based detection (fallback when emotion_edges empty)
+  const EMOTION_LEXICON: Record<string, RegExp> = {
+    hostile: /\b(kill|fight|attack|destroy|hate|rage|fury|anger|scream|threat|betray|enemy|war|blood|death|die|murder|cruel|violent|slash|stab|shoot|punch|smash|wrath)\b/g,
+    warm: /\b(love|kiss|embrace|tender|gentle|care|comfort|smile|laugh|joy|happy|warm|safe|trust|hope|friend|hug|caress|sweet|cherish|adore|devotion|affection)\b/g,
+    tense: /\b(fear|afraid|danger|risk|trap|escape|chase|flee|panic|worry|desperate|urgent|shock|gasp|tremble|sweat|nerve|dread|anxiety|suspense|cornered|tense)\b/g,
+    fearful: /\b(terror|horror|nightmare|scream|dark|shadow|monster|creep|haunt|shiver|chill|fright|petrified|helpless|doom)\b/g,
+    playful: /\b(laugh|joke|tease|play|fun|grin|wink|dance|skip|tickle|giggle|silly|mischief|prank|game)\b/g,
+    reverent: /\b(sacred|divine|pray|worship|awe|wonder|miracle|holy|blessing|ancient|ritual|spirit|solemn|humble|grace)\b/g,
+  };
+
   let count = 0;
   for (let i = 0; i < SLICES; i++) {
     const sliceStart = i * sliceSize;
@@ -1061,12 +1130,24 @@ function computeEmotionalThroughline(
     for (const [speaker, emos] of speakerEmotions) {
       const peak = speakerPeaks.get(speaker);
       if (peak === undefined) continue;
-      // Include if speaker's peak is within ±1 slice of this position
       if (peak >= sliceStart - sliceSize && peak < sliceEnd + sliceSize) {
         for (const e of emos) {
           if (e.emotion in tally) tally[e.emotion] += e.confidence;
         }
       }
+    }
+
+    // If no emotion edges data, detect emotions from text
+    const edgeTotal = Object.values(tally).reduce((s, v) => s + v, 0);
+    if (edgeTotal < 0.01) {
+      const sliceTextLower = scriptText.slice(Math.round(sliceStart), Math.round(sliceEnd)).toLowerCase();
+      for (const [emo, pattern] of Object.entries(EMOTION_LEXICON)) {
+        const matches = sliceTextLower.match(pattern);
+        tally[emo] = matches ? matches.length : 0;
+      }
+      // Neutral gets a baseline so it doesn't dominate when no emotion words found
+      const emoWordTotal = Object.entries(tally).filter(([k]) => k !== 'neutral').reduce((s, [, v]) => s + v, 0);
+      tally['neutral'] = Math.max(1, emoWordTotal * 0.3); // neutral is present but doesn't dominate
     }
 
     // Normalize
