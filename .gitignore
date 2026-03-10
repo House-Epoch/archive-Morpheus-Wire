@@ -6,6 +6,8 @@
 # Node
 node_modules/
 dist/
+release/
+out/
 
 # Output artifacts (databases, test results)
 poc/output/

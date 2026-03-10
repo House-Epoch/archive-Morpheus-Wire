@@ -1,0 +1,24 @@
+appId: com.lucidlines.ai
+productName: LucidLines AI
+directories:
+  output: release
+  buildResources: resources
+files:
+  - out/**/*
+  - node_modules/better-sqlite3/**/*
+  - node_modules/bindings/**/*
+  - node_modules/file-uri-to-path/**/*
+  - node_modules/prebuild-install/**/*
+  - packages/engine/dist/**/*
+extraMetadata:
+  main: out/main/index.js
+win:
+  target: nsis
+  icon: resources/icon.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+asar: true
+asarUnpack:
+  - "**/*.node"
+npmRebuild: true
