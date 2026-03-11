@@ -31,6 +31,7 @@ import {
 } from './field-prompts.js';
 import type { FieldPromptContext, FieldDef } from './field-prompts.js';
 import { grabEntityContext } from '../extraction/context-grabber.js';
+import { isStopwordEntity } from '../narrative/narrative-engine.js';
 
 // ─── Types ─────────────────────────────────────────────────
 
@@ -132,6 +133,14 @@ export async function runProfile(
 
   // ─── Filter and sort entities ────────────────────────
   let entities = [...polishedEntities];
+
+  // ─── Strip stopword false-positives ─────────────────
+  const beforeStopword = entities.length;
+  entities = entities.filter(e => !isStopwordEntity(e.name));
+  const stopwordRemoved = beforeStopword - entities.length;
+  if (stopwordRemoved > 0) {
+    console.log(`  Skipped ${stopwordRemoved} stopword entity(ies) (e.g. "wait", "look")`);
+  }
 
   if (types && types.length > 0) {
     entities = entities.filter(e => types.includes(e.confirmedType));

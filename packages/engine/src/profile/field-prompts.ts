@@ -444,6 +444,12 @@ export function buildWorldSummary(worldParams: Record<string, unknown> | null): 
 export function cleanFieldOutput(raw: string, field: FieldDef): string {
   let text = raw.trim();
 
+  // Strip agent role headers (emoji + bold name + separator line)
+  // These bleed in when Claude CLI inherits CLAUDE.md context
+  text = text.replace(/^[💜🔴🟢🟡🔵🟠⚪🟣⚫📈]\s*\*{0,2}[A-Z][A-Z0-9_ -]*\*{0,2}\s*━*\s*\n?/gm, '');
+  text = text.replace(/^━+\s*\n?/gm, '');
+  text = text.trim();
+
   // Strip preamble patterns
   text = text.replace(/^(Based on (the )?evidence[,:]?\s*)/i, '');
   text = text.replace(/^(According to[^,]*[,:]?\s*)/i, '');

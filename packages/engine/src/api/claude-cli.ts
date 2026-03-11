@@ -1,6 +1,10 @@
 /**
  * Claude CLI client — spawns `claude` CLI subprocess for LLM calls.
  * Drop-in replacement for grok.ts: same `chat()` and `chatJSON()` interface.
+ *
+ * Uses `claude --print --model <modelId>` with stdin piping.
+ * Explicitly passes a sanitized env to avoid nesting detection
+ * when running inside a Claude Code session (e.g., during dev/testing).
  */
 import { spawn } from 'child_process';
 import type { ModelTier } from './model-router.js';
@@ -42,19 +46,43 @@ export function setDefaultTier(tier: ModelTier): void {
   defaultTier = tier;
 }
 
+// ─── Environment sanitization ───────────────────────────────────
+// Claude CLI checks for CLAUDECODE env var to detect nesting.
+// When running from a Claude Code session (dev/test), we must
+// strip these from the child process environment.
+
+function getCleanEnv(): Record<string, string> {
+  const clean: Record<string, string> = {};
+  for (const [key, val] of Object.entries(process.env)) {
+    // Strip nesting-detection env vars so the CLI doesn't refuse to start.
+    // KEEP CLAUDE_CODE_OAUTH_TOKEN — the CLI needs it for authentication
+    // when the local stored token has expired.
+    if (key === 'CLAUDECODE') continue;
+    if (key === 'CLAUDE_CODE_ENTRYPOINT') continue;
+    if (key === 'CLAUDE_AGENT_SDK_VERSION') continue;
+    if (val !== undefined) clean[key] = val;
+  }
+  return clean;
+}
+
 // ─── Core: spawn claude CLI ──────────────────────────────────────
 
-function runClaude(prompt: string, modelId: string, maxTokens: number): Promise<string> {
+function runClaude(prompt: string, modelId: string, _maxTokens: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const args = [
       '--print',
       '--model', modelId,
-      '--max-tokens', String(maxTokens),
     ];
 
+    const cleanEnv = getCleanEnv();
+
+    // Always use shell:true on Windows — 'claude' is typically a .cmd shim
+    // installed by npm. The KEY fix: pass explicit sanitized env to prevent
+    // Claude CLI from detecting a parent Claude Code session via CLAUDECODE env var.
     const child = spawn('claude', args, {
       stdio: ['pipe', 'pipe', 'pipe'],
       shell: true,
+      env: cleanEnv,
     });
 
     let stdout = '';
@@ -65,7 +93,14 @@ function runClaude(prompt: string, modelId: string, maxTokens: number): Promise<
 
     child.on('close', (code) => {
       if (code !== 0) {
-        reject(new Error(`Claude CLI exited with code ${code}: ${stderr.trim()}`));
+        // Claude CLI sometimes prints errors to stdout (e.g. auth failures)
+        const errMsg = stderr.trim() || stdout.trim();
+        // Provide helpful diagnostics for the nesting error
+        if (errMsg.includes('another Claude Code session') || errMsg.includes('CLAUDECODE')) {
+          console.error('[LLM] ⚠️  Claude CLI nesting detected despite env cleaning.');
+          console.error('[LLM]    env CLAUDECODE:', cleanEnv['CLAUDECODE'] ?? '(not set)');
+        }
+        reject(new Error(`Claude CLI exited with code ${code}: ${errMsg}`));
         return;
       }
       resolve(stdout.trim());
@@ -79,6 +114,20 @@ function runClaude(prompt: string, modelId: string, maxTokens: number): Promise<
     child.stdin.write(prompt);
     child.stdin.end();
   });
+}
+
+// ─── Agent header stripping ─────────────────────────────────────
+// When Claude CLI inherits CLAUDE.md context (e.g. running inside
+// a Claude Code session), responses may include agent role headers
+// like "💜 **QUORA** ━━━━━━" — strip them at the source.
+
+function stripAgentHeaders(text: string): string {
+  let s = text;
+  // Strip emoji + agent name + separator lines
+  s = s.replace(/^[💜🔴🟢🟡🔵🟠⚪🟣⚫📈]\s*\*{0,2}[A-Z][A-Z0-9_ -]*\*{0,2}\s*━*\s*\n?/gm, '');
+  // Strip standalone separator lines
+  s = s.replace(/^━+\s*\n?/gm, '');
+  return s.trim();
 }
 
 // ─── Chat interface ──────────────────────────────────────────────
@@ -98,11 +147,14 @@ export async function chat(
   // Flatten messages into a prompt
   const prompt = flattenMessages(messages);
 
-  const content = await runClaude(prompt, modelId, maxTokens);
+  const rawContent = await runClaude(prompt, modelId, maxTokens);
 
-  if (!content) {
+  if (!rawContent) {
     throw new Error('Empty response from Claude CLI');
   }
+
+  // Strip agent role headers that bleed in from CLAUDE.md context
+  const content = stripAgentHeaders(rawContent);
 
   // Claude CLI doesn't report usage, estimate from content
   const estimatedPromptTokens = Math.ceil(prompt.length / 4);

@@ -1,6 +1,24 @@
+import { config } from 'dotenv';
+import { join, resolve, dirname } from 'path';
+import { existsSync } from 'fs';
 import { app, BrowserWindow, ipcMain } from 'electron';
-import { join } from 'path';
 import { registerAllHandlers } from './ipc/handlers.js';
+
+// Load .env — try multiple locations:
+// 1. Project root (dev mode: out/main/index.js → ../../.env)
+// 2. Next to the exe (production: resources/app.asar → exe dir)
+// 3. User data dir (fallback)
+const envCandidates = [
+  resolve(__dirname, '../../.env'),                             // dev
+  resolve(process.resourcesPath ?? __dirname, '..', '.env'),   // prod: next to exe
+  join(app.getPath('userData'), '.env'),                        // user data
+];
+for (const p of envCandidates) {
+  if (existsSync(p)) {
+    config({ path: p });
+    break;
+  }
+}
 
 let mainWindow: BrowserWindow | null = null;
 

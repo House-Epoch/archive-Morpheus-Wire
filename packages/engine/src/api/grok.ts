@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import type { ChatCompletionMessageParam } from 'openai/resources/chat/completions';
+import type { ModelTier } from './model-router.js';
 
 // xAI uses OpenAI-compatible API
 const XAI_BASE_URL = 'https://api.x.ai/v1';
@@ -19,6 +20,20 @@ export interface GrokOptions {
   temperature?: number;
   maxTokens?: number;
   jsonMode?: boolean;
+  model?: ModelTier;
+}
+
+// Backward-compatible aliases (used by consumers that imported from claude-cli)
+export type LLMResponse = GrokResponse;
+export type LLMOptions = GrokOptions;
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+// No-op: Grok always uses grok-4-1-fast regardless of tier
+export function setDefaultTier(_tier: ModelTier): void {
+  // Grok uses a single model; tier is ignored
 }
 
 function getClient(): OpenAI {

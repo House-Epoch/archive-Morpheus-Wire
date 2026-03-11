@@ -116,6 +116,7 @@ const ENTITY_STOPWORDS = new Set([
   'say', 'said', 'tell', 'told', 'know', 'knew', 'think', 'thought',
   'see', 'saw', 'look', 'find', 'found', 'want', 'need', 'use', 'try',
   'work', 'call', 'keep', 'let', 'put', 'set', 'run', 'move', 'live',
+  'wait', 'waited', 'waiting', 'watch', 'watched', 'watching',
   'turn', 'start', 'show', 'hear', 'play', 'stand', 'open', 'close',
   'hold', 'bring', 'brought', 'leave', 'left', 'feel', 'felt', 'seem',
   // Common nouns that aren't story entities
@@ -154,7 +155,7 @@ const ENTITY_STOPWORDS = new Set([
 // Pattern-based suffix filters — catch noise entities without hardcoding names
 const NOISE_SUFFIXES = /^.+(tion|ment|ness|ity|ance|ence|ure|ism|ful|less|ous|ive|able|ible|ly|ing|ment)$/i;
 
-function isStopwordEntity(name: string): boolean {
+export function isStopwordEntity(name: string): boolean {
   const lower = name.toLowerCase();
   // Direct stopword match
   if (ENTITY_STOPWORDS.has(lower)) return true;

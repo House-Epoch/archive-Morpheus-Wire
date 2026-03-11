@@ -166,9 +166,9 @@ export type {
 // Ingestion
 export { estimateTokens, parseScript } from './ingestion/parser.js';
 
-// API client (Claude CLI — replaces Grok)
-export { chat, chatJSON, testConnection, setDefaultTier } from './api/claude-cli.js';
-export type { LLMResponse, LLMOptions, ChatMessage, GrokResponse, GrokOptions } from './api/claude-cli.js';
+// API client (Grok — xAI grok-4-1-fast)
+export { chat, chatJSON, testConnection, setDefaultTier } from './api/grok.js';
+export type { LLMResponse, LLMOptions, ChatMessage, GrokResponse, GrokOptions } from './api/grok.js';
 
 // Model router
 export { getModelId, getModelForTask, getModelIdForTask } from './api/model-router.js';

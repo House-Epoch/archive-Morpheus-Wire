@@ -2,6 +2,7 @@
   "name": "lucidlines-ai",
   "version": "0.1.0",
   "private": true,
+  "author": "LucidLines AI",
   "type": "module",
   "description": "LucidLines AI — Storytelling-to-production desktop app",
   "main": "out/main/index.js",
@@ -19,6 +20,7 @@
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.2.1",
+    "better-sqlite3": "^11.10.0",
     "clsx": "^2.1.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

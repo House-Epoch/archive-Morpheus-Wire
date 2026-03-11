@@ -1,101 +1,139 @@
 /**
  * Safe wrapper around window.api (Electron IPC).
- * Returns no-op stubs when running outside Electron (e.g., in a browser for dev/preview).
+ * When running outside Electron (browser mode), calls the HTTP bridge backend.
  */
 import type { ElectronAPI } from '../types/electron';
 
 const isElectron = typeof window !== 'undefined' && 'api' in window;
 
-const noop = () => Promise.resolve(null);
-const noopList = () => Promise.resolve([]);
+// ─── HTTP Bridge (browser mode) ─────────────────────────
+const BRIDGE_URL = 'http://localhost:3200/api/ipc';
 
-const stub: ElectronAPI = {
+async function ipc(channel: string, ...args: unknown[]): Promise<unknown> {
+  const res = await fetch(BRIDGE_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ channel, args }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    console.error(`[IPC-HTTP] ${channel} failed:`, err);
+    throw new Error(err.error || `IPC bridge error: ${res.status}`);
+  }
+  const data = await res.json();
+  return data.result;
+}
+
+const httpApi: ElectronAPI = {
   project: {
-    list: noopList as ElectronAPI['project']['list'],
-    create: noop as unknown as ElectronAPI['project']['create'],
-    open: noop as unknown as ElectronAPI['project']['open'],
-    close: noop as unknown as ElectronAPI['project']['close'],
-    getMetadata: noop as unknown as ElectronAPI['project']['getMetadata'],
+    list: () => ipc('project:list') as ReturnType<ElectronAPI['project']['list']>,
+    create: (params) => ipc('project:create', params) as ReturnType<ElectronAPI['project']['create']>,
+    open: (projectId) => ipc('project:open', projectId) as ReturnType<ElectronAPI['project']['open']>,
+    close: () => ipc('project:close') as ReturnType<ElectronAPI['project']['close']>,
+    getMetadata: () => ipc('project:metadata') as ReturnType<ElectronAPI['project']['getMetadata']>,
   },
   entities: {
-    getCharacters: noopList as ElectronAPI['entities']['getCharacters'],
-    getLocations: noopList as ElectronAPI['entities']['getLocations'],
-    getFactions: noopList as ElectronAPI['entities']['getFactions'],
-    getProps: noopList as ElectronAPI['entities']['getProps'],
-    getNarratives: noopList as ElectronAPI['entities']['getNarratives'],
-    getStructure: noopList as ElectronAPI['entities']['getStructure'],
-    getWorldParams: noop as unknown as ElectronAPI['entities']['getWorldParams'],
-    getCharacterDetail: noop as unknown as ElectronAPI['entities']['getCharacterDetail'],
-    getEntityProfiles: noopList as ElectronAPI['entities']['getEntityProfiles'],
-    getGraphSignals: noopList as ElectronAPI['entities']['getGraphSignals'],
-    getBibleSummary: noop as unknown as ElectronAPI['entities']['getBibleSummary'],
-    createEntity: noop as unknown as ElectronAPI['entities']['createEntity'],
-    updateEntity: noop as unknown as ElectronAPI['entities']['updateEntity'],
-    deleteEntity: noop as unknown as ElectronAPI['entities']['deleteEntity'],
-    updateWorldParams: noop as unknown as ElectronAPI['entities']['updateWorldParams'],
+    getCharacters: () => ipc('entity:characters') as ReturnType<ElectronAPI['entities']['getCharacters']>,
+    getLocations: () => ipc('entity:locations') as ReturnType<ElectronAPI['entities']['getLocations']>,
+    getFactions: () => ipc('entity:factions') as ReturnType<ElectronAPI['entities']['getFactions']>,
+    getProps: () => ipc('entity:props') as ReturnType<ElectronAPI['entities']['getProps']>,
+    getNarratives: () => ipc('entity:narratives') as ReturnType<ElectronAPI['entities']['getNarratives']>,
+    getStructure: () => ipc('entity:structure') as ReturnType<ElectronAPI['entities']['getStructure']>,
+    getWorldParams: () => ipc('entity:worldParams') as ReturnType<ElectronAPI['entities']['getWorldParams']>,
+    getCharacterDetail: (id) => ipc('entity:characterDetail', id) as ReturnType<ElectronAPI['entities']['getCharacterDetail']>,
+    getEntityProfiles: (name) => ipc('entity:profiles', name) as ReturnType<ElectronAPI['entities']['getEntityProfiles']>,
+    getGraphSignals: () => ipc('entity:graphSignals') as ReturnType<ElectronAPI['entities']['getGraphSignals']>,
+    getBibleSummary: () => ipc('entity:bibleSummary') as ReturnType<ElectronAPI['entities']['getBibleSummary']>,
+    createEntity: (type, data) => ipc('entity:create', type, data) as ReturnType<ElectronAPI['entities']['createEntity']>,
+    updateEntity: (type, id, fields) => ipc('entity:update', type, id, fields) as ReturnType<ElectronAPI['entities']['updateEntity']>,
+    deleteEntity: (type, id) => ipc('entity:delete', type, id) as ReturnType<ElectronAPI['entities']['deleteEntity']>,
+    updateWorldParams: (params) => ipc('entity:updateWorldParams', params) as ReturnType<ElectronAPI['entities']['updateWorldParams']>,
   },
   point: {
-    create: noop as unknown as ElectronAPI['point']['create'],
-    children: noopList as ElectronAPI['point']['children'],
-    get: noop as unknown as ElectronAPI['point']['get'],
-    byTier: noopList as ElectronAPI['point']['byTier'],
-    signaled: noopList as ElectronAPI['point']['signaled'],
-    update: noop as unknown as ElectronAPI['point']['update'],
-    delete: noop as unknown as ElectronAPI['point']['delete'],
-    reorder: noop as unknown as ElectronAPI['point']['reorder'],
-    signal: noop as unknown as ElectronAPI['point']['signal'],
-    unsignal: noop as unknown as ElectronAPI['point']['unsignal'],
-    ancestors: noopList as ElectronAPI['point']['ancestors'],
+    create: (parentId, tier, title, opts) => ipc('point:create', parentId, tier, title, opts) as ReturnType<ElectronAPI['point']['create']>,
+    children: (parentId) => ipc('point:children', parentId) as ReturnType<ElectronAPI['point']['children']>,
+    get: (pointId) => ipc('point:get', pointId) as ReturnType<ElectronAPI['point']['get']>,
+    byTier: (tier) => ipc('point:byTier', tier) as ReturnType<ElectronAPI['point']['byTier']>,
+    signaled: () => ipc('point:signaled') as ReturnType<ElectronAPI['point']['signaled']>,
+    update: (pointId, fields) => ipc('point:update', pointId, fields) as ReturnType<ElectronAPI['point']['update']>,
+    delete: (pointId) => ipc('point:delete', pointId) as ReturnType<ElectronAPI['point']['delete']>,
+    reorder: (pointId, newIdx) => ipc('point:reorder', pointId, newIdx) as ReturnType<ElectronAPI['point']['reorder']>,
+    signal: (pointId, reason) => ipc('point:signal', pointId, reason) as ReturnType<ElectronAPI['point']['signal']>,
+    unsignal: (pointId, reason) => ipc('point:unsignal', pointId, reason) as ReturnType<ElectronAPI['point']['unsignal']>,
+    ancestors: (pointId) => ipc('point:ancestors', pointId) as ReturnType<ElectronAPI['point']['ancestors']>,
   },
   save: {
-    commit: noop as unknown as ElectronAPI['save']['commit'],
-    pending: noop as unknown as ElectronAPI['save']['pending'],
+    commit: (source) => ipc('save:commit', source) as ReturnType<ElectronAPI['save']['commit']>,
+    pending: () => ipc('save:pending') as ReturnType<ElectronAPI['save']['pending']>,
   },
   narrative: {
-    tensionCurve: noopList as ElectronAPI['narrative']['tensionCurve'],
-    emotionalThroughline: noopList as ElectronAPI['narrative']['emotionalThroughline'],
-    pacingRhythm: noopList as ElectronAPI['narrative']['pacingRhythm'],
-    anchors: noopList as ElectronAPI['narrative']['anchors'],
-    sceneBeats: noopList as ElectronAPI['narrative']['sceneBeats'],
-    characterArcs: noopList as ElectronAPI['narrative']['characterArcs'],
-    storyRoles: noopList as ElectronAPI['narrative']['storyRoles'],
-    conflictPairs: noopList as ElectronAPI['narrative']['conflictPairs'],
-    thematicThreads: noopList as ElectronAPI['narrative']['thematicThreads'],
-    profile: noopList as ElectronAPI['narrative']['profile'],
+    tensionCurve: () => ipc('narrative:tensionCurve') as ReturnType<ElectronAPI['narrative']['tensionCurve']>,
+    emotionalThroughline: () => ipc('narrative:emotionalThroughline') as ReturnType<ElectronAPI['narrative']['emotionalThroughline']>,
+    pacingRhythm: () => ipc('narrative:pacingRhythm') as ReturnType<ElectronAPI['narrative']['pacingRhythm']>,
+    anchors: () => ipc('narrative:anchors') as ReturnType<ElectronAPI['narrative']['anchors']>,
+    sceneBeats: () => ipc('narrative:sceneBeats') as ReturnType<ElectronAPI['narrative']['sceneBeats']>,
+    characterArcs: () => ipc('narrative:characterArcs') as ReturnType<ElectronAPI['narrative']['characterArcs']>,
+    storyRoles: () => ipc('narrative:storyRoles') as ReturnType<ElectronAPI['narrative']['storyRoles']>,
+    conflictPairs: () => ipc('narrative:conflictPairs') as ReturnType<ElectronAPI['narrative']['conflictPairs']>,
+    thematicThreads: () => ipc('narrative:thematicThreads') as ReturnType<ElectronAPI['narrative']['thematicThreads']>,
+    profile: () => ipc('narrative:profile') as ReturnType<ElectronAPI['narrative']['profile']>,
   },
   continuity: {
-    check: noop as unknown as ElectronAPI['continuity']['check'],
-    suggestFixes: noop as unknown as ElectronAPI['continuity']['suggestFixes'],
+    check: () => ipc('continuity:check') as ReturnType<ElectronAPI['continuity']['check']>,
+    suggestFixes: (conflicts) => ipc('continuity:suggestFixes', conflicts) as ReturnType<ElectronAPI['continuity']['suggestFixes']>,
   },
   context: {
-    resolve: noop as unknown as ElectronAPI['context']['resolve'],
-    clearCache: noop as unknown as ElectronAPI['context']['clearCache'],
+    resolve: (query, options) => ipc('context:resolve', query, options) as ReturnType<ElectronAPI['context']['resolve']>,
+    clearCache: () => ipc('context:clearCache') as ReturnType<ElectronAPI['context']['clearCache']>,
   },
   prompt: {
-    generate: noop as unknown as ElectronAPI['prompt']['generate'],
-    single: noop as unknown as ElectronAPI['prompt']['single'],
+    generate: (parentId, options) => ipc('prompt:generate', parentId, options) as ReturnType<ElectronAPI['prompt']['generate']>,
+    single: (pointId, promptType) => ipc('prompt:single', pointId, promptType) as ReturnType<ElectronAPI['prompt']['single']>,
   },
   export: {
-    worldBible: noop as unknown as ElectronAPI['export']['worldBible'],
-    profiles: noop as unknown as ElectronAPI['export']['profiles'],
-    outline: noop as unknown as ElectronAPI['export']['outline'],
+    worldBible: () => ipc('export:worldBible') as ReturnType<ElectronAPI['export']['worldBible']>,
+    profiles: () => ipc('export:profiles') as ReturnType<ElectronAPI['export']['profiles']>,
+    outline: () => ipc('export:outline') as ReturnType<ElectronAPI['export']['outline']>,
   },
   engine: {
-    runPipeline: noop as unknown as ElectronAPI['engine']['runPipeline'],
-    runGraph: noop as unknown as ElectronAPI['engine']['runGraph'],
-    runNarrative: noop as unknown as ElectronAPI['engine']['runNarrative'],
-    detectChanges: noop as unknown as ElectronAPI['engine']['detectChanges'],
-    reactToChanges: noop as unknown as ElectronAPI['engine']['reactToChanges'],
+    runPipeline: (scriptPath, options) => ipc('engine:pipeline', scriptPath, options) as ReturnType<ElectronAPI['engine']['runPipeline']>,
+    runGraph: (mode) => ipc('engine:graph', mode) as ReturnType<ElectronAPI['engine']['runGraph']>,
+    runNarrative: () => ipc('engine:narrative') as ReturnType<ElectronAPI['engine']['runNarrative']>,
+    detectChanges: () => ipc('engine:detectChanges') as ReturnType<ElectronAPI['engine']['detectChanges']>,
+    reactToChanges: () => ipc('engine:react') as ReturnType<ElectronAPI['engine']['reactToChanges']>,
   },
   account: {
-    getPreferences: noop as unknown as ElectronAPI['account']['getPreferences'],
-    setPreference: noop as unknown as ElectronAPI['account']['setPreference'],
+    getPreferences: () => ipc('account:preferences') as ReturnType<ElectronAPI['account']['getPreferences']>,
+    setPreference: (key, value) => ipc('account:setPreference', key, value) as ReturnType<ElectronAPI['account']['setPreference']>,
   },
   files: {
-    openFileDialog: noop as unknown as ElectronAPI['files']['openFileDialog'],
-    openDirectoryDialog: noop as unknown as ElectronAPI['files']['openDirectoryDialog'],
+    openFileDialog: (filters) => ipc('files:openDialog', filters) as ReturnType<ElectronAPI['files']['openFileDialog']>,
+    openDirectoryDialog: () => ipc('files:openDirDialog') as ReturnType<ElectronAPI['files']['openDirectoryDialog']>,
   },
-  on: () => () => {},
+  on: (channel: string, callback: (...args: unknown[]) => void) => {
+    // In browser mode, listen via SSE
+    try {
+      const evtSource = new EventSource('http://localhost:3200/api/events');
+      const listener = (e: MessageEvent) => {
+        try { callback(JSON.parse(e.data)); } catch { /* */ }
+      };
+      evtSource.addEventListener(channel, listener);
+      return () => {
+        evtSource.removeEventListener(channel, listener);
+        evtSource.close();
+      };
+    } catch {
+      return () => {};
+    }
+  },
 };
 
-export const api: ElectronAPI = isElectron ? window.api : stub;
+// Log which mode we're in
+if (typeof window !== 'undefined') {
+  console.log(
+    `%c[LucidLines] ${isElectron ? '⚡ Electron IPC mode' : '🌐 HTTP Bridge mode (localhost:3200)'}`,
+    isElectron ? 'color: #7c3aed; font-weight: bold' : 'color: #f59e0b; font-weight: bold'
+  );
+}
+
+export const api: ElectronAPI = isElectron ? window.api : httpApi;
