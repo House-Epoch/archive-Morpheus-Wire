@@ -970,35 +970,26 @@ const EntityCard = memo(function EntityCard({
         </div>
 
         {/* Content Section */}
-        <div className="p-3 space-y-1.5">
-          {/* Name and Edit button */}
-          <div className="flex items-center justify-between gap-1">
-            <h3
-              className={cn(
-                "font-semibold text-sm leading-tight truncate flex-1",
-                onSelect && "cursor-pointer hover:text-primary transition-colors"
-              )}
-              onClick={onSelect}
-            >
+        <div className="p-3 space-y-2">
+          {/* Tag + Name */}
+          <div>
+            <span className={cn("px-1.5 py-0.5 text-[10px] font-mono rounded inline-block mb-1", tagColor)}>
+              {entity.tag}
+            </span>
+            <h3 className="font-semibold text-sm leading-tight truncate">
               {entity.name}
             </h3>
-            {onSelect && (
-              <button
-                onClick={onSelect}
-                className="p-1.5 hover:bg-primary/10 hover:text-primary rounded transition-colors flex-shrink-0 group/edit relative"
-                title="Open full profile"
-              >
-                <Edit2 className="h-3.5 w-3.5" />
-                <span className="absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 bg-popover text-popover-foreground text-[10px] rounded shadow-lg border border-border whitespace-nowrap opacity-0 group-hover/edit:opacity-100 transition-opacity pointer-events-none">
-                  Click to edit
-                </span>
-              </button>
-            )}
           </div>
-          {/* Tag */}
-          <span className={cn("px-1.5 py-0.5 text-[10px] font-mono rounded inline-block", tagColor)}>
-            {entity.tag}
-          </span>
+          {/* Open Dossier Button */}
+          {onSelect && (
+            <button
+              onClick={onSelect}
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-medium rounded-md transition-colors"
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" />
+              Open Dossier
+            </button>
+          )}
         </div>
       </div>
     </>
