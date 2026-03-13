@@ -59,7 +59,6 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
   };
 
   const handleSelectProject = (project: ProjectInfo) => {
-    if (project.status === "initializing") return;
     setCurrentProject({
       name: project.name,
       id: project.id,
@@ -197,13 +196,13 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
                   className={cn(
                     "group relative text-left p-4 bg-card border rounded-lg transition-all",
                     isInitializing
-                      ? "border-primary/60 cursor-not-allowed animate-pulse-border shadow-[0_0_0_1px_#39FF1440]"
+                      ? "border-primary/60 cursor-pointer animate-pulse-border shadow-[0_0_0_1px_#39FF1440]"
                       : isError
                       ? "border-destructive/50 cursor-pointer hover:border-destructive hover:shadow-lg hover:shadow-destructive/5"
                       : "border-border cursor-pointer hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5"
                   )}
                   onClick={() => handleSelectProject(project)}
-                  title={isInitializing ? "Project is still initializing…" : undefined}
+                  title={isInitializing ? "Project is building — click to view progress" : undefined}
                 >
                   {/* Initializing overlay */}
                   {isInitializing && (

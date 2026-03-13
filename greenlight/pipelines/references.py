@@ -374,70 +374,83 @@ class ReferencesPipeline:
             style_notes = world_config.get("style_notes", "")
             media_style_prompt = get_media_style_prompt(visual_style)
 
-            # Build all tasks upfront
-            tasks: list[dict] = []
+            # Build tasks per type — characters first, then locations, then props
+            # Each batch runs in parallel internally, but batches run sequentially
+            # so characters populate first (user sees them immediately)
+            def _build_char_tasks():
+                tasks = []
+                for char in characters:
+                    tag = char.get("tag", "")
+                    name = char.get("name", tag)
+                    ref_path = refs_dir / f"{tag}.png"
+                    if ref_path.exists():
+                        continue
+                    char_template = get_character_prompt_template(visual_style)
+                    prompt = char_template.format(
+                        name=name,
+                        appearance=char.get("appearance", char.get("description", "")),
+                        clothing=char.get("clothing", "period-appropriate attire"),
+                        media_style_prompt=media_style_prompt,
+                        style_notes=style_notes,
+                    )
+                    tasks.append({"name": name, "tag": tag, "prompt": prompt, "path": ref_path})
+                return tasks
 
-            for char in characters:
-                tag = char.get("tag", "")
-                name = char.get("name", tag)
-                ref_path = refs_dir / f"{tag}.png"
-                if ref_path.exists():
-                    continue
-                char_template = get_character_prompt_template(visual_style)
-                prompt = char_template.format(
-                    name=name,
-                    appearance=char.get("appearance", char.get("description", "")),
-                    clothing=char.get("clothing", "period-appropriate attire"),
-                    media_style_prompt=media_style_prompt,
-                    style_notes=style_notes,
-                )
-                tasks.append({"name": name, "tag": tag, "prompt": prompt, "path": ref_path, "type": "character"})
+            def _build_loc_tasks():
+                tasks = []
+                for loc in locations:
+                    tag = loc.get("tag", "")
+                    name = loc.get("name", tag)
+                    ref_path = refs_dir / f"{tag}.png"
+                    if ref_path.exists():
+                        continue
+                    prompt = LOCATION_REF_PROMPT.format(
+                        name=name,
+                        description=loc.get("description", ""),
+                        media_style_prompt=media_style_prompt,
+                        style_notes=style_notes,
+                    )
+                    tasks.append({"name": name, "tag": tag, "prompt": prompt, "path": ref_path})
+                return tasks
 
-            for loc in locations:
-                tag = loc.get("tag", "")
-                name = loc.get("name", tag)
-                ref_path = refs_dir / f"{tag}.png"
-                if ref_path.exists():
-                    continue
-                prompt = LOCATION_REF_PROMPT.format(
-                    name=name,
-                    description=loc.get("description", ""),
-                    media_style_prompt=media_style_prompt,
-                    style_notes=style_notes,
-                )
-                tasks.append({"name": name, "tag": tag, "prompt": prompt, "path": ref_path, "type": "location"})
+            def _build_prop_tasks():
+                tasks = []
+                for prop in props:
+                    tag = prop.get("tag", "")
+                    name = prop.get("name", tag)
+                    ref_path = refs_dir / f"{tag}.png"
+                    if ref_path.exists():
+                        continue
+                    prompt = PROP_REF_PROMPT.format(
+                        name=name,
+                        description=prop.get("description", ""),
+                        media_style_prompt=media_style_prompt,
+                        style_notes=style_notes,
+                    )
+                    tasks.append({"name": name, "tag": tag, "prompt": prompt, "path": ref_path})
+                return tasks
 
-            for prop in props:
-                tag = prop.get("tag", "")
-                name = prop.get("name", tag)
-                ref_path = refs_dir / f"{tag}.png"
-                if ref_path.exists():
-                    continue
-                prompt = PROP_REF_PROMPT.format(
-                    name=name,
-                    description=prop.get("description", ""),
-                    media_style_prompt=media_style_prompt,
-                    style_notes=style_notes,
-                )
-                tasks.append({"name": name, "tag": tag, "prompt": prompt, "path": ref_path, "type": "prop"})
+            batches = [
+                ("Character References", _build_char_tasks()),
+                ("Location References", _build_loc_tasks()),
+                ("Prop References", _build_prop_tasks()),
+            ]
+            all_tasks = sum(len(b[1]) for b in batches)
+            skipped = total_entities - all_tasks
 
-            skipped = total_entities - len(tasks)
             if skipped:
                 self._log(f"  Skipping {skipped} entities (already have images)")
 
-            if not tasks:
+            if all_tasks == 0:
                 self._progress(1.0)
                 return {"success": True, "generated": 0, "skipped": skipped, "failed": 0, "total_entities": total_entities}
 
-            # Parallel generation with concurrency limit
             max_concurrent = 5
             sem = asyncio.Semaphore(max_concurrent)
             generated = 0
             failed = 0
             processed = 0
             lock = asyncio.Lock()
-
-            self._stage("Generating References", PipelineStage.RUNNING.value)
 
             async def _generate_one(task: dict):
                 nonlocal generated, failed, processed
@@ -460,9 +473,15 @@ class ReferencesPipeline:
                             failed += 1
                             self._log(f"  {task['name']} - failed: {result.error}")
                         processed += 1
-                        self._progress(0.1 + (processed / len(tasks)) * 0.85)
+                        self._progress(0.1 + (processed / all_tasks) * 0.85)
 
-            await asyncio.gather(*[_generate_one(t) for t in tasks])
+            # Run batches sequentially: characters → locations → props
+            for batch_name, batch_tasks in batches:
+                if not batch_tasks:
+                    continue
+                self._stage(batch_name, PipelineStage.RUNNING.value)
+                await asyncio.gather(*[_generate_one(t) for t in batch_tasks])
+                self._stage(batch_name, PipelineStage.COMPLETE.value)
 
             self._stage("Generating References", PipelineStage.COMPLETE.value)
             self._progress(1.0)
