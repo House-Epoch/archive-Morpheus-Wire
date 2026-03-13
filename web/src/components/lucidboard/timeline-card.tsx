@@ -1,29 +1,80 @@
 "use client";
 
-import { useState, useRef, useEffect, memo } from "react";
+import { useState, useRef, useEffect, memo, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { cn, getThumbnailUrl, fetchAPI } from "@/lib/utils";
 import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
-import { Loader2, AlertCircle, Camera, Plus, Trash2 } from "lucide-react";
+import { Loader2, AlertCircle, Trash2 } from "lucide-react";
 
-interface TimelineCardItemProps {
+export const PX_PER_SECOND = 50;
+export const MIN_CLIP_WIDTH = 100;
+export const CLIP_HEIGHT = 76;
+
+export function parseDurationSeconds(duration?: string): number {
+  if (!duration) return 4;
+  const match = duration.match(/^(\d+(?:\.\d+)?)/);
+  return match ? parseFloat(match[1]) : 4;
+}
+
+function TrimHandle({
+  side,
+  offsetPx,
+  onDrag,
+}: {
+  side: "left" | "right";
+  offsetPx: number;
+  onDrag: (deltaPx: number) => void;
+}) {
+  const startXRef = useRef<number | null>(null);
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    startXRef.current = e.clientX;
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (startXRef.current === null) return;
+    const delta = e.clientX - startXRef.current;
+    startXRef.current = e.clientX;
+    onDrag(delta);
+  };
+
+  const handlePointerUp = () => {
+    startXRef.current = null;
+  };
+
+  return (
+    <div
+      className="absolute top-0 bottom-0 w-3 cursor-ew-resize flex items-center justify-center z-20 group/handle"
+      style={side === "left" ? { left: offsetPx - 6 } : { right: offsetPx - 6 }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+    >
+      <div className="w-1.5 h-9 bg-white/60 group-hover/handle:bg-[#39FF14] rounded-full transition-colors shadow-md" />
+    </div>
+  );
+}
+
+interface TimelineClipProps {
   card: TimelineCard;
   config: FormatConfig;
   projectId: string;
   runId: string;
 }
 
-export const TimelineCardItem = memo(function TimelineCardItem({
+export const TimelineClip = memo(function TimelineClip({
   card,
   config,
   projectId,
   runId,
-}: TimelineCardItemProps) {
+}: TimelineClipProps) {
   const {
     lucidboardSelectedId,
     setLucidboardSelectedId,
     lucidboardGenStatus,
-    insertCardAfter,
     deleteCardById,
   } = useAppStore();
 
@@ -34,16 +85,19 @@ export const TimelineCardItem = memo(function TimelineCardItem({
   const isRefining = genStatus?.state === "refining";
   const isError = genStatus?.state === "error";
   const isWorking = isGenerating || isPrestaging || isRefining;
-  const is16x9 = config.aspectRatio === "16:9";
 
-  const thumbW = is16x9 ? 320 : 192;
-  const thumbH = is16x9 ? 180 : 256;
-  const thumbSrc = card.imageUrl ? getThumbnailUrl(card.imageUrl, thumbW, thumbH) : null;
+  const durationSecs = parseDurationSeconds(card.duration);
+  const fullWidth = Math.max(MIN_CLIP_WIDTH, Math.round(durationSecs * PX_PER_SECOND));
 
+  // Trim state — local/visual only (pixels trimmed from each edge)
+  const [trimInPx, setTrimInPx] = useState(0);
+  const [trimOutPx, setTrimOutPx] = useState(0);
+
+  const thumbSrc = card.imageUrl ? getThumbnailUrl(card.imageUrl, 320, 180) : null;
   const [thumbLoaded, setThumbLoaded] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const prevUrlRef = useRef(card.imageUrl);
 
+  const prevUrlRef = useRef(card.imageUrl);
   useEffect(() => {
     if (prevUrlRef.current !== card.imageUrl) {
       prevUrlRef.current = card.imageUrl;
@@ -51,41 +105,23 @@ export const TimelineCardItem = memo(function TimelineCardItem({
     }
   }, [card.imageUrl]);
 
-  const handleInsert = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    try {
-      const result = await fetchAPI<{ success: boolean; inserted_path: string }>(
-        `/api/projects/${projectId}/produce/${runId}/frames/insert`,
-        {
-          method: "POST",
-          body: JSON.stringify({
-            after_item_path: card.itemPath,
-            new_item: {},
-          }),
-        }
+  const handleLeftDrag = useCallback(
+    (deltaPx: number) => {
+      setTrimInPx((prev) =>
+        Math.max(0, Math.min(fullWidth - trimOutPx - 20, prev + deltaPx))
       );
-      if (result.success) {
-        const newCard: TimelineCard = {
-          id: `inserted-${Date.now()}`,
-          itemPath: result.inserted_path,
-          label: `New ${config.cardLabel}`,
-          groupLabel: card.groupLabel,
-          groupNumber: card.groupNumber,
-          imagePrompt: "",
-          imageUrl: null,
-          generatedAt: null,
-          modelUsed: null,
-          aspectRatio: config.aspectRatio,
-          camera: "MS",
-          characters: [],
-          location: "",
-        };
-        insertCardAfter(card.id, newCard);
-      }
-    } catch (err) {
-      console.error("Failed to insert frame:", err);
-    }
-  };
+    },
+    [fullWidth, trimOutPx]
+  );
+
+  const handleRightDrag = useCallback(
+    (deltaPx: number) => {
+      setTrimOutPx((prev) =>
+        Math.max(0, Math.min(fullWidth - trimInPx - 20, prev - deltaPx))
+      );
+    },
+    [fullWidth, trimInPx]
+  );
 
   const handleDelete = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -94,9 +130,7 @@ export const TimelineCardItem = memo(function TimelineCardItem({
         `/api/projects/${projectId}/produce/${runId}/frames/${card.itemPath}`,
         { method: "DELETE" }
       );
-      if (result.success) {
-        deleteCardById(card.id);
-      }
+      if (result.success) deleteCardById(card.id);
     } catch (err) {
       console.error("Failed to delete frame:", err);
     }
@@ -104,25 +138,26 @@ export const TimelineCardItem = memo(function TimelineCardItem({
 
   return (
     <div
-      className="relative group flex items-start gap-0"
+      className="relative flex-shrink-0"
+      style={{ width: fullWidth }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      {/* Card */}
+      {/* Main clip button */}
       <button
         onClick={() => setLucidboardSelectedId(card.id)}
         className={cn(
-          "relative rounded-md overflow-hidden border-2 transition-all flex-shrink-0",
-          "hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          is16x9 ? "w-[160px] h-[90px]" : "w-[96px] h-[128px]",
-          (isPrestaging || isRefining)
-            ? "border-yellow-500 ring-1 ring-yellow-500/30"
+          "relative w-full overflow-hidden border-2 transition-all rounded-sm focus-visible:outline-none",
+          "hover:border-primary/40",
+          isPrestaging || isRefining
+            ? "border-yellow-500"
             : isSelected
-              ? "border-primary ring-1 ring-primary/30"
-              : "border-border/50",
+            ? "border-[#39FF14] shadow-[0_0_10px_rgba(57,255,20,0.35)]"
+            : "border-zinc-700/60"
         )}
+        style={{ height: CLIP_HEIGHT }}
       >
-        {/* Content */}
+        {/* Thumbnail */}
         {thumbSrc ? (
           <img
             src={thumbSrc}
@@ -134,74 +169,77 @@ export const TimelineCardItem = memo(function TimelineCardItem({
             )}
           />
         ) : (
-          <div className="w-full h-full bg-secondary/50 p-1.5 flex flex-col">
-            <span className="text-[9px] font-medium text-foreground/70 truncate">
-              {card.label}
-            </span>
-            <p className="text-[8px] text-muted-foreground leading-tight line-clamp-3 mt-0.5 flex-1">
-              {card.imagePrompt.slice(0, 120)}
+          <div className="w-full h-full bg-zinc-900 flex flex-col p-1.5">
+            <p className="text-[8px] text-zinc-500 leading-tight line-clamp-4 flex-1">
+              {card.imagePrompt?.slice(0, 150) || "No prompt"}
             </p>
           </div>
         )}
 
-        {/* Generating / prestaging spinner overlay */}
+        {/* Trim overlays — dark region showing trimmed area */}
+        {trimInPx > 0 && (
+          <div
+            className="absolute top-0 left-0 bottom-0 bg-black/65 border-r border-yellow-500/50 pointer-events-none"
+            style={{ width: trimInPx }}
+          />
+        )}
+        {trimOutPx > 0 && (
+          <div
+            className="absolute top-0 right-0 bottom-0 bg-black/65 border-l border-yellow-500/50 pointer-events-none"
+            style={{ width: trimOutPx }}
+          />
+        )}
+
+        {/* Generation status overlays */}
         {isPrestaging && !card.imageUrl && (
-          <div className="absolute inset-0 bg-yellow-500/10 flex items-center justify-center">
-            <Loader2 className="h-5 w-5 animate-spin text-yellow-400" />
+          <div className="absolute inset-0 bg-yellow-500/10 flex items-center justify-center pointer-events-none">
+            <Loader2 className="h-4 w-4 animate-spin text-yellow-400" />
           </div>
         )}
         {isGenerating && (
-          <div className="absolute inset-0 bg-background/60 flex items-center justify-center">
-            <Loader2 className="h-5 w-5 animate-spin text-primary" />
+          <div className="absolute inset-0 bg-black/55 flex items-center justify-center pointer-events-none">
+            <Loader2 className="h-4 w-4 animate-spin text-[#39FF14]" />
           </div>
         )}
         {isRefining && (
-          <div className="absolute bottom-0 left-0 right-0 bg-yellow-500/80 px-1 py-0.5 text-center">
-            <span className="text-[7px] font-medium text-black">REFINING</span>
+          <div className="absolute bottom-0 inset-x-0 bg-yellow-500/80 py-0.5 text-center pointer-events-none">
+            <span className="text-[7px] font-medium text-black tracking-wide">REFINING</span>
           </div>
         )}
-
-        {/* Error indicator */}
         {isError && (
-          <div className="absolute top-1 right-1">
-            <AlertCircle className="h-3.5 w-3.5 text-destructive" />
+          <div className="absolute top-1 right-1 pointer-events-none">
+            <AlertCircle className="h-3 w-3 text-red-400" />
           </div>
         )}
 
-        {/* Camera badge */}
-        {card.camera && card.camera !== "MS" && (
-          <div className="absolute bottom-0.5 left-0.5 flex items-center gap-0.5 bg-background/80 rounded px-1 py-0.5">
-            <Camera className="h-2.5 w-2.5 text-muted-foreground" />
-            <span className="text-[8px] text-muted-foreground font-mono">{card.camera}</span>
-          </div>
-        )}
-
-        {/* Card number badge */}
-        <div className="absolute top-0.5 left-0.5 bg-background/80 rounded px-1 py-0.5">
-          <span className="text-[8px] font-mono text-muted-foreground">{card.label}</span>
+        {/* Frame label — top-left */}
+        <div className="absolute top-1 left-1 bg-black/75 rounded px-1 py-0.5 pointer-events-none">
+          <span className="text-[9px] font-mono text-white/80">{card.label}</span>
         </div>
 
-        {/* Delete button — top right on hover */}
+        {/* Duration badge — bottom-right */}
+        <div className="absolute bottom-1 right-1 bg-black/75 rounded px-1 py-0.5 pointer-events-none">
+          <span className="text-[9px] font-mono text-white/50">{card.duration || "4s"}</span>
+        </div>
+
+        {/* Delete — top-right on hover */}
         {hovered && !isWorking && (
           <button
             onClick={handleDelete}
-            className="absolute top-0.5 right-0.5 p-0.5 bg-destructive/80 rounded hover:bg-destructive transition-colors z-10"
-            title={`Delete ${config.cardLabel.toLowerCase()}`}
+            className="absolute top-1 right-1 p-0.5 bg-red-600/80 rounded hover:bg-red-600 transition-colors z-10"
+            title="Delete frame"
           >
             <Trash2 className="h-2.5 w-2.5 text-white" />
           </button>
         )}
       </button>
 
-      {/* Insert button — right edge on hover */}
+      {/* Trim handles — appear on hover */}
       {hovered && !isWorking && (
-        <button
-          onClick={handleInsert}
-          className="absolute -right-2.5 top-1/2 -translate-y-1/2 z-10 w-5 h-5 rounded-full bg-primary flex items-center justify-center hover:bg-primary/80 transition-colors shadow-md"
-          title={`Insert ${config.cardLabel.toLowerCase()} after`}
-        >
-          <Plus className="h-3 w-3 text-primary-foreground" />
-        </button>
+        <>
+          <TrimHandle side="left" offsetPx={trimInPx} onDrag={handleLeftDrag} />
+          <TrimHandle side="right" offsetPx={trimOutPx} onDrag={handleRightDrag} />
+        </>
       )}
     </div>
   );

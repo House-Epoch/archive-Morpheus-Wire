@@ -160,6 +160,8 @@ interface AppState extends PersistedState {
   deleteCardById: (cardId: string) => void;
   selectNextCard: () => void;
   selectPrevCard: () => void;
+  playheadPosition: number;
+  setPlayheadPosition: (pos: number) => void;
   // Pipeline stepper widget state
   pipelineStepperMinimized: boolean;
   setPipelineStepperMinimized: (minimized: boolean) => void;
@@ -405,6 +407,8 @@ export const useAppStore = create<AppState>()(
         const prev = idx > 0 ? idx - 1 : lucidboardCards.length - 1;
         return { lucidboardSelectedId: lucidboardCards[prev].id };
       }),
+      playheadPosition: 0,
+      setPlayheadPosition: (pos) => set({ playheadPosition: pos }),
       // Entity confirmation state
       pendingEntityConfirmation: false,
       setPendingEntityConfirmation: (pending) => set({ pendingEntityConfirmation: pending }),

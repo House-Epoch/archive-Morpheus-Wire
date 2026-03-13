@@ -60,6 +60,8 @@ export interface TimelineCard {
   dialoguePrompt?: string | Record<string, unknown>;
   soundPrompt?: string;
   duration?: string;
+  trimIn?: number;   // seconds trimmed from start (visual only)
+  trimOut?: number;  // seconds trimmed from end (visual only)
 }
 
 // Generation state
