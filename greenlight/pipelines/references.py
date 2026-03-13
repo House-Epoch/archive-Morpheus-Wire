@@ -59,8 +59,8 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         img = Image.open(image_path).convert("RGBA")
         img_width, img_height = img.size
 
-        # Massive font: start at 80% of image width, auto-shrink to fit
-        target_font_size = max(200, int(img_width * 0.80))
+        # Large font: 12% of image height, auto-shrink to fit width
+        target_font_size = max(60, int(img_height * 0.12))
 
         # Try bold system fonts — DejaVu is installed in Docker via fonts-dejavu-core
         font = None
