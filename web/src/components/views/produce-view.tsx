@@ -17,6 +17,8 @@ import {
   Image as ImageIcon,
   RefreshCw,
   X,
+  AlertTriangle,
+  Sparkles,
 } from "lucide-react";
 import { FormatPickerModal } from "@/components/modals/format-picker-modal";
 import { Lucidboard } from "@/components/lucidboard/lucidboard";
@@ -285,10 +287,59 @@ export function ProduceView() {
     );
   }
 
+  // Check for missing reference images
+  const [missingRefs, setMissingRefs] = useState<{ name: string; tag: string; type: string }[]>([]);
+  const [checkingRefs, setCheckingRefs] = useState(false);
+  const [generatingMissing, setGeneratingMissing] = useState(false);
+  const [genProgress, setGenProgress] = useState({ done: 0, total: 0 });
+
+  useEffect(() => {
+    if (!currentProject?.has_world_config || productionRunId) return;
+    let cancelled = false;
+    setCheckingRefs(true);
+    fetchAPI<any>(`/api/projects/${currentProject.id}/world`)
+      .then((world) => {
+        if (cancelled) return;
+        const missing: { name: string; tag: string; type: string }[] = [];
+        for (const c of world.characters || []) {
+          if (!c.imagePath) missing.push({ name: c.name, tag: c.tag, type: "character" });
+        }
+        for (const l of world.locations || []) {
+          if (!l.imagePath) missing.push({ name: l.name, tag: l.tag, type: "location" });
+        }
+        for (const p of world.props || []) {
+          if (!p.imagePath) missing.push({ name: p.name, tag: p.tag, type: "prop" });
+        }
+        setMissingRefs(missing);
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setCheckingRefs(false); });
+    return () => { cancelled = true; };
+  }, [currentProject?.id, currentProject?.has_world_config, productionRunId]);
+
+  const handleGenerateMissing = async () => {
+    if (!currentProject || generatingMissing) return;
+    setGeneratingMissing(true);
+    setGenProgress({ done: 0, total: missingRefs.length });
+    let done = 0;
+    for (const entity of missingRefs) {
+      try {
+        await fetchAPI(`/api/projects/${currentProject.id}/references/generate`, {
+          method: "POST",
+          body: JSON.stringify({ tag: entity.tag, overwrite: false }),
+        });
+      } catch {}
+      done++;
+      setGenProgress({ done, total: missingRefs.length });
+    }
+    setMissingRefs([]);
+    setGeneratingMissing(false);
+  };
+
   // No active production run — show loading spinner or onboarding
   if (!productionRunId) {
     // Still checking backend for existing runs — show spinner to prevent flash
-    if (isCheckingRuns) {
+    if (isCheckingRuns || checkingRefs) {
       return (
         <div className="flex-1 flex items-center justify-center animate-view-fade-in">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -298,6 +349,32 @@ export function ProduceView() {
 
     const hasWorld = currentProject?.has_world_config ?? false;
 
+    // World not built yet — redirect to world tab
+    if (!hasWorld) {
+      return (
+        <div className="flex-1 flex items-center justify-center animate-view-fade-in">
+          <div className="max-w-md mx-auto text-center space-y-5 px-6">
+            <div className="w-16 h-16 bg-purple-500/15 rounded-2xl flex items-center justify-center mx-auto">
+              <Clapperboard className="h-8 w-8 text-purple-400" />
+            </div>
+            <div>
+              <h3 className="text-lg font-semibold">Produce</h3>
+              <p className="text-muted-foreground mt-1">
+                Build your world bible first to start producing.
+              </p>
+            </div>
+            <button
+              onClick={() => useAppStore.getState().setWorkspaceMode("world")}
+              className="px-5 py-2.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
+            >
+              Go to World
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    // World is ready — show format picker (with optional missing refs warning)
     return (
       <div className="flex-1 flex items-center justify-center animate-view-fade-in">
         <div className="max-w-md mx-auto text-center space-y-5 px-6">
@@ -307,47 +384,74 @@ export function ProduceView() {
           <div>
             <h3 className="text-lg font-semibold">Produce</h3>
             <p className="text-muted-foreground mt-1">
-              Turn your world into visual sequences
+              Choose an output format to start generating visual prompts from your world bible.
             </p>
           </div>
-          <p className="text-sm text-muted-foreground leading-relaxed">
-            {!hasWorld
-              ? "Complete the world building step first. Production needs a world bible with characters, locations, and settings."
-              : "Choose an output format (Comic, Video, or Storyboard) to start generating visual prompts from your world bible."}
-          </p>
 
-          {/* Progress checklist */}
-          <div className="bg-card/50 border border-border rounded-lg divide-y divide-border text-left">
-            <div className={cn("flex items-center gap-2.5 px-4 py-2.5", !hasWorld ? "bg-primary/5" : "")}>
-              {hasWorld ? (
-                <CheckCircle2 className="h-4 w-4 text-green-400 shrink-0" />
-              ) : (
-                <div className="w-4 h-4 rounded-full border-2 border-muted-foreground shrink-0" />
-              )}
-              <span className={cn("text-sm", hasWorld ? "text-muted-foreground" : "text-foreground font-medium")}>
-                Build world bible
-              </span>
+          {/* Missing references warning */}
+          {missingRefs.length > 0 && !generatingMissing && (
+            <div className="bg-orange-500/10 border border-orange-500/30 rounded-lg p-4 text-left space-y-3">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-orange-400 shrink-0" />
+                <span className="text-sm font-medium text-orange-400">
+                  {missingRefs.length} {missingRefs.length === 1 ? "entity" : "entities"} missing reference images
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {missingRefs.map((e) => (
+                  <button
+                    key={e.tag}
+                    onClick={() => useAppStore.getState().setWorkspaceMode("world")}
+                    className="px-2 py-0.5 text-xs rounded border border-orange-500/30 text-orange-300 hover:bg-orange-500/15 transition-colors"
+                  >
+                    {e.name}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleGenerateMissing}
+                  className="flex items-center gap-1.5 px-3 py-1.5 bg-orange-500/20 text-orange-300 rounded-md text-xs font-medium hover:bg-orange-500/30 transition-colors"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Auto-generate missing
+                </button>
+                <button
+                  onClick={() => setMissingRefs([])}
+                  className="px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  Skip
+                </button>
+              </div>
             </div>
-            <div className={cn("flex items-center gap-2.5 px-4 py-2.5", hasWorld ? "bg-primary/5" : "")}>
-              <div className="w-4 h-4 rounded-full border-2 border-muted-foreground shrink-0" />
-              <span className={cn("text-sm", hasWorld ? "text-foreground font-medium" : "text-muted-foreground")}>
-                Choose format & produce
-              </span>
-            </div>
-          </div>
+          )}
 
-          <button
-            onClick={() => {
-              if (!hasWorld) {
-                useAppStore.getState().setWorkspaceMode("world");
-              } else {
-                setFormatPickerOpen(true);
-              }
-            }}
-            className="px-5 py-2.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
-          >
-            {!hasWorld ? "Build World Bible" : "Choose Format"}
-          </button>
+          {/* Generating missing refs progress */}
+          {generatingMissing && (
+            <div className="bg-card/50 border border-border rounded-lg p-4 space-y-2">
+              <div className="flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                <span className="text-sm font-medium">
+                  Generating references... {genProgress.done}/{genProgress.total}
+                </span>
+              </div>
+              <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-primary rounded-full transition-all"
+                  style={{ width: `${genProgress.total ? (genProgress.done / genProgress.total) * 100 : 0}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {!generatingMissing && (
+            <button
+              onClick={() => setFormatPickerOpen(true)}
+              className="px-5 py-2.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
+            >
+              Choose Format
+            </button>
+          )}
         </div>
         <FormatPickerModal
           open={formatPickerOpen}
