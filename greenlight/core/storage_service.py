@@ -12,6 +12,7 @@ BUCKETS = {
     "storyboard": "storyboard-frames",
     "uploads": "uploads",
     "checkpoints": "checkpoint-images",
+    "produce": "produce-frames",
 }
 
 

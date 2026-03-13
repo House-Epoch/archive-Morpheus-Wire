@@ -994,6 +994,140 @@ class DAL:
         }).eq("production_run_id", run_id).execute()
         return True
 
+    def insert_staged_prompt_item(
+        self, run_id: str, after_item_path: str, new_item: dict
+    ) -> Optional[str]:
+        """Insert a new prompt item after the specified path in the package JSONB.
+
+        after_item_path format: "frames.2", "pages.0.panels.1", "scenes.0.frames.3"
+        Returns the item_path of the newly inserted item, or None on failure.
+        """
+        row = self.get_staged_prompts(run_id)
+        if not row:
+            return None
+
+        package = row.get("package", {})
+        parts = after_item_path.split(".")
+
+        # Navigate to the parent array
+        target = package
+        for part in parts[:-1]:
+            if part.isdigit():
+                target = target[int(part)]
+            else:
+                target = target[part]
+
+        last = parts[-1]
+        if not last.isdigit():
+            return None
+
+        insert_after = int(last)
+        if not isinstance(target, list):
+            return None
+
+        # Clamp insert position
+        insert_at = min(insert_after + 1, len(target))
+        target.insert(insert_at, new_item)
+
+        # Renumber items in the array
+        self._renumber_items(target, parts)
+
+        # Update totals in package
+        self._update_package_totals(package, row.get("format", ""))
+
+        self.client.table("staged_prompts").update({
+            "package": package,
+            "updated_at": datetime.now().isoformat(),
+        }).eq("production_run_id", run_id).execute()
+
+        # Build path of inserted item
+        new_path = ".".join(parts[:-1] + [str(insert_at)])
+        return new_path
+
+    def delete_staged_prompt_item(
+        self, run_id: str, item_path: str
+    ) -> bool:
+        """Delete a prompt item at the specified path in the package JSONB.
+
+        item_path format: "frames.2", "pages.0.panels.1", "scenes.0.frames.3"
+        Renumbers remaining items after deletion.
+        """
+        row = self.get_staged_prompts(run_id)
+        if not row:
+            return False
+
+        package = row.get("package", {})
+        parts = item_path.split(".")
+
+        # Navigate to the parent array
+        target = package
+        for part in parts[:-1]:
+            if part.isdigit():
+                target = target[int(part)]
+            else:
+                target = target[part]
+
+        last = parts[-1]
+        if not last.isdigit():
+            return False
+
+        idx = int(last)
+        if not isinstance(target, list) or idx >= len(target):
+            return False
+
+        target.pop(idx)
+
+        # Renumber items in the array
+        self._renumber_items(target, parts)
+
+        # Update totals in package
+        self._update_package_totals(package, row.get("format", ""))
+
+        self.client.table("staged_prompts").update({
+            "package": package,
+            "updated_at": datetime.now().isoformat(),
+        }).eq("production_run_id", run_id).execute()
+        return True
+
+    def _renumber_items(self, items: list, path_parts: list[str]) -> None:
+        """Renumber items in an array after insert/delete.
+
+        Detects the number field from the array context:
+        - frames → frame_number
+        - panels → panel_number
+        - pages → page_number
+        """
+        # Determine which number field to update based on parent key
+        parent_key = ""
+        for part in path_parts:
+            if not part.isdigit():
+                parent_key = part
+
+        number_field = {
+            "frames": "frame_number",
+            "panels": "panel_number",
+            "pages": "page_number",
+        }.get(parent_key)
+
+        if number_field:
+            for i, item in enumerate(items):
+                if isinstance(item, dict):
+                    item[number_field] = i + 1
+
+    def _update_package_totals(self, package: dict, format: str) -> None:
+        """Recalculate total counts in the package after insert/delete."""
+        if format == "storyboard":
+            package["total_frames"] = len(package.get("frames", []))
+        elif format == "comic":
+            pages = package.get("pages", [])
+            package["total_pages"] = len(pages)
+        elif format == "video":
+            scenes = package.get("scenes", [])
+            package["total_scenes"] = len(scenes)
+            package["total_frames"] = sum(
+                len(s.get("frames", [])) for s in scenes
+            )
+
 
 class AsyncDAL:
     """Async wrapper around DAL.

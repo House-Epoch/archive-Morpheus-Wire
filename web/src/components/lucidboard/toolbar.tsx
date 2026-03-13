@@ -3,15 +3,16 @@
 import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import type { FormatConfig, GenerateFrameResponse } from "@/lib/lucidboard-types";
-import { Sparkles, Square, ImageIcon, CheckCircle2 } from "lucide-react";
+import { Sparkles, Square, ImageIcon, CheckCircle2, Play } from "lucide-react";
 
 interface ToolbarProps {
   projectId: string;
   runId: string;
   config: FormatConfig;
+  onPreview?: () => void;
 }
 
-export function Toolbar({ projectId, runId, config }: ToolbarProps) {
+export function Toolbar({ projectId, runId, config, onPreview }: ToolbarProps) {
   const {
     lucidboardCards,
     lucidboardGeneratingAll,
@@ -249,8 +250,18 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
         </div>
       </div>
 
-      {/* Right: Generate All */}
+      {/* Right: Preview + Generate All */}
       <div className="flex items-center gap-2">
+        {onPreview && generatedCount > 0 && (
+          <button
+            onClick={onPreview}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-secondary text-foreground rounded-lg hover:bg-secondary/80 transition-colors text-xs font-medium"
+            title="Preview slideshow (Space)"
+          >
+            <Play className="h-3.5 w-3.5" />
+            Preview
+          </button>
+        )}
         {lucidboardGeneratingAll ? (
           <button
             onClick={handleCancel}

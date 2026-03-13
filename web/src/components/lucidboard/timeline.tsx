@@ -7,9 +7,11 @@ import { TimelineCardItem } from "./timeline-card";
 
 interface TimelineProps {
   config: FormatConfig;
+  projectId: string;
+  runId: string;
 }
 
-export function Timeline({ config }: TimelineProps) {
+export function Timeline({ config, projectId, runId }: TimelineProps) {
   const { lucidboardCards, lucidboardSelectedId } = useAppStore();
   const scrollRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
@@ -88,7 +90,7 @@ export function Timeline({ config }: TimelineProps) {
                 <span className="text-[10px] font-medium text-muted-foreground truncate max-w-[140px]">
                   {group.label}
                 </span>
-                <div className="flex items-start gap-1.5 flex-1">
+                <div className="flex items-start gap-3 flex-1">
                   {group.cards.map((card) => (
                     <div
                       key={card.id}
@@ -97,6 +99,8 @@ export function Timeline({ config }: TimelineProps) {
                       <TimelineCardItem
                         card={card}
                         config={config}
+                        projectId={projectId}
+                        runId={runId}
                       />
                     </div>
                   ))}

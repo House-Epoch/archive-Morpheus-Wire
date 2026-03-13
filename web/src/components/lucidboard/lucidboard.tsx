@@ -1,11 +1,13 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect } from "react";
+import { useAppStore } from "@/lib/store";
 import { FORMAT_CONFIGS } from "@/lib/lucidboard-types";
 import { Toolbar } from "./toolbar";
 import { Timeline } from "./timeline";
 import { DetailPanel } from "./detail-panel";
-import { GripHorizontal } from "lucide-react";
+import { PreviewPlayer } from "./preview-player";
+import { GripHorizontal, Play } from "lucide-react";
 
 interface LucidboardProps {
   projectId: string;
@@ -18,6 +20,9 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [topPercent, setTopPercent] = useState(35);
   const isDragging = useRef(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  const { selectNextCard, selectPrevCard } = useAppStore();
 
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
@@ -28,7 +33,6 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
   const handlePointerMove = useCallback((e: React.PointerEvent) => {
     if (!isDragging.current || !containerRef.current) return;
     const rect = containerRef.current.getBoundingClientRect();
-    // Offset for toolbar height (toolbar sits inside the container)
     const toolbarEl = containerRef.current.firstElementChild as HTMLElement | null;
     const toolbarH = toolbarEl?.offsetHeight ?? 0;
     const availableHeight = rect.height - toolbarH;
@@ -50,6 +54,29 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
     return () => document.removeEventListener("selectstart", onSelectStart);
   }, []);
 
+  // Keyboard navigation
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName;
+      const isInput = tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement).isContentEditable;
+      if (isInput) return;
+
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        selectNextCard();
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        selectPrevCard();
+      } else if (e.key === " " && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setPreviewOpen(true);
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectNextCard, selectPrevCard]);
+
   return (
     <div
       ref={containerRef}
@@ -62,6 +89,7 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
         projectId={projectId}
         runId={runId}
         config={config}
+        onPreview={() => setPreviewOpen(true)}
       />
 
       {/* Timeline filmstrip — draggable height */}
@@ -69,7 +97,7 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
         className="min-h-[120px] border-b border-border"
         style={{ height: `${topPercent}%` }}
       >
-        <Timeline config={config} />
+        <Timeline config={config} projectId={projectId} runId={runId} />
       </div>
 
       {/* Drag handle */}
@@ -88,6 +116,14 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
           config={config}
         />
       </div>
+
+      {/* Preview Player Overlay */}
+      {previewOpen && (
+        <PreviewPlayer
+          config={config}
+          onClose={() => setPreviewOpen(false)}
+        />
+      )}
     </div>
   );
 }

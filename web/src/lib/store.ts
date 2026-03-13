@@ -29,7 +29,7 @@ export interface PipelineLogEntry {
 }
 
 export interface WorkspaceMode {
-  mode: "world" | "produce" | "board" | "export";
+  mode: "world" | "produce" | "export";
 }
 
 // Enhanced pipeline process tracking
@@ -156,6 +156,10 @@ interface AppState extends PersistedState {
   setLucidboardGeneratingAll: (generating: boolean) => void;
   lucidboardReferenceUrls: Record<string, string>;
   setLucidboardReferenceUrls: (urls: Record<string, string>) => void;
+  insertCardAfter: (cardId: string, newCard: TimelineCard) => void;
+  deleteCardById: (cardId: string) => void;
+  selectNextCard: () => void;
+  selectPrevCard: () => void;
   // Pipeline stepper widget state
   pipelineStepperMinimized: boolean;
   setPipelineStepperMinimized: (minimized: boolean) => void;
@@ -370,6 +374,37 @@ export const useAppStore = create<AppState>()(
       setLucidboardGeneratingAll: (generating) => set({ lucidboardGeneratingAll: generating }),
       lucidboardReferenceUrls: {},
       setLucidboardReferenceUrls: (urls) => set({ lucidboardReferenceUrls: urls }),
+      insertCardAfter: (cardId, newCard) => set((state) => {
+        const idx = state.lucidboardCards.findIndex((c) => c.id === cardId);
+        if (idx === -1) return state;
+        const cards = [...state.lucidboardCards];
+        cards.splice(idx + 1, 0, newCard);
+        return { lucidboardCards: cards, lucidboardSelectedId: newCard.id };
+      }),
+      deleteCardById: (cardId) => set((state) => {
+        const idx = state.lucidboardCards.findIndex((c) => c.id === cardId);
+        if (idx === -1) return state;
+        const cards = state.lucidboardCards.filter((c) => c.id !== cardId);
+        // Select adjacent card after deletion
+        const newSelected = cards.length === 0 ? null
+          : idx < cards.length ? cards[idx].id
+          : cards[cards.length - 1].id;
+        return { lucidboardCards: cards, lucidboardSelectedId: newSelected };
+      }),
+      selectNextCard: () => set((state) => {
+        const { lucidboardCards, lucidboardSelectedId } = state;
+        if (lucidboardCards.length === 0) return state;
+        const idx = lucidboardCards.findIndex((c) => c.id === lucidboardSelectedId);
+        const next = idx < lucidboardCards.length - 1 ? idx + 1 : 0;
+        return { lucidboardSelectedId: lucidboardCards[next].id };
+      }),
+      selectPrevCard: () => set((state) => {
+        const { lucidboardCards, lucidboardSelectedId } = state;
+        if (lucidboardCards.length === 0) return state;
+        const idx = lucidboardCards.findIndex((c) => c.id === lucidboardSelectedId);
+        const prev = idx > 0 ? idx - 1 : lucidboardCards.length - 1;
+        return { lucidboardSelectedId: lucidboardCards[prev].id };
+      }),
       // Entity confirmation state
       pendingEntityConfirmation: false,
       setPendingEntityConfirmation: (pending) => set({ pendingEntityConfirmation: pending }),
@@ -440,8 +475,8 @@ export const useAppStore = create<AppState>()(
           const mode = state.workspaceMode as string;
           if (mode === "write" || mode === "progress") {
             state.workspaceMode = "world";
-          } else if (mode === "edit") {
-            state.workspaceMode = "board";
+          } else if (mode === "edit" || mode === "board") {
+            state.workspaceMode = "produce";
           }
         }
         // New users (no prior project) always start on 'world'

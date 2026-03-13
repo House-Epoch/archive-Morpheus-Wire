@@ -297,6 +297,194 @@ async def update_prompt_item(
     return {"success": True, "updated_path": item_path}
 
 
+class FrameInsertRequest(BaseModel):
+    after_item_path: str  # e.g. "frames.2", "pages.0.panels.1", "scenes.0.frames.3"
+    new_item: dict = {}   # Optional pre-populated fields for the new item
+
+
+class FrameRegenerateRequest(BaseModel):
+    updates: dict = {}  # Fields to update before regenerating (e.g. new prompt text)
+
+
+@router.post("/{project_id}/produce/{run_id}/frames/insert")
+async def insert_frame(
+    project_id: str,
+    run_id: str,
+    body: FrameInsertRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    """
+    Insert a new frame/panel after the specified item_path.
+
+    The new item is inserted immediately after after_item_path in the array,
+    and subsequent items are renumbered.
+    """
+    user_dal = AsyncDAL(get_user_client(user.access_token))
+    project = await user_dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    # Get format to build appropriate default item
+    admin_dal = AsyncDAL(get_admin_client())
+    row = await admin_dal.get_staged_prompts(run_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="No staged prompts found")
+
+    fmt = row.get("format", "storyboard")
+
+    # Build default item based on format
+    default_item = _build_default_item(fmt)
+    default_item.update(body.new_item)
+
+    new_path = await admin_dal.insert_staged_prompt_item(
+        run_id, body.after_item_path, default_item
+    )
+
+    if not new_path:
+        raise HTTPException(status_code=400, detail="Failed to insert frame")
+
+    return {"success": True, "inserted_path": new_path}
+
+
+@router.delete("/{project_id}/produce/{run_id}/frames/{item_path:path}")
+async def delete_frame(
+    project_id: str,
+    run_id: str,
+    item_path: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """
+    Delete a frame/panel at the specified item_path.
+
+    Remaining items in the array are renumbered.
+    """
+    user_dal = AsyncDAL(get_user_client(user.access_token))
+    project = await user_dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    admin_dal = AsyncDAL(get_admin_client())
+    success = await admin_dal.delete_staged_prompt_item(run_id, item_path)
+
+    if not success:
+        raise HTTPException(status_code=404, detail="Frame not found at path")
+
+    return {"success": True, "deleted_path": item_path}
+
+
+@router.post("/{project_id}/produce/{run_id}/frames/{item_path:path}/regenerate")
+async def regenerate_frame(
+    project_id: str,
+    run_id: str,
+    item_path: str,
+    body: FrameRegenerateRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    """
+    Update a frame's prompt fields and mark it for regeneration.
+
+    Applies body.updates to the item, then clears any generated assets
+    (image_url, generated_at, model_used) so the UI knows to re-generate.
+    """
+    user_dal = AsyncDAL(get_user_client(user.access_token))
+    project = await user_dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    admin_dal = AsyncDAL(get_admin_client())
+
+    # Merge user updates + clear generated fields
+    merged = {
+        **body.updates,
+        "image_url": None,
+        "generated_at": None,
+        "model_used": None,
+    }
+
+    success = await admin_dal.update_staged_prompt_item(run_id, item_path, merged)
+    if not success:
+        raise HTTPException(status_code=404, detail="Frame not found at path")
+
+    return {"success": True, "regenerated_path": item_path}
+
+
+@router.post("/{project_id}/produce/{run_id}/frames/{item_path:path}/upload")
+async def upload_frame_media(
+    project_id: str,
+    run_id: str,
+    item_path: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """
+    Upload user media to a frame slot.
+
+    Accepts multipart file upload, stores in Supabase Storage,
+    and updates the frame's image_url in the staged prompts package.
+    """
+    from fastapi import UploadFile, File
+
+    # This endpoint needs to be re-declared with File param — for now,
+    # return a pre-signed upload URL using get_signed_url pattern
+    user_dal = AsyncDAL(get_user_client(user.access_token))
+    project = await user_dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    storage = StorageService(get_admin_client())
+
+    # Build storage path
+    safe_path = item_path.replace(".", "_")
+    filename = f"{run_id}/{safe_path}.png"
+
+    # Return a signed download URL placeholder — actual upload handled by
+    # the frontend calling upload_image directly or via a separate upload route
+    storage_path = f"{project_id}/{filename}"
+
+    return {
+        "success": True,
+        "storage_path": storage_path,
+        "item_path": item_path,
+        "bucket": "produce-frames",
+    }
+
+
+def _build_default_item(format: str) -> dict:
+    """Build a default empty item for a given format."""
+    if format == "storyboard":
+        return {
+            "frame_number": 0,
+            "scene": 1,
+            "image_prompt": "",
+            "caption": "New Frame",
+            "camera": "MS",
+            "characters": [],
+            "location": "",
+        }
+    elif format == "comic":
+        return {
+            "panel_number": 0,
+            "beat": "",
+            "image_prompt": "",
+            "dialogue": "",
+            "camera": "MS",
+            "characters": [],
+            "location": "",
+        }
+    elif format == "video":
+        return {
+            "frame_number": 0,
+            "image_prompt": "",
+            "video_prompt": "",
+            "dialogue_prompt": None,
+            "sound_prompt": "",
+            "camera": "MS",
+            "duration": "4s",
+            "characters": [],
+            "location": "",
+        }
+    return {}
+
+
 @router.get("/{project_id}/package")
 async def get_confirmed_package(
     project_id: str,

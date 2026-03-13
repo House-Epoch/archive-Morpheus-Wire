@@ -7,7 +7,6 @@ import { PipelineStepper } from "@/components/pipeline-stepper";
 import {
   Globe,
   Clapperboard,
-  LayoutPanelTop,
   Download,
   FolderOpen,
   ChevronLeft,
@@ -28,13 +27,6 @@ const navItems = [
     icon: Clapperboard,
     phase: "producing",
     processKeywords: ["produce", "cinepro", "director", "storyboard", "staging"],
-  },
-  {
-    id: "board" as const,
-    label: "Board",
-    icon: LayoutPanelTop,
-    phase: "editing",
-    processKeywords: [],
   },
   {
     id: "export" as const,

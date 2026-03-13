@@ -4,10 +4,9 @@ import { useState, useRef, useEffect } from "react";
 import { useAppStore } from "@/lib/store";
 import { WorldView } from "./views/world-view";
 import { ProduceView } from "./views/produce-view";
-import { BoardView } from "./views/board-view";
 import { ProjectCardsView } from "./views/project-cards-view";
+import { ExportView } from "./views/export-view";
 import { NewProjectModal, NewProjectWizard, IngestionModal, EntityConfirmationModal } from "./modals";
-import { TabLandingPage } from "./tab-landing-page";
 import { ErrorBoundary } from "./error-boundary";
 import { OnboardingTour } from "./onboarding-tour";
 import { cn } from "@/lib/utils";
@@ -83,17 +82,10 @@ export function Workspace() {
           </ErrorBoundary>
         )}
       </div>
-      <div className={cn("h-full", workspaceMode !== "board" && "hidden")}>
-        {mountedModes.has("board") && (
-          <ErrorBoundary>
-            <BoardView />
-          </ErrorBoundary>
-        )}
-      </div>
       <div className={cn("h-full", workspaceMode !== "export" && "hidden")}>
         {mountedModes.has("export") && (
           <ErrorBoundary>
-            <TabLandingPage tab="export" />
+            <ExportView />
           </ErrorBoundary>
         )}
       </div>
