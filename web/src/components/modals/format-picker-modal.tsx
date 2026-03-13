@@ -52,6 +52,11 @@ export function FormatPickerModal({ open, onOpenChange, onFormatSelected }: Form
 
   const handleConfirm = async () => {
     if (!selected || !currentProject) return;
+    // Prevent concurrent run creation if one was already restored while the modal was open
+    if (useStore.getState().productionRunId) {
+      onOpenChange(false);
+      return;
+    }
     setIsSubmitting(true);
     setError(null);
 

@@ -98,7 +98,7 @@ project-greenlight/
 
 **Backend:** Python, FastAPI, Grok (xAI), Replicate
 
-**Frontend:** Next.js 14, TypeScript, Tailwind CSS
+**Frontend:** Next.js 16, TypeScript, Tailwind CSS
 
 ## License
 

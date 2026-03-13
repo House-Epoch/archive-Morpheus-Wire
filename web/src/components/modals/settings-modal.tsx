@@ -5,6 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import { X, Save } from 'lucide-react';
 import { fetchAPI } from '@/lib/utils';
+import { toast } from '@/components/toast';
 
 interface SettingsModalProps {
   open: boolean;
@@ -56,6 +57,7 @@ export function SettingsModal({ open, onOpenChange }: SettingsModalProps) {
       onOpenChange(false);
     } catch (e) {
       console.error('Failed to save settings:', e);
+      toast.error('Save Failed', e instanceof Error ? e.message : 'Failed to save settings');
     } finally {
       setIsSaving(false);
     }

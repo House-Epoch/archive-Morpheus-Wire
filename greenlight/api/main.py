@@ -6,10 +6,12 @@ Simple, clean API with the essential endpoints for the frontend.
 
 import logging
 import os
+import traceback
 import uvicorn
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from greenlight.core.auth import get_current_user
 
@@ -75,7 +77,9 @@ async def lifespan(app: FastAPI):
     # Startup
     await bootstrap_admin()
     yield
-    # Shutdown (nothing needed)
+    # Shutdown
+    from greenlight.core.llm import close_http_client
+    await close_http_client()
 
 
 app = FastAPI(
@@ -121,6 +125,12 @@ app.include_router(ingestion_router, prefix="/api/ingestion", tags=["ingestion"]
 app.include_router(admin_router, prefix="/api/admin", tags=["admin"])
 app.include_router(orchestration_router, prefix="/api/projects", tags=["orchestration"])
 app.include_router(generation_router, prefix="/api/projects", tags=["generation"])
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    logger.error("Unhandled exception on %s %s\n%s", request.method, request.url, traceback.format_exc())
+    return JSONResponse(status_code=500, content={"detail": "An internal error occurred"})
 
 
 @app.get("/")

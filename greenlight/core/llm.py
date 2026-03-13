@@ -19,6 +19,24 @@ logger = logging.getLogger(__name__)
 GROK_MODEL = "grok-4-1-fast"
 GROK_API_URL = "https://api.x.ai/v1/chat/completions"
 
+# Shared client with connection pooling — created lazily, closed on shutdown.
+_shared_client: Optional[httpx.AsyncClient] = None
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    global _shared_client
+    if _shared_client is None:
+        _shared_client = httpx.AsyncClient(timeout=120.0)
+    return _shared_client
+
+
+async def close_http_client() -> None:
+    """Close the shared httpx client. Call this during application shutdown."""
+    global _shared_client
+    if _shared_client is not None:
+        await _shared_client.aclose()
+        _shared_client = None
+
 
 class LLMClient:
     """
@@ -69,34 +87,34 @@ class LLMClient:
 
         for attempt in range(self.max_retries):
             try:
-                async with httpx.AsyncClient(timeout=120.0) as client:
-                    response = await client.post(
-                        GROK_API_URL,
-                        headers={
-                            "Authorization": f"Bearer {settings.xai_api_key}",
-                            "Content-Type": "application/json",
-                        },
-                        json={
-                            "model": GROK_MODEL,
-                            "messages": messages,
-                            "max_tokens": max_tokens,
-                            "temperature": temperature,
-                        },
+                http_client = _get_http_client()
+                response = await http_client.post(
+                    GROK_API_URL,
+                    headers={
+                        "Authorization": f"Bearer {settings.xai_api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": GROK_MODEL,
+                        "messages": messages,
+                        "max_tokens": max_tokens,
+                        "temperature": temperature,
+                    },
+                )
+                response.raise_for_status()
+                data = response.json()
+
+                # Track cost if tracker provided
+                if cost_tracker:
+                    usage = data.get("usage", {})
+                    cost_tracker.record_llm_call(
+                        model=GROK_MODEL,
+                        tokens_in=usage.get("prompt_tokens", 0),
+                        tokens_out=usage.get("completion_tokens", 0),
+                        provider="xai",
                     )
-                    response.raise_for_status()
-                    data = response.json()
 
-                    # Track cost if tracker provided
-                    if cost_tracker:
-                        usage = data.get("usage", {})
-                        cost_tracker.record_llm_call(
-                            model=GROK_MODEL,
-                            tokens_in=usage.get("prompt_tokens", 0),
-                            tokens_out=usage.get("completion_tokens", 0),
-                            provider="xai",
-                        )
-
-                    return data["choices"][0]["message"]["content"]
+                return data["choices"][0]["message"]["content"]
 
             except httpx.HTTPStatusError as e:
                 logger.warning(f"Grok API error (attempt {attempt + 1}): {e.response.status_code}")

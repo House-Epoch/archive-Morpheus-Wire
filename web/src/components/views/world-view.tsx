@@ -3,11 +3,12 @@
 import { useState, useEffect, useRef } from "react";
 import { useAppStore } from "@/lib/store";
 import { fetchAPI, fetchAPIFormData, cn, API_BASE_URL } from "@/lib/utils";
-import { Globe, User, MapPin, Package, RefreshCw, ChevronDown, ChevronUp, Save, Edit2, Sparkles, Loader2, X, Info, ImageIcon, ZoomIn, ZoomOut, Upload } from "lucide-react";
+import { Globe, User, MapPin, Package, RefreshCw, ChevronDown, ChevronUp, Save, Edit2, Sparkles, Loader2, X, Info, ImageIcon, ZoomIn, ZoomOut, Upload, ArrowUpRight } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
 import * as ScrollArea from "@radix-ui/react-scroll-area";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
+import { EntityDetailView } from "./entity-detail-view";
 
 
 const VISUAL_STYLES = [
@@ -121,6 +122,10 @@ export function WorldView() {
   const [activeTab, setActiveTab] = useState("characters");
   const [expandedCards, setExpandedCards] = useState<Set<string>>(new Set());
 
+  // Entity detail view state
+  const [selectedEntity, setSelectedEntity] = useState<WorldEntity | null>(null);
+  const [selectedEntityTabType, setSelectedEntityTabType] = useState<string>("characters");
+
   // FAB state for bulk reference generation
   const [generatingAll, setGeneratingAll] = useState(false);
 
@@ -140,8 +145,13 @@ export function WorldView() {
       );
       setWorldData(data);
     } catch (err) {
-      // For new projects, world data won't exist yet
-      setWorldData({ characters: [], locations: [], props: [], world_context: {} });
+      const msg = err instanceof Error ? err.message : String(err);
+      // Treat 404 as "no world yet" for new projects; surface all other errors
+      if (msg.includes("404") || msg.toLowerCase().includes("not found")) {
+        setWorldData({ characters: [], locations: [], props: [], world_context: {} });
+      } else {
+        setError(msg || "Failed to load world data");
+      }
     } finally {
       setLoading(false);
     }
@@ -416,6 +426,19 @@ export function WorldView() {
 
   const counts = getCounts();
 
+  // Show full-page entity detail view when an entity is selected
+  if (selectedEntity) {
+    return (
+      <EntityDetailView
+        entity={selectedEntity}
+        tabType={selectedEntityTabType}
+        projectId={currentProject?.id}
+        onBack={() => setSelectedEntity(null)}
+        onRefresh={() => loadWorld(false)}
+      />
+    );
+  }
+
   return (
     <Tabs.Root value={activeTab} onValueChange={setActiveTab} className="h-full flex flex-col">
       <Tabs.List className="flex border-b border-border px-4 bg-card/50">
@@ -477,12 +500,16 @@ export function WorldView() {
             projectId={currentProject?.id}
             onRefresh={loadWorld}
             columns={zoomLevel}
+            onSelectEntity={(entity) => {
+              setSelectedEntity(entity);
+              setSelectedEntityTabType(activeTab);
+            }}
           />
         </Tabs.Content>
       )}
 
       {/* World Settings Tab */}
-      <Tabs.Content value="world" className="flex-1 overflow-hidden">
+      <Tabs.Content value="world" className="flex-1 overflow-hidden h-full">
         <WorldSettingsTab
           worldData={worldData}
           projectId={currentProject?.id}
@@ -525,7 +552,8 @@ function EntityGrid({
   onToggleCard,
   projectId,
   onRefresh,
-  columns = 4
+  columns = 4,
+  onSelectEntity,
 }: {
   entities: WorldEntity[];
   tabType: string;
@@ -534,6 +562,7 @@ function EntityGrid({
   projectId?: string;
   onRefresh?: () => void;
   columns?: number;
+  onSelectEntity?: (entity: WorldEntity) => void;
 }) {
   const Icon = getEntityIcon(tabType);
   const [currentPage, setCurrentPage] = useState(0);
@@ -587,7 +616,7 @@ function EntityGrid({
 
   return (
     <div className="flex-1 overflow-hidden flex flex-col">
-      <ScrollArea.Root className="flex-1">
+      <ScrollArea.Root className="flex-1 overflow-hidden">
         <ScrollArea.Viewport className="h-full w-full">
           <div className={cn("grid gap-4 p-4", gridColsClass)}>
             {paginatedEntities.map((entity) => (
@@ -599,6 +628,7 @@ function EntityGrid({
                 onToggle={() => onToggleCard(entity.tag)}
                 projectId={projectId}
                 onRefresh={onRefresh}
+                onSelect={() => onSelectEntity?.(entity)}
               />
             ))}
           </div>
@@ -694,7 +724,8 @@ function EntityCard({
   isExpanded,
   onToggle,
   projectId,
-  onRefresh
+  onRefresh,
+  onSelect,
 }: {
   entity: WorldEntity;
   tabType: string;
@@ -702,6 +733,7 @@ function EntityCard({
   onToggle: () => void;
   projectId?: string;
   onRefresh?: () => void;
+  onSelect?: () => void;
 }) {
   const { addPipelineProcess, updatePipelineProcess } = useAppStore();
   const [detailModalOpen, setDetailModalOpen] = useState(false);
@@ -1061,6 +1093,15 @@ function EntityCard({
                   <Edit2 className="h-4 w-4" />
                 </button>
               )}
+              {onSelect && (
+                <button
+                  onClick={onSelect}
+                  className="p-1.5 hover:bg-primary/10 hover:text-primary rounded transition-colors"
+                  title="Open full profile"
+                >
+                  <ArrowUpRight className="h-4 w-4" />
+                </button>
+              )}
               <button
                 onClick={onToggle}
                 className="p-1.5 hover:bg-secondary rounded transition-colors bg-secondary/50"
@@ -1071,7 +1112,7 @@ function EntityCard({
             </div>
           </div>
 
-          {/* Name */}
+          {/* Name — clicking navigates to full profile */}
           {isEditing ? (
             <input
               type="text"
@@ -1080,7 +1121,16 @@ function EntityCard({
               className="w-full px-2 py-1 bg-secondary border border-border rounded text-sm font-semibold"
             />
           ) : (
-            <h3 className="font-semibold text-sm leading-tight truncate" title={entity.name}>{entity.name}</h3>
+            <h3
+              className={cn(
+                "font-semibold text-sm leading-tight truncate",
+                onSelect && "cursor-pointer hover:text-primary transition-colors"
+              )}
+              title={onSelect ? `Open ${entity.name} profile` : entity.name}
+              onClick={onSelect}
+            >
+              {entity.name}
+            </h3>
           )}
 
           {/* Minimized View - Summary only */}
@@ -1742,86 +1792,81 @@ function WorldSettingsTab({
   }
 
   return (
-    <ScrollArea.Root className="h-full">
-      <ScrollArea.Viewport className="h-full w-full p-6">
-        <div className="max-w-4xl mx-auto space-y-6">
-          {/* Header */}
-          <div className="flex items-center gap-3">
-            <Globe className="h-6 w-6 text-primary" />
-            <h1 className="text-xl font-bold">World Settings</h1>
+    <div className="h-full overflow-y-auto">
+      <div className="max-w-4xl mx-auto space-y-6 p-6">
+        {/* Header */}
+        <div className="flex items-center gap-3">
+          <Globe className="h-6 w-6 text-primary" />
+          <h1 className="text-xl font-bold">World Settings</h1>
+        </div>
+
+        {/* Media Type & Visual Style Overview */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {worldData?.genre && (
+            <div className="p-4 bg-card rounded-lg border border-border">
+              <span className="text-xs font-medium text-muted-foreground">Genre</span>
+              <p className="text-foreground font-medium mt-1">{worldData.genre}</p>
+            </div>
+          )}
+
+          {/* Visual Style Dropdown */}
+          <div className="p-4 bg-card rounded-lg border border-border">
+            <span className="text-xs font-medium text-muted-foreground">Visual Style</span>
+            <div className="relative mt-1">
+              <select
+                value={visualStyle}
+                onChange={(e) => handleVisualStyleChange(e.target.value)}
+                disabled={isSavingStyle}
+                className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm font-medium appearance-none cursor-pointer disabled:opacity-50"
+              >
+                {VISUAL_STYLES.map((style) => (
+                  <option key={style.key} value={style.key}>
+                    {style.name}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+              {isSavingStyle && (
+                <Loader2 className="absolute right-8 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-primary" />
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {VISUAL_STYLES.find(s => s.key === visualStyle)?.description}
+            </p>
           </div>
 
-          {/* Media Type & Visual Style Overview */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {worldData?.genre && (
-              <div className="p-4 bg-card rounded-lg border border-border">
-                <span className="text-xs font-medium text-muted-foreground">Genre</span>
-                <p className="text-foreground font-medium mt-1">{worldData.genre}</p>
-              </div>
-            )}
-
-            {/* Visual Style Dropdown */}
+          {worldData?.media_type && (
             <div className="p-4 bg-card rounded-lg border border-border">
-              <span className="text-xs font-medium text-muted-foreground">Visual Style</span>
-              <div className="relative mt-1">
-                <select
-                  value={visualStyle}
-                  onChange={(e) => handleVisualStyleChange(e.target.value)}
-                  disabled={isSavingStyle}
-                  className="w-full px-3 py-2 bg-secondary border border-border rounded-md text-sm font-medium appearance-none cursor-pointer disabled:opacity-50"
-                >
-                  {VISUAL_STYLES.map((style) => (
-                    <option key={style.key} value={style.key}>
-                      {style.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-                {isSavingStyle && (
-                  <Loader2 className="absolute right-8 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-primary" />
-                )}
-              </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                {VISUAL_STYLES.find(s => s.key === visualStyle)?.description}
+              <span className="text-xs font-medium text-muted-foreground">Media Type</span>
+              <p className="text-foreground font-medium mt-1 capitalize">
+                {worldData.media_type.replace(/_/g, ' ')}
               </p>
             </div>
+          )}
+        </div>
 
-            {worldData?.media_type && (
-              <div className="p-4 bg-card rounded-lg border border-border">
-                <span className="text-xs font-medium text-muted-foreground">Media Type</span>
-                <p className="text-foreground font-medium mt-1 capitalize">
-                  {worldData.media_type.replace(/_/g, ' ')}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* World Context Fields - Editable */}
-          <div className="space-y-4">
-            <h2 className="text-lg font-semibold text-muted-foreground">World Context</h2>
-            <p className="text-xs text-muted-foreground">Hover over any field and click the edit icon to modify.</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {contextFields.map(({ key, label, icon }) => {
-                const value = worldContext[key as keyof WorldContext] || '';
-                return (
-                  <EditableField
-                    key={key}
-                    label={label}
-                    icon={icon}
-                    value={value}
-                    onSave={(newValue) => handleSaveContextField(key, newValue)}
-                    multiline={true}
-                  />
-                );
-              })}
-            </div>
+        {/* World Context Fields - Editable */}
+        <div className="space-y-4">
+          <h2 className="text-lg font-semibold text-muted-foreground">World Context</h2>
+          <p className="text-xs text-muted-foreground">Hover over any field and click the edit icon to modify.</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {contextFields.map(({ key, label, icon }) => {
+              const value = worldContext[key as keyof WorldContext] || '';
+              return (
+                <EditableField
+                  key={key}
+                  label={label}
+                  icon={icon}
+                  value={value}
+                  onSave={(newValue) => handleSaveContextField(key, newValue)}
+                  multiline={true}
+                />
+              );
+            })}
           </div>
         </div>
-      </ScrollArea.Viewport>
-      <ScrollArea.Scrollbar className="flex select-none touch-none p-0.5 bg-secondary w-2" orientation="vertical">
-        <ScrollArea.Thumb className="flex-1 bg-muted-foreground rounded-full" />
-      </ScrollArea.Scrollbar>
-    </ScrollArea.Root>
+      </div>
+    </div>
   );
 }
 

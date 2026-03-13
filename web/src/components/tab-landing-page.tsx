@@ -94,10 +94,8 @@ export function TabLandingPage({ tab }: { tab: "write" | "edit" | "export" }) {
       ],
       cta: !hasStoryboard
         ? {
-            label: "Start Production First",
+            label: "Go to Production",
             action: () => setWorkspaceMode("produce"),
-            disabled: !hasWorld,
-            disabledReason: "Complete world building first",
           }
         : undefined,
       comingSoon: true,

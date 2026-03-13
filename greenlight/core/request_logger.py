@@ -8,12 +8,35 @@ Uses raw ASGI middleware (not BaseHTTPMiddleware) to avoid interfering
 with CORSMiddleware and streaming responses.
 """
 
+import asyncio
 import base64
 import json
 import logging
 import time
 
 logger = logging.getLogger(__name__)
+
+
+async def _fire_log(method, path, status_code, duration_ms, user_id, user_email, ip_address, user_agent, error_detail):
+    """Insert a request log row in a background thread so the response isn't blocked."""
+    try:
+        from greenlight.core.supabase_client import get_admin_client
+        supabase = get_admin_client()
+        await asyncio.to_thread(
+            lambda: supabase.table("request_logs").insert({
+                "method": method,
+                "path": path,
+                "status_code": status_code,
+                "duration_ms": duration_ms,
+                "user_id": user_id,
+                "user_email": user_email,
+                "ip_address": ip_address,
+                "user_agent": user_agent,
+                "error_detail": error_detail,
+            }).execute()
+        )
+    except Exception as log_err:
+        logger.debug(f"Request logging failed: {log_err}")
 
 
 def _extract_user_from_headers(headers: list[tuple[bytes, bytes]]) -> tuple[str | None, str]:
@@ -23,12 +46,19 @@ def _extract_user_from_headers(headers: list[tuple[bytes, bytes]]) -> tuple[str 
             auth = value.decode("utf-8", errors="ignore")
             if auth.startswith("Bearer "):
                 token = auth[7:]
+                # NOTE: This decodes the JWT payload for logging purposes only —
+                # no signature verification is performed here. Authentication and
+                # signature verification are handled by the auth middleware.
                 try:
-                    payload = token.split(".")[1]
+                    parts = token.split(".")
+                    if len(parts) != 3:
+                        break
+                    payload = parts[1]
                     payload += "=" * (4 - len(payload) % 4)
                     decoded = json.loads(base64.urlsafe_b64decode(payload))
                     return decoded.get("sub"), decoded.get("email", "")
                 except Exception:
+                    # Malformed token — skip logging user info gracefully
                     pass
             break
     return None, ""
@@ -85,20 +115,11 @@ class RequestLoggingMiddleware:
                         user_agent = value.decode("utf-8", errors="ignore")[:200]
                         break
 
-                from greenlight.core.supabase_client import get_admin_client
-
-                client = get_admin_client()
-                client.table("request_logs").insert({
-                    "method": method,
-                    "path": path,
-                    "status_code": status_code,
-                    "duration_ms": duration_ms,
-                    "user_id": user_id,
-                    "user_email": user_email,
-                    "ip_address": ip_address,
-                    "user_agent": user_agent,
-                    "error_detail": error_detail,
-                }).execute()
+                # Fire-and-forget: don't block the response on the DB insert
+                asyncio.create_task(_fire_log(
+                    method, path, status_code, duration_ms,
+                    user_id, user_email, ip_address, user_agent, error_detail,
+                ))
             except Exception as log_err:
                 # Never let logging break the request
                 logger.debug(f"Request logging failed: {log_err}")

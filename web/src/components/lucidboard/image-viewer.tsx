@@ -130,7 +130,26 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     }
   };
 
-  // State 1: No image, not working — show Generate button
+  // State 1a: Error with no image — show error message and Retry button
+  if (isError && !card.imageUrl) {
+    return (
+      <div className="h-full flex items-center justify-center bg-destructive/5 border-2 border-destructive/20">
+        <div className="text-center space-y-3 px-4">
+          <AlertCircle className="h-8 w-8 text-destructive mx-auto" />
+          <p className="text-sm text-destructive max-w-[240px]">{genStatus?.error || "Generation failed"}</p>
+          <button
+            onClick={handleGenerate}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-destructive text-destructive-foreground rounded-lg hover:bg-destructive/90 transition-colors text-sm font-medium"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // State 1b: No image, not working — show Generate button
   if (!card.imageUrl && !isWorking) {
     return (
       <div className="h-full flex items-center justify-center bg-secondary/20">
@@ -144,9 +163,6 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
             <Sparkles className="h-4 w-4" />
             Generate Image
           </button>
-          {isError && genStatus?.error && (
-            <p className="text-xs text-destructive max-w-[200px]">{genStatus.error}</p>
-          )}
         </div>
       </div>
     );

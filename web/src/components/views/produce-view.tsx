@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
+import type { Project } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { normalizePackage } from "@/lib/normalize-package";
@@ -39,6 +40,7 @@ export function ProduceView() {
     productionFormat,
     setProductionRunId,
     setProductionFormat,
+    setCurrentProject,
     lucidboardCards,
     setLucidboardCards,
     setLucidboardSelectedId,
@@ -52,10 +54,24 @@ export function ProduceView() {
   const [lucidboardReady, setLucidboardReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isCheckingRuns, setIsCheckingRuns] = useState(false);
+  const [stagingError, setStagingError] = useState<string | null>(null);
+
+  // Refresh project metadata on mount to ensure has_pitch / has_world_config are current
+  useEffect(() => {
+    if (!currentProject) return;
+    let cancelled = false;
+    fetchAPI<Project>(`/api/projects/${currentProject.id}`)
+      .then((fresh) => {
+        if (!cancelled) setCurrentProject({ ...currentProject, ...fresh });
+      })
+      .catch(() => { /* non-critical */ });
+    return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentProject?.id]);
 
   // Auto-restore: check backend for existing production runs when arriving with no active run
   useEffect(() => {
-    if (productionRunId || !currentProject || isCheckingRuns) return;
+    if (productionRunId || !currentProject || isCheckingRuns || stagingError) return;
 
     let cancelled = false;
 
@@ -91,7 +107,7 @@ export function ProduceView() {
 
     checkExistingRuns();
     return () => { cancelled = true; };
-  }, [currentProject, productionRunId, isCheckingRuns, setProductionRunId, setProductionFormat]);
+  }, [currentProject, productionRunId, isCheckingRuns, stagingError, setProductionRunId, setProductionFormat]);
 
   const pollStatus = useCallback(async () => {
     if (!currentProject || !productionRunId) return;
@@ -105,6 +121,12 @@ export function ProduceView() {
       // Stop polling if complete or errored
       if (data.status === "staged" || data.status === "complete" || data.status === "error") {
         setIsPolling(false);
+        if (data.status === "error") {
+          // Clear from store so orphaned run ID doesn't linger; track error locally
+          setStagingError(data.error || "Production staging failed");
+          setProductionRunId(null);
+          setProductionFormat(null);
+        }
       }
     } catch {
       setIsPolling(false);
@@ -184,6 +206,40 @@ export function ProduceView() {
     : ImageIcon;
 
   const FormatIcon = formatIcon;
+
+  // Staging failed — show error recovery screen (productionRunId already cleared)
+  if (!productionRunId && stagingError) {
+    return (
+      <div className="flex-1 flex items-center justify-center animate-view-fade-in">
+        <div className="max-w-md mx-auto text-center space-y-5 px-6">
+          <div className="w-16 h-16 bg-red-500/15 rounded-2xl flex items-center justify-center mx-auto">
+            <XCircle className="h-8 w-8 text-red-400" />
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold">Production Failed</h3>
+            <p className="text-muted-foreground mt-1">Something went wrong during staging</p>
+          </div>
+          <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-lg text-sm text-destructive text-left">
+            {stagingError}
+          </div>
+          <button
+            onClick={() => {
+              setStagingError(null);
+              setFormatPickerOpen(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 bg-secondary rounded-lg hover:bg-secondary/80 transition-colors text-sm mx-auto"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Try Again
+          </button>
+        </div>
+        <FormatPickerModal
+          open={formatPickerOpen}
+          onOpenChange={setFormatPickerOpen}
+        />
+      </div>
+    );
+  }
 
   // No active production run — show loading spinner or onboarding
   if (!productionRunId) {

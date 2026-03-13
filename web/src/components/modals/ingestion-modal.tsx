@@ -5,6 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import { X, FileText, Loader2, AlertCircle } from 'lucide-react';
 import { useStore, useAppStore } from '@/lib/store';
+import type { Project } from '@/lib/store';
 import { fetchAPI } from '@/lib/utils';
 import { toast } from '@/components/toast';
 
@@ -22,6 +23,8 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
     addProcessLog,
     setPendingEntityConfirmation,
     setEntityConfirmationOpen,
+    setCurrentProject,
+    currentProject,
   } = useAppStore();
 
   const [pitch, setPitch] = useState('');
@@ -147,6 +150,16 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
             endTime: new Date()
           });
 
+          // Refresh currentProject from server so has_pitch reflects the new state
+          try {
+            const freshProject = await fetchAPI<Project>(`/api/projects/${projectId}`);
+            if (currentProject) {
+              setCurrentProject({ ...currentProject, ...freshProject });
+            }
+          } catch {
+            // Non-critical — store will still work with stale flags
+          }
+
           // Log stats and show toast
           if (statusResponse.result?.stats) {
             const s = statusResponse.result.stats;
@@ -241,7 +254,16 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
             {error && (
               <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/30 rounded-lg">
                 <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
-                <span className="text-sm text-red-400 whitespace-pre-wrap">{error}</span>
+                <div className="flex-1 space-y-2">
+                  <span className="text-sm text-red-400 whitespace-pre-wrap">{error}</span>
+                  <button
+                    onClick={handleStartIngestion}
+                    disabled={isSubmitting || !pitch.trim()}
+                    className="text-xs text-red-300 underline hover:text-red-200 disabled:opacity-50"
+                  >
+                    Retry
+                  </button>
+                </div>
               </div>
             )}
           </div>

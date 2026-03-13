@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useAppStore } from "@/lib/store";
 import { fetchAPI, cn } from "@/lib/utils";
+import { toast } from "@/components/toast";
 import { Image as ImageIcon, RefreshCw, MapPin, Sparkles, Save, Edit3, ChevronDown, ChevronUp } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
 import * as ScrollArea from "@radix-ui/react-scroll-area";
@@ -480,9 +481,11 @@ function PromptsTab({ prompts: initialPrompts, onRefresh }: { prompts: Prompt[];
         setHasUnsavedChanges(false);
       } else {
         console.error("Save failed:", response.message);
+        toast.error("Save Failed", response.message || "Failed to save prompt");
       }
     } catch (error) {
       console.error("Error saving prompt:", error);
+      toast.error("Save Failed", error instanceof Error ? error.message : "Failed to save prompt");
     } finally {
       setSaving(null);
     }
@@ -512,9 +515,11 @@ function PromptsTab({ prompts: initialPrompts, onRefresh }: { prompts: Prompt[];
         setHasUnsavedChanges(false);
       } else {
         console.error("Save all failed:", response.message);
+        toast.error("Save All Failed", response.message || "Failed to save prompts");
       }
     } catch (error) {
       console.error("Error saving all prompts:", error);
+      toast.error("Save All Failed", error instanceof Error ? error.message : "Failed to save prompts");
     } finally {
       setSavingAll(false);
     }
@@ -548,9 +553,11 @@ function PromptsTab({ prompts: initialPrompts, onRefresh }: { prompts: Prompt[];
         setEditedText("");
       } else {
         console.error("Regeneration failed:", response.message);
+        toast.error("Regeneration Failed", response.message || "Failed to regenerate image");
       }
     } catch (error) {
       console.error("Error regenerating prompt:", error);
+      toast.error("Regeneration Failed", error instanceof Error ? error.message : "Failed to regenerate image");
     } finally {
       setRegenerating(null);
     }

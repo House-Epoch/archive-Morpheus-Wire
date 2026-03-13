@@ -22,7 +22,7 @@ async def test_z_image():
     # Create pipeline with z_image_turbo model
     pipeline = ReferencesPipeline(
         project_path=PROJECT_PATH,
-        image_model="z_image_turbo",  # Using Z-Image-Turbo instead of FLUX
+        image_model="nano_banana_pro",  # Using Z-Image-Turbo instead of FLUX
         entity_filter=["CHAR_MADAME_CHOU"],
         log_callback=lambda x: print(f"  LOG: {x}"),
         progress_callback=lambda x: print(f"  Progress: {x:.1%}"),

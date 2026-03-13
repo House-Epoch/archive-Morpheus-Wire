@@ -7,6 +7,7 @@ import { ProduceView } from "./views/produce-view";
 import { ProjectCardsView } from "./views/project-cards-view";
 import { NewProjectModal, IngestionModal, EntityConfirmationModal } from "./modals";
 import { TabLandingPage } from "./tab-landing-page";
+import { ErrorBoundary } from "./error-boundary";
 
 export function Workspace() {
   const { workspaceMode, currentProject } = useAppStore();
@@ -53,15 +54,29 @@ export function Workspace() {
       {/* Animated view transitions */}
       <div className="h-full animate-view-fade-in">
         {workspaceMode === "write" && (
-          <TabLandingPage tab="write" key={`write-${viewKeyRef.current}`} />
+          <ErrorBoundary key={`write-${viewKeyRef.current}`}>
+            <TabLandingPage tab="write" />
+          </ErrorBoundary>
         )}
-        {workspaceMode === "world" && <WorldView key={`world-${viewKeyRef.current}`} />}
-        {workspaceMode === "produce" && <ProduceView key={`produce-${viewKeyRef.current}`} />}
+        {workspaceMode === "world" && (
+          <ErrorBoundary key={`world-${viewKeyRef.current}`}>
+            <WorldView />
+          </ErrorBoundary>
+        )}
+        {workspaceMode === "produce" && (
+          <ErrorBoundary key={`produce-${viewKeyRef.current}`}>
+            <ProduceView />
+          </ErrorBoundary>
+        )}
         {workspaceMode === "edit" && (
-          <TabLandingPage tab="edit" key={`edit-${viewKeyRef.current}`} />
+          <ErrorBoundary key={`edit-${viewKeyRef.current}`}>
+            <TabLandingPage tab="edit" />
+          </ErrorBoundary>
         )}
         {workspaceMode === "export" && (
-          <TabLandingPage tab="export" key={`export-${viewKeyRef.current}`} />
+          <ErrorBoundary key={`export-${viewKeyRef.current}`}>
+            <TabLandingPage tab="export" />
+          </ErrorBoundary>
         )}
       </div>
 
@@ -78,7 +93,7 @@ export function Workspace() {
         open={entityConfirmOpen}
         onOpenChange={setEntityConfirmOpen}
         onConfirmComplete={() => {
-          setEntityConfirmOpen(false);
+          // Panel stays open — user may want to confirm more entities
         }}
       />
     </main>

@@ -9,6 +9,7 @@ import {
   AlertCircle, ChevronDown, Edit2
 } from 'lucide-react';
 import { useStore, useAppStore } from '@/lib/store';
+import type { Project } from '@/lib/store';
 import { fetchAPI, cn } from '@/lib/utils';
 import { toast } from '@/components/toast';
 
@@ -96,6 +97,9 @@ export function EntityConfirmationModal({
     updatePipelineProcess,
     addProcessLog,
     setPendingEntityConfirmation,
+    setWorkspaceMode,
+    setCurrentProject,
+    currentProject,
   } = useAppStore();
 
   const [loading, setLoading] = useState(true);
@@ -108,6 +112,7 @@ export function EntityConfirmationModal({
   });
   const [worldHints, setWorldHints] = useState<ExtractedEntitiesData['world_hints']>({});
   const [isConfirming, setIsConfirming] = useState(false);
+  const [isComplete, setIsComplete] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newEntityName, setNewEntityName] = useState('');
   const [newEntityType, setNewEntityType] = useState<EntityType>('character');
@@ -318,12 +323,17 @@ export function EntityConfirmationModal({
         'success'
       );
 
+      toast.success(
+        'Entities Confirmed',
+        `${confirmedEntities.length} entities confirmed — building world bible`
+      );
+
       // 2. Start world builder pipeline
       addProcessLog(processId, 'Starting World Bible Builder...', 'info');
       updatePipelineProcess(processId, { status: 'running' });
 
-      // Close modal — floating progress stack shows status
-      onOpenChange(false);
+      // Reset confirming state so user can confirm again while pipeline runs
+      setIsConfirming(false);
 
       const response = await fetchAPI<{ success: boolean; pipeline_id?: string; message?: string }>(
         '/api/pipelines/world-builder',
@@ -426,8 +436,20 @@ export function EntityConfirmationModal({
             currentStage: undefined,
           });
           setIsConfirming(false);
+          setIsComplete(true);
           // Clear pending confirmation state - entities are now confirmed
           setPendingEntityConfirmation(false);
+
+          // Refresh currentProject from server so has_world_config reflects the new state
+          try {
+            const freshProject = await fetchAPI<Project>(`/api/projects/${projectId}`);
+            if (currentProject) {
+              setCurrentProject({ ...currentProject, ...freshProject });
+            }
+          } catch {
+            // Non-critical
+          }
+
           toast.success('World Bible Complete', 'Entity descriptions and relationships generated');
           if (onConfirmComplete) onConfirmComplete();
         } else if (status.status === 'error') {
@@ -656,38 +678,66 @@ export function EntityConfirmationModal({
             </div>
           )}
 
+          {/* Completion Banner */}
+          {isComplete && (
+            <div className="px-6 py-3 border-t border-green-500/30 bg-green-500/10 flex items-center gap-3">
+              <div className="w-6 h-6 rounded-full bg-green-500 flex items-center justify-center shrink-0">
+                <Check className="w-4 h-4 text-white" />
+              </div>
+              <span className="text-sm font-medium text-green-400 flex-1">All entities confirmed!</span>
+            </div>
+          )}
+
           {/* Footer */}
           <div className="flex justify-between items-center gap-3 px-6 py-4 border-t border-gl-border">
             <div className="flex items-center gap-4">
-              <button
-                onClick={() => setShowAddForm(!showAddForm)}
-                className="px-3 py-2 text-sm bg-gray-700 hover:bg-gray-600 border border-gray-600 rounded-md font-medium text-white flex items-center gap-2 transition-colors"
-              >
-                <Plus className="w-4 h-4" /> Add Entity
-              </button>
-              <span className="text-sm text-gl-text-muted">
-                {counts.total} entities selected
-              </span>
+              {!isComplete && (
+                <>
+                  <button
+                    onClick={() => setShowAddForm(!showAddForm)}
+                    className="px-3 py-2 text-sm bg-gray-700 hover:bg-gray-600 border border-gray-600 rounded-md font-medium text-white flex items-center gap-2 transition-colors"
+                  >
+                    <Plus className="w-4 h-4" /> Add Entity
+                  </button>
+                  <span className="text-sm text-gl-text-muted">
+                    {counts.total} entities selected
+                  </span>
+                </>
+              )}
             </div>
             <div className="flex gap-3">
-              <button
-                onClick={() => onOpenChange(false)}
-                disabled={isConfirming}
-                className="px-4 py-2 text-sm bg-gray-700 hover:bg-gray-600 border border-gray-600 rounded-md font-medium text-white disabled:opacity-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleConfirm}
-                disabled={counts.total === 0 || isConfirming}
-                className="px-4 py-2 text-sm bg-green-600 hover:bg-green-500 border border-green-500 rounded-md font-medium text-white flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {isConfirming ? (
-                  <><Loader2 className="w-4 h-4 animate-spin" /> Building World...</>
-                ) : (
-                  <><Sparkles className="w-4 h-4" /> Build World Bible</>
-                )}
-              </button>
+              {isComplete ? (
+                <button
+                  onClick={() => {
+                    setWorkspaceMode('world');
+                    onOpenChange(false);
+                  }}
+                  className="px-5 py-2 text-sm bg-green-600 hover:bg-green-500 border border-green-500 rounded-md font-medium text-white flex items-center gap-2 transition-colors"
+                >
+                  <Check className="w-4 h-4" /> Continue to World
+                </button>
+              ) : (
+                <>
+                  <button
+                    onClick={() => onOpenChange(false)}
+                    disabled={isConfirming}
+                    className="px-4 py-2 text-sm bg-gray-700 hover:bg-gray-600 border border-gray-600 rounded-md font-medium text-white disabled:opacity-50 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleConfirm}
+                    disabled={counts.total === 0 || isConfirming}
+                    className="px-4 py-2 text-sm bg-green-600 hover:bg-green-500 border border-green-500 rounded-md font-medium text-white flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    {isConfirming ? (
+                      <><Loader2 className="w-4 h-4 animate-spin" /> Building World...</>
+                    ) : (
+                      <><Sparkles className="w-4 h-4" /> Build World Bible</>
+                    )}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </Dialog.Content>

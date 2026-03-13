@@ -41,7 +41,15 @@ class DAL:
     # =========================================================================
 
     def list_projects(self, user_id: str) -> list[dict]:
-        """List all projects for a user, sorted by last_modified desc."""
+        """List all projects for a user, sorted by last_modified desc.
+
+        Uses 5 queries total (one per table) instead of 5N queries to avoid
+        the N+1 problem. Status flags are resolved by batching all project IDs
+        into IN queries and mapping results back in Python.
+
+        Note: has_storyboard uses storyboard_prompts existence as a proxy
+        instead of checking storage for generated image files.
+        """
         result = (
             self.client.table("projects")
             .select("*")
@@ -50,10 +58,49 @@ class DAL:
             .execute()
         )
         projects = result.data or []
+        if not projects:
+            return projects
 
-        # Add status flags for each project
+        project_ids = [p["id"] for p in projects]
+
+        # Batch fetch status for all projects — 4 queries instead of 4N
+        pitches_res = (
+            self.client.table("pitches")
+            .select("project_id")
+            .in_("project_id", project_ids)
+            .execute()
+        )
+        world_configs_res = (
+            self.client.table("world_configs")
+            .select("project_id")
+            .in_("project_id", project_ids)
+            .execute()
+        )
+        visual_scripts_res = (
+            self.client.table("visual_scripts")
+            .select("project_id")
+            .in_("project_id", project_ids)
+            .execute()
+        )
+        storyboard_prompts_res = (
+            self.client.table("storyboard_prompts")
+            .select("project_id")
+            .in_("project_id", project_ids)
+            .execute()
+        )
+
+        has_pitch_ids = {r["project_id"] for r in (pitches_res.data or [])}
+        has_world_config_ids = {r["project_id"] for r in (world_configs_res.data or [])}
+        has_visual_script_ids = {r["project_id"] for r in (visual_scripts_res.data or [])}
+        has_storyboard_ids = {r["project_id"] for r in (storyboard_prompts_res.data or [])}
+
         for project in projects:
-            project.update(self.get_project_status(project["id"]))
+            pid = project["id"]
+            project["has_pitch"] = pid in has_pitch_ids
+            project["has_world_config"] = pid in has_world_config_ids
+            project["has_script"] = pid in has_world_config_ids  # Script is part of world builder output
+            project["has_visual_script"] = pid in has_visual_script_ids
+            project["has_storyboard"] = pid in has_storyboard_ids
 
         return projects
 

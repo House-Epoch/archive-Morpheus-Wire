@@ -8,6 +8,8 @@ All endpoints require authentication and use UUID-based project IDs.
 from datetime import datetime
 from typing import Optional
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, File, UploadFile
 from pydantic import BaseModel
 
@@ -18,6 +20,7 @@ from greenlight.core.storage_service import StorageService
 from greenlight.core.pipeline_context import PipelineContext
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 # =============================================================================
@@ -121,10 +124,10 @@ def _project_to_response(project: dict) -> ProjectResponse:
     )
 
 
-async def _require_project(dal: DAL, project_id: str) -> dict:
-    """Fetch a project or raise 404."""
+async def _require_project(dal: DAL, project_id: str, user_id: str) -> dict:
+    """Fetch a project or raise 404. Returns 404 (not 403) if project exists but belongs to another user."""
     project = dal.get_project(project_id)
-    if not project:
+    if not project or project.get("user_id") != user_id:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
 
@@ -167,7 +170,8 @@ async def create_project(
                 status_code=409,
                 detail=f"A project named '{request.name}' already exists",
             )
-        raise HTTPException(status_code=500, detail=f"Failed to create project: {err}")
+        logger.error("Failed to create project for user %s: %s", user.user_id, e)
+        raise HTTPException(status_code=500, detail="Failed to create project")
 
 
 @router.post("/create")
@@ -211,7 +215,19 @@ async def create_project_alt(
                 status_code=409,
                 detail=f"A project named '{request.name}' already exists",
             )
-        raise HTTPException(status_code=500, detail=f"Failed to create project: {err}")
+        logger.error("Failed to create project for user %s: %s", user.user_id, e)
+        raise HTTPException(status_code=500, detail="Failed to create project")
+
+
+@router.get("/{project_id}")
+async def get_project(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+) -> ProjectResponse:
+    """Get a single project by ID."""
+    dal = _get_dal(user)
+    project = await _require_project(dal, project_id, user.user_id)
+    return _project_to_response(project)
 
 
 @router.delete("/{project_id}")
@@ -221,7 +237,7 @@ async def delete_project(
 ) -> dict:
     """Delete a project and all related data."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
     dal.delete_project(project_id)
     return {"success": True, "message": "Project deleted"}
 
@@ -237,7 +253,7 @@ async def get_pitch(
 ) -> dict:
     """Get the pitch content for a project."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
     content = dal.get_pitch(project_id)
     return {"content": content}
 
@@ -250,7 +266,7 @@ async def update_pitch(
 ) -> dict:
     """Update the pitch content for a project."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
     dal.save_pitch(project_id, body.content)
     dal.update_project(project_id, {})  # Bumps last_modified
     return {"success": True}
@@ -271,7 +287,7 @@ async def get_world_config(
     a reference image stored in Supabase Storage.
     """
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
     return dal.get_world_config(project_id)
 
 
@@ -288,7 +304,7 @@ async def update_entity(
     and applies all fields from the request body.
     """
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     success = dal.update_entity(project_id, tag, body)
     if not success:
@@ -306,7 +322,7 @@ async def update_world_context_field(
 ) -> dict:
     """Update a single world_context field."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     valid_fields = {
         "setting", "time_period", "cultural_context", "social_structure",
@@ -328,7 +344,7 @@ async def update_visual_style(
 ) -> dict:
     """Update the visual style of a project."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     valid_styles = {
         "live_action", "anime", "animation_2d", "animation_3d",
@@ -368,7 +384,7 @@ async def get_storyboard(
     image URLs from Supabase Storage.
     """
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
     return dal.get_storyboard_frames(project_id)
 
 
@@ -380,7 +396,7 @@ async def update_frame_prompt(
 ) -> dict:
     """Update a single frame's prompt text."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     if not body.frame_id:
         raise HTTPException(status_code=400, detail="frame_id is required")
@@ -407,7 +423,7 @@ async def regenerate_frame(
     from greenlight.pipelines.storyboard import StoryboardPipeline
 
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     if not body.frame_id:
         raise HTTPException(status_code=400, detail="frame_id is required")
@@ -424,7 +440,7 @@ async def regenerate_frame(
 
         pipeline = StoryboardPipeline(
             project_path=ctx.project_path,
-            image_model="z_image_turbo",
+            image_model="nano_banana_pro",
         )
         result = await pipeline.generate_single_frame(body.frame_id, force=True)
 
@@ -450,7 +466,7 @@ async def get_prompts(
 ) -> dict:
     """Get storyboard prompts for a project."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
     prompts = dal.get_prompts(project_id)
     return {"frames": prompts}
 
@@ -466,7 +482,7 @@ async def get_dialogues(
 ) -> dict:
     """Get the visual script (dialogue/scene data) for a project."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
     return dal.get_visual_script(project_id)
 
 
@@ -491,7 +507,7 @@ async def upload_reference(
     import io
 
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     if not tag:
         raise HTTPException(status_code=400, detail="tag query parameter is required")
@@ -544,6 +560,43 @@ async def upload_reference(
         return {"success": False, "error": str(e)}
 
 
+@router.get("/{project_id}/references/{tag}")
+async def list_references(
+    project_id: str,
+    tag: str,
+    user: UserContext = Depends(get_current_user),
+) -> dict:
+    """List reference images stored for a given entity tag.
+
+    Returns all files whose name is exactly ``{tag}.png`` or starts with
+    ``{tag}_`` (e.g. directional variants like ``LOC_PALACE_north.png``).
+    The ``path`` field is formatted as ``references/{project_id}/{filename}``
+    so the frontend can construct the image URL via the /api/images proxy.
+    """
+    dal = _get_dal(user)
+    await _require_project(dal, project_id, user.user_id)
+
+    storage = StorageService()
+    all_files = storage.list_files("references", project_id)
+
+    tag_lower = tag.lower()
+    matching = [
+        f for f in all_files
+        if f.lower() == f"{tag_lower}.png" or f.lower().startswith(f"{tag_lower}_")
+    ]
+
+    images = [
+        {
+            "path": f"references/{project_id}/{filename}",
+            "name": filename,
+            "isKey": False,
+        }
+        for filename in matching
+    ]
+
+    return {"images": images}
+
+
 @router.post("/{project_id}/references/generate")
 async def generate_reference(
     project_id: str,
@@ -559,7 +612,7 @@ async def generate_reference(
     from greenlight.pipelines.references import ReferencesPipeline
 
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     if not body.tag:
         raise HTTPException(status_code=400, detail="tag is required")
@@ -597,7 +650,7 @@ async def generate_reference(
 
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
-            image_model="z_image_turbo",
+            image_model="nano_banana_pro",
         )
         result = await pipeline.generate_single(entity_type, body.tag)
 
@@ -630,7 +683,7 @@ async def get_checkpoints(
 ) -> dict:
     """Get all checkpoints for a project."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
     checkpoints = dal.get_checkpoints(project_id)
     return {"checkpoints": checkpoints}
 
@@ -643,7 +696,7 @@ async def create_checkpoint(
 ) -> dict:
     """Create a new checkpoint of the current project state."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     name = body.name or f"Checkpoint {datetime.now().strftime('%Y-%m-%d %H:%M')}"
     checkpoint = dal.create_checkpoint(
@@ -662,7 +715,7 @@ async def restore_checkpoint(
 ) -> dict:
     """Restore a project to a checkpoint state."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     if not body.checkpoint_id:
         raise HTTPException(status_code=400, detail="checkpoint_id is required")
@@ -679,7 +732,7 @@ async def delete_checkpoint(
 ) -> dict:
     """Delete a checkpoint."""
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
     result = dal.delete_checkpoint(project_id, cp_id)
     return result
 
@@ -698,7 +751,7 @@ async def get_frame_versions(
     Returns a dict of { frame_id: [version, ...] } with signed image URLs.
     """
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     versions = dal.get_frame_versions(project_id)
 
@@ -723,7 +776,7 @@ async def restore_frame_version(
     as the current frame image.
     """
     dal = _get_dal(user)
-    await _require_project(dal, project_id)
+    await _require_project(dal, project_id, user.user_id)
 
     if not body.frame_id or not body.version_id:
         raise HTTPException(status_code=400, detail="frame_id and version_id are required")

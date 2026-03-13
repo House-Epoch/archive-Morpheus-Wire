@@ -686,7 +686,8 @@ async def add_admin(
         else:
             all_users = []
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to list users: {e}")
+        logger.error("Failed to list users: %s", e)
+        raise HTTPException(status_code=500, detail="Failed to list users")
 
     target_user = None
     for u in all_users:
