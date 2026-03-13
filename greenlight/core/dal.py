@@ -286,17 +286,34 @@ class DAL:
         return True
 
     def _add_reference_urls(self, project_id: str, config: dict):
-        """Add signed image URLs to entities that have reference images."""
+        """Add signed image URLs to entities that have reference images.
+
+        If an entity already has an imagePath stored in the config (set via
+        set-key or upload), preserve it. Otherwise, find the first matching
+        reference file (exact match {tag}.png or prefix match {tag}_*).
+        """
         ref_files = self._admin_storage.list_files("references", project_id)
-        ref_set = set(ref_files)
 
         for entity_type in ["characters", "locations", "props"]:
             for entity in config.get(entity_type, []):
+                # If entity already has an imagePath stored in the DB, keep it
+                if entity.get("imagePath"):
+                    continue
+
                 tag = entity.get("tag", "")
-                filename = f"{tag}.png"
-                if filename in ref_set:
+                tag_lower = tag.lower()
+
+                # Find matching files: exact {tag}.png or prefix {tag}_*
+                match = None
+                for f in ref_files:
+                    fl = f.lower()
+                    if fl == f"{tag_lower}.png" or fl.startswith(f"{tag_lower}_"):
+                        match = f
+                        break
+
+                if match:
                     entity["imagePath"] = self._admin_storage.get_signed_url(
-                        "references", f"{project_id}/{filename}"
+                        "references", f"{project_id}/{match}"
                     )
                 else:
                     entity["imagePath"] = None
