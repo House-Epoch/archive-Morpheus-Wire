@@ -28,7 +28,7 @@ const formatDuration = (start: Date | string, end?: Date | string) => {
   return `${mins}m ${secs}s`;
 };
 
-const getStatusIcon = (status: PipelineStage, className = "h-3.5 w-3.5") => {
+const getStatusIcon = (status: PipelineStage, className = "h-4.5 w-4.5") => {
   switch (status) {
     case "initializing":
       return <Settings className={cn(className, "text-blue-400 animate-spin")} />;
@@ -105,23 +105,23 @@ function JobItem({
       <div
         ref={itemRef}
         className={cn(
-          "flex items-center justify-center py-1 transition-all duration-300",
+          "flex items-center justify-center py-2 transition-all duration-300",
           fadingOut && "opacity-0",
           pinging && "animate-job-ping",
         )}
         title={`${process.name} — ${isActive ? `${Math.round(process.progress * 100)}%` : process.status}`}
       >
-        {getStatusIcon(process.status, "h-4 w-4")}
+        {getStatusIcon(process.status, "h-5 w-5")}
       </div>
     );
   }
 
-  // Expanded sidebar — full compact card
+  // Expanded sidebar — full spacious card
   return (
     <div
       ref={itemRef}
       className={cn(
-        "rounded-md overflow-hidden transition-all duration-300",
+        "rounded-lg overflow-hidden transition-all duration-300",
         fadingOut && "opacity-0 scale-95",
         isActive && "bg-primary/5",
         process.status === "complete" && "bg-green-500/5",
@@ -131,17 +131,17 @@ function JobItem({
       )}
     >
       {/* Name row */}
-      <div className="flex items-center gap-1.5 px-2 py-1.5">
-        {getStatusIcon(process.status, "h-3 w-3 shrink-0")}
-        <span className="text-[11px] font-medium flex-1 truncate">{process.name}</span>
+      <div className="flex items-center gap-2.5 px-3 py-3">
+        {getStatusIcon(process.status, "h-4 w-4 shrink-0")}
+        <span className="text-[13px] font-medium flex-1 truncate">{process.name}</span>
 
         {/* Percentage or duration */}
         {isActive ? (
-          <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
+          <span className="text-xs text-muted-foreground tabular-nums shrink-0">
             {Math.round(process.progress * 100)}%
           </span>
         ) : (
-          <span className="text-[10px] text-muted-foreground shrink-0">
+          <span className="text-xs text-muted-foreground shrink-0">
             {formatDuration(process.startTime, process.endTime)}
           </span>
         )}
@@ -151,13 +151,13 @@ function JobItem({
           <button
             onClick={handleCancel}
             disabled={cancelling}
-            className="p-0.5 hover:bg-red-500/20 rounded transition-colors shrink-0"
+            className="p-1 hover:bg-red-500/20 rounded transition-colors shrink-0"
             title="Cancel"
           >
             {cancelling ? (
-              <Loader2 className="h-2.5 w-2.5 animate-spin text-red-400" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-red-400" />
             ) : (
-              <StopCircle className="h-2.5 w-2.5 text-muted-foreground hover:text-red-400" />
+              <StopCircle className="h-3.5 w-3.5 text-muted-foreground hover:text-red-400" />
             )}
           </button>
         ) : (
@@ -166,25 +166,25 @@ function JobItem({
               e.stopPropagation();
               onDismiss(process.id);
             }}
-            className="p-0.5 hover:bg-secondary rounded transition-colors shrink-0"
+            className="p-1 hover:bg-secondary rounded transition-colors shrink-0"
             title="Dismiss"
           >
-            <X className="h-2.5 w-2.5 text-muted-foreground" />
+            <X className="h-3.5 w-3.5 text-muted-foreground" />
           </button>
         )}
       </div>
 
       {/* Progress bar for active */}
       {isActive && (
-        <div className="px-2 pb-1.5">
+        <div className="px-3 pb-3">
           {/* Stage hint */}
           {process.currentStage && (
-            <div className="text-[9px] text-muted-foreground truncate mb-0.5">
+            <div className="text-[11px] text-muted-foreground truncate mb-1.5 leading-snug">
               {process.currentStage}
               {process.currentItem && ` \u2192 ${process.currentItem}`}
             </div>
           )}
-          <div className="h-1 bg-secondary rounded-full overflow-hidden">
+          <div className="h-2 bg-secondary rounded-full overflow-hidden">
             <div
               className="h-full bg-primary rounded-full transition-all duration-300"
               style={{ width: `${process.progress * 100}%` }}
@@ -195,8 +195,8 @@ function JobItem({
 
       {/* Error hint */}
       {process.status === "error" && process.error && (
-        <div className="px-2 pb-1.5">
-          <p className="text-[9px] text-red-400 line-clamp-1">{process.error}</p>
+        <div className="px-3 pb-3">
+          <p className="text-[11px] text-red-400 line-clamp-2">{process.error}</p>
         </div>
       )}
     </div>
@@ -427,14 +427,14 @@ export function SidebarJobStack({ sidebarOpen }: { sidebarOpen: boolean }) {
     <div className="border-t border-border">
       {/* Section header (expanded sidebar only) */}
       {sidebarOpen && (
-        <div className="flex items-center justify-between px-3 pt-2 pb-1">
-          <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+        <div className="flex items-center justify-between px-3 pt-3 pb-2">
+          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
             Jobs
           </span>
           {hasCompleted && (
             <button
               onClick={clearCompletedProcesses}
-              className="text-[10px] text-muted-foreground hover:text-foreground transition-colors"
+              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
             >
               Clear
             </button>
@@ -443,24 +443,24 @@ export function SidebarJobStack({ sidebarOpen }: { sidebarOpen: boolean }) {
       )}
 
       {/* Job list */}
-      <div className={cn("space-y-1 overflow-y-auto max-h-[240px]", sidebarOpen ? "px-2 pb-2" : "px-1 py-1")}>
+      <div className={cn("space-y-2.5 overflow-y-auto max-h-[480px]", sidebarOpen ? "px-2.5 pb-3" : "px-1.5 py-1.5")}>
         {/* Approval card */}
         {hasApproval && (
           sidebarOpen ? (
             <button
               onClick={() => setEntityConfirmationOpen(true)}
-              className="w-full rounded-md bg-yellow-500/10 px-2 py-1.5 flex items-center gap-1.5 hover:bg-yellow-500/20 transition-colors animate-pulse"
+              className="w-full rounded-lg bg-yellow-500/10 px-3 py-2.5 flex items-center gap-2.5 hover:bg-yellow-500/20 transition-colors animate-pulse"
             >
-              <Sparkles className="h-3 w-3 text-yellow-400 shrink-0" />
-              <span className="text-[11px] font-medium text-yellow-300 truncate">Confirm Entities</span>
+              <Sparkles className="h-4 w-4 text-yellow-400 shrink-0" />
+              <span className="text-[13px] font-medium text-yellow-300 truncate">Confirm Entities</span>
             </button>
           ) : (
             <button
               onClick={() => setEntityConfirmationOpen(true)}
-              className="flex items-center justify-center py-1 animate-pulse"
+              className="flex items-center justify-center py-2 animate-pulse"
               title="Confirm Entities"
             >
-              <Sparkles className="h-4 w-4 text-yellow-400" />
+              <Sparkles className="h-5 w-5 text-yellow-400" />
             </button>
           )
         )}

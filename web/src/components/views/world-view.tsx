@@ -9,6 +9,7 @@ import * as ScrollArea from "@radix-ui/react-scroll-area";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as VisuallyHidden from "@radix-ui/react-visually-hidden";
 import { EntityDetailView } from "./entity-detail-view";
+import { WorldTutorial } from "@/components/world-tutorial";
 
 
 const VISUAL_STYLES = [
@@ -136,7 +137,7 @@ function getTagColor(tag: string): string {
 }
 
 export function WorldView() {
-  const { currentProject, addPipelineProcess, updatePipelineProcess, addProcessLog } = useAppStore();
+  const { currentProject, addPipelineProcess, pipelineProcesses } = useAppStore();
   const [worldData, setWorldData] = useState<WorldData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -184,6 +185,28 @@ export function WorldView() {
     loadWorld(isFirstLoad); // only show spinner on first load, silent refresh after
   }, [currentProject]);
 
+  // Refresh world data when a world-builder or references pipeline completes
+  const prevProcessStatesRef = useRef<Map<string, string>>(new Map());
+  useEffect(() => {
+    const prev = prevProcessStatesRef.current;
+    pipelineProcesses.forEach((p) => {
+      const prevStatus = prev.get(p.id);
+      const isWorldRelated =
+        p.name === 'World Builder' ||
+        p.name === 'Reference Images' ||
+        p.name.startsWith('Ref Gen:') ||
+        p.name.startsWith('Ref:');
+      if (
+        isWorldRelated &&
+        p.status === 'complete' &&
+        prevStatus !== 'complete'
+      ) {
+        loadWorld(false);
+      }
+      prev.set(p.id, p.status);
+    });
+  }, [pipelineProcesses]);
+
   // Track logs we've already added to avoid duplicates during polling
 
   const entities = useMemo(() => {
@@ -210,67 +233,49 @@ export function WorldView() {
   const handleGenerateAll = async () => {
     if (!currentProject || generatingAll) return;
 
-    // Get entities that need generation (no image yet)
+    // Only generate for entities that don't have an image yet
     const entitiesToGenerate = entities.filter((e: WorldEntity) => !e.imagePath);
     if (entitiesToGenerate.length === 0) return;
 
     setGeneratingAll(true);
 
-    const localProcessId = `references-${Date.now()}`;
-    const tabLabel = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);
-    const total = entitiesToGenerate.length;
-
-    addPipelineProcess({
-      id: localProcessId,
-      name: `Ref Gen: ${tabLabel}`,
-      status: 'running',
-      progress: 0,
-      startTime: new Date(),
-    });
-    addProcessLog(localProcessId, `Generating references for ${total} ${tabLabel}...`, 'info');
-
-    let generated = 0;
-    let errors = 0;
-
-    for (const entity of entitiesToGenerate) {
-      try {
-        addProcessLog(localProcessId, `Generating: ${entity.name}...`, 'info');
-        updatePipelineProcess(localProcessId, {
-          progress: generated / total,
-          currentStage: entity.name,
-        });
-
-        const response = await fetchAPI<{
-          success: boolean;
-          imagePath?: string;
-          error?: string;
-        }>(`/api/projects/${currentProject.id}/references/generate`, {
+    try {
+      // Use the batch references pipeline — returns a pipeline_id for sidebar polling
+      const entityFilter = entitiesToGenerate.map((e: WorldEntity) => e.tag);
+      const response = await fetchAPI<{ success: boolean; pipeline_id?: string; message?: string }>(
+        '/api/pipelines/references',
+        {
           method: 'POST',
-          body: JSON.stringify({ tag: entity.tag, overwrite: false }),
-        });
-
-        if (response.success) {
-          generated++;
-          addProcessLog(localProcessId, `Generated: ${entity.name}`, 'success');
-        } else {
-          errors++;
-          addProcessLog(localProcessId, `Failed: ${entity.name} — ${response.error || 'Unknown error'}`, 'error');
+          body: JSON.stringify({
+            project_id: currentProject.id,
+            entity_filter: entityFilter,
+          }),
         }
-      } catch (err) {
-        errors++;
-        const msg = err instanceof Error ? err.message : String(err);
-        addProcessLog(localProcessId, `Error: ${entity.name} — ${msg}`, 'error');
-      }
-    }
+      );
 
-    updatePipelineProcess(localProcessId, {
-      status: errors === total ? 'error' : 'complete',
-      progress: 1,
-      endTime: new Date(),
-    });
-    addProcessLog(localProcessId, `Done: ${generated} generated, ${errors} errors`, generated > 0 ? 'success' : 'error');
-    setGeneratingAll(false);
-    loadWorld();
+      if (response.success && response.pipeline_id) {
+        // Register with sidebar — auto-polling starts immediately
+        addPipelineProcess({
+          id: `references-${Date.now()}`,
+          backendId: response.pipeline_id,
+          name: 'Reference Images',
+          status: 'running',
+          progress: 0,
+          startTime: new Date(),
+          totalItems: entitiesToGenerate.length,
+          completedItems: 0,
+          currentStage: 'Generating references',
+        });
+        // World-view refreshes automatically when pipeline completes (see pipelineProcesses effect)
+      } else {
+        throw new Error(response.message || 'Failed to start references pipeline');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error('Failed to start references pipeline:', msg);
+    } finally {
+      setGeneratingAll(false);
+    }
   };
 
   if (loading) {
@@ -380,7 +385,13 @@ export function WorldView() {
     );
   }
 
+  const totalEntityCount =
+    (worldData?.characters?.length ?? 0) +
+    (worldData?.locations?.length ?? 0) +
+    (worldData?.props?.length ?? 0);
+
   return (
+    <>
     <Tabs.Root value={activeTab} onValueChange={setActiveTab} className="h-full flex flex-col">
       <Tabs.List className="flex border-b border-border px-4 bg-card/50">
         {tabs.map((tab) => {
@@ -457,6 +468,7 @@ export function WorldView() {
       {activeTab !== "world" && (
         <div className="fixed bottom-6 right-6 z-40">
           <button
+            data-tutorial="generate-all"
             onClick={handleGenerateAll}
             disabled={generatingAll}
             className={cn(
@@ -478,6 +490,8 @@ export function WorldView() {
         </div>
       )}
     </Tabs.Root>
+      <WorldTutorial entityCount={totalEntityCount} />
+    </>
   );
 }
 
@@ -815,7 +829,7 @@ const EntityCard = memo(function EntityCard({
         className="hidden"
       />
 
-      <div className="bg-card rounded-lg border border-border overflow-hidden hover:border-primary/50 transition-colors">
+      <div data-tutorial="entity-card" className="bg-card rounded-lg border border-border overflow-hidden hover:border-primary/50 transition-colors">
         {/* Image Section */}
         <div className="aspect-[9/16] bg-secondary flex items-center justify-center relative group">
           {(localImageUrl || entity.imagePath) ? (
@@ -931,6 +945,7 @@ const EntityCard = memo(function EntityCard({
           {/* Open Dossier Button */}
           {onSelect && (
             <button
+              data-tutorial="open-dossier"
               onClick={onSelect}
               className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-medium rounded-md transition-colors"
             >

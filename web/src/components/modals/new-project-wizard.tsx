@@ -98,7 +98,7 @@ const VISUAL_STYLES = [
 type VisualStyle = typeof VISUAL_STYLES[number]['value'];
 
 export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) {
-  const { setProjectId, setCurrentProject, setWorkspaceMode } = useAppStore();
+  const { setProjectId, setCurrentProject, setWorkspaceMode, addPipelineProcess } = useAppStore();
 
   // Step 1: Create
   const [name, setName] = useState('');
@@ -304,8 +304,20 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
 
       if (res.pipeline_id) {
         setWorldPipelineId(res.pipeline_id);
-        pollingRef.current = true;
-        pollWorldBuilder(res.pipeline_id);
+        // Register with sidebar job system — auto-polling starts immediately
+        addPipelineProcess({
+          id: `world-builder-${Date.now()}`,
+          backendId: res.pipeline_id,
+          name: 'World Builder',
+          status: 'running',
+          progress: 0,
+          startTime: new Date(),
+          totalItems: 0,
+          completedItems: 0,
+          currentStage: 'Initializing',
+        });
+        // Navigate immediately — sidebar shows live progress
+        finishWizard();
       } else {
         // No pipeline — just navigate
         finishWizard();
