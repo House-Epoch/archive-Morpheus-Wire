@@ -595,7 +595,7 @@ class ImageGenerator:
             size = size_map.get(request.aspect_ratio, "1024x1024")
 
             payload = {
-                "model": "grok-2-image",
+                "model": "grok-imagine-image",
                 "prompt": prompt,
                 "n": 1,
                 "size": size,
