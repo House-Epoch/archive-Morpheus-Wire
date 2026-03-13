@@ -40,6 +40,8 @@ class VideoRequest:
     image_context: str = ""
     motion_direction: str = ""
     audio_direction: str = ""
+    aspect_ratio: str = "9:16"
+    resolution: str = "720p"
 
 
 @dataclass
@@ -123,15 +125,14 @@ class VideoGenerator:
 
         input_data = {
             "prompt": prompt,
+            "duration": int(request.duration_seconds),
+            "aspect_ratio": request.aspect_ratio,
+            "resolution": request.resolution,
         }
 
         # Add source image if provided (image-to-video)
         if request.source_image_url:
-            input_data["image"] = request.source_image_url
-
-        # Add duration if the model supports it
-        if request.duration_seconds:
-            input_data["duration"] = int(request.duration_seconds)
+            input_data["image_url"] = request.source_image_url
 
         logger.info(
             f"Generating video: model={model_id}, duration={request.duration_seconds}s, "
