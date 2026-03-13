@@ -76,14 +76,20 @@ async def lifespan(app: FastAPI):
     """Application lifespan events."""
     # Startup
     await bootstrap_admin()
-    from greenlight.core.worker import init_arq_pool
-    await init_arq_pool()
+    try:
+        from greenlight.core.worker import init_arq_pool
+        await init_arq_pool()
+    except Exception as e:
+        logger.warning("ARQ worker module unavailable (%s). Background tasks disabled.", e)
     yield
     # Shutdown
     from greenlight.core.llm import close_http_client
-    from greenlight.core.worker import close_arq_pool
     await close_http_client()
-    await close_arq_pool()
+    try:
+        from greenlight.core.worker import close_arq_pool
+        await close_arq_pool()
+    except Exception:
+        pass
 
 
 app = FastAPI(

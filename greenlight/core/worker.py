@@ -150,7 +150,12 @@ class WorkerSettings:
         run_references_task,
         run_auto_references_task,
     ]
-    redis_settings = get_redis_settings()
+
+    @classmethod
+    def create(cls):
+        """Factory used by arq CLI. Evaluates redis_settings lazily."""
+        cls.redis_settings = get_redis_settings()
+        return cls
 
     # Allow up to 4 concurrent pipeline jobs; pipelines are already CPU/network-heavy
     max_jobs = 4
