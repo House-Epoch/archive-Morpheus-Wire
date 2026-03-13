@@ -33,7 +33,7 @@ class GenerateVideoRequest(BaseModel):
     motion_direction: str       # Camera/subject motion prompt
     audio_direction: str        # Sound design prompt
     source_frame: str           # URL of the generated source frame image
-    duration_seconds: float = 4.0  # 2–10 seconds (Gen-4.5 range)
+    duration_seconds: float = 15.0  # 1–15 seconds (Grok Imagine Video range)
 
 
 # =============================================================================
@@ -109,12 +109,12 @@ async def generate_video(
     # Build combined prompt from three layers
     combined_prompt = _build_combined_prompt(request)
 
-    # Clamp duration to Gen-4.5's allowed range (2–10s)
-    duration = max(2.0, min(10.0, request.duration_seconds))
+    # Clamp duration to Grok Imagine Video's allowed range (1–15s)
+    duration = max(1.0, min(15.0, request.duration_seconds))
 
     gen_request = VideoRequest(
         prompt=combined_prompt,
-        model=VideoModel.RUNWAY_GEN_45,
+        model=VideoModel.GROK_IMAGINE_VIDEO,
         source_image_url=request.source_frame,
         duration_seconds=duration,
         image_context=request.image_context,

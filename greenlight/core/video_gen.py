@@ -1,7 +1,7 @@
 """
 Video Generation for Project Greenlight.
 
-Uses Replicate API with runwayml/gen-4.5 (default) or xai/grok-imagine-video.
+Uses Replicate API with xai/grok-imagine-video (default) or runwayml/gen-4.5.
 Follows the same patterns as image_gen.py.
 """
 
@@ -36,9 +36,9 @@ REPLICATE_VIDEO_MODELS = {
 class VideoRequest:
     """Video generation request."""
     prompt: str
-    model: VideoModel = VideoModel.RUNWAY_GEN_45
+    model: VideoModel = VideoModel.GROK_IMAGINE_VIDEO
     source_image_url: str = ""
-    duration_seconds: float = 4.0
+    duration_seconds: float = 15.0
     image_context: str = ""
     motion_direction: str = ""
     audio_direction: str = ""
@@ -59,7 +59,7 @@ class VideoResult:
 
 class VideoGenerator:
     """
-    Video generator using Replicate API (runwayml/gen-4.5 by default).
+    Video generator using Replicate API (xai/grok-imagine-video by default).
 
     Combines image context, motion direction, and audio direction into
     a single prompt following Higgsfield's three-layer architecture.
