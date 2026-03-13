@@ -9,7 +9,7 @@ import { Loader2, AlertCircle, Trash2 } from "lucide-react";
 export const PX_PER_SECOND = 50;
 export const MIN_CLIP_WIDTH = 100;
 export const CLIP_HEIGHT = 76;
-const MIN_ACTIVE_PX = 1 * PX_PER_SECOND;   // 1s minimum
+const MIN_ACTIVE_PX = 3 * PX_PER_SECOND;   // 3s minimum
 const MAX_ACTIVE_PX = 15 * PX_PER_SECOND;  // 15s maximum
 
 export function parseDurationSeconds(duration?: string): number {

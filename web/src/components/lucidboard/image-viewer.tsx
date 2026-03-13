@@ -6,6 +6,7 @@ import { fetchAPI } from "@/lib/utils";
 import type { TimelineCard, FormatConfig, GenerateFrameResponse } from "@/lib/lucidboard-types";
 import { cn } from "@/lib/utils";
 import { ImageIcon, Loader2, RefreshCw, AlertCircle, Sparkles, Film } from "lucide-react";
+import { ExtendVideoModal } from "./extend-video-modal";
 
 interface ImageViewerProps {
   card: TimelineCard;
@@ -31,12 +32,19 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
   const isComic = config.format === "comic";
   const isVideo = config.format === "video";
 
+  const hasVideo = !!card.videoUrl;
+  const hasImage = !!card.imageUrl;
+  const hasBoth = hasVideo && hasImage;
+
+  // Default to video when videoUrl exists
+  const [viewMode, setViewMode] = useState<"image" | "video">(hasVideo ? "video" : "image");
   const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
+  const [showExtendModal, setShowExtendModal] = useState(false);
 
   const [imgLoaded, setImgLoaded] = useState(false);
   const prevUrlRef = useRef(card.imageUrl);
 
-  // Reset loaded state when URL changes (switching cards or new generation)
+  // Reset loaded state when URL changes
   useEffect(() => {
     if (prevUrlRef.current !== card.imageUrl) {
       prevUrlRef.current = card.imageUrl;
@@ -44,19 +52,20 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     }
   }, [card.imageUrl]);
 
+  // Auto-switch to video view when videoUrl appears
+  useEffect(() => {
+    if (card.videoUrl) setViewMode("video");
+  }, [card.videoUrl]);
+
   const handleImgLoad = useCallback(() => setImgLoaded(true), []);
 
   const handleGenerate = async () => {
-    // Flush pending prompt edit
     const flushFn = (window as unknown as Record<string, unknown>).__lucidboard_flush_prompt;
-    if (typeof flushFn === "function") {
-      (flushFn as () => void)();
-    }
+    if (typeof flushFn === "function") (flushFn as () => void)();
     await new Promise((r) => setTimeout(r, 100));
 
     try {
       setCardGenStatus(card.id, { state: "generating" });
-
       const result = await fetchAPI<GenerateFrameResponse>(
         `/api/projects/${projectId}/produce/${runId}/generate`,
         {
@@ -124,7 +133,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     }
   };
 
-  // State 1a: Error with no image — show error message and Retry button
+  // ── Error: no image ──
   if (isError && !card.imageUrl) {
     return (
       <div className="h-full flex items-center justify-center bg-destructive/5 border-2 border-destructive/20">
@@ -143,7 +152,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     );
   }
 
-  // State 1b: No image, not working — show Generate button
+  // ── No image, not working ──
   if (!card.imageUrl && !isWorking) {
     return (
       <div className="h-full flex items-center justify-center bg-secondary/20">
@@ -162,7 +171,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     );
   }
 
-  // State 2: Prestaging — show spinner with yellow theme
+  // ── Prestaging ──
   if (isPrestaging && !card.imageUrl) {
     return (
       <div className="h-full flex items-center justify-center bg-yellow-500/5 border-2 border-yellow-500/30">
@@ -174,7 +183,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     );
   }
 
-  // State 3: Generating (fallback) — show spinner
+  // ── Generating ──
   if (isGenerating) {
     return (
       <div className="h-full flex items-center justify-center bg-secondary/20">
@@ -186,92 +195,172 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     );
   }
 
-  // State 4: Has image — show it (with yellow highlight if refining)
+  // ── Has image (and maybe video) ──
+  const showingVideo = viewMode === "video" && hasVideo;
+
   return (
-    <div className={cn(
-      "h-full relative group bg-black/20",
-      isRefining && "ring-2 ring-yellow-500/50 ring-inset",
-    )}>
-      {/* Subtle loading pulse until image bytes arrive */}
-      {!imgLoaded && (
-        <div className="absolute inset-0 flex items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground/40" />
-        </div>
-      )}
-      <img
-        src={card.imageUrl!}
-        alt={card.label}
-        onLoad={handleImgLoad}
-        className={cn(
-          "w-full h-full object-contain transition-opacity duration-200",
-          imgLoaded ? "opacity-100" : "opacity-0"
-        )}
-      />
-
-      {/* Refining overlay — yellow pulse banner */}
-      {isRefining && (
-        <div className="absolute top-0 left-0 right-0 bg-yellow-500/90 text-black px-3 py-1.5 flex items-center justify-center gap-2">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          <span className="text-xs font-medium">Refining with references...</span>
-        </div>
-      )}
-
-      {/* Hover overlay with re-generate (only when not working) */}
-      {!isWorking && (
-        <div className={cn(
-          "absolute inset-0 bg-background/60 flex flex-col items-center justify-center gap-2",
-          "opacity-0 group-hover:opacity-100 transition-opacity"
-        )}>
-          <button
-            onClick={handleGenerate}
-            disabled={isWorking}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Re-generate
-          </button>
-          {isVideo && (
+    <>
+      <div className={cn(
+        "h-full relative group bg-black/20",
+        isRefining && "ring-2 ring-yellow-500/50 ring-inset",
+      )}>
+        {/* Image/Video toggle — only when both exist */}
+        {hasBoth && (
+          <div className="absolute top-2 left-2 z-20 flex rounded-full overflow-hidden border border-zinc-700 bg-zinc-900/80 backdrop-blur-sm">
             <button
-              onClick={handleGenerateVideo}
-              disabled={isGeneratingVideo}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-60"
-              style={{ backgroundColor: "#39FF14", color: "#000" }}
-            >
-              {isGeneratingVideo ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Film className="h-4 w-4" />
+              onClick={() => setViewMode("image")}
+              className={cn(
+                "flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium transition-colors",
+                viewMode === "image" ? "text-black" : "text-zinc-400 hover:text-white"
               )}
-              {isGeneratingVideo ? "Generating..." : "Generate Video"}
+              style={viewMode === "image" ? { backgroundColor: "#39FF14" } : undefined}
+            >
+              <ImageIcon className="h-3 w-3" />
+              Image
             </button>
-          )}
-        </div>
-      )}
+            <button
+              onClick={() => setViewMode("video")}
+              className={cn(
+                "flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium transition-colors",
+                viewMode === "video" ? "text-black" : "text-zinc-400 hover:text-white"
+              )}
+              style={viewMode === "video" ? { backgroundColor: "#39FF14" } : undefined}
+            >
+              <Film className="h-3 w-3" />
+              Video
+            </button>
+          </div>
+        )}
 
-      {/* Model + time info */}
-      {card.modelUsed && !isRefining && (
-        <div className="absolute bottom-2 left-2 bg-background/80 rounded px-2 py-1 text-[10px] text-muted-foreground">
-          {card.modelUsed}
-          {genStatus?.generationTimeMs && (
-            <span className="ml-1">({(genStatus.generationTimeMs / 1000).toFixed(1)}s)</span>
-          )}
-        </div>
-      )}
+        {/* Media content */}
+        {showingVideo ? (
+          <video
+            key={card.videoUrl!}
+            src={card.videoUrl!}
+            autoPlay
+            loop
+            muted
+            controls
+            className="w-full h-full object-contain"
+          />
+        ) : (
+          <>
+            {!imgLoaded && (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground/40" />
+              </div>
+            )}
+            <img
+              src={card.imageUrl!}
+              alt={card.label}
+              onLoad={handleImgLoad}
+              className={cn(
+                "w-full h-full object-contain transition-opacity duration-200",
+                imgLoaded ? "opacity-100" : "opacity-0"
+              )}
+            />
+          </>
+        )}
 
-      {/* Prestage badge when refining */}
-      {isRefining && card.modelUsed && (
-        <div className="absolute bottom-2 left-2 bg-yellow-500/20 border border-yellow-500/30 rounded px-2 py-1 text-[10px] text-yellow-300">
-          prestage • z_image_turbo
-        </div>
-      )}
+        {/* Refining overlay */}
+        {isRefining && (
+          <div className="absolute top-0 left-0 right-0 bg-yellow-500/90 text-black px-3 py-1.5 flex items-center justify-center gap-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <span className="text-xs font-medium">Refining with references...</span>
+          </div>
+        )}
 
-      {/* Error badge */}
-      {isError && (
-        <div className="absolute top-2 right-2 flex items-center gap-1 bg-destructive/90 text-destructive-foreground rounded px-2 py-1 text-[10px]">
-          <AlertCircle className="h-3 w-3" />
-          {genStatus?.error || "Error"}
-        </div>
+        {/* Hover overlay */}
+        {!isWorking && (
+          <div className={cn(
+            "absolute inset-0 bg-background/60 flex flex-col items-center justify-center gap-2",
+            "opacity-0 group-hover:opacity-100 transition-opacity",
+            // Don't cover native video controls area
+            showingVideo && "pb-10"
+          )}>
+            {showingVideo ? (
+              <>
+                <button
+                  onClick={handleGenerateVideo}
+                  disabled={isGeneratingVideo}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-secondary text-secondary-foreground rounded-lg hover:bg-secondary/80 transition-colors text-sm font-medium"
+                >
+                  {isGeneratingVideo ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                  {isGeneratingVideo ? "Regenerating..." : "Re-generate Video"}
+                </button>
+                <button
+                  onClick={() => setShowExtendModal(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors border"
+                  style={{ borderColor: "#39FF14", color: "#39FF14" }}
+                >
+                  <Film className="h-4 w-4" />
+                  Extend Video
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={handleGenerate}
+                  disabled={isWorking}
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Re-generate
+                </button>
+                {isVideo && (
+                  <button
+                    onClick={handleGenerateVideo}
+                    disabled={isGeneratingVideo}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-60"
+                    style={{ backgroundColor: "#39FF14", color: "#000" }}
+                  >
+                    {isGeneratingVideo ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Film className="h-4 w-4" />
+                    )}
+                    {isGeneratingVideo ? "Generating..." : "Generate Video"}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Model + time info */}
+        {card.modelUsed && !isRefining && !showingVideo && (
+          <div className="absolute bottom-2 left-2 bg-background/80 rounded px-2 py-1 text-[10px] text-muted-foreground">
+            {card.modelUsed}
+            {genStatus?.generationTimeMs && (
+              <span className="ml-1">({(genStatus.generationTimeMs / 1000).toFixed(1)}s)</span>
+            )}
+          </div>
+        )}
+
+        {/* Prestage badge when refining */}
+        {isRefining && card.modelUsed && (
+          <div className="absolute bottom-2 left-2 bg-yellow-500/20 border border-yellow-500/30 rounded px-2 py-1 text-[10px] text-yellow-300">
+            prestage • z_image_turbo
+          </div>
+        )}
+
+        {/* Error badge */}
+        {isError && (
+          <div className="absolute top-2 right-2 flex items-center gap-1 bg-destructive/90 text-destructive-foreground rounded px-2 py-1 text-[10px]">
+            <AlertCircle className="h-3 w-3" />
+            {genStatus?.error || "Error"}
+          </div>
+        )}
+      </div>
+
+      {showExtendModal && (
+        <ExtendVideoModal
+          card={card}
+          projectId={projectId}
+          runId={runId}
+          onClose={() => setShowExtendModal(false)}
+        />
       )}
-    </div>
+    </>
   );
 }

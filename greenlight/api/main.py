@@ -24,6 +24,7 @@ from .ingestion import router as ingestion_router
 from .admin import router as admin_router
 from .orchestration import router as orchestration_router
 from .generation import router as generation_router
+from .video_generation import router as video_generation_router
 from .export import router as export_router
 
 logger = logging.getLogger(__name__)
@@ -138,6 +139,7 @@ app.include_router(ingestion_router, prefix="/api/ingestion", tags=["ingestion"]
 app.include_router(admin_router, prefix="/api/admin", tags=["admin"])
 app.include_router(orchestration_router, prefix="/api/projects", tags=["orchestration"])
 app.include_router(generation_router, prefix="/api/projects", tags=["generation"])
+app.include_router(video_generation_router, prefix="/api/projects", tags=["video-generation"])
 app.include_router(export_router, prefix="/api/projects", tags=["export"])
 
 

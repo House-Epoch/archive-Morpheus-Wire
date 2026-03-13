@@ -1,0 +1,172 @@
+"""
+Video Generation API for Lucidboard.
+
+Generates videos from staged prompt frames using a source image + motion/audio prompts.
+Mirrors the image generation endpoint pattern from generation.py.
+"""
+
+import logging
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from greenlight.core.auth import get_current_user, UserContext
+from greenlight.core.dal import AsyncDAL
+from greenlight.core.video_gen import VideoGenerator, VideoRequest, VideoModel
+from greenlight.core.supabase_client import get_user_client, get_admin_client
+from greenlight.core.storage_service import StorageService
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+# =============================================================================
+# MODELS
+# =============================================================================
+
+class GenerateVideoRequest(BaseModel):
+    """Request to generate a video for a single frame."""
+    item_path: str              # JSONB path to the frame: "frames.0", "scenes.0.frames.2"
+    image_context: str          # Scene context / image prompt
+    motion_direction: str       # Camera/subject motion prompt
+    audio_direction: str        # Sound design prompt
+    source_frame: str           # URL of the generated source frame image
+    duration_seconds: float = 4.0  # 3–15 seconds
+
+
+# =============================================================================
+# HELPERS
+# =============================================================================
+
+def _build_video_storage_filename(run_id: str, item_path: str) -> str:
+    """Build a storage filename for the video.
+
+    Example: run_id="abc", item_path="frames.0" -> "abc/frames_0.mp4"
+    """
+    slug = item_path.replace(".", "_")
+    return f"{run_id}/{slug}.mp4"
+
+
+def _build_combined_prompt(request: GenerateVideoRequest) -> str:
+    """Combine the three-layer prompt into a single video generation prompt."""
+    parts = []
+    if request.image_context:
+        parts.append(request.image_context)
+    if request.motion_direction:
+        parts.append(f"Motion: {request.motion_direction}")
+    if request.audio_direction:
+        parts.append(f"Audio: {request.audio_direction}")
+    return " | ".join(parts)
+
+
+# =============================================================================
+# ENDPOINT
+# =============================================================================
+
+@router.post("/{project_id}/produce/{run_id}/generate-video")
+async def generate_video(
+    project_id: str,
+    run_id: str,
+    request: GenerateVideoRequest,
+    user: UserContext = Depends(get_current_user),
+):
+    """
+    Generate a video for a single frame within a StagedPromptPackage.
+
+    1. Validates project exists
+    2. Fetches staged prompts package
+    3. Navigates the JSONB path to find the frame item
+    4. Calls VideoGenerator.generate() with combined three-layer prompt
+    5. Uploads result to Supabase storage (storyboard bucket, .mp4)
+    6. Updates the JSONB item with video_url + video_generated_at
+    7. Returns { success, video_url, generation_time_ms, model_used }
+    """
+    user_dal = AsyncDAL(get_user_client(user.access_token))
+    project = await user_dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    admin_dal = AsyncDAL(get_admin_client())
+    storage = StorageService(get_admin_client())
+
+    row = await admin_dal.get_staged_prompts(run_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="No staged prompts found for this run")
+
+    package = row.get("package", {})
+
+    # Navigate to the target frame item (reuse same logic as generation.py)
+    from greenlight.api.generation import _navigate_package_path
+    item = _navigate_package_path(package, request.item_path)
+    if not item:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Item not found at path: {request.item_path}",
+        )
+
+    # Build combined prompt from three layers
+    combined_prompt = _build_combined_prompt(request)
+
+    # Clamp duration to allowed range
+    duration = max(3.0, min(15.0, request.duration_seconds))
+
+    gen_request = VideoRequest(
+        prompt=combined_prompt,
+        model=VideoModel.GROK_IMAGINE_VIDEO,
+        source_image_url=request.source_frame,
+        duration_seconds=duration,
+        image_context=request.image_context,
+        motion_direction=request.motion_direction,
+        audio_direction=request.audio_direction,
+    )
+
+    generator = VideoGenerator()
+    result = await generator.generate(gen_request)
+
+    if not result.success:
+        return {
+            "success": False,
+            "error": result.error or "Video generation failed",
+            "model_used": result.model_used,
+        }
+
+    if not result.video_data:
+        return {
+            "success": False,
+            "error": "No video data returned from generator",
+            "model_used": result.model_used,
+        }
+
+    # Upload to Supabase storage (storyboard bucket, .mp4)
+    filename = _build_video_storage_filename(run_id, request.item_path)
+    storage.upload_image(
+        "storyboard",
+        project_id,
+        filename,
+        result.video_data,
+    )
+
+    # Get signed URL
+    storage_path = f"{project_id}/{filename}"
+    signed_url = storage.get_signed_url("storyboard", storage_path)
+
+    # Update JSONB item with video_url
+    await admin_dal.update_staged_prompt_item(run_id, request.item_path, {
+        "video_url": signed_url,
+        "video_generated_at": datetime.now().isoformat(),
+        "video_model_used": result.model_used,
+    })
+
+    logger.info(
+        f"Generated video: project={project_id}, path={request.item_path}, "
+        f"model={result.model_used}, time={result.generation_time_ms}ms"
+    )
+
+    return {
+        "success": True,
+        "video_url": signed_url,
+        "generation_time_ms": result.generation_time_ms,
+        "model_used": result.model_used,
+    }
