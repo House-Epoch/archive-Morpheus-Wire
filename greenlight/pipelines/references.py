@@ -59,9 +59,8 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         img = Image.open(image_path).convert("RGBA")
         img_width, img_height = img.size
 
-        # Large font: scale to fit width with padding
-        # Start at 12% of image height, shrink if text exceeds 85% of width
-        target_font_size = max(60, int(img_height * 0.12))
+        # Massive font: start at 80% of image width, auto-shrink to fit
+        target_font_size = max(200, int(img_width * 0.80))
 
         # Try bold system fonts
         font = None
