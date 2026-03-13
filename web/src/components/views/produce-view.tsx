@@ -70,8 +70,9 @@ export function ProduceView() {
   }, [currentProject?.id]);
 
   // Auto-restore: check backend for existing production runs when arriving with no active run
+  const [hasCheckedRuns, setHasCheckedRuns] = useState(false);
   useEffect(() => {
-    if (productionRunId || !currentProject || isCheckingRuns || stagingError) return;
+    if (productionRunId || !currentProject || hasCheckedRuns || stagingError) return;
 
     let cancelled = false;
 
@@ -101,13 +102,17 @@ export function ProduceView() {
       } catch {
         // No runs found or API error — stay on onboarding screen
       } finally {
-        if (!cancelled) setIsCheckingRuns(false);
+        if (!cancelled) {
+          setIsCheckingRuns(false);
+          setHasCheckedRuns(true);
+        }
       }
     }
 
     checkExistingRuns();
     return () => { cancelled = true; };
-  }, [currentProject, productionRunId, isCheckingRuns, stagingError, setProductionRunId, setProductionFormat]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentProject?.id, productionRunId, stagingError]);
 
   const pollStatus = useCallback(async () => {
     if (!currentProject || !productionRunId) return;
