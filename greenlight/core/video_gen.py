@@ -1,7 +1,7 @@
 """
 Video Generation for Project Greenlight.
 
-Uses Replicate API with xai/grok-imagine-video model for image-to-video generation.
+Uses Replicate API with runwayml/gen-4.5 (default) or xai/grok-imagine-video.
 Follows the same patterns as image_gen.py.
 """
 
@@ -21,11 +21,13 @@ logger = logging.getLogger(__name__)
 
 
 class VideoModel(str, Enum):
+    RUNWAY_GEN_45 = "runway_gen_45"
     GROK_IMAGINE_VIDEO = "grok_imagine_video"
 
 
 # Replicate model IDs
 REPLICATE_VIDEO_MODELS = {
+    VideoModel.RUNWAY_GEN_45: "runwayml/gen-4.5",
     VideoModel.GROK_IMAGINE_VIDEO: "xai/grok-imagine-video",
 }
 
@@ -34,7 +36,7 @@ REPLICATE_VIDEO_MODELS = {
 class VideoRequest:
     """Video generation request."""
     prompt: str
-    model: VideoModel = VideoModel.GROK_IMAGINE_VIDEO
+    model: VideoModel = VideoModel.RUNWAY_GEN_45
     source_image_url: str = ""
     duration_seconds: float = 4.0
     image_context: str = ""
@@ -57,7 +59,7 @@ class VideoResult:
 
 class VideoGenerator:
     """
-    Video generator using Replicate API with xai/grok-imagine-video.
+    Video generator using Replicate API (runwayml/gen-4.5 by default).
 
     Combines image context, motion direction, and audio direction into
     a single prompt following Higgsfield's three-layer architecture.
@@ -105,8 +107,38 @@ class VideoGenerator:
                 generation_time_ms=int(elapsed),
             )
 
+    def _build_replicate_input(self, model: VideoModel, prompt: str, request: VideoRequest) -> dict:
+        """Build the input_data dict for Replicate based on the model."""
+        if model == VideoModel.RUNWAY_GEN_45:
+            ratio_map = {
+                "16:9": "1280:720",
+                "9:16": "720:1280",
+                "1:1": "960:960",
+                "4:3": "1104:832",
+                "3:4": "832:1104",
+            }
+            input_data = {
+                "prompt_text": prompt,
+                "duration": min(10, max(2, int(request.duration_seconds))),  # Gen-4.5 supports 2-10s
+                "ratio": ratio_map.get(request.aspect_ratio, "1280:720"),
+            }
+            if request.source_image_url:
+                input_data["prompt_image"] = request.source_image_url
+        else:
+            # GROK_IMAGINE_VIDEO
+            input_data = {
+                "prompt": prompt,
+                "duration": int(request.duration_seconds),
+                "aspect_ratio": request.aspect_ratio,
+                "resolution": request.resolution,
+            }
+            if request.source_image_url:
+                input_data["image_url"] = request.source_image_url
+
+        return input_data
+
     async def _generate_replicate(self, request: VideoRequest) -> VideoResult:
-        """Generate video using Replicate API with xai/grok-imagine-video."""
+        """Generate video using Replicate API."""
         if not settings.replicate_api_token:
             return VideoResult(
                 success=False,
@@ -122,17 +154,7 @@ class VideoGenerator:
             return VideoResult(success=False, error=f"Unknown video model: {request.model}")
 
         prompt = self._build_prompt(request)
-
-        input_data = {
-            "prompt": prompt,
-            "duration": int(request.duration_seconds),
-            "aspect_ratio": request.aspect_ratio,
-            "resolution": request.resolution,
-        }
-
-        # Add source image if provided (image-to-video)
-        if request.source_image_url:
-            input_data["image_url"] = request.source_image_url
+        input_data = self._build_replicate_input(request.model, prompt, request)
 
         logger.info(
             f"Generating video: model={model_id}, duration={request.duration_seconds}s, "
