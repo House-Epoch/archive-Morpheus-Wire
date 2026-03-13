@@ -52,7 +52,7 @@ MODEL_PROVIDERS = {
     ImageModel.P_IMAGE_EDIT: "replicate",
     ImageModel.FLUX_1_1_PRO: "replicate",
     ImageModel.Z_IMAGE_TURBO: "replicate",
-    ImageModel.NANO_BANANA: "gemini",
+    ImageModel.NANO_BANANA: "replicate",
     ImageModel.NANO_BANANA_PRO: "replicate",
     ImageModel.GROK_IMAGINE: "xai",
     ImageModel.SD_3_5: "stability",
@@ -66,6 +66,7 @@ REPLICATE_MODELS = {
     ImageModel.P_IMAGE_EDIT: "prunaai/p-image-edit",
     ImageModel.FLUX_1_1_PRO: "black-forest-labs/flux-1.1-pro",
     ImageModel.Z_IMAGE_TURBO: "prunaai/z-image-turbo",
+    ImageModel.NANO_BANANA: "google/nano-banana-2",
     ImageModel.NANO_BANANA_PRO: "google/nano-banana-pro",  # Nano Banana Pro via Replicate
     ImageModel.SDXL: "stability-ai/sdxl:latest",
 }
