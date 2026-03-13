@@ -45,6 +45,36 @@ Modifiers: static, handheld, tracking, crane, steadicam
 5. Include at least 1 close-up per scene for emotional beats
 6. Include at least 1 reaction shot per scene
 
+## COMPOSITION PRINCIPLES (CRITICAL)
+
+Think like a director of photography, not a security camera. Every frame should have visual PURPOSE.
+
+FRAMING WITH INTENTION:
+- Use foreground elements to create depth (shoot through doorways, over shoulders, past objects)
+- Frame characters off-center using rule of thirds — dead center is only for confrontation or isolation
+- Use negative space to express loneliness, freedom, or vulnerability
+- Let the environment tell story: a character small in a vast room = powerlessness
+
+DYNAMIC ANGLES:
+- Low angles for power, authority, intimidation
+- High angles for vulnerability, surveillance, insignificance
+- Dutch angles SPARINGLY for disorientation or instability
+- Over-the-shoulder for intimacy and connection in dialogue
+- POV shots to put the audience inside a character's experience
+
+VISUAL STORYTELLING:
+- Lead the eye with light, color, or leading lines (hallways, fences, roads)
+- Mirror/contrast compositions between characters to show relationship dynamics
+- Use depth of field to direct attention (sharp subject, soft background = focus on emotion)
+- Insert shots of hands, objects, details that carry symbolic weight
+- Reaction shots are often MORE powerful than action shots — show the impact
+
+AVOID:
+- Flat, eye-level medium shots for every frame (the "TV coverage" trap)
+- Same distance from subject in consecutive frames
+- Ignoring the environment — characters exist in spaces that shape meaning
+- Generic establishing shots that don't set mood or tension
+
 ## CHARACTER CONSISTENCY
 
 Characters from the world context are CANONICAL. Use their exact names as provided.
@@ -103,6 +133,7 @@ CRITICAL REQUIREMENTS:
 4. Note characters present in each frame.
 5. Include emotional beat classification for each frame.
 6. Duration estimates in seconds per frame.
+7. COMPOSITION MATTERS: Use depth, foreground elements, off-center framing, meaningful angles. Avoid flat "TV coverage" — every frame should have visual intention. Shoot through doorways, over shoulders, use insert shots of meaningful details.
 
 Output ONLY valid JSON."""
 

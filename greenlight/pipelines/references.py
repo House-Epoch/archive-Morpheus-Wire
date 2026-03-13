@@ -215,13 +215,13 @@ def label_existing_references(refs_dir: Path, world_config: dict) -> int:
 # =============================================================================
 
 MEDIA_TYPE_STYLES = {
-    "live_action": "photorealistic photograph, real human being, natural skin texture with pores and imperfections, realistic lighting, DSLR camera quality, 85mm portrait lens, real-world physics, NOT a painting, NOT 3D render, NOT CGI, NOT illustration, NOT anime, NOT digital art",
-    "anime": "Japanese animation style, expressive large eyes, dynamic line work, cel-shaded coloring, vibrant saturated colors, stylized proportions, dramatic poses, manga-inspired aesthetics",
-    "animation_2d": "Traditional hand-drawn animation aesthetic, clean line art, fluid motion implied, painterly backgrounds, character design with appealing shapes, warm color palette, storybook quality",
-    "animation_3d": "Modern 3D CGI rendering, smooth subsurface scattering on skin, stylized but grounded character design, ambient occlusion, global illumination, cinematic camera angles",
-    "cartoon": "Stylized cartoon aesthetic, exaggerated features and expressions, bold outlines, flat colors with simple shading, playful proportions, squash and stretch implied, comedic timing",
-    "claymation": "Stop-motion clay animation texture, visible fingerprint marks, tactile surface quality, slightly imperfect shapes, warm practical lighting, miniature set aesthetic, handcrafted feel",
-    "mixed": "Hybrid visual style blending multiple mediums, creative compositing, artistic interpretation of reality, unique aesthetic fusion",
+    "live_action": "photorealistic, real person, natural skin, DSLR quality",
+    "anime": "anime style, cel-shaded, vibrant colors, stylized proportions",
+    "animation_2d": "2D animation, clean line art, painterly, warm colors",
+    "animation_3d": "3D CGI render, stylized character design, global illumination",
+    "cartoon": "cartoon style, bold outlines, flat colors, exaggerated features",
+    "claymation": "claymation, clay texture, fingerprint marks, handcrafted feel",
+    "mixed": "mixed media, hybrid visual style",
 }
 
 DEFAULT_MEDIA_STYLE = MEDIA_TYPE_STYLES["live_action"]
@@ -236,54 +236,52 @@ def get_media_style_prompt(visual_style: str) -> str:
 # REFERENCE PROMPT TEMPLATES - LIVE ACTION (Photorealistic)
 # =============================================================================
 
-CHARACTER_REF_PROMPT_LIVE_ACTION = """Photorealistic cinematic portrait photograph. Shot on 85mm lens f/2.8, professional studio with seamless grey backdrop, soft key light with fill. Real human being with natural skin texture showing pores and imperfections. NOT 3D render, NOT CGI, NOT illustration, NOT anime, NOT digital art.
+CHARACTER_REF_PROMPT_LIVE_ACTION = """Portrait reference photo of {name}. Neutral pose, natural expression, standing relaxed facing camera. Clean even studio lighting, simple grey background.
 
-Subject: {name}
+Appearance: {appearance}
 
-EXACT APPEARANCE REQUIRED: {appearance}
-
-COSTUME DETAILS: {clothing}
+Wearing: {clothing}
 
 {style_notes}
 
-Absolutely no text, no labels, no watermarks, no borders, no decorative elements."""
+Photorealistic, real person, natural skin. Full body visible head to toe. No dramatic lighting, no cinematic effects, no text, no watermarks."""
 
 # =============================================================================
 # REFERENCE PROMPT TEMPLATES - STYLIZED (Animation/Anime/etc)
 # =============================================================================
 
-CHARACTER_REF_PROMPT_STYLIZED = """Character design sheet of {name} showing three views: front view, 3/4 side view, and back view arranged horizontally.
+CHARACTER_REF_PROMPT_STYLIZED = """Character reference sheet of {name}. Front-facing full body, neutral standing pose, calm expression. Clean gradient background.
 
-Character appearance: {appearance}
+Appearance: {appearance}
 
-Costume: {clothing}
+Wearing: {clothing}
 
 Visual Style: {media_style_prompt}
 {style_notes}
 
-Clean gradient background, professional character design quality, consistent proportions across all three views, full body visible in each view, sharp details, no text labels."""
+Full body visible head to toe, consistent proportions, clean design, sharp details, no text labels."""
 
 # =============================================================================
 # LOCATION AND PROP TEMPLATES
 # =============================================================================
 
-LOCATION_REF_PROMPT = """Establishing shot of {name}. Empty location with absolutely no people, no characters, no figures, no silhouettes, no human presence whatsoever.
+LOCATION_REF_PROMPT = """Reference photo of {name}. Empty location, no people present. Wide angle showing the full space.
 
 {description}
 
 Visual Style: {media_style_prompt}
 {style_notes}
 
-Cinematic wide shot, atmospheric lighting, architectural reference quality, depth and atmosphere. Completely empty scene — zero people, zero characters. Environment only."""
+Clean natural lighting, clear view of the environment, no people, no figures. Location reference only."""
 
-PROP_REF_PROMPT = """Product display photography of {name}. Object only — absolutely no people, no hands, no human presence, no characters holding or interacting with the item.
+PROP_REF_PROMPT = """Reference photo of {name}. Object centered on plain background, no people.
 
 {description}
 
 Visual Style: {media_style_prompt}
 {style_notes}
 
-Clean studio lighting, plain neutral background, isolated product display, detailed product shot, sharp focus. Object centered on display surface. No people, no hands, no figures anywhere in frame."""
+Clean even lighting, sharp focus, object only. No hands, no people. Product reference."""
 
 
 def get_character_prompt_template(visual_style: str) -> str:
