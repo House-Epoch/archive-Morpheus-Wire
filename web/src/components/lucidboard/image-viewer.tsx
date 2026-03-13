@@ -27,10 +27,8 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
 
   const genStatus = lucidboardGenStatus[card.id];
   const isGenerating = genStatus?.state === "generating";
-  const isPrestaging = genStatus?.state === "prestaging";
-  const isRefining = genStatus?.state === "refining";
   const isError = genStatus?.state === "error";
-  const isWorking = isGenerating || isPrestaging || isRefining;
+  const isWorking = isGenerating;
   const isComic = config.format === "comic";
   const isVideo = config.format === "video";
 
@@ -212,17 +210,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     );
   }
 
-  // ── Prestaging ──
-  if (isPrestaging && !card.imageUrl) {
-    return (
-      <div className="h-full flex items-center justify-center bg-yellow-500/5 border-2 border-yellow-500/30">
-        <div className="text-center space-y-3">
-          <Loader2 className="h-8 w-8 animate-spin text-yellow-400 mx-auto" />
-          <p className="text-sm text-yellow-300">Prestaging...</p>
-        </div>
-      </div>
-    );
-  }
+
 
   // ── Generating ──
   if (isGenerating) {
@@ -243,7 +231,6 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     <>
       <div className={cn(
         "h-full relative group bg-black/20",
-        isRefining && "ring-2 ring-yellow-500/50 ring-inset",
       )}>
         {/* Image/Video toggle — only when both exist */}
         {hasBoth && (
@@ -305,13 +292,6 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
         )}
 
         {/* Refining overlay */}
-        {isRefining && (
-          <div className="absolute top-0 left-0 right-0 bg-yellow-500/90 text-black px-3 py-1.5 flex items-center justify-center gap-2">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            <span className="text-xs font-medium">Refining with references...</span>
-          </div>
-        )}
-
         {/* Hover overlay */}
         {!isWorking && (
           <div className={cn(
@@ -376,13 +356,6 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
             {genStatus?.generationTimeMs && (
               <span className="ml-1">({(genStatus.generationTimeMs / 1000).toFixed(1)}s)</span>
             )}
-          </div>
-        )}
-
-        {/* Prestage badge when refining */}
-        {isRefining && card.modelUsed && (
-          <div className="absolute bottom-2 left-2 bg-yellow-500/20 border border-yellow-500/30 rounded px-2 py-1 text-[10px] text-yellow-300">
-            prestage • z_image_turbo
           </div>
         )}
 

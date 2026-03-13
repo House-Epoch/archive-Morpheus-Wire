@@ -62,6 +62,18 @@ export function ProduceView() {
   const [pipelineStuck, setPipelineStuck] = useState(false);
   const pollAttemptsRef = useRef(0);
 
+  // Clear lucidboard state when project changes to prevent stale cards
+  const prevProjectRef = useRef(currentProject?.id);
+  useEffect(() => {
+    if (currentProject?.id && currentProject.id !== prevProjectRef.current) {
+      prevProjectRef.current = currentProject.id;
+      setLucidboardCards([]);
+      clearGenStatuses();
+      setLucidboardReady(false);
+      setLoadError(null);
+    }
+  }, [currentProject?.id, setLucidboardCards, clearGenStatuses]);
+
   // Refresh project metadata on mount to ensure has_pitch / has_world_config are current
   useEffect(() => {
     if (!currentProject) return;

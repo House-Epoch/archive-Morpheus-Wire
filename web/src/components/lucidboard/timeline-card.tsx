@@ -83,10 +83,8 @@ export const TimelineClip = memo(function TimelineClip({
   const isSelected = lucidboardSelectedId === card.id;
   const genStatus = lucidboardGenStatus[card.id];
   const isGenerating = genStatus?.state === "generating";
-  const isPrestaging = genStatus?.state === "prestaging";
-  const isRefining = genStatus?.state === "refining";
   const isError = genStatus?.state === "error";
-  const isWorking = isGenerating || isPrestaging || isRefining;
+  const isWorking = isGenerating;
 
   const durationSecs = parseDurationSeconds(card.duration);
   const fullWidth = Math.max(MIN_CLIP_WIDTH, Math.round(durationSecs * PX_PER_SECOND));
@@ -164,9 +162,7 @@ export const TimelineClip = memo(function TimelineClip({
         className={cn(
           "relative w-full overflow-hidden border-2 transition-all rounded-sm focus-visible:outline-none",
           "hover:border-primary/40",
-          isPrestaging || isRefining
-            ? "border-yellow-500"
-            : isSelected
+          isSelected
             ? "border-[#39FF14] shadow-[0_0_10px_rgba(57,255,20,0.35)]"
             : "border-zinc-700/60"
         )}
@@ -206,19 +202,9 @@ export const TimelineClip = memo(function TimelineClip({
         )}
 
         {/* Generation status overlays */}
-        {isPrestaging && !card.imageUrl && (
-          <div className="absolute inset-0 bg-yellow-500/10 flex items-center justify-center pointer-events-none">
-            <Loader2 className="h-4 w-4 animate-spin text-yellow-400" />
-          </div>
-        )}
         {isGenerating && (
           <div className="absolute inset-0 bg-black/55 flex items-center justify-center pointer-events-none">
             <Loader2 className="h-4 w-4 animate-spin text-[#39FF14]" />
-          </div>
-        )}
-        {isRefining && (
-          <div className="absolute bottom-0 inset-x-0 bg-yellow-500/80 py-0.5 text-center pointer-events-none">
-            <span className="text-[7px] font-medium text-black tracking-wide">REFINING</span>
           </div>
         )}
         {isError && (

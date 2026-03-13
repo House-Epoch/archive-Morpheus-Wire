@@ -129,7 +129,6 @@ class ImageRequest:
     source_image: Optional[Path] = None  # Image to edit (for inpainting/editing)
     edit_instruction: Optional[str] = None  # Specific edit instruction
     resolution: str = "1K"  # For Nano Banana Pro: "1K", "2K", "4K"
-    low_res: bool = False  # Generate at 0.5 MP for fast prestaging
 
 
 @dataclass
