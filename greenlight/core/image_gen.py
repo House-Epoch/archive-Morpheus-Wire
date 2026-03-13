@@ -597,9 +597,6 @@ class ImageGenerator:
             payload = {
                 "model": "grok-imagine-image",
                 "prompt": prompt,
-                "n": 1,
-                "size": size,
-                "response_format": "b64_json",
             }
 
             async with httpx.AsyncClient(timeout=120.0) as client:
@@ -611,9 +608,13 @@ class ImageGenerator:
                 resp.raise_for_status()
                 data = resp.json()
 
-            # Extract base64 image from response
-            image_b64 = data["data"][0]["b64_json"]
-            image_bytes = base64.b64decode(image_b64)
+            # Images returned as URLs by default — download the image
+            image_url = data["data"][0]["url"]
+
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                img_resp = await client.get(image_url)
+                img_resp.raise_for_status()
+                image_bytes = img_resp.content
 
             # Save to file if output path specified
             if request.output_path:
