@@ -389,7 +389,7 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
                     f"{result.get('props', 0)} props")
             dal = _get_admin_dal()
             dal.update_pipeline_run(run_id, {"field_updates": field_updates})
-            dal.update_project_status(request.project_id, "ready")
+            # Status stays 'initializing' until reference images are all generated
             _complete(run_id, success=True)
 
             # Auto-start reference image generation
@@ -459,14 +459,18 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
                     f"{result.get('locations', 0)} locations, "
                     f"{result.get('props', 0)} props")
             _complete(ref_run_id, success=True)
+            # All entity images generated — project is now ready
+            _get_admin_dal().update_project_status(project_id, "ready")
         else:
             _add_log(ref_run_id, f"References failed: {result.get('error')}")
             _complete(ref_run_id, success=False, error=result.get("error", "Unknown error"))
+            _get_admin_dal().update_project_status(project_id, "error")
 
     except Exception as e:
         if ref_run_id:
             _add_log(ref_run_id, f"Auto-reference error: {str(e)}")
             _complete(ref_run_id, success=False, error=str(e))
+        _get_admin_dal().update_project_status(project_id, "error")
     finally:
         if ref_tracker:
             ref_tracker.save()

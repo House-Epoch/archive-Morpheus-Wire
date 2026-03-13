@@ -150,7 +150,7 @@ export function WorldView() {
   const [generatingAll, setGeneratingAll] = useState(false);
 
   // Zoom level for entity grid (2-6 columns, default 4)
-  const [zoomLevel, setZoomLevel] = useState(4);
+  const [zoomLevel, setZoomLevel] = useState(5);
 
   // Track mount count to force refresh on every mount (tab switch / return from progress)
   const mountRef = useRef(0);
