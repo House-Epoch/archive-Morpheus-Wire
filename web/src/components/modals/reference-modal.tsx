@@ -11,11 +11,17 @@ import { toast } from '@/components/toast';
 /** Gallery image with fade-in on load */
 function GalleryImg({ src, alt }: { src: string; alt: string }) {
   const [loaded, setLoaded] = useState(false);
-  return (
+  const [errored, setErrored] = useState(false);
+  return errored ? (
+    <div className="w-full h-full flex items-center justify-center text-muted-foreground text-xs p-2 text-center">
+      Failed to load
+    </div>
+  ) : (
     <img
       src={src}
       alt={alt}
       onLoad={() => setLoaded(true)}
+      onError={() => setErrored(true)}
       className={cn(
         "w-full h-full object-contain transition-opacity duration-200",
         loaded ? "opacity-100" : "opacity-0"
@@ -226,7 +232,7 @@ export function ReferenceModal({
 
     addPipelineProcess({
       id: localProcessId,
-      name: `Generate ${tagType} Sheet: ${name}`,
+      name: `Ref Sheet: ${name}`,
       status: 'initializing',
       progress: 0,
       startTime: new Date(),
@@ -337,7 +343,7 @@ export function ReferenceModal({
 
     addPipelineProcess({
       id: localProcessId,
-      name: `Generate Reference: ${name}`,
+      name: `Ref Gen: ${name}`,
       status: 'initializing',
       progress: 0,
       startTime: new Date(),
@@ -381,7 +387,7 @@ export function ReferenceModal({
 
     addPipelineProcess({
       id: localProcessId,
-      name: `Generate Location Directions: ${name}`,
+      name: `Ref Dirs: ${name}`,
       status: 'initializing',
       progress: 0,
       startTime: new Date(),
@@ -655,7 +661,7 @@ export function ReferenceModal({
                       {/* Image */}
                       <div className="aspect-square relative bg-black">
                         <GalleryImg
-                          src={`${API_BASE_URL}/api/images/${encodeURIComponent(image.path)}`}
+                          src={image.path.startsWith('http') ? image.path : `${API_BASE_URL}/api/images/${encodeURIComponent(image.path)}`}
                           alt={image.name}
                         />
                         {image.isKey && (

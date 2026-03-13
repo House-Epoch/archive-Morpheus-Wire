@@ -175,6 +175,7 @@ export function EntityDetailView({
   const [imgLoaded, setImgLoaded] = useState(!!initialEntity.imagePath);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [referenceModalOpen, setReferenceModalOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -247,6 +248,7 @@ export function EntityDetailView({
         setImgLoaded(false);
         setLocalImageUrl(result.imagePath);
         setImageCacheBuster(Date.now());
+        setEntity((prev) => ({ ...prev, imagePath: result.imagePath }));
         onRefresh();
       }
     } catch (err) {
@@ -257,6 +259,59 @@ export function EntityDetailView({
     }
   };
 
+  const uploadImageFile = async (file: File) => {
+    const validTypes = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
+    if (!validTypes.includes(file.type) || !projectId) return;
+    setIsUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const result = await fetchAPIFormData<{ success: boolean; imagePath?: string; error?: string }>(
+        `/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(entity.tag)}`,
+        formData
+      );
+      if (result.success && result.imagePath) {
+        const url = result.imagePath.startsWith("http")
+          ? result.imagePath
+          : `${API_BASE_URL}/api/images/${encodeURIComponent(result.imagePath)}?t=${Date.now()}`;
+        await new Promise<void>((r) => {
+          const img = new window.Image();
+          img.onload = img.onerror = () => r();
+          img.src = url;
+        });
+        setImgLoaded(false);
+        setLocalImageUrl(result.imagePath);
+        setImageCacheBuster(Date.now());
+        setEntity((prev) => ({ ...prev, imagePath: result.imagePath }));
+        onRefresh();
+      }
+    } catch (err) {
+      console.error("Upload failed:", err);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingOver(false);
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) uploadImageFile(file);
+  };
+
   const handleGenerateReference = async () => {
     if (!projectId || isGenerating) return;
     setIsGenerating(true);
@@ -264,7 +319,7 @@ export function EntityDetailView({
     const processId = `ref-single-${entity.tag}-${Date.now()}`;
     addPipelineProcess({
       id: processId,
-      name: `Generate Reference: ${entity.name}`,
+      name: `Ref: ${entity.name}`,
       status: "running",
       progress: 0.1,
       startTime: new Date(),
@@ -408,7 +463,15 @@ export function EntityDetailView({
           />
 
           {/* Image Display */}
-          <div className="relative bg-secondary rounded-lg overflow-hidden flex items-center justify-center aspect-[3/4]">
+          <div
+            className={cn(
+              "relative bg-secondary rounded-lg overflow-hidden flex items-center justify-center aspect-[3/4] transition-colors",
+              isDraggingOver && "ring-2 ring-primary ring-offset-1"
+            )}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+          >
             {imageUrl ? (
               <img
                 src={imageUrl}
@@ -423,6 +486,11 @@ export function EntityDetailView({
               <div className="flex flex-col items-center gap-3 text-muted-foreground p-4">
                 <Icon className="h-14 w-14 opacity-20" />
                 <span className="text-xs text-center">No reference image</span>
+              </div>
+            )}
+            {isDraggingOver && (
+              <div className="absolute inset-0 flex items-center justify-center bg-primary/20 border-2 border-dashed border-primary rounded-lg pointer-events-none">
+                <span className="text-sm font-medium text-primary">Drop image here</span>
               </div>
             )}
           </div>

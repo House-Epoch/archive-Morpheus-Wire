@@ -77,9 +77,7 @@ export function StoryboardModal({ open, onOpenChange }: StoryboardModalProps) {
     setProcessId(newProcessId);
     addPipelineProcess({
       id: newProcessId,
-      name: advancedMode
-        ? `Advanced Storyboard: ${visualScript.total_frames} frames`
-        : `Storyboard: ${visualScript.total_frames} frames`,
+      name: 'Storyboard Gen',
       status: 'initializing',
       progress: 0,
       startTime: new Date(),

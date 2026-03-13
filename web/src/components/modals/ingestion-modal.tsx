@@ -58,7 +58,7 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
     const processId = `ingestion-${Date.now()}`;
     addPipelineProcess({
       id: processId,
-      name: 'Document Ingestion',
+      name: 'Ingestion',
       status: 'initializing',
       progress: 0,
       startTime: new Date(),

@@ -300,7 +300,7 @@ export function EntityConfirmationModal({
     const processId = `world-builder-${Date.now()}`;
     addPipelineProcess({
       id: processId,
-      name: 'World Bible Builder',
+      name: 'World Build',
       status: 'initializing',
       progress: 0,
       startTime: new Date(),

@@ -47,7 +47,7 @@ export function Toolbar({ projectId, runId, config }: ToolbarProps) {
     const processId = `generate-all-${Date.now()}`;
     addPipelineProcess({
       id: processId,
-      name: `Generate All ${config.cardLabel}s`,
+      name: 'Refinement',
       status: 'running',
       progress: 0,
       startTime: new Date(),

@@ -120,7 +120,6 @@ export function WorldView() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("characters");
-  const [expandedCards, setExpandedCards] = useState<Set<string>>(new Set());
 
   // Entity detail view state
   const [selectedEntity, setSelectedEntity] = useState<WorldEntity | null>(null);
@@ -164,15 +163,6 @@ export function WorldView() {
     loadWorld(isFirstLoad); // only show spinner on first load, silent refresh after
   }, [currentProject]);
 
-  const toggleCard = useCallback((tag: string) => {
-    setExpandedCards(prev => {
-      const next = new Set(prev);
-      if (next.has(tag)) next.delete(tag);
-      else next.add(tag);
-      return next;
-    });
-  }, []);
-
   // Track logs we've already added to avoid duplicates during polling
   const [processedLogs, setProcessedLogs] = useState<Set<string>>(new Set());
 
@@ -209,7 +199,7 @@ export function WorldView() {
 
     addPipelineProcess({
       id: localProcessId,
-      name: `Generate ${tabLabel} References`,
+      name: `Ref Gen: ${tabLabel}`,
       status: 'initializing',
       progress: 0,
       startTime: new Date(),
@@ -499,8 +489,6 @@ export function WorldView() {
           <EntityGrid
             entities={entities}
             tabType={activeTab}
-            expandedCards={expandedCards}
-            onToggleCard={toggleCard}
             projectId={currentProject?.id}
             onRefresh={loadWorld}
             columns={zoomLevel}
@@ -549,8 +537,6 @@ export function WorldView() {
 const EntityGrid = memo(function EntityGrid({
   entities,
   tabType,
-  expandedCards,
-  onToggleCard,
   projectId,
   onRefresh,
   columns = 4,
@@ -558,8 +544,6 @@ const EntityGrid = memo(function EntityGrid({
 }: {
   entities: WorldEntity[];
   tabType: string;
-  expandedCards: Set<string>;
-  onToggleCard: (tag: string) => void;
   projectId?: string;
   onRefresh?: () => void;
   columns?: number;
@@ -640,8 +624,6 @@ const EntityGrid = memo(function EntityGrid({
                 key={entity.tag}
                 entity={entity}
                 tabType={tabType}
-                isExpanded={expandedCards.has(entity.tag)}
-                onToggle={() => onToggleCard(entity.tag)}
                 projectId={projectId}
                 onRefresh={onRefresh}
                 onSelect={() => onSelectEntity?.(entity)}
@@ -737,22 +719,17 @@ const EntityGrid = memo(function EntityGrid({
 const EntityCard = memo(function EntityCard({
   entity,
   tabType,
-  isExpanded,
-  onToggle,
   projectId,
   onRefresh,
   onSelect,
 }: {
   entity: WorldEntity;
   tabType: string;
-  isExpanded: boolean;
-  onToggle: () => void;
   projectId?: string;
   onRefresh?: () => void;
   onSelect?: () => void;
 }) {
   const { addPipelineProcess, updatePipelineProcess } = useAppStore();
-  const [detailModalOpen, setDetailModalOpen] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [imageCacheBuster, setImageCacheBuster] = useState(Date.now());
   const [isEditing, setIsEditing] = useState(false);
@@ -822,19 +799,6 @@ const EntityCard = memo(function EntityCard({
     return entity.description || "";
   };
 
-  // Check if entity has extended details
-  const hasExtendedDetails = tabType === "characters" && (
-    entity.appearance || entity.clothing || entity.personality ||
-    entity.want || entity.need || entity.flaw ||
-    entity.backstory || entity.voice_signature || entity.emotional_tells ||
-    entity.physicality || entity.speech_patterns
-  );
-
-  // Check if location has directional views
-  const hasLocationViews = tabType === "locations" && (
-    entity.view_north || entity.view_east || entity.view_south || entity.view_west
-  );
-
   // Handle single reference generation using z_image_turbo
   const [localImageUrl, setLocalImageUrl] = useState<string | null>(null);
   const [refImgLoaded, setRefImgLoaded] = useState(!!entity.imagePath);
@@ -848,7 +812,7 @@ const EntityCard = memo(function EntityCard({
     const processId = `ref-single-${entity.tag}-${Date.now()}`;
     addPipelineProcess({
       id: processId,
-      name: `Generate Reference: ${entity.name}`,
+      name: `Ref: ${entity.name}`,
       status: 'running',
       progress: 0.1,
       startTime: new Date(),
@@ -1118,13 +1082,6 @@ const EntityCard = memo(function EntityCard({
                   <ArrowUpRight className="h-4 w-4" />
                 </button>
               )}
-              <button
-                onClick={onToggle}
-                className="p-1.5 hover:bg-secondary rounded transition-colors bg-secondary/50"
-                title={isExpanded ? "Collapse details" : "Expand details"}
-              >
-                {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-              </button>
             </div>
           </div>
 
@@ -1149,274 +1106,25 @@ const EntityCard = memo(function EntityCard({
             </h3>
           )}
 
-          {/* Minimized View - Summary only */}
-          {!isExpanded && (
-            <div className="space-y-0.5">
-              {isEditing ? (
-                <textarea
-                  value={tabType === "characters" ? (editedEntity.summary || '') : (editedEntity.description || '')}
-                  onChange={(e) => updateField(tabType === "characters" ? 'summary' : 'description', e.target.value)}
-                  className="w-full px-2 py-1 bg-secondary border border-border rounded text-[11px] resize-y min-h-[3rem]"
-                  rows={2}
-                  placeholder={tabType === "characters" ? "Character summary..." : "Description..."}
-                />
-              ) : (
-                <p className="text-[11px] text-muted-foreground leading-snug line-clamp-2">
-                  {getSummaryText()}
-                </p>
-              )}
-            </div>
-          )}
+          {/* Summary */}
+          <div className="space-y-0.5">
+            {isEditing ? (
+              <textarea
+                value={tabType === "characters" ? (editedEntity.summary || '') : (editedEntity.description || '')}
+                onChange={(e) => updateField(tabType === "characters" ? 'summary' : 'description', e.target.value)}
+                className="w-full px-2 py-1 bg-secondary border border-border rounded text-[11px] resize-y min-h-[3rem]"
+                rows={2}
+                placeholder={tabType === "characters" ? "Character summary..." : "Description..."}
+              />
+            ) : (
+              <p className="text-[11px] text-muted-foreground leading-snug line-clamp-2">
+                {getSummaryText()}
+              </p>
+            )}
+          </div>
 
-          {/* Expanded Details */}
-          {isExpanded && (
-            <div className="space-y-2">
-              {/* Character-specific fields */}
-              {tabType === "characters" && (
-                <>
-                  {(entity.appearance || isEditing) && (
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] font-medium text-blue-400">Appearance</span>
-                      {isEditing ? (
-                        <textarea
-                          value={editedEntity.appearance || ''}
-                          onChange={(e) => updateField('appearance', e.target.value)}
-                          className="w-full px-2 py-1 bg-secondary border border-border rounded text-[11px] resize-y min-h-[3rem]"
-                          rows={2}
-                          placeholder="Physical appearance..."
-                        />
-                      ) : (
-                        <p className="text-[11px] text-muted-foreground leading-snug line-clamp-3">
-                          {entity.appearance}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {(entity.clothing || isEditing) && (
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] font-medium text-purple-400">Clothing</span>
-                      {isEditing ? (
-                        <textarea
-                          value={editedEntity.clothing || ''}
-                          onChange={(e) => updateField('clothing', e.target.value)}
-                          className="w-full px-2 py-1 bg-secondary border border-border rounded text-[11px] resize-y min-h-[3rem]"
-                          rows={2}
-                          placeholder="Clothing style..."
-                        />
-                      ) : (
-                        <p className="text-[11px] text-muted-foreground leading-snug line-clamp-2">
-                          {entity.clothing}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {(entity.personality || isEditing) && (
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] font-medium text-green-400">Personality</span>
-                      {isEditing ? (
-                        <textarea
-                          value={editedEntity.personality || ''}
-                          onChange={(e) => updateField('personality', e.target.value)}
-                          className="w-full px-2 py-1 bg-secondary border border-border rounded text-[11px] resize-y min-h-[3rem]"
-                          rows={2}
-                          placeholder="Personality traits..."
-                        />
-                      ) : (
-                        <p className="text-[11px] text-muted-foreground leading-snug line-clamp-2">
-                          {entity.personality}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {(entity.summary || isEditing) && (
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] font-medium text-orange-400">Summary</span>
-                      {isEditing ? (
-                        <textarea
-                          value={editedEntity.summary || ''}
-                          onChange={(e) => updateField('summary', e.target.value)}
-                          className="w-full px-2 py-1 bg-secondary border border-border rounded text-[11px] resize-y min-h-[3rem]"
-                          rows={2}
-                          placeholder="Character summary..."
-                        />
-                      ) : (
-                        <p className="text-[11px] text-muted-foreground leading-snug line-clamp-3">
-                          {entity.summary}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {/* Location-specific fields */}
-              {tabType === "locations" && (
-                <>
-                  {(entity.description || isEditing) && (
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] font-medium text-muted-foreground">Description</span>
-                      {isEditing ? (
-                        <textarea
-                          value={editedEntity.description || ''}
-                          onChange={(e) => updateField('description', e.target.value)}
-                          className="w-full px-2 py-1 bg-secondary border border-border rounded text-[11px] resize-y min-h-[3rem]"
-                          rows={2}
-                          placeholder="Location description..."
-                        />
-                      ) : (
-                        <p className="text-[11px] text-muted-foreground leading-snug line-clamp-3">
-                          {entity.description}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                  {(hasLocationViews || isEditing) && (
-                    <div className="space-y-1 pt-1 border-t border-border">
-                      <span className="text-[10px] font-medium text-muted-foreground">Directional Views</span>
-                      <div className="grid grid-cols-2 gap-1">
-                        <div className="p-1.5 bg-secondary/50 rounded">
-                          <span className="text-[10px] font-medium text-blue-400">N</span>
-                          {isEditing ? (
-                            <textarea
-                              value={editedEntity.view_north || ''}
-                              onChange={(e) => updateField('view_north', e.target.value)}
-                              className="w-full px-1 py-0.5 bg-secondary border border-border rounded text-[10px] resize-y min-h-[2.5rem] mt-0.5"
-                              rows={2}
-                              placeholder="North view..."
-                            />
-                          ) : (
-                            <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-2">{entity.view_north || '-'}</p>
-                          )}
-                        </div>
-                        <div className="p-1.5 bg-secondary/50 rounded">
-                          <span className="text-[10px] font-medium text-green-400">E</span>
-                          {isEditing ? (
-                            <textarea
-                              value={editedEntity.view_east || ''}
-                              onChange={(e) => updateField('view_east', e.target.value)}
-                              className="w-full px-1 py-0.5 bg-secondary border border-border rounded text-[10px] resize-y min-h-[2.5rem] mt-0.5"
-                              rows={2}
-                              placeholder="East view..."
-                            />
-                          ) : (
-                            <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-2">{entity.view_east || '-'}</p>
-                          )}
-                        </div>
-                        <div className="p-1.5 bg-secondary/50 rounded">
-                          <span className="text-[10px] font-medium text-orange-400">S</span>
-                          {isEditing ? (
-                            <textarea
-                              value={editedEntity.view_south || ''}
-                              onChange={(e) => updateField('view_south', e.target.value)}
-                              className="w-full px-1 py-0.5 bg-secondary border border-border rounded text-[10px] resize-y min-h-[2.5rem] mt-0.5"
-                              rows={2}
-                              placeholder="South view..."
-                            />
-                          ) : (
-                            <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-2">{entity.view_south || '-'}</p>
-                          )}
-                        </div>
-                        <div className="p-1.5 bg-secondary/50 rounded">
-                          <span className="text-[10px] font-medium text-purple-400">W</span>
-                          {isEditing ? (
-                            <textarea
-                              value={editedEntity.view_west || ''}
-                              onChange={(e) => updateField('view_west', e.target.value)}
-                              className="w-full px-1 py-0.5 bg-secondary border border-border rounded text-[10px] resize-y min-h-[2.5rem] mt-0.5"
-                              rows={2}
-                              placeholder="West view..."
-                            />
-                          ) : (
-                            <p className="text-[10px] text-muted-foreground mt-0.5 line-clamp-2">{entity.view_west || '-'}</p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {/* Props - just description */}
-              {tabType === "props" && (entity.description || isEditing) && (
-                <div className="space-y-0.5">
-                  <span className="text-[10px] font-medium text-muted-foreground">Description</span>
-                  {isEditing ? (
-                    <textarea
-                      value={editedEntity.description || ''}
-                      onChange={(e) => updateField('description', e.target.value)}
-                      className="w-full px-2 py-1 bg-secondary border border-border rounded text-[11px] resize-y min-h-[3rem]"
-                      rows={2}
-                      placeholder="Prop description..."
-                    />
-                  ) : (
-                    <p className="text-[11px] text-muted-foreground leading-snug line-clamp-3">
-                      {entity.description}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* Relationships */}
-              {entity.relationships && entity.relationships.length > 0 && (
-                <div className="pt-1 border-t border-border">
-                  <span className="text-[10px] font-medium text-muted-foreground">Relationships</span>
-                  <div className="flex flex-wrap gap-0.5 mt-0.5">
-                    {entity.relationships.slice(0, 4).map((rel) => (
-                      <span key={rel} className="px-1 py-0.5 bg-secondary text-[10px] rounded">
-                        {rel}
-                      </span>
-                    ))}
-                    {entity.relationships.length > 4 && (
-                      <span className="px-1 py-0.5 text-[10px] text-muted-foreground">
-                        +{entity.relationships.length - 4} more
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Scene appearances */}
-              {entity.scenes && entity.scenes.length > 0 && (
-                <div>
-                  <span className="text-[10px] font-medium text-muted-foreground">Appears in</span>
-                  <div className="flex flex-wrap gap-0.5 mt-0.5">
-                    {entity.scenes.slice(0, 6).map((scene) => (
-                      <span key={scene} className="px-1 py-0.5 bg-primary/10 text-primary text-[10px] rounded">
-                        S{scene}
-                      </span>
-                    ))}
-                    {entity.scenes.length > 6 && (
-                      <span className="px-1 py-0.5 text-[10px] text-muted-foreground">
-                        +{entity.scenes.length - 6}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* See Full Profile button for characters with more details */}
-              {hasExtendedDetails && (
-                <button
-                  onClick={() => setDetailModalOpen(true)}
-                  className="w-full mt-1 px-2 py-1.5 bg-secondary hover:bg-secondary/80 text-[11px] rounded transition-colors flex items-center justify-center gap-1"
-                >
-                  <Info className="h-3 w-3" />
-                  Full Profile
-                </button>
-              )}
-            </div>
-          )}
         </div>
       </div>
-
-      {/* Character Detail Modal */}
-      {hasExtendedDetails && (
-        <CharacterDetailModal
-          open={detailModalOpen}
-          onOpenChange={setDetailModalOpen}
-          entity={entity}
-        />
-      )}
     </>
   );
 });

@@ -699,7 +699,7 @@ export function OutlineModal({
     const processId = `outline-gen-${Date.now()}`;
     addPipelineProcess({
       id: processId,
-      name: 'Outline Generator',
+      name: 'Outline Gen',
       status: 'initializing',
       progress: 0,
       startTime: new Date(),

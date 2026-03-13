@@ -96,7 +96,7 @@ export function DirectorModal({ open, onOpenChange }: DirectorModalProps) {
     const processId = `director-${Date.now()}`;
     addPipelineProcess({
       id: processId,
-      name: `Director: ${outlineData?.beats.length || 0} beats`,
+      name: 'Director Review',
       status: 'initializing',
       progress: 0,
       startTime: new Date(),

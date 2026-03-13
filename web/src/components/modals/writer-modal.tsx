@@ -126,7 +126,7 @@ export function WriterModal({ open, onOpenChange }: WriterModalProps) {
     setCurrentProcessId(processId);
     addPipelineProcess({
       id: processId,
-      name: `Writer: ${pitch.title || 'Untitled'}`,
+      name: 'Writer Draft',
       status: 'initializing',
       progress: 0,
       startTime: new Date(),
