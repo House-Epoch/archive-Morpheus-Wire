@@ -399,13 +399,13 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
                 "run_auto_references_task",
                 request.project_id,
                 request.visual_style,
-                "nano_banana",
+                "flux_2_pro",
             )
             if not enqueued:
                 task = asyncio.create_task(_auto_generate_references(
                     project_id=request.project_id,
                     visual_style=request.visual_style,
-                    image_model="nano_banana",
+                    image_model="flux_2_pro",
                 ))
                 _background_tasks.add(task)
                 task.add_done_callback(_background_tasks.discard)
@@ -526,7 +526,7 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
 
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
-            image_model="nano_banana_pro",
+            image_model="flux_2_pro",
             entity_filter=request.entity_filter,
             log_callback=lambda msg: _add_log(run_id, msg),
             stage_callback=lambda name, status, msg=None: _set_stage(run_id, name, status, msg),
@@ -621,7 +621,7 @@ async def regenerate_reference(
         await ctx.setup(needed=["world_bible/world_config.json"])
         await ctx.download_all_references()
 
-        pipeline = ReferencesPipeline(project_path=ctx.project_path, image_model="nano_banana_pro")
+        pipeline = ReferencesPipeline(project_path=ctx.project_path, image_model="flux_2_pro")
         result = await pipeline.generate_single(entity_type, tag)
 
         if result.get("success"):
@@ -676,7 +676,7 @@ async def generate_single_reference(
         await ctx.setup(needed=["world_bible/world_config.json"])
         await ctx.download_all_references()
 
-        pipeline = ReferencesPipeline(project_path=ctx.project_path, image_model="nano_banana_pro")
+        pipeline = ReferencesPipeline(project_path=ctx.project_path, image_model="flux_2_pro")
         result = await pipeline.generate_single(entity_type, tag)
 
         if result.get("success"):

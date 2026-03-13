@@ -303,7 +303,7 @@ class ReferencesPipeline:
     def __init__(
         self,
         project_path: Path,
-        image_model: str = "nano_banana_pro",
+        image_model: str = "flux_2_pro",
         entity_filter: Optional[list[str]] = None,  # Generate only specific tags
         log_callback: Optional[Callable[[str], None]] = None,
         stage_callback: Optional[Callable[[str, str, Optional[str]], None]] = None,

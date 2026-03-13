@@ -420,7 +420,7 @@ async def regenerate_frame(
 
         pipeline = StoryboardPipeline(
             project_path=ctx.project_path,
-            image_model="nano_banana_pro",
+            image_model="flux_2_pro",
         )
         result = await pipeline.generate_single_frame(body.frame_id, force=True)
 
@@ -697,7 +697,7 @@ async def generate_reference(
 
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
-            image_model="nano_banana",
+            image_model="flux_2_pro",
         )
         result = await pipeline.generate_single(entity_type, body.tag)
 

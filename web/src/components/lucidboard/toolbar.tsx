@@ -80,7 +80,7 @@ export function Toolbar({ projectId, runId, config, onPreview }: ToolbarProps) {
             method: "POST",
             body: JSON.stringify({
               item_path: card.itemPath,
-              model: "nano_banana",
+              model: "flux_2_pro",
               comic_prefix: isComic,
             }),
           }
