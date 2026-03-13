@@ -115,7 +115,7 @@ export function ExportView() {
             <h3 className="text-lg font-semibold">Export</h3>
             <p className="text-sm text-muted-foreground mt-1">
               {!productionRunId
-                ? "Run a production first to generate images for export."
+                ? "Produce your project first — choose a format and generate frames in the Produce tab."
                 : "Generate images in the Produce tab before exporting."}
             </p>
           </div>

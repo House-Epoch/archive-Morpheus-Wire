@@ -312,7 +312,7 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
               </div>
               <h3 className="mt-4 text-xl font-semibold">Welcome to Greenlight</h3>
               <p className="text-muted-foreground mt-1">
-                Create your first project to start building your storyboard pipeline
+                Turn any story into a visual production
               </p>
             </div>
 
@@ -328,22 +328,22 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
                 <li className="flex items-start gap-3 px-5 py-3">
                   <span className="mt-0.5 flex items-center justify-center w-5 h-5 rounded-full bg-primary text-primary-foreground text-xs font-bold shrink-0">1</span>
                   <div>
-                    <p className="text-sm font-medium">Create a new project</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">Click the button below or use the <span className="font-mono bg-secondary px-1 rounded">New Project</span> option in the header</p>
+                    <p className="text-sm font-medium">Create a project</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Name it, paste your pitch, and Greenlight extracts characters, locations, and props automatically</p>
                   </div>
                 </li>
                 <li className="flex items-start gap-3 px-5 py-3">
                   <span className="mt-0.5 flex items-center justify-center w-5 h-5 rounded-full bg-secondary text-muted-foreground text-xs font-bold shrink-0">2</span>
                   <div>
-                    <p className="text-sm font-medium">Ingest your pitch document</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">Paste your script, synopsis, or story outline to extract characters, locations, and world details</p>
+                    <p className="text-sm font-medium">Explore your world</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Review your world bible, edit entity details, and generate reference images to define the visual identity</p>
                   </div>
                 </li>
                 <li className="flex items-start gap-3 px-5 py-3">
                   <span className="mt-0.5 flex items-center justify-center w-5 h-5 rounded-full bg-secondary text-muted-foreground text-xs font-bold shrink-0">3</span>
                   <div>
-                    <p className="text-sm font-medium">Run the pipeline</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">Generate your world bible, outline, director notes, and storyboard frames step by step</p>
+                    <p className="text-sm font-medium">Produce & export</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Choose a format (Storyboard, Comic, or Video), generate frames, then export as PNG, PDF, MP4, or more</p>
                   </div>
                 </li>
               </ol>

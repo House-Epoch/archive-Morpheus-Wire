@@ -18,32 +18,33 @@ interface TourStep {
 const STEPS: TourStep[] = [
   {
     title: "Welcome to Greenlight",
-    description: "Turn any story into a visual production — from script to storyboard.",
+    description:
+      "Turn any story into a visual production. Paste your pitch, build a world, and produce storyboards, comics, or video — all from one place.",
     target: null,
   },
   {
-    title: "Start by creating a project",
+    title: "Create a project",
     description:
-      "Your project organizes everything: scripts, characters, locations, and your visual output.",
+      "Start by naming your project and pasting your pitch. Greenlight extracts characters, locations, and props automatically and builds your world bible.",
     target: '[data-onboarding="project-header"]',
   },
   {
-    title: "Paste your script or synopsis",
+    title: "Explore your world",
     description:
-      "AI extracts characters, locations, and props automatically — so you don't have to.",
-    target: '[data-onboarding="write-tab"]',
-  },
-  {
-    title: "Refine your world bible",
-    description:
-      "Add reference images and style guides to shape the look and feel of your production.",
+      "Review and edit your world bible — characters, locations, props, and settings. Generate reference images to lock in the visual identity.",
     target: '[data-onboarding="world-tab"]',
   },
   {
-    title: "Choose a format and generate",
+    title: "Produce your vision",
     description:
-      "Pick a production format and let Greenlight produce your visual script or storyboard.",
+      "Pick a format — Storyboard, Comic, or Video — and Greenlight stages prompts and generates frames. Edit and preview on the timeline.",
     target: '[data-onboarding="produce-tab"]',
+  },
+  {
+    title: "Export and deliver",
+    description:
+      "Download your finished work as PNG, JPEG, WebP, PDF, or MP4. Ready for your team, your client, or the world.",
+    target: '[data-onboarding="export-tab"]',
   },
 ];
 

@@ -34,11 +34,12 @@ logger = logging.getLogger(__name__)
 def add_label_to_image(image_path: Path, label: str, position: str = "top") -> bool:
     """
     Add a yellow text label with black outline to a reference image.
+    Label is anchored to the top-right corner.
 
     Args:
         image_path: Path to the image file
         label: Text to display (e.g., entity name or tag)
-        position: "top" or "bottom"
+        position: Legacy param, ignored — always top-right
 
     Returns:
         True if successful, False otherwise
@@ -46,7 +47,6 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
     try:
         from PIL import Image, ImageDraw, ImageFont
 
-        # Ensure path is a Path object
         image_path = Path(image_path)
 
         if not image_path.exists():
@@ -58,14 +58,13 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         img = Image.open(image_path)
         draw = ImageDraw.Draw(img)
 
-        # Calculate font size based on image width (roughly 5% of width)
+        # Font size ~8% of image width for good visibility
         img_width, img_height = img.size
-        font_size = max(24, int(img_width * 0.06))
+        font_size = max(32, int(img_width * 0.08))
 
         # Try to use a system font, fall back to default
         font = None
         try:
-            # Try common fonts on different systems
             font_names = [
                 "arial.ttf", "Arial.ttf", "Arial Bold.ttf",
                 "DejaVuSans-Bold.ttf", "DejaVuSans.ttf",
@@ -84,24 +83,20 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
             pass
 
         if font is None:
-            # Fall back to default font
             font = ImageFont.load_default()
 
         # Get text bounding box
         bbox = draw.textbbox((0, 0), label, font=font)
         text_width = bbox[2] - bbox[0]
-        text_height = bbox[3] - bbox[1]
 
-        # Calculate position (centered horizontally)
-        x = (img_width - text_width) // 2
-        if position == "top":
-            y = 8
-        else:
-            y = img_height - text_height - 8
+        # Position: top-right corner with padding
+        margin = max(12, int(img_width * 0.02))
+        x = img_width - text_width - margin
+        y = margin
 
         # Draw black outline (multiple passes for thick outline)
         outline_color = "black"
-        outline_width = max(3, font_size // 10)
+        outline_width = max(3, font_size // 8)
         for dx in range(-outline_width, outline_width + 1):
             for dy in range(-outline_width, outline_width + 1):
                 if dx != 0 or dy != 0:
@@ -110,7 +105,6 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         # Draw yellow text on top
         draw.text((x, y), label, font=font, fill="yellow")
 
-        # Save
         img.save(image_path)
         logger.info(f"Successfully labeled {image_path.name} with '{label}'")
         return True

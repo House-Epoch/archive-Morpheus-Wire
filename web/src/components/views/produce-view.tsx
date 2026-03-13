@@ -297,7 +297,6 @@ export function ProduceView() {
     }
 
     const hasWorld = currentProject?.has_world_config ?? false;
-    const hasPitch = currentProject?.has_pitch ?? false;
 
     return (
       <div className="flex-1 flex items-center justify-center animate-view-fade-in">
@@ -312,32 +311,20 @@ export function ProduceView() {
             </p>
           </div>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            {!hasPitch
-              ? "Start by ingesting a pitch document. Production requires a completed world bible to generate visual prompts."
-              : !hasWorld
-                ? "Your pitch is ingested — complete the world building step first. Production needs a world bible with characters, locations, and settings."
-                : "Choose an output format (Comic, Video, or Storyboard) to start generating visual prompts from your world bible."}
+            {!hasWorld
+              ? "Complete the world building step first. Production needs a world bible with characters, locations, and settings."
+              : "Choose an output format (Comic, Video, or Storyboard) to start generating visual prompts from your world bible."}
           </p>
 
           {/* Progress checklist */}
           <div className="bg-card/50 border border-border rounded-lg divide-y divide-border text-left">
-            <div className={cn("flex items-center gap-2.5 px-4 py-2.5", hasPitch ? "" : "bg-primary/5")}>
-              {hasPitch ? (
-                <CheckCircle2 className="h-4 w-4 text-green-400 shrink-0" />
-              ) : (
-                <div className="w-4 h-4 rounded-full border-2 border-muted-foreground shrink-0" />
-              )}
-              <span className={cn("text-sm", hasPitch ? "text-muted-foreground" : "text-foreground font-medium")}>
-                Ingest pitch document
-              </span>
-            </div>
-            <div className={cn("flex items-center gap-2.5 px-4 py-2.5", hasPitch && !hasWorld ? "bg-primary/5" : "")}>
+            <div className={cn("flex items-center gap-2.5 px-4 py-2.5", !hasWorld ? "bg-primary/5" : "")}>
               {hasWorld ? (
                 <CheckCircle2 className="h-4 w-4 text-green-400 shrink-0" />
               ) : (
                 <div className="w-4 h-4 rounded-full border-2 border-muted-foreground shrink-0" />
               )}
-              <span className={cn("text-sm", hasWorld ? "text-muted-foreground" : hasPitch ? "text-foreground font-medium" : "text-muted-foreground")}>
+              <span className={cn("text-sm", hasWorld ? "text-muted-foreground" : "text-foreground font-medium")}>
                 Build world bible
               </span>
             </div>
@@ -351,9 +338,7 @@ export function ProduceView() {
 
           <button
             onClick={() => {
-              if (!hasPitch) {
-                window.dispatchEvent(new CustomEvent("greenlight:open-ingestion"));
-              } else if (!hasWorld) {
+              if (!hasWorld) {
                 useAppStore.getState().setWorkspaceMode("world");
               } else {
                 setFormatPickerOpen(true);
@@ -361,7 +346,7 @@ export function ProduceView() {
             }}
             className="px-5 py-2.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
           >
-            {!hasPitch ? "Ingest a Pitch First" : !hasWorld ? "Build World Bible" : "Choose Format"}
+            {!hasWorld ? "Build World Bible" : "Choose Format"}
           </button>
         </div>
         <FormatPickerModal
