@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useMemo, useState } from "react";
+import { useRef, useEffect, useMemo, useState, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
@@ -72,9 +72,33 @@ function InsertZone({
 }
 
 export function Timeline({ config, projectId, runId }: TimelineProps) {
-  const { lucidboardCards, lucidboardSelectedId } = useAppStore();
+  const { lucidboardCards, lucidboardSelectedId, setLucidboardSelectedId } = useAppStore();
   const scrollRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
+
+  // Map playhead position (0-1) to the card under that position and select it
+  const handleScrubToFrame = useCallback((position: number) => {
+    if (lucidboardCards.length === 0) return;
+    let accumulated = 0;
+    const totalDuration = lucidboardCards.reduce((sum, c) => sum + parseDurationSeconds(c.duration), 0);
+    const targetTime = position * totalDuration;
+
+    for (const card of lucidboardCards) {
+      const dur = parseDurationSeconds(card.duration);
+      if (accumulated + dur >= targetTime) {
+        if (card.id !== lucidboardSelectedId) {
+          setLucidboardSelectedId(card.id);
+        }
+        return;
+      }
+      accumulated += dur;
+    }
+    // Fallback: select last card
+    const last = lucidboardCards[lucidboardCards.length - 1];
+    if (last && last.id !== lucidboardSelectedId) {
+      setLucidboardSelectedId(last.id);
+    }
+  }, [lucidboardCards, lucidboardSelectedId, setLucidboardSelectedId]);
 
   // Auto-scroll to selected clip
   useEffect(() => {
@@ -166,7 +190,7 @@ export function Timeline({ config, projectId, runId }: TimelineProps) {
       >
         <div className="relative flex items-center h-full min-w-max">
           {/* Playhead */}
-          <Playhead totalWidthPx={totalWidthPx} containerRef={scrollRef} />
+          <Playhead totalWidthPx={totalWidthPx} containerRef={scrollRef} onScrubToFrame={handleScrubToFrame} />
 
           {/* Groups with clips and insert zones */}
           {groups.map((group, gi) => (
