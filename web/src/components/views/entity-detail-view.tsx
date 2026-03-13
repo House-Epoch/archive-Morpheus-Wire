@@ -490,7 +490,7 @@ export function EntityDetailView({
           {/* Image Display */}
           <div
             className={cn(
-              "relative bg-secondary rounded-lg overflow-hidden flex items-center justify-center aspect-[3/4] transition-colors",
+              "relative bg-secondary rounded-lg overflow-hidden flex items-center justify-center aspect-[9/16] transition-colors",
               isDraggingOver && "ring-2 ring-primary ring-offset-1"
             )}
             onDragOver={handleDragOver}

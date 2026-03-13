@@ -293,7 +293,7 @@ export function WorldView() {
           <div className="grid grid-cols-4 gap-4">
             {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
               <div key={i} className="bg-card rounded-lg border border-border overflow-hidden">
-                <div className="aspect-[16/12] skeleton" />
+                <div className="aspect-[9/16] skeleton" />
                 <div className="p-3 space-y-2">
                   <div className="skeleton h-3 w-16" />
                   <div className="skeleton h-4 w-3/4" />
@@ -817,7 +817,7 @@ const EntityCard = memo(function EntityCard({
 
       <div className="bg-card rounded-lg border border-border overflow-hidden hover:border-primary/50 transition-colors">
         {/* Image Section */}
-        <div className="aspect-[16/12] bg-secondary flex items-center justify-center relative group">
+        <div className="aspect-[9/16] bg-secondary flex items-center justify-center relative group">
           {(localImageUrl || entity.imagePath) ? (
             <>
               <img

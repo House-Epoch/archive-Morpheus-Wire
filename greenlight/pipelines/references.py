@@ -10,8 +10,8 @@ Reference images can be:
 1. Auto-generated from entity description
 2. Uploaded/replaced by user
 
-Labels are added to reference images with yellow text and black outline
-to clearly identify entities in the generated references.
+Labels are overlaid on reference images with neon green text, thick black
+stroke outline, and drop shadow for a clean, professional look.
 
 TRACE: REFERENCES-001
 """
@@ -33,8 +33,9 @@ logger = logging.getLogger(__name__)
 
 def add_label_to_image(image_path: Path, label: str, position: str = "top") -> bool:
     """
-    Add a yellow text label with black outline to a reference image.
-    Label is anchored to the top-right corner.
+    Overlay a styled label on a reference image.
+    Design: bold font, neon green text, thick black stroke, drop shadow.
+    Anchored to the top-right corner.
 
     Args:
         image_path: Path to the image file
@@ -45,7 +46,7 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         True if successful, False otherwise
     """
     try:
-        from PIL import Image, ImageDraw, ImageFont
+        from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
         image_path = Path(image_path)
 
@@ -55,56 +56,81 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
 
         logger.info(f"Adding label '{label}' to {image_path.name}")
 
-        img = Image.open(image_path)
-        draw = ImageDraw.Draw(img)
-
-        # Font size ~8% of image width for good visibility
+        img = Image.open(image_path).convert("RGBA")
         img_width, img_height = img.size
-        font_size = max(32, int(img_width * 0.08))
 
-        # Try to use a system font, fall back to default
+        # Font size: 15x the original 8% = 120% of width, capped to stay readable
+        # For a 1024px wide image: ~1228px font. Clamp so text fits.
+        font_size = max(120, int(img_width * 0.18))
+
+        # Try bold system fonts first
         font = None
-        try:
-            font_names = [
-                "arial.ttf", "Arial.ttf", "Arial Bold.ttf",
-                "DejaVuSans-Bold.ttf", "DejaVuSans.ttf",
-                "Helvetica.ttf", "Helvetica-Bold.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                "C:/Windows/Fonts/arial.ttf",
-                "C:/Windows/Fonts/arialbd.ttf",
-            ]
-            for font_name in font_names:
-                try:
-                    font = ImageFont.truetype(font_name, font_size)
-                    break
-                except (OSError, IOError):
-                    continue
-        except Exception:
-            pass
+        bold_fonts = [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "Arial Bold.ttf", "arialbd.ttf",
+            "DejaVuSans-Bold.ttf",
+            "Helvetica-Bold.ttf",
+            "C:/Windows/Fonts/arialbd.ttf",
+            "C:/Windows/Fonts/arial.ttf",
+            "arial.ttf", "Arial.ttf",
+        ]
+        for font_name in bold_fonts:
+            try:
+                font = ImageFont.truetype(font_name, font_size)
+                break
+            except (OSError, IOError):
+                continue
 
         if font is None:
             font = ImageFont.load_default()
 
-        # Get text bounding box
-        bbox = draw.textbbox((0, 0), label, font=font)
+        # Measure text
+        temp_draw = ImageDraw.Draw(img)
+        bbox = temp_draw.textbbox((0, 0), label, font=font)
         text_width = bbox[2] - bbox[0]
+        text_height = bbox[3] - bbox[1]
 
-        # Position: top-right corner with padding
-        margin = max(12, int(img_width * 0.02))
+        # Position: top-right corner
+        margin = max(20, int(img_width * 0.03))
         x = img_width - text_width - margin
         y = margin
 
-        # Draw black outline (multiple passes for thick outline)
-        outline_color = "black"
-        outline_width = max(3, font_size // 8)
-        for dx in range(-outline_width, outline_width + 1):
-            for dy in range(-outline_width, outline_width + 1):
-                if dx != 0 or dy != 0:
-                    draw.text((x + dx, y + dy), label, font=font, fill=outline_color)
+        # --- Layer 1: Drop shadow ---
+        shadow_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        shadow_draw = ImageDraw.Draw(shadow_layer)
+        shadow_offset = max(4, font_size // 12)
+        shadow_draw.text(
+            (x + shadow_offset, y + shadow_offset),
+            label, font=font, fill=(0, 0, 0, 160)
+        )
+        # Blur the shadow for softness
+        shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(3, font_size // 15)))
 
-        # Draw yellow text on top
-        draw.text((x, y), label, font=font, fill="yellow")
+        # --- Layer 2: Black stroke outline ---
+        stroke_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        stroke_draw = ImageDraw.Draw(stroke_layer)
+        stroke_width = max(4, font_size // 6)
+        for dx in range(-stroke_width, stroke_width + 1):
+            for dy in range(-stroke_width, stroke_width + 1):
+                if dx * dx + dy * dy <= stroke_width * stroke_width:
+                    stroke_draw.text(
+                        (x + dx, y + dy),
+                        label, font=font, fill=(0, 0, 0, 255)
+                    )
 
+        # --- Layer 3: Neon green text ---
+        text_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        text_draw = ImageDraw.Draw(text_layer)
+        neon_green = (57, 255, 20, 255)  # #39FF14
+        text_draw.text((x, y), label, font=font, fill=neon_green)
+
+        # Composite: base → shadow → stroke → text
+        img = Image.alpha_composite(img, shadow_layer)
+        img = Image.alpha_composite(img, stroke_layer)
+        img = Image.alpha_composite(img, text_layer)
+
+        # Save as RGB (strip alpha for JPEG compat)
+        img = img.convert("RGB")
         img.save(image_path)
         logger.info(f"Successfully labeled {image_path.name} with '{label}'")
         return True
@@ -361,7 +387,7 @@ class ReferencesPipeline:
                         prompt=prompt,
                         model=self.image_model,
                         output_path=ref_path,
-                        aspect_ratio="16:9",
+                        aspect_ratio="9:16",
                         prefix_type="none",
                     ))
 
@@ -410,7 +436,7 @@ class ReferencesPipeline:
                         prompt=prompt,
                         model=self.image_model,
                         output_path=ref_path,
-                        aspect_ratio="16:9",
+                        aspect_ratio="9:16",
                         prefix_type="none",
                     ))
 
@@ -459,7 +485,7 @@ class ReferencesPipeline:
                         prompt=prompt,
                         model=self.image_model,
                         output_path=ref_path,
-                        aspect_ratio="16:9",
+                        aspect_ratio="9:16",
                         prefix_type="none",
                     ))
 
@@ -540,7 +566,7 @@ class ReferencesPipeline:
                 media_style_prompt=media_style_prompt,
                 style_notes=style_notes,
             )
-            aspect = "16:9"
+            aspect = "9:16"
         elif entity_type == "location":
             prompt = LOCATION_REF_PROMPT.format(
                 name=name,
@@ -548,7 +574,7 @@ class ReferencesPipeline:
                 media_style_prompt=media_style_prompt,
                 style_notes=style_notes,
             )
-            aspect = "16:9"
+            aspect = "9:16"
         else:  # prop
             prompt = PROP_REF_PROMPT.format(
                 name=name,
@@ -556,7 +582,7 @@ class ReferencesPipeline:
                 media_style_prompt=media_style_prompt,
                 style_notes=style_notes,
             )
-            aspect = "16:9"
+            aspect = "9:16"
 
         result = await self.generator.generate(ImageRequest(
             prompt=prompt,

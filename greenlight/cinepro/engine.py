@@ -153,7 +153,8 @@ def build_world_context(world_config: dict) -> str:
 
     Handles both old-format (time_period, cultural_context, etc.) and
     new-format (era, cultures, principles, etc.) world configs.
-    Character descriptions include nested appearance subfields when available.
+    Character appearance/clothing/psychology are intentionally excluded —
+    reference images handle visual consistency; only names are listed here.
     """
     wc = world_config.get("world_context", {})
     characters = world_config.get("characters", [])
@@ -183,32 +184,11 @@ def build_world_context(world_config: dict) -> str:
     if characters:
         lines.append("")
         lines.append("=" * 50)
-        lines.append("CHARACTERS (USE EXACT DESCRIPTIONS - DO NOT DEVIATE)")
+        lines.append("CHARACTERS (names only — appearance handled by reference images)")
         lines.append("=" * 50)
         for char in characters:
             name = char.get("name", "Unknown")
-            lines.append(f"\n[{name.upper()}]")
-
-            # Handle nested appearance (new) or flat strings (old)
-            appearance = char.get("appearance", "")
-            if isinstance(appearance, dict):
-                if appearance.get("body"):
-                    lines.append(f"  BODY: {appearance['body']}")
-                if appearance.get("head_face"):
-                    lines.append(f"  HEAD/FACE: {appearance['head_face']}")
-                if appearance.get("voice"):
-                    lines.append(f"  VOICE: {appearance['voice']}")
-                if appearance.get("clothing"):
-                    lines.append(f"  CLOTHING: {appearance['clothing']}")
-            elif appearance:
-                lines.append(f"  APPEARANCE: {appearance}")
-                clothing = char.get("clothing", "")
-                if clothing:
-                    lines.append(f"  CLOTHING: {clothing}")
-
-            psychology = char.get("psychology") or char.get("personality", "")
-            if psychology:
-                lines.append(f"  PSYCHOLOGY: {psychology}")
+            lines.append(f"  - {name}")
 
     if locations:
         lines.append("")

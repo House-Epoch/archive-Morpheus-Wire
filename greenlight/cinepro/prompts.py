@@ -284,7 +284,7 @@ CRITICAL REQUIREMENTS:
 7. Style tag at end after semicolon.
 8. NO possessive pronouns ("her," "his") — use "the" instead.
 9. ONLY describe what camera can see at declared shot scale.
-10. CHARACTER CONSISTENCY: Use EXACT appearance from world context. NEVER deviate.
+10. CHARACTER CONSISTENCY: Reference characters by name only — appearance is defined by reference images.
 
 Output ONLY valid JSON."""
 
