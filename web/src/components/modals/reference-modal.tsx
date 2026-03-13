@@ -661,7 +661,7 @@ export function ReferenceModal({
                       {/* Image */}
                       <div className="aspect-square relative bg-black">
                         <GalleryImg
-                          src={image.path.startsWith('http') ? image.path : `${API_BASE_URL}/api/images/${encodeURIComponent(image.path)}`}
+                          src={image.path.startsWith('http') ? image.path : `${API_BASE_URL}/api/images/${image.path}`}
                           alt={image.name}
                         />
                         {image.isKey && (

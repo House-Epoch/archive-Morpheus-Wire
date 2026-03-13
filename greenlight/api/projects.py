@@ -506,6 +506,18 @@ async def upload_reference(
         # Return a signed URL so the frontend can display immediately
         signed_url = await asyncio.to_thread(storage.get_signed_url, "references", storage_path)
 
+        # Update the entity's imagePath in world config so it becomes the featured image
+        try:
+            config = await dal.get_world_config(project_id)
+            for category in ["characters", "locations", "props"]:
+                for entity in config.get(category, []):
+                    if entity.get("tag") == tag:
+                        entity["imagePath"] = signed_url
+                        await dal.save_world_config(project_id, config)
+                        break
+        except Exception:
+            pass  # Non-critical — image is still uploaded
+
         return {
             "success": True,
             "message": f"Reference uploaded for {tag}",
@@ -536,7 +548,7 @@ async def list_references(
     await _require_project(dal, project_id, user.user_id)
 
     storage = StorageService()
-    all_files = storage.list_files("references", project_id)
+    all_files = await asyncio.to_thread(storage.list_files, "references", project_id)
 
     tag_lower = tag.lower()
     matching = [
@@ -544,16 +556,70 @@ async def list_references(
         if f.lower() == f"{tag_lower}.png" or f.lower().startswith(f"{tag_lower}_")
     ]
 
-    images = [
-        {
-            "path": f"references/{project_id}/{filename}",
+    # Get current key image from world config
+    config = await dal.get_world_config(project_id)
+    key_image_path = None
+    for category in ["characters", "locations", "props"]:
+        for entity in config.get(category, []):
+            if entity.get("tag") == tag:
+                key_image_path = entity.get("imagePath", "")
+                break
+        if key_image_path is not None:
+            break
+
+    images = []
+    for filename in matching:
+        storage_path = f"{project_id}/{filename}"
+        signed_url = await asyncio.to_thread(storage.get_signed_url, "references", storage_path)
+        is_key = bool(key_image_path and filename in key_image_path)
+        images.append({
+            "path": signed_url or f"references/{project_id}/{filename}",
             "name": filename,
-            "isKey": False,
-        }
-        for filename in matching
-    ]
+            "isKey": is_key,
+        })
 
     return {"images": images}
+
+
+class SetKeyReferenceRequest(BaseModel):
+    imagePath: str
+
+
+@router.post("/{project_id}/references/{tag}/set-key")
+async def set_key_reference(
+    project_id: str,
+    tag: str,
+    body: SetKeyReferenceRequest,
+    user: UserContext = Depends(get_current_user),
+) -> dict:
+    """Set a reference image as the key (featured) image for an entity.
+
+    Updates the entity's imagePath in the world config.
+    """
+    dal = _get_dal(user)
+    await _require_project(dal, project_id, user.user_id)
+
+    # Get current world config
+    config = await dal.get_world_config(project_id)
+
+    # Find and update the entity's imagePath
+    updated = False
+    for category in ["characters", "locations", "props"]:
+        for entity in config.get(category, []):
+            if entity.get("tag") == tag:
+                entity["imagePath"] = body.imagePath
+                updated = True
+                break
+        if updated:
+            break
+
+    if not updated:
+        raise HTTPException(status_code=404, detail=f"Entity '{tag}' not found")
+
+    # Save updated config
+    await dal.save_world_config(project_id, config)
+
+    return {"success": True, "message": f"Key reference set for {tag}"}
 
 
 @router.post("/{project_id}/references/generate")
