@@ -56,17 +56,10 @@ export function Toolbar({ projectId, runId, config, onPreview }: ToolbarProps) {
       completedItems: 0,
     });
 
-    let prestaged = 0;
-    let refined = 0;
+    let completed = 0;
     let errors = 0;
 
-    // Track background refinement promises
-    const refinementPromises: Promise<void>[] = [];
-
-    // ── PHASE 1: Run all z_image_turbo prestages ahead ──
-    // Refinements fire in the background as each prestage completes
     for (const card of cardsToGenerate) {
-      // Check if cancelled
       if (!useAppStore.getState().lucidboardGeneratingAll) {
         updatePipelineProcess(processId, { status: 'cancelled', endTime: new Date() });
         break;
@@ -75,133 +68,60 @@ export function Toolbar({ projectId, runId, config, onPreview }: ToolbarProps) {
       setLucidboardSelectedId(card.id);
 
       try {
-        // ── Fast prestage with z_image_turbo (0.5 MP) ──
-        setCardGenStatus(card.id, { state: "prestaging" });
+        setCardGenStatus(card.id, { state: "generating" });
         updatePipelineProcess(processId, {
-          currentStage: `Prestaging ${config.cardLabel.toLowerCase()}`,
-          currentItem: `${prestaged + 1}/${total}`,
+          currentStage: `Generating ${config.cardLabel.toLowerCase()}`,
+          currentItem: `${completed + 1}/${total}`,
         });
 
-        const prestageResult = await fetchAPI<GenerateFrameResponse>(
+        const result = await fetchAPI<GenerateFrameResponse>(
           `/api/projects/${projectId}/produce/${runId}/generate`,
           {
             method: "POST",
             body: JSON.stringify({
               item_path: card.itemPath,
-              model: "z_image_turbo",
-              low_res: true,
+              model: "nano_banana",
               comic_prefix: isComic,
             }),
           }
         );
 
-        if (!prestageResult.success || !prestageResult.image_url) {
+        if (result.success && result.image_url) {
+          await new Promise<void>((resolve) => {
+            const img = new window.Image();
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+            img.src = result.image_url!;
+          });
+          updateCardImageUrl(card.id, result.image_url, result.model_used);
+          setCardGenStatus(card.id, {
+            state: "complete",
+            generationTimeMs: result.generation_time_ms || 0,
+          });
+        } else {
           setCardGenStatus(card.id, {
             state: "error",
-            error: prestageResult.error || "Prestage generation failed",
+            error: result.error || "Generation failed",
           });
           errors++;
-          prestaged++;
-          updatePipelineProcess(processId, {
-            progress: prestaged / (total * 2),
-            completedItems: prestaged,
-          });
-          continue;
         }
-
-        // Show prestage image immediately
-        await new Promise<void>((resolve) => {
-          const img = new window.Image();
-          img.onload = () => resolve();
-          img.onerror = () => resolve();
-          img.src = prestageResult.image_url!;
-        });
-        updateCardImageUrl(card.id, prestageResult.image_url, "z_image_turbo (prestage)");
-        setCardGenStatus(card.id, {
-          state: "refining",
-          prestageUrl: prestageResult.image_url,
-        });
-
-        prestaged++;
-        updatePipelineProcess(processId, {
-          progress: prestaged / (total * 2),
-          completedItems: prestaged,
-          currentStage: `Prestaging ${config.cardLabel.toLowerCase()}`,
-          currentItem: `${prestaged}/${total} prestaged`,
-        });
-
-        // ── Fire refinement in background — runs concurrently with next prestage ──
-        const refinePromise = (async () => {
-          try {
-            const refineResult = await fetchAPI<GenerateFrameResponse>(
-              `/api/projects/${projectId}/produce/${runId}/generate`,
-              {
-                method: "POST",
-                body: JSON.stringify({
-                  item_path: card.itemPath,
-                  model: "flux_2_pro",
-                  comic_prefix: isComic,
-                  source_frame_url: prestageResult.image_url,
-                }),
-              }
-            );
-
-            if (refineResult.success && refineResult.image_url) {
-              await new Promise<void>((resolve) => {
-                const img = new window.Image();
-                img.onload = () => resolve();
-                img.onerror = () => resolve();
-                img.src = refineResult.image_url!;
-              });
-              useAppStore.getState().updateCardImageUrl(card.id, refineResult.image_url, refineResult.model_used);
-              useAppStore.getState().setCardGenStatus(card.id, {
-                state: "complete",
-                generationTimeMs: (prestageResult.generation_time_ms || 0) + (refineResult.generation_time_ms || 0),
-              });
-            } else {
-              useAppStore.getState().setCardGenStatus(card.id, {
-                state: "error",
-                error: `Refinement failed: ${refineResult.error || "Unknown error"} (prestage image kept)`,
-              });
-              errors++;
-            }
-          } catch (err) {
-            useAppStore.getState().setCardGenStatus(card.id, {
-              state: "error",
-              error: err instanceof Error ? err.message : "Refinement failed",
-            });
-            errors++;
-          }
-          refined++;
-          updatePipelineProcess(processId, {
-            progress: (prestaged + refined) / (total * 2),
-            currentStage: `Refining ${config.cardLabel.toLowerCase()}`,
-            currentItem: `${refined}/${total} refined`,
-          });
-        })();
-
-        refinementPromises.push(refinePromise);
-
       } catch (err) {
         setCardGenStatus(card.id, {
           state: "error",
           error: err instanceof Error ? err.message : "Generation failed",
         });
         errors++;
-        prestaged++;
       }
-    }
 
-    // ── PHASE 2: Wait for all background refinements to finish ──
-    updatePipelineProcess(processId, {
-      currentStage: `Finishing refinements`,
-      currentItem: `${refined}/${total} refined`,
-    });
-    await Promise.all(refinementPromises);
+      completed++;
+      updatePipelineProcess(processId, {
+        progress: completed / total,
+        completedItems: completed,
+      });
+    }
 
     setLucidboardGeneratingAll(false);
 
-    // Mark process complete (unless already cancelled above)
     const proc = useAppStore.getState().pipelineProcesses.find((p) => p.id === processId);
     if (proc?.status === 'running') {
       updatePipelineProcess(processId, {
