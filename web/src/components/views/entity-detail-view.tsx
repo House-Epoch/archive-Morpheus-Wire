@@ -10,6 +10,13 @@ import { fetchAPI, fetchAPIFormData, API_BASE_URL, cn } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { ReferenceModal } from "@/components/modals/reference-modal";
 
+interface CharacterAppearance {
+  body?: string;
+  head_face?: string;
+  voice?: string;
+  clothing?: string;
+}
+
 interface WorldEntity {
   tag: string;
   name: string;
@@ -18,9 +25,10 @@ interface WorldEntity {
   relationships?: string[];
   scenes?: number[];
   role?: string;
-  appearance?: string;
+  appearance?: string | CharacterAppearance;
   clothing?: string;
   personality?: string;
+  psychology?: string;
   summary?: string;
   want?: string;
   need?: string;
@@ -30,6 +38,13 @@ interface WorldEntity {
   emotional_tells?: Record<string, string>;
   physicality?: string;
   speech_patterns?: string;
+  // v2 location fields
+  structures?: string;
+  north?: string;
+  east?: string;
+  south?: string;
+  west?: string;
+  // Legacy location fields
   time_of_day?: string;
   view_north?: string;
   view_east?: string;
@@ -44,18 +59,30 @@ function computeDossierStatus(
   let fields: (string | undefined)[] = [];
 
   if (tabType === "characters") {
+    // v2: nested appearance subfields + psychology; fallback to v1 flat fields
+    const appearance = entity.appearance;
+    const appearanceFields = typeof appearance === 'object'
+      ? [appearance?.body, appearance?.head_face, appearance?.voice, appearance?.clothing]
+      : [appearance as string | undefined, entity.clothing];
     fields = [
-      entity.summary, entity.appearance, entity.clothing, entity.personality,
+      entity.summary, ...appearanceFields,
+      entity.psychology || entity.personality,
       entity.want, entity.need, entity.flaw, entity.backstory,
       entity.voice_signature, entity.physicality,
     ];
   } else if (tabType === "locations") {
+    // v2: summary, structures, directional views; fallback to v1 names
     fields = [
-      entity.description, entity.view_north, entity.view_east,
-      entity.view_south, entity.view_west,
+      entity.summary || entity.description,
+      entity.structures,
+      entity.north || entity.view_north,
+      entity.east || entity.view_east,
+      entity.south || entity.view_south,
+      entity.west || entity.view_west,
     ];
   } else {
-    fields = [entity.description];
+    // Props: v2 summary + appearance; fallback to v1 description
+    fields = [entity.summary || entity.description, (entity as any).appearance];
   }
 
   const filled = fields.filter((f) => f && f.trim().length > 0).length;
@@ -590,29 +617,75 @@ export function EntityDetailView({
                     multiline
                     rows={3}
                   />
+
+                  {/* Appearance — v2 nested subfields or v1 flat string */}
+                  {(() => {
+                    const appearance = entity.appearance;
+                    if (typeof appearance === 'object' && appearance) {
+                      return (
+                        <div className="space-y-3">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-blue-400">
+                            Appearance
+                          </p>
+                          <div className="grid grid-cols-2 gap-3">
+                            <DossierField
+                              label="Body"
+                              value={(editedFields as any)?.['appearance.body'] ?? appearance.body ?? ''}
+                              onChange={(v) => updateField('appearance.body' as any, v)}
+                              placeholder="Build, height, skin tone, ethnicity..."
+                              multiline rows={3} accent="blue"
+                            />
+                            <DossierField
+                              label="Head & Face"
+                              value={(editedFields as any)?.['appearance.head_face'] ?? appearance.head_face ?? ''}
+                              onChange={(v) => updateField('appearance.head_face' as any, v)}
+                              placeholder="Face shape, eyes, hair, distinguishing features..."
+                              multiline rows={3} accent="blue"
+                            />
+                            <DossierField
+                              label="Voice"
+                              value={(editedFields as any)?.['appearance.voice'] ?? appearance.voice ?? ''}
+                              onChange={(v) => updateField('appearance.voice' as any, v)}
+                              placeholder="Vocal register, cadence, accent..."
+                              multiline rows={2} accent="purple"
+                            />
+                            <DossierField
+                              label="Clothing"
+                              value={(editedFields as any)?.['appearance.clothing'] ?? appearance.clothing ?? ''}
+                              onChange={(v) => updateField('appearance.clothing' as any, v)}
+                              placeholder="Default costume, fabrics, colors..."
+                              multiline rows={2} accent="purple"
+                            />
+                          </div>
+                        </div>
+                      );
+                    }
+                    // v1 fallback: flat appearance + clothing
+                    return (
+                      <>
+                        <DossierField
+                          label="Appearance"
+                          value={getFieldValue("appearance" as any)}
+                          onChange={(v) => updateField("appearance" as any, v)}
+                          placeholder="Physical appearance, distinguishing features..."
+                          multiline rows={4} accent="blue"
+                        />
+                        <DossierField
+                          label="Clothing"
+                          value={getFieldValue("clothing")}
+                          onChange={(v) => updateField("clothing", v)}
+                          placeholder="Typical clothing style and colors..."
+                          multiline rows={3} accent="purple"
+                        />
+                      </>
+                    );
+                  })()}
+
                   <DossierField
-                    label="Appearance"
-                    value={getFieldValue("appearance")}
-                    onChange={(v) => updateField("appearance", v)}
-                    placeholder="Physical appearance, distinguishing features..."
-                    multiline
-                    rows={4}
-                    accent="blue"
-                  />
-                  <DossierField
-                    label="Clothing"
-                    value={getFieldValue("clothing")}
-                    onChange={(v) => updateField("clothing", v)}
-                    placeholder="Typical clothing style and colors..."
-                    multiline
-                    rows={3}
-                    accent="purple"
-                  />
-                  <DossierField
-                    label="Personality"
-                    value={getFieldValue("personality")}
-                    onChange={(v) => updateField("personality", v)}
-                    placeholder="Personality traits, temperament, disposition..."
+                    label="Psychology"
+                    value={getFieldValue("psychology") || getFieldValue("personality")}
+                    onChange={(v) => updateField("psychology", v)}
+                    placeholder="Core personality, motivations, fears, interaction style..."
                     multiline
                     rows={4}
                     accent="green"
@@ -703,58 +776,59 @@ export function EntityDetailView({
               {tabType === "locations" && (
                 <>
                   <DossierField
-                    label="Description"
-                    value={getFieldValue("description")}
-                    onChange={(v) => updateField("description", v)}
-                    placeholder="Detailed location description..."
+                    label="Summary"
+                    value={getFieldValue("summary") || getFieldValue("description")}
+                    onChange={(v) => updateField("summary", v)}
+                    placeholder="Location summary — atmosphere, key visual elements..."
                     multiline
-                    rows={6}
+                    rows={4}
                   />
-                  {(entity.time_of_day || true) && (
-                    <DossierField
-                      label="Time of Day"
-                      value={getFieldValue("time_of_day")}
-                      onChange={(v) => updateField("time_of_day", v)}
-                      placeholder="Default time of day for this location..."
-                    />
-                  )}
+                  <DossierField
+                    label="Structures"
+                    value={getFieldValue("structures")}
+                    onChange={(v) => updateField("structures", v)}
+                    placeholder="Buildings, landmarks, fixtures that define this space..."
+                    multiline
+                    rows={3}
+                    accent="green"
+                  />
                   <div className="space-y-2">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       Directional Views
                     </p>
                     <div className="grid grid-cols-2 gap-4">
                       <DossierField
-                        label="North View"
-                        value={getFieldValue("view_north")}
-                        onChange={(v) => updateField("view_north", v)}
-                        placeholder="What you see looking north..."
+                        label="North"
+                        value={getFieldValue("north") || getFieldValue("view_north")}
+                        onChange={(v) => updateField("north", v)}
+                        placeholder="What a camera sees looking north..."
                         multiline
                         rows={4}
                         accent="blue"
                       />
                       <DossierField
-                        label="East View"
-                        value={getFieldValue("view_east")}
-                        onChange={(v) => updateField("view_east", v)}
-                        placeholder="What you see looking east..."
+                        label="East"
+                        value={getFieldValue("east") || getFieldValue("view_east")}
+                        onChange={(v) => updateField("east", v)}
+                        placeholder="What a camera sees looking east..."
                         multiline
                         rows={4}
                         accent="green"
                       />
                       <DossierField
-                        label="South View"
-                        value={getFieldValue("view_south")}
-                        onChange={(v) => updateField("view_south", v)}
-                        placeholder="What you see looking south..."
+                        label="South"
+                        value={getFieldValue("south") || getFieldValue("view_south")}
+                        onChange={(v) => updateField("south", v)}
+                        placeholder="What a camera sees looking south..."
                         multiline
                         rows={4}
                         accent="orange"
                       />
                       <DossierField
-                        label="West View"
-                        value={getFieldValue("view_west")}
-                        onChange={(v) => updateField("view_west", v)}
-                        placeholder="What you see looking west..."
+                        label="West"
+                        value={getFieldValue("west") || getFieldValue("view_west")}
+                        onChange={(v) => updateField("west", v)}
+                        placeholder="What a camera sees looking west..."
                         multiline
                         rows={4}
                         accent="purple"
@@ -766,14 +840,25 @@ export function EntityDetailView({
 
               {/* ── Props ───────────────────────────────────────────── */}
               {tabType === "props" && (
-                <DossierField
-                  label="Description"
-                  value={getFieldValue("description")}
-                  onChange={(v) => updateField("description", v)}
-                  placeholder="Detailed prop description — appearance, material, significance..."
-                  multiline
-                  rows={8}
-                />
+                <>
+                  <DossierField
+                    label="Summary"
+                    value={getFieldValue("summary") || getFieldValue("description")}
+                    onChange={(v) => updateField("summary", v)}
+                    placeholder="What this prop is, why it matters, how it's used..."
+                    multiline
+                    rows={4}
+                  />
+                  <DossierField
+                    label="Appearance"
+                    value={getFieldValue("appearance" as any)}
+                    onChange={(v) => updateField("appearance" as any, v)}
+                    placeholder="Material, color, texture, size, distinctive visual features..."
+                    multiline
+                    rows={4}
+                    accent="blue"
+                  />
+                </>
               )}
 
               {/* Bottom Save */}

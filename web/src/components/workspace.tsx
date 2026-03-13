@@ -4,8 +4,9 @@ import { useState, useRef, useEffect } from "react";
 import { useAppStore } from "@/lib/store";
 import { WorldView } from "./views/world-view";
 import { ProduceView } from "./views/produce-view";
+import { BoardView } from "./views/board-view";
 import { ProjectCardsView } from "./views/project-cards-view";
-import { NewProjectModal, IngestionModal, EntityConfirmationModal } from "./modals";
+import { NewProjectModal, NewProjectWizard, IngestionModal, EntityConfirmationModal } from "./modals";
 import { TabLandingPage } from "./tab-landing-page";
 import { ErrorBoundary } from "./error-boundary";
 import { OnboardingTour } from "./onboarding-tour";
@@ -48,19 +49,16 @@ export function Workspace() {
     }
   }, [currentProject?.id, workspaceMode]);
 
+  // Wizard state (replaces separate project + ingestion + confirm modals for new projects)
+  const [wizardOpen, setWizardOpen] = useState(false);
+
   if (!currentProject) {
     return (
       <main className="flex-1 overflow-hidden bg-background">
-        <ProjectCardsView onNewProject={() => setNewProjectOpen(true)} />
-        <NewProjectModal
-          open={newProjectOpen}
-          onOpenChange={setNewProjectOpen}
-          onProjectCreated={() => setIngestionOpen(true)}
-        />
-        <IngestionModal
-          open={ingestionOpen}
-          onOpenChange={setIngestionOpen}
-          onIngestionComplete={() => setIngestionOpen(false)}
+        <ProjectCardsView onNewProject={() => setWizardOpen(true)} />
+        <NewProjectWizard
+          open={wizardOpen}
+          onOpenChange={setWizardOpen}
         />
       </main>
     );
@@ -71,13 +69,6 @@ export function Workspace() {
       {/* Each view is mounted once on first visit then kept alive with CSS hide/show.
           This prevents in-flight fetches and component state from being destroyed
           when the user switches tabs. */}
-      <div className={cn("h-full animate-view-fade-in", workspaceMode !== "write" && "hidden")}>
-        {mountedModes.has("write") && (
-          <ErrorBoundary>
-            <TabLandingPage tab="write" />
-          </ErrorBoundary>
-        )}
-      </div>
       <div className={cn("h-full", workspaceMode !== "world" && "hidden")}>
         {mountedModes.has("world") && (
           <ErrorBoundary>
@@ -92,10 +83,10 @@ export function Workspace() {
           </ErrorBoundary>
         )}
       </div>
-      <div className={cn("h-full", workspaceMode !== "edit" && "hidden")}>
-        {mountedModes.has("edit") && (
+      <div className={cn("h-full", workspaceMode !== "board" && "hidden")}>
+        {mountedModes.has("board") && (
           <ErrorBoundary>
-            <TabLandingPage tab="edit" />
+            <BoardView />
           </ErrorBoundary>
         )}
       </div>

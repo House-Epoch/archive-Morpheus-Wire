@@ -29,7 +29,7 @@ export interface PipelineLogEntry {
 }
 
 export interface WorkspaceMode {
-  mode: "write" | "world" | "produce" | "edit" | "export";
+  mode: "world" | "produce" | "board" | "export";
 }
 
 // Enhanced pipeline process tracking
@@ -186,7 +186,7 @@ export const useAppStore = create<AppState>()(
     (set, get) => ({
       // Persisted state defaults
       lastProjectId: null,
-      workspaceMode: "write",
+      workspaceMode: "world",
       sidebarOpen: true,
       lastSessionTime: null,
       onboardingComplete: false,
@@ -405,7 +405,7 @@ export const useAppStore = create<AppState>()(
         lastProjectId: null,
         currentProject: null,
         projectId: "",
-        workspaceMode: "write",
+        workspaceMode: "world",
         pipelineProcesses: [],
         pipelineLogs: [],
       }),
@@ -435,13 +435,18 @@ export const useAppStore = create<AppState>()(
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);
-        // If persisted workspaceMode was "progress" (removed), default to "write"
-        if (state && (state.workspaceMode as string) === "progress") {
-          state.workspaceMode = "write";
+        // Migrate old workspace modes to new nav structure
+        if (state) {
+          const mode = state.workspaceMode as string;
+          if (mode === "write" || mode === "progress") {
+            state.workspaceMode = "world";
+          } else if (mode === "edit") {
+            state.workspaceMode = "board";
+          }
         }
-        // New users (no prior project) always start on 'write'
+        // New users (no prior project) always start on 'world'
         if (state && !state.lastProjectId) {
-          state.workspaceMode = "write";
+          state.workspaceMode = "world";
         }
         // Restore Date objects from ISO strings after rehydration
         if (state?.pipelineProcesses) {

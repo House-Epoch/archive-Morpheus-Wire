@@ -4,7 +4,7 @@ World Builder Pipeline for Project Greenlight.
 Takes confirmed entities from ingestion and progressively builds
 the complete world bible with:
 - Core world context (setting, time period, culture)
-- Character descriptions (10-24 words per field)
+- Character descriptions (30-50 words per field)
 - Location descriptions with directional views
 - Prop descriptions
 
@@ -25,6 +25,7 @@ from typing import Callable, Optional
 from greenlight.core.llm import LLMClient, generate_parallel
 from greenlight.core.models import (
     Character,
+    CharacterAppearance,
     Location,
     Prop,
     WorldConfig,
@@ -40,217 +41,248 @@ logger = logging.getLogger(__name__)
 # SYSTEM PROMPTS - World Bible Generation
 # =============================================================================
 
-# Each prompt is designed to generate 20-44 word responses for richer detail
+# Each prompt is designed to generate 50-75 word responses for richer detail
 
 WORLD_CONTEXT_PROMPTS = {
-    "setting": """You are a world-building expert for cinematic pre-production.
-Describe the SETTING of this story in 20-44 words.
+    "principles": """You are a world-building expert for cinematic pre-production.
+Describe the governing PRINCIPLES, rules, or axioms of this story world in 50-75 words.
 
-Focus on: geographic location, specific region/country, environment type, climate, general atmosphere.
-Be specific and evocative. This will inform all visual and character design decisions.
+Focus on: what laws (physical, magical, societal) govern this world? What truths are accepted?
+What constraints shape how characters can act? These are the non-negotiable rules.
 
-Example: "Imperial Tang Dynasty China, a bustling city district of Chang'an with narrow cobblestone streets, ornate wooden buildings with curved tile roofs, lantern-lit evenings, and flower markets at every corner."
+Example: "Honor binds all oaths. The spirit world bleeds into the mortal realm at twilight. No weapon forged by man can harm a celestial being. Debts must be repaid in kind."
 
-Output ONLY the setting description, 20-44 words.""",
+Output ONLY the principles, 50-75 words.""",
 
-    "time_period": """You are a world-building expert for cinematic pre-production.
-Describe the TIME PERIOD of this story in 20-44 words.
+    "era": """You are a world-building expert for cinematic pre-production.
+Describe the ERA / TIME PERIOD of this story in 50-75 words.
 
-Focus on: specific era, year/century/decade, historical events shaping the period, technological and social context.
-Be precise about what makes this moment in history distinctive.
+Focus on: specific era, year/century/decade, historical events shaping the period, what makes this moment distinctive.
+Be precise — this prevents anachronisms in all visual and narrative decisions.
 
 Example: "Late Tang Dynasty, 8th century AD (circa 750-780 CE), the golden age of Chinese poetry and arts, just before the An Lushan Rebellion that would shake the empire."
 
-Output ONLY the time period description, 20-44 words.""",
+Output ONLY the era description, 50-75 words.""",
 
-    "cultural_context": """You are a world-building expert for cinematic pre-production.
-Describe the CULTURAL CONTEXT of this story in 20-44 words.
+    "advancements": """You are a world-building expert for cinematic pre-production.
+Describe the ADVANCEMENTS (technology, science, or magic systems) in 50-75 words.
 
-Focus on: dominant culture/ethnicity, social norms, belief systems, customs, values that drive character behavior.
+Focus on: what technology/magic exists, materials available, transportation, communication, lighting, tools.
+This prevents anachronisms and informs every prop, location, and scene.
+
+Example: "Pre-industrial craftsmanship: silk weaving, porcelain making, woodblock printing, paper money. Oil lanterns for light, horses and sedan chairs for travel. No glass windows, no gunpowder weapons."
+
+Output ONLY the advancements description, 50-75 words.""",
+
+    "lore": """You are a world-building expert for cinematic pre-production.
+Describe the LORE — mythology, legends, and backstory — of this world in 50-75 words.
+
+Focus on: founding myths, legendary figures, prophecies, historical events referenced by characters.
+This enriches dialogue, set dressing, and character motivation.
+
+Example: "The Dragon Emperor united the kingdoms a thousand years ago. His tomb beneath the capital is said to hold the Jade Seal that grants divine right. Scholars seek it in secret."
+
+Output ONLY the lore description, 50-75 words.""",
+
+    "cultures": """You are a world-building expert for cinematic pre-production.
+Describe the CULTURES of this story world in 50-75 words.
+
+Focus on: dominant culture/ethnicity, social norms, belief systems, customs, values that drive behavior.
 This informs how characters interact, dress, and make decisions.
 
 Example: "Han Chinese Confucian society with strict hierarchical protocols, filial piety governing family relationships, Buddhist temple influence, and a flourishing courtesan culture among the educated elite."
 
-Output ONLY the cultural context, 20-44 words.""",
+Output ONLY the cultures description, 50-75 words.""",
 
     "social_structure": """You are a world-building expert for cinematic pre-production.
-Describe the SOCIAL STRUCTURE in 20-44 words.
+Describe the SOCIAL STRUCTURE in 50-75 words.
 
 Focus on: class system, power dynamics, who holds authority, how status is displayed through clothing and behavior.
 This determines character status, conflicts, and visual costume hierarchy.
 
-Example: "Rigid imperial hierarchy: emperor and nobility at apex, scholar-officials and military commanders mid-tier, merchants gaining influence through wealth, artisans respected for skill, courtesans owned but culturally valued."
+Example: "Rigid imperial hierarchy: emperor and nobility at apex, scholar-officials mid-tier, merchants gaining influence, artisans respected for skill, courtesans owned but culturally valued."
 
-Output ONLY the social structure description, 20-44 words.""",
-
-    "technology_level": """You are a world-building expert for cinematic pre-production.
-Describe the TECHNOLOGY LEVEL in 20-44 words.
-
-Focus on: what technology exists, materials available, how people accomplish tasks, transportation, lighting, tools.
-This prevents anachronisms in visual prompts and costume design.
-
-Example: "Pre-industrial craftsmanship excellence: silk weaving, porcelain making, woodblock printing, paper money. Oil lanterns and candles for light, horses and sedan chairs for travel, no glass windows."
-
-Output ONLY the technology level description, 20-44 words.""",
+Output ONLY the social structure description, 50-75 words.""",
 
     "clothing_norms": """You are a costume designer for cinematic pre-production.
-Describe the general CLOTHING NORMS for this setting in 20-44 words.
+Describe the general CLOTHING NORMS for this setting in 50-75 words.
 
-Focus on: silhouette shapes, typical garments by gender, common fabrics and materials, color significance, class distinctions in dress.
-This is a REFERENCE for costume design, NOT story-specific character costumes.
+Focus on: silhouette shapes, typical garments by gender, common fabrics/materials, color significance, class distinctions.
+This is a REFERENCE for costume design, not character-specific costumes.
 
 Example: "Women wear layered hanfu with wide sleeves and floor-length skirts. Men wear changshan robes with topknots. Silk for nobility, cotton for commoners. Red for celebrations, white for mourning."
 
-Output ONLY the clothing norms description, 20-44 words.""",
+Output ONLY the clothing norms description, 50-75 words.""",
 
     "architecture_style": """You are a production designer for cinematic pre-production.
-Describe the ARCHITECTURE STYLE in 20-44 words.
+Describe the ARCHITECTURE STYLE in 50-75 words.
 
 Focus on: building types, materials, structural features, decorative elements, distinctive visual characteristics.
 This informs all location descriptions and establishes visual world consistency.
 
-Example: "Traditional Tang wooden architecture: curved upswept tile roofs with glazed edges, red-lacquered columns, latticed paper screens, covered walkways connecting buildings, courtyard gardens with rock formations and ponds."
+Example: "Traditional Tang wooden architecture: curved upswept tile roofs, red-lacquered columns, latticed paper screens, covered walkways connecting buildings, courtyard gardens with rock formations."
 
-Output ONLY the architecture style description, 20-44 words.""",
+Output ONLY the architecture style description, 50-75 words.""",
 
     "color_palette": """You are an art director for cinematic pre-production.
-Describe the dominant COLOR PALETTE in 20-44 words.
+Describe the dominant COLOR PALETTE in 50-75 words.
 
-Focus on: primary colors, accent colors, colors by setting (interior/exterior), color meanings in this culture.
+Focus on: primary colors, accent colors, colors by setting (interior/exterior), color meanings in culture.
 This creates visual consistency across all generated images.
 
-Example: "Rich vermilion red for prosperity, imperial gold for nobility, jade green for life, ink black for calligraphy and hair. Interiors warm with amber lantern glow, exteriors muted earth tones."
+Example: "Rich vermilion red for prosperity, imperial gold for nobility, jade green for life, ink black for hair. Interiors warm with amber lantern glow, exteriors muted earth tones."
 
-Output ONLY the color palette description, 20-44 words.""",
+Output ONLY the color palette description, 50-75 words.""",
 
     "lighting_style": """You are a cinematographer for cinematic pre-production.
-Describe the LIGHTING STYLE in 20-44 words.
+Describe the LIGHTING STYLE in 50-75 words.
 
-Focus on: primary light sources in this world, time of day preferences, mood lighting, interior vs exterior lighting quality.
+Focus on: primary light sources, time of day preferences, mood lighting, interior vs exterior quality.
 This creates cinematic consistency across all scenes.
 
 Example: "Warm golden hour sunlight through paper screens, intimate candlelight and lantern glow for night scenes, misty morning light outdoors, dramatic chiaroscuro shadows for tension."
 
-Output ONLY the lighting style description, 20-44 words.""",
+Output ONLY the lighting style description, 50-75 words.""",
 
     "mood": """You are a director for cinematic pre-production.
-Describe the overall MOOD/ATMOSPHERE in 20-44 words.
+Describe the overall MOOD/ATMOSPHERE in 50-75 words.
 
-Focus on: emotional tone, underlying tensions, visual atmosphere, sensory qualities that pervade the story world.
+Focus on: emotional tone, underlying tensions, visual atmosphere, sensory qualities pervading the story world.
 This guides the emotional register and visual treatment of all scenes.
 
-Example: "Simmering romantic tension beneath formal propriety, forbidden desire expressed through glances and poetry, melancholy beauty of impermanence, sensual intimacy in confined spaces, poetic longing."
+Example: "Simmering romantic tension beneath formal propriety, forbidden desire expressed through glances and poetry, melancholy beauty of impermanence, sensual intimacy in confined spaces."
 
-Output ONLY the mood description, 20-44 words.""",
+Output ONLY the mood description, 50-75 words.""",
 }
 
 
 CHARACTER_FIELD_PROMPTS = {
-    "appearance": """You are a character designer for cinematic pre-production.
-Describe this character's PHYSICAL APPEARANCE in 30-50 words.
-
-MUST INCLUDE IN THIS ORDER:
-1. Ethnicity/race appropriate to the cultural context (e.g., "Chinese woman", "Japanese man", "African warrior")
-2. Age (specific number or narrow range like "early 30s")
-3. Gender
-4. Body type/build and height impression
-5. Facial features: face shape, eye shape/color, nose, lips
-6. Skin tone
-7. Hair: color, length, style, texture
-8. 1-2 distinguishing physical traits
-
-CRITICAL: Ethnicity MUST match the world's cultural context. Be specific for consistent visual reference.
-
-Output ONLY the appearance description, 30-50 words.""",
-
-    "clothing": """You are a costume designer for cinematic pre-production.
-Describe this character's DEFAULT COSTUME in 20-35 words.
-
-Focus on VISUAL DESIGN elements:
-- Garment types and silhouettes
-- Fabrics and textures
-- Colors and patterns
-- Accessories and adornments
-- How clothing reflects their status/role
-
-CRITICAL: Costume MUST match the world's clothing norms and time period.
-Do NOT describe story context or emotions - only visual costume details.
-
-Output ONLY the costume description, 20-35 words.""",
-
-    "personality": """You are a character analyst for cinematic pre-production.
-Describe this character's KEY PERSONALITY TRAITS in 15-30 words.
-
-Focus on: core behavioral traits, emotional tendencies, how they carry themselves, interaction style with others.
-This informs acting direction, posture, and expression in reference images.
-
-Output ONLY the personality description, 15-30 words.""",
-
     "summary": """You are a character analyst for cinematic pre-production.
-Write a brief CHARACTER SUMMARY in 20-35 words.
+Write a brief CHARACTER SUMMARY in 30-50 words.
 
 Combine: their role in the story, defining trait, central motivation, and key relationship.
 This is the quick reference that captures who this character is.
 
-Output ONLY the character summary, 20-35 words.""",
+Output ONLY the character summary, 30-50 words.""",
+
+    "body": """You are a character designer for cinematic pre-production.
+Describe this character's BODY / PHYSICAL BUILD in 30-50 words.
+
+MUST INCLUDE:
+1. Ethnicity/race appropriate to cultural context (e.g., "Chinese woman", "Japanese man")
+2. Age (specific number or narrow range like "early 30s")
+3. Gender
+4. Body type/build and height impression
+5. Skin tone
+6. 1-2 distinguishing physical traits (scars, posture, gait)
+
+CRITICAL: Ethnicity MUST match the world's cultural context.
+
+Output ONLY the body description, 30-50 words.""",
+
+    "head_face": """You are a character designer for cinematic pre-production.
+Describe this character's HEAD and FACE in 30-50 words.
+
+MUST INCLUDE: face shape, eye shape/color, nose, lips, jaw, brow.
+Hair: color, length, style, texture. Facial hair if applicable.
+Any distinctive facial features (moles, scars, dimples).
+
+CRITICAL: Features must be ethnically consistent with the world context.
+
+Output ONLY the head/face description, 30-50 words.""",
+
+    "voice": """You are a voice casting director for cinematic pre-production.
+Describe this character's VOICE in 20-35 words.
+
+Focus on: vocal register (deep, high, raspy), cadence (slow, rapid, measured),
+accent/dialect if relevant, emotional default tone, distinctive vocal quirks.
+
+Output ONLY the voice description, 20-35 words.""",
+
+    "clothing": """You are a costume designer for cinematic pre-production.
+Describe this character's DEFAULT COSTUME in 30-50 words.
+
+Focus on VISUAL DESIGN: garment types, silhouettes, fabrics, textures, colors, patterns,
+accessories, adornments. How clothing reflects status/role.
+
+CRITICAL: Costume MUST match world's clothing norms and era.
+
+Output ONLY the costume description, 30-50 words.""",
+
+    "psychology": """You are a character psychologist for cinematic pre-production.
+Describe this character's PSYCHOLOGY in 30-50 words.
+
+Focus on: core personality traits, emotional tendencies, motivations, fears,
+how they carry themselves, interaction style, what drives their decisions.
+This informs acting direction, posture, and expression.
+
+Output ONLY the psychology description, 30-50 words.""",
 }
 
 
 LOCATION_FIELD_PROMPTS = {
-    "description": """You are a production designer for cinematic pre-production.
-Describe this LOCATION in 15-24 words.
+    "summary": """You are a production designer for cinematic pre-production.
+Describe this LOCATION in 30-50 words.
 
-Focus on: physical space, atmosphere, key visual elements.
+Focus on: physical space, atmosphere, key visual elements, sensory impression.
 CRITICAL: Architecture must match the world context style.
 
-Output ONLY the location description, 15-24 words.""",
+Output ONLY the location summary, 30-50 words.""",
 
-    "view_north": """You are a cinematographer planning camera setups.
-Describe what a camera sees looking NORTH in this location, in 10-20 words.
+    "structures": """You are a production designer for cinematic pre-production.
+Describe the key STRUCTURES and landmarks at this location in 30-50 words.
 
-Focus on: key visual elements, depth, lighting from this angle.
-This helps with reference image generation from specific angles.
+Focus on: buildings, monuments, natural features, furniture/fixtures that define the space.
+These are the architectural anchors a camera operator would use for framing.
 
-Output ONLY the north view description, 10-20 words.""",
+Output ONLY the structures description, 30-50 words.""",
 
-    "view_east": """You are a cinematographer planning camera setups.
-Describe what a camera sees looking EAST in this location, in 10-20 words.
-
-Focus on: key visual elements, depth, lighting from this angle.
-
-Output ONLY the east view description, 10-20 words.""",
-
-    "view_south": """You are a cinematographer planning camera setups.
-Describe what a camera sees looking SOUTH in this location, in 10-20 words.
+    "north": """You are a cinematographer planning camera setups.
+Describe what a camera sees looking NORTH in this location, in 20-35 words.
 
 Focus on: key visual elements, depth, lighting from this angle.
 
-Output ONLY the south view description, 10-20 words.""",
+Output ONLY the north view description, 20-35 words.""",
 
-    "view_west": """You are a cinematographer planning camera setups.
-Describe what a camera sees looking WEST in this location, in 10-20 words.
+    "east": """You are a cinematographer planning camera setups.
+Describe what a camera sees looking EAST in this location, in 20-35 words.
 
 Focus on: key visual elements, depth, lighting from this angle.
 
-Output ONLY the west view description, 10-20 words.""",
+Output ONLY the east view description, 20-35 words.""",
+
+    "south": """You are a cinematographer planning camera setups.
+Describe what a camera sees looking SOUTH in this location, in 20-35 words.
+
+Focus on: key visual elements, depth, lighting from this angle.
+
+Output ONLY the south view description, 20-35 words.""",
+
+    "west": """You are a cinematographer planning camera setups.
+Describe what a camera sees looking WEST in this location, in 20-35 words.
+
+Focus on: key visual elements, depth, lighting from this angle.
+
+Output ONLY the west view description, 20-35 words.""",
 }
 
 
 PROP_FIELD_PROMPTS = {
-    "description": """You are a prop master for cinematic pre-production.
-Describe this PROP in 10-24 words.
+    "summary": """You are a prop master for cinematic pre-production.
+Describe this PROP's role and significance in 25-40 words.
 
-Focus on: physical appearance, material, distinctive features.
+Focus on: why this prop matters, what it represents, how it's used in the story.
 CRITICAL: Design must be appropriate for the world context.
 
-Output ONLY the prop description, 10-24 words.""",
+Output ONLY the prop summary, 25-40 words.""",
 
-    "significance": """You are a story analyst for cinematic pre-production.
-Describe this prop's STORY SIGNIFICANCE in 10-20 words.
+    "appearance": """You are a prop master for cinematic pre-production.
+Describe this PROP's PHYSICAL APPEARANCE in 25-40 words.
 
-Focus on: why this prop matters, what it represents, how it's used.
+Focus on: material, color, texture, size, weight impression, distinctive visual features.
+Be specific enough for a 3D modeler or illustrator to recreate it.
 
-Output ONLY the significance description, 10-20 words.""",
+Output ONLY the appearance description, 25-40 words.""",
 }
 
 
@@ -471,16 +503,18 @@ Generate the {field_name.replace('_', ' ')} for this story world."""
                 self._log(f"  [OK] {field_name}: {value[:60]}...")
 
         return WorldContext(
-            time_period=field_values.get("time_period", ""),
-            technology_level=field_values.get("technology_level", ""),
-            cultural_context=field_values.get("cultural_context", ""),
+            principles=field_values.get("principles", ""),
+            era=field_values.get("era", ""),
+            advancements=field_values.get("advancements", ""),
+            lore=field_values.get("lore", ""),
+            cultures=field_values.get("cultures", ""),
             social_structure=field_values.get("social_structure", ""),
             clothing_norms=field_values.get("clothing_norms", ""),
             architecture_style=field_values.get("architecture_style", ""),
             color_palette=field_values.get("color_palette", ""),
             lighting_style=field_values.get("lighting_style", ""),
             mood=field_values.get("mood", ""),
-            setting_rules=[],  # Could be generated separately if needed
+            setting_rules=[],
         )
 
     async def _generate_characters(
@@ -505,7 +539,7 @@ Generate the {field_name.replace('_', ' ')} for this story world."""
             prompts = []
             field_names = list(CHARACTER_FIELD_PROMPTS.keys())
 
-            world_context_str = self._build_full_world_context(world_context)
+            world_context_str = self._build_xml_world_context(world_context)
 
             # Extract character-specific context from full story
             char_context = self._extract_character_context(char_name, source_text)
@@ -528,7 +562,7 @@ Generate the {field_name} for this character."""
             # Generate all fields in parallel
             results = await generate_parallel(prompts, max_tokens=150)
 
-            # Build Character from results
+            # Build Character from results (6 subfields)
             field_values = {}
             for field_name, result in zip(field_names, results):
                 if isinstance(result, Exception):
@@ -536,21 +570,27 @@ Generate the {field_name} for this character."""
                 else:
                     value = result.strip()
                     words = value.split()
-                    # Allow longer descriptions for appearance (50 words) and clothing (35 words)
-                    max_words = 50 if field_name == "appearance" else 35
+                    max_words = 35
                     if len(words) > max_words:
                         value = " ".join(words[:max_words]) + "..."
                     field_values[field_name] = value
                     self._field_update(f"character.{char_tag}.{field_name}", value, "complete")
 
+            # Build nested CharacterAppearance from subfield results
+            appearance = CharacterAppearance(
+                body=field_values.get("body", ""),
+                head_face=field_values.get("head_face", ""),
+                voice=field_values.get("voice", ""),
+                clothing=field_values.get("clothing", ""),
+            )
+
             characters.append(Character(
                 tag=char_tag,
                 name=char_name,
                 role=char_data.get("role_hint", "supporting"),
-                appearance=field_values.get("appearance", ""),
-                clothing=field_values.get("clothing", ""),
-                personality=field_values.get("personality", ""),
                 summary=field_values.get("summary", ""),
+                appearance=appearance,
+                psychology=field_values.get("psychology", ""),
             ))
 
             self._log(f"    [OK] {char_name} complete")
@@ -579,7 +619,7 @@ Generate the {field_name} for this character."""
             prompts = []
             field_names = list(LOCATION_FIELD_PROMPTS.keys())
 
-            world_context_str = self._build_full_world_context(world_context)
+            world_context_str = self._build_xml_world_context(world_context)
 
             # Extract location-specific context from full story
             loc_context = self._extract_entity_context(loc_name, source_text)
@@ -617,11 +657,12 @@ Generate the {field_name.replace('_', ' ')} for this location."""
             locations.append(Location(
                 tag=loc_tag,
                 name=loc_name,
-                description=field_values.get("description", ""),
-                view_north=field_values.get("view_north", ""),
-                view_east=field_values.get("view_east", ""),
-                view_south=field_values.get("view_south", ""),
-                view_west=field_values.get("view_west", ""),
+                summary=field_values.get("summary", ""),
+                structures=field_values.get("structures", ""),
+                north=field_values.get("north", ""),
+                east=field_values.get("east", ""),
+                south=field_values.get("south", ""),
+                west=field_values.get("west", ""),
             ))
 
             self._log(f"    [OK] {loc_name} complete")
@@ -634,23 +675,26 @@ Generate the {field_name.replace('_', ' ')} for this location."""
         world_context: WorldContext,
         source_text: str,
     ) -> list[Prop]:
-        """Generate prop descriptions."""
+        """Generate prop fields (summary + appearance)."""
         if not prop_entities:
             return []
 
         props = []
 
-        # Props are simpler - just description
         for prop_data in prop_entities:
             prop_name = prop_data.get("name", "Unknown")
             prop_tag = prop_data.get("tag") or re.sub(r'[^a-z0-9]+', '_', prop_name.lower()).strip('_')
 
-            world_context_str = self._build_full_world_context(world_context)
-
-            # Extract prop-specific context from full story
+            world_context_str = self._build_xml_world_context(world_context)
             prop_context = self._extract_entity_context(prop_name, source_text)
 
-            prompt = f"""PROP: {prop_name}
+            # Generate both fields in parallel
+            prompts = []
+            field_names = list(PROP_FIELD_PROMPTS.keys())
+
+            for field_name in field_names:
+                system_prompt = PROP_FIELD_PROMPTS[field_name]
+                user_prompt = f"""PROP: {prop_name}
 TAG: {prop_tag}
 
 {world_context_str}
@@ -658,64 +702,59 @@ TAG: {prop_tag}
 PROP CONTEXT FROM STORY:
 {prop_context}
 
-Generate a brief description (10-24 words) of this prop's appearance and significance."""
+Generate the {field_name} for this prop."""
 
-            try:
-                result = await self.llm.generate(
-                    prompt=prompt,
-                    system_prompt=PROP_FIELD_PROMPTS["description"],
-                    max_tokens=150,
-                )
+                prompts.append((user_prompt, system_prompt))
 
-                description = result.strip()
-                words = description.split()
-                if len(words) > 30:
-                    description = " ".join(words[:24]) + "..."
+            results = await generate_parallel(prompts, max_tokens=150)
 
-                self._field_update(f"prop.{prop_tag}.description", description, "complete")
+            field_values = {}
+            for field_name, result in zip(field_names, results):
+                if isinstance(result, Exception):
+                    field_values[field_name] = ""
+                else:
+                    value = result.strip()
+                    words = value.split()
+                    if len(words) > 30:
+                        value = " ".join(words[:24]) + "..."
+                    field_values[field_name] = value
+                    self._field_update(f"prop.{prop_tag}.{field_name}", value, "complete")
 
-                props.append(Prop(
-                    tag=prop_tag,
-                    name=prop_name,
-                    description=description,
-                ))
-
-            except Exception as e:
-                logger.warning(f"Prop generation failed for {prop_name}: {e}")
-                props.append(Prop(tag=prop_tag, name=prop_name))
+            props.append(Prop(
+                tag=prop_tag,
+                name=prop_name,
+                summary=field_values.get("summary", ""),
+                appearance=field_values.get("appearance", ""),
+            ))
 
         return props
 
-    def _build_full_world_context(self, world_context: WorldContext) -> str:
-        """Build the complete world context string for entity generation.
+    def _build_xml_world_context(self, world_context: WorldContext) -> str:
+        """Build XML-structured world context for entity generation prompts.
 
-        Mirrors the pattern used by build_world_context() in cinepro/engine.py
-        so that entity descriptions are generated with the same full context
-        that downstream prompts (staging, image gen, video, sound) will use.
-        All world context fields are included to ensure visual consistency
-        across the entire pipeline.
+        Each entity prompt receives full world context as XML breadcrumb
+        so the LLM has complete awareness of the world when generating
+        entity-specific fields. This ensures visual and narrative consistency.
         """
-        lines = ["WORLD CONTEXT:"]
+        fields = {
+            "principles": world_context.principles,
+            "era": world_context.era,
+            "advancements": world_context.advancements,
+            "lore": world_context.lore,
+            "cultures": world_context.cultures,
+            "social_structure": world_context.social_structure,
+            "clothing_norms": world_context.clothing_norms,
+            "architecture_style": world_context.architecture_style,
+            "color_palette": world_context.color_palette,
+            "lighting_style": world_context.lighting_style,
+            "mood": world_context.mood,
+        }
 
-        if world_context.time_period:
-            lines.append(f"Time Period: {world_context.time_period}")
-        if world_context.cultural_context:
-            lines.append(f"Cultural Context: {world_context.cultural_context}")
-        if world_context.social_structure:
-            lines.append(f"Social Structure: {world_context.social_structure}")
-        if world_context.clothing_norms:
-            lines.append(f"Clothing Norms: {world_context.clothing_norms}")
-        if world_context.architecture_style:
-            lines.append(f"Architecture: {world_context.architecture_style}")
-        if world_context.technology_level:
-            lines.append(f"Technology Level: {world_context.technology_level}")
-        if world_context.color_palette:
-            lines.append(f"Color Palette: {world_context.color_palette}")
-        if world_context.lighting_style:
-            lines.append(f"Lighting: {world_context.lighting_style}")
-        if world_context.mood:
-            lines.append(f"Mood: {world_context.mood}")
-
+        lines = ["<world_context>"]
+        for key, value in fields.items():
+            if value:
+                lines.append(f"  <{key}>{value}</{key}>")
+        lines.append("</world_context>")
         return "\n".join(lines)
 
     def _extract_character_context(self, char_name: str, source_text: str, max_chars: int = 4000) -> str:

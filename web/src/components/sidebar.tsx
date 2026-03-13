@@ -5,10 +5,9 @@ import { useAppStore } from "@/lib/store";
 import { SidebarJobStack } from "@/components/job-progress-stack";
 import { PipelineStepper } from "@/components/pipeline-stepper";
 import {
-  PenLine,
   Globe,
   Clapperboard,
-  Scissors,
+  LayoutPanelTop,
   Download,
   FolderOpen,
   ChevronLeft,
@@ -17,19 +16,11 @@ import {
 
 const navItems = [
   {
-    id: "write" as const,
-    label: "Write",
-    icon: PenLine,
-    phase: "write",
-    // Match pipeline process names that relate to this tab
-    processKeywords: ["ingestion", "writer"],
-  },
-  {
     id: "world" as const,
     label: "World",
     icon: Globe,
     phase: "world_building",
-    processKeywords: ["world", "bible", "reference"],
+    processKeywords: ["ingestion", "world", "bible", "reference"],
   },
   {
     id: "produce" as const,
@@ -39,9 +30,9 @@ const navItems = [
     processKeywords: ["produce", "cinepro", "director", "storyboard", "staging"],
   },
   {
-    id: "edit" as const,
-    label: "Edit",
-    icon: Scissors,
+    id: "board" as const,
+    label: "Board",
+    icon: LayoutPanelTop,
     phase: "editing",
     processKeywords: [],
   },
@@ -50,7 +41,7 @@ const navItems = [
     label: "Export",
     icon: Download,
     phase: "exported",
-    processKeywords: [],
+    processKeywords: ["export"],
   },
 ];
 

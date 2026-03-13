@@ -283,9 +283,13 @@ async def update_world_context_field(
     await _require_project(dal, project_id, user.user_id)
 
     valid_fields = {
-        "setting", "time_period", "cultural_context", "social_structure",
-        "technology_level", "clothing_norms", "architecture_style",
+        # New v2 fields
+        "principles", "era", "advancements", "lore", "cultures",
+        # Kept fields
+        "social_structure", "clothing_norms", "architecture_style",
         "color_palette", "lighting_style", "mood",
+        # Old names (transition period)
+        "setting", "time_period", "cultural_context", "technology_level",
     }
     if field not in valid_fields:
         raise HTTPException(status_code=400, detail=f"Invalid field key: {field}")

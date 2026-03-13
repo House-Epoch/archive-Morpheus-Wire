@@ -1,18 +1,12 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { cn, fetchAPI } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
-import { MessageSquare, Settings, FolderPlus, ChevronDown, X, LogOut, User, Shield, Loader2 } from "lucide-react";
+import { MessageSquare, Settings, Home, LogOut, User, Shield } from "lucide-react";
 import Link from "next/link";
-import { NewProjectModal } from "@/components/modals";
 import { checkAdminStatus } from "@/lib/admin";
-
-interface Project {
-  id: string;
-  name: string;
-}
 
 export function Header() {
   const {
@@ -28,57 +22,34 @@ export function Header() {
     workspaceMode,
   } = useAppStore();
 
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [loadingProjects, setLoadingProjects] = useState(false);
 
-  const dropdownRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    loadProjects();
     checkAdminStatus().then((s) => setIsAdmin(s.is_admin));
   }, []);
 
-  // Close dropdowns when clicking outside
+  // Close user menu when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setDropdownOpen(false);
-      }
       if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
         setUserMenuOpen(false);
       }
     };
 
-    if (dropdownOpen || userMenuOpen) {
+    if (userMenuOpen) {
       document.addEventListener("mousedown", handleClickOutside);
     }
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [dropdownOpen, userMenuOpen]);
+  }, [userMenuOpen]);
 
-  const loadProjects = async () => {
-    setLoadingProjects(true);
-    try {
-      const data = await fetchAPI<Project[]>('/api/projects');
-      setProjects(data || []);
-    } catch (e) {
-      console.error('Failed to load projects:', e);
-      setProjects([]);
-    } finally {
-      setLoadingProjects(false);
-    }
-  };
-
-  const handleSelectProject = (project: Project) => {
-    setCurrentProject({ id: project.id, name: project.name });
-    setProjectId(project.id);
-    setDropdownOpen(false);
+  const handleGoHome = () => {
+    setCurrentProject(null);
+    setProjectId("");
   };
 
   const handleSignOut = async () => {
@@ -98,95 +69,28 @@ export function Header() {
           <span className="font-semibold text-sm">Greenlight</span>
         </div>
 
-        <span className="text-muted-foreground text-xs">/</span>
-
-        {/* Project Dropdown */}
-        <div className="relative" ref={dropdownRef}>
-          <button
-            onClick={() => setDropdownOpen(!dropdownOpen)}
-            className="flex items-center gap-2 px-3 py-1.5 rounded hover:bg-secondary text-sm"
-          >
-            <span className={currentProject ? "text-foreground" : "text-muted-foreground"}>
-              {currentProject?.name || "Select Project"}
-            </span>
-            <ChevronDown className="h-3 w-3 text-muted-foreground" />
-          </button>
-
-          {dropdownOpen && (
-            <div className="absolute top-full left-0 mt-1 w-64 bg-card border border-border rounded-md shadow-lg z-50">
-              <div className="p-2">
-                <button
-                  onClick={() => {
-                    setNewProjectOpen(true);
-                    setDropdownOpen(false);
-                  }}
-                  className="w-full flex items-center gap-2 px-3 py-2 rounded hover:bg-secondary text-sm text-primary"
-                >
-                  <FolderPlus className="h-4 w-4" />
-                  New Project
-                </button>
-                {currentProject && (
-                  <button
-                    onClick={() => {
-                      setCurrentProject(null);
-                      setProjectId("");
-                      setDropdownOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2 px-3 py-2 rounded hover:bg-secondary text-sm text-muted-foreground"
-                  >
-                    <X className="h-4 w-4" />
-                    View All Projects
-                  </button>
-                )}
-              </div>
-              {loadingProjects ? (
-                <div className="flex items-center justify-center p-4">
-                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                </div>
-              ) : projects.length > 0 ? (
-                <>
-                  <div className="border-t border-border" />
-                  <div className="p-2 max-h-60 overflow-y-auto">
-                    {projects.map((project) => (
-                      <button
-                        key={project.id}
-                        onClick={() => handleSelectProject(project)}
-                        className={cn(
-                          "w-full text-left px-3 py-2 rounded text-sm hover:bg-secondary",
-                          currentProject?.id === project.id && "bg-secondary"
-                        )}
-                      >
-                        {project.name}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div className="p-3 border-t border-border">
-                  <p className="text-xs text-muted-foreground text-center mb-2">
-                    No projects yet — create one to get started
-                  </p>
-                  <button
-                    onClick={() => {
-                      setNewProjectOpen(true);
-                      setDropdownOpen(false);
-                    }}
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded bg-primary/10 hover:bg-primary/20 text-sm text-primary transition-colors"
-                  >
-                    <FolderPlus className="h-4 w-4" />
-                    New Project
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Current tab breadcrumb */}
-        {currentProject && (
+        {/* Home button — returns to project selection page */}
+        {currentProject ? (
           <>
             <span className="text-muted-foreground text-xs">/</span>
+            <button
+              onClick={handleGoHome}
+              className="p-1.5 hover:bg-secondary rounded transition-colors"
+              title="Back to Projects"
+            >
+              <Home className="h-4 w-4 text-muted-foreground" />
+            </button>
+            <span className="text-muted-foreground text-xs">/</span>
+            <span className="text-sm font-medium text-foreground truncate max-w-[200px]">
+              {currentProject.name}
+            </span>
+            <span className="text-muted-foreground text-xs">/</span>
             <span className="text-xs text-muted-foreground capitalize">{workspaceMode}</span>
+          </>
+        ) : (
+          <>
+            <span className="text-muted-foreground text-xs">/</span>
+            <span className="text-sm text-muted-foreground">Projects</span>
           </>
         )}
       </div>
@@ -259,14 +163,6 @@ export function Header() {
         </div>
       </div>
 
-      {/* Modals */}
-      <NewProjectModal
-        open={newProjectOpen}
-        onOpenChange={setNewProjectOpen}
-        onProjectCreated={() => {
-          loadProjects();
-        }}
-      />
     </header>
   );
 }

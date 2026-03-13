@@ -32,8 +32,13 @@ from greenlight.cinepro.prompts import (
 
 logger = logging.getLogger(__name__)
 
-# Max frames per page
-PAGE_SIZE = 4
+# Panels per page (configurable 2-5, default 4)
+DEFAULT_PAGE_SIZE = 4
+MIN_PAGE_SIZE = 2
+MAX_PAGE_SIZE = 5
+
+# Default image model for comic format
+DEFAULT_COMIC_MODEL = "nano_banana_pro_2"
 
 
 async def generate_comic(
@@ -46,6 +51,8 @@ async def generate_comic(
     project_id: str,
     run_id: str,
     dal: DAL,
+    page_size: int = DEFAULT_PAGE_SIZE,
+    image_model: str = DEFAULT_COMIC_MODEL,
 ) -> dict:
     """
     Generate comic-format StagedPromptPackage.
@@ -198,10 +205,13 @@ async def generate_comic(
         f"Comic: {completed} scenes OK, {failed} failed, {len(all_panels)} total panels"
     )
 
+    # Clamp page_size to valid range
+    page_size = max(MIN_PAGE_SIZE, min(MAX_PAGE_SIZE, page_size))
+
     # Group panels into pages
     pages = []
-    for i in range(0, len(all_panels), PAGE_SIZE):
-        page_panels = all_panels[i:i + PAGE_SIZE]
+    for i in range(0, len(all_panels), page_size):
+        page_panels = all_panels[i:i + page_size]
         for j, panel in enumerate(page_panels):
             panel["panel_number"] = j + 1
         pages.append({

@@ -149,70 +149,81 @@ def build_entity_tags_reference(world_config: dict) -> str:
 
 
 def build_world_context(world_config: dict) -> str:
-    """Build world context string for LLM prompts.
+    """Build XML-structured world context for CinePro LLM prompts.
 
-    Character descriptions are formatted prominently to reinforce
-    visual consistency in generated prompts.
-
-    All world context fields are included to match the full context
-    used during world bible generation (WorldBuilderPipeline).
+    Handles both old-format (time_period, cultural_context, etc.) and
+    new-format (era, cultures, principles, etc.) world configs.
+    Character descriptions include nested appearance subfields when available.
     """
-    world_context = world_config.get("world_context", {})
+    wc = world_config.get("world_context", {})
     characters = world_config.get("characters", [])
     locations = world_config.get("locations", [])
 
-    lines = ["WORLD CONTEXT:"]
+    # Build XML world context — support both old and new field names
+    field_map = {
+        "principles": wc.get("principles", ""),
+        "era": wc.get("era") or wc.get("time_period", ""),
+        "advancements": wc.get("advancements") or wc.get("technology_level", ""),
+        "lore": wc.get("lore", ""),
+        "cultures": wc.get("cultures") or wc.get("cultural_context", ""),
+        "social_structure": wc.get("social_structure", ""),
+        "clothing_norms": wc.get("clothing_norms", ""),
+        "architecture_style": wc.get("architecture_style", ""),
+        "color_palette": wc.get("color_palette", ""),
+        "lighting_style": wc.get("lighting_style", ""),
+        "mood": wc.get("mood", ""),
+    }
 
-    if world_context.get("time_period"):
-        lines.append(f"Period: {world_context['time_period']}")
-    if world_context.get("cultural_context"):
-        lines.append(f"Cultural Context: {world_context['cultural_context']}")
-    if world_context.get("social_structure"):
-        lines.append(f"Social Structure: {world_context['social_structure']}")
-    if world_context.get("clothing_norms"):
-        lines.append(f"Clothing: {world_context['clothing_norms']}")
-    if world_context.get("architecture_style"):
-        lines.append(f"Architecture: {world_context['architecture_style']}")
-    if world_context.get("technology_level"):
-        lines.append(f"Technology: {world_context['technology_level']}")
-    if world_context.get("color_palette"):
-        lines.append(f"Color Palette: {world_context['color_palette']}")
-    if world_context.get("lighting_style"):
-        lines.append(f"Lighting: {world_context['lighting_style']}")
-    if world_context.get("mood"):
-        lines.append(f"Mood: {world_context['mood']}")
+    lines = ["<world_context>"]
+    for key, value in field_map.items():
+        if value:
+            lines.append(f"  <{key}>{value}</{key}>")
+    lines.append("</world_context>")
 
     if characters:
-        lines.append("\n" + "=" * 50)
+        lines.append("")
+        lines.append("=" * 50)
         lines.append("CHARACTERS (USE EXACT DESCRIPTIONS - DO NOT DEVIATE)")
         lines.append("=" * 50)
         for char in characters:
             name = char.get("name", "Unknown")
-            appearance = char.get("appearance", "")
-            clothing = char.get("clothing", "")
-            personality = char.get("personality", "")
-
             lines.append(f"\n[{name.upper()}]")
-            if appearance:
+
+            # Handle nested appearance (new) or flat strings (old)
+            appearance = char.get("appearance", "")
+            if isinstance(appearance, dict):
+                if appearance.get("body"):
+                    lines.append(f"  BODY: {appearance['body']}")
+                if appearance.get("head_face"):
+                    lines.append(f"  HEAD/FACE: {appearance['head_face']}")
+                if appearance.get("voice"):
+                    lines.append(f"  VOICE: {appearance['voice']}")
+                if appearance.get("clothing"):
+                    lines.append(f"  CLOTHING: {appearance['clothing']}")
+            elif appearance:
                 lines.append(f"  APPEARANCE: {appearance}")
-            if clothing:
-                lines.append(f"  CLOTHING: {clothing}")
-            if personality:
-                lines.append(f"  PERSONALITY: {personality}")
+                clothing = char.get("clothing", "")
+                if clothing:
+                    lines.append(f"  CLOTHING: {clothing}")
+
+            psychology = char.get("psychology") or char.get("personality", "")
+            if psychology:
+                lines.append(f"  PSYCHOLOGY: {psychology}")
 
     if locations:
-        lines.append("\n" + "=" * 50)
+        lines.append("")
+        lines.append("=" * 50)
         lines.append("LOCATIONS")
         lines.append("=" * 50)
         for loc in locations:
             name = loc.get("name", "Unknown")
-            desc = loc.get("description", "")
-            atmosphere = loc.get("atmosphere", "")
+            desc = loc.get("summary") or loc.get("description", "")
+            structures = loc.get("structures", "")
             lines.append(f"\n[{name.upper()}]")
             if desc:
-                lines.append(f"  DESCRIPTION: {desc}")
-            if atmosphere:
-                lines.append(f"  ATMOSPHERE: {atmosphere}")
+                lines.append(f"  SUMMARY: {desc}")
+            if structures:
+                lines.append(f"  STRUCTURES: {structures}")
 
     return "\n".join(lines)
 

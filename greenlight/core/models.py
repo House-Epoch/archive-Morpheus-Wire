@@ -8,7 +8,7 @@ from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import Optional, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # =============================================================================
@@ -65,73 +65,155 @@ class WorldContext(BaseModel):
     """
     World context extracted from pitch FIRST.
     This rolls over to inform all entity extraction and enrichment.
-    """
-    # Setting
-    time_period: str = ""  # e.g., "Tang Dynasty China, 8th century"
-    technology_level: str = ""  # e.g., "Pre-industrial, paper/ink, no electricity"
 
-    # Culture
-    cultural_context: str = ""  # e.g., "Confucian hierarchy, courtesans as artists"
-    social_structure: str = ""  # e.g., "Rigid class system, merchant class rising"
+    New fields (v2): principles, era, advancements, lore, cultures
+    Old aliases preserved via model_validator for backward compat.
+    """
+    # Core conceptual fields (v2)
+    principles: str = ""  # Governing rules/axioms of the world
+    era: str = ""  # Time period / epoch
+    advancements: str = ""  # Technology, science, magic systems
+    lore: str = ""  # Mythology, legends, backstory
+    cultures: str = ""  # Cultural context, norms, beliefs
+
+    # Social
+    social_structure: str = ""  # Class system, power dynamics
 
     # Visual
-    clothing_norms: str = ""  # e.g., "Hanfu, silk robes, jade ornaments, hair pins"
-    architecture_style: str = ""  # e.g., "Traditional Chinese pavilions, paper screens"
-    color_palette: str = ""  # e.g., "Warm earth tones, red accents, jade green"
+    clothing_norms: str = ""  # Silhouettes, fabrics, class distinctions
+    architecture_style: str = ""  # Building types, materials, features
+    color_palette: str = ""  # Dominant colors, meanings
 
     # Atmosphere
-    lighting_style: str = ""  # e.g., "Candlelight, lanterns, natural sunlight"
-    mood: str = ""  # e.g., "Romantic tension, forbidden desire"
+    lighting_style: str = ""  # Primary light sources, mood lighting
+    mood: str = ""  # Emotional tone, atmosphere
 
     # Rules/Constraints
-    setting_rules: list[str] = Field(default_factory=list)  # e.g., ["No modern items", "Formal speech"]
+    setting_rules: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_old_keys(cls, data: Any) -> Any:
+        """Map old field names to new ones for backward compatibility."""
+        if isinstance(data, dict):
+            if "time_period" in data and "era" not in data:
+                data["era"] = data.pop("time_period")
+            elif "time_period" in data:
+                data.pop("time_period")
+            if "technology_level" in data and "advancements" not in data:
+                data["advancements"] = data.pop("technology_level")
+            elif "technology_level" in data:
+                data.pop("technology_level")
+            if "cultural_context" in data and "cultures" not in data:
+                data["cultures"] = data.pop("cultural_context")
+            elif "cultural_context" in data:
+                data.pop("cultural_context")
+        return data
 
 
 # =============================================================================
 # ENTITY MODELS - Enriched with world context
 # =============================================================================
 
+class CharacterAppearance(BaseModel):
+    """Nested appearance model for structured character visuals."""
+    body: str = ""  # Build, height, ethnicity, age, gender
+    head_face: str = ""  # Face shape, eyes, nose, lips, skin tone, hair
+    voice: str = ""  # Vocal qualities, accent, cadence
+    clothing: str = ""  # Period-appropriate attire
+
+
 class Character(BaseModel):
     """
     A character in the story.
 
-    Simplified schema focused on visual storytelling:
-    - appearance: Physical look (inferred from world_context)
-    - clothing: Period-appropriate attire (MUST match world_context.clothing_norms)
-    - personality: Key traits and behavior
-    - summary: Brief overview
+    v2: Nested CharacterAppearance replaces flat appearance/clothing strings.
+    Old flat format auto-migrated via model_validator.
     """
     tag: str  # e.g., "CHAR_MEI" - canonical format
     name: str
     role: str = ""  # protagonist, antagonist, supporting, love_interest, mentor
-    appearance: str = ""  # Physical appearance (world-context aware)
-    clothing: str = ""  # Period-appropriate attire (from world_context.clothing_norms)
-    personality: str = ""  # Key traits and behavior
     summary: str = ""  # Brief character overview
+    appearance: CharacterAppearance = Field(default_factory=CharacterAppearance)
+    psychology: str = ""  # Personality, motivation, emotional tendencies
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_flat_appearance(cls, data: Any) -> Any:
+        """Convert old flat appearance string → nested CharacterAppearance."""
+        if isinstance(data, dict):
+            app = data.get("appearance")
+            # Old format: appearance was a plain string
+            if isinstance(app, str):
+                data["appearance"] = {"body": app}
+            # Migrate old 'clothing' into appearance.clothing if appearance is nested
+            old_clothing = data.pop("clothing", None)
+            if old_clothing and isinstance(data.get("appearance"), dict):
+                if not data["appearance"].get("clothing"):
+                    data["appearance"]["clothing"] = old_clothing
+            # Migrate old 'personality' → psychology
+            if "personality" in data and "psychology" not in data:
+                data["psychology"] = data.pop("personality")
+            elif "personality" in data:
+                data.pop("personality")
+        return data
 
 
 class Location(BaseModel):
     """
     A location in the story.
 
-    Includes directional views for camera reference image selection.
+    v2: description→summary, added structures, view_north→north etc.
+    Old names auto-migrated via model_validator.
     """
     tag: str  # e.g., "LOC_PALACE"
     name: str
-    description: str = ""
+    summary: str = ""  # Brief location overview
+    structures: str = ""  # Key structures, landmarks, features
     time_of_day: str = ""  # day, night, dawn, dusk
     # Directional views for camera positioning
-    view_north: str = ""
-    view_east: str = ""
-    view_south: str = ""
-    view_west: str = ""
+    north: str = ""
+    east: str = ""
+    south: str = ""
+    west: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_old_names(cls, data: Any) -> Any:
+        """Map old field names for backward compat."""
+        if isinstance(data, dict):
+            if "description" in data and "summary" not in data:
+                data["summary"] = data.pop("description")
+            elif "description" in data:
+                data.pop("description")
+            for old, new in [("view_north", "north"), ("view_east", "east"),
+                             ("view_south", "south"), ("view_west", "west")]:
+                if old in data and new not in data:
+                    data[new] = data.pop(old)
+                elif old in data:
+                    data.pop(old)
+        return data
 
 
 class Prop(BaseModel):
-    """A significant prop in the story."""
+    """A significant prop in the story.
+
+    v2: description→summary, added appearance.
+    """
     tag: str  # e.g., "PROP_SWORD"
     name: str
-    description: str = ""  # Period-appropriate description
+    summary: str = ""  # Brief prop overview / significance
+    appearance: str = ""  # Physical appearance details
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_old_names(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "description" in data and "summary" not in data:
+                data["summary"] = data.pop("description")
+            elif "description" in data:
+                data.pop("description")
+        return data
 
 
 # =============================================================================
@@ -363,6 +445,7 @@ class ConfirmEntitiesRequest(BaseModel):
     project_id: str
     project_path: str = ""  # Deprecated
     entities: list[EntityConfirmation]
+    auto_start_world_builder: bool = False  # When true, auto-triggers world builder after confirmation
 
 
 class ConfirmEntitiesResponse(BaseModel):
@@ -372,6 +455,7 @@ class ConfirmEntitiesResponse(BaseModel):
     characters_confirmed: int = 0
     locations_confirmed: int = 0
     props_confirmed: int = 0
+    pipeline_id: Optional[str] = None  # Set when auto_start_world_builder=true
 
 
 # =============================================================================

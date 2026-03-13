@@ -485,12 +485,36 @@ async def confirm_entities(
     # Save confirmed entities via DAL
     await dal.save_confirmed_entities(project_id, confirmed_data)
 
+    # Auto-start world builder if requested (ingest-first flow)
+    pipeline_id = None
+    if request.auto_start_world_builder:
+        try:
+            from greenlight.api.pipelines import _init_status, _execute_world_builder_pipeline, PipelineRequest as PipeReq
+            pipeline_id = await _init_status(project_id, "world_builder", [
+                "Load Confirmed Entities",
+                "Generate World Context",
+                "Generate Character Descriptions",
+                "Generate Location Descriptions",
+                "Generate Prop Descriptions",
+                "Save World Config",
+            ])
+            pipe_req = PipeReq(project_id=project_id)
+            task = asyncio.create_task(_execute_world_builder_pipeline(pipeline_id, pipe_req))
+            _background_tasks.add(task)
+            task.add_done_callback(_background_tasks.discard)
+            logger.info("Auto-started world builder for project %s, pipeline %s", project_id, pipeline_id)
+        except Exception as e:
+            logger.error("Failed to auto-start world builder: %s", e)
+
     return ConfirmEntitiesResponse(
         success=True,
-        message="Entities confirmed successfully",
+        message="Entities confirmed successfully" + (
+            ". World builder started." if pipeline_id else ""
+        ),
         characters_confirmed=len(confirmed_entities["characters"]),
         locations_confirmed=len(confirmed_entities["locations"]),
         props_confirmed=len(confirmed_entities["props"]),
+        pipeline_id=pipeline_id,
     )
 
 

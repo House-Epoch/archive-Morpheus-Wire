@@ -29,6 +29,13 @@ const MEDIA_TYPES = [
   { key: 'music_video', name: 'Music Video', description: 'Visual accompaniment to music' },
 ];
 
+interface CharacterAppearance {
+  body?: string;
+  head_face?: string;
+  voice?: string;
+  clothing?: string;
+}
+
 interface WorldEntity {
   tag: string;
   name: string;
@@ -36,11 +43,12 @@ interface WorldEntity {
   imagePath?: string;
   relationships?: string[];
   scenes?: number[];
-  // Character-specific fields
+  // Character-specific fields (v2: nested appearance + psychology)
   role?: string;
-  appearance?: string;
+  appearance?: string | CharacterAppearance;
   clothing?: string;
   personality?: string;
+  psychology?: string;
   summary?: string;
   want?: string;
   need?: string;
@@ -50,8 +58,14 @@ interface WorldEntity {
   emotional_tells?: Record<string, string>;
   physicality?: string;
   speech_patterns?: string;
-  // Location-specific fields
+  // Location-specific fields (v2: summary, structures, directional views)
+  structures?: string;
   time_of_day?: string;
+  north?: string;
+  east?: string;
+  south?: string;
+  west?: string;
+  // Legacy location fields (backward compat)
   view_north?: string;
   view_east?: string;
   view_south?: string;
@@ -66,16 +80,23 @@ interface StyleData {
 }
 
 interface WorldContext {
-  setting?: string;
-  time_period?: string;
-  cultural_context?: string;
+  // v2 fields
+  principles?: string;
+  era?: string;
+  advancements?: string;
+  lore?: string;
+  cultures?: string;
   social_structure?: string;
-  technology_level?: string;
   clothing_norms?: string;
   architecture_style?: string;
   color_palette?: string;
   lighting_style?: string;
   mood?: string;
+  // Legacy field names (backward compat)
+  setting?: string;
+  time_period?: string;
+  cultural_context?: string;
+  technology_level?: string;
 }
 
 interface WorldData {
@@ -1047,33 +1068,62 @@ function CharacterDetailModal({
                   </section>
                 )}
 
-                {/* Appearance & Clothing */}
-                {(entity.appearance || entity.clothing) && (
+                {/* Appearance — handles both v2 nested object and v1 flat string */}
+                {entity.appearance && (
                   <section>
                     <h3 className="text-sm font-semibold text-primary mb-2">Physical Description</h3>
                     <div className="space-y-3">
-                      {entity.appearance && (
-                        <div className="p-3 bg-secondary/50 rounded-lg">
-                          <span className="text-xs font-medium text-blue-400">Appearance</span>
-                          <p className="text-sm text-muted-foreground mt-1">{entity.appearance}</p>
-                        </div>
-                      )}
-                      {entity.clothing && (
-                        <div className="p-3 bg-secondary/50 rounded-lg">
-                          <span className="text-xs font-medium text-purple-400">Clothing</span>
-                          <p className="text-sm text-muted-foreground mt-1">{entity.clothing}</p>
-                        </div>
+                      {typeof entity.appearance === 'object' ? (
+                        <>
+                          {entity.appearance.body && (
+                            <div className="p-3 bg-secondary/50 rounded-lg">
+                              <span className="text-xs font-medium text-blue-400">Body</span>
+                              <p className="text-sm text-muted-foreground mt-1">{entity.appearance.body}</p>
+                            </div>
+                          )}
+                          {entity.appearance.head_face && (
+                            <div className="p-3 bg-secondary/50 rounded-lg">
+                              <span className="text-xs font-medium text-blue-400">Head & Face</span>
+                              <p className="text-sm text-muted-foreground mt-1">{entity.appearance.head_face}</p>
+                            </div>
+                          )}
+                          {entity.appearance.voice && (
+                            <div className="p-3 bg-secondary/50 rounded-lg">
+                              <span className="text-xs font-medium text-purple-400">Voice</span>
+                              <p className="text-sm text-muted-foreground mt-1">{entity.appearance.voice}</p>
+                            </div>
+                          )}
+                          {entity.appearance.clothing && (
+                            <div className="p-3 bg-secondary/50 rounded-lg">
+                              <span className="text-xs font-medium text-purple-400">Clothing</span>
+                              <p className="text-sm text-muted-foreground mt-1">{entity.appearance.clothing}</p>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <div className="p-3 bg-secondary/50 rounded-lg">
+                            <span className="text-xs font-medium text-blue-400">Appearance</span>
+                            <p className="text-sm text-muted-foreground mt-1">{entity.appearance}</p>
+                          </div>
+                          {entity.clothing && (
+                            <div className="p-3 bg-secondary/50 rounded-lg">
+                              <span className="text-xs font-medium text-purple-400">Clothing</span>
+                              <p className="text-sm text-muted-foreground mt-1">{entity.clothing}</p>
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   </section>
                 )}
 
-                {/* Personality */}
-                {entity.personality && (
+                {/* Psychology (v2) / Personality (v1) */}
+                {(entity.psychology || entity.personality) && (
                   <section>
-                    <h3 className="text-sm font-semibold text-primary mb-2">Personality</h3>
+                    <h3 className="text-sm font-semibold text-primary mb-2">Psychology</h3>
                     <p className="text-sm text-muted-foreground leading-relaxed">
-                      {entity.personality}
+                      {entity.psychology || entity.personality}
                     </p>
                   </section>
                 )}
@@ -1321,13 +1371,14 @@ function WorldSettingsTab({
     }
   }, [worldData?.visual_style]);
 
-  // World context field labels with icons
+  // World context field labels with icons (v2 names + visual fields)
   const contextFields = [
-    { key: 'setting', label: 'Setting', icon: '🌍' },
-    { key: 'time_period', label: 'Time Period', icon: '📅' },
-    { key: 'cultural_context', label: 'Cultural Context', icon: '🎭' },
+    { key: 'principles', label: 'Principles', icon: '📜' },
+    { key: 'era', label: 'Era', icon: '📅', fallback: 'time_period' },
+    { key: 'advancements', label: 'Advancements', icon: '⚙️', fallback: 'technology_level' },
+    { key: 'lore', label: 'Lore', icon: '📖' },
+    { key: 'cultures', label: 'Cultures', icon: '🎭', fallback: 'cultural_context' },
     { key: 'social_structure', label: 'Social Structure', icon: '👥' },
-    { key: 'technology_level', label: 'Technology Level', icon: '⚙️' },
     { key: 'clothing_norms', label: 'Clothing Norms', icon: '👔' },
     { key: 'architecture_style', label: 'Architecture', icon: '🏛️' },
     { key: 'color_palette', label: 'Color Palette', icon: '🎨' },
@@ -1441,8 +1492,8 @@ function WorldSettingsTab({
           <h2 className="text-lg font-semibold text-muted-foreground">World Context</h2>
           <p className="text-xs text-muted-foreground">Hover over any field and click the edit icon to modify.</p>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {contextFields.map(({ key, label, icon }) => {
-              const value = worldContext[key as keyof WorldContext] || '';
+            {contextFields.map(({ key, label, icon, fallback }) => {
+              const value = worldContext[key as keyof WorldContext] || (fallback ? worldContext[fallback as keyof WorldContext] : '') || '';
               return (
                 <EditableField
                   key={key}

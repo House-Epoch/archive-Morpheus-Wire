@@ -11,7 +11,7 @@ import { useAppStore, useHasHydrated, Project } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import { LandingPage } from "@/components/views/landing-page";
 
-const VALID_TABS = ["write", "world", "produce", "edit", "export"] as const;
+const VALID_TABS = ["world", "produce", "board", "export"] as const;
 type WorkspaceTab = (typeof VALID_TABS)[number];
 
 export default function Home() {
@@ -127,7 +127,7 @@ export default function Home() {
 
   // Global keyboard shortcuts
   useEffect(() => {
-    const TABS = ["write", "world", "produce", "edit", "export"] as const;
+    const TABS = ["world", "produce", "board", "export"] as const;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       // Skip if any modal is open or an input/textarea is focused
@@ -138,7 +138,7 @@ export default function Home() {
 
       if (e.ctrlKey || e.metaKey) {
         const num = parseInt(e.key);
-        if (num >= 1 && num <= 5 && currentProject) {
+        if (num >= 1 && num <= 4 && currentProject) {
           e.preventDefault();
           setWorkspaceMode(TABS[num - 1]);
         } else if (e.key === "n" || e.key === "N") {

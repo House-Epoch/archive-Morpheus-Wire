@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 const PIPELINE_STAGES = [
-  { key: "has_pitch" as const, label: "Pitch", icon: FileText, tab: "write" as const },
+  { key: "has_pitch" as const, label: "Pitch", icon: FileText, tab: "world" as const },
   { key: "has_world_config" as const, label: "World", icon: Globe, tab: "world" as const },
   { key: "has_script" as const, label: "Outline", icon: FileText, tab: "world" as const },
   { key: "has_visual_script" as const, label: "Director", icon: Clapperboard, tab: "produce" as const },
