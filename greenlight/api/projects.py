@@ -340,16 +340,32 @@ async def update_visual_style(
 @router.get("/{project_id}/storyboard")
 async def get_storyboard(
     project_id: str,
+    page: int = 1,
+    per_page: int = 50,
     user: UserContext = Depends(get_current_user),
 ) -> dict:
     """Get storyboard frames and visual script.
 
     Returns frames from prompts table (card UI format) with signed
-    image URLs from Supabase Storage.
+    image URLs from Supabase Storage. Supports pagination.
     """
     dal = _get_dal(user)
     await _require_project(dal, project_id, user.user_id)
-    return await dal.get_storyboard_frames(project_id)
+    result = await dal.get_storyboard_frames(project_id)
+
+    # Paginate frames
+    frames = result.get("frames", [])
+    total = len(frames)
+    start = (page - 1) * per_page
+    end = start + per_page
+    result["frames"] = frames[start:end]
+    result["pagination"] = {
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "total_pages": (total + per_page - 1) // per_page if total > 0 else 1,
+    }
+    return result
 
 
 @router.post("/{project_id}/storyboard/frame/update-prompt")

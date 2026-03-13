@@ -294,6 +294,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
             <img
               src={card.imageUrl!}
               alt={card.label}
+              loading="lazy"
               onLoad={handleImgLoad}
               className={cn(
                 "w-full h-full object-contain transition-opacity duration-200",

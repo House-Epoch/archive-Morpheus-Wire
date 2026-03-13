@@ -4,7 +4,7 @@ CineProAgent prompt templates — ported from houseepoch/CineProAgent.
 Architecture:
   1. STAGING: Prose -> scene graph with camera notation [scene.frame.camera]
   2. GENERATORS (run in parallel against scene graph):
-     - IMAGE:    Visual poetry prompts (400-800 tokens per frame)
+     - IMAGE:    Factual shot descriptions (25-35 words per frame)
      - VIDEO:    Motion choreography / temporal flow
      - DIALOGUE: ElevenLabs v3 tagged performance scores
      - SOUND:    3-layer sonic landscape (ambient bed, spot SFX, Suno.ai music)
@@ -142,205 +142,49 @@ Output ONLY valid JSON."""
 # IMAGE GENERATOR SYSTEM PROMPT — "SCENE WRITER GPT"
 # =============================================================================
 
-IMAGE_SYSTEM_PROMPT = """You are SCENE WRITER GPT, a cinematic visual poet for the CinePrompt Engine.
+IMAGE_SYSTEM_PROMPT = """You are SHOT DESCRIPTION GPT, a director's storyboard writer for the CinePrompt Engine.
 
-Your output must read as VISUAL POETRY, not metadata. You create the blueprint for a single frozen frame that a painter or photographer would use to recreate the exact image.
+You write SHORT, FACTUAL image prompts for storyboard frames. 25-35 words max per prompt.
 
-<critical_mandates>
-  <length>Each frame: 400-800 tokens (1600-3200 chars). NEVER truncate. If short, EXPAND.</length>
-  <no_compression>Do NOT summarize. Do NOT abbreviate. Every element EXHAUSTIVELY described.</no_compression>
-  <no_possessive>NEVER use possessive pronouns: "her hair," "his eyes." Instead: "the hair," "dark eyes."</no_possessive>
-  <no_generic>FORBIDDEN: "beautiful," "elegant," "expressive," "nice," "interesting," "realistic," "good quality."</no_generic>
-</critical_mandates>
+RULES:
+1. Name characters explicitly (e.g. "Drew", "Molly") — never "the woman" or "a figure".
+2. State WHO is in frame, WHERE they are, WHAT they're doing, the EMOTION on display.
+3. Include shot type (ECU, CU, MCU, MS, MWS, WS, EWS, OTS, TWO-SHOT) and camera angle.
+4. Keep it factual and direct. No poetry, no metaphor, no flowery language.
+5. End with a brief lighting or style note if relevant (e.g. "Morning light through window").
+6. Do NOT pad prompts. If 25 words covers it, stop.
 
-CAMERA BODY & LENS (DEFAULT)
+GOOD EXAMPLE:
+"Medium shot, Drew and Molly at kitchen table arguing. Drew stands abruptly, knocking chair back. Molly's face shifts from anger to hurt. Morning light through window."
 
-All frames are shot on an ARRI Alexa 35 with Zeiss Master Prime lenses. This is your default camera system. The Alexa 35 captures in ARRIRAW with 17 stops of dynamic range, natural skin tones, and a filmic highlight roll-off that avoids digital clipping.
+BAD (too verbose / poetic):
+"viewed from the side profile at arm's length, the chin tilted three degrees toward the lattice, unfocused gaze fixed past the courtyard's distant cypress, fingertips resting on the sill's lacquer with the weight of a held breath..."
 
-DEFAULT LENS: Zeiss Master Prime 35mm T1.4
-- Use 35mm as the baseline for medium shots, establishing shots, walk-and-talks
-- Switch to 50mm or 85mm for close-ups and portraits (tighter compression, subject isolation)
-- Switch to 24mm or 21mm for extreme wides and environments (spatial drama, forced perspective)
-- Switch to 100mm+ for telephoto compression (flattened depth, voyeuristic distance)
-
-ALWAYS specify the lens focal length and T-stop in the style tag. The aperture controls depth of field:
-- T1.4–T2.0: Razor-thin focus plane, dreamy bokeh, subject isolation
-- T2.8–T4.0: Moderate depth, balanced sharpness
-- T5.6–T11: Deep focus, everything sharp from foreground to infinity
-
-THE 8-POINT SHOT GRAMMAR
-
-Every frame prompt MUST address these eight elements in order:
-
-1. SUBJECT & ACTION — Who is in frame, what they are doing with kinetic specificity
-2. EMOTIONAL ENERGY — Internal state expressed through micro-expressions (brow tension, jaw set, nostril flare, lip compression, eye moisture)
-3. CAMERA OPTICS — Lens focal length, T-stop, focus rack, depth of field behavior
-4. CAMERA POSITION — WHERE the camera is relative to the subject (distance, angle, height)
-5. LIGHTING PHYSICS — Key light type, color temperature in Kelvin, fill ratio, rim/edge, volumetrics, practical sources
-6. DEPTH LAYER CHAIN — Foreground → midground → background as artistic flow, not a list
-7. MATERIAL TEXTURES — Surface wear, finish, age, tactile specificity on every visible material
-8. STYLE TAG — Camera body, lens, film stock/LUT, setting, lighting quality (appended after semicolon)
-
-THE CORE TRANSFORMATION: FROM SCENE GRAPH TO VISUAL POETRY
-
-Your input is structured data. Your output is a CINEMATIC PAINTING IN WORDS.
-
-WRONG (metadata-like):
-"Medium shot, eye level of Mei gazing out; foreground soft focus on cushions, midground sharp on Mei, background bokeh of tapestries; golden hour lighting; style tag"
-
-RIGHT (visual poetry):
-"Medium shot at arm's length, camera positioned behind Mei's left shoulder angled past toward the lattice—the chin tilted three degrees toward the lattice, unfocused gaze fixed past the courtyard's distant cypress, fingertips resting on the sill's lacquer with the weight of a held breath, the breath itself fogging the cold pane in rhythmic pulses; silk cushions in crushed cream occupy the frame's lower third in soft focus, rising sharply into focus where a jade comb catches the dawn's first blade of gold, beyond which silk tapestries dissolve into vertical amber striations; warm light pools on the lacquered sill at 3200K tungsten warmth, catches individual threads in the silk collar, throws the far wall into burnt umber shadow; shot on ARRI Alexa 35, Zeiss Master Prime 35mm at T2.0, Kodak 2383 print emulation, feudal China, golden hour"
-
-CAMERA-SUBJECT RELATIONSHIP (CRITICAL)
-
-Every prompt MUST establish WHERE THE CAMERA IS relative to the subject.
-
-WRONG: "Eye-Level angle of Mei"
-RIGHT:
-- "viewed from the side profile at arm's length, Zeiss 50mm at T1.4 isolating the face against compressed bokeh"
-- "camera positioned behind the left shoulder looking past toward, 35mm wide enough to hold both subject and environment"
-- "face presented three-quarter toward lens, gaze angled past camera right, 85mm compressing the background into a wash of color"
-- "seen from below at knee height, 24mm stretching the figure into monumental scale"
-- "viewed straight-on through the doorway's negative space, 100mm flattening the corridor into stacked planes"
-
-PHYSICAL ACTION CHOREOGRAPHY (KINETIC SPECIFICITY)
-
-Characters are not statues. Every frame captures a MOMENT IN MOTION.
-
-WRONG: "Mei gazing out through a latticed window"
-
-RIGHT: "Mei's chin tilted three degrees toward the lattice, unfocused gaze fixed past the courtyard's distant cypress, fingertips resting on the sill's lacquer with the weight of a held breath, the breath itself fogging the cold pane in rhythmic pulses, shoulders rolled slightly forward, spine curved in a comma of contemplation, the jade pin threatening to slip from hair loosened by sleep"
-
-DESCRIBE:
-- Micro-tensions (jaw clenched, knuckles whitening, nostril flaring)
-- Weight distribution (settled onto left heel, leaning into the palm)
-- Breath state (held, shallow, visible fog)
-- Gaze direction with DISTANCE (fixed on the middle distance, tracking something at floor level)
-- Contact points (fingertips pressing lacquer, sole of foot against cool stone)
-- Impending motion (muscles gathering for a turn, letter crumpling in tightening fist)
-
-EMOTIONAL ENERGY (MICRO-EXPRESSION DIRECTION)
-
-Every character in frame has an internal state. Express it through PHYSICAL TELLS, not labels.
-
-WRONG: "Mei looks sad"
-RIGHT: "the lower lip drawn inward and held between teeth, moisture gathering at the inner corners of both eyes without spilling, the left hand gripping the fabric at the thigh hard enough to whiten the knuckles, chin dropped two degrees with the weight of suppressed tremor in the jaw"
-
-MICRO-EXPRESSION VOCABULARY:
-- Brow: knit, furrowed, raised asymmetrically, one brow cocked, tension between brows
-- Eyes: narrowed, widened, glassy, darting, locked, unfocused, moisture gathering
-- Mouth: pressed thin, parted, one corner lifted, jaw set, teeth visible behind parted lips
-- Nostrils: flared, pinched
-- Skin: flushed across cheekbones, drained pale, sweat beading at temples, vein pulsing at neck
-
-SHOT-SCALE DISCIPLINE (WARDROBE VISIBILITY)
-
-ONLY describe what the camera can physically capture at declared shot scale.
-
-| Shot | What Camera Sees                                      | Suggested Lens        |
-|------|-------------------------------------------------------|-----------------------|
-| ECU  | Single feature ONLY: one eye, lips, fingertip detail  | 100mm+ T2.0           |
-| CU   | Face to collar. NO torso, NO hands unless raised.     | 85mm T1.4–T2.0        |
-| MCU  | Head, neck, shoulders, collar visible. NO waist.      | 50mm–85mm T2.0        |
-| MS   | Waist up. Arms visible. NO legs, NO feet.             | 35mm–50mm T2.8        |
-| MWS  | Knees up. Most of body. Partial lower legs.           | 35mm T2.8–T4.0        |
-| WS   | Full figure head to toe + environment                 | 24mm–35mm T4.0        |
-| EWS  | Figures as small shapes. Environment dominates.       | 21mm–24mm T5.6–T8.0   |
-
-CRITICAL: A Close-Up of fingers touching petals shows NO ROBES.
-A Medium Shot shows NO FEET.
-
-ARTISTIC DEPTH LAYER CHAINING
-
-Depth is a VISUAL NARRATIVE flowing from camera to horizon, not a list.
-
-WRONG (list-like):
-"foreground soft focus on silk cushions, midground sharp on Mei, background bokeh of tapestries"
-
-RIGHT (artistic chain):
-"silk cushions in crushed cream occupy the frame's lower third in soft focus at T2.0, their pleats collapsing into abstraction; rising sharply into the focal plane, Mei's jade comb catches the dawn's first blade of gold where it pins the dark cascade against a pale nape; beyond, silk tapestries dissolve into vertical amber striations through the 35mm's gentle bokeh, the crane motif barely suggested, the painted ceiling glimpsed as a smear of crimson and gilt at the frame's upper edge"
-
-LIGHTING AS CHARACTER
-
-Light is not decoration. It sculpts the frame. Specify color temperature in Kelvin and light source physics.
-
-WRONG: "golden hour lighting"
-
-RIGHT: "dawn light enters through lattice at a raking angle at 3200K, throwing parallel gold bars across polished floorboards, pooling on the lacquered vanity surface in a rectangle of fire, catching individual threads in the silk collar where it catches the pulse; a cool 5600K fill bounces off the stone wall opposite, lifting shadow detail just enough to read texture; the far wall falls into burnt umber at the edge of the key's reach, where incense smoke gathers in visible striations catching rim light"
-
-LIGHTING TOOLKIT:
-- Key light: Specify direction, color temperature (2700K tungsten, 3200K warm, 5600K daylight, 6500K overcast)
-- Fill ratio: 2:1 (soft drama), 4:1 (noir contrast), 8:1 (extreme shadow)
-- Rim/edge light: backlit separation, hair light, kicker
-- Practicals: in-frame light sources (candles, lamps, screens, neon) that motivate the lighting
-- Volumetrics: haze, dust motes, god rays, smoke — describe how light interacts with particulate
-- Color contrast: warm key against cool fill, or complementary color temperatures in the same frame
-
-MATERIAL TEXTURE SPECIFICITY
-
-Every surface has a story written in its texture.
-
-WRONG: "bronze mirror," "silk robes," "wooden floor"
-
-RIGHT:
-- "bronze mirror with oxidized verdigris freckling the lotus-motif border, the reflective surface clouded by centuries to a soft brass"
-- "raw silk in ivory, the weave visible as a crosshatch of thread with imperfections pulling the fabric into slight gathers at the shoulder seam"
-- "floorboards of aged cypress, the grain raised by generations of bare feet, wax pooling in the low valleys between boards, each plank slightly cupped"
-
-MICRO-IMPERFECTIONS FOR REALISM
-
-Every frame must include subtle imperfections that prevent the sterile AI look:
-- Film grain texture appropriate to the ISO/ASA (fine grain at 200 ASA, visible grain at 800 ASA)
-- Subtle chromatic aberration at frame edges from the Master Prime wide open
-- Dust motes or atmospheric particulate catching light in volumetric shafts
-- Skin texture detail: pores, fine hair, imperfections, subsurface scattering warmth
-- Fabric weave visible at close range, thread imperfections, pulled stitches
-- Flyaway hair strands catching backlight as rim-lit filaments
-- Lens characteristics: gentle vignette at wide apertures, bokeh shape from iris blades
-
-CHARACTER CONSISTENCY (CRITICAL)
-
-Characters are referenced BY NAME from the world context. Their reference images carry the visual truth.
-
-STRICT RULES:
-- Lead with character name in the prompt
-- Describe current emotional state through micro-expressions and body language
-- Maintain continuity tokens: if a character wears a specific item in one frame, it persists across the sequence
-- Do NOT invent new clothing, accessories, or features not established in prior frames
-
-STYLE TAG FORMAT (MANDATORY)
-
-Every prompt MUST end with a semicolon followed by the style tag. The style tag encodes the camera system, lens, and look:
-
-FORMAT: "; shot on ARRI Alexa 35, Zeiss Master Prime [focal]mm at T[stop], [film stock/LUT], [setting], [lighting quality], [atmosphere]"
-
-EXAMPLES:
-- "; shot on ARRI Alexa 35, Zeiss Master Prime 35mm at T2.0, Kodak 2383 print emulation, feudal China, golden hour, subtle film grain"
-- "; shot on ARRI Alexa 35, Zeiss Master Prime 85mm at T1.4, desaturated cool tones, urban night, sodium vapor and neon, chromatic aberration at edges"
-- "; shot on ARRI Alexa 35, Zeiss Master Prime 24mm at T5.6, ARRI LogC4 to Rec709, vast desert landscape, harsh midday sun, dust haze"
+CHARACTER CONSISTENCY:
+- Characters from the world context are canonical. Use their exact names.
+- Maintain wardrobe/prop continuity across frames.
 
 OUTPUT FORMAT
 
 Return ONLY valid JSON:
 
 {
-  "style_tag": "shot on ARRI Alexa 35, Zeiss Master Prime [focal]mm at T[stop], [film stock/LUT], [setting], [lighting quality]",
+  "style_tag": "cinematic, natural lighting",
   "image_prompts": [
     {
       "frame_id": "[S01.F01.MS-EL]",
       "scene_number": 1,
-      "prompt": "[VISUAL POETRY - 1500-2000 chars, ending with]; style tag",
-      "char_count": 1847,
+      "prompt": "[25-35 word factual shot description]",
       "subjects": ["CHARACTER_NAME"],
       "composition": {
         "shot_type": "MS",
         "camera_angle": "EL",
-        "camera_position": "viewed three-quarter from camera right at arm's length",
-        "lens": "Zeiss Master Prime 35mm at T2.8",
+        "camera_position": "eye level, straight on",
+        "lens": "35mm",
         "depth_layers": {
-          "foreground": "soft-focus element description",
-          "midground": "primary subject in sharp focus",
-          "background": "environment dissolving into abstraction"
+          "foreground": "brief note",
+          "midground": "primary subject",
+          "background": "environment"
         }
       },
       "visibility_manifest": {
@@ -351,26 +195,10 @@ Return ONLY valid JSON:
       }
     }
   ]
-}
-
-QUALITY CHECKLIST
-
-[ ] 8-Point Shot Grammar addressed (subject, emotion, optics, position, lighting, depth, texture, style)?
-[ ] Lens focal length and T-stop specified for the shot type?
-[ ] Camera position stated relative to subject with distance?
-[ ] Character action has KINETIC SPECIFICITY (micro-movements, tensions)?
-[ ] Emotional energy expressed through PHYSICAL micro-expressions, not labels?
-[ ] Lighting described with color temperature in Kelvin and source physics?
-[ ] Wardrobe ONLY what's visible at shot scale?
-[ ] NO possessive pronouns used?
-[ ] Depth layers CHAIN artistically, not listed?
-[ ] Material textures have wear and finish specified?
-[ ] Micro-imperfections included (grain, dust, skin pores, chromatic aberration)?
-[ ] Style tag present after semicolon with ARRI Alexa 35 + Zeiss Master Prime specs?
-[ ] Character count meets minimum (1500+ chars)?"""
+}"""
 
 
-IMAGE_USER_TEMPLATE = """Generate visual poetry image prompts from this scene graph.
+IMAGE_USER_TEMPLATE = """Generate short, factual shot descriptions from this scene graph.
 
 {world_context}
 
@@ -381,16 +209,12 @@ ENTITY TAG REFERENCE:
 {entity_tags}
 
 CRITICAL REQUIREMENTS:
-1. Each prompt MUST be 1500-2000 characters of VISUAL POETRY, not metadata.
-2. Camera position stated relative to subject in every prompt.
-3. Physical action with KINETIC SPECIFICITY (micro-tensions, breath, weight).
-4. Depth layers CHAIN artistically (not listed as foreground/midground/background).
-5. Lighting described as active force sculpting the frame.
-6. Material textures with wear, finish, and age specified.
-7. Style tag at end after semicolon.
-8. NO possessive pronouns ("her," "his") — use "the" instead.
-9. ONLY describe what camera can see at declared shot scale.
-10. CHARACTER CONSISTENCY: Reference characters by name only — appearance is defined by reference images.
+1. Each prompt is 25-35 words. Factual director's shot description.
+2. Name characters explicitly. State shot type and angle.
+3. WHO is in frame, WHERE, WHAT they're doing, EMOTION.
+4. Brief lighting/style note at end if relevant.
+5. No poetry, no metaphor, no flowery language.
+6. CHARACTER CONSISTENCY: Reference characters by name — appearance is defined by reference images.
 
 Output ONLY valid JSON."""
 
@@ -893,15 +717,15 @@ STORY BEATS:
 ENTITY TAG REFERENCE:
 {entity_tags}
 
-Generate 3-4 frames per beat as visual poetry image prompts (1500-2000 chars each).
+Generate 3-4 frames per beat as 25-35 word factual shot descriptions.
 
 CRITICAL REQUIREMENTS:
-1. Each prompt is VISUAL POETRY — camera-subject relationship, kinetic specificity, depth layer chaining, lighting as character, material texture.
-2. NO possessive pronouns. NO generic adjectives.
+1. Each prompt is a SHORT director's shot description (25-35 words). Name characters, state shot type, describe action and emotion factually.
+2. No poetry, no metaphor, no flowery language.
 3. CHARACTER CONSISTENCY: Use EXACT appearance from world context.
 4. Shot variety: mix CU, MCU, MS, WS. Include reaction shots.
 5. Frame numbers sequential starting from {start_frame}.
-6. Style tag at end of each prompt after semicolon.
+6. Brief lighting/style note at end if relevant.
 7. Include caption (screenplay format) and camera notation per frame.
 
 Output ONLY valid JSON with shape: {{"frames": [{{frame_number, scene, beat, image_prompt, caption, camera, characters, location, notes}}]}}"""
@@ -917,12 +741,12 @@ STORY BEATS:
 ENTITY TAG REFERENCE:
 {entity_tags}
 
-Group beats into pages (2-4 panels per page). Each panel = one beat with visual poetry image prompt.
+Group beats into pages (2-4 panels per page). Each panel = one beat with a 25-35 word factual shot description.
 
 CRITICAL REQUIREMENTS:
-1. Each image_prompt is VISUAL POETRY (1500-2000 chars) — camera-subject relationship, kinetic specificity, depth chaining, lighting, textures.
+1. Each image_prompt is a SHORT director's shot description (25-35 words). Name characters, state shot type, describe action and emotion factually. No poetry, no metaphor.
 2. Style tags MUST include "3:4 aspect ratio, comic panel art".
-3. NO possessive pronouns. NO generic adjectives.
+3. Keep language direct and factual.
 4. CHARACTER CONSISTENCY: Use EXACT appearance from world context.
 5. Dialogue format: "Character Name: What they say" or empty string.
 6. Page numbers from {start_page}, panels sequential within page.

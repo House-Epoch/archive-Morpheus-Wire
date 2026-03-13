@@ -826,6 +826,7 @@ const EntityCard = memo(function EntityCard({
                   return url.startsWith("http") ? url : `${API_BASE_URL}/api/images/${encodeURIComponent(url)}?t=${imageCacheBuster}`;
                 })()}
                 alt={entity.name}
+                loading="lazy"
                 onLoad={() => setRefImgLoaded(true)}
                 className={cn(
                   "w-full h-full object-contain bg-black transition-opacity duration-200",
