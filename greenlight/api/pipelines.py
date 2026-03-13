@@ -170,7 +170,7 @@ def _set_field_progress(run_id: str, completed_fields: int, total_fields: int):
         "total_fields": total_fields,
     }
     if total_fields > 0:
-        updates["progress"] = 0.05 + (completed_fields / total_fields) * 0.90
+        updates["progress"] = min(0.95, 0.05 + (completed_fields / total_fields) * 0.90)
     dal.update_pipeline_run(run_id, updates)
 
 
@@ -363,7 +363,7 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
             _add_log(run_id, f"[OK] {field_name}")
 
         def update_total_fields(char_count: int, loc_count: int, prop_count: int):
-            total_fields[0] = 10 + (char_count * 4) + (loc_count * 5) + prop_count
+            total_fields[0] = 11 + (char_count * 6) + (loc_count * 6) + (prop_count * 2)
             dal = _get_admin_dal()
             dal.update_pipeline_run(run_id, {"total_fields": total_fields[0]})
             _add_log(run_id, f"Will populate {total_fields[0]} fields ({char_count} chars, {loc_count} locs, {prop_count} props)")
