@@ -248,7 +248,13 @@ class ImageGenerator:
         }
 
         # Handle model-specific parameters
-        if request.model == ImageModel.Z_IMAGE_TURBO:
+        if request.model in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
+            # google/nano-banana-2 and nano-banana-pro on Replicate
+            if request.aspect_ratio:
+                input_data["aspect_ratio"] = request.aspect_ratio
+            input_data["resolution"] = request.resolution or "2K"
+            input_data["output_format"] = "png"
+        elif request.model == ImageModel.Z_IMAGE_TURBO:
             # Z-Image-Turbo uses height parameter instead of aspect_ratio
             # All z_image_turbo outputs target ~0.5 MP (~500k pixels)
             # Heights must be divisible by 16 (model constraint)
@@ -265,18 +271,20 @@ class ImageGenerator:
             if request.aspect_ratio:
                 input_data["aspect_ratio"] = request.aspect_ratio
 
-        # Add seed - z_image_turbo locked to fixed seed for consistency,
-        # other models use provided seed or generate random one for variation
-        if request.model == ImageModel.Z_IMAGE_TURBO:
-            seed = 333666999
-        else:
-            seed = request.seed if request.seed is not None else random.randint(0, 2147483647)
-        input_data["seed"] = seed
-        logger.debug(f"Using seed: {seed}")
+        # Add seed — nano-banana models don't use seed param
+        if request.model not in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
+            if request.model == ImageModel.Z_IMAGE_TURBO:
+                seed = 333666999
+            else:
+                seed = request.seed if request.seed is not None else random.randint(0, 2147483647)
+            input_data["seed"] = seed
+            logger.debug(f"Using seed: {seed}")
 
         # Disable safety checker for legitimate creative content
         # This prevents false positives on period-appropriate costume descriptions
-        input_data["disable_safety_checker"] = True
+        # (not applicable to nano-banana models)
+        if request.model not in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
+            input_data["disable_safety_checker"] = True
 
         # Set safety tolerance to max for Flux models (1-5 scale, 5 = most permissive)
         if request.model in [ImageModel.FLUX_2_PRO, ImageModel.FLUX_1_1_PRO]:
@@ -290,7 +298,10 @@ class ImageGenerator:
         # Handle reference images for models that support them
         if request.reference_images:
             # Determine max refs and parameter name based on model
-            if request.model == ImageModel.SEEDREAM:
+            if request.model in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
+                max_refs = 14  # Nano Banana 2 supports reference images via image_input
+                ref_param = "image_input"
+            elif request.model == ImageModel.SEEDREAM:
                 max_refs = 14  # Seedream 4.5 supports up to 14 reference images
                 ref_param = "image_input"
             elif request.model == ImageModel.FLUX_2_PRO:
