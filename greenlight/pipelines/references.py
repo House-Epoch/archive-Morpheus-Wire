@@ -16,6 +16,7 @@ outline, and subtle drop shadow. Compact, stylish, non-bold.
 TRACE: REFERENCES-001
 """
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -334,7 +335,7 @@ class ReferencesPipeline:
         return model_map.get(model.lower(), ImageModel.Z_IMAGE_TURBO)
 
     async def run(self) -> dict:
-        """Execute the references pipeline."""
+        """Execute the references pipeline. All images generated in parallel."""
         try:
             # Stage 1: Load World Config
             self._stage("Load World Config", PipelineStage.RUNNING.value)
@@ -362,7 +363,7 @@ class ReferencesPipeline:
                 self._log("No entities to generate references for")
                 return {"success": True, "generated": 0}
 
-            self._log(f"Generating references: {len(characters)} characters, {len(locations)} locations, {len(props)} props")
+            self._log(f"Generating references in parallel: {len(characters)} characters, {len(locations)} locations, {len(props)} props")
             self._stage("Load World Config", PipelineStage.COMPLETE.value)
 
             # Create references directory
@@ -373,165 +374,97 @@ class ReferencesPipeline:
             style_notes = world_config.get("style_notes", "")
             media_style_prompt = get_media_style_prompt(visual_style)
 
+            # Build all tasks upfront
+            tasks: list[dict] = []
+
+            for char in characters:
+                tag = char.get("tag", "")
+                name = char.get("name", tag)
+                ref_path = refs_dir / f"{tag}.png"
+                if ref_path.exists():
+                    continue
+                char_template = get_character_prompt_template(visual_style)
+                prompt = char_template.format(
+                    name=name,
+                    appearance=char.get("appearance", char.get("description", "")),
+                    clothing=char.get("clothing", "period-appropriate attire"),
+                    media_style_prompt=media_style_prompt,
+                    style_notes=style_notes,
+                )
+                tasks.append({"name": name, "tag": tag, "prompt": prompt, "path": ref_path, "type": "character"})
+
+            for loc in locations:
+                tag = loc.get("tag", "")
+                name = loc.get("name", tag)
+                ref_path = refs_dir / f"{tag}.png"
+                if ref_path.exists():
+                    continue
+                prompt = LOCATION_REF_PROMPT.format(
+                    name=name,
+                    description=loc.get("description", ""),
+                    media_style_prompt=media_style_prompt,
+                    style_notes=style_notes,
+                )
+                tasks.append({"name": name, "tag": tag, "prompt": prompt, "path": ref_path, "type": "location"})
+
+            for prop in props:
+                tag = prop.get("tag", "")
+                name = prop.get("name", tag)
+                ref_path = refs_dir / f"{tag}.png"
+                if ref_path.exists():
+                    continue
+                prompt = PROP_REF_PROMPT.format(
+                    name=name,
+                    description=prop.get("description", ""),
+                    media_style_prompt=media_style_prompt,
+                    style_notes=style_notes,
+                )
+                tasks.append({"name": name, "tag": tag, "prompt": prompt, "path": ref_path, "type": "prop"})
+
+            skipped = total_entities - len(tasks)
+            if skipped:
+                self._log(f"  Skipping {skipped} entities (already have images)")
+
+            if not tasks:
+                self._progress(1.0)
+                return {"success": True, "generated": 0, "skipped": skipped, "failed": 0, "total_entities": total_entities}
+
+            # Parallel generation with concurrency limit
+            max_concurrent = 5
+            sem = asyncio.Semaphore(max_concurrent)
             generated = 0
-            skipped = 0
             failed = 0
             processed = 0
+            lock = asyncio.Lock()
 
-            # Stage 2: Generate Character References
-            if characters:
-                self._stage("Character References", PipelineStage.RUNNING.value)
+            self._stage("Generating References", PipelineStage.RUNNING.value)
 
-                for char in characters:
-                    tag = char.get("tag", "")
-                    name = char.get("name", tag)
-
-                    # Single reference image per character
-                    ref_path = refs_dir / f"{tag}.png"
-
-                    # Skip if exists (user may have uploaded custom)
-                    if ref_path.exists():
-                        self._log(f"  {name} - exists, skipping")
-                        skipped += 1
-                        processed += 1
-                        continue
-
-                    self._log(f"  Generating {name}...")
-
-                    # Use appropriate template based on visual style
-                    char_template = get_character_prompt_template(visual_style)
-                    appearance = char.get("appearance", char.get("description", ""))
-                    clothing = char.get("clothing", "period-appropriate attire")
-
-                    prompt = char_template.format(
-                        name=name,
-                        appearance=appearance,
-                        clothing=clothing,
-                        media_style_prompt=media_style_prompt,
-                        style_notes=style_notes,
-                    )
-
+            async def _generate_one(task: dict):
+                nonlocal generated, failed, processed
+                async with sem:
+                    self._log(f"  Generating {task['name']}...")
                     result = await self.generator.generate(ImageRequest(
-                        prompt=prompt,
+                        prompt=task["prompt"],
                         model=self.image_model,
-                        output_path=ref_path,
+                        output_path=task["path"],
                         aspect_ratio="9:16",
                         prefix_type="none",
                     ))
 
-                    if result.success:
-                        # Add label to the generated image
-                        display_name = name.upper()
-                        add_label_to_image(ref_path, display_name)
-                        generated += 1
-                        self._log(f"  {name} - saved with label")
-                    else:
-                        failed += 1
-                        self._log(f"  {name} - failed: {result.error}")
-
-                    processed += 1
-                    self._progress(0.1 + (processed / total_entities) * 0.85)
-
-                self._stage("Character References", PipelineStage.COMPLETE.value)
-
-            # Stage 3: Generate Location References
-            if locations:
-                self._stage("Location References", PipelineStage.RUNNING.value)
-
-                for loc in locations:
-                    tag = loc.get("tag", "")
-                    name = loc.get("name", tag)
-
-                    # Single reference image per location
-                    ref_path = refs_dir / f"{tag}.png"
-
-                    if ref_path.exists():
-                        self._log(f"  {name} - exists, skipping")
-                        skipped += 1
+                    async with lock:
+                        if result.success:
+                            add_label_to_image(task["path"], task["name"].upper())
+                            generated += 1
+                            self._log(f"  {task['name']} - done")
+                        else:
+                            failed += 1
+                            self._log(f"  {task['name']} - failed: {result.error}")
                         processed += 1
-                        continue
+                        self._progress(0.1 + (processed / len(tasks)) * 0.85)
 
-                    self._log(f"  Generating {name}...")
+            await asyncio.gather(*[_generate_one(t) for t in tasks])
 
-                    prompt = LOCATION_REF_PROMPT.format(
-                        name=name,
-                        description=loc.get("description", ""),
-                        media_style_prompt=media_style_prompt,
-                        style_notes=style_notes,
-                    )
-
-                    result = await self.generator.generate(ImageRequest(
-                        prompt=prompt,
-                        model=self.image_model,
-                        output_path=ref_path,
-                        aspect_ratio="9:16",
-                        prefix_type="none",
-                    ))
-
-                    if result.success:
-                        # Add label to the generated image using entity name
-                        display_name = name.upper()
-                        add_label_to_image(ref_path, display_name)
-                        generated += 1
-                        self._log(f"  {name} - saved with label")
-                    else:
-                        failed += 1
-                        self._log(f"  {name} - failed: {result.error}")
-
-                    processed += 1
-                    self._progress(0.1 + (processed / total_entities) * 0.85)
-
-                self._stage("Location References", PipelineStage.COMPLETE.value)
-
-            # Stage 4: Generate Prop References
-            if props:
-                self._stage("Prop References", PipelineStage.RUNNING.value)
-
-                for prop in props:
-                    tag = prop.get("tag", "")
-                    name = prop.get("name", tag)
-
-                    # Single reference image per prop
-                    ref_path = refs_dir / f"{tag}.png"
-
-                    if ref_path.exists():
-                        self._log(f"  {name} - exists, skipping")
-                        skipped += 1
-                        processed += 1
-                        continue
-
-                    self._log(f"  Generating {name}...")
-
-                    prompt = PROP_REF_PROMPT.format(
-                        name=name,
-                        description=prop.get("description", ""),
-                        media_style_prompt=media_style_prompt,
-                        style_notes=style_notes,
-                    )
-
-                    result = await self.generator.generate(ImageRequest(
-                        prompt=prompt,
-                        model=self.image_model,
-                        output_path=ref_path,
-                        aspect_ratio="9:16",
-                        prefix_type="none",
-                    ))
-
-                    if result.success:
-                        # Add label to the generated image using entity name
-                        display_name = name.upper()
-                        add_label_to_image(ref_path, display_name)
-                        generated += 1
-                        self._log(f"  {name} - saved with label")
-                    else:
-                        failed += 1
-                        self._log(f"  {name} - failed: {result.error}")
-
-                    processed += 1
-                    self._progress(0.1 + (processed / total_entities) * 0.85)
-
-                self._stage("Prop References", PipelineStage.COMPLETE.value)
-
+            self._stage("Generating References", PipelineStage.COMPLETE.value)
             self._progress(1.0)
 
             return {
