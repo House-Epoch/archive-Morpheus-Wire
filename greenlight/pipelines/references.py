@@ -10,8 +10,8 @@ Reference images can be:
 1. Auto-generated from entity description
 2. Uploaded/replaced by user
 
-Labels are overlaid on reference images with neon green text, thick black
-stroke outline, and drop shadow for a clean, professional look.
+Labels are overlaid on reference images with neon green text, thin stroke
+outline, and subtle drop shadow. Compact, stylish, non-bold.
 
 TRACE: REFERENCES-001
 """
@@ -33,14 +33,9 @@ logger = logging.getLogger(__name__)
 
 def add_label_to_image(image_path: Path, label: str, position: str = "top") -> bool:
     """
-    Overlay a large centered label on a reference image.
-    Design: bold font, neon green text on semi-transparent black background,
-    thick stroke outline, drop shadow. Centered near bottom of image.
-
-    Args:
-        image_path: Path to the image file
-        label: Text to display (e.g., entity name)
-        position: Legacy param, ignored — always centered near bottom
+    Overlay a compact stylish label on a reference image.
+    Design: regular-weight font, tight spacing, neon green text on
+    semi-transparent dark pill, thin stroke. Top-right corner.
 
     Returns:
         True if successful, False otherwise
@@ -59,26 +54,24 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         img = Image.open(image_path).convert("RGBA")
         img_width, img_height = img.size
 
-        # Large font: 12% of image height, auto-shrink to fit width
-        target_font_size = max(60, int(img_height * 0.12))
+        # Compact font: 6% of image height (half the previous 12%)
+        target_font_size = max(28, int(img_height * 0.06))
 
-        # Try bold system fonts — DejaVu is installed in Docker via fonts-dejavu-core
+        # Prefer regular-weight (not bold) fonts for a stylish, clean look
         font = None
-        bold_fonts = [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        style_fonts = [
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-            "Arial Bold.ttf", "arialbd.ttf",
-            "DejaVuSans-Bold.ttf",
-            "Helvetica-Bold.ttf",
-            "C:/Windows/Fonts/arialbd.ttf",
-            "arial.ttf", "Arial.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "Arial.ttf", "arial.ttf",
+            "DejaVuSans.ttf",
+            "Helvetica.ttf",
+            "C:/Windows/Fonts/arial.ttf",
         ]
 
-        # Auto-scale: shrink font until text fits within 85% of image width
         font_size = target_font_size
-        max_text_width = int(img_width * 0.85)
-        for font_name in bold_fonts:
+        max_text_width = int(img_width * 0.80)
+        for font_name in style_fonts:
             try:
                 font = ImageFont.truetype(font_name, font_size)
                 logger.info(f"Label font loaded: {font_name} at {font_size}px")
@@ -87,7 +80,6 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
                 continue
 
         if font is None:
-            # Pillow >= 10.1 load_default accepts size param
             try:
                 font = ImageFont.load_default(size=font_size)
                 logger.warning(f"Using Pillow default font at {font_size}px (no system fonts found)")
@@ -95,15 +87,15 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
                 font = ImageFont.load_default()
                 logger.warning("Using Pillow bitmap default font — labels will be tiny! Install fonts-dejavu-core.")
 
-        # Shrink if needed to fit
+        # Shrink if needed to fit width
         temp_draw = ImageDraw.Draw(img)
         for _ in range(20):
             bbox = temp_draw.textbbox((0, 0), label, font=font)
             text_width = bbox[2] - bbox[0]
-            if text_width <= max_text_width or font_size <= 30:
+            if text_width <= max_text_width or font_size <= 18:
                 break
             font_size = int(font_size * 0.9)
-            for font_name in bold_fonts:
+            for font_name in style_fonts:
                 try:
                     font = ImageFont.truetype(font_name, font_size)
                     break
@@ -115,43 +107,43 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         text_width = bbox[2] - bbox[0]
         text_height = bbox[3] - bbox[1]
 
-        # Position: top-right corner
-        margin = max(20, int(img_width * 0.03))
+        # Position: top-right corner, tight margin
+        margin = max(12, int(img_width * 0.02))
         x = img_width - text_width - margin
         y = margin
 
-        # --- Background frame: semi-transparent black rounded box ---
-        pad_x = max(30, font_size // 2)
-        pad_y = max(20, font_size // 3)
+        # --- Background pill: semi-transparent dark rounded box ---
+        pad_x = max(12, font_size // 3)
+        pad_y = max(6, font_size // 5)
         bg_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
         bg_draw = ImageDraw.Draw(bg_layer)
         bg_draw.rounded_rectangle(
             [x - pad_x, y - pad_y, x + text_width + pad_x, y + text_height + pad_y],
-            radius=max(12, font_size // 4),
-            fill=(0, 0, 0, 180),
+            radius=max(8, font_size // 3),
+            fill=(0, 0, 0, 160),
         )
         img = Image.alpha_composite(img, bg_layer)
 
-        # --- Layer 1: Drop shadow ---
+        # --- Layer 1: Subtle drop shadow ---
         shadow_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
         shadow_draw = ImageDraw.Draw(shadow_layer)
-        shadow_offset = max(3, font_size // 15)
+        shadow_offset = max(1, font_size // 25)
         shadow_draw.text(
             (x + shadow_offset, y + shadow_offset),
-            label, font=font, fill=(0, 0, 0, 140)
+            label, font=font, fill=(0, 0, 0, 100)
         )
-        shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(2, font_size // 20)))
+        shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(1, font_size // 30)))
 
-        # --- Layer 2: Black stroke outline ---
+        # --- Layer 2: Thin stroke outline ---
         stroke_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
         stroke_draw = ImageDraw.Draw(stroke_layer)
-        stroke_width = max(3, font_size // 10)
+        stroke_width = max(1, font_size // 20)
         for dx in range(-stroke_width, stroke_width + 1):
             for dy in range(-stroke_width, stroke_width + 1):
                 if dx * dx + dy * dy <= stroke_width * stroke_width:
                     stroke_draw.text(
                         (x + dx, y + dy),
-                        label, font=font, fill=(0, 0, 0, 255)
+                        label, font=font, fill=(0, 0, 0, 200)
                     )
 
         # --- Layer 3: Neon green text ---

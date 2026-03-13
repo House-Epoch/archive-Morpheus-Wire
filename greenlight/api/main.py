@@ -146,7 +146,15 @@ app.include_router(export_router, prefix="/api/projects", tags=["export"])
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     logger.error("Unhandled exception on %s %s\n%s", request.method, request.url, traceback.format_exc())
-    return JSONResponse(status_code=500, content={"detail": "An internal error occurred"})
+    # Manually add CORS headers so the browser can read the error response
+    origin = request.headers.get("origin", "")
+    headers = {}
+    if origin and origin in _cors_origins:
+        headers = {
+            "access-control-allow-origin": origin,
+            "access-control-allow-credentials": "true",
+        }
+    return JSONResponse(status_code=500, content={"detail": "An internal error occurred"}, headers=headers)
 
 
 @app.get("/")
