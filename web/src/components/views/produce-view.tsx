@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useAppStore } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import type { Project } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import { cn } from "@/lib/utils";
@@ -37,19 +38,17 @@ interface StagingStatus {
 }
 
 export function ProduceView() {
-  const {
-    currentProject,
-    productionRunId,
-    productionFormat,
-    setProductionRunId,
-    setProductionFormat,
-    setCurrentProject,
-    lucidboardCards,
-    setLucidboardCards,
-    setLucidboardSelectedId,
-    setLucidboardReferenceUrls,
-    clearGenStatuses,
-  } = useAppStore();
+  const currentProject = useAppStore(s => s.currentProject);
+  const productionRunId = useAppStore(s => s.productionRunId);
+  const productionFormat = useAppStore(s => s.productionFormat);
+  const setProductionRunId = useAppStore(s => s.setProductionRunId);
+  const setProductionFormat = useAppStore(s => s.setProductionFormat);
+  const setCurrentProject = useAppStore(s => s.setCurrentProject);
+  const lucidboardCards = useAppStore(useShallow(s => s.lucidboardCards));
+  const setLucidboardCards = useAppStore(s => s.setLucidboardCards);
+  const setLucidboardSelectedId = useAppStore(s => s.setLucidboardSelectedId);
+  const setLucidboardReferenceUrls = useAppStore(s => s.setLucidboardReferenceUrls);
+  const clearGenStatuses = useAppStore(s => s.clearGenStatuses);
 
   const [status, setStatus] = useState<StagingStatus | null>(null);
   const [isPolling, setIsPolling] = useState(false);
@@ -58,9 +57,10 @@ export function ProduceView() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isCheckingRuns, setIsCheckingRuns] = useState(false);
   const [stagingError, setStagingError] = useState<string | null>(null);
-  const [pollingInterval, setPollingInterval] = useState(2000);
   const [pipelineStuck, setPipelineStuck] = useState(false);
   const pollAttemptsRef = useRef(0);
+  const pollingIntervalRef = useRef(2000);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Clear lucidboard state when project changes to prevent stale cards
   const prevProjectRef = useRef(currentProject?.id);
@@ -138,7 +138,7 @@ export function ProduceView() {
     // Track attempts: slow down after 2 min (60 polls @ 2s), stop after 450 attempts
     pollAttemptsRef.current += 1;
     if (pollAttemptsRef.current === 60) {
-      setPollingInterval(5000);
+      pollingIntervalRef.current = 5000;
     }
     if (pollAttemptsRef.current >= 450) {
       setIsPolling(false);
@@ -167,27 +167,38 @@ export function ProduceView() {
     }
   }, [currentProject, productionRunId]);
 
-  // Reset poll state when a new run is started
+  // Reset poll state when a new run is started; clear any pending timer
   useEffect(() => {
     pollAttemptsRef.current = 0;
-    setPollingInterval(2000);
+    pollingIntervalRef.current = 2000;
     setPipelineStuck(false);
+    return () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    };
   }, [productionRunId]);
 
-  // Start polling when we have a run_id
+  // Start polling when we have a run_id — uses recursive setTimeout so each
+  // poll picks up the current pollingIntervalRef value without re-mounting.
   useEffect(() => {
     if (!productionRunId || !currentProject) return;
-
     setIsPolling(true);
-    pollStatus();
+    let active = true;
 
-    const interval = setInterval(() => {
-      pollStatus();
-    }, pollingInterval);
+    const poll = async () => {
+      if (!active) return;
+      await pollStatus();
+      if (active) {
+        timeoutRef.current = setTimeout(poll, pollingIntervalRef.current);
+      }
+    };
 
-    return () => clearInterval(interval);
+    poll();
+    return () => {
+      active = false;
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productionRunId, currentProject, pollStatus, pollingInterval]);
+  }, [productionRunId, currentProject?.id, pollStatus]);
 
   const cancelRun = useCallback(async () => {
     if (!currentProject || !productionRunId) return;
@@ -202,7 +213,7 @@ export function ProduceView() {
     setProductionFormat(null);
     setPipelineStuck(false);
     pollAttemptsRef.current = 0;
-    setPollingInterval(2000);
+    pollingIntervalRef.current = 2000;
   }, [currentProject, productionRunId, setProductionRunId, setProductionFormat]);
 
   // When staging completes, fetch prompts and normalize into cards

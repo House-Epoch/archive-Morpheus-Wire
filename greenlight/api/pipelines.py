@@ -34,6 +34,20 @@ from greenlight.core.storage_service import StorageService
 router = APIRouter()
 
 
+# ---------------------------------------------------------------------------
+# Module-level singleton — avoids re-instantiating StorageService per request
+# ---------------------------------------------------------------------------
+
+def _get_storage() -> StorageService:
+    """Lazy singleton for admin storage."""
+    global _storage_instance
+    if _storage_instance is None:
+        _storage_instance = _get_storage()
+    return _storage_instance
+
+_storage_instance: StorageService | None = None
+
+
 # =============================================================================
 # REQUEST / RESPONSE MODELS
 # =============================================================================
@@ -201,52 +215,6 @@ def _auto_checkpoint(project_id: str, pipeline_name: str) -> bool:
 # =============================================================================
 # STATUS ENDPOINTS
 # =============================================================================
-
-@router.get("/active")
-async def get_active_pipelines(user: UserContext = Depends(get_current_user)):
-    """Get all active (running) pipelines."""
-    dal = AsyncDAL(get_user_client(user.access_token))
-    runs = await dal.get_active_pipelines()
-
-    active = []
-    for run in runs:
-        if run.get("status") in ["initializing", "running"]:
-            active.append({
-                "id": run["id"],
-                "name": run.get("pipeline_type", ""),
-                "status": run.get("status"),
-                "progress": run.get("progress", 0),
-                "message": (run.get("logs", []) or [""])[-1] if run.get("logs") else "",
-                "current_stage": run.get("current_stage"),
-            })
-    return {"active_pipelines": active, "count": len(active)}
-
-
-@router.get("/all")
-async def get_all_pipelines(user: UserContext = Depends(get_current_user)):
-    """Get status of all tracked pipelines."""
-    dal = AsyncDAL(get_user_client(user.access_token))
-
-    result = await asyncio.to_thread(
-        lambda: dal.client.table("pipeline_runs")
-        .select("*")
-        .order("started_at", desc=True)
-        .limit(50)
-        .execute()
-    )
-    runs = result.data or []
-
-    pipelines = []
-    for run in runs:
-        pipelines.append({
-            "id": run["id"],
-            "name": run.get("pipeline_type", ""),
-            "status": run.get("status"),
-            "progress": run.get("progress", 0),
-            "message": (run.get("logs", []) or [""])[-1] if run.get("logs") else "",
-        })
-    return {"pipelines": pipelines, "count": len(pipelines)}
-
 
 @router.get("/status/{pipeline_id}")
 async def get_pipeline_status(
@@ -555,139 +523,6 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
 # REFERENCE IMAGE MANAGEMENT ENDPOINTS
 # =============================================================================
 
-@router.get("/references/{project_id}")
-async def list_references(
-    project_id: str,
-    user: UserContext = Depends(get_current_user),
-):
-    """List all reference images in a project."""
-    dal = AsyncDAL(get_user_client(user.access_token))
-    storage = StorageService(get_admin_client())
-
-    world_config = await dal.get_world_config(project_id)
-    if not (world_config.get("characters") or world_config.get("locations") or world_config.get("props")):
-        return {"success": False, "error": "No world_config found"}
-
-    ref_files = set(storage.list_files("references", project_id))
-    references = []
-
-    for entity_type, key in [("character", "characters"), ("location", "locations"), ("prop", "props")]:
-        for entity in world_config.get(key, []):
-            tag = entity.get("tag", "")
-            filename = f"{tag}.png"
-            has_ref = filename in ref_files
-            references.append({
-                "tag": tag,
-                "name": entity.get("name", ""),
-                "type": entity_type,
-                "has_reference": has_ref,
-                "url": storage.get_signed_url("references", f"{project_id}/{filename}") if has_ref else None,
-            })
-
-    return {
-        "success": True,
-        "references": references,
-        "total": len(references),
-        "generated": sum(1 for r in references if r["has_reference"]),
-    }
-
-
-@router.post("/references/{project_id}/regenerate/{tag}")
-async def regenerate_reference(
-    project_id: str,
-    tag: str,
-    user: UserContext = Depends(get_current_user),
-):
-    """Regenerate a single entity's reference image."""
-    from greenlight.pipelines.references import ReferencesPipeline
-
-    dal = AsyncDAL(get_user_client(user.access_token))
-    world_config = await dal.get_world_config(project_id)
-
-    entity_type = None
-    for etype, key in [("character", "characters"), ("location", "locations"), ("prop", "props")]:
-        for entity in world_config.get(key, []):
-            if entity.get("tag") == tag:
-                entity_type = etype
-                break
-        if entity_type:
-            break
-
-    if not entity_type:
-        return {"success": False, "error": f"Entity {tag} not found"}
-
-    ctx = PipelineContext(project_id, get_admin_client())
-    try:
-        await ctx.setup(needed=["world_bible/world_config.json"])
-        await ctx.download_all_references()
-
-        pipeline = ReferencesPipeline(project_path=ctx.project_path, image_model="flux_2_pro")
-        result = await pipeline.generate_single(entity_type, tag)
-
-        if result.get("success"):
-            await ctx.sync_reference_images()
-        return result
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-    finally:
-        await ctx.cleanup()
-
-
-@router.post("/references/{project_id}/generate")
-async def generate_single_reference(
-    project_id: str,
-    body: dict,
-    user: UserContext = Depends(get_current_user),
-):
-    """Generate a single entity's reference image."""
-    from greenlight.pipelines.references import ReferencesPipeline
-
-    dal = AsyncDAL(get_user_client(user.access_token))
-    storage = StorageService(get_admin_client())
-
-    tag = body.get("tag", "")
-    overwrite = body.get("overwrite", False)
-
-    if not tag:
-        return {"success": False, "error": "tag is required"}
-
-    world_config = await dal.get_world_config(project_id)
-
-    entity_type = None
-    for etype, key in [("character", "characters"), ("location", "locations"), ("prop", "props")]:
-        for entity in world_config.get(key, []):
-            if entity.get("tag") == tag:
-                entity_type = etype
-                break
-        if entity_type:
-            break
-
-    if not entity_type:
-        return {"success": False, "error": f"Entity {tag} not found"}
-
-    ref_files = set(storage.list_files("references", project_id))
-    filename = f"{tag}.png"
-    if filename in ref_files and not overwrite:
-        url = storage.get_signed_url("references", f"{project_id}/{filename}")
-        return {"success": True, "message": "Reference already exists", "url": url}
-
-    ctx = PipelineContext(project_id, get_admin_client())
-    try:
-        await ctx.setup(needed=["world_bible/world_config.json"])
-        await ctx.download_all_references()
-
-        pipeline = ReferencesPipeline(project_path=ctx.project_path, image_model="flux_2_pro")
-        result = await pipeline.generate_single(entity_type, tag)
-
-        if result.get("success"):
-            await ctx.sync_reference_images()
-        return result
-    except Exception as e:
-        return {"success": False, "error": str(e)}
-    finally:
-        await ctx.cleanup()
-
-
 @router.delete("/references/{project_id}/{tag}")
 async def delete_reference(
     project_id: str,
@@ -695,7 +530,7 @@ async def delete_reference(
     user: UserContext = Depends(get_current_user),
 ):
     """Delete a reference image."""
-    storage = StorageService(get_admin_client())
+    storage = _get_storage()
     try:
         storage.delete_image("references", f"{project_id}/{tag}.png")
         return {"success": True, "message": f"Deleted reference for {tag}"}
@@ -714,22 +549,23 @@ async def validate_pipeline_readiness(
 ):
     """Validate what pipelines can be run based on current project state."""
     dal = AsyncDAL(get_user_client(user.access_token))
-    storage = StorageService(get_admin_client())
+    storage = _get_storage()
 
     project = await dal.get_project(project_id)
     if not project:
         return {"project_exists": False, "pipelines": {}}
 
-    project_status = await dal.get_project_status(project_id)
+    # Fetch independent data in parallel
+    project_status, ingestion, ref_files, upload_files = await asyncio.gather(
+        dal.get_project_status(project_id),
+        dal.get_ingestion_data(project_id),
+        asyncio.to_thread(storage.list_files, "references", project_id),
+        asyncio.to_thread(storage.list_files, "uploads", project_id),
+    )
+
     has_world_config = project_status.get("has_world_config", False)
-
-    ingestion = await dal.get_ingestion_data(project_id)
     has_confirmed_entities = bool(ingestion.get("confirmed_entities"))
-
-    ref_files = storage.list_files("references", project_id)
     has_references = len(ref_files) > 0
-
-    upload_files = storage.list_files("uploads", project_id)
     has_uploads = len(upload_files) > 0
 
     pipelines = {

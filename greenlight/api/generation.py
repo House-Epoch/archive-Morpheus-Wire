@@ -27,6 +27,20 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# ---------------------------------------------------------------------------
+# Module-level singleton — avoids re-instantiating StorageService per request
+# ---------------------------------------------------------------------------
+
+def _get_storage() -> StorageService:
+    """Lazy singleton for admin storage."""
+    global _storage_instance
+    if _storage_instance is None:
+        _storage_instance = StorageService(get_admin_client())
+    return _storage_instance
+
+_storage_instance: StorageService | None = None
+
+
 # =============================================================================
 # MODELS
 # =============================================================================
@@ -130,7 +144,7 @@ async def generate_frame(
         raise HTTPException(status_code=404, detail="Project not found")
 
     admin_dal = AsyncDAL(get_admin_client())
-    storage = StorageService(get_admin_client())
+    storage = _get_storage()
 
     row = await admin_dal.get_staged_prompts(run_id)
     if not row:

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
 import { useAppStore } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import { fetchAPI, fetchAPIFormData, cn, API_BASE_URL } from "@/lib/utils";
 import { Globe, User, MapPin, Package, RefreshCw, ChevronDown, ChevronUp, Save, Edit2, Sparkles, Loader2, X, Info, ImageIcon, ZoomIn, ZoomOut, Upload, ArrowUpRight } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
@@ -137,7 +138,9 @@ function getTagColor(tag: string): string {
 }
 
 export function WorldView() {
-  const { currentProject, addPipelineProcess, pipelineProcesses } = useAppStore();
+  const currentProject = useAppStore(s => s.currentProject);
+  const addPipelineProcess = useAppStore(s => s.addPipelineProcess);
+  const pipelineProcesses = useAppStore(useShallow(s => s.pipelineProcesses));
   const [worldData, setWorldData] = useState<WorldData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -690,7 +693,8 @@ const EntityCard = memo(function EntityCard({
   onRefresh?: () => void;
   onSelect?: () => void;
 }) {
-  const { addPipelineProcess, updatePipelineProcess } = useAppStore();
+  const addPipelineProcess = useAppStore(s => s.addPipelineProcess);
+  const updatePipelineProcess = useAppStore(s => s.updatePipelineProcess);
   const [isGenerating, setIsGenerating] = useState(false);
   const [imageCacheBuster, setImageCacheBuster] = useState(Date.now());
   const [isUploading, setIsUploading] = useState(false);

@@ -16,6 +16,8 @@ import time
 
 logger = logging.getLogger(__name__)
 
+_log_tasks: set[asyncio.Task] = set()
+
 
 async def _fire_log(method, path, status_code, duration_ms, user_id, user_email, ip_address, user_agent, error_detail):
     """Insert a request log row in a background thread so the response isn't blocked."""
@@ -116,10 +118,14 @@ class RequestLoggingMiddleware:
                         break
 
                 # Fire-and-forget: don't block the response on the DB insert
-                asyncio.create_task(_fire_log(
+                if len(_log_tasks) > 500:
+                    return  # Skip logging under extreme load
+                task = asyncio.create_task(_fire_log(
                     method, path, status_code, duration_ms,
                     user_id, user_email, ip_address, user_agent, error_detail,
                 ))
+                _log_tasks.add(task)
+                task.add_done_callback(_log_tasks.discard)
             except Exception as log_err:
                 # Never let logging break the request
                 logger.debug(f"Request logging failed: {log_err}")

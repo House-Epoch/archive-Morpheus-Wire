@@ -133,7 +133,9 @@ export function PreviewPlayer({ config, onClose }: PreviewPlayerProps) {
           <img
             src={currentCard.imageUrl}
             alt={currentCard.label}
+            loading="eager"
             className="max-w-full max-h-full object-contain"
+            style={{ aspectRatio: '16 / 9' }}
           />
         )}
 

@@ -26,6 +26,20 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+# ---------------------------------------------------------------------------
+# Module-level singleton — avoids re-instantiating StorageService per request
+# ---------------------------------------------------------------------------
+
+def _get_storage() -> StorageService:
+    """Lazy singleton for admin storage."""
+    global _storage_instance
+    if _storage_instance is None:
+        _storage_instance = StorageService(get_admin_client())
+    return _storage_instance
+
+_storage_instance: StorageService | None = None
+
+
 # =============================================================================
 # Request / Response models
 # =============================================================================
@@ -436,37 +450,6 @@ async def regenerate_frame(
 
 
 # =============================================================================
-# PROMPTS
-# =============================================================================
-
-@router.get("/{project_id}/prompts")
-async def get_prompts(
-    project_id: str,
-    user: UserContext = Depends(get_current_user),
-) -> dict:
-    """Get storyboard prompts for a project."""
-    dal = _get_dal(user)
-    await _require_project(dal, project_id, user.user_id)
-    prompts = await dal.get_prompts(project_id)
-    return {"frames": prompts}
-
-
-# =============================================================================
-# DIALOGUES (Visual Script)
-# =============================================================================
-
-@router.get("/{project_id}/dialogues")
-async def get_dialogues(
-    project_id: str,
-    user: UserContext = Depends(get_current_user),
-) -> dict:
-    """Get the visual script (dialogue/scene data) for a project."""
-    dal = _get_dal(user)
-    await _require_project(dal, project_id, user.user_id)
-    return await dal.get_visual_script(project_id)
-
-
-# =============================================================================
 # REFERENCES
 # =============================================================================
 
@@ -520,7 +503,7 @@ async def upload_reference(
         png_bytes = buf.getvalue()
 
         # Upload to Supabase Storage
-        storage = StorageService()
+        storage = _get_storage()
         storage_path = await asyncio.to_thread(
             storage.upload_image, "references", project_id, f"{tag}_{uuid4().hex[:8]}.png", png_bytes,
         )
@@ -569,7 +552,7 @@ async def list_references(
     dal = _get_dal(user)
     await _require_project(dal, project_id, user.user_id)
 
-    storage = StorageService()
+    storage = _get_storage()
     all_files = await asyncio.to_thread(storage.list_files, "references", project_id)
 
     tag_lower = tag.lower()
@@ -589,10 +572,15 @@ async def list_references(
         if key_image_path is not None:
             break
 
+    # Generate all signed URLs in parallel to avoid sequential 100-200ms latency per file
+    async def _get_url(fname):
+        path = f"{project_id}/{fname}"
+        return fname, await asyncio.to_thread(storage.get_signed_url, "references", path)
+
+    url_results = await asyncio.gather(*[_get_url(f) for f in matching])
+
     images = []
-    for filename in matching:
-        storage_path = f"{project_id}/{filename}"
-        signed_url = await asyncio.to_thread(storage.get_signed_url, "references", storage_path)
+    for filename, signed_url in url_results:
         is_key = bool(key_image_path and filename in key_image_path)
         images.append({
             "path": signed_url or f"references/{project_id}/{filename}",
@@ -680,10 +668,10 @@ async def generate_reference(
 
     # Check if reference already exists (unless overwrite requested)
     if not body.overwrite:
-        storage = StorageService()
-        existing = storage.list_files("references", project_id)
+        storage = _get_storage()
+        existing = await asyncio.to_thread(storage.list_files, "references", project_id)
         if f"{body.tag}.png" in existing:
-            url = storage.get_signed_url("references", f"{project_id}/{body.tag}.png")
+            url = await asyncio.to_thread(storage.get_signed_url, "references", f"{project_id}/{body.tag}.png")
             return {"success": True, "message": "Reference already exists", "imagePath": url}
 
     ctx = PipelineContext(project_id, get_user_client(user.access_token))
@@ -705,9 +693,9 @@ async def generate_reference(
         await ctx.sync_reference_images()
 
         # Return signed URL for the generated image
-        storage = StorageService()
-        signed_url = storage.get_signed_url(
-            "references", f"{project_id}/{body.tag}.png"
+        storage = _get_storage()
+        signed_url = await asyncio.to_thread(
+            storage.get_signed_url, "references", f"{project_id}/{body.tag}.png"
         )
         return {"success": True, "imagePath": signed_url}
 
@@ -788,71 +776,3 @@ async def delete_checkpoint(
 # FRAME VERSIONS
 # =============================================================================
 
-@router.get("/{project_id}/storyboard/versions")
-async def get_frame_versions(
-    project_id: str,
-    user: UserContext = Depends(get_current_user),
-) -> dict:
-    """Get all frame versions for a project.
-
-    Returns a dict of { frame_id: [version, ...] } with signed image URLs.
-    """
-    dal = _get_dal(user)
-    await _require_project(dal, project_id, user.user_id)
-
-    versions = await dal.get_frame_versions(project_id)
-
-    # Group by frame_id
-    frames: dict[str, list] = {}
-    for v in versions:
-        fid = v.get("frame_id", "")
-        frames.setdefault(fid, []).append(v)
-
-    return {"frames": frames}
-
-
-@router.post("/{project_id}/storyboard/versions/restore")
-async def restore_frame_version(
-    project_id: str,
-    body: RestoreFrameVersionRequest,
-    user: UserContext = Depends(get_current_user),
-) -> dict:
-    """Restore a single frame to a previous version.
-
-    Downloads the version's image from storage and re-uploads it
-    as the current frame image.
-    """
-    dal = _get_dal(user)
-    await _require_project(dal, project_id, user.user_id)
-
-    if not body.frame_id or not body.version_id:
-        raise HTTPException(status_code=400, detail="frame_id and version_id are required")
-
-    # Find the version record
-    versions = await dal.get_frame_versions(project_id, body.frame_id)
-    version = None
-    for v in versions:
-        if v.get("id") == body.version_id:
-            version = v
-            break
-
-    if not version:
-        raise HTTPException(status_code=404, detail="Version not found")
-
-    storage_path = version.get("image_storage_path")
-    if not storage_path:
-        raise HTTPException(status_code=404, detail="Version image not found in storage")
-
-    try:
-        # Download the version image
-        storage = StorageService()
-        image_data = storage.download_image("checkpoints", storage_path)
-
-        # Re-upload as the current frame
-        clean_id = body.frame_id.strip("[]")
-        storage.upload_image("storyboard", project_id, f"{clean_id}.png", image_data)
-
-        return {"success": True, "message": f"Restored {body.frame_id} to version {version.get('version_number')}"}
-
-    except Exception as e:
-        return {"success": False, "error": str(e)}

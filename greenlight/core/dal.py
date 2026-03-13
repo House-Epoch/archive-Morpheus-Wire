@@ -616,67 +616,6 @@ class DAL:
         return {"success": True}
 
     # =========================================================================
-    # FRAME VERSIONS
-    # =========================================================================
-
-    def save_frame_version(
-        self, project_id: str, frame_id: str, image_data: bytes,
-        prompt: str = "", healing_notes: str = "",
-    ) -> dict:
-        """Save a new version of a frame."""
-        # Get current version count
-        result = (
-            self.client.table("frame_versions")
-            .select("version_number")
-            .eq("project_id", project_id)
-            .eq("frame_id", frame_id)
-            .order("version_number", desc=True)
-            .limit(1)
-            .execute()
-        )
-        next_version = (result.data[0]["version_number"] + 1) if result.data else 1
-
-        # Upload image to storage
-        filename = f"versions/{frame_id}_v{next_version}.png"
-        storage_path = self.storage.upload_image("checkpoints", project_id, filename, image_data)
-
-        # Insert version record
-        version_result = (
-            self.client.table("frame_versions")
-            .insert({
-                "project_id": project_id,
-                "frame_id": frame_id,
-                "version_number": next_version,
-                "image_storage_path": storage_path,
-                "prompt_snapshot": prompt,
-                "healing_notes": healing_notes,
-                "file_size_bytes": len(image_data),
-            })
-            .execute()
-        )
-        return version_result.data[0] if version_result.data else {}
-
-    def get_frame_versions(self, project_id: str, frame_id: str = None) -> list[dict]:
-        """Get frame versions, optionally filtered by frame_id."""
-        query = (
-            self.client.table("frame_versions")
-            .select("*")
-            .eq("project_id", project_id)
-        )
-        if frame_id:
-            query = query.eq("frame_id", frame_id)
-
-        result = query.order("created_at", desc=True).execute()
-        versions = result.data or []
-
-        # Add signed URLs
-        for v in versions:
-            if v.get("image_storage_path"):
-                v["image_url"] = self.storage.get_signed_url("checkpoints", v["image_storage_path"])
-
-        return versions
-
-    # =========================================================================
     # PIPELINE RUNS
     # =========================================================================
 
@@ -902,31 +841,6 @@ class DAL:
         return result.data or []
 
     # =========================================================================
-    # PRODUCTION MAPPINGS
-    # =========================================================================
-
-    def get_production_mapping(self, project_id: str) -> Optional[dict]:
-        """Get the CineProAgent/Lucidboard mapping for a project."""
-        return _safe_single(
-            self.client.table("production_mappings").select("*").eq("project_id", project_id)
-        )
-
-    def save_production_mapping(
-        self, project_id: str, cinepro_session_id: str = None, lucidboard_storyboard_id: str = None
-    ) -> bool:
-        """Upsert the production mapping for a project."""
-        data: dict = {"project_id": project_id, "updated_at": datetime.now().isoformat()}
-        if cinepro_session_id:
-            data["cinepro_session_id"] = cinepro_session_id
-        if lucidboard_storyboard_id:
-            data["lucidboard_storyboard_id"] = lucidboard_storyboard_id
-
-        self.client.table("production_mappings").upsert(
-            data, on_conflict="project_id"
-        ).execute()
-        return True
-
-    # =========================================================================
     # STAGED PROMPTS (CineProAgent output)
     # =========================================================================
 
@@ -953,18 +867,6 @@ class DAL:
             .select("*")
             .eq("production_run_id", run_id)
         )
-
-    def get_staged_prompts_by_project(self, project_id: str) -> Optional[dict]:
-        """Get the most recent staged prompts for a project."""
-        result = (
-            self.client.table("staged_prompts")
-            .select("*")
-            .eq("project_id", project_id)
-            .order("created_at", desc=True)
-            .limit(1)
-            .execute()
-        )
-        return result.data[0] if result.data else None
 
     def update_staged_prompt_item(
         self, run_id: str, item_path: str, updates: dict

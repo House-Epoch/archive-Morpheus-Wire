@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useAppStore } from "@/lib/store";
+import { useShallow } from "zustand/react/shallow";
 import { fetchAPI } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import {
@@ -66,7 +67,10 @@ interface ExportResult {
 }
 
 export function ExportView() {
-  const { currentProject, productionRunId, productionFormat, lucidboardCards } = useAppStore();
+  const currentProject = useAppStore(s => s.currentProject);
+  const productionRunId = useAppStore(s => s.productionRunId);
+  const productionFormat = useAppStore(s => s.productionFormat);
+  const lucidboardCards = useAppStore(useShallow(s => s.lucidboardCards));
 
   const [selectedFormat, setSelectedFormat] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);

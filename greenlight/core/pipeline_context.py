@@ -8,6 +8,7 @@ This adapter allows ALL existing pipeline code to run unchanged - they still
 use Path(project_path) for file I/O, but the path points to a temp directory.
 """
 
+import asyncio
 import json
 import shutil
 import tempfile
@@ -66,12 +67,8 @@ class PipelineContext:
         ]:
             (self.temp_dir / subdir).mkdir(parents=True, exist_ok=True)
 
-        if not needed:
-            return
-
-        # Download each needed file
-        for file_path in needed:
-            await self._download_file(file_path)
+        if needed:
+            await asyncio.gather(*[self._download_file(f) for f in needed])
 
     async def _download_file(self, relative_path: str):
         """Download a file from Supabase to the temp directory."""

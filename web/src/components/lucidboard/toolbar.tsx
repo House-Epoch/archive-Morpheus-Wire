@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import type { FormatConfig, GenerateFrameResponse } from "@/lib/lucidboard-types";
@@ -29,7 +30,7 @@ export function Toolbar({ projectId, runId, config, onPreview }: ToolbarProps) {
   const totalCount = lucidboardCards.length;
   const isComic = config.format === "comic";
 
-  const handleGenerateAll = async () => {
+  const handleGenerateAll = useCallback(async () => {
     if (lucidboardGeneratingAll) return;
     setLucidboardGeneratingAll(true);
 
@@ -131,7 +132,7 @@ export function Toolbar({ projectId, runId, config, onPreview }: ToolbarProps) {
         ...(errors > 0 ? { error: `${errors} of ${total} failed` } : {}),
       });
     }
-  };
+  }, [lucidboardCards, lucidboardGeneratingAll, setLucidboardGeneratingAll, setCardGenStatus, updateCardImageUrl, setLucidboardSelectedId, addPipelineProcess, updatePipelineProcess, projectId, runId, isComic, config.cardLabel]);
 
   const handleCancel = () => {
     setLucidboardGeneratingAll(false);

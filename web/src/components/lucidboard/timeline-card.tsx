@@ -173,6 +173,8 @@ export const TimelineClip = memo(function TimelineClip({
           <img
             src={thumbSrc}
             alt={card.label}
+            width={320}
+            height={180}
             onLoad={() => setThumbLoaded(true)}
             className={cn(
               "w-full h-full object-cover transition-opacity duration-150",

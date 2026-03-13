@@ -28,6 +28,20 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# ---------------------------------------------------------------------------
+# Module-level singleton — avoids re-instantiating StorageService per request
+# ---------------------------------------------------------------------------
+
+def _get_storage() -> StorageService:
+    """Lazy singleton for admin storage."""
+    global _storage_instance
+    if _storage_instance is None:
+        _storage_instance = _get_storage()
+    return _storage_instance
+
+_storage_instance: StorageService | None = None
+
+
 # =============================================================================
 # MODELS
 # =============================================================================
@@ -57,7 +71,7 @@ class PromptUpdateRequest(BaseModel):
 async def _run_staging(project_id: str, format: str, run_id: str):
     """Background task: run CineProAgent staging."""
     admin_dal = DAL(get_admin_client())
-    storage = StorageService(get_admin_client())
+    storage = _get_storage()
 
     logger.info(f"Staging started: project={project_id}, format={format}, run={run_id}")
 
@@ -106,23 +120,24 @@ async def produce(
     5. Returns run_id for status polling
     """
     dal = AsyncDAL(get_user_client(user.access_token))
-    storage = StorageService(get_admin_client())
+    storage = _get_storage()
 
     # Validate project exists
     project = await dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    # Validate required data
-    world_config = await dal.get_world_config(project_id)
+    # Fetch world_config and ref_files in parallel
+    world_config, ref_files = await asyncio.gather(
+        dal.get_world_config(project_id),
+        asyncio.to_thread(storage.list_files, "references", project_id),
+    )
+
     if not world_config.get("characters") and not world_config.get("locations"):
         raise HTTPException(
             status_code=400,
             detail="World config required. Run World Builder first."
         )
-
-    # Count references and entities
-    ref_files = storage.list_files("references", project_id)
     entity_count = (
         len(world_config.get("characters", []))
         + len(world_config.get("locations", []))
@@ -430,7 +445,7 @@ async def upload_frame_media(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    storage = StorageService(get_admin_client())
+    storage = _get_storage()
 
     # Build storage path
     safe_path = item_path.replace(".", "_")
@@ -496,32 +511,43 @@ async def get_confirmed_package(
     Assembles the data contract shape defined in DATA_CONTRACTS.md.
     """
     dal = AsyncDAL(get_user_client(user.access_token))
-    storage = StorageService(get_admin_client())
+    storage = _get_storage()
 
     project = await dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    world_config = await dal.get_world_config(project_id)
+    # Fetch world_config, ingestion, and ref_files in parallel
+    world_config, ingestion, ref_files_list = await asyncio.gather(
+        dal.get_world_config(project_id),
+        dal.get_ingestion_data(project_id),
+        asyncio.to_thread(storage.list_files, "references", project_id),
+    )
+
     if not world_config:
         raise HTTPException(status_code=400, detail="No world config found")
 
-    # Build references map with signed URLs
-    ref_files = set(storage.list_files("references", project_id))
-    references = {}
-    for key in ["characters", "locations", "props"]:
-        for entity in world_config.get(key, []):
-            tag = entity.get("tag", "")
-            filename = f"{tag}.png"
-            if filename in ref_files:
-                references[tag] = {
-                    "image_url": storage.get_signed_url("references", f"{project_id}/{filename}"),
-                    "source": "generated",
-                }
-
-    # Get script/pitch content
-    ingestion = await dal.get_ingestion_data(project_id)
+    ref_files = set(ref_files_list)
     script_content = ingestion.get("source_text", "")
+
+    # Build references map with signed URLs (get_signed_url is sync — wrap each)
+    entity_tags_with_refs = [
+        (entity.get("tag", ""), f"{entity.get('tag', '')}.png")
+        for key in ["characters", "locations", "props"]
+        for entity in world_config.get(key, [])
+        if f"{entity.get('tag', '')}.png" in ref_files
+    ]
+
+    async def _get_ref_url(tag, filename):
+        url = await asyncio.to_thread(storage.get_signed_url, "references", f"{project_id}/{filename}")
+        return tag, url
+
+    url_results = await asyncio.gather(*[_get_ref_url(t, f) for t, f in entity_tags_with_refs])
+
+    references = {
+        tag: {"image_url": url, "source": "generated"}
+        for tag, url in url_results
+    }
 
     return {
         "project_id": project_id,

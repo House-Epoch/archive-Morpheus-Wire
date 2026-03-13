@@ -15,6 +15,10 @@ interface ImageViewerProps {
   config: FormatConfig;
 }
 
+const ACTIVE_STYLE = { backgroundColor: "#39FF14" } as const;
+const GREEN_BORDER_STYLE = { borderColor: "#39FF14", color: "#39FF14" } as const;
+const GREEN_BG_STYLE = { backgroundColor: "#39FF14", color: "#000" } as const;
+
 export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps) {
   const {
     lucidboardGenStatus,
@@ -59,7 +63,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
 
   const handleImgLoad = useCallback(() => setImgLoaded(true), []);
 
-  const handleGenerate = async () => {
+  const handleGenerate = useCallback(async () => {
     const flushFn = (window as unknown as Record<string, unknown>).__lucidboard_flush_prompt;
     if (typeof flushFn === "function") (flushFn as () => void)();
     await new Promise((r) => setTimeout(r, 100));
@@ -102,9 +106,9 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
         error: err instanceof Error ? err.message : "Generation failed",
       });
     }
-  };
+  }, [card.id, card.itemPath, projectId, runId, isComic, setCardGenStatus, updateCardImageUrl]);
 
-  const handleGenerateVideo = async () => {
+  const handleGenerateVideo = useCallback(async () => {
     if (!card.imageUrl) return;
 
     const processId = `video-gen-${card.id}-${Date.now()}`;
@@ -170,7 +174,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     } finally {
       setIsGeneratingVideo(false);
     }
-  };
+  }, [card.id, card.imageUrl, card.itemPath, card.label, card.duration, card.imagePrompt, card.videoPrompt, card.soundPrompt, projectId, runId, addPipelineProcess, updatePipelineProcess, updateCardVideoUrl]);
 
   // ── Error: no image ──
   if (isError && !card.imageUrl) {
@@ -241,7 +245,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
                 "flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium transition-colors",
                 viewMode === "image" ? "text-black" : "text-zinc-400 hover:text-white"
               )}
-              style={viewMode === "image" ? { backgroundColor: "#39FF14" } : undefined}
+              style={viewMode === "image" ? ACTIVE_STYLE : undefined}
             >
               <ImageIcon className="h-3 w-3" />
               Image
@@ -252,7 +256,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
                 "flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium transition-colors",
                 viewMode === "video" ? "text-black" : "text-zinc-400 hover:text-white"
               )}
-              style={viewMode === "video" ? { backgroundColor: "#39FF14" } : undefined}
+              style={viewMode === "video" ? ACTIVE_STYLE : undefined}
             >
               <Film className="h-3 w-3" />
               Video
@@ -265,11 +269,13 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
           <video
             key={card.videoUrl!}
             src={card.videoUrl!}
+            poster={card.imageUrl || undefined}
             autoPlay
             loop
             muted
             controls
             className="w-full h-full object-contain"
+            style={{ aspectRatio: '16 / 9' }}
           />
         ) : (
           <>
@@ -287,11 +293,11 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
                 "w-full h-full object-contain transition-opacity duration-200",
                 imgLoaded ? "opacity-100" : "opacity-0"
               )}
+              style={{ aspectRatio: '16 / 9' }}
             />
           </>
         )}
 
-        {/* Hover overlay */}
         {/* Hover overlay */}
         {!isWorking && (
           <div className={cn(
@@ -313,7 +319,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
                 <button
                   onClick={() => setShowExtendModal(true)}
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors border"
-                  style={{ borderColor: "#39FF14", color: "#39FF14" }}
+                  style={GREEN_BORDER_STYLE}
                 >
                   <Film className="h-4 w-4" />
                   Extend Video
@@ -334,7 +340,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
                     onClick={handleGenerateVideo}
                     disabled={isGeneratingVideo}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-60"
-                    style={{ backgroundColor: "#39FF14", color: "#000" }}
+                    style={GREEN_BG_STYLE}
                   >
                     {isGeneratingVideo ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
