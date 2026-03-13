@@ -10,6 +10,8 @@ The produce endpoint launches staging as a background task.
 
 import asyncio
 import logging
+import traceback
+from datetime import datetime, timezone, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -57,13 +59,30 @@ async def _run_staging(project_id: str, format: str, run_id: str):
     admin_dal = DAL(get_admin_client())
     storage = StorageService(get_admin_client())
 
-    await stage_project(
-        project_id=project_id,
-        format=format,
-        run_id=run_id,
-        dal=admin_dal,
-        storage=storage,
-    )
+    logger.info(f"Staging started: project={project_id}, format={format}, run={run_id}")
+
+    try:
+        await asyncio.wait_for(
+            stage_project(
+                project_id=project_id,
+                format=format,
+                run_id=run_id,
+                dal=admin_dal,
+                storage=storage,
+            ),
+            timeout=600,
+        )
+        logger.info(f"Staging complete: project={project_id}, run={run_id}")
+    except asyncio.TimeoutError:
+        logger.error(f"Staging timed out: project={project_id}, run={run_id}")
+        admin_dal.add_production_log(run_id, "ERROR: Staging timed out after 10 minutes")
+        admin_dal.complete_production_run(run_id, error="Staging timed out after 10 minutes")
+    except Exception:
+        logger.error(
+            f"Staging failed: project={project_id}, run={run_id}\n{traceback.format_exc()}"
+        )
+        admin_dal.add_production_log(run_id, f"ERROR: Unhandled exception in staging")
+        admin_dal.complete_production_run(run_id, error="Staging failed unexpectedly")
 
 
 # =============================================================================
@@ -165,6 +184,24 @@ async def get_staging_status(
     if not status:
         raise HTTPException(status_code=404, detail="Production run not found")
 
+    # Auto-detect stuck runs: if in-progress for > 15 min, mark as error
+    if status.get("status") in ("staging", "initializing"):
+        ts_str = status.get("started_at") or status.get("created_at")
+        if ts_str:
+            try:
+                ts = datetime.fromisoformat(ts_str)
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                if datetime.now(timezone.utc) - ts > timedelta(minutes=15):
+                    timeout_msg = "Run timed out — no progress for 15 minutes"
+                    admin_dal = AsyncDAL(get_admin_client())
+                    await admin_dal.cancel_production_run(run_id, timeout_msg)
+                    status["status"] = "error"
+                    status["error"] = timeout_msg
+                    logger.warning(f"Auto-cancelled stuck run: project={project_id}, run={run_id}")
+            except (ValueError, TypeError):
+                pass
+
     return {
         "run_id": run_id,
         "status": status.get("status", "unknown"),
@@ -178,6 +215,26 @@ async def get_staging_status(
         "error": status.get("error"),
         "logs": status.get("logs", []),
     }
+
+
+@router.post("/{project_id}/produce/{run_id}/cancel")
+async def cancel_production_run(
+    project_id: str,
+    run_id: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """Cancel a production run, marking it as errored. Lets users unstick locked runs."""
+    dal = AsyncDAL(get_user_client(user.access_token))
+
+    project = await dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    admin_dal = AsyncDAL(get_admin_client())
+    await admin_dal.cancel_production_run(run_id, "Cancelled by user")
+
+    logger.info(f"Production run cancelled by user: project={project_id}, run={run_id}")
+    return {"success": True, "run_id": run_id}
 
 
 @router.get("/{project_id}/produce/{run_id}/prompts")

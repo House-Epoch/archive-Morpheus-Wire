@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useAppStore } from "@/lib/store";
 import type { Project } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
@@ -16,6 +16,7 @@ import {
   Video,
   Image as ImageIcon,
   RefreshCw,
+  X,
 } from "lucide-react";
 import { FormatPickerModal } from "@/components/modals/format-picker-modal";
 import { Lucidboard } from "@/components/lucidboard/lucidboard";
@@ -55,6 +56,9 @@ export function ProduceView() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isCheckingRuns, setIsCheckingRuns] = useState(false);
   const [stagingError, setStagingError] = useState<string | null>(null);
+  const [pollingInterval, setPollingInterval] = useState(2000);
+  const [pipelineStuck, setPipelineStuck] = useState(false);
+  const pollAttemptsRef = useRef(0);
 
   // Refresh project metadata on mount to ensure has_pitch / has_world_config are current
   useEffect(() => {
@@ -117,6 +121,17 @@ export function ProduceView() {
   const pollStatus = useCallback(async () => {
     if (!currentProject || !productionRunId) return;
 
+    // Track attempts: slow down after 2 min (60 polls @ 2s), stop after 450 attempts
+    pollAttemptsRef.current += 1;
+    if (pollAttemptsRef.current === 60) {
+      setPollingInterval(5000);
+    }
+    if (pollAttemptsRef.current >= 450) {
+      setIsPolling(false);
+      setPipelineStuck(true);
+      return;
+    }
+
     try {
       const data = await fetchAPI<StagingStatus>(
         `/api/projects/${currentProject.id}/produce/${productionRunId}/status`
@@ -138,6 +153,13 @@ export function ProduceView() {
     }
   }, [currentProject, productionRunId]);
 
+  // Reset poll state when a new run is started
+  useEffect(() => {
+    pollAttemptsRef.current = 0;
+    setPollingInterval(2000);
+    setPipelineStuck(false);
+  }, [productionRunId]);
+
   // Start polling when we have a run_id
   useEffect(() => {
     if (!productionRunId || !currentProject) return;
@@ -147,10 +169,27 @@ export function ProduceView() {
 
     const interval = setInterval(() => {
       pollStatus();
-    }, 2000);
+    }, pollingInterval);
 
     return () => clearInterval(interval);
-  }, [productionRunId, currentProject, pollStatus]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productionRunId, currentProject, pollStatus, pollingInterval]);
+
+  const cancelRun = useCallback(async () => {
+    if (!currentProject || !productionRunId) return;
+    try {
+      await fetchAPI(`/api/projects/${currentProject.id}/produce/${productionRunId}/cancel`, {
+        method: "POST",
+      });
+    } catch {
+      // ignore cancel errors — we clear the run client-side regardless
+    }
+    setProductionRunId(null);
+    setProductionFormat(null);
+    setPipelineStuck(false);
+    pollAttemptsRef.current = 0;
+    setPollingInterval(2000);
+  }, [currentProject, productionRunId, setProductionRunId, setProductionFormat]);
 
   // When staging completes, fetch prompts and normalize into cards
   const isComplete = status?.status === "staged" || status?.status === "complete";
@@ -466,6 +505,13 @@ export function ProduceView() {
           </div>
         )}
 
+        {/* Pipeline stuck warning */}
+        {pipelineStuck && (
+          <div className="p-3 bg-yellow-500/10 border border-yellow-500/30 rounded-lg text-sm text-yellow-400">
+            Pipeline appears stuck. You can cancel and retry.
+          </div>
+        )}
+
         {/* Actions */}
         <div className="flex gap-3">
           {isError && (
@@ -479,6 +525,15 @@ export function ProduceView() {
             >
               <RefreshCw className="h-4 w-4" />
               Try Again
+            </button>
+          )}
+          {(isRunning || pipelineStuck) && (
+            <button
+              onClick={cancelRun}
+              className="flex items-center gap-2 px-4 py-2 bg-destructive/10 border border-destructive/30 text-destructive rounded-lg hover:bg-destructive/20 transition-colors text-sm"
+            >
+              <X className="h-4 w-4" />
+              Cancel Run
             </button>
           )}
         </div>

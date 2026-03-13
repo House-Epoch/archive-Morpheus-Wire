@@ -864,6 +864,15 @@ class DAL:
         self.client.table("production_runs").update(updates).eq("id", run_id).execute()
         return True
 
+    def cancel_production_run(self, run_id: str, reason: str) -> bool:
+        """Mark a production run as cancelled (error status with reason)."""
+        self.client.table("production_runs").update({
+            "status": "error",
+            "error": reason,
+            "completed_at": datetime.now().isoformat(),
+        }).eq("id", run_id).execute()
+        return True
+
     def get_production_runs(self, project_id: str) -> list[dict]:
         """Get all production runs for a project."""
         result = (

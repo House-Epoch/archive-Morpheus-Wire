@@ -21,6 +21,11 @@ from greenlight.core.storage_service import StorageService
 logger = logging.getLogger(__name__)
 
 
+class LLMTimeoutError(Exception):
+    """Raised when an LLM call exceeds the per-call timeout."""
+    pass
+
+
 # =============================================================================
 # CAMERA NOTATION REFERENCE
 # =============================================================================
@@ -354,12 +359,18 @@ async def run_staging(
     )
 
     try:
-        response = await llm.generate(
-            prompt=user_prompt,
-            system_prompt=STAGING_SYSTEM_PROMPT,
-            max_tokens=16000,
-            temperature=0.7,
-        )
+        try:
+            response = await asyncio.wait_for(
+                llm.generate(
+                    prompt=user_prompt,
+                    system_prompt=STAGING_SYSTEM_PROMPT,
+                    max_tokens=16000,
+                    temperature=0.7,
+                ),
+                timeout=300,
+            )
+        except asyncio.TimeoutError:
+            raise LLMTimeoutError("LLM call timed out after 5 minutes")
 
         scene_graph = extract_json(response)
         if not scene_graph:
@@ -376,6 +387,8 @@ async def run_staging(
 
         return scene_graph
 
+    except LLMTimeoutError:
+        raise
     except Exception as e:
         logger.error(f"Staging failed: {e}, using fallback scene graph")
         dal.add_production_log(run_id, f"Staging LLM failed ({e}), using fallback")
