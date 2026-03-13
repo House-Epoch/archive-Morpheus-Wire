@@ -46,7 +46,7 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
   }, [selectNextCard, selectPrevCard]);
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
+    <div className="h-full flex flex-col overflow-hidden">
       {/* TOP: Toolbar */}
       <Toolbar
         projectId={projectId}

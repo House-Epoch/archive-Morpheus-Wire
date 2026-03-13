@@ -62,6 +62,7 @@ export interface TimelineCard {
   duration?: string;
   trimIn?: number;   // seconds trimmed from start (visual only)
   trimOut?: number;  // seconds trimmed from end (visual only)
+  videoUrl?: string | null;
 }
 
 // Generation state

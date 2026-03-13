@@ -5,7 +5,7 @@ import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import type { TimelineCard, FormatConfig, GenerateFrameResponse } from "@/lib/lucidboard-types";
 import { cn } from "@/lib/utils";
-import { ImageIcon, Loader2, RefreshCw, AlertCircle, Sparkles } from "lucide-react";
+import { ImageIcon, Loader2, RefreshCw, AlertCircle, Sparkles, Film } from "lucide-react";
 
 interface ImageViewerProps {
   card: TimelineCard;
@@ -19,6 +19,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     lucidboardGenStatus,
     setCardGenStatus,
     updateCardImageUrl,
+    updateCardVideoUrl,
   } = useAppStore();
 
   const genStatus = lucidboardGenStatus[card.id];
@@ -28,6 +29,9 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
   const isError = genStatus?.state === "error";
   const isWorking = isGenerating || isPrestaging || isRefining;
   const isComic = config.format === "comic";
+  const isVideo = config.format === "video";
+
+  const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
 
   const [imgLoaded, setImgLoaded] = useState(false);
   const prevUrlRef = useRef(card.imageUrl);
@@ -88,6 +92,35 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
         state: "error",
         error: err instanceof Error ? err.message : "Generation failed",
       });
+    }
+  };
+
+  const handleGenerateVideo = async () => {
+    if (!card.imageUrl) return;
+    try {
+      setIsGeneratingVideo(true);
+      const durationSecs = card.duration
+        ? parseFloat(card.duration.match(/^(\d+(?:\.\d+)?)/)?.[1] || "4")
+        : 4;
+      await fetchAPI(
+        `/api/projects/${projectId}/produce/${runId}/generate-video`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            item_path: card.itemPath,
+            image_context: card.imagePrompt,
+            motion_direction: card.videoPrompt || "",
+            audio_direction: card.soundPrompt || "",
+            source_frame: card.imageUrl,
+            duration_seconds: durationSecs,
+          }),
+        }
+      );
+      updateCardVideoUrl(card.id, card.imageUrl); // placeholder until API returns video_url
+    } catch (err) {
+      console.error("Video generation failed:", err);
+    } finally {
+      setIsGeneratingVideo(false);
     }
   };
 
@@ -186,7 +219,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
       {/* Hover overlay with re-generate (only when not working) */}
       {!isWorking && (
         <div className={cn(
-          "absolute inset-0 bg-background/60 flex items-center justify-center",
+          "absolute inset-0 bg-background/60 flex flex-col items-center justify-center gap-2",
           "opacity-0 group-hover:opacity-100 transition-opacity"
         )}>
           <button
@@ -197,6 +230,21 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
             <RefreshCw className="h-4 w-4" />
             Re-generate
           </button>
+          {isVideo && (
+            <button
+              onClick={handleGenerateVideo}
+              disabled={isGeneratingVideo}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors disabled:opacity-60"
+              style={{ backgroundColor: "#39FF14", color: "#000" }}
+            >
+              {isGeneratingVideo ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Film className="h-4 w-4" />
+              )}
+              {isGeneratingVideo ? "Generating..." : "Generate Video"}
+            </button>
+          )}
         </div>
       )}
 

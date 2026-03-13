@@ -9,6 +9,8 @@ import { Loader2, AlertCircle, Trash2 } from "lucide-react";
 export const PX_PER_SECOND = 50;
 export const MIN_CLIP_WIDTH = 100;
 export const CLIP_HEIGHT = 76;
+const MIN_ACTIVE_PX = 1 * PX_PER_SECOND;   // 1s minimum
+const MAX_ACTIVE_PX = 15 * PX_PER_SECOND;  // 15s maximum
 
 export function parseDurationSeconds(duration?: string): number {
   if (!duration) return 4;
@@ -93,6 +95,10 @@ export const TimelineClip = memo(function TimelineClip({
   const [trimInPx, setTrimInPx] = useState(0);
   const [trimOutPx, setTrimOutPx] = useState(0);
 
+  // Display width accounts for extension (trimOutPx < 0 extends rightward)
+  const displayWidth = fullWidth - trimOutPx;
+  const activeSecs = (fullWidth - trimInPx - trimOutPx) / PX_PER_SECOND;
+
   const thumbSrc = card.imageUrl ? getThumbnailUrl(card.imageUrl, 320, 180) : null;
   const [thumbLoaded, setThumbLoaded] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -107,18 +113,27 @@ export const TimelineClip = memo(function TimelineClip({
 
   const handleLeftDrag = useCallback(
     (deltaPx: number) => {
-      setTrimInPx((prev) =>
-        Math.max(0, Math.min(fullWidth - trimOutPx - 20, prev + deltaPx))
-      );
+      setTrimInPx((prev) => {
+        const next = prev + deltaPx;
+        // active = fullWidth - next - trimOutPx, clamped to [MIN, MAX]
+        const maxTrimIn = fullWidth - trimOutPx - MIN_ACTIVE_PX;
+        const minTrimIn = Math.max(0, fullWidth - trimOutPx - MAX_ACTIVE_PX);
+        return Math.max(minTrimIn, Math.min(maxTrimIn, next));
+      });
     },
     [fullWidth, trimOutPx]
   );
 
   const handleRightDrag = useCallback(
     (deltaPx: number) => {
-      setTrimOutPx((prev) =>
-        Math.max(0, Math.min(fullWidth - trimInPx - 20, prev - deltaPx))
-      );
+      setTrimOutPx((prev) => {
+        const next = prev - deltaPx;
+        // active = fullWidth - trimInPx - next, clamped to [MIN, MAX]
+        // next = fullWidth - trimInPx - active
+        const minTrimOut = fullWidth - trimInPx - MAX_ACTIVE_PX; // may be negative (extension)
+        const maxTrimOut = fullWidth - trimInPx - MIN_ACTIVE_PX;
+        return Math.max(minTrimOut, Math.min(maxTrimOut, next));
+      });
     },
     [fullWidth, trimInPx]
   );
@@ -139,7 +154,7 @@ export const TimelineClip = memo(function TimelineClip({
   return (
     <div
       className="relative flex-shrink-0"
-      style={{ width: fullWidth }}
+      style={{ width: displayWidth }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
@@ -219,7 +234,7 @@ export const TimelineClip = memo(function TimelineClip({
 
         {/* Duration badge — bottom-right */}
         <div className="absolute bottom-1 right-1 bg-black/75 rounded px-1 py-0.5 pointer-events-none">
-          <span className="text-[9px] font-mono text-white/50">{card.duration || "4s"}</span>
+          <span className="text-[9px] font-mono text-white/50">{activeSecs.toFixed(1)}s</span>
         </div>
 
         {/* Delete — top-right on hover */}

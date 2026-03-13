@@ -146,6 +146,7 @@ interface AppState extends PersistedState {
   lucidboardCards: TimelineCard[];
   setLucidboardCards: (cards: TimelineCard[]) => void;
   updateCardImageUrl: (cardId: string, imageUrl: string, modelUsed?: string) => void;
+  updateCardVideoUrl: (cardId: string, videoUrl: string) => void;
   updateCardPrompt: (cardId: string, newPrompt: string) => void;
   lucidboardSelectedId: string | null;
   setLucidboardSelectedId: (id: string | null) => void;
@@ -358,6 +359,11 @@ export const useAppStore = create<AppState>()(
           c.id === cardId
             ? { ...c, imageUrl, generatedAt: new Date().toISOString(), modelUsed: modelUsed || c.modelUsed }
             : c
+        ),
+      })),
+      updateCardVideoUrl: (cardId, videoUrl) => set((state) => ({
+        lucidboardCards: state.lucidboardCards.map((c) =>
+          c.id === cardId ? { ...c, videoUrl } : c
         ),
       })),
       updateCardPrompt: (cardId, newPrompt) => set((state) => ({
