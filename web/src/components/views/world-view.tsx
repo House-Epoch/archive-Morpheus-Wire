@@ -176,6 +176,27 @@ export function WorldView() {
   // Track logs we've already added to avoid duplicates during polling
   const [processedLogs, setProcessedLogs] = useState<Set<string>>(new Set());
 
+  const entities = useMemo(() => {
+    if (!worldData) return [];
+    switch (activeTab) {
+      case "characters": return worldData.characters || [];
+      case "locations": return worldData.locations || [];
+      case "props": return worldData.props || [];
+      default: return [];
+    }
+  }, [worldData, activeTab]);
+
+  const counts = useMemo(() => ({
+    characters: worldData?.characters?.length || 0,
+    locations: worldData?.locations?.length || 0,
+    props: worldData?.props?.length || 0,
+  }), [worldData]);
+
+  const handleSelectEntity = useCallback((entity: WorldEntity) => {
+    setSelectedEntity(entity);
+    setSelectedEntityTabType(activeTab);
+  }, [activeTab]);
+
   const handleGenerateAll = async () => {
     if (!currentProject || generatingAll) return;
 
@@ -408,27 +429,6 @@ export function WorldView() {
       </div>
     );
   }
-
-  const entities = useMemo(() => {
-    if (!worldData) return [];
-    switch (activeTab) {
-      case "characters": return worldData.characters || [];
-      case "locations": return worldData.locations || [];
-      case "props": return worldData.props || [];
-      default: return [];
-    }
-  }, [worldData, activeTab]);
-
-  const counts = useMemo(() => ({
-    characters: worldData?.characters?.length || 0,
-    locations: worldData?.locations?.length || 0,
-    props: worldData?.props?.length || 0,
-  }), [worldData]);
-
-  const handleSelectEntity = useCallback((entity: WorldEntity) => {
-    setSelectedEntity(entity);
-    setSelectedEntityTabType(activeTab);
-  }, [activeTab]);
 
   // Show full-page entity detail view when an entity is selected
   if (selectedEntity) {
