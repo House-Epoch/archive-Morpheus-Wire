@@ -75,6 +75,9 @@ interface PersistedState {
 
   // Session metadata
   lastSessionTime: string | null;
+
+  // Onboarding
+  onboardingComplete: boolean;
 }
 
 interface AppState extends PersistedState {
@@ -170,6 +173,9 @@ interface AppState extends PersistedState {
   _hasHydrated: boolean;
   setHasHydrated: (hydrated: boolean) => void;
 
+  // Onboarding
+  setOnboardingComplete: (complete: boolean) => void;
+
   // Session management
   updateLastSessionTime: () => void;
   clearSession: () => void;
@@ -180,9 +186,10 @@ export const useAppStore = create<AppState>()(
     (set, get) => ({
       // Persisted state defaults
       lastProjectId: null,
-      workspaceMode: "world",
+      workspaceMode: "write",
       sidebarOpen: true,
       lastSessionTime: null,
+      onboardingComplete: false,
 
       // Hydration state
       _hasHydrated: false,
@@ -386,6 +393,9 @@ export const useAppStore = create<AppState>()(
       isConnected: false,
       setIsConnected: (connected) => set({ isConnected: connected }),
 
+      // Onboarding
+      setOnboardingComplete: (complete) => set({ onboardingComplete: complete }),
+
       // Session management
       updateLastSessionTime: () => set({ lastSessionTime: new Date().toISOString() }),
       clearSession: () => set({
@@ -395,7 +405,7 @@ export const useAppStore = create<AppState>()(
         lastProjectId: null,
         currentProject: null,
         projectId: "",
-        workspaceMode: "world",
+        workspaceMode: "write",
         pipelineProcesses: [],
         pipelineLogs: [],
       }),
@@ -409,6 +419,7 @@ export const useAppStore = create<AppState>()(
         workspaceMode: state.workspaceMode,
         sidebarOpen: state.sidebarOpen,
         lastSessionTime: state.lastSessionTime,
+        onboardingComplete: state.onboardingComplete,
         // Persist pipeline processes so they survive refresh
         pipelineProcesses: state.pipelineProcesses.map(p => ({
           ...p,
@@ -424,9 +435,13 @@ export const useAppStore = create<AppState>()(
       }),
       onRehydrateStorage: () => (state) => {
         state?.setHasHydrated(true);
-        // If persisted workspaceMode was "progress" (removed), default to "world"
+        // If persisted workspaceMode was "progress" (removed), default to "write"
         if (state && (state.workspaceMode as string) === "progress") {
-          state.workspaceMode = "world";
+          state.workspaceMode = "write";
+        }
+        // New users (no prior project) always start on 'write'
+        if (state && !state.lastProjectId) {
+          state.workspaceMode = "write";
         }
         // Restore Date objects from ISO strings after rehydration
         if (state?.pipelineProcesses) {

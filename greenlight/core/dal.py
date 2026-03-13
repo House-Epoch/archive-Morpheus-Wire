@@ -5,6 +5,7 @@ Replaces all filesystem JSON read/write operations with Supabase database calls.
 Each method maps 1:1 to a previous filesystem operation in the API layer.
 """
 
+import asyncio
 import json
 from datetime import datetime
 from typing import Optional
@@ -966,3 +967,33 @@ class DAL:
             "updated_at": datetime.now().isoformat(),
         }).eq("production_run_id", run_id).execute()
         return True
+
+
+class AsyncDAL:
+    """Async wrapper around DAL.
+
+    Every public DAL method becomes a coroutine that runs the underlying
+    synchronous Supabase call in a thread pool via asyncio.to_thread().
+    This prevents blocking the FastAPI event loop.
+
+    Usage:
+        dal = AsyncDAL(client)
+        project = await dal.get_project(project_id)
+
+    The sync DAL is still available for callbacks and scripts:
+        dal = DAL(client)
+    """
+
+    def __init__(self, client: Client):
+        self._dal = DAL(client)
+        # Expose client and storage for code that accesses them directly
+        self.client = self._dal.client
+        self.storage = self._dal.storage
+
+    def __getattr__(self, name: str):
+        attr = getattr(self._dal, name)
+        if callable(attr):
+            async def _async_wrapper(*args, **kwargs):
+                return await asyncio.to_thread(attr, *args, **kwargs)
+            return _async_wrapper
+        return attr

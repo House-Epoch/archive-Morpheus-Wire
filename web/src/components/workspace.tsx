@@ -8,12 +8,20 @@ import { ProjectCardsView } from "./views/project-cards-view";
 import { NewProjectModal, IngestionModal, EntityConfirmationModal } from "./modals";
 import { TabLandingPage } from "./tab-landing-page";
 import { ErrorBoundary } from "./error-boundary";
+import { OnboardingTour } from "./onboarding-tour";
+import { cn } from "@/lib/utils";
 
 export function Workspace() {
-  const { workspaceMode, currentProject } = useAppStore();
+  const { workspaceMode, currentProject, onboardingComplete } = useAppStore();
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [ingestionOpen, setIngestionOpen] = useState(false);
   const [entityConfirmOpen, setEntityConfirmOpen] = useState(false);
+
+  // Track which modes have been visited so we mount them lazily and keep them alive.
+  // Hiding with CSS (display:none via "hidden") instead of unmounting preserves
+  // in-flight fetches and component state when the user switches tabs.
+  const [mountedModes, setMountedModes] = useState<Set<string>>(() => new Set([workspaceMode]));
+  const prevProjectIdRef = useRef(currentProject?.id);
 
   // Listen for ingestion modal open events from landing pages
   useEffect(() => {
@@ -22,19 +30,28 @@ export function Workspace() {
     return () => window.removeEventListener("greenlight:open-ingestion", handleOpenIngestion);
   }, []);
 
-  // Increment key every time we switch TO a view so it remounts fresh
-  // This ensures WorldView refetches data when returning from Progress
-  const viewKeyRef = useRef(0);
-  const prevModeRef = useRef(workspaceMode);
-  if (prevModeRef.current !== workspaceMode) {
-    prevModeRef.current = workspaceMode;
-    viewKeyRef.current += 1;
-  }
+  // Add each mode to the mounted set the first time it's visited
+  useEffect(() => {
+    setMountedModes(prev => {
+      if (prev.has(workspaceMode)) return prev;
+      const next = new Set(prev);
+      next.add(workspaceMode);
+      return next;
+    });
+  }, [workspaceMode]);
+
+  // When project changes, reset mounted modes so views start fresh for the new project
+  useEffect(() => {
+    if (prevProjectIdRef.current !== currentProject?.id) {
+      prevProjectIdRef.current = currentProject?.id;
+      setMountedModes(new Set([workspaceMode]));
+    }
+  }, [currentProject?.id, workspaceMode]);
 
   if (!currentProject) {
     return (
       <main className="flex-1 overflow-hidden bg-background">
-        <ProjectCardsView key={`cards-${viewKeyRef.current}`} onNewProject={() => setNewProjectOpen(true)} />
+        <ProjectCardsView onNewProject={() => setNewProjectOpen(true)} />
         <NewProjectModal
           open={newProjectOpen}
           onOpenChange={setNewProjectOpen}
@@ -51,34 +68,47 @@ export function Workspace() {
 
   return (
     <main className="flex-1 overflow-hidden bg-background relative">
-      {/* Animated view transitions */}
-      <div className="h-full animate-view-fade-in">
-        {workspaceMode === "write" && (
-          <ErrorBoundary key={`write-${viewKeyRef.current}`}>
+      {/* Each view is mounted once on first visit then kept alive with CSS hide/show.
+          This prevents in-flight fetches and component state from being destroyed
+          when the user switches tabs. */}
+      <div className={cn("h-full animate-view-fade-in", workspaceMode !== "write" && "hidden")}>
+        {mountedModes.has("write") && (
+          <ErrorBoundary>
             <TabLandingPage tab="write" />
           </ErrorBoundary>
         )}
-        {workspaceMode === "world" && (
-          <ErrorBoundary key={`world-${viewKeyRef.current}`}>
+      </div>
+      <div className={cn("h-full", workspaceMode !== "world" && "hidden")}>
+        {mountedModes.has("world") && (
+          <ErrorBoundary>
             <WorldView />
           </ErrorBoundary>
         )}
-        {workspaceMode === "produce" && (
-          <ErrorBoundary key={`produce-${viewKeyRef.current}`}>
+      </div>
+      <div className={cn("h-full", workspaceMode !== "produce" && "hidden")}>
+        {mountedModes.has("produce") && (
+          <ErrorBoundary>
             <ProduceView />
           </ErrorBoundary>
         )}
-        {workspaceMode === "edit" && (
-          <ErrorBoundary key={`edit-${viewKeyRef.current}`}>
+      </div>
+      <div className={cn("h-full", workspaceMode !== "edit" && "hidden")}>
+        {mountedModes.has("edit") && (
+          <ErrorBoundary>
             <TabLandingPage tab="edit" />
           </ErrorBoundary>
         )}
-        {workspaceMode === "export" && (
-          <ErrorBoundary key={`export-${viewKeyRef.current}`}>
+      </div>
+      <div className={cn("h-full", workspaceMode !== "export" && "hidden")}>
+        {mountedModes.has("export") && (
+          <ErrorBoundary>
             <TabLandingPage tab="export" />
           </ErrorBoundary>
         )}
       </div>
+
+      {/* Onboarding tour — shown on first visit with a project */}
+      {!onboardingComplete && <OnboardingTour />}
 
       {/* Ingestion Modals - triggered from landing pages */}
       <IngestionModal

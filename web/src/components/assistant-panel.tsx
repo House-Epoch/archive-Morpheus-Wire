@@ -68,9 +68,26 @@ export function AssistantPanel() {
       <ScrollArea.Root className="flex-1">
         <ScrollArea.Viewport className="h-full p-3">
           {messages.length === 0 ? (
-            <div className="text-center text-muted-foreground text-sm py-8">
-              <Bot className="h-8 w-8 mx-auto mb-2 opacity-50" />
-              <p>Ask me anything about your project</p>
+            <div className="space-y-4 py-4">
+              <div className="text-center text-muted-foreground text-sm">
+                <Bot className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                <p>Ask me anything about your project</p>
+              </div>
+              <div className="flex flex-col gap-2">
+                {[
+                  "How do I add a character?",
+                  "What format should I choose?",
+                  "Help me refine my pitch",
+                ].map((prompt) => (
+                  <button
+                    key={prompt}
+                    onClick={() => setInput(prompt)}
+                    className="w-full text-left px-3 py-2 rounded-md bg-secondary hover:bg-secondary/80 text-sm text-foreground transition-colors"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             <div className="space-y-4">

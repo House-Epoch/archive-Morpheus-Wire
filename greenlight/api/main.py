@@ -76,10 +76,14 @@ async def lifespan(app: FastAPI):
     """Application lifespan events."""
     # Startup
     await bootstrap_admin()
+    from greenlight.core.worker import init_arq_pool
+    await init_arq_pool()
     yield
     # Shutdown
     from greenlight.core.llm import close_http_client
+    from greenlight.core.worker import close_arq_pool
     await close_http_client()
+    await close_arq_pool()
 
 
 app = FastAPI(
@@ -102,7 +106,9 @@ if settings.frontend_url:
         if _url.startswith("http://"):
             _cors_origins.append(_url.replace("http://", "https://", 1))
         elif _url.startswith("https://"):
-            _cors_origins.append(_url.replace("https://", "http://", 1))
+            # Only allow insecure HTTP variant when running locally (debug mode)
+            if settings.debug:
+                _cors_origins.append(_url.replace("https://", "http://", 1))
 
 # NOTE: Middleware execution order is REVERSE of addition order in Starlette.
 # RequestLoggingMiddleware is added first so it runs AFTER CORSMiddleware,
@@ -153,10 +159,8 @@ async def health_check():
 
 @app.get("/api/settings")
 async def get_settings(user=Depends(get_current_user)):
-    """Get current settings (requires auth)."""
-    return {
-        "api_keys_configured": settings.validate_keys(),
-    }
+    """Get current settings (requires auth). No sensitive data returned."""
+    return {}
 
 
 def start_server(host: str = "0.0.0.0", port: int = 8000, reload: bool = False):

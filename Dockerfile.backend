@@ -1,37 +1,36 @@
-FROM python:3.11-slim
+FROM python:3.11-slim AS base
 
+# ── Builder: install deps with build tools ────────────────────────────────────
+FROM base AS builder
 WORKDIR /app
 
-# Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy dependency files first (for caching)
 COPY requirements.txt ./
 
-# Install Python dependencies
-RUN pip install --no-cache-dir -r requirements.txt
+# Install into an isolated prefix so we can copy only the packages later
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
-# Create non-root user
+# ── Runner: lean production image ─────────────────────────────────────────────
+FROM base AS runner
+WORKDIR /app
+
 RUN addgroup --system --gid 1001 appgroup && \
     adduser --system --uid 1001 --ingroup appgroup appuser
 
-# Copy application code
-COPY greenlight/ greenlight/
+# Bring in the pre-built packages from builder
+COPY --from=builder /install /usr/local
 
-# Change ownership
-RUN chown -R appuser:appgroup /app
+# Copy application source
+COPY --chown=appuser:appgroup greenlight/ greenlight/
 
-# Switch to non-root user
 USER appuser
 
-# Expose port (Railway sets PORT env var)
-EXPOSE ${PORT:-8000}
+EXPOSE 8000
 
-# Health check (start-period gives time for imports and admin bootstrap)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" || exit 1
 
-# Run the server
-CMD uvicorn greenlight.api.main:app --host 0.0.0.0 --port ${PORT:-8000}
+CMD ["uvicorn", "greenlight.api.main:app", "--host", "0.0.0.0", "--port", "8000"]

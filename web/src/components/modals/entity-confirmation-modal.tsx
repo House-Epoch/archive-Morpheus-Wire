@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useModalLayer } from './use-modal-layer';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Tabs from '@radix-ui/react-tabs';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
@@ -91,6 +92,7 @@ export function EntityConfirmationModal({
   onOpenChange,
   onConfirmComplete
 }: EntityConfirmationModalProps) {
+  const { zIndex } = useModalLayer("entity-confirmation-modal", open);
   const { projectId } = useStore();
   const {
     addPipelineProcess,
@@ -495,8 +497,8 @@ export function EntityConfirmationModal({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/60 z-50" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] max-h-[85vh] bg-gradient-to-br from-[#0a1f0a] via-[#0d0d0d] to-[#0a0a0a] border border-[#39ff14]/30 rounded-lg shadow-xl shadow-[#39ff14]/10 z-50 flex flex-col">
+        <Dialog.Overlay className="fixed inset-0 bg-black/60" style={{ zIndex }} />
+        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] max-h-[85vh] bg-gradient-to-br from-[#0a1f0a] via-[#0d0d0d] to-[#0a0a0a] border border-[#39ff14]/30 rounded-lg shadow-xl shadow-[#39ff14]/10 flex flex-col" style={{ zIndex: zIndex + 1 }}>
           <VisuallyHidden.Root>
             <Dialog.Description>
               Review and confirm extracted entities before building the world bible.

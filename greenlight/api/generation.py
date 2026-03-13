@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from greenlight.core.auth import get_current_user, UserContext
-from greenlight.core.dal import DAL
+from greenlight.core.dal import AsyncDAL
 from greenlight.core.image_gen import ImageGenerator, ImageRequest, ImageModel, get_media_style_prompt
 from greenlight.core.supabase_client import get_user_client, get_admin_client
 from greenlight.core.storage_service import StorageService
@@ -126,15 +126,15 @@ async def generate_frame(
     5. Updates the JSONB item with image_url + generated_at
     6. Returns the signed URL and generation metadata
     """
-    user_dal = DAL(get_user_client(user.access_token))
-    project = user_dal.get_project(project_id)
+    user_dal = AsyncDAL(get_user_client(user.access_token))
+    project = await user_dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    admin_dal = DAL(get_admin_client())
+    admin_dal = AsyncDAL(get_admin_client())
     storage = StorageService(get_admin_client())
 
-    row = admin_dal.get_staged_prompts(run_id)
+    row = await admin_dal.get_staged_prompts(run_id)
     if not row:
         raise HTTPException(status_code=404, detail="No staged prompts found for this run")
 
@@ -247,7 +247,7 @@ async def generate_frame(
         signed_url = storage.get_signed_url("storyboard", storage_path)
 
         # Update the JSONB item with image_url
-        admin_dal.update_staged_prompt_item(run_id, request.item_path, {
+        await admin_dal.update_staged_prompt_item(run_id, request.item_path, {
             "image_url": signed_url,
             "generated_at": datetime.now().isoformat(),
             "model_used": result.model_used,
@@ -255,10 +255,10 @@ async def generate_frame(
 
         # Increment images_generated counter
         try:
-            status = admin_dal.get_production_status(run_id)
+            status = await admin_dal.get_production_status(run_id)
             if status:
                 current_count = status.get("images_generated", 0) or 0
-                admin_dal.update_production_run(run_id, {
+                await admin_dal.update_production_run(run_id, {
                     "images_generated": current_count + 1,
                 })
         except Exception as e:

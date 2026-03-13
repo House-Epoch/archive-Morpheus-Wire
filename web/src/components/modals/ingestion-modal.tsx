@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
+import { useModalLayer } from './use-modal-layer';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import { X, FileText, Loader2, AlertCircle } from 'lucide-react';
@@ -16,6 +17,7 @@ interface IngestionModalProps {
 }
 
 export function IngestionModal({ open, onOpenChange, onIngestionComplete }: IngestionModalProps) {
+  const { zIndex } = useModalLayer("ingestion-modal", open);
   const { projectId } = useStore();
   const {
     addPipelineProcess,
@@ -195,13 +197,17 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
         }
       } catch (err) {
         pollingActiveRef.current = false;
-        addProcessLog(processId, `Error: ${err}`, 'error');
+        addProcessLog(processId, `Polling error: ${err}`, 'error');
+        addProcessLog(processId, 'Action required — open Entity Review to confirm extracted entities', 'warning');
         updatePipelineProcess(processId, {
           status: 'error',
-          error: String(err),
+          error: 'Lost connection to pipeline. Open Entity Review to confirm extracted entities.',
           endTime: new Date()
         });
-        toast.error('Ingestion Error', 'Lost connection to processing pipeline');
+        // Ingestion may have completed on the backend before the poll error.
+        // Mark entity confirmation pending so the user can open it manually.
+        setPendingEntityConfirmation(true);
+        toast.error('Connection Lost', 'Action required — open Entity Review to confirm extracted entities.');
       }
     };
 
@@ -213,8 +219,8 @@ export function IngestionModal({ open, onOpenChange, onIngestionComplete }: Inge
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/60 z-50" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] max-h-[80vh] bg-gradient-to-br from-[#0a1f0a] via-[#0d0d0d] to-[#0a0a0a] border border-[#39ff14]/30 rounded-lg shadow-xl shadow-[#39ff14]/10 z-50 flex flex-col">
+        <Dialog.Overlay className="fixed inset-0 bg-black/60" style={{ zIndex }} />
+        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] max-h-[80vh] bg-gradient-to-br from-[#0a1f0a] via-[#0d0d0d] to-[#0a0a0a] border border-[#39ff14]/30 rounded-lg shadow-xl shadow-[#39ff14]/10 flex flex-col" style={{ zIndex: zIndex + 1 }}>
           <VisuallyHidden.Root>
             <Dialog.Description>
               Enter your story pitch or synopsis to extract entities and build your world bible.

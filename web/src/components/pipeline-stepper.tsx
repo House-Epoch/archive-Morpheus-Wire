@@ -113,11 +113,8 @@ export function PipelineStepper({ sidebarOpen }: { sidebarOpen: boolean }) {
             return (
               <button
                 key={stage.key}
-                onClick={() => {
-                  if (stage.done || isNext) setWorkspaceMode(stage.tab);
-                }}
-                disabled={!stage.done && !isNext}
-                className="group relative"
+                onClick={() => setWorkspaceMode(stage.tab)}
+                className="group relative cursor-pointer hover:opacity-80 transition-opacity"
                 title={stage.label}
               >
                 {isRunning ? (
@@ -179,15 +176,12 @@ export function PipelineStepper({ sidebarOpen }: { sidebarOpen: boolean }) {
           return (
             <button
               key={stage.key}
-              onClick={() => {
-                if (stage.done || isNext) setWorkspaceMode(stage.tab);
-              }}
-              disabled={!stage.done && !isNext}
+              onClick={() => setWorkspaceMode(stage.tab)}
               className={cn(
-                "w-full flex items-center gap-2 px-2 py-1 rounded text-left transition-all",
-                stage.done && "hover:bg-secondary/50 cursor-pointer",
-                isNext && "bg-primary/5 hover:bg-primary/10 cursor-pointer",
-                !stage.done && !isNext && "opacity-35 cursor-not-allowed",
+                "w-full flex items-center gap-2 px-2 py-1 rounded text-left transition-all cursor-pointer",
+                stage.done && "hover:bg-secondary/50",
+                isNext && "bg-primary/5 hover:bg-primary/10",
+                !stage.done && !isNext && "opacity-35 hover:opacity-60",
               )}
             >
               {/* Status icon */}

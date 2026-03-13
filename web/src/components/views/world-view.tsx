@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
 import { useAppStore } from "@/lib/store";
 import { fetchAPI, fetchAPIFormData, cn, API_BASE_URL } from "@/lib/utils";
 import { Globe, User, MapPin, Package, RefreshCw, ChevronDown, ChevronUp, Save, Edit2, Sparkles, Loader2, X, Info, ImageIcon, ZoomIn, ZoomOut, Upload, ArrowUpRight } from "lucide-react";
@@ -164,14 +164,14 @@ export function WorldView() {
     loadWorld(isFirstLoad); // only show spinner on first load, silent refresh after
   }, [currentProject]);
 
-  const toggleCard = (tag: string) => {
+  const toggleCard = useCallback((tag: string) => {
     setExpandedCards(prev => {
       const next = new Set(prev);
       if (next.has(tag)) next.delete(tag);
       else next.add(tag);
       return next;
     });
-  };
+  }, []);
 
   // Track logs we've already added to avoid duplicates during polling
   const [processedLogs, setProcessedLogs] = useState<Set<string>>(new Set());
@@ -409,22 +409,26 @@ export function WorldView() {
     );
   }
 
-  const getEntities = () => {
+  const entities = useMemo(() => {
+    if (!worldData) return [];
     switch (activeTab) {
       case "characters": return worldData.characters || [];
       case "locations": return worldData.locations || [];
       case "props": return worldData.props || [];
       default: return [];
     }
-  };
+  }, [worldData, activeTab]);
 
-  const getCounts = () => ({
-    characters: worldData.characters?.length || 0,
-    locations: worldData.locations?.length || 0,
-    props: worldData.props?.length || 0,
-  });
+  const counts = useMemo(() => ({
+    characters: worldData?.characters?.length || 0,
+    locations: worldData?.locations?.length || 0,
+    props: worldData?.props?.length || 0,
+  }), [worldData]);
 
-  const counts = getCounts();
+  const handleSelectEntity = useCallback((entity: WorldEntity) => {
+    setSelectedEntity(entity);
+    setSelectedEntityTabType(activeTab);
+  }, [activeTab]);
 
   // Show full-page entity detail view when an entity is selected
   if (selectedEntity) {
@@ -493,17 +497,14 @@ export function WorldView() {
             </div>
           </div>
           <EntityGrid
-            entities={getEntities()}
+            entities={entities}
             tabType={activeTab}
             expandedCards={expandedCards}
             onToggleCard={toggleCard}
             projectId={currentProject?.id}
             onRefresh={loadWorld}
             columns={zoomLevel}
-            onSelectEntity={(entity) => {
-              setSelectedEntity(entity);
-              setSelectedEntityTabType(activeTab);
-            }}
+            onSelectEntity={handleSelectEntity}
           />
         </Tabs.Content>
       )}
@@ -545,7 +546,7 @@ export function WorldView() {
   );
 }
 
-function EntityGrid({
+const EntityGrid = memo(function EntityGrid({
   entities,
   tabType,
   expandedCards,
@@ -590,6 +591,7 @@ function EntityGrid({
   }[columns] || "grid-cols-4";
 
   if (entities.length === 0) {
+    const isCharacters = tabType === "characters";
     return (
       <div className="flex-1 flex items-center justify-center animate-view-fade-in">
         <div className="text-center space-y-4 px-6">
@@ -597,18 +599,32 @@ function EntityGrid({
             <Icon className="h-7 w-7 text-muted-foreground" />
           </div>
           <div>
-            <h3 className="font-medium">No {tabType} found</h3>
+            <h3 className="font-medium">
+              {isCharacters ? "No characters yet" : `No ${tabType} found`}
+            </h3>
             <p className="text-sm text-muted-foreground mt-1 max-w-xs mx-auto">
-              Ingest a pitch document and confirm entities to populate your {tabType}.
+              {isCharacters
+                ? "Ingest a pitch to auto-extract characters, or add them manually."
+                : "Ingest a pitch document and confirm entities to populate your " + tabType + "."}
             </p>
           </div>
-          <button
-            onClick={() => window.dispatchEvent(new CustomEvent("greenlight:open-ingestion"))}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-md text-sm font-medium transition-colors"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Ingest a Pitch
-          </button>
+          <div className="flex items-center justify-center gap-2">
+            <button
+              onClick={() => window.dispatchEvent(new CustomEvent("greenlight:open-ingestion"))}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-md text-sm font-medium transition-colors"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Ingest Pitch
+            </button>
+            {isCharacters && (
+              <button
+                onClick={() => window.dispatchEvent(new CustomEvent("greenlight:add-entity", { detail: { tabType } }))}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-secondary hover:bg-secondary/80 text-foreground rounded-md text-sm font-medium transition-colors"
+              >
+                Add Manually
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -716,9 +732,9 @@ function EntityGrid({
       )}
     </div>
   );
-}
+});
 
-function EntityCard({
+const EntityCard = memo(function EntityCard({
   entity,
   tabType,
   isExpanded,
@@ -1403,7 +1419,7 @@ function EntityCard({
       )}
     </>
   );
-}
+});
 
 // Character Detail Modal Component
 function CharacterDetailModal({

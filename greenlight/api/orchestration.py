@@ -8,6 +8,7 @@ Sprint 2: CineProAgent runs as an internal module (not a separate service).
 The produce endpoint launches staging as a background task.
 """
 
+import asyncio
 import logging
 from typing import Optional
 
@@ -15,7 +16,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 
 from greenlight.core.auth import get_current_user, UserContext
-from greenlight.core.dal import DAL
+from greenlight.core.dal import DAL, AsyncDAL
 from greenlight.core.supabase_client import get_user_client, get_admin_client
 from greenlight.core.storage_service import StorageService
 from greenlight.cinepro.engine import stage_project
@@ -85,16 +86,16 @@ async def produce(
     4. Launches CineProAgent staging as background task
     5. Returns run_id for status polling
     """
-    dal = DAL(get_user_client(user.access_token))
+    dal = AsyncDAL(get_user_client(user.access_token))
     storage = StorageService(get_admin_client())
 
     # Validate project exists
-    project = dal.get_project(project_id)
+    project = await dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
     # Validate required data
-    world_config = dal.get_world_config(project_id)
+    world_config = await dal.get_world_config(project_id)
     if not world_config.get("characters") and not world_config.get("locations"):
         raise HTTPException(
             status_code=400,
@@ -110,20 +111,22 @@ async def produce(
     )
 
     # Update project phase and format
-    admin_dal = DAL(get_admin_client())
-    admin_dal.client.table("projects").update({
-        "current_phase": "producing",
-        "output_format": request.format,
-    }).eq("id", project_id).execute()
+    admin_dal = AsyncDAL(get_admin_client())
+    await asyncio.to_thread(
+        lambda: admin_dal.client.table("projects").update({
+            "current_phase": "producing",
+            "output_format": request.format,
+        }).eq("id", project_id).execute()
+    )
 
     # Create production run
-    run_id = admin_dal.create_production_run(project_id, config={
+    run_id = await admin_dal.create_production_run(project_id, config={
         "format": request.format,
         "entity_count": entity_count,
         "reference_count": len(ref_files),
     })
 
-    admin_dal.add_production_log(run_id, f"Production initiated: format={request.format}")
+    await admin_dal.add_production_log(run_id, f"Production initiated: format={request.format}")
 
     # Launch CineProAgent as background task
     background_tasks.add_task(_run_staging, project_id, request.format, run_id)
@@ -151,14 +154,14 @@ async def get_staging_status(
     user: UserContext = Depends(get_current_user),
 ):
     """Get the status of a production/staging run."""
-    dal = DAL(get_user_client(user.access_token))
+    dal = AsyncDAL(get_user_client(user.access_token))
 
     # Verify project access
-    project = dal.get_project(project_id)
+    project = await dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    status = dal.get_production_status(run_id)
+    status = await dal.get_production_status(run_id)
     if not status:
         raise HTTPException(status_code=404, detail="Production run not found")
 
@@ -184,14 +187,14 @@ async def get_staged_prompts(
     user: UserContext = Depends(get_current_user),
 ):
     """Get the StagedPromptPackage for a completed staging run."""
-    dal = DAL(get_user_client(user.access_token))
+    dal = AsyncDAL(get_user_client(user.access_token))
 
     # Verify project access
-    project = dal.get_project(project_id)
+    project = await dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    row = dal.get_staged_prompts(run_id)
+    row = await dal.get_staged_prompts(run_id)
     if not row:
         raise HTTPException(status_code=404, detail="No staged prompts found for this run")
 
@@ -221,15 +224,15 @@ async def update_prompt_item(
     - "scenes.0.frames.1" (video scene 0, frame 1)
     """
     # Use admin DAL for the update (RLS on staged_prompts is service_role write)
-    user_dal = DAL(get_user_client(user.access_token))
+    user_dal = AsyncDAL(get_user_client(user.access_token))
 
     # Verify project access
-    project = user_dal.get_project(project_id)
+    project = await user_dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    admin_dal = DAL(get_admin_client())
-    success = admin_dal.update_staged_prompt_item(run_id, item_path, body.updates)
+    admin_dal = AsyncDAL(get_admin_client())
+    success = await admin_dal.update_staged_prompt_item(run_id, item_path, body.updates)
 
     if not success:
         raise HTTPException(status_code=404, detail="Prompt item not found")
@@ -247,14 +250,14 @@ async def get_confirmed_package(
 
     Assembles the data contract shape defined in DATA_CONTRACTS.md.
     """
-    dal = DAL(get_user_client(user.access_token))
+    dal = AsyncDAL(get_user_client(user.access_token))
     storage = StorageService(get_admin_client())
 
-    project = dal.get_project(project_id)
+    project = await dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    world_config = dal.get_world_config(project_id)
+    world_config = await dal.get_world_config(project_id)
     if not world_config:
         raise HTTPException(status_code=400, detail="No world config found")
 
@@ -272,7 +275,7 @@ async def get_confirmed_package(
                 }
 
     # Get script/pitch content
-    ingestion = dal.get_ingestion_data(project_id)
+    ingestion = await dal.get_ingestion_data(project_id)
     script_content = ingestion.get("source_text", "")
 
     return {
@@ -305,11 +308,11 @@ async def list_production_runs(
     user: UserContext = Depends(get_current_user),
 ):
     """List all production runs for a project."""
-    dal = DAL(get_user_client(user.access_token))
+    dal = AsyncDAL(get_user_client(user.access_token))
 
-    project = dal.get_project(project_id)
+    project = await dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    runs = dal.get_production_runs(project_id)
+    runs = await dal.get_production_runs(project_id)
     return {"runs": runs}

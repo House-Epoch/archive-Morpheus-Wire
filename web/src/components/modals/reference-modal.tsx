@@ -59,6 +59,7 @@ export function ReferenceModal({
   const [settingKey, setSettingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -122,41 +123,57 @@ export function ReferenceModal({
     }
   }, [open, projectId, tag]);
 
-  const uploadFile = async (file: File) => {
+  const uploadFile = async (file: File): Promise<boolean> => {
     if (!ALLOWED_TYPES.includes(file.type)) {
-      setError('Invalid file type. Allowed: PNG, JPG, JPEG, WebP');
-      return;
+      setError(`Invalid file type for "${file.name}". Allowed: PNG, JPG, JPEG, WebP`);
+      return false;
     }
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    const result = await fetchAPIFormData<{ success: boolean; error?: string }>(
+      `/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(tag)}`,
+      formData,
+    );
+
+    if (!result.success) {
+      setError(result.error || `Failed to upload "${file.name}"`);
+      return false;
+    }
+    return true;
+  };
+
+  const uploadFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
 
     setUploading(true);
     setError(null);
+    setUploadProgress({ done: 0, total: files.length });
 
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
+    const results = await Promise.allSettled(
+      files.map(async (file, i) => {
+        const ok = await uploadFile(file);
+        setUploadProgress(prev => prev ? { ...prev, done: prev.done + 1 } : null);
+        return ok;
+      })
+    );
 
-      const result = await fetchAPIFormData<{ success: boolean; error?: string }>(
-        `/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(tag)}`,
-        formData,
-      );
-
-      if (result.success) {
-        await loadReferences();
-        onRefresh?.();
-      } else {
-        setError(result.error || 'Failed to upload image');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to upload image');
-    } finally {
-      setUploading(false);
+    const anySucceeded = results.some(r => r.status === 'fulfilled' && r.value);
+    if (anySucceeded) {
+      await loadReferences();
+      onRefresh?.();
     }
+
+    setUploading(false);
+    setUploadProgress(null);
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
-      uploadFile(files[0]);
+      uploadFiles(files);
     }
     // Reset input so same file can be selected again
     if (fileInputRef.current) {
@@ -183,7 +200,7 @@ export function ReferenceModal({
 
     const files = e.dataTransfer.files;
     if (files && files.length > 0) {
-      uploadFile(files[0]);
+      uploadFiles(files);
     }
   }, [projectId, tag]);
 
@@ -475,6 +492,7 @@ export function ReferenceModal({
                   ref={fileInputRef}
                   type="file"
                   accept="image/png,image/jpeg,image/jpg,image/webp"
+                  multiple
                   onChange={handleFileSelect}
                   className="hidden"
                 />
@@ -489,7 +507,9 @@ export function ReferenceModal({
                   ) : (
                     <Upload className="h-4 w-4" />
                   )}
-                  Upload Image
+                  {uploading && uploadProgress
+                    ? `Uploading ${uploadProgress.done}/${uploadProgress.total}...`
+                    : 'Upload Images'}
                 </button>
                 {/* Generate Button */}
                 {isLocation ? (
@@ -560,8 +580,8 @@ export function ReferenceModal({
               <div className="absolute inset-0 border-4 border-dashed border-green-500 bg-green-500/20 rounded-lg flex items-center justify-center z-20 pointer-events-none">
                 <div className="text-center bg-card/90 p-8 rounded-xl shadow-lg">
                   <Upload className="h-16 w-16 text-green-500 mx-auto mb-4" />
-                  <p className="text-xl font-semibold text-green-500">Drop image here</p>
-                  <p className="text-sm text-muted-foreground mt-2">PNG, JPG, JPEG, or WebP</p>
+                  <p className="text-xl font-semibold text-green-500">Drop images here</p>
+                  <p className="text-sm text-muted-foreground mt-2">PNG, JPG, JPEG, or WebP — multiple files supported</p>
                 </div>
               </div>
             )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, memo } from "react";
 import { useAppStore } from "@/lib/store";
 import { cn, getThumbnailUrl } from "@/lib/utils";
 import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
@@ -11,7 +11,7 @@ interface TimelineCardItemProps {
   config: FormatConfig;
 }
 
-export function TimelineCardItem({ card, config }: TimelineCardItemProps) {
+export const TimelineCardItem = memo(function TimelineCardItem({ card, config }: TimelineCardItemProps) {
   const {
     lucidboardSelectedId,
     setLucidboardSelectedId,
@@ -119,4 +119,4 @@ export function TimelineCardItem({ card, config }: TimelineCardItemProps) {
       </div>
     </button>
   );
-}
+});

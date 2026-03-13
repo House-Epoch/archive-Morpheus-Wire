@@ -6,9 +6,13 @@ import { Sidebar } from "@/components/sidebar";
 import { Header } from "@/components/header";
 import { Workspace } from "@/components/workspace";
 import { AssistantPanel } from "@/components/assistant-panel";
-import { SettingsModal, EntityConfirmationModal } from "@/components/modals";
+import { SettingsModal, EntityConfirmationModal, NewProjectModal } from "@/components/modals";
 import { useAppStore, useHasHydrated, Project } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
+import { LandingPage } from "@/components/views/landing-page";
+
+const VALID_TABS = ["write", "world", "produce", "edit", "export"] as const;
+type WorkspaceTab = (typeof VALID_TABS)[number];
 
 export default function Home() {
   const router = useRouter();
@@ -29,28 +33,42 @@ export default function Home() {
     setCurrentProject,
     setProjects,
     hasRunningProcesses,
+    workspaceMode,
+    setWorkspaceMode,
   } = useAppStore();
 
-  // Redirect to login only AFTER Supabase getSession() has resolved
-  useEffect(() => {
-    if (hasHydrated && sessionChecked && !isAuthenticated) {
-      router.push("/login");
-    }
-  }, [hasHydrated, sessionChecked, isAuthenticated, router]);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
 
-  // On startup, always land on project list (no auto-restore)
+  // On startup: read URL params and restore state, or land on project list
   useEffect(() => {
     if (!hasHydrated || !sessionChecked || !isAuthenticated) return;
 
     const init = async () => {
-      // Clear any previously selected project so user lands on ProjectCardsView
-      if (currentProject) {
+      const params = new URLSearchParams(window.location.search);
+      const projectParam = params.get("project");
+      const tabParam = params.get("tab");
+
+      // Restore tab from URL param if valid
+      if (tabParam && (VALID_TABS as readonly string[]).includes(tabParam)) {
+        setWorkspaceMode(tabParam as WorkspaceTab);
+      }
+
+      // If no project in URL, clear any stale store project so user sees project list
+      if (!projectParam && currentProject) {
         setCurrentProject(null);
       }
 
       try {
         const projects = await fetchAPI<Project[]>("/api/projects");
         setProjects(projects);
+
+        // Restore project from URL param
+        if (projectParam) {
+          const match = projects.find((p) => p.id === projectParam);
+          if (match) {
+            setCurrentProject(match);
+          }
+        }
       } catch (error) {
         console.error("Failed to load projects:", error);
       } finally {
@@ -61,6 +79,20 @@ export default function Home() {
     init();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasHydrated, sessionChecked, isAuthenticated]);
+
+  // Sync state → URL after initial load (enables deep linking and refresh survival)
+  useEffect(() => {
+    if (isRestoring) return;
+
+    const params = new URLSearchParams();
+    if (currentProject?.id) {
+      params.set("project", currentProject.id);
+      params.set("tab", workspaceMode);
+    }
+
+    const search = params.toString();
+    router.replace(search ? `/?${search}` : "/", { scroll: false });
+  }, [currentProject?.id, workspaceMode, isRestoring, router]);
 
   // Check for pending entity confirmation when project loads
   const checkPendingConfirmation = useCallback(async () => {
@@ -93,6 +125,33 @@ export default function Home() {
     setEntityConfirmationOpen(false);
   }, [setPendingEntityConfirmation, setEntityConfirmationOpen]);
 
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const TABS = ["write", "world", "produce", "edit", "export"] as const;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Skip if any modal is open or an input/textarea is focused
+      const tag = (e.target as HTMLElement).tagName;
+      const isInputFocused = tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement).isContentEditable;
+      const isModalOpen = settingsOpen || entityConfirmationOpen;
+      if (isInputFocused || isModalOpen) return;
+
+      if (e.ctrlKey || e.metaKey) {
+        const num = parseInt(e.key);
+        if (num >= 1 && num <= 5 && currentProject) {
+          e.preventDefault();
+          setWorkspaceMode(TABS[num - 1]);
+        } else if (e.key === "n" || e.key === "N") {
+          e.preventDefault();
+          setNewProjectOpen(true);
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [settingsOpen, entityConfirmationOpen, currentProject, setWorkspaceMode]);
+
   // Warn before closing if pipelines are running
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -107,8 +166,25 @@ export default function Home() {
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [hasRunningProcesses]);
 
-  // Show loading state while checking auth or loading projects
-  if (!hasHydrated || !sessionChecked || isRestoring || !isAuthenticated) {
+  // Show loading spinner while session is being established
+  if (!hasHydrated || !sessionChecked) {
+    return (
+      <div className="h-screen flex items-center justify-center bg-background">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+          <p className="text-muted-foreground text-sm">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Show landing page for unauthenticated visitors
+  if (!isAuthenticated) {
+    return <LandingPage />;
+  }
+
+  // Show loading spinner while restoring authenticated session
+  if (isRestoring) {
     return (
       <div className="h-screen flex items-center justify-center bg-background">
         <div className="text-center">
@@ -130,6 +206,7 @@ export default function Home() {
 
       {/* Global Modals */}
       <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <NewProjectModal open={newProjectOpen} onOpenChange={setNewProjectOpen} onProjectCreated={() => setNewProjectOpen(false)} />
 
       {/* Entity Confirmation Modal - Globally accessible for recovery */}
       <EntityConfirmationModal

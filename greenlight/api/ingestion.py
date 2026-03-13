@@ -27,7 +27,7 @@ from pydantic import BaseModel
 
 from greenlight.core.auth import get_current_user, UserContext
 from greenlight.core.config import settings
-from greenlight.core.dal import DAL
+from greenlight.core.dal import DAL, AsyncDAL
 from greenlight.core.ingestion import IngestionPipeline
 from greenlight.core.models import (
     ConfirmEntitiesRequest,
@@ -68,16 +68,11 @@ class RemoveEntityRequest(BaseModel):
 # HELPERS
 # =============================================================================
 
-def _get_dal(user: UserContext) -> DAL:
-    """Create a DAL instance using the authenticated user's client."""
+def _get_dal(user: UserContext) -> AsyncDAL:
+    """Create an AsyncDAL instance using the authenticated user's client."""
     client = get_user_client(user.access_token)
-    return DAL(client)
+    return AsyncDAL(client)
 
-
-def _get_storage(user: UserContext) -> StorageService:
-    """Create a StorageService instance using the authenticated user's client."""
-    client = get_user_client(user.access_token)
-    return StorageService(client)
 
 
 # =============================================================================
@@ -101,7 +96,7 @@ async def upload_files(
     dal = _get_dal(user)
 
     # Verify project exists and belongs to user
-    project = dal.get_project(project_id)
+    project = await dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
@@ -203,7 +198,7 @@ async def start_ingestion(
     dal = _get_dal(user)
 
     # Verify project exists
-    project = dal.get_project(request.project_id)
+    project = await dal.get_project(request.project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
@@ -221,9 +216,9 @@ async def start_ingestion(
             detail="No files to process and no pitch provided",
         )
 
-    # Create pipeline run in DAL
-    admin_dal = DAL(get_admin_client())
-    pipeline_id = admin_dal.create_pipeline_run(
+    # Create pipeline run in DAL (async for the HTTP handler)
+    _async_admin_dal = AsyncDAL(get_admin_client())
+    pipeline_id = await _async_admin_dal.create_pipeline_run(
         project_id=project_id,
         pipeline_type="ingestion",
     )
@@ -234,6 +229,8 @@ async def start_ingestion(
     # Run pipeline in background
     async def run_pipeline():
         ctx = None
+        # Sync DAL for use in sync callbacks (log_callback, progress_callback)
+        admin_dal = DAL(get_admin_client())
         try:
             def log_callback(msg: str):
                 admin_dal.add_pipeline_log(pipeline_id, msg)
@@ -327,7 +324,7 @@ async def get_ingestion_status(
 ):
     """Get the status of a running ingestion pipeline."""
     dal = _get_dal(user)
-    status = dal.get_pipeline_status(pipeline_id)
+    status = await dal.get_pipeline_status(pipeline_id)
 
     if not status:
         raise HTTPException(status_code=404, detail="Pipeline not found")
@@ -346,7 +343,7 @@ async def get_extracted_entities(
     Returns the pre-confirmation entity list from the ingestion_data table.
     """
     dal = _get_dal(user)
-    data = dal.get_ingestion_data(project_id)
+    data = await dal.get_ingestion_data(project_id)
 
     extracted = data.get("extracted_entities")
     if not extracted:
@@ -370,7 +367,7 @@ async def check_pending_confirmation(
     This allows the UI to show a recovery option for interrupted entity confirmation.
     """
     dal = _get_dal(user)
-    data = dal.get_ingestion_data(project_id)
+    data = await dal.get_ingestion_data(project_id)
 
     status = data.get("status", "pending")
     extracted = data.get("extracted_entities")
@@ -443,12 +440,12 @@ async def confirm_entities(
         raise HTTPException(status_code=400, detail="project_id is required")
 
     # Verify project exists
-    project = dal.get_project(project_id)
+    project = await dal.get_project(project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
     # Get existing ingestion data to extract world_hints
-    ingestion_data = dal.get_ingestion_data(project_id)
+    ingestion_data = await dal.get_ingestion_data(project_id)
     extracted = ingestion_data.get("extracted_entities", {})
 
     # Process confirmations
@@ -486,7 +483,7 @@ async def confirm_entities(
     }
 
     # Save confirmed entities via DAL
-    dal.save_confirmed_entities(project_id, confirmed_data)
+    await dal.save_confirmed_entities(project_id, confirmed_data)
 
     return ConfirmEntitiesResponse(
         success=True,
@@ -510,7 +507,7 @@ async def add_entity(
     dal = _get_dal(user)
 
     # Verify project exists
-    project = dal.get_project(request.project_id)
+    project = await dal.get_project(request.project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
@@ -529,7 +526,7 @@ async def add_entity(
         "manually_added": True,
     }
 
-    dal.add_entity(request.project_id, entity_type_lower, entity_data)
+    await dal.add_entity(request.project_id, entity_type_lower, entity_data)
 
     return {
         "success": True,
@@ -546,11 +543,11 @@ async def remove_entity(
     dal = _get_dal(user)
 
     # Verify project exists
-    project = dal.get_project(request.project_id)
+    project = await dal.get_project(request.project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    removed = dal.remove_entity(request.project_id, request.tag.upper())
+    removed = await dal.remove_entity(request.project_id, request.tag.upper())
 
     if not removed:
         raise HTTPException(
@@ -575,7 +572,7 @@ async def get_chunks(
 ):
     """Get the processed text chunks."""
     dal = _get_dal(user)
-    data = dal.get_ingestion_data(project_id)
+    data = await dal.get_ingestion_data(project_id)
 
     chunks = data.get("chunks")
     if not chunks:

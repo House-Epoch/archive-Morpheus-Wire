@@ -8,6 +8,7 @@ pydantic-settings>=2.0.0
 python-multipart>=0.0.6
 
 # LLM Providers
+anthropic>=0.40.0
 google-generativeai>=0.4.0
 google-genai>=1.0.0  # New SDK for Nano Banana Pro (Gemini image generation)
 
@@ -22,3 +23,7 @@ supabase>=2.0.0
 
 # Environment
 python-dotenv>=1.0.0
+
+# Task queue (ARQ + Redis) — optional, enables background tasks to survive redeploys
+arq>=0.25.0
+redis>=5.0.0

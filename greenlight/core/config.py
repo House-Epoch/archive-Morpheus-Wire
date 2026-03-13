@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     supabase_url: str = Field(default="", alias="SUPABASE_URL")
     supabase_anon_key: str = Field(default="", alias="SUPABASE_ANON_KEY")
     supabase_service_key: str = Field(default="", alias="SUPABASE_SERVICE_KEY")
+    supabase_pool_url: str = Field(default="", alias="SUPABASE_POOL_URL")
 
     # Frontend URL (for CORS in production)
     frontend_url: str = Field(default="", alias="FRONTEND_URL")
@@ -52,6 +53,9 @@ class Settings(BaseSettings):
 
     # Paths - default to /projects inside the program's root directory
     projects_dir: Path = Field(default_factory=lambda: Path(__file__).parent.parent.parent / "projects")
+
+    # Task queue — set REDIS_URL to enable durable background tasks via ARQ
+    redis_url: str = Field(default="redis://localhost:6379", alias="REDIS_URL")
 
     # Rate limiting
     rate_limit_per_minute: int = 10

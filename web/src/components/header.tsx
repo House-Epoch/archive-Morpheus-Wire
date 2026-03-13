@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { cn, fetchAPI } from "@/lib/utils";
 import { useAppStore } from "@/lib/store";
 import { supabase } from "@/lib/supabase";
-import { MessageSquare, Settings, FolderPlus, ChevronDown, X, LogOut, User, Shield } from "lucide-react";
+import { MessageSquare, Settings, FolderPlus, ChevronDown, X, LogOut, User, Shield, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { NewProjectModal } from "@/components/modals";
 import { checkAdminStatus } from "@/lib/admin";
@@ -25,6 +25,7 @@ export function Header() {
     setProjectId,
     user,
     signOut,
+    workspaceMode,
   } = useAppStore();
 
   const [projects, setProjects] = useState<Project[]>([]);
@@ -32,6 +33,7 @@ export function Header() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [loadingProjects, setLoadingProjects] = useState(false);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -61,12 +63,15 @@ export function Header() {
   }, [dropdownOpen, userMenuOpen]);
 
   const loadProjects = async () => {
+    setLoadingProjects(true);
     try {
       const data = await fetchAPI<Project[]>('/api/projects');
       setProjects(data || []);
     } catch (e) {
       console.error('Failed to load projects:', e);
       setProjects([]);
+    } finally {
+      setLoadingProjects(false);
     }
   };
 
@@ -93,7 +98,7 @@ export function Header() {
           <span className="font-semibold text-sm">Greenlight</span>
         </div>
 
-        <span className="text-muted-foreground">/</span>
+        <span className="text-muted-foreground text-xs">/</span>
 
         {/* Project Dropdown */}
         <div className="relative" ref={dropdownRef}>
@@ -134,7 +139,11 @@ export function Header() {
                   </button>
                 )}
               </div>
-              {projects.length > 0 && (
+              {loadingProjects ? (
+                <div className="flex items-center justify-center p-4">
+                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                </div>
+              ) : projects.length > 0 ? (
                 <>
                   <div className="border-t border-border" />
                   <div className="p-2 max-h-60 overflow-y-auto">
@@ -152,15 +161,34 @@ export function Header() {
                     ))}
                   </div>
                 </>
-              )}
-              {projects.length === 0 && (
-                <div className="p-3 text-sm text-muted-foreground text-center">
-                  No projects found
+              ) : (
+                <div className="p-3 border-t border-border">
+                  <p className="text-xs text-muted-foreground text-center mb-2">
+                    No projects yet — create one to get started
+                  </p>
+                  <button
+                    onClick={() => {
+                      setNewProjectOpen(true);
+                      setDropdownOpen(false);
+                    }}
+                    className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded bg-primary/10 hover:bg-primary/20 text-sm text-primary transition-colors"
+                  >
+                    <FolderPlus className="h-4 w-4" />
+                    New Project
+                  </button>
                 </div>
               )}
             </div>
           )}
         </div>
+
+        {/* Current tab breadcrumb */}
+        {currentProject && (
+          <>
+            <span className="text-muted-foreground text-xs">/</span>
+            <span className="text-xs text-muted-foreground capitalize">{workspaceMode}</span>
+          </>
+        )}
       </div>
 
       {/* Right: Actions */}

@@ -84,7 +84,7 @@ export function Sidebar() {
       )}
     >
       {/* Project Header */}
-      <div className="flex items-center justify-between p-3 border-b border-border">
+      <div data-onboarding="project-header" className="flex items-center justify-between p-3 border-b border-border">
         {sidebarOpen && (
           <div className="flex items-center gap-2 overflow-hidden">
             <FolderOpen className="h-4 w-4 text-primary shrink-0" />
@@ -115,6 +115,7 @@ export function Sidebar() {
           return (
             <button
               key={item.id}
+              data-onboarding={`${item.id}-tab`}
               onClick={() => setWorkspaceMode(item.id)}
               className={cn(
                 "w-full flex items-center gap-3 px-3 py-2 rounded-md transition-colors relative",

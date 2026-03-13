@@ -16,7 +16,8 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-# Hold strong references to background tasks to prevent GC
+# Fallback: hold strong references to in-process tasks to prevent GC.
+# Used only when Redis/ARQ is unavailable.
 _background_tasks: set[asyncio.Task] = set()
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -24,7 +25,7 @@ from pydantic import BaseModel, field_validator
 
 from greenlight.core.auth import get_current_user, UserContext
 from greenlight.core.cost_tracker import CostTracker
-from greenlight.core.dal import DAL
+from greenlight.core.dal import DAL, AsyncDAL
 from greenlight.core.models import PipelineStatus, PipelineStage, StageInfo
 from greenlight.core.pipeline_context import PipelineContext
 from greenlight.core.supabase_client import get_user_client, get_admin_client
@@ -77,30 +78,30 @@ def _get_admin_dal() -> DAL:
     return DAL(get_admin_client())
 
 
-def _init_status(project_id: str, pipeline_type: str, stages: list[str]) -> str:
+async def _init_status(project_id: str, pipeline_type: str, stages: list[str]) -> str:
     """Initialize pipeline status in the database. Returns the run ID."""
-    dal = _get_admin_dal()
+    dal = AsyncDAL(get_admin_client())
     stage_records = [{"name": s, "status": PipelineStage.PENDING.value} for s in stages]
-    run_id = dal.create_pipeline_run(
+    run_id = await dal.create_pipeline_run(
         project_id=project_id,
         pipeline_type=pipeline_type,
         stages=stage_records,
     )
-    dal.update_pipeline_run(run_id, {
+    await dal.update_pipeline_run(run_id, {
         "status": PipelineStage.RUNNING.value,
         "progress": 0.0,
         "started_at": datetime.now().isoformat(),
     })
-    dal.add_pipeline_log(run_id, f"Starting {pipeline_type} pipeline...")
+    await dal.add_pipeline_log(run_id, f"Starting {pipeline_type} pipeline...")
     return run_id
 
 
-def _create_cost_tracker(run_id: str, project_id: str, pipeline_type: str) -> CostTracker:
+async def _create_cost_tracker(run_id: str, project_id: str, pipeline_type: str) -> CostTracker:
     """Create a CostTracker for a pipeline run, resolving user_id from the project."""
     user_id = ""
     try:
-        dal = _get_admin_dal()
-        project = dal.get_project(project_id)
+        dal = AsyncDAL(get_admin_client())
+        project = await dal.get_project(project_id)
         if project:
             user_id = project.get("user_id", "")
     except Exception:
@@ -204,8 +205,8 @@ def _auto_checkpoint(project_id: str, pipeline_name: str) -> bool:
 @router.get("/active")
 async def get_active_pipelines(user: UserContext = Depends(get_current_user)):
     """Get all active (running) pipelines."""
-    dal = DAL(get_user_client(user.access_token))
-    runs = dal.get_active_pipelines()
+    dal = AsyncDAL(get_user_client(user.access_token))
+    runs = await dal.get_active_pipelines()
 
     active = []
     for run in runs:
@@ -224,10 +225,10 @@ async def get_active_pipelines(user: UserContext = Depends(get_current_user)):
 @router.get("/all")
 async def get_all_pipelines(user: UserContext = Depends(get_current_user)):
     """Get status of all tracked pipelines."""
-    dal = DAL(get_user_client(user.access_token))
+    dal = AsyncDAL(get_user_client(user.access_token))
 
-    result = (
-        dal.client.table("pipeline_runs")
+    result = await asyncio.to_thread(
+        lambda: dal.client.table("pipeline_runs")
         .select("*")
         .order("started_at", desc=True)
         .limit(50)
@@ -253,8 +254,8 @@ async def get_pipeline_status(
     user: UserContext = Depends(get_current_user),
 ):
     """Get status of a pipeline by ID."""
-    dal = DAL(get_user_client(user.access_token))
-    run = dal.get_pipeline_status(pipeline_id)
+    dal = AsyncDAL(get_user_client(user.access_token))
+    run = await dal.get_pipeline_status(pipeline_id)
     if run:
         return run
     return {
@@ -272,13 +273,13 @@ async def cancel_pipeline(
     user: UserContext = Depends(get_current_user),
 ):
     """Cancel a running pipeline."""
-    dal = DAL(get_user_client(user.access_token))
-    run = dal.get_pipeline_status(pipeline_id)
+    dal = AsyncDAL(get_user_client(user.access_token))
+    run = await dal.get_pipeline_status(pipeline_id)
     if run:
         current = run.get("status", "")
         if current in ["initializing", "running"]:
-            admin_dal = _get_admin_dal()
-            admin_dal.update_pipeline_run(pipeline_id, {"status": PipelineStage.CANCELLED.value})
+            admin_dal = AsyncDAL(get_admin_client())
+            await admin_dal.update_pipeline_run(pipeline_id, {"status": PipelineStage.CANCELLED.value})
             _add_log(pipeline_id, "Cancellation requested by user")
             return {"success": True, "message": "Cancellation requested"}
         return {"success": False, "message": f"Pipeline not running (status: {current})"}
@@ -301,7 +302,7 @@ async def run_world_builder_pipeline(
     Takes confirmed entities from ingestion and generates the complete
     world bible with progressive field population.
     """
-    run_id = _init_status(request.project_id, "world_builder", [
+    run_id = await _init_status(request.project_id, "world_builder", [
         "Load Confirmed Entities",
         "Generate World Context",
         "Generate Character Descriptions",
@@ -310,11 +311,17 @@ async def run_world_builder_pipeline(
         "Save World Config"
     ])
 
-    background_tasks.add_task(
-        _execute_world_builder_pipeline,
+    from greenlight.core.worker import enqueue as _arq_enqueue
+    enqueued = await _arq_enqueue(
+        "run_world_builder_task",
         run_id,
-        request,
+        request.project_id,
+        request.visual_style,
+        request.style_notes,
+        request.entity_filter,
     )
+    if not enqueued:
+        background_tasks.add_task(_execute_world_builder_pipeline, run_id, request)
 
     return PipelineResponse(
         success=True,
@@ -327,7 +334,7 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
     """Execute the world builder pipeline in the background (admin client)."""
     from greenlight.pipelines.world_builder import WorldBuilderPipeline
 
-    tracker = _create_cost_tracker(run_id, request.project_id, "world_builder")
+    tracker = await _create_cost_tracker(run_id, request.project_id, "world_builder")
     ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         if _auto_checkpoint(request.project_id, "world_builder"):
@@ -386,13 +393,21 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
 
             # Auto-start reference image generation
             _add_log(run_id, "Starting automatic reference image generation...")
-            task = asyncio.create_task(_auto_generate_references(
-                project_id=request.project_id,
-                visual_style=request.visual_style,
-                image_model="nano_banana_pro",
-            ))
-            _background_tasks.add(task)
-            task.add_done_callback(_background_tasks.discard)
+            from greenlight.core.worker import enqueue as _arq_enqueue
+            enqueued = await _arq_enqueue(
+                "run_auto_references_task",
+                request.project_id,
+                request.visual_style,
+                "nano_banana_pro",
+            )
+            if not enqueued:
+                task = asyncio.create_task(_auto_generate_references(
+                    project_id=request.project_id,
+                    visual_style=request.visual_style,
+                    image_model="nano_banana_pro",
+                ))
+                _background_tasks.add(task)
+                task.add_done_callback(_background_tasks.discard)
         else:
             _add_log(run_id, f"World Builder failed: {result.get('error')}")
             _complete(run_id, success=False, error=result.get("error", "Unknown error"))
@@ -413,12 +428,12 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
     ref_tracker = None
     ctx = PipelineContext(project_id, get_admin_client())
     try:
-        ref_run_id = _init_status(project_id, "auto_references", [
+        ref_run_id = await _init_status(project_id, "auto_references", [
             "Character References",
             "Location References",
             "Prop References"
         ])
-        ref_tracker = _create_cost_tracker(ref_run_id, project_id, "auto_references")
+        ref_tracker = await _create_cost_tracker(ref_run_id, project_id, "auto_references")
 
         await ctx.setup(needed=["world_bible/world_config.json"])
         await ctx.download_all_references()
@@ -466,18 +481,24 @@ async def run_references_pipeline(
     user: UserContext = Depends(get_current_user),
 ) -> PipelineResponse:
     """Run the References pipeline. Generates reference images for entities."""
-    run_id = _init_status(request.project_id, "references", [
+    run_id = await _init_status(request.project_id, "references", [
         "Load World Config",
         "Character References",
         "Location References",
         "Prop References"
     ])
 
-    background_tasks.add_task(
-        _execute_references_pipeline,
+    from greenlight.core.worker import enqueue as _arq_enqueue
+    enqueued = await _arq_enqueue(
+        "run_references_task",
         run_id,
-        request,
+        request.project_id,
+        request.visual_style,
+        request.style_notes,
+        request.entity_filter,
     )
+    if not enqueued:
+        background_tasks.add_task(_execute_references_pipeline, run_id, request)
 
     return PipelineResponse(
         success=True,
@@ -490,7 +511,7 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
     """Execute the references pipeline in the background."""
     from greenlight.pipelines.references import ReferencesPipeline
 
-    tracker = _create_cost_tracker(run_id, request.project_id, "references")
+    tracker = await _create_cost_tracker(run_id, request.project_id, "references")
     ctx = PipelineContext(request.project_id, get_admin_client())
     try:
         await ctx.setup(needed=["world_bible/world_config.json"])
@@ -533,10 +554,10 @@ async def list_references(
     user: UserContext = Depends(get_current_user),
 ):
     """List all reference images in a project."""
-    dal = DAL(get_user_client(user.access_token))
+    dal = AsyncDAL(get_user_client(user.access_token))
     storage = StorageService(get_admin_client())
 
-    world_config = dal.get_world_config(project_id)
+    world_config = await dal.get_world_config(project_id)
     if not (world_config.get("characters") or world_config.get("locations") or world_config.get("props")):
         return {"success": False, "error": "No world_config found"}
 
@@ -573,8 +594,8 @@ async def regenerate_reference(
     """Regenerate a single entity's reference image."""
     from greenlight.pipelines.references import ReferencesPipeline
 
-    dal = DAL(get_user_client(user.access_token))
-    world_config = dal.get_world_config(project_id)
+    dal = AsyncDAL(get_user_client(user.access_token))
+    world_config = await dal.get_world_config(project_id)
 
     entity_type = None
     for etype, key in [("character", "characters"), ("location", "locations"), ("prop", "props")]:
@@ -614,7 +635,7 @@ async def generate_single_reference(
     """Generate a single entity's reference image."""
     from greenlight.pipelines.references import ReferencesPipeline
 
-    dal = DAL(get_user_client(user.access_token))
+    dal = AsyncDAL(get_user_client(user.access_token))
     storage = StorageService(get_admin_client())
 
     tag = body.get("tag", "")
@@ -623,7 +644,7 @@ async def generate_single_reference(
     if not tag:
         return {"success": False, "error": "tag is required"}
 
-    world_config = dal.get_world_config(project_id)
+    world_config = await dal.get_world_config(project_id)
 
     entity_type = None
     for etype, key in [("character", "characters"), ("location", "locations"), ("prop", "props")]:
@@ -685,17 +706,17 @@ async def validate_pipeline_readiness(
     user: UserContext = Depends(get_current_user),
 ):
     """Validate what pipelines can be run based on current project state."""
-    dal = DAL(get_user_client(user.access_token))
+    dal = AsyncDAL(get_user_client(user.access_token))
     storage = StorageService(get_admin_client())
 
-    project = dal.get_project(project_id)
+    project = await dal.get_project(project_id)
     if not project:
         return {"project_exists": False, "pipelines": {}}
 
-    project_status = dal.get_project_status(project_id)
+    project_status = await dal.get_project_status(project_id)
     has_world_config = project_status.get("has_world_config", False)
 
-    ingestion = dal.get_ingestion_data(project_id)
+    ingestion = await dal.get_ingestion_data(project_id)
     has_confirmed_entities = bool(ingestion.get("confirmed_entities"))
 
     ref_files = storage.list_files("references", project_id)

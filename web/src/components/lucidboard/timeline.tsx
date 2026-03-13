@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, useMemo } from "react";
 import { useAppStore } from "@/lib/store";
 import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
 import { TimelineCardItem } from "./timeline-card";
@@ -34,17 +34,19 @@ export function Timeline({ config }: TimelineProps) {
     }
   }, [lucidboardSelectedId]);
 
-  // Group cards by groupNumber
-  const groups: { label: string; cards: TimelineCard[] }[] = [];
-  let currentGroup: { label: string; cards: TimelineCard[] } | null = null;
-
-  for (const card of lucidboardCards) {
-    if (!currentGroup || currentGroup.label !== card.groupLabel) {
-      currentGroup = { label: card.groupLabel, cards: [] };
-      groups.push(currentGroup);
+  // Group cards by groupNumber — memoized so it only recomputes when cards change
+  const groups = useMemo(() => {
+    const result: { label: string; cards: TimelineCard[] }[] = [];
+    let currentGroup: { label: string; cards: TimelineCard[] } | null = null;
+    for (const card of lucidboardCards) {
+      if (!currentGroup || currentGroup.label !== card.groupLabel) {
+        currentGroup = { label: card.groupLabel, cards: [] };
+        result.push(currentGroup);
+      }
+      currentGroup.cards.push(card);
     }
-    currentGroup.cards.push(card);
-  }
+    return result;
+  }, [lucidboardCards]);
 
   if (lucidboardCards.length === 0) {
     return (

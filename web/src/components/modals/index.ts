@@ -8,4 +8,5 @@ export { IngestionModal } from './ingestion-modal';
 export { EntityConfirmationModal } from './entity-confirmation-modal';
 export { OutlineModal } from './outline-modal';
 export { FormatPickerModal } from './format-picker-modal';
+export { useModalLayer } from './use-modal-layer';
 
