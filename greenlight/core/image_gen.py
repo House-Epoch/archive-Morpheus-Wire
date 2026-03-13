@@ -95,7 +95,7 @@ PROMPT_SUFFIX_CLEAN = (
 # =============================================================================
 
 MEDIA_TYPE_STYLES = {
-    "live_action": "Photorealistic cinematography, natural lighting, film grain texture, realistic proportions and anatomy, cinematic color grading, shallow depth of field, real-world physics",
+    "live_action": "Shot on ARRI Alexa 35 with Zeiss Master Prime lens, photorealistic cinematography, natural skin tones, filmic highlight roll-off, subtle film grain, cinematic color grading, shallow depth of field, micro-imperfections, dust motes, skin texture detail",
     "anime": "Japanese animation style, expressive large eyes, dynamic line work, cel-shaded coloring, vibrant saturated colors, stylized proportions, dramatic poses, manga-inspired aesthetics",
     "animation_2d": "Traditional hand-drawn animation aesthetic, clean line art, fluid motion implied, painterly backgrounds, character design with appealing shapes, warm color palette, storybook quality",
     "animation_3d": "Modern 3D CGI rendering, smooth subsurface scattering on skin, stylized but grounded character design, ambient occlusion, global illumination, cinematic camera angles",
