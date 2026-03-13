@@ -122,22 +122,24 @@ class DAL:
         now = datetime.now().isoformat()
 
         # Insert project — status starts as 'initializing' until world builder completes
-        result = (
-            self.client.table("projects")
-            .insert({
-                "user_id": user_id,
-                "name": name,
-                "visual_style": visual_style,
-                "media_type": media_type,
-                "template": template,
-                "logline": logline,
-                "genre": genre,
-                "created_at": now,
-                "last_modified": now,
-                "status": "initializing",
-            })
-            .execute()
-        )
+        row = {
+            "user_id": user_id,
+            "name": name,
+            "visual_style": visual_style,
+            "media_type": media_type,
+            "template": template,
+            "logline": logline,
+            "genre": genre,
+            "created_at": now,
+            "last_modified": now,
+            "status": "initializing",
+        }
+        try:
+            result = self.client.table("projects").insert(row).execute()
+        except Exception:
+            # Fallback if status column doesn't exist yet (migration not run)
+            row.pop("status", None)
+            result = self.client.table("projects").insert(row).execute()
         project = result.data[0]
 
         # Create pitch if provided
@@ -149,13 +151,17 @@ class DAL:
 
     def update_project_status(self, project_id: str, status: str) -> dict:
         """Update the lifecycle status of a project (initializing → ready | error)."""
-        result = (
-            self.client.table("projects")
-            .update({"status": status, "last_modified": datetime.now().isoformat()})
-            .eq("id", project_id)
-            .execute()
-        )
-        return result.data[0] if result.data else {}
+        try:
+            result = (
+                self.client.table("projects")
+                .update({"status": status, "last_modified": datetime.now().isoformat()})
+                .eq("id", project_id)
+                .execute()
+            )
+            return result.data[0] if result.data else {}
+        except Exception:
+            # Graceful if status column doesn't exist yet
+            return {}
 
     def update_project(self, project_id: str, updates: dict) -> dict:
         """Update project fields."""
