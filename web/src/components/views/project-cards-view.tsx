@@ -13,6 +13,7 @@ interface ProjectInfo {
   id: string;
   created_at: string;
   last_modified: string;
+  status: string;
   has_pitch: boolean;
   has_world_config: boolean;
   has_script: boolean;
@@ -58,9 +59,11 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
   };
 
   const handleSelectProject = (project: ProjectInfo) => {
+    if (project.status === "initializing") return;
     setCurrentProject({
       name: project.name,
       id: project.id,
+      status: project.status,
       has_pitch: project.has_pitch,
       has_world_config: project.has_world_config,
       has_script: project.has_script,
@@ -124,8 +127,8 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
     // Find next step
     const nextStage = stages.find(s => !s.done);
 
-    // Determine if project is "in progress" (has pitch but world still building)
-    const isBuilding = project.has_pitch && !project.has_world_config;
+    // Determine if project is "in progress" (has pitch but world still building, or explicitly initializing)
+    const isBuilding = project.status === "initializing" || (project.has_pitch && !project.has_world_config);
 
     return { stages, completed, total: stages.length, nextStage, isBuilding };
   };
@@ -186,14 +189,42 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {projects.map((project) => {
               const progress = getPipelineProgress(project);
+              const isInitializing = project.status === "initializing";
+              const isError = project.status === "error";
               return (
                 <div
                   key={project.id}
-                  className="group relative text-left p-4 bg-card border border-border rounded-lg hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5 transition-all cursor-pointer"
+                  className={cn(
+                    "group relative text-left p-4 bg-card border rounded-lg transition-all",
+                    isInitializing
+                      ? "border-primary/60 cursor-not-allowed animate-pulse-border shadow-[0_0_0_1px_#39FF1440]"
+                      : isError
+                      ? "border-destructive/50 cursor-pointer hover:border-destructive hover:shadow-lg hover:shadow-destructive/5"
+                      : "border-border cursor-pointer hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5"
+                  )}
                   onClick={() => handleSelectProject(project)}
+                  title={isInitializing ? "Project is still initializing…" : undefined}
                 >
-                  {/* In-progress badge */}
-                  {progress.isBuilding && (
+                  {/* Initializing overlay */}
+                  {isInitializing && (
+                    <div className="absolute inset-0 rounded-lg pointer-events-none border-2 border-primary/40 animate-pulse" />
+                  )}
+
+                  {/* Status badges */}
+                  {isInitializing && (
+                    <div className="flex items-center gap-1.5 mb-2 px-2 py-1 bg-primary/10 rounded-md w-fit">
+                      <Loader2 className="h-3 w-3 text-primary animate-spin" />
+                      <span className="text-[10px] font-semibold text-primary uppercase tracking-wider">Initializing...</span>
+                    </div>
+                  )}
+                  {isError && (
+                    <div className="flex items-center gap-1.5 mb-2 px-2 py-1 bg-destructive/10 rounded-md w-fit">
+                      <AlertTriangle className="h-3 w-3 text-destructive" />
+                      <span className="text-[10px] font-semibold text-destructive uppercase tracking-wider">Error</span>
+                    </div>
+                  )}
+                  {/* In-progress badge (legacy: has pitch but world still building) */}
+                  {progress.isBuilding && !isInitializing && !isError && (
                     <div className="flex items-center gap-1.5 mb-2 px-2 py-1 bg-primary/10 rounded-md w-fit">
                       <Loader2 className="h-3 w-3 text-primary animate-spin" />
                       <span className="text-[10px] font-semibold text-primary uppercase tracking-wider">In Progress</span>

@@ -86,12 +86,24 @@ function useRotatingPhrase(phrases: string[], intervalMs = 3500, active = false)
   return phrases[index];
 }
 
+const VISUAL_STYLES = [
+  { value: 'live_action', label: 'Live Action' },
+  { value: 'anime', label: 'Anime' },
+  { value: 'animation_2d', label: '2D Animation' },
+  { value: 'animation_3d', label: '3D Animation' },
+  { value: 'cartoon', label: 'Cartoon' },
+  { value: 'claymation', label: 'Claymation' },
+] as const;
+
+type VisualStyle = typeof VISUAL_STYLES[number]['value'];
+
 export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) {
   const { setProjectId, setCurrentProject, setWorkspaceMode } = useAppStore();
 
   // Step 1: Create
   const [name, setName] = useState('');
   const [pitch, setPitch] = useState('');
+  const [visualStyle, setVisualStyle] = useState<VisualStyle>('live_action');
   const [files, setFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -130,6 +142,7 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
       setStep('create');
       setName('');
       setPitch('');
+      setVisualStyle('live_action');
       setFiles([]);
       setError(null);
       setProgress(0);
@@ -151,7 +164,7 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
       // Create project
       const proj = await fetchAPI<{ id: string; name: string }>('/api/projects', {
         method: 'POST',
-        body: JSON.stringify({ name: name.trim() }),
+        body: JSON.stringify({ name: name.trim(), visual_style: visualStyle }),
       });
       setLocalProjectId(proj.id);
       setProgress(0.15);
@@ -285,6 +298,7 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
           project_id: projectId,
           entities: confirmed,
           auto_start_world_builder: true,
+          visual_style: visualStyle,
         }),
       });
 
@@ -435,6 +449,29 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
                     rows={5}
                     className="mt-1 w-full px-3 py-2 bg-background border border-border rounded-md text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/50"
                   />
+                </div>
+
+                <div>
+                  <label className="text-sm font-medium text-foreground">Visual Style</label>
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {VISUAL_STYLES.map((style) => {
+                      const selected = visualStyle === style.value;
+                      return (
+                        <button
+                          key={style.value}
+                          type="button"
+                          onClick={() => setVisualStyle(style.value)}
+                          className={cn(
+                            'px-3 py-1.5 text-xs font-medium rounded-md transition-colors',
+                            selected ? 'text-black' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
+                          )}
+                          style={selected ? { backgroundColor: '#39FF14' } : undefined}
+                        >
+                          {style.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div>

@@ -33,14 +33,14 @@ logger = logging.getLogger(__name__)
 
 def add_label_to_image(image_path: Path, label: str, position: str = "top") -> bool:
     """
-    Overlay a styled label on a reference image.
-    Design: bold font, neon green text, thick black stroke, drop shadow.
-    Anchored to the top-right corner.
+    Overlay a large centered label on a reference image.
+    Design: bold font, neon green text on semi-transparent black background,
+    thick stroke outline, drop shadow. Centered near bottom of image.
 
     Args:
         image_path: Path to the image file
-        label: Text to display (e.g., entity name or tag)
-        position: Legacy param, ignored — always top-right
+        label: Text to display (e.g., entity name)
+        position: Legacy param, ignored — always centered near bottom
 
     Returns:
         True if successful, False otherwise
@@ -59,11 +59,11 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         img = Image.open(image_path).convert("RGBA")
         img_width, img_height = img.size
 
-        # Font size: 15x the original 8% = 120% of width, capped to stay readable
-        # For a 1024px wide image: ~1228px font. Clamp so text fits.
-        font_size = max(120, int(img_width * 0.18))
+        # Large font: scale to fit width with padding
+        # Start at 12% of image height, shrink if text exceeds 85% of width
+        target_font_size = max(60, int(img_height * 0.12))
 
-        # Try bold system fonts first
+        # Try bold system fonts
         font = None
         bold_fonts = [
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -74,6 +74,10 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
             "C:/Windows/Fonts/arial.ttf",
             "arial.ttf", "Arial.ttf",
         ]
+
+        # Auto-scale: shrink font until text fits within 85% of image width
+        font_size = target_font_size
+        max_text_width = int(img_width * 0.85)
         for font_name in bold_fonts:
             try:
                 font = ImageFont.truetype(font_name, font_size)
@@ -84,32 +88,56 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         if font is None:
             font = ImageFont.load_default()
 
-        # Measure text
+        # Shrink if needed to fit
         temp_draw = ImageDraw.Draw(img)
+        for _ in range(20):
+            bbox = temp_draw.textbbox((0, 0), label, font=font)
+            text_width = bbox[2] - bbox[0]
+            if text_width <= max_text_width or font_size <= 30:
+                break
+            font_size = int(font_size * 0.9)
+            for font_name in bold_fonts:
+                try:
+                    font = ImageFont.truetype(font_name, font_size)
+                    break
+                except (OSError, IOError):
+                    continue
+
+        # Final text measurements
         bbox = temp_draw.textbbox((0, 0), label, font=font)
         text_width = bbox[2] - bbox[0]
         text_height = bbox[3] - bbox[1]
 
-        # Position: top-right corner
-        margin = max(20, int(img_width * 0.03))
-        x = img_width - text_width - margin
-        y = margin
+        # Center horizontally, position near bottom (80% down)
+        x = (img_width - text_width) // 2
+        y = int(img_height * 0.80) - text_height // 2
+
+        # --- Background frame: semi-transparent black rounded box ---
+        pad_x = max(30, font_size // 2)
+        pad_y = max(20, font_size // 3)
+        bg_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        bg_draw = ImageDraw.Draw(bg_layer)
+        bg_draw.rounded_rectangle(
+            [x - pad_x, y - pad_y, x + text_width + pad_x, y + text_height + pad_y],
+            radius=max(12, font_size // 4),
+            fill=(0, 0, 0, 180),
+        )
+        img = Image.alpha_composite(img, bg_layer)
 
         # --- Layer 1: Drop shadow ---
         shadow_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
         shadow_draw = ImageDraw.Draw(shadow_layer)
-        shadow_offset = max(4, font_size // 12)
+        shadow_offset = max(3, font_size // 15)
         shadow_draw.text(
             (x + shadow_offset, y + shadow_offset),
-            label, font=font, fill=(0, 0, 0, 160)
+            label, font=font, fill=(0, 0, 0, 140)
         )
-        # Blur the shadow for softness
-        shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(3, font_size // 15)))
+        shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(2, font_size // 20)))
 
         # --- Layer 2: Black stroke outline ---
         stroke_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
         stroke_draw = ImageDraw.Draw(stroke_layer)
-        stroke_width = max(4, font_size // 6)
+        stroke_width = max(3, font_size // 10)
         for dx in range(-stroke_width, stroke_width + 1):
             for dy in range(-stroke_width, stroke_width + 1):
                 if dx * dx + dy * dy <= stroke_width * stroke_width:
@@ -124,7 +152,7 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         neon_green = (57, 255, 20, 255)  # #39FF14
         text_draw.text((x, y), label, font=font, fill=neon_green)
 
-        # Composite: base → shadow → stroke → text
+        # Composite: base (with bg) → shadow → stroke → text
         img = Image.alpha_composite(img, shadow_layer)
         img = Image.alpha_composite(img, stroke_layer)
         img = Image.alpha_composite(img, text_layer)

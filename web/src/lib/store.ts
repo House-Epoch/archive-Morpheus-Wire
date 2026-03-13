@@ -7,6 +7,7 @@ export interface Project {
   id: string;
   name: string;
   lastModified?: string;
+  status?: string;
   // Pipeline completion state (fetched when project is selected)
   has_pitch?: boolean;
   has_world_config?: boolean;

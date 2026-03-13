@@ -47,6 +47,7 @@ class ProjectResponse(BaseModel):
     name: str
     created_at: str
     last_modified: str
+    status: str = "ready"
     has_pitch: bool = False
     has_world_config: bool = False
     has_script: bool = False
@@ -119,6 +120,7 @@ def _project_to_response(project: dict) -> ProjectResponse:
         name=project.get("name", ""),
         created_at=project.get("created_at", ""),
         last_modified=project.get("last_modified", ""),
+        status=project.get("status", "ready"),
         has_pitch=project.get("has_pitch", False),
         has_world_config=project.get("has_world_config", False),
         has_script=project.get("has_script", False),
@@ -679,7 +681,7 @@ async def generate_reference(
 
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
-            image_model="grok_imagine",
+            image_model="nano_banana",
         )
         result = await pipeline.generate_single(entity_type, body.tag)
 

@@ -121,7 +121,7 @@ class DAL:
         """Create a new project and optionally its pitch."""
         now = datetime.now().isoformat()
 
-        # Insert project
+        # Insert project — status starts as 'initializing' until world builder completes
         result = (
             self.client.table("projects")
             .insert({
@@ -134,6 +134,7 @@ class DAL:
                 "genre": genre,
                 "created_at": now,
                 "last_modified": now,
+                "status": "initializing",
             })
             .execute()
         )
@@ -145,6 +146,16 @@ class DAL:
 
         project.update(self.get_project_status(project["id"]))
         return project
+
+    def update_project_status(self, project_id: str, status: str) -> dict:
+        """Update the lifecycle status of a project (initializing → ready | error)."""
+        result = (
+            self.client.table("projects")
+            .update({"status": status, "last_modified": datetime.now().isoformat()})
+            .eq("id", project_id)
+            .execute()
+        )
+        return result.data[0] if result.data else {}
 
     def update_project(self, project_id: str, updates: dict) -> dict:
         """Update project fields."""

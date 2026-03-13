@@ -389,31 +389,34 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
                     f"{result.get('props', 0)} props")
             dal = _get_admin_dal()
             dal.update_pipeline_run(run_id, {"field_updates": field_updates})
+            dal.update_project_status(request.project_id, "ready")
             _complete(run_id, success=True)
 
             # Auto-start reference image generation
-            _add_log(run_id, "Starting automatic reference image generation (grok-imagine)...")
+            _add_log(run_id, "Starting automatic reference image generation (nano-banana-2)...")
             from greenlight.core.worker import enqueue as _arq_enqueue
             enqueued = await _arq_enqueue(
                 "run_auto_references_task",
                 request.project_id,
                 request.visual_style,
-                "grok_imagine",
+                "nano_banana",
             )
             if not enqueued:
                 task = asyncio.create_task(_auto_generate_references(
                     project_id=request.project_id,
                     visual_style=request.visual_style,
-                    image_model="grok_imagine",
+                    image_model="nano_banana",
                 ))
                 _background_tasks.add(task)
                 task.add_done_callback(_background_tasks.discard)
         else:
             _add_log(run_id, f"World Builder failed: {result.get('error')}")
+            _get_admin_dal().update_project_status(request.project_id, "error")
             _complete(run_id, success=False, error=result.get("error", "Unknown error"))
 
     except Exception as e:
         _add_log(run_id, f"Error: {str(e)}")
+        _get_admin_dal().update_project_status(request.project_id, "error")
         _complete(run_id, success=False, error=str(e))
     finally:
         tracker.save()
