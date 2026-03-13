@@ -62,15 +62,16 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         # Massive font: start at 80% of image width, auto-shrink to fit
         target_font_size = max(200, int(img_width * 0.80))
 
-        # Try bold system fonts
+        # Try bold system fonts — DejaVu is installed in Docker via fonts-dejavu-core
         font = None
         bold_fonts = [
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
             "Arial Bold.ttf", "arialbd.ttf",
             "DejaVuSans-Bold.ttf",
             "Helvetica-Bold.ttf",
             "C:/Windows/Fonts/arialbd.ttf",
-            "C:/Windows/Fonts/arial.ttf",
             "arial.ttf", "Arial.ttf",
         ]
 
@@ -80,12 +81,19 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         for font_name in bold_fonts:
             try:
                 font = ImageFont.truetype(font_name, font_size)
+                logger.info(f"Label font loaded: {font_name} at {font_size}px")
                 break
             except (OSError, IOError):
                 continue
 
         if font is None:
-            font = ImageFont.load_default()
+            # Pillow >= 10.1 load_default accepts size param
+            try:
+                font = ImageFont.load_default(size=font_size)
+                logger.warning(f"Using Pillow default font at {font_size}px (no system fonts found)")
+            except TypeError:
+                font = ImageFont.load_default()
+                logger.warning("Using Pillow bitmap default font — labels will be tiny! Install fonts-dejavu-core.")
 
         # Shrink if needed to fit
         temp_draw = ImageDraw.Draw(img)
