@@ -367,7 +367,7 @@ class ReferencesPipeline:
                         prompt=prompt,
                         model=self.image_model,
                         output_path=ref_path,
-                        aspect_ratio="1:1",
+                        aspect_ratio="16:9",
                         prefix_type="none",
                     ))
 
@@ -465,7 +465,7 @@ class ReferencesPipeline:
                         prompt=prompt,
                         model=self.image_model,
                         output_path=ref_path,
-                        aspect_ratio="1:1",
+                        aspect_ratio="16:9",
                         prefix_type="none",
                     ))
 
@@ -546,7 +546,7 @@ class ReferencesPipeline:
                 media_style_prompt=media_style_prompt,
                 style_notes=style_notes,
             )
-            aspect = "1:1"
+            aspect = "16:9"
         elif entity_type == "location":
             prompt = LOCATION_REF_PROMPT.format(
                 name=name,
@@ -562,7 +562,7 @@ class ReferencesPipeline:
                 media_style_prompt=media_style_prompt,
                 style_notes=style_notes,
             )
-            aspect = "1:1"
+            aspect = "16:9"
 
         result = await self.generator.generate(ImageRequest(
             prompt=prompt,
