@@ -115,9 +115,10 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         text_width = bbox[2] - bbox[0]
         text_height = bbox[3] - bbox[1]
 
-        # Center horizontally, position near bottom (80% down)
-        x = (img_width - text_width) // 2
-        y = int(img_height * 0.80) - text_height // 2
+        # Position: top-right corner
+        margin = max(20, int(img_width * 0.03))
+        x = img_width - text_width - margin
+        y = margin
 
         # --- Background frame: semi-transparent black rounded box ---
         pad_x = max(30, font_size // 2)
