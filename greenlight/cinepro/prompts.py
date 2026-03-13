@@ -741,12 +741,12 @@ STORY BEATS:
 ENTITY TAG REFERENCE:
 {entity_tags}
 
-Group beats into pages (2-4 panels per page). Each panel = one beat with a 25-35 word factual shot description.
+Group beats into pages (2-4 panels per page). Each panel = one beat with visual poetry image prompt.
 
 CRITICAL REQUIREMENTS:
-1. Each image_prompt is a SHORT director's shot description (25-35 words). Name characters, state shot type, describe action and emotion factually. No poetry, no metaphor.
+1. Each image_prompt is VISUAL POETRY (1500-2000 chars) — camera-subject relationship, kinetic specificity, depth chaining, lighting, textures.
 2. Style tags MUST include "3:4 aspect ratio, comic panel art".
-3. Keep language direct and factual.
+3. NO possessive pronouns. NO generic adjectives.
 4. CHARACTER CONSISTENCY: Use EXACT appearance from world context.
 5. Dialogue format: "Character Name: What they say" or empty string.
 6. Page numbers from {start_page}, panels sequential within page.
