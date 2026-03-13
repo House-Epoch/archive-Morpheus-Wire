@@ -72,7 +72,7 @@ export interface CardGenStatus {
   state: CardGenState;
   error?: string;
   generationTimeMs?: number;
-  prestageUrl?: string; // z_image_turbo fast preview URL
+
 }
 
 // API response types

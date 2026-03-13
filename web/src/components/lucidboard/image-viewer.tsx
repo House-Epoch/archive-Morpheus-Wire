@@ -291,7 +291,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
           </>
         )}
 
-        {/* Refining overlay */}
+        {/* Hover overlay */}
         {/* Hover overlay */}
         {!isWorking && (
           <div className={cn(
@@ -350,7 +350,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
         )}
 
         {/* Model + time info */}
-        {card.modelUsed && !isRefining && !showingVideo && (
+        {card.modelUsed && !showingVideo && (
           <div className="absolute bottom-2 left-2 bg-background/80 rounded px-2 py-1 text-[10px] text-muted-foreground">
             {card.modelUsed}
             {genStatus?.generationTimeMs && (
