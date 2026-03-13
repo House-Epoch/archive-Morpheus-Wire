@@ -732,72 +732,10 @@ const EntityCard = memo(function EntityCard({
   const { addPipelineProcess, updatePipelineProcess } = useAppStore();
   const [isGenerating, setIsGenerating] = useState(false);
   const [imageCacheBuster, setImageCacheBuster] = useState(Date.now());
-  const [isEditing, setIsEditing] = useState(false);
-  const [editedEntity, setEditedEntity] = useState<Partial<WorldEntity>>({});
-  const [isSaving, setIsSaving] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const Icon = getEntityIcon(tabType);
   const tagColor = getTagColor(entity.tag);
-
-  // Initialize edited entity when entering edit mode
-  const startEditing = () => {
-    setEditedEntity({
-      name: entity.name,
-      description: entity.description || '',
-      appearance: entity.appearance || '',
-      clothing: entity.clothing || '',
-      personality: entity.personality || '',
-      summary: entity.summary || '',
-      want: entity.want || '',
-      need: entity.need || '',
-      flaw: entity.flaw || '',
-      backstory: entity.backstory || '',
-      view_north: entity.view_north || '',
-      view_east: entity.view_east || '',
-      view_south: entity.view_south || '',
-      view_west: entity.view_west || '',
-    });
-    setIsEditing(true);
-  };
-
-  const cancelEditing = () => {
-    setIsEditing(false);
-    setEditedEntity({});
-  };
-
-  const saveEntity = async () => {
-    if (!projectId) return;
-    setIsSaving(true);
-    try {
-      await fetchAPI(`/api/projects/${projectId}/world/entity/${entity.tag}`, {
-        method: 'PATCH',
-        body: JSON.stringify(editedEntity)
-      });
-      setIsEditing(false);
-      setEditedEntity({});
-      onRefresh?.();
-    } catch (err) {
-      console.error('Failed to save entity:', err);
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const updateField = (field: keyof WorldEntity, value: string) => {
-    setEditedEntity(prev => ({ ...prev, [field]: value }));
-  };
-
-  // Map tabType to tagType for the modal
-  const tagType = tabType === "characters" ? "character" : tabType === "locations" ? "location" : "prop";
-
-  // Get summary text for minimized view
-  const getSummaryText = () => {
-    if (tabType === "characters") {
-      return entity.summary || entity.description || "";
-    }
-    return entity.description || "";
-  };
 
   // Handle single reference generation using z_image_turbo
   const [localImageUrl, setLocalImageUrl] = useState<string | null>(null);
@@ -1032,97 +970,35 @@ const EntityCard = memo(function EntityCard({
         </div>
 
         {/* Content Section */}
-        <div className="p-3 space-y-2">
-          {/* Tag Badge and Role */}
+        <div className="p-3 space-y-1.5">
+          {/* Name and Edit button */}
           <div className="flex items-center justify-between gap-1">
-            <div className="flex items-center gap-1 flex-wrap min-w-0 flex-1">
-              <span className={cn("px-1.5 py-0.5 text-[10px] font-mono rounded truncate", tagColor)}>
-                [{entity.tag}]
-              </span>
-              {entity.role && (
-                <span className="px-1.5 py-0.5 bg-secondary text-[10px] rounded capitalize truncate">
-                  {entity.role.replace(/_/g, ' ')}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1 flex-shrink-0">
-              {isEditing ? (
-                <>
-                  <button
-                    onClick={cancelEditing}
-                    className="p-1.5 hover:bg-secondary rounded transition-colors text-muted-foreground"
-                    title="Cancel editing"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                  <button
-                    onClick={saveEntity}
-                    disabled={isSaving}
-                    className="p-1.5 hover:bg-green-500/20 rounded transition-colors text-green-500 disabled:opacity-50"
-                    title="Save changes"
-                  >
-                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  </button>
-                </>
-              ) : (
-                <button
-                  onClick={startEditing}
-                  className="p-1.5 hover:bg-secondary rounded transition-colors"
-                  title="Edit entity"
-                >
-                  <Edit2 className="h-4 w-4" />
-                </button>
-              )}
-              {onSelect && (
-                <button
-                  onClick={onSelect}
-                  className="p-1.5 hover:bg-primary/10 hover:text-primary rounded transition-colors"
-                  title="Open full profile"
-                >
-                  <ArrowUpRight className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Name — clicking navigates to full profile */}
-          {isEditing ? (
-            <input
-              type="text"
-              value={editedEntity.name || ''}
-              onChange={(e) => updateField('name', e.target.value)}
-              className="w-full px-2 py-1 bg-secondary border border-border rounded text-sm font-semibold"
-            />
-          ) : (
             <h3
               className={cn(
-                "font-semibold text-sm leading-tight truncate",
+                "font-semibold text-sm leading-tight truncate flex-1",
                 onSelect && "cursor-pointer hover:text-primary transition-colors"
               )}
-              title={onSelect ? `Open ${entity.name} profile` : entity.name}
               onClick={onSelect}
             >
               {entity.name}
             </h3>
-          )}
-
-          {/* Summary */}
-          <div className="space-y-0.5">
-            {isEditing ? (
-              <textarea
-                value={tabType === "characters" ? (editedEntity.summary || '') : (editedEntity.description || '')}
-                onChange={(e) => updateField(tabType === "characters" ? 'summary' : 'description', e.target.value)}
-                className="w-full px-2 py-1 bg-secondary border border-border rounded text-[11px] resize-y min-h-[3rem]"
-                rows={2}
-                placeholder={tabType === "characters" ? "Character summary..." : "Description..."}
-              />
-            ) : (
-              <p className="text-[11px] text-muted-foreground leading-snug line-clamp-2">
-                {getSummaryText()}
-              </p>
+            {onSelect && (
+              <button
+                onClick={onSelect}
+                className="p-1.5 hover:bg-primary/10 hover:text-primary rounded transition-colors flex-shrink-0 group/edit relative"
+                title="Open full profile"
+              >
+                <Edit2 className="h-3.5 w-3.5" />
+                <span className="absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 bg-popover text-popover-foreground text-[10px] rounded shadow-lg border border-border whitespace-nowrap opacity-0 group-hover/edit:opacity-100 transition-opacity pointer-events-none">
+                  Click to edit
+                </span>
+              </button>
             )}
           </div>
-
+          {/* Tag */}
+          <span className={cn("px-1.5 py-0.5 text-[10px] font-mono rounded inline-block", tagColor)}>
+            {entity.tag}
+          </span>
         </div>
       </div>
     </>
