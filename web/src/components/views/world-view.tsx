@@ -185,7 +185,6 @@ export function WorldView() {
   }, [currentProject]);
 
   // Track logs we've already added to avoid duplicates during polling
-  const [processedLogs, setProcessedLogs] = useState<Set<string>>(new Set());
 
   const entities = useMemo(() => {
     if (!worldData) return [];
@@ -211,140 +210,67 @@ export function WorldView() {
   const handleGenerateAll = async () => {
     if (!currentProject || generatingAll) return;
 
-    setGeneratingAll(true);
-    setProcessedLogs(new Set());
+    // Get entities that need generation (no image yet)
+    const entitiesToGenerate = entities.filter((e: WorldEntity) => !e.imagePath);
+    if (entitiesToGenerate.length === 0) return;
 
-    // Create a local process ID for the store (different from backend process_id)
+    setGeneratingAll(true);
+
     const localProcessId = `references-${Date.now()}`;
     const tabLabel = activeTab.charAt(0).toUpperCase() + activeTab.slice(1);
+    const total = entitiesToGenerate.length;
 
     addPipelineProcess({
       id: localProcessId,
       name: `Ref Gen: ${tabLabel}`,
-      status: 'initializing',
+      status: 'running',
       progress: 0,
       startTime: new Date(),
     });
+    addProcessLog(localProcessId, `Generating references for ${total} ${tabLabel}...`, 'info');
 
-    try {
-      addProcessLog(localProcessId, `Starting reference generation for ${tabLabel}...`, 'info');
-      updatePipelineProcess(localProcessId, { status: 'running' });
+    let generated = 0;
+    let errors = 0;
 
-      // Start the background process - returns immediately with process_id
-      const response = await fetchAPI<{
-        success: boolean;
-        message: string;
-        process_id?: string;
-      }>(`/api/projects/${currentProject.id}/references/generate-all`, {
-        method: 'POST',
-        body: JSON.stringify({
-          tagType: activeTab,
-          overwrite: false,
-          visual_style: worldData?.style?.visual_style || 'live_action'
-        })
-      });
-
-      if (response.success && response.process_id) {
-        // Store backend ID for cancellation
-        updatePipelineProcess(localProcessId, { backendId: response.process_id });
-        addProcessLog(localProcessId, `Process started with ID: ${response.process_id}`, 'info');
-        // Start polling for status updates
-        pollReferenceStatus(response.process_id, localProcessId);
-      } else {
-        addProcessLog(localProcessId, response.message || 'Failed to start generation', 'error');
-        updatePipelineProcess(localProcessId, {
-          status: 'error',
-          endTime: new Date()
-        });
-        setGeneratingAll(false);
-      }
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : String(err);
-      addProcessLog(localProcessId, `Error: ${errorMsg}`, 'error');
-      updatePipelineProcess(localProcessId, {
-        status: 'error',
-        error: errorMsg,
-        endTime: new Date()
-      });
-      setGeneratingAll(false);
-    }
-  };
-
-  const pollReferenceStatus = async (backendProcessId: string, localProcessId: string) => {
-    if (!currentProject) return;
-
-    const poll = async () => {
+    for (const entity of entitiesToGenerate) {
       try {
-        const status = await fetchAPI<{
-          status: string;
-          progress: number;
-          logs: string[];
-          generated: number;
-          skipped: number;
-          total: number;
-          errors: string[];
+        addProcessLog(localProcessId, `Generating: ${entity.name}...`, 'info');
+        updatePipelineProcess(localProcessId, {
+          progress: generated / total,
+          currentStage: entity.name,
+        });
+
+        const response = await fetchAPI<{
+          success: boolean;
+          imagePath?: string;
           error?: string;
-        }>(`/api/projects/${currentProject.id}/references/status/${backendProcessId}`);
+        }>(`/api/projects/${currentProject.id}/references/generate`, {
+          method: 'POST',
+          body: JSON.stringify({ tag: entity.tag, overwrite: false }),
+        });
 
-        // Update progress
-        updatePipelineProcess(localProcessId, { progress: status.progress });
-
-        // Add new logs (avoid duplicates)
-        if (status.logs && status.logs.length > 0) {
-          status.logs.forEach((log, idx) => {
-            const logKey = `${idx}-${log}`;
-            if (!processedLogs.has(logKey)) {
-              const type = log.includes('❌') || log.includes('Error') || log.includes('Failed') ? 'error' :
-                          log.includes('✓') || log.includes('✅') || log.includes('Complete') ? 'success' :
-                          log.includes('⏭️') || log.includes('Skipping') ? 'warning' : 'info';
-              addProcessLog(localProcessId, log, type);
-              setProcessedLogs(prev => new Set(prev).add(logKey));
-            }
-          });
-        }
-
-        // Check completion status
-        if (status.status === 'complete') {
-          updatePipelineProcess(localProcessId, {
-            status: 'complete',
-            progress: 1,
-            endTime: new Date()
-          });
-          setGeneratingAll(false);
-          // Refresh world data to show new images
-          loadWorld();
-        } else if (status.status === 'error' || status.status === 'failed') {
-          addProcessLog(localProcessId, status.error || 'Generation failed', 'error');
-          updatePipelineProcess(localProcessId, {
-            status: 'error',
-            error: status.error,
-            endTime: new Date()
-          });
-          setGeneratingAll(false);
-        } else if (status.status === 'cancelled') {
-          addProcessLog(localProcessId, 'Reference generation was cancelled', 'warning');
-          updatePipelineProcess(localProcessId, {
-            status: 'cancelled',
-            endTime: new Date()
-          });
-          setGeneratingAll(false);
+        if (response.success) {
+          generated++;
+          addProcessLog(localProcessId, `Generated: ${entity.name}`, 'success');
         } else {
-          // Still running, poll again
-          setTimeout(poll, 1000);
+          errors++;
+          addProcessLog(localProcessId, `Failed: ${entity.name} — ${response.error || 'Unknown error'}`, 'error');
         }
       } catch (err) {
-        const errorMsg = err instanceof Error ? err.message : String(err);
-        addProcessLog(localProcessId, `Polling error: ${errorMsg}`, 'error');
-        updatePipelineProcess(localProcessId, {
-          status: 'error',
-          error: errorMsg,
-          endTime: new Date()
-        });
-        setGeneratingAll(false);
+        errors++;
+        const msg = err instanceof Error ? err.message : String(err);
+        addProcessLog(localProcessId, `Error: ${entity.name} — ${msg}`, 'error');
       }
-    };
+    }
 
-    poll();
+    updatePipelineProcess(localProcessId, {
+      status: errors === total ? 'error' : 'complete',
+      progress: 1,
+      endTime: new Date(),
+    });
+    addProcessLog(localProcessId, `Done: ${generated} generated, ${errors} errors`, generated > 0 ? 'success' : 'error');
+    setGeneratingAll(false);
+    loadWorld();
   };
 
   if (loading) {
@@ -1378,12 +1304,7 @@ function WorldSettingsTab({
     { key: 'advancements', label: 'Advancements', icon: '⚙️', fallback: 'technology_level' },
     { key: 'lore', label: 'Lore', icon: '📖' },
     { key: 'cultures', label: 'Cultures', icon: '🎭', fallback: 'cultural_context' },
-    { key: 'social_structure', label: 'Social Structure', icon: '👥' },
-    { key: 'clothing_norms', label: 'Clothing Norms', icon: '👔' },
     { key: 'architecture_style', label: 'Architecture', icon: '🏛️' },
-    { key: 'color_palette', label: 'Color Palette', icon: '🎨' },
-    { key: 'lighting_style', label: 'Lighting Style', icon: '💡' },
-    { key: 'mood', label: 'Mood', icon: '✨' },
   ];
 
   const handleSaveContextField = async (fieldKey: string, newValue: string) => {

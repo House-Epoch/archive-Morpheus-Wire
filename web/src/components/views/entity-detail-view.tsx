@@ -67,8 +67,6 @@ function computeDossierStatus(
     fields = [
       entity.summary, ...appearanceFields,
       entity.psychology || entity.personality,
-      entity.want, entity.need, entity.flaw, entity.backstory,
-      entity.voice_signature, entity.physicality,
     ];
   } else if (tabType === "locations") {
     // v2: summary, structures, directional views; fallback to v1 names
@@ -126,7 +124,7 @@ function DossierField({
   onChange,
   placeholder,
   multiline = false,
-  rows = 3,
+  rows = 10,
   accent = "muted",
 }: {
   label: string;
@@ -615,160 +613,43 @@ export function EntityDetailView({
                     onChange={(v) => updateField("summary", v)}
                     placeholder="One-paragraph character summary..."
                     multiline
-                    rows={3}
                   />
-
-                  {/* Appearance — v2 nested subfields or v1 flat string */}
-                  {(() => {
-                    const appearance = entity.appearance;
-                    if (typeof appearance === 'object' && appearance) {
-                      return (
-                        <div className="space-y-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-wider text-blue-400">
-                            Appearance
-                          </p>
-                          <div className="grid grid-cols-2 gap-3">
-                            <DossierField
-                              label="Body"
-                              value={(editedFields as any)?.['appearance.body'] ?? appearance.body ?? ''}
-                              onChange={(v) => updateField('appearance.body' as any, v)}
-                              placeholder="Build, height, skin tone, ethnicity..."
-                              multiline rows={3} accent="blue"
-                            />
-                            <DossierField
-                              label="Head & Face"
-                              value={(editedFields as any)?.['appearance.head_face'] ?? appearance.head_face ?? ''}
-                              onChange={(v) => updateField('appearance.head_face' as any, v)}
-                              placeholder="Face shape, eyes, hair, distinguishing features..."
-                              multiline rows={3} accent="blue"
-                            />
-                            <DossierField
-                              label="Voice"
-                              value={(editedFields as any)?.['appearance.voice'] ?? appearance.voice ?? ''}
-                              onChange={(v) => updateField('appearance.voice' as any, v)}
-                              placeholder="Vocal register, cadence, accent..."
-                              multiline rows={2} accent="purple"
-                            />
-                            <DossierField
-                              label="Clothing"
-                              value={(editedFields as any)?.['appearance.clothing'] ?? appearance.clothing ?? ''}
-                              onChange={(v) => updateField('appearance.clothing' as any, v)}
-                              placeholder="Default costume, fabrics, colors..."
-                              multiline rows={2} accent="purple"
-                            />
-                          </div>
-                        </div>
-                      );
-                    }
-                    // v1 fallback: flat appearance + clothing
-                    return (
-                      <>
-                        <DossierField
-                          label="Appearance"
-                          value={getFieldValue("appearance" as any)}
-                          onChange={(v) => updateField("appearance" as any, v)}
-                          placeholder="Physical appearance, distinguishing features..."
-                          multiline rows={4} accent="blue"
-                        />
-                        <DossierField
-                          label="Clothing"
-                          value={getFieldValue("clothing")}
-                          onChange={(v) => updateField("clothing", v)}
-                          placeholder="Typical clothing style and colors..."
-                          multiline rows={3} accent="purple"
-                        />
-                      </>
-                    );
-                  })()}
-
+                  <DossierField
+                    label="Body"
+                    value={(editedFields as any)?.['appearance.body'] ?? (typeof entity.appearance === 'object' ? entity.appearance?.body : entity.appearance) ?? ''}
+                    onChange={(v) => updateField('appearance.body' as any, v)}
+                    placeholder="Build, height, skin tone, ethnicity..."
+                    multiline accent="blue"
+                  />
+                  <DossierField
+                    label="Head & Face"
+                    value={(editedFields as any)?.['appearance.head_face'] ?? (typeof entity.appearance === 'object' ? entity.appearance?.head_face : '') ?? ''}
+                    onChange={(v) => updateField('appearance.head_face' as any, v)}
+                    placeholder="Face shape, eyes, hair, distinguishing features..."
+                    multiline accent="blue"
+                  />
+                  <DossierField
+                    label="Voice"
+                    value={(editedFields as any)?.['appearance.voice'] ?? (typeof entity.appearance === 'object' ? entity.appearance?.voice : '') ?? ''}
+                    onChange={(v) => updateField('appearance.voice' as any, v)}
+                    placeholder="Vocal register, cadence, accent..."
+                    multiline accent="purple"
+                  />
+                  <DossierField
+                    label="Clothing"
+                    value={(editedFields as any)?.['appearance.clothing'] ?? (typeof entity.appearance === 'object' ? entity.appearance?.clothing : getFieldValue("clothing")) ?? ''}
+                    onChange={(v) => updateField('appearance.clothing' as any, v)}
+                    placeholder="Default costume, fabrics, colors..."
+                    multiline accent="purple"
+                  />
                   <DossierField
                     label="Psychology"
                     value={getFieldValue("psychology") || getFieldValue("personality")}
                     onChange={(v) => updateField("psychology", v)}
                     placeholder="Core personality, motivations, fears, interaction style..."
                     multiline
-                    rows={4}
                     accent="green"
                   />
-                  <div className="grid grid-cols-3 gap-4">
-                    <DossierField
-                      label="Want"
-                      value={getFieldValue("want")}
-                      onChange={(v) => updateField("want", v)}
-                      placeholder="External goal..."
-                      multiline
-                      rows={4}
-                      accent="green"
-                    />
-                    <DossierField
-                      label="Need"
-                      value={getFieldValue("need")}
-                      onChange={(v) => updateField("need", v)}
-                      placeholder="Internal need..."
-                      multiline
-                      rows={4}
-                      accent="blue"
-                    />
-                    <DossierField
-                      label="Flaw"
-                      value={getFieldValue("flaw")}
-                      onChange={(v) => updateField("flaw", v)}
-                      placeholder="Fatal flaw..."
-                      multiline
-                      rows={4}
-                      accent="red"
-                    />
-                  </div>
-                  <DossierField
-                    label="Backstory"
-                    value={getFieldValue("backstory")}
-                    onChange={(v) => updateField("backstory", v)}
-                    placeholder="Background history, formative events..."
-                    multiline
-                    rows={5}
-                  />
-                  <DossierField
-                    label="Physicality"
-                    value={getFieldValue("physicality")}
-                    onChange={(v) => updateField("physicality", v)}
-                    placeholder="Physical mannerisms, gait, posture, gestures..."
-                    multiline
-                    rows={3}
-                  />
-                  <DossierField
-                    label="Voice Signature"
-                    value={getFieldValue("voice_signature")}
-                    onChange={(v) => updateField("voice_signature", v)}
-                    placeholder="How the character sounds — tone, pace, accent..."
-                    multiline
-                    rows={3}
-                    accent="purple"
-                  />
-                  <DossierField
-                    label="Speech Patterns"
-                    value={getFieldValue("speech_patterns")}
-                    onChange={(v) => updateField("speech_patterns", v)}
-                    placeholder="Unique verbal habits, favorite phrases, vocabulary..."
-                    multiline
-                    rows={3}
-                    accent="purple"
-                  />
-                  {/* Emotional tells — read-only (complex Record type, not editable inline) */}
-                  {entity.emotional_tells && Object.keys(entity.emotional_tells).length > 0 && (
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-orange-400">
-                        Emotional Tells
-                      </p>
-                      <div className="grid grid-cols-2 gap-2">
-                        {Object.entries(entity.emotional_tells).map(([emotion, tell]) => (
-                          <div key={emotion} className="p-2.5 bg-card border border-border rounded-md">
-                            <span className="text-xs font-medium text-orange-400 capitalize">{emotion}</span>
-                            <p className="text-sm text-muted-foreground mt-1">{tell}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </>
               )}
 

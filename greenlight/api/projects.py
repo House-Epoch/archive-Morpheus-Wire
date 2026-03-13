@@ -679,7 +679,7 @@ async def generate_reference(
 
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
-            image_model="nano_banana_pro",
+            image_model="grok_imagine",
         )
         result = await pipeline.generate_single(entity_type, body.tag)
 

@@ -37,6 +37,9 @@ class ImageModel(str, Enum):
     NANO_BANANA = "nano_banana"  # Gemini Flash Image
     NANO_BANANA_PRO = "nano_banana_pro"  # Gemini Pro Image
 
+    # xAI
+    GROK_IMAGINE = "grok_imagine"  # xAI Grok Imagine Image
+
     # Stability
     SD_3_5 = "sd_3_5"
     SDXL = "sdxl"
@@ -51,6 +54,7 @@ MODEL_PROVIDERS = {
     ImageModel.Z_IMAGE_TURBO: "replicate",
     ImageModel.NANO_BANANA: "gemini",
     ImageModel.NANO_BANANA_PRO: "replicate",
+    ImageModel.GROK_IMAGINE: "xai",
     ImageModel.SD_3_5: "stability",
     ImageModel.SDXL: "replicate",
 }
@@ -173,6 +177,8 @@ class ImageGenerator:
                 result = await self._generate_replicate(request, prompt)
             elif provider == "gemini":
                 result = await self._generate_gemini(request, prompt)
+            elif provider == "xai":
+                result = await self._generate_xai(request, prompt)
             elif provider == "stability":
                 result = await self._generate_stability(request, prompt)
             else:
@@ -559,6 +565,70 @@ class ImageGenerator:
 
         except Exception as e:
             logger.exception(f"Gemini legacy generation failed: {e}")
+            return ImageResult(success=False, error=str(e))
+
+    async def _generate_xai(self, request: ImageRequest, prompt: str) -> ImageResult:
+        """Generate using xAI Grok Imagine Image API.
+
+        Uses the OpenAI-compatible images/generations endpoint at api.x.ai.
+        Model: grok-2-image
+        """
+        if not settings.xai_api_key:
+            return ImageResult(success=False, error="XAI_API_KEY not configured")
+
+        import httpx
+
+        try:
+            headers = {
+                "Authorization": f"Bearer {settings.xai_api_key}",
+                "Content-Type": "application/json",
+            }
+
+            # Map aspect ratio to approximate size
+            size_map = {
+                "1:1": "1024x1024",
+                "16:9": "1344x768",
+                "9:16": "768x1344",
+                "4:3": "1152x896",
+                "3:4": "896x1152",
+            }
+            size = size_map.get(request.aspect_ratio, "1024x1024")
+
+            payload = {
+                "model": "grok-2-image",
+                "prompt": prompt,
+                "n": 1,
+                "size": size,
+                "response_format": "b64_json",
+            }
+
+            async with httpx.AsyncClient(timeout=120.0) as client:
+                resp = await client.post(
+                    "https://api.x.ai/v1/images/generations",
+                    headers=headers,
+                    json=payload,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+
+            # Extract base64 image from response
+            image_b64 = data["data"][0]["b64_json"]
+            image_bytes = base64.b64decode(image_b64)
+
+            # Save to file if output path specified
+            if request.output_path:
+                request.output_path.parent.mkdir(parents=True, exist_ok=True)
+                request.output_path.write_bytes(image_bytes)
+                return ImageResult(success=True, image_path=request.output_path)
+
+            return ImageResult(success=True, image_data=image_bytes)
+
+        except httpx.HTTPStatusError as e:
+            body = e.response.text[:500] if e.response else ""
+            logger.error(f"xAI API error {e.response.status_code}: {body}")
+            return ImageResult(success=False, error=f"xAI API error {e.response.status_code}: {body}")
+        except Exception as e:
+            logger.exception(f"xAI image generation failed: {e}")
             return ImageResult(success=False, error=str(e))
 
     async def _generate_stability(self, request: ImageRequest, prompt: str) -> ImageResult:

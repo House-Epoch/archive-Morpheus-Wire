@@ -281,6 +281,7 @@ class ReferencesPipeline:
             "z_image_turbo": ImageModel.Z_IMAGE_TURBO,
             "nano_banana": ImageModel.NANO_BANANA,
             "nano_banana_pro": ImageModel.NANO_BANANA_PRO,
+            "grok_imagine": ImageModel.GROK_IMAGINE,
         }
         return model_map.get(model.lower(), ImageModel.Z_IMAGE_TURBO)
 

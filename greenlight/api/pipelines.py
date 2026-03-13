@@ -392,19 +392,19 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
             _complete(run_id, success=True)
 
             # Auto-start reference image generation
-            _add_log(run_id, "Starting automatic reference image generation...")
+            _add_log(run_id, "Starting automatic reference image generation (grok-imagine)...")
             from greenlight.core.worker import enqueue as _arq_enqueue
             enqueued = await _arq_enqueue(
                 "run_auto_references_task",
                 request.project_id,
                 request.visual_style,
-                "nano_banana_pro",
+                "grok_imagine",
             )
             if not enqueued:
                 task = asyncio.create_task(_auto_generate_references(
                     project_id=request.project_id,
                     visual_style=request.visual_style,
-                    image_model="nano_banana_pro",
+                    image_model="grok_imagine",
                 ))
                 _background_tasks.add(task)
                 task.add_done_callback(_background_tasks.discard)

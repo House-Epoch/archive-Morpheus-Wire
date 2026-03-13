@@ -34,7 +34,7 @@ interface ProjectCardsViewProps {
 }
 
 export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
-  const { setCurrentProject, setProjectId } = useAppStore();
+  const { setCurrentProject, setProjectId, setWorkspaceMode } = useAppStore();
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<ProjectInfo | null>(null);
@@ -68,6 +68,7 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
       has_storyboard: project.has_storyboard,
     });
     setProjectId(project.id);
+    setWorkspaceMode("world");
   };
 
   const handleDeleteProject = async () => {
