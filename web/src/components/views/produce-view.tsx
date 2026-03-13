@@ -256,7 +256,7 @@ export function ProduceView() {
   // Staging failed — show error recovery screen (productionRunId already cleared)
   if (!productionRunId && stagingError) {
     return (
-      <div className="flex-1 flex items-center justify-center animate-view-fade-in">
+      <div className="flex-1 flex items-center justify-center h-full animate-view-fade-in">
         <div className="max-w-md mx-auto text-center space-y-5 px-6">
           <div className="w-16 h-16 bg-red-500/15 rounded-2xl flex items-center justify-center mx-auto">
             <XCircle className="h-8 w-8 text-red-400" />
@@ -341,7 +341,7 @@ export function ProduceView() {
     // Still checking backend for existing runs — show spinner to prevent flash
     if (isCheckingRuns || checkingRefs) {
       return (
-        <div className="flex-1 flex items-center justify-center animate-view-fade-in">
+        <div className="flex-1 flex items-center justify-center h-full animate-view-fade-in">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
       );
@@ -352,7 +352,7 @@ export function ProduceView() {
     // World not built yet — redirect to world tab
     if (!hasWorld) {
       return (
-        <div className="flex-1 flex items-center justify-center animate-view-fade-in">
+        <div className="flex-1 flex items-center justify-center h-full animate-view-fade-in">
           <div className="max-w-md mx-auto text-center space-y-5 px-6">
             <div className="w-16 h-16 bg-purple-500/15 rounded-2xl flex items-center justify-center mx-auto">
               <Clapperboard className="h-8 w-8 text-purple-400" />
@@ -376,7 +376,7 @@ export function ProduceView() {
 
     // World is ready — show format picker (with optional missing refs warning)
     return (
-      <div className="flex-1 flex items-center justify-center animate-view-fade-in">
+      <div className="flex-1 flex items-center justify-center h-full animate-view-fade-in">
         <div className="max-w-md mx-auto text-center space-y-5 px-6">
           <div className="w-16 h-16 bg-purple-500/15 rounded-2xl flex items-center justify-center mx-auto">
             <Clapperboard className="h-8 w-8 text-purple-400" />
