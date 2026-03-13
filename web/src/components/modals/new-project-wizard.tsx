@@ -41,6 +41,51 @@ function generateTag(name: string, type: string): string {
   return `${prefix}${clean}`;
 }
 
+const EXTRACTING_PHRASES = [
+  "Reading between the lines...",
+  "Finding your protagonist...",
+  "Scanning for plot twists...",
+  "Mapping the narrative universe...",
+  "Cataloging dramatic tension...",
+  "Decoding character arcs...",
+  "Triangulating story beats...",
+  "Cross-referencing subplots...",
+  "Profiling the ensemble cast...",
+  "Indexing the inciting incidents...",
+  "Untangling the B-story...",
+  "Checking for Chekhov's guns...",
+];
+
+const BUILDING_PHRASES = [
+  "Casting your characters...",
+  "Scouting locations...",
+  "Setting the mood lighting...",
+  "Rehearsing the ensemble...",
+  "Drafting the director's vision...",
+  "Building sets in the imagination...",
+  "Tuning the world's physics...",
+  "Mixing the color palette...",
+  "Calibrating the narrative compass...",
+  "Warming up the fog machine...",
+  "Rigging the dramatic irony...",
+  "Loading the world seed...",
+  "Planting story roots...",
+  "Polishing the world lens...",
+  "Winding up the plot engine...",
+];
+
+function useRotatingPhrase(phrases: string[], intervalMs = 3500, active = false) {
+  const [index, setIndex] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => {
+      setIndex((i) => (i + 1) % phrases.length);
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [active, phrases, intervalMs]);
+  return phrases[index];
+}
+
 export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) {
   const { setProjectId, setCurrentProject, setWorkspaceMode } = useAppStore();
 
@@ -265,7 +310,7 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
           status: string;
           progress?: number;
           current_stage?: string;
-        }>(`/api/pipelines/${pipelineId}/status`);
+        }>(`/api/pipelines/status/${pipelineId}`);
 
         if (!pollingRef.current) return;
 
@@ -291,6 +336,13 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
     };
     poll();
   }, []);
+
+  const handleComeBackLater = () => {
+    pollingRef.current = false;
+    if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    onOpenChange(false);
+    toast.success('Your world is building in the background. Check back soon!');
+  };
 
   const finishWizard = () => {
     setCurrentProject({ id: projectId, name: name.trim() });
@@ -430,17 +482,7 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
 
             {/* ─── Step 2: Extracting ─── */}
             {step === 'extracting' && (
-              <div className="flex flex-col items-center justify-center py-12 space-y-4">
-                <Loader2 className="h-10 w-10 text-primary animate-spin" />
-                <p className="text-sm font-medium">{progressMsg}</p>
-                <div className="w-64 h-2 bg-muted rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-primary rounded-full transition-all duration-500"
-                    style={{ width: `${Math.round(progress * 100)}%` }}
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground">{Math.round(progress * 100)}%</p>
-              </div>
+              <ExtractingStep progress={progress} progressMsg={progressMsg} />
             )}
 
             {/* ─── Step 3: Confirm Entities ─── */}
@@ -486,17 +528,7 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
 
             {/* ─── Step 4: Building World ─── */}
             {step === 'building' && (
-              <div className="flex flex-col items-center justify-center py-12 space-y-4">
-                <Globe className="h-10 w-10 text-primary animate-pulse" />
-                <p className="text-sm font-medium">{progressMsg}</p>
-                <div className="w-64 h-2 bg-muted rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-primary rounded-full transition-all duration-500"
-                    style={{ width: `${Math.round(progress * 100)}%` }}
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground">{Math.round(progress * 100)}%</p>
-              </div>
+              <BuildingStep progress={progress} progressMsg={progressMsg} onComeBackLater={handleComeBackLater} />
             )}
           </div>
 
@@ -531,6 +563,54 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+// ─── Extracting Step sub-component ───
+function ExtractingStep({ progress, progressMsg }: { progress: number; progressMsg: string }) {
+  const phrase = useRotatingPhrase(EXTRACTING_PHRASES, 3500, true);
+  return (
+    <div className="flex flex-col items-center justify-center py-12 space-y-4">
+      <Loader2 className="h-10 w-10 text-primary animate-spin" />
+      <p className="text-sm font-medium">{progressMsg}</p>
+      <div className="w-64 h-2 bg-muted rounded-full overflow-hidden">
+        <div
+          className="h-full bg-primary rounded-full transition-all duration-500"
+          style={{ width: `${Math.round(progress * 100)}%` }}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">{Math.round(progress * 100)}%</p>
+      <p className="text-xs text-muted-foreground/60 italic min-h-[1.2em] transition-all">{phrase}</p>
+    </div>
+  );
+}
+
+// ─── Building Step sub-component ───
+function BuildingStep({ progress, progressMsg, onComeBackLater }: {
+  progress: number;
+  progressMsg: string;
+  onComeBackLater: () => void;
+}) {
+  const phrase = useRotatingPhrase(BUILDING_PHRASES, 3500, true);
+  return (
+    <div className="flex flex-col items-center justify-center py-12 space-y-4">
+      <Globe className="h-10 w-10 text-primary animate-pulse" />
+      <p className="text-sm font-medium">{progressMsg}</p>
+      <div className="w-64 h-2 bg-muted rounded-full overflow-hidden">
+        <div
+          className="h-full bg-primary rounded-full transition-all duration-500"
+          style={{ width: `${Math.round(progress * 100)}%` }}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">{Math.round(progress * 100)}%</p>
+      <p className="text-xs text-muted-foreground/60 italic min-h-[1.2em] transition-all">{phrase}</p>
+      <button
+        onClick={onComeBackLater}
+        className="mt-4 px-4 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-secondary rounded-md transition-colors"
+      >
+        Come back later
+      </button>
+    </div>
   );
 }
 

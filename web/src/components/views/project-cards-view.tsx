@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
-import { FolderPlus, Clock, FileText, Globe, Film, Clapperboard, Check, ChevronRight, Trash2, MoreVertical, X, AlertTriangle, ArrowRight, Sparkles } from "lucide-react";
+import { FolderPlus, Clock, FileText, Globe, Film, Clapperboard, Check, ChevronRight, Trash2, MoreVertical, X, AlertTriangle, ArrowRight, Sparkles, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -123,7 +123,10 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
     // Find next step
     const nextStage = stages.find(s => !s.done);
 
-    return { stages, completed, total: stages.length, nextStage };
+    // Determine if project is "in progress" (has pitch but world still building)
+    const isBuilding = project.has_pitch && !project.has_world_config;
+
+    return { stages, completed, total: stages.length, nextStage, isBuilding };
   };
 
   if (loading) {
@@ -188,6 +191,14 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
                   className="group relative text-left p-4 bg-card border border-border rounded-lg hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5 transition-all cursor-pointer"
                   onClick={() => handleSelectProject(project)}
                 >
+                  {/* In-progress badge */}
+                  {progress.isBuilding && (
+                    <div className="flex items-center gap-1.5 mb-2 px-2 py-1 bg-primary/10 rounded-md w-fit">
+                      <Loader2 className="h-3 w-3 text-primary animate-spin" />
+                      <span className="text-[10px] font-semibold text-primary uppercase tracking-wider">In Progress</span>
+                    </div>
+                  )}
+
                   {/* Project Name */}
                   <div className="flex items-start justify-between">
                     <h3 className="font-semibold text-lg group-hover:text-primary transition-colors">
