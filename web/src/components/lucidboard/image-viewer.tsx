@@ -21,6 +21,8 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     setCardGenStatus,
     updateCardImageUrl,
     updateCardVideoUrl,
+    addPipelineProcess,
+    updatePipelineProcess,
   } = useAppStore();
 
   const genStatus = lucidboardGenStatus[card.id];
@@ -106,12 +108,28 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
 
   const handleGenerateVideo = async () => {
     if (!card.imageUrl) return;
+
+    const processId = `video-gen-${card.id}-${Date.now()}`;
+    const durationSecs = card.duration
+      ? parseFloat(card.duration.match(/^(\d+(?:\.\d+)?)/)?.[1] || "4")
+      : 4;
+
+    addPipelineProcess({
+      id: processId,
+      name: `Video: ${card.label}`,
+      status: "running",
+      progress: 0,
+      startTime: new Date(),
+      totalItems: 1,
+      completedItems: 0,
+      currentStage: "Generating video",
+      currentItem: `${durationSecs}s clip`,
+    });
+
     try {
       setIsGeneratingVideo(true);
-      const durationSecs = card.duration
-        ? parseFloat(card.duration.match(/^(\d+(?:\.\d+)?)/)?.[1] || "4")
-        : 4;
-      await fetchAPI(
+
+      const result = await fetchAPI<{ success: boolean; video_url?: string; error?: string; generation_time_ms?: number; model_used?: string }>(
         `/api/projects/${projectId}/produce/${runId}/generate-video`,
         {
           method: "POST",
@@ -125,9 +143,32 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
           }),
         }
       );
-      updateCardVideoUrl(card.id, card.imageUrl); // placeholder until API returns video_url
+
+      if (result.success && result.video_url) {
+        updateCardVideoUrl(card.id, result.video_url);
+        updatePipelineProcess(processId, {
+          status: "complete",
+          progress: 1,
+          completedItems: 1,
+          endTime: new Date(),
+        });
+      } else {
+        updatePipelineProcess(processId, {
+          status: "error",
+          progress: 1,
+          endTime: new Date(),
+          error: result.error || "Video generation failed",
+        });
+      }
     } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : "Video generation failed";
       console.error("Video generation failed:", err);
+      updatePipelineProcess(processId, {
+        status: "error",
+        progress: 1,
+        endTime: new Date(),
+        error: errorMsg,
+      });
     } finally {
       setIsGeneratingVideo(false);
     }

@@ -17,7 +17,7 @@ interface ExtendVideoModalProps {
 const DURATION_OPTIONS = [3, 5, 7, 10] as const;
 
 export function ExtendVideoModal({ card, projectId, runId, onClose }: ExtendVideoModalProps) {
-  const { updateCardVideoUrl } = useAppStore();
+  const { updateCardVideoUrl, addPipelineProcess, updatePipelineProcess } = useAppStore();
   const [direction, setDirection] = useState("");
   const [durationSecs, setDurationSecs] = useState<number>(5);
   const [isExtending, setIsExtending] = useState(false);
@@ -40,10 +40,24 @@ export function ExtendVideoModal({ card, projectId, runId, onClose }: ExtendVide
 
   const handleExtend = async () => {
     if (!card.imageUrl) return;
+
+    const processId = `video-extend-${card.id}-${Date.now()}`;
+    addPipelineProcess({
+      id: processId,
+      name: `Extend: ${card.label}`,
+      status: "running",
+      progress: 0,
+      startTime: new Date(),
+      totalItems: 1,
+      completedItems: 0,
+      currentStage: "Extending video",
+      currentItem: `+${durationSecs}s`,
+    });
+
     setIsExtending(true);
     try {
       const extensionPrompt = buildExtensionPrompt();
-      await fetchAPI(
+      const result = await fetchAPI<{ success: boolean; video_url?: string; error?: string }>(
         `/api/projects/${projectId}/produce/${runId}/generate-video`,
         {
           method: "POST",
@@ -52,15 +66,38 @@ export function ExtendVideoModal({ card, projectId, runId, onClose }: ExtendVide
             image_context: card.imagePrompt,
             motion_direction: extensionPrompt,
             audio_direction: card.soundPrompt || "",
-            source_frame: card.imageUrl, // last-frame fallback until backend extracts it
+            source_frame: card.imageUrl,
             duration_seconds: durationSecs,
           }),
         }
       );
-      updateCardVideoUrl(card.id, card.imageUrl); // placeholder until real video_url returned
+
+      if (result.success && result.video_url) {
+        updateCardVideoUrl(card.id, result.video_url);
+        updatePipelineProcess(processId, {
+          status: "complete",
+          progress: 1,
+          completedItems: 1,
+          endTime: new Date(),
+        });
+      } else {
+        updatePipelineProcess(processId, {
+          status: "error",
+          progress: 1,
+          endTime: new Date(),
+          error: result.error || "Video extension failed",
+        });
+      }
       onClose();
     } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : "Video extension failed";
       console.error("Extend video failed:", err);
+      updatePipelineProcess(processId, {
+        status: "error",
+        progress: 1,
+        endTime: new Date(),
+        error: errorMsg,
+      });
     } finally {
       setIsExtending(false);
     }
