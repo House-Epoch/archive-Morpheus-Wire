@@ -231,6 +231,20 @@ export function WorldView() {
     props: worldData?.props?.length || 0,
   }), [worldData]);
 
+  // Sync selectedEntity with fresh worldData after a refresh (e.g. after analyze)
+  useEffect(() => {
+    if (!selectedEntity || !worldData) return;
+    const allEntities = [
+      ...(worldData.characters || []),
+      ...(worldData.locations || []),
+      ...(worldData.props || []),
+    ];
+    const fresh = allEntities.find((e) => e.tag === selectedEntity.tag);
+    if (fresh && fresh !== selectedEntity) {
+      setSelectedEntity(fresh);
+    }
+  }, [worldData]);
+
   const handleSelectEntity = useCallback((entity: WorldEntity) => {
     setSelectedEntity(entity);
     setSelectedEntityTabType(activeTab);

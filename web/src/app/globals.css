@@ -61,6 +61,20 @@
   animation: pulse-gentle 2s ease-in-out infinite;
 }
 
+/* Subtle pulse: used for analyzed-field red glow highlights */
+@keyframes pulse-subtle {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(248, 113, 113, 0);
+  }
+  50% {
+    box-shadow: 0 0 8px 2px rgba(248, 113, 113, 0.35);
+  }
+}
+
+.animate-pulse-subtle {
+  animation: pulse-subtle 2s ease-in-out infinite;
+}
+
 /* Job ping: scale bounce to highlight a running job in the sidebar */
 @keyframes job-ping {
   0% {

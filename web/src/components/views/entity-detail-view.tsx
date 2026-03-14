@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   ArrowLeft, User, MapPin, Package, Upload, Sparkles, Save,
   Loader2, Images, CheckCircle2, AlertCircle, MinusCircle, Trash2, Scan
@@ -120,6 +120,8 @@ function getTagColorClasses(tag: string): string {
 
 type AccentColor = "blue" | "green" | "purple" | "red" | "orange" | "muted";
 
+type FieldHighlight = "analyzed" | "unsaved" | null;
+
 function DossierField({
   label,
   value,
@@ -128,6 +130,7 @@ function DossierField({
   multiline = false,
   rows = 10,
   accent = "muted",
+  highlight = null,
 }: {
   label: string;
   value: string;
@@ -136,6 +139,7 @@ function DossierField({
   multiline?: boolean;
   rows?: number;
   accent?: AccentColor;
+  highlight?: FieldHighlight;
 }) {
   const accentMap: Record<AccentColor, string> = {
     blue: "text-blue-400",
@@ -145,6 +149,15 @@ function DossierField({
     orange: "text-orange-400",
     muted: "text-muted-foreground",
   };
+
+  const highlightRing =
+    highlight === "analyzed"
+      ? "ring-2 ring-red-400/80 animate-pulse-subtle"
+      : highlight === "unsaved"
+      ? "ring-2 ring-amber-400/60"
+      : "";
+
+  const baseInputClass = "w-full px-3 py-2.5 bg-card border border-border rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-primary/50 placeholder:text-muted-foreground/40 transition-shadow duration-300";
 
   return (
     <div className="space-y-1.5">
@@ -157,7 +170,7 @@ function DossierField({
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           rows={rows}
-          className="w-full px-3 py-2.5 bg-card border border-border rounded-md text-sm resize-y focus:outline-none focus:ring-1 focus:ring-primary/50 placeholder:text-muted-foreground/40 leading-relaxed"
+          className={cn(baseInputClass, "resize-y leading-relaxed", highlightRing)}
         />
       ) : (
         <input
@@ -165,7 +178,7 @@ function DossierField({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
-          className="w-full px-3 py-2.5 bg-card border border-border rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-primary/50 placeholder:text-muted-foreground/40"
+          className={cn(baseInputClass, highlightRing)}
         />
       )}
     </div>
@@ -209,6 +222,8 @@ export function EntityDetailView({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeResult, setAnalyzeResult] = useState<{ count: number; fields: string[] } | null>(null);
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [highlightedFields, setHighlightedFields] = useState<Set<string>>(new Set());
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const Icon = getEntityIcon(tabType);
@@ -220,6 +235,25 @@ export function EntityDetailView({
 
   const dossierStatus = computeDossierStatus({ ...entity, imagePath: localImageUrl || entity.imagePath }, tabType);
   const hasChanges = Object.keys(editedFields).length > 0;
+
+  // Sync local entity state when parent passes new data (e.g. after loadWorld refresh)
+  useEffect(() => {
+    setEntity(initialEntity);
+  }, [initialEntity]);
+
+  // Clean up highlight timer on unmount
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
+
+  // Determine highlight state for a given field key
+  const getFieldHighlight = (fieldKey: string): FieldHighlight => {
+    if (highlightedFields.has(fieldKey)) return "analyzed";
+    if (fieldKey in editedFields) return "unsaved";
+    return null;
+  };
 
   const updateField = (field: keyof WorldEntity, value: string) => {
     setEditedFields((prev) => ({ ...prev, [field]: value }));
@@ -407,22 +441,66 @@ export function EntityDetailView({
     try {
       const response = await fetchAPI<{
         success: boolean;
-        updated_fields?: Record<string, unknown>;
+        updated_fields?: string[];
         suggestions?: Record<string, unknown>;
+        message?: string;
         error?: string;
       }>(`/api/projects/${projectId}/entities/${entity.tag}/analyze-image`, {
         method: "POST",
       });
 
-      if (response.success && response.updated_fields) {
-        const fieldNames = Object.keys(response.updated_fields);
+      if (response.success && response.updated_fields && response.updated_fields.length > 0) {
+        const fieldNames = response.updated_fields;
         setAnalyzeResult({ count: fieldNames.length, fields: fieldNames });
-        // Refresh entity data from server
+
+        // Refresh world data from server so parent gets updated worldData
         onRefresh();
-        // Also merge updated fields into local entity state so dossier fields update immediately
-        setEntity((prev) => ({ ...prev, ...response.updated_fields } as WorldEntity));
-        setEditedFields({});
-        // Auto-clear success message after 5 seconds
+
+        // Re-fetch the specific entity to get the actual updated values from the server
+        try {
+          const worldData = await fetchAPI<{
+            characters?: WorldEntity[];
+            locations?: WorldEntity[];
+            props?: WorldEntity[];
+          }>(`/api/projects/${projectId}/world`);
+
+          const allEntities = [
+            ...(worldData.characters || []),
+            ...(worldData.locations || []),
+            ...(worldData.props || []),
+          ];
+          const freshEntity = allEntities.find((e) => e.tag === entity.tag);
+          if (freshEntity) {
+            setEntity(freshEntity);
+          }
+        } catch {
+          // Fallback: if re-fetch fails, apply suggestions directly
+          if (response.suggestions) {
+            setEntity((prev) => ({ ...prev, ...response.suggestions } as WorldEntity));
+          }
+        }
+
+        // Clear any pending edits that overlap with analyzed fields
+        setEditedFields((prev) => {
+          const next = { ...prev };
+          for (const key of fieldNames) {
+            delete (next as any)[key];
+          }
+          return next;
+        });
+
+        // Highlight the updated fields
+        const newHighlights = new Set(fieldNames);
+        setHighlightedFields(newHighlights);
+        if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = setTimeout(() => {
+          setHighlightedFields(new Set());
+        }, 8000);
+
+        // Auto-clear success message after 8 seconds (match highlight duration)
+        setTimeout(() => setAnalyzeResult(null), 8000);
+      } else if (response.success) {
+        setAnalyzeResult({ count: 0, fields: [] });
         setTimeout(() => setAnalyzeResult(null), 5000);
       } else {
         setAnalyzeError(response.error || "Analysis failed");
@@ -620,9 +698,13 @@ export function EntityDetailView({
 
             {/* Analyze feedback */}
             {analyzeResult && (
-              <div className="flex items-center gap-2 px-3 py-2 bg-green-500/10 text-green-400 text-xs rounded-md">
-                <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" />
-                <span>Updated {analyzeResult.count} field{analyzeResult.count !== 1 ? "s" : ""}</span>
+              <div className="flex items-start gap-2 px-3 py-2 bg-green-500/10 text-green-400 text-xs rounded-md">
+                <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0 mt-0.5" />
+                <span>
+                  {analyzeResult.count > 0
+                    ? <>Updated: {analyzeResult.fields.map(f => f.replace('appearance.', '')).join(', ')}</>
+                    : "All fields already populated"}
+                </span>
               </div>
             )}
             {analyzeError && (
@@ -689,6 +771,7 @@ export function EntityDetailView({
                     onChange={(v) => updateField("summary", v)}
                     placeholder="One-paragraph character summary..."
                     multiline
+                    highlight={getFieldHighlight("summary")}
                   />
                   <div className="grid grid-cols-2 gap-4">
                     <DossierField
@@ -696,12 +779,14 @@ export function EntityDetailView({
                       value={getFieldValue("age")}
                       onChange={(v) => updateField("age", v)}
                       placeholder="e.g. 30s, teenager, elderly"
+                      highlight={getFieldHighlight("age")}
                     />
                     <DossierField
                       label="Gender"
                       value={getFieldValue("gender")}
                       onChange={(v) => updateField("gender", v)}
                       placeholder="e.g. male, female, non-binary"
+                      highlight={getFieldHighlight("gender")}
                     />
                   </div>
                   <DossierField
@@ -710,6 +795,7 @@ export function EntityDetailView({
                     onChange={(v) => updateField('appearance.body' as any, v)}
                     placeholder="Build, height, skin tone, ethnicity..."
                     multiline accent="blue"
+                    highlight={getFieldHighlight("appearance.body")}
                   />
                   <DossierField
                     label="Head & Face"
@@ -717,6 +803,7 @@ export function EntityDetailView({
                     onChange={(v) => updateField('appearance.head_face' as any, v)}
                     placeholder="Face shape, eyes, hair, distinguishing features..."
                     multiline accent="blue"
+                    highlight={getFieldHighlight("appearance.head_face")}
                   />
                   <DossierField
                     label="Voice"
@@ -724,6 +811,7 @@ export function EntityDetailView({
                     onChange={(v) => updateField('appearance.voice' as any, v)}
                     placeholder="Vocal register, cadence, accent..."
                     multiline accent="purple"
+                    highlight={getFieldHighlight("appearance.voice")}
                   />
                   <DossierField
                     label="Clothing"
@@ -731,6 +819,7 @@ export function EntityDetailView({
                     onChange={(v) => updateField('appearance.clothing' as any, v)}
                     placeholder="Default costume, fabrics, colors..."
                     multiline accent="purple"
+                    highlight={getFieldHighlight("appearance.clothing")}
                   />
                   <DossierField
                     label="Psychology"
@@ -739,6 +828,7 @@ export function EntityDetailView({
                     placeholder="Core personality, motivations, fears, interaction style..."
                     multiline
                     accent="green"
+                    highlight={getFieldHighlight("psychology")}
                   />
                 </>
               )}
@@ -753,6 +843,7 @@ export function EntityDetailView({
                     placeholder="Location summary — atmosphere, key visual elements..."
                     multiline
                     rows={4}
+                    highlight={getFieldHighlight("summary")}
                   />
                   <DossierField
                     label="Structures"
@@ -762,6 +853,7 @@ export function EntityDetailView({
                     multiline
                     rows={3}
                     accent="green"
+                    highlight={getFieldHighlight("structures")}
                   />
                   <div className="space-y-2">
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -776,6 +868,7 @@ export function EntityDetailView({
                         multiline
                         rows={4}
                         accent="blue"
+                        highlight={getFieldHighlight("north")}
                       />
                       <DossierField
                         label="East"
@@ -785,6 +878,7 @@ export function EntityDetailView({
                         multiline
                         rows={4}
                         accent="green"
+                        highlight={getFieldHighlight("east")}
                       />
                       <DossierField
                         label="South"
@@ -794,6 +888,7 @@ export function EntityDetailView({
                         multiline
                         rows={4}
                         accent="orange"
+                        highlight={getFieldHighlight("south")}
                       />
                       <DossierField
                         label="West"
@@ -803,6 +898,7 @@ export function EntityDetailView({
                         multiline
                         rows={4}
                         accent="purple"
+                        highlight={getFieldHighlight("west")}
                       />
                     </div>
                   </div>
@@ -819,6 +915,7 @@ export function EntityDetailView({
                     placeholder="What this prop is, why it matters, how it's used..."
                     multiline
                     rows={4}
+                    highlight={getFieldHighlight("summary")}
                   />
                   <DossierField
                     label="Appearance"
@@ -828,6 +925,7 @@ export function EntityDetailView({
                     multiline
                     rows={4}
                     accent="blue"
+                    highlight={getFieldHighlight("appearance")}
                   />
                 </>
               )}
