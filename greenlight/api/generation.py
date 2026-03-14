@@ -5,14 +5,13 @@ Sprint 3: Generates images from staged prompts.
 Uses ImageGenerator from core/image_gen.py and stores results in Supabase storage.
 """
 
+import asyncio
 import logging
 import os
 import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
-
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
@@ -77,27 +76,33 @@ def _navigate_package_path(package: dict, item_path: str) -> Optional[dict]:
         return None
 
 
-async def _download_references_to_temp(reference_urls: dict) -> list[Path]:
-    """Download reference images from signed URLs to temp files."""
+def _download_references_from_storage(
+    storage: StorageService,
+    project_id: str,
+) -> list[Path]:
+    """Download all entity reference images directly from storage to temp files.
+
+    Bypasses signed URLs (which expire) — pulls bytes straight from the bucket
+    so references are always available regardless of when generation runs.
+    """
     temp_paths = []
-    if not reference_urls:
+    ref_files = storage.list_files("references", project_id)
+    if not ref_files:
         return temp_paths
 
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        for tag, url in reference_urls.items():
-            if not url:
-                continue
-            try:
-                response = await client.get(url)
-                response.raise_for_status()
+    for filename in ref_files:
+        try:
+            data = storage.download_image("references", f"{project_id}/{filename}")
+            if data:
                 tmp = tempfile.NamedTemporaryFile(
-                    suffix=".png", prefix=f"ref_{tag}_", delete=False
+                    suffix=".png", prefix=f"ref_{filename}_", delete=False
                 )
-                tmp.write(response.content)
+                tmp.write(data)
                 tmp.close()
                 temp_paths.append(Path(tmp.name))
-            except Exception as e:
-                logger.warning(f"Failed to download reference {tag}: {e}")
+        except Exception as e:
+            logger.warning(f"Failed to download reference {filename}: {e}")
+
     return temp_paths
 
 
@@ -168,9 +173,10 @@ async def generate_frame(
             detail=f"No image_prompt found at path: {request.item_path}"
         )
 
-    # Download reference images to temp files
-    reference_urls = package.get("reference_urls", {})
-    temp_ref_paths = await _download_references_to_temp(reference_urls)
+    # Download entity reference images directly from storage (avoids expired signed URLs)
+    temp_ref_paths = await asyncio.to_thread(
+        _download_references_from_storage, storage, project_id
+    )
 
     try:
         aspect_ratio = _get_aspect_ratio(format)
