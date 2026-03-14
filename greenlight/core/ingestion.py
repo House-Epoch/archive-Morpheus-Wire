@@ -103,10 +103,10 @@ class IngestionPipeline:
 
     async def ingest_files(self, file_paths: list[Path], pitch: Optional[str] = None) -> dict:
         """
-        Ingest pitch text and extract entities using full context.
+        Ingest pitch text and/or uploaded files and extract entities.
 
         Args:
-            file_paths: List of file paths to process (kept for compatibility)
+            file_paths: List of file paths to process (PDF, TXT, MD supported)
             pitch: The pitch/synopsis text for entity extraction
 
         Returns:
@@ -114,15 +114,71 @@ class IngestionPipeline:
         """
         has_pitch = pitch and pitch.strip()
 
-        if not has_pitch:
-            self._log("No pitch/synopsis provided")
+        # --- Extract text from uploaded files ---
+        extracted_texts: list[str] = []
+        documents_processed = 0
+        image_extensions = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg"}
+
+        for fpath in file_paths:
+            fpath = Path(fpath)
+            suffix = fpath.suffix.lower()
+
+            if suffix == ".pdf":
+                try:
+                    from pypdf import PdfReader
+                    reader = PdfReader(fpath)
+                    pages_text = []
+                    for page in reader.pages:
+                        page_text = page.extract_text()
+                        if page_text:
+                            pages_text.append(page_text)
+                    if pages_text:
+                        combined = "\n".join(pages_text)
+                        extracted_texts.append(combined)
+                        documents_processed += 1
+                        self._log(f"Extracted {len(combined):,} chars from PDF: {fpath.name}")
+                    else:
+                        self._log(f"PDF had no extractable text: {fpath.name}")
+                except Exception as e:
+                    logger.warning(f"Failed to parse PDF {fpath.name}: {e}")
+                    self._log(f"Warning: could not read PDF {fpath.name}: {e}")
+
+            elif suffix in (".txt", ".md"):
+                try:
+                    text = fpath.read_text(encoding="utf-8")
+                    if text.strip():
+                        extracted_texts.append(text.strip())
+                        documents_processed += 1
+                        self._log(f"Read {len(text):,} chars from {fpath.name}")
+                except Exception as e:
+                    logger.warning(f"Failed to read {fpath.name}: {e}")
+                    self._log(f"Warning: could not read {fpath.name}: {e}")
+
+            elif suffix == ".docx":
+                self._log(f"Skipping .docx file (not yet supported): {fpath.name}")
+
+            elif suffix in image_extensions:
+                self._log(f"Skipping image file: {fpath.name}")
+
+            else:
+                self._log(f"Skipping unsupported file type: {fpath.name}")
+
+        # --- Combine pitch and extracted file text ---
+        has_extracted = len(extracted_texts) > 0
+
+        if not has_pitch and not has_extracted:
+            self._log("No pitch/synopsis provided and no text extracted from files")
             return {"success": False, "error": "No pitch/synopsis provided"}
 
         self._log("Starting entity extraction from pitch...")
         self._progress(0.10)
 
-        # Use the pitch as the full source text
-        source_text = pitch.strip()
+        # Build source text from pitch + file contents
+        parts = []
+        if has_pitch:
+            parts.append(pitch.strip())
+        parts.extend(extracted_texts)
+        source_text = "\n\n".join(parts)
         char_count = len(source_text)
         token_estimate = estimate_tokens(source_text)
 
@@ -164,8 +220,11 @@ class IngestionPipeline:
             json.dumps({
                 "created_at": datetime.now().isoformat(),
                 "status": "pending_confirmation",
-                "has_pitch": True,
-                "source_files": {"documents": [], "images": []},
+                "has_pitch": bool(has_pitch),
+                "source_files": {
+                    "documents": [str(f) for f in file_paths if Path(f).suffix.lower() not in image_extensions],
+                    "images": [str(f) for f in file_paths if Path(f).suffix.lower() in image_extensions],
+                },
                 "entities": merged_entities,
                 "world_hints": {},
             }, indent=2),
@@ -180,7 +239,7 @@ class IngestionPipeline:
             "source_path": str(source_path),
             "entities_path": str(entities_path),
             "stats": {
-                "documents_processed": 0,
+                "documents_processed": documents_processed,
                 "images_processed": 0,
                 "total_chunks": 1,  # Full text as single "chunk"
                 "characters_found": len(merged_entities.get("characters", [])),
