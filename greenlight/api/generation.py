@@ -195,7 +195,7 @@ async def generate_frame(
         gen_request = ImageRequest(
             prompt=final_prompt,
             model=model_enum,
-            aspect_ratio=effective_aspect,
+            aspect_ratio=aspect_ratio,
             reference_images=ref_images,
             style_suffix=style_suffix,
             prefix_type="generate",
