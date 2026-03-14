@@ -329,47 +329,42 @@ export function WorldView() {
   }
 
   if (!worldData || (worldData.characters.length === 0 && worldData.locations.length === 0 && worldData.props.length === 0 && !worldData.world_context)) {
-    const hasPitch = currentProject?.has_pitch ?? false;
+    const worldBuilderProcess = pipelineProcesses.find((p) => {
+      const nameLower = p.name.toLowerCase();
+      return (nameLower.includes("world") || nameLower.includes("bible") || nameLower.includes("reference")) && p.status === "running";
+    });
+    const isWorldBuilding = !!worldBuilderProcess;
 
     return (
       <div className="flex-1 flex items-center justify-center animate-view-fade-in">
         <div className="max-w-md mx-auto text-center space-y-5 px-6">
-          <div className="w-16 h-16 bg-green-500/15 rounded-2xl flex items-center justify-center mx-auto">
-            <Globe className="h-8 w-8 text-green-400" />
+          <div className={cn(
+            "w-16 h-16 rounded-2xl flex items-center justify-center mx-auto",
+            isWorldBuilding ? "bg-[#39FF14]/15" : "bg-green-500/15"
+          )}>
+            {isWorldBuilding ? (
+              <Loader2 className="h-8 w-8 text-[#39FF14] animate-spin" />
+            ) : (
+              <Globe className="h-8 w-8 text-green-400" />
+            )}
           </div>
           <div>
-            <h3 className="text-lg font-semibold">World</h3>
+            <h3 className="text-lg font-semibold">
+              {isWorldBuilding ? "Building your world..." : "World"}
+            </h3>
             <p className="text-muted-foreground mt-1">
-              Your characters, locations, and props live here
+              {isWorldBuilding
+                ? "Characters, locations, and props are being extracted"
+                : "Your characters, locations, and props live here"}
             </p>
           </div>
           <p className="text-sm text-muted-foreground leading-relaxed">
-            {hasPitch
-              ? "Your pitch has been ingested. Confirm your extracted entities to build the world bible, or run the World Builder pipeline."
-              : "Before you can explore your world, you need to ingest a pitch document. Your story's characters, locations, and props will appear here."}
+            {isWorldBuilding
+              ? (worldBuilderProcess.currentStage
+                  ? `Current stage: ${worldBuilderProcess.currentStage}`
+                  : "This may take a moment. The page will update automatically when complete.")
+              : "World data will appear once the project finishes initializing."}
           </p>
-          <div className="flex justify-center gap-3">
-            {!hasPitch ? (
-              <button
-                onClick={() => window.dispatchEvent(new CustomEvent("greenlight:open-ingestion"))}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-medium text-sm transition-colors"
-              >
-                <Upload className="h-4 w-4" />
-                Ingest a Pitch
-              </button>
-            ) : (
-              <button
-                onClick={() => {
-                  const { setPendingEntityConfirmation, setEntityConfirmationOpen } = useAppStore.getState();
-                  setEntityConfirmationOpen(true);
-                }}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg font-medium text-sm transition-colors"
-              >
-                <Sparkles className="h-4 w-4" />
-                Confirm Entities
-              </button>
-            )}
-          </div>
         </div>
       </div>
     );
@@ -539,40 +534,43 @@ const EntityGrid = memo(function EntityGrid({
   }[columns] || "grid-cols-4";
 
   if (entities.length === 0) {
-    const isCharacters = tabType === "characters";
+    const allProcesses = useAppStore.getState().pipelineProcesses;
+    const worldBuilderRunning = allProcesses.some((p) => {
+      const nameLower = p.name.toLowerCase();
+      return (nameLower.includes("world") || nameLower.includes("bible") || nameLower.includes("reference")) && p.status === "running";
+    });
+    const singularType = tabType === "characters" ? "character" : tabType === "locations" ? "location" : "prop";
+
     return (
       <div className="flex-1 flex items-center justify-center animate-view-fade-in">
         <div className="text-center space-y-4 px-6">
           <div className="w-14 h-14 bg-secondary rounded-xl flex items-center justify-center mx-auto">
-            <Icon className="h-7 w-7 text-muted-foreground" />
+            {worldBuilderRunning ? (
+              <Loader2 className="h-7 w-7 text-[#39FF14] animate-spin" />
+            ) : (
+              <Icon className="h-7 w-7 text-muted-foreground" />
+            )}
           </div>
           <div>
             <h3 className="font-medium">
-              {isCharacters ? "No characters yet" : `No ${tabType} found`}
+              {worldBuilderRunning ? "Building..." : `No ${tabType} found`}
             </h3>
             <p className="text-sm text-muted-foreground mt-1 max-w-xs mx-auto">
-              {isCharacters
-                ? "Ingest a pitch to auto-extract characters, or add them manually."
-                : "Ingest a pitch document and confirm entities to populate your " + tabType + "."}
+              {worldBuilderRunning
+                ? `Your ${tabType} are being extracted and will appear here shortly.`
+                : `No ${tabType} have been added to this project yet.`}
             </p>
           </div>
-          <div className="flex items-center justify-center gap-2">
-            <button
-              onClick={() => window.dispatchEvent(new CustomEvent("greenlight:open-ingestion"))}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-md text-sm font-medium transition-colors"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Ingest Pitch
-            </button>
-            {isCharacters && (
+          {!worldBuilderRunning && (
+            <div className="flex items-center justify-center gap-2">
               <button
                 onClick={() => window.dispatchEvent(new CustomEvent("greenlight:add-entity", { detail: { tabType } }))}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-secondary hover:bg-secondary/80 text-foreground rounded-md text-sm font-medium transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-md text-sm font-medium transition-colors"
               >
-                Add Manually
+                Add {singularType}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     );

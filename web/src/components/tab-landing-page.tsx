@@ -5,7 +5,6 @@ import {
   PenLine,
   Scissors,
   Download,
-  Upload,
   Globe,
   Clapperboard,
   ArrowRight,
@@ -43,7 +42,6 @@ export function TabLandingPage({ tab }: { tab: "write" | "edit" | "export" }) {
     setEntityConfirmationOpen,
   } = useAppStore();
 
-  const hasPitch = currentProject?.has_pitch ?? false;
   const hasWorld = currentProject?.has_world_config ?? false;
   const hasScript = currentProject?.has_script ?? false;
   const hasVisualScript = currentProject?.has_visual_script ?? false;
@@ -55,28 +53,20 @@ export function TabLandingPage({ tab }: { tab: "write" | "edit" | "export" }) {
       icon: PenLine,
       headline: "This is where your story begins",
       description:
-        "Paste or write your pitch, synopsis, or script. Greenlight will extract characters, locations, and props to build your world.",
+        "Your world bible is built during project creation. Once ready, you can review and refine your characters, locations, and props here.",
       gradient: "from-blue-500/10 via-transparent to-transparent",
       iconBg: "bg-blue-500/15 text-blue-400",
       steps: [
-        { label: "Ingest a pitch document", done: hasPitch, current: !hasPitch },
-        { label: "Review extracted entities", done: hasWorld, current: hasPitch && !hasWorld },
-        { label: "Refine your world bible", done: hasWorld, current: false },
+        { label: "Build world bible", done: hasWorld, current: !hasWorld },
+        { label: "Review extracted entities", done: hasWorld, current: false },
+        { label: "Refine your world bible", done: false, current: hasWorld },
       ],
-      cta: !hasPitch
+      cta: hasWorld
         ? {
-            label: "Ingest a Pitch Document",
-            action: () => {
-              // Trigger ingestion modal via header — dispatch a custom event
-              window.dispatchEvent(new CustomEvent("greenlight:open-ingestion"));
-            },
+            label: "View Your World",
+            action: () => setWorkspaceMode("world"),
           }
-        : hasWorld
-          ? {
-              label: "View Your World",
-              action: () => setWorkspaceMode("world"),
-            }
-          : undefined,
+        : undefined,
     },
     edit: {
       title: "Edit",
@@ -87,8 +77,7 @@ export function TabLandingPage({ tab }: { tab: "write" | "edit" | "export" }) {
       gradient: "from-orange-500/10 via-transparent to-transparent",
       iconBg: "bg-orange-500/15 text-orange-400",
       steps: [
-        { label: "Ingest pitch document", done: hasPitch, current: !hasPitch },
-        { label: "Build world bible", done: hasWorld, current: hasPitch && !hasWorld },
+        { label: "Build world bible", done: hasWorld, current: !hasWorld },
         { label: "Run production pipeline", done: hasStoryboard, current: hasWorld && !hasStoryboard },
         { label: "Edit & refine output", done: false, current: hasStoryboard },
       ],
@@ -109,8 +98,7 @@ export function TabLandingPage({ tab }: { tab: "write" | "edit" | "export" }) {
       gradient: "from-green-500/10 via-transparent to-transparent",
       iconBg: "bg-green-500/15 text-green-400",
       steps: [
-        { label: "Ingest pitch document", done: hasPitch, current: !hasPitch },
-        { label: "Build world bible", done: hasWorld, current: hasPitch && !hasWorld },
+        { label: "Build world bible", done: hasWorld, current: !hasWorld },
         { label: "Run production pipeline", done: hasStoryboard, current: hasWorld && !hasStoryboard },
         { label: "Generate storyboard frames", done: hasStoryboard, current: false },
         { label: "Export deliverables", done: false, current: hasStoryboard },
