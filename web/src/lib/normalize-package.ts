@@ -105,6 +105,7 @@ function normalizeVideo(pkg: VideoPackage): TimelineCard[] {
         camera: frame.camera || "MS",
         characters: frame.characters || [],
         location: frame.location || "",
+        videoUrl: frame.video_url || null,
         videoPrompt: frame.video_prompt,
         dialoguePrompt: frame.dialogue_prompt,
         soundPrompt: frame.sound_prompt,

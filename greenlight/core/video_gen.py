@@ -134,7 +134,7 @@ class VideoGenerator:
                 "resolution": request.resolution,
             }
             if request.source_image_url:
-                input_data["image_url"] = request.source_image_url
+                input_data["image"] = request.source_image_url
 
         return input_data
 

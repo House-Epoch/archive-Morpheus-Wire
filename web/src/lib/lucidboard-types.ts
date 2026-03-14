@@ -142,6 +142,7 @@ export interface RawVideoFrame {
   characters: string[];
   location: string;
   image_url?: string;
+  video_url?: string;
   generated_at?: string;
   model_used?: string;
 }
