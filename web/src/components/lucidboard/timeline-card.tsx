@@ -175,6 +175,8 @@ export const TimelineClip = memo(function TimelineClip({
             alt={card.label}
             width={320}
             height={180}
+            loading="lazy"
+            decoding="async"
             onLoad={() => setThumbLoaded(true)}
             className={cn(
               "w-full h-full object-cover transition-opacity duration-150",

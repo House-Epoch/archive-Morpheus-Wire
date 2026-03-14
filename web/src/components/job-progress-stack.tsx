@@ -51,6 +51,7 @@ function JobItem({
   process,
   onDismiss,
   fadingOut,
+  completing,
   expanded,
   highlighted,
   onHighlightEnd,
@@ -58,6 +59,7 @@ function JobItem({
   process: PipelineProcess;
   onDismiss: (id: string) => void;
   fadingOut: boolean;
+  completing: boolean;
   expanded: boolean;
   highlighted: boolean;
   onHighlightEnd: () => void;
@@ -107,6 +109,7 @@ function JobItem({
         className={cn(
           "flex items-center justify-center py-2 transition-all duration-300",
           fadingOut && "opacity-0",
+          completing && "animate-job-complete-out",
           pinging && "animate-job-ping",
         )}
         title={`${process.name} — ${isActive ? `${Math.round(process.progress * 100)}%` : process.status}`}
@@ -123,6 +126,7 @@ function JobItem({
       className={cn(
         "rounded-lg overflow-hidden transition-all duration-300",
         fadingOut && "opacity-0 scale-95",
+        completing && "animate-job-complete-out",
         isActive && "bg-primary/5",
         process.status === "complete" && "bg-green-500/5",
         process.status === "error" && "bg-red-500/5",
@@ -223,6 +227,7 @@ export function SidebarJobStack({ sidebarOpen }: { sidebarOpen: boolean }) {
   const pollingRefs = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const autoRemoveRefs = useRef<Map<string, NodeJS.Timeout>>(new Map());
   const [fadingIds, setFadingIds] = useState<Set<string>>(new Set());
+  const [completingIds, setCompletingIds] = useState<Set<string>>(new Set());
 
   // ── Polling logic ──
 
@@ -336,21 +341,78 @@ export function SidebarJobStack({ sidebarOpen }: { sidebarOpen: boolean }) {
       autoRemoveRefs.current.set(
         processId,
         setTimeout(() => {
-          setFadingIds((prev) => new Set(prev).add(processId));
+          // Check if this is the only/last completed process — if so, keep it visible
+          const processes = useAppStore.getState().pipelineProcesses;
+          const completedProcesses = processes.filter(
+            (p) => p.status === "complete" || p.status === "cancelled",
+          );
+          // Find the most recently completed process (by endTime)
+          const latestCompleted = completedProcesses.reduce<PipelineProcess | null>((latest, p) => {
+            if (!latest) return p;
+            const latestEnd = latest.endTime ? new Date(latest.endTime as unknown as string).getTime() : 0;
+            const pEnd = p.endTime ? new Date(p.endTime as unknown as string).getTime() : 0;
+            return pEnd > latestEnd ? p : latest;
+          }, null);
+
+          // If this process is the latest completed, don't auto-remove it
+          if (latestCompleted?.id === processId) {
+            autoRemoveRefs.current.delete(processId);
+            return;
+          }
+
+          // Start the enlarge + fade animation
+          setCompletingIds((prev) => new Set(prev).add(processId));
+          // After animation completes (1.5s), remove from DOM
           setTimeout(() => {
             removeProcess(processId);
+            setCompletingIds((prev) => {
+              const next = new Set(prev);
+              next.delete(processId);
+              return next;
+            });
             setFadingIds((prev) => {
               const next = new Set(prev);
               next.delete(processId);
               return next;
             });
             autoRemoveRefs.current.delete(processId);
-          }, 300);
+          }, 1500);
         }, delay),
       );
     },
     [removeProcess],
   );
+
+  // When a new process completes, auto-clear older completed ones (keep only the latest)
+  const prevCompletedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const completedProcesses = pipelineProcesses.filter(
+      (p) => p.status === "complete" || p.status === "cancelled",
+    );
+    const completedIds = new Set(completedProcesses.map((p) => p.id));
+    const prevCompleted = prevCompletedRef.current;
+
+    // Detect newly completed processes
+    const newlyCompleted = completedProcesses.filter((p) => !prevCompleted.has(p.id));
+
+    if (newlyCompleted.length > 0 && completedProcesses.length > 1) {
+      // Find the latest completed process
+      const latestCompleted = completedProcesses.reduce((latest, p) => {
+        const latestEnd = latest.endTime ? new Date(latest.endTime as unknown as string).getTime() : 0;
+        const pEnd = p.endTime ? new Date(p.endTime as unknown as string).getTime() : 0;
+        return pEnd > latestEnd ? p : latest;
+      });
+
+      // Schedule removal of all completed processes except the latest
+      completedProcesses.forEach((p) => {
+        if (p.id !== latestCompleted.id && !autoRemoveRefs.current.has(p.id) && !completingIds.has(p.id)) {
+          scheduleAutoRemove(p.id, 500);
+        }
+      });
+    }
+
+    prevCompletedRef.current = completedIds;
+  }, [pipelineProcesses, scheduleAutoRemove, completingIds]);
 
   // Resume polling after hydration
   useEffect(() => {
@@ -472,6 +534,7 @@ export function SidebarJobStack({ sidebarOpen }: { sidebarOpen: boolean }) {
             process={process}
             onDismiss={handleDismiss}
             fadingOut={fadingIds.has(process.id)}
+            completing={completingIds.has(process.id)}
             expanded={sidebarOpen}
             highlighted={highlightedProcessId === process.id}
             onHighlightEnd={() => setHighlightedProcessId(null)}

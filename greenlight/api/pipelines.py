@@ -370,13 +370,17 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
                 "flux_2_pro",
             )
             if not enqueued:
-                task = asyncio.create_task(_auto_generate_references(
-                    project_id=request.project_id,
-                    visual_style=request.visual_style,
-                    image_model="flux_2_pro",
-                ))
-                _background_tasks.add(task)
-                task.add_done_callback(_background_tasks.discard)
+                try:
+                    task = asyncio.create_task(_auto_generate_references(
+                        project_id=request.project_id,
+                        visual_style=request.visual_style,
+                        image_model="flux_2_pro",
+                    ))
+                    _background_tasks.add(task)
+                    task.add_done_callback(_background_tasks.discard)
+                except Exception as ref_err:
+                    logger.error(f"Failed to start auto-references: {ref_err}")
+                    _get_admin_dal().update_project_status(request.project_id, "ready")
         else:
             _add_log(run_id, f"World Builder failed: {result.get('error')}")
             _get_admin_dal().update_project_status(request.project_id, "error")

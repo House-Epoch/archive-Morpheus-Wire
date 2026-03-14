@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useTransition } from "react";
 import { useAppStore } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import type { Project } from "@/lib/store";
@@ -55,6 +55,7 @@ export function ProduceView() {
   const [formatPickerOpen, setFormatPickerOpen] = useState(false);
   const [lucidboardReady, setLucidboardReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
   const [isCheckingRuns, setIsCheckingRuns] = useState(false);
   const [stagingError, setStagingError] = useState<string | null>(null);
   const [pipelineStuck, setPipelineStuck] = useState(false);
@@ -229,13 +230,17 @@ export function ProduceView() {
     }
 
     let cancelled = false;
+    const abortController = new AbortController();
+    const timeoutId = setTimeout(() => abortController.abort(), 30_000);
 
     async function loadPrompts() {
       try {
         const data = await fetchAPI<StagedPromptsResponse>(
-          `/api/projects/${currentProject!.id}/produce/${productionRunId}/prompts`
+          `/api/projects/${currentProject!.id}/produce/${productionRunId}/prompts`,
+          { signal: abortController.signal },
         );
 
+        clearTimeout(timeoutId);
         if (cancelled) return;
 
         const cards = normalizePackage(
@@ -248,24 +253,33 @@ export function ProduceView() {
         const refUrls = (pkg.reference_urls || {}) as Record<string, string>;
         setLucidboardReferenceUrls(refUrls);
 
-        setLucidboardCards(cards);
-        clearGenStatuses();
+        // Use startTransition so the page shell stays responsive while
+        // React processes the heavy card list update
+        startTransition(() => {
+          setLucidboardCards(cards);
+          clearGenStatuses();
 
-        // Auto-select first card
-        if (cards.length > 0) {
-          setLucidboardSelectedId(cards[0].id);
-        }
+          // Auto-select first card
+          if (cards.length > 0) {
+            setLucidboardSelectedId(cards[0].id);
+          }
 
-        setLucidboardReady(true);
+          setLucidboardReady(true);
+        });
       } catch (err) {
+        clearTimeout(timeoutId);
         if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : "Failed to load prompts");
+          if (err instanceof DOMException && err.name === "AbortError") {
+            setLoadError("Request timed out after 30 seconds. The server may be overloaded.");
+          } else {
+            setLoadError(err instanceof Error ? err.message : "Failed to load prompts");
+          }
         }
       }
     }
 
     loadPrompts();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; clearTimeout(timeoutId); abortController.abort(); };
   }, [isComplete, currentProject, productionRunId, lucidboardReady, lucidboardCards.length, setLucidboardCards, setLucidboardSelectedId, setLucidboardReferenceUrls, clearGenStatuses]);
 
   const formatIcon = productionFormat === "comic"
@@ -591,8 +605,22 @@ export function ProduceView() {
 
         {/* Load Error */}
         {loadError && (
-          <div className="p-3 bg-destructive/10 border border-destructive/30 rounded-lg text-sm text-destructive">
-            {loadError}
+          <div className="p-4 bg-destructive/10 border border-destructive/30 rounded-lg space-y-3">
+            <div className="flex items-center gap-2">
+              <XCircle className="h-4 w-4 text-destructive shrink-0" />
+              <span className="text-sm text-destructive font-medium">Failed to load prompts</span>
+            </div>
+            <p className="text-sm text-destructive/80">{loadError}</p>
+            <button
+              onClick={() => {
+                setLoadError(null);
+                setLucidboardReady(false);
+              }}
+              className="flex items-center gap-2 px-4 py-2 bg-secondary rounded-lg hover:bg-secondary/80 transition-colors text-sm"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Retry
+            </button>
           </div>
         )}
 
