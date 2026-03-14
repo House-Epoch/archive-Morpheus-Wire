@@ -6,7 +6,6 @@ import { cn } from "@/lib/utils";
 import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
 import { TimelineClip, parseDurationSeconds, PX_PER_SECOND, MIN_CLIP_WIDTH } from "./timeline-card";
 import { Playhead } from "./playhead";
-import { PlaybackControls } from "./playback-controls";
 import { InsertFrameModal } from "./insert-frame-modal";
 import { Plus } from "lucide-react";
 
@@ -242,9 +241,14 @@ function InsertZone({
 }
 
 export function Timeline({ config, projectId, runId }: TimelineProps) {
-  const { lucidboardCards, lucidboardSelectedId, setLucidboardSelectedId, isPlaying, playbackTimeSec } = useAppStore();
+  const { lucidboardCards, lucidboardSelectedId, setLucidboardSelectedId, isPlaying, playbackTimeSec, setTimelineScrollRef } = useAppStore();
   const scrollRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
+
+  // Register scrollRef in store so PlaybackControls can access it
+  useEffect(() => {
+    setTimelineScrollRef(scrollRef);
+  }, [setTimelineScrollRef]);
 
   // Map playhead position (0-1) to the card under that position and select it
   const handleScrubToFrame = useCallback((position: number) => {
@@ -351,11 +355,6 @@ export function Timeline({ config, projectId, runId }: TimelineProps) {
         isPlaying={isPlaying}
         playbackTimeSec={playbackTimeSec}
       />
-
-      {/* Playback controls bar */}
-      <div className="shrink-0 px-3 pb-1 flex items-center" data-tutorial="playback-controls">
-        <PlaybackControls scrollRef={scrollRef} />
-      </div>
 
       {/* Scrollable clip track */}
       <div

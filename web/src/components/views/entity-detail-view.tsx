@@ -546,7 +546,32 @@ export function EntityDetailView({
   })();
 
   return (
-    <div className="h-full flex flex-col bg-background animate-view-fade-in">
+    <div
+      className="h-full flex flex-col bg-background animate-view-fade-in relative"
+      onDragOver={handleDragOver}
+      onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); if (e.dataTransfer.types.includes("Files")) setIsDraggingOver(true); }}
+      onDragLeave={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        const { clientX, clientY } = e;
+        if (clientX <= rect.left || clientX >= rect.right || clientY <= rect.top || clientY >= rect.bottom) {
+          setIsDraggingOver(false);
+        }
+      }}
+      onDrop={handleDrop}
+    >
+      {/* Full-view drop overlay */}
+      {isDraggingOver && (
+        <div className="absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center gap-3 pointer-events-none rounded-lg">
+          <div className="w-24 h-24 rounded-full bg-[#39FF14]/15 flex items-center justify-center">
+            <Upload className="h-10 w-10 text-[#39FF14]" />
+          </div>
+          <span className="text-lg font-semibold text-[#39FF14]">Drop reference image for {entity.name}</span>
+          <span className="text-sm text-zinc-400">PNG, JPEG, or WebP</span>
+        </div>
+      )}
+
       {/* ── Header ─────────────────────────────────────────────────────── */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card/50 flex-shrink-0 min-w-0">
         <button
@@ -640,13 +665,7 @@ export function EntityDetailView({
 
           {/* Image Display */}
           <div
-            className={cn(
-              "relative bg-secondary rounded-lg overflow-hidden flex items-center justify-center aspect-[9/16] transition-colors",
-              isDraggingOver && "ring-2 ring-primary ring-offset-1"
-            )}
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
+            className="relative bg-secondary rounded-lg overflow-hidden flex items-center justify-center aspect-[9/16]"
           >
             {imageUrl ? (
               <img
@@ -662,11 +681,6 @@ export function EntityDetailView({
               <div className="flex flex-col items-center gap-3 text-muted-foreground p-4">
                 <Icon className="h-14 w-14 opacity-20" />
                 <span className="text-xs text-center">No reference image</span>
-              </div>
-            )}
-            {isDraggingOver && (
-              <div className="absolute inset-0 flex items-center justify-center bg-primary/20 border-2 border-dashed border-primary rounded-lg pointer-events-none">
-                <span className="text-sm font-medium text-primary">Drop image here</span>
               </div>
             )}
           </div>

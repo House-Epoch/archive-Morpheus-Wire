@@ -5,8 +5,9 @@ import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import type { TimelineCard, FormatConfig, GenerateFrameResponse } from "@/lib/lucidboard-types";
 import { cn } from "@/lib/utils";
-import { ImageIcon, Loader2, RefreshCw, AlertCircle, Sparkles, Film, Volume2, VolumeX } from "lucide-react";
+import { ImageIcon, Loader2, RefreshCw, AlertCircle, Sparkles, Film, Volume2, VolumeX, Download } from "lucide-react";
 import { ExtendVideoModal } from "./extend-video-modal";
+import { PlaybackControls } from "./playback-controls";
 
 interface ImageViewerProps {
   card: TimelineCard;
@@ -424,15 +425,50 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
           </div>
         )}
 
-        {/* Model + time info */}
-        {card.modelUsed && !showingVideo && (
-          <div className="absolute bottom-2 left-2 bg-background/80 rounded px-2 py-1 text-[10px] text-muted-foreground">
-            {card.modelUsed}
-            {genStatus?.generationTimeMs && (
-              <span className="ml-1">({(genStatus.generationTimeMs / 1000).toFixed(1)}s)</span>
-            )}
-          </div>
-        )}
+        {/* Playback controls bar — bottom of image viewer */}
+        <div className="absolute bottom-0 left-0 right-0 z-10 flex items-center gap-2 px-3 py-1.5 bg-black/60 backdrop-blur-sm" data-tutorial="playback-controls">
+          <PlaybackControls />
+          <div className="flex-1" />
+          {/* Download button */}
+          {(hasImage || hasVideo) && (
+            <button
+              onClick={async () => {
+                const url = showingVideo ? card.videoUrl! : card.imageUrl!;
+                const ext = showingVideo ? "mp4" : "png";
+                try {
+                  const resp = await fetch(url);
+                  const blob = await resp.blob();
+                  const blobUrl = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = blobUrl;
+                  a.download = `${card.label || "frame"}.${ext}`;
+                  a.click();
+                  URL.revokeObjectURL(blobUrl);
+                } catch {
+                  // Fallback: direct link
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `${card.label || "frame"}.${ext}`;
+                  a.target = "_blank";
+                  a.click();
+                }
+              }}
+              className="flex items-center justify-center w-6 h-6 rounded bg-zinc-800/80 text-zinc-400 hover:bg-zinc-700 hover:text-white transition-colors"
+              title={`Download ${showingVideo ? "video" : "image"}`}
+            >
+              <Download className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {/* Model + time info */}
+          {card.modelUsed && !showingVideo && (
+            <span className="text-[10px] text-zinc-500 font-mono">
+              {card.modelUsed}
+              {genStatus?.generationTimeMs && (
+                <span className="ml-1">({(genStatus.generationTimeMs / 1000).toFixed(1)}s)</span>
+              )}
+            </span>
+          )}
+        </div>
 
         {/* Error badge */}
         {isError && (

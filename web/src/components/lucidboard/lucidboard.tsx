@@ -68,7 +68,7 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
       </div>
 
       {/* BOTTOM: Timeline strip — fixed height */}
-      <div className="h-[140px] shrink-0 border-t border-zinc-800" data-tutorial="timeline">
+      <div className="h-[168px] shrink-0 border-t border-zinc-800" data-tutorial="timeline">
         <Timeline config={config} projectId={projectId} runId={runId} />
       </div>
 

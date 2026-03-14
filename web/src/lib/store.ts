@@ -1,3 +1,4 @@
+import type React from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { Session, User } from "@supabase/supabase-js";
@@ -178,6 +179,8 @@ interface AppState extends PersistedState {
   setPlaybackTimeSec: (time: number) => void;
   loopMode: "none" | "clip" | "all";
   cycleLoopMode: () => void;
+  timelineScrollRef: React.RefObject<HTMLDivElement | null> | null;
+  setTimelineScrollRef: (ref: React.RefObject<HTMLDivElement | null>) => void;
   // Pipeline stepper widget state
   pipelineStepperMinimized: boolean;
   setPipelineStepperMinimized: (minimized: boolean) => void;
@@ -456,6 +459,8 @@ export const useAppStore = create<AppState>()(
         const idx = modes.indexOf(state.loopMode);
         return { loopMode: modes[(idx + 1) % 3] };
       }),
+      timelineScrollRef: null,
+      setTimelineScrollRef: (ref) => set({ timelineScrollRef: ref }),
       // Entity confirmation state
       pendingEntityConfirmation: false,
       setPendingEntityConfirmation: (pending) => set({ pendingEntityConfirmation: pending }),

@@ -753,6 +753,7 @@ const EntityCard = memo(function EntityCard({
   const [isGenerating, setIsGenerating] = useState(false);
   const [imageCacheBuster, setImageCacheBuster] = useState(Date.now());
   const [isUploading, setIsUploading] = useState(false);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const Icon = getEntityIcon(tabType);
   const tagColor = getTagColor(entity.tag);
@@ -877,6 +878,40 @@ const EntityCard = memo(function EntityCard({
     }
   };
 
+  const handleDropUpload = async (file: File) => {
+    if (!projectId) return;
+    const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+    if (!validTypes.includes(file.type)) return;
+
+    setIsUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const result = await fetchAPIFormData<{ success: boolean; error?: string; imagePath?: string }>(
+        `/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(entity.tag)}`,
+        formData,
+      );
+      if (result.success && result.imagePath) {
+        const url = result.imagePath.startsWith("http")
+          ? result.imagePath
+          : `${API_BASE_URL}/api/images/${encodeURIComponent(result.imagePath)}?t=${Date.now()}`;
+        await new Promise<void>((r) => {
+          const img = new window.Image();
+          img.onload = img.onerror = () => r();
+          img.src = url;
+        });
+        setRefImgLoaded(false);
+        setLocalImageUrl(result.imagePath);
+        setImageCacheBuster(Date.now());
+        onRefresh?.();
+      }
+    } catch (err) {
+      console.error('Drop upload failed:', err);
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   return (
     <>
       {/* Hidden file input for image upload */}
@@ -888,7 +923,48 @@ const EntityCard = memo(function EntityCard({
         className="hidden"
       />
 
-      <div data-tutorial="entity-card" className="bg-card rounded-lg border border-border overflow-hidden hover:border-primary/50 transition-colors relative group/card">
+      <div
+        data-tutorial="entity-card"
+        className={cn(
+          "bg-card rounded-lg border overflow-hidden hover:border-primary/50 transition-colors relative group/card",
+          isDraggingOver ? "border-[#39FF14] ring-2 ring-[#39FF14]/40" : "border-border"
+        )}
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.dataTransfer.types.includes("Files")) setIsDraggingOver(true);
+        }}
+        onDragEnter={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.dataTransfer.types.includes("Files")) setIsDraggingOver(true);
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          // Only clear if leaving the card entirely (not entering a child)
+          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+          const { clientX, clientY } = e;
+          if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) {
+            setIsDraggingOver(false);
+          }
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setIsDraggingOver(false);
+          const file = e.dataTransfer.files?.[0];
+          if (file) handleDropUpload(file);
+        }}
+      >
+        {/* Drop overlay */}
+        {isDraggingOver && (
+          <div className="absolute inset-0 z-20 bg-[#39FF14]/10 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 pointer-events-none rounded-lg border-2 border-dashed border-[#39FF14]/60">
+            <Upload className="h-8 w-8 text-[#39FF14]" />
+            <span className="text-xs font-semibold text-[#39FF14]">Drop image for {entity.name}</span>
+          </div>
+        )}
+
         {/* Delete button — top-right, visible on hover */}
         {onDelete && (
           <button

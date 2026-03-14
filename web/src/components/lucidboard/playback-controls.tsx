@@ -12,10 +12,10 @@ import { Play, Pause, Square, Repeat, Repeat1 } from "lucide-react";
  * playhead crosses their boundaries, and auto-scrolls to keep visible.
  */
 export function PlaybackControls({
-  scrollRef,
+  scrollRef: scrollRefProp,
 }: {
-  scrollRef: React.RefObject<HTMLDivElement | null>;
-}) {
+  scrollRef?: React.RefObject<HTMLDivElement | null>;
+} = {}) {
   const {
     lucidboardCards,
     lucidboardSelectedId,
@@ -28,7 +28,10 @@ export function PlaybackControls({
     setPlaybackTimeSec,
     loopMode,
     cycleLoopMode,
+    timelineScrollRef,
   } = useAppStore();
+
+  const scrollRef = scrollRefProp ?? timelineScrollRef;
 
   const rafRef = useRef<number>(0);
   const lastTsRef = useRef<number>(0);
@@ -114,7 +117,7 @@ export function PlaybackControls({
       }
 
       // Auto-scroll
-      const el = scrollRef.current;
+      const el = scrollRef?.current;
       if (el) {
         const tw = cards.reduce(
           (sum, c) =>
