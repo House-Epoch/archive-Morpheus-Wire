@@ -483,6 +483,10 @@ async def upload_reference(
             detail=f"Invalid file type: {file.content_type}. Accepts PNG, JPEG, WebP.",
         )
 
+    import tempfile
+    from greenlight.pipelines.references import add_label_to_image, get_display_name_from_tag
+
+    tmp_path: Path | None = None
     try:
         content = await file.read()
 
@@ -500,9 +504,6 @@ async def upload_reference(
             image = image.convert("RGB")
 
         # Save to a temp file so we can burn the label onto it
-        import tempfile
-        from greenlight.pipelines.references import add_label_to_image, get_display_name_from_tag
-
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
             tmp_path = Path(tmp.name)
             image.save(tmp_path, "PNG")
@@ -528,34 +529,33 @@ async def upload_reference(
         add_label_to_image(tmp_path, display_name)
 
         png_bytes = tmp_path.read_bytes()
-        tmp_path.unlink(missing_ok=True)
 
         # Upload to Supabase Storage
         storage = _get_storage()
+        filename = f"{tag}_{uuid4().hex[:8]}.png"
         storage_path = await asyncio.to_thread(
-            storage.upload_image, "references", project_id, f"{tag}_{uuid4().hex[:8]}.png", png_bytes,
+            storage.upload_image, "references", project_id, filename, png_bytes,
         )
 
         # Return a signed URL so the frontend can display immediately
         signed_url = await asyncio.to_thread(storage.get_signed_url, "references", storage_path)
 
-        # Mark entity as user-uploaded so auto-generation won't overwrite it,
-        # and update imagePath so the frontend can display immediately.
+        # Mark entity as user-uploaded and set this as the key reference
         try:
             config = await dal.get_world_config(project_id)
             for category in ["characters", "locations", "props"]:
                 for entity in config.get(category, []):
                     if entity.get("tag") == tag:
                         entity["userUploaded"] = True
-                        entity["imagePath"] = signed_url
+                        entity["keyReference"] = filename
                         break
             # Strip computed imagePaths before persisting (re-added on read)
             for category in ["characters", "locations", "props"]:
                 for entity in config.get(category, []):
                     entity.pop("imagePath", None)
             await dal.save_world_config(project_id, config)
-        except Exception:
-            pass  # Non-critical — image is still uploaded
+        except Exception as cfg_err:
+            logger.warning("Failed to update world config after upload: %s", cfg_err)
 
         return {
             "success": True,
@@ -568,6 +568,10 @@ async def upload_reference(
     except Exception as e:
         logger.error("Upload failed for project %s tag %s: %s", project_id, tag, traceback.format_exc())
         raise HTTPException(status_code=500, detail="Upload failed. Please try again.")
+    finally:
+        # Always clean up temp file
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
 
 
 @router.get("/{project_id}/references/{tag}")
@@ -595,15 +599,15 @@ async def list_references(
         if f.lower() == f"{tag_lower}.png" or f.lower().startswith(f"{tag_lower}_")
     ]
 
-    # Get current key image from world config
+    # Get keyReference filename from world config
     config = await dal.get_world_config(project_id)
-    key_image_path = None
+    key_reference_name = None
     for category in ["characters", "locations", "props"]:
         for entity in config.get(category, []):
             if entity.get("tag") == tag:
-                key_image_path = entity.get("imagePath", "")
+                key_reference_name = entity.get("keyReference", "")
                 break
-        if key_image_path is not None:
+        if key_reference_name is not None:
             break
 
     # Generate all signed URLs in parallel to avoid sequential 100-200ms latency per file
@@ -615,18 +619,23 @@ async def list_references(
 
     images = []
     for filename, signed_url in url_results:
-        is_key = bool(key_image_path and filename in key_image_path)
+        # Mark as key if it matches keyReference, or if it's the first file when no key is set
+        is_key = bool(key_reference_name and filename == key_reference_name)
         images.append({
             "path": signed_url or f"references/{project_id}/{filename}",
             "name": filename,
             "isKey": is_key,
         })
 
+    # If no explicit key is set, mark the first image as key (visual hint only)
+    if images and not any(img["isKey"] for img in images):
+        images[0]["isKey"] = True
+
     return {"images": images}
 
 
 class SetKeyReferenceRequest(BaseModel):
-    imagePath: str
+    imageName: str  # filename (e.g. "CHAR_MEI_ab12cd34.png"), NOT a signed URL
 
 
 @router.post("/{project_id}/references/{tag}/set-key")
@@ -638,20 +647,30 @@ async def set_key_reference(
 ) -> dict:
     """Set a reference image as the key (featured) image for an entity.
 
-    Updates the entity's imagePath in the world config.
+    Stores the filename in the entity's keyReference field so that
+    _add_reference_urls can resolve the correct signed URL on read.
     """
     dal = _get_dal(user)
     await _require_project(dal, project_id, user.user_id)
 
+    if not body.imageName:
+        raise HTTPException(status_code=400, detail="imageName is required")
+
+    # Verify the file actually exists in storage
+    storage = _get_storage()
+    existing = await asyncio.to_thread(storage.list_files, "references", project_id)
+    if body.imageName not in existing:
+        raise HTTPException(status_code=404, detail=f"Image '{body.imageName}' not found in storage")
+
     # Get current world config
     config = await dal.get_world_config(project_id)
 
-    # Find and update the entity's imagePath
+    # Find and update the entity's keyReference
     updated = False
     for category in ["characters", "locations", "props"]:
         for entity in config.get(category, []):
             if entity.get("tag") == tag:
-                entity["imagePath"] = body.imagePath
+                entity["keyReference"] = body.imageName
                 updated = True
                 break
         if updated:

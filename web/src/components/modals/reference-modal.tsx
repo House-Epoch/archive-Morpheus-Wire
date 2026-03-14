@@ -135,19 +135,25 @@ export function ReferenceModal({
       return false;
     }
 
-    const formData = new FormData();
-    formData.append('file', file);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
 
-    const result = await fetchAPIFormData<{ success: boolean; error?: string }>(
-      `/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(tag)}`,
-      formData,
-    );
+      const result = await fetchAPIFormData<{ success: boolean; error?: string }>(
+        `/api/projects/${projectId}/references/upload?tag=${encodeURIComponent(tag)}`,
+        formData,
+      );
 
-    if (!result.success) {
-      setError(result.error || `Failed to upload "${file.name}"`);
+      if (!result.success) {
+        setError(result.error || `Failed to upload "${file.name}"`);
+        return false;
+      }
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : `Failed to upload "${file.name}"`;
+      setError(msg);
       return false;
     }
-    return true;
   };
 
   const uploadFiles = async (fileList: FileList | File[]) => {
@@ -210,15 +216,16 @@ export function ReferenceModal({
     }
   }, [projectId, tag]);
 
-  const handleSetKeyReference = async (imagePath: string) => {
-    setSettingKey(imagePath);
+  const handleSetKeyReference = async (imageName: string) => {
+    setSettingKey(imageName);
     try {
       await fetchAPI(`/api/projects/${projectId}/references/${encodeURIComponent(tag)}/set-key`, {
         method: 'POST',
-        body: JSON.stringify({ imagePath })
+        body: JSON.stringify({ imageName })
       });
       await loadReferences();
       onRefresh?.();
+      toast.success('Key Reference Set', `${name} key image updated`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to set key reference');
     } finally {
@@ -678,7 +685,7 @@ export function ReferenceModal({
                         </p>
                         <div className="flex gap-2">
                           <button
-                            onClick={() => handleSetKeyReference(image.path)}
+                            onClick={() => handleSetKeyReference(image.name)}
                             disabled={settingKey !== null || image.isKey}
                             className={cn(
                               "flex-1 flex items-center justify-center gap-1 px-2 py-1.5 text-xs rounded transition-colors",
@@ -687,7 +694,7 @@ export function ReferenceModal({
                                 : "bg-secondary hover:bg-yellow-500/20 hover:text-yellow-500"
                             )}
                           >
-                            {settingKey === image.path ? (
+                            {settingKey === image.name ? (
                               <Loader2 className="h-3 w-3 animate-spin" />
                             ) : (
                               <Star className={cn("h-3 w-3", image.isKey && "fill-current")} />
