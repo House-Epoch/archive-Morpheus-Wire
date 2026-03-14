@@ -172,6 +172,29 @@
   border-radius: 4px;
 }
 
+/* Timeline thick scrollbar */
+.timeline-scrollbar {
+  scrollbar-width: auto;
+  scrollbar-color: #3f3f46 transparent;
+}
+.timeline-scrollbar::-webkit-scrollbar {
+  height: 14px;
+}
+.timeline-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.timeline-scrollbar::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 7px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.timeline-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
 /* Tooltip fade+slide: used for timeline clip hover labels */
 @keyframes tooltipIn {
   from {

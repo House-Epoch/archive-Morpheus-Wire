@@ -360,8 +360,7 @@ export function Timeline({ config, projectId, runId }: TimelineProps) {
       {/* Scrollable clip track */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-x-auto overflow-y-hidden px-3 pb-2"
-        style={{ scrollbarWidth: "thin", scrollbarColor: "#3f3f46 transparent" }}
+        className="flex-1 overflow-x-auto overflow-y-hidden px-3 pb-2 timeline-scrollbar"
       >
         <div className="relative flex items-center h-full min-w-max">
           {/* Playhead */}
