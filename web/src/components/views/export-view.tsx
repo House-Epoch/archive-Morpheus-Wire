@@ -15,6 +15,8 @@ import {
   CheckCircle2,
   XCircle,
   ExternalLink,
+  Youtube,
+  Smartphone,
 } from "lucide-react";
 
 const EXPORT_FORMATS = [
@@ -62,6 +64,53 @@ const EXPORT_FORMATS = [
   },
 ];
 
+const RESOLUTIONS = [
+  { id: "480p", label: "480p", dims: "854×480" },
+  { id: "720p", label: "720p", dims: "1280×720" },
+  { id: "1080p", label: "1080p", dims: "1920×1080" },
+  { id: "4k", label: "4K", dims: "3840×2160" },
+];
+
+const QUALITIES = [
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+];
+
+const ASPECT_RATIOS = [
+  { id: "16:9", label: "16:9", viewBox: "0 0 32 18" },
+  { id: "9:16", label: "9:16", viewBox: "0 0 18 32" },
+  { id: "1:1", label: "1:1", viewBox: "0 0 24 24" },
+  { id: "4:5", label: "4:5", viewBox: "0 0 20 25" },
+];
+
+const PLATFORM_PRESETS = [
+  {
+    id: "youtube",
+    label: "YouTube",
+    icon: Youtube,
+    resolution: "1080p",
+    quality: "high",
+    aspect_ratio: "16:9",
+  },
+  {
+    id: "instagram_reel",
+    label: "Instagram Reel",
+    icon: Smartphone,
+    resolution: "1080p",
+    quality: "medium",
+    aspect_ratio: "9:16",
+  },
+  {
+    id: "tiktok",
+    label: "TikTok",
+    icon: Smartphone,
+    resolution: "1080p",
+    quality: "medium",
+    aspect_ratio: "9:16",
+  },
+];
+
 interface ExportResult {
   success: boolean;
   export_id?: string;
@@ -73,6 +122,23 @@ interface ExportResult {
   error?: string;
 }
 
+function AspectRatioIcon({ viewBox }: { viewBox: string }) {
+  const [, , w, h] = viewBox.split(" ").map(Number);
+  return (
+    <svg viewBox={viewBox} className="h-5 w-auto" fill="none">
+      <rect
+        x="1"
+        y="1"
+        width={w - 2}
+        height={h - 2}
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
 export function ExportView() {
   const currentProject = useAppStore(s => s.currentProject);
   const productionRunId = useAppStore(s => s.productionRunId);
@@ -80,11 +146,20 @@ export function ExportView() {
   const lucidboardCards = useAppStore(useShallow(s => s.lucidboardCards));
 
   const [selectedFormat, setSelectedFormat] = useState<string | null>(null);
+  const [resolution, setResolution] = useState("1080p");
+  const [quality, setQuality] = useState("medium");
+  const [aspectRatio, setAspectRatio] = useState("16:9");
   const [isExporting, setIsExporting] = useState(false);
   const [result, setResult] = useState<ExportResult | null>(null);
 
   const generatedCount = lucidboardCards.filter((c) => c.imageUrl).length;
   const hasImages = generatedCount > 0;
+
+  const applyPreset = (preset: typeof PLATFORM_PRESETS[number]) => {
+    setResolution(preset.resolution);
+    setQuality(preset.quality);
+    setAspectRatio(preset.aspect_ratio);
+  };
 
   const handleExport = async () => {
     if (!selectedFormat || !currentProject || !productionRunId) return;
@@ -100,6 +175,9 @@ export function ExportView() {
           body: JSON.stringify({
             run_id: productionRunId,
             format: selectedFormat,
+            resolution,
+            quality,
+            aspect_ratio: aspectRatio,
           }),
         }
       );
@@ -186,6 +264,118 @@ export function ExportView() {
               </button>
             );
           })}
+        </div>
+
+        {/* Video quality settings */}
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Film className="h-4 w-4 text-muted-foreground" />
+            <span className="text-sm font-medium">Video Settings</span>
+            <span className="text-xs text-muted-foreground">(applies to MP4 exports)</span>
+          </div>
+
+          {/* Platform presets */}
+          <div>
+            <p className="text-xs text-muted-foreground mb-2">Platform presets</p>
+            <div className="flex flex-wrap gap-2">
+              {PLATFORM_PRESETS.map((preset) => {
+                const Icon = preset.icon;
+                const isActive =
+                  resolution === preset.resolution &&
+                  quality === preset.quality &&
+                  aspectRatio === preset.aspect_ratio;
+                return (
+                  <button
+                    key={preset.id}
+                    onClick={() => applyPreset(preset)}
+                    disabled={isExporting}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all",
+                      isActive
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border hover:border-primary/40 hover:bg-secondary/40 text-muted-foreground hover:text-foreground",
+                      isExporting && "opacity-50 pointer-events-none"
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Resolution + Quality row */}
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <p className="text-xs text-muted-foreground mb-2">Resolution</p>
+              <div className="flex gap-1.5 flex-wrap">
+                {RESOLUTIONS.map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => setResolution(r.id)}
+                    disabled={isExporting}
+                    title={r.dims}
+                    className={cn(
+                      "px-2.5 py-1 rounded-md border text-xs font-medium transition-all",
+                      resolution === r.id
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border hover:border-primary/40 hover:bg-secondary/40 text-muted-foreground hover:text-foreground",
+                      isExporting && "opacity-50 pointer-events-none"
+                    )}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs text-muted-foreground mb-2">Quality</p>
+              <div className="flex gap-1.5">
+                {QUALITIES.map((q) => (
+                  <button
+                    key={q.id}
+                    onClick={() => setQuality(q.id)}
+                    disabled={isExporting}
+                    className={cn(
+                      "px-2.5 py-1 rounded-md border text-xs font-medium transition-all",
+                      quality === q.id
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-border hover:border-primary/40 hover:bg-secondary/40 text-muted-foreground hover:text-foreground",
+                      isExporting && "opacity-50 pointer-events-none"
+                    )}
+                  >
+                    {q.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Aspect ratio */}
+          <div>
+            <p className="text-xs text-muted-foreground mb-2">Aspect ratio</p>
+            <div className="flex gap-2">
+              {ASPECT_RATIOS.map((ar) => (
+                <button
+                  key={ar.id}
+                  onClick={() => setAspectRatio(ar.id)}
+                  disabled={isExporting}
+                  className={cn(
+                    "flex flex-col items-center gap-1.5 px-3 py-2 rounded-lg border transition-all",
+                    aspectRatio === ar.id
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border hover:border-primary/40 hover:bg-secondary/40 text-muted-foreground hover:text-foreground",
+                    isExporting && "opacity-50 pointer-events-none"
+                  )}
+                >
+                  <AspectRatioIcon viewBox={ar.viewBox} />
+                  <span className="text-xs font-medium">{ar.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {/* Export button */}

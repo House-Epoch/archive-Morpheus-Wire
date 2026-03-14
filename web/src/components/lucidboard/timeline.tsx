@@ -7,7 +7,7 @@ import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
 import { TimelineClip, parseDurationSeconds, PX_PER_SECOND, MIN_CLIP_WIDTH } from "./timeline-card";
 import { Playhead } from "./playhead";
 import { InsertFrameModal } from "./insert-frame-modal";
-import { Plus } from "lucide-react";
+import { Plus, ZoomIn, ZoomOut } from "lucide-react";
 
 /* ── MiniMap ─────────────────────────────────────────────────────────── */
 
@@ -23,6 +23,8 @@ interface MiniMapProps {
   cardLabel: string;
   isPlaying: boolean;
   playbackTimeSec: number;
+  zoom: number;
+  onZoomChange: (zoom: number) => void;
 }
 
 const SCENE_SHADES = ["bg-zinc-800", "bg-zinc-800/60"] as const;
@@ -39,6 +41,8 @@ function MiniMap({
   cardLabel,
   isPlaying,
   playbackTimeSec,
+  zoom,
+  onZoomChange,
 }: MiniMapProps) {
   const barRef = useRef<HTMLDivElement>(null);
   const [viewportLeft, setViewportLeft] = useState(0);
@@ -170,10 +174,32 @@ function MiniMap({
         })()}
       </div>
 
-      {/* Stats (moved from old header) */}
-      <span className="text-[10px] font-mono text-zinc-600 shrink-0 whitespace-nowrap">
-        {totalFrames} {cardLabel.toLowerCase()}s · {totalDuration}
-      </span>
+      {/* Stats + zoom controls */}
+      <div className="flex items-center gap-2 shrink-0">
+        <span className="text-[10px] font-mono text-zinc-600 whitespace-nowrap">
+          {totalFrames} {cardLabel.toLowerCase()}s · {totalDuration}
+        </span>
+        {/* Zoom control */}
+        <div className="flex items-center gap-1 bg-zinc-800/80 rounded px-1.5 py-0.5">
+          <button
+            onClick={() => onZoomChange(Math.max(0.25, zoom - 0.25))}
+            className="text-zinc-500 hover:text-zinc-300 transition-colors"
+            title="Zoom out (Cmd+-)"
+          >
+            <ZoomOut className="h-3 w-3" />
+          </button>
+          <span className="text-[10px] font-mono text-zinc-400 w-7 text-center select-none">
+            {zoom.toFixed(1)}x
+          </span>
+          <button
+            onClick={() => onZoomChange(Math.min(4.0, zoom + 0.25))}
+            className="text-zinc-500 hover:text-zinc-300 transition-colors"
+            title="Zoom in (Cmd+=)"
+          >
+            <ZoomIn className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -241,7 +267,7 @@ function InsertZone({
 }
 
 export function Timeline({ config, projectId, runId }: TimelineProps) {
-  const { lucidboardCards, lucidboardSelectedId, setLucidboardSelectedId, isPlaying, playbackTimeSec, setTimelineScrollRef } = useAppStore();
+  const { lucidboardCards, lucidboardSelectedId, setLucidboardSelectedId, isPlaying, playbackTimeSec, setTimelineScrollRef, timelineZoom, setTimelineZoom } = useAppStore();
   const scrollRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
 
@@ -311,13 +337,13 @@ export function Timeline({ config, projectId, runId }: TimelineProps) {
   const totalWidthPx = useMemo(() => {
     const clipsWidth = lucidboardCards.reduce(
       (sum, card) =>
-        sum + Math.max(MIN_CLIP_WIDTH, Math.round(parseDurationSeconds(card.duration) * PX_PER_SECOND)),
+        sum + Math.max(MIN_CLIP_WIDTH * timelineZoom, Math.round(parseDurationSeconds(card.duration) * PX_PER_SECOND * timelineZoom)),
       0
     );
     // Add insert zones (2px each) + scene dividers
     const insertZones = Math.max(0, lucidboardCards.length) * 8;
     return clipsWidth + insertZones;
-  }, [lucidboardCards]);
+  }, [lucidboardCards, timelineZoom]);
 
   // Total duration for display
   const totalSecs = useMemo(
@@ -354,6 +380,8 @@ export function Timeline({ config, projectId, runId }: TimelineProps) {
         cardLabel={config.cardLabel}
         isPlaying={isPlaying}
         playbackTimeSec={playbackTimeSec}
+        zoom={timelineZoom}
+        onZoomChange={setTimelineZoom}
       />
 
       {/* Scrollable clip track */}
@@ -387,6 +415,7 @@ export function Timeline({ config, projectId, runId }: TimelineProps) {
                       config={config}
                       projectId={projectId}
                       runId={runId}
+                      zoom={timelineZoom}
                     />
                     <InsertZone
                       prevCard={card}

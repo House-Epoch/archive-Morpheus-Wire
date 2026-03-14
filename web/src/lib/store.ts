@@ -179,8 +179,12 @@ interface AppState extends PersistedState {
   setPlaybackTimeSec: (time: number) => void;
   loopMode: "none" | "clip" | "all";
   cycleLoopMode: () => void;
+  playbackSpeed: number;
+  setPlaybackSpeed: (speed: number) => void;
   timelineScrollRef: React.RefObject<HTMLDivElement | null> | null;
   setTimelineScrollRef: (ref: React.RefObject<HTMLDivElement | null>) => void;
+  timelineZoom: number;
+  setTimelineZoom: (zoom: number) => void;
   // Pipeline stepper widget state
   pipelineStepperMinimized: boolean;
   setPipelineStepperMinimized: (minimized: boolean) => void;
@@ -459,8 +463,12 @@ export const useAppStore = create<AppState>()(
         const idx = modes.indexOf(state.loopMode);
         return { loopMode: modes[(idx + 1) % 3] };
       }),
+      playbackSpeed: 1,
+      setPlaybackSpeed: (speed) => set({ playbackSpeed: speed }),
       timelineScrollRef: null,
       setTimelineScrollRef: (ref) => set({ timelineScrollRef: ref }),
+      timelineZoom: 1.0,
+      setTimelineZoom: (zoom) => set({ timelineZoom: Math.min(4.0, Math.max(0.25, zoom)) }),
       // Entity confirmation state
       pendingEntityConfirmation: false,
       setPendingEntityConfirmation: (pending) => set({ pendingEntityConfirmation: pending }),

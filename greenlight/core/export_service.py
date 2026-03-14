@@ -20,6 +20,39 @@ logger = logging.getLogger(__name__)
 
 EXPORT_FORMATS = {"webp", "png_zip", "jpeg_zip", "pdf", "mp4", "mp4_zip"}
 
+# Resolution → base pixel height (or width for portrait)
+_RESOLUTION_BASE = {"480p": 480, "720p": 720, "1080p": 1080, "4k": 2160}
+# Quality → H.264 CRF value
+_QUALITY_CRF = {"low": 28, "medium": 23, "high": 18}
+# Aspect ratio string → (w, h) ratio tuple
+_ASPECT_RATIO = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1), "4:5": (4, 5)}
+
+
+def _resolve_output_dims(resolution: str, aspect_ratio: str) -> tuple[int, int]:
+    """Compute even (width, height) from resolution label and aspect ratio string."""
+    base = _RESOLUTION_BASE.get(resolution, 1080)
+    ar_w, ar_h = _ASPECT_RATIO.get(aspect_ratio, (16, 9))
+    if ar_w >= ar_h:
+        # Landscape or square: height = base
+        height = base
+        width = round(height * ar_w / ar_h)
+    else:
+        # Portrait: width = base
+        width = base
+        height = round(width * ar_h / ar_w)
+    # H.264 requires even dimensions
+    width += width % 2
+    height += height % 2
+    return width, height
+
+
+def _vf_scale_pad(width: int, height: int) -> str:
+    """Build an ffmpeg -vf chain that scales source to target W×H with letterboxing."""
+    return (
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    )
+
 
 async def create_export(
     project_id: str,
@@ -27,6 +60,9 @@ async def create_export(
     format: str,
     dal: DAL,
     storage: StorageService,
+    resolution: str = "1080p",
+    quality: str = "medium",
+    aspect_ratio: str = "16:9",
 ) -> dict:
     """
     Create an export package from staged prompts.
@@ -74,9 +110,13 @@ async def create_export(
         elif format == "pdf":
             data, content_type, filename = _package_pdf(images, project_id)
         elif format == "mp4":
-            data, content_type, filename = await _package_mp4(images, project_id)
+            data, content_type, filename = await _package_mp4(
+                images, project_id, resolution=resolution, quality=quality, aspect_ratio=aspect_ratio
+            )
         elif format == "mp4_zip":
-            data, content_type, filename = await _package_mp4_zip(images, project_id)
+            data, content_type, filename = await _package_mp4_zip(
+                images, project_id, resolution=resolution, quality=quality, aspect_ratio=aspect_ratio
+            )
         else:
             return {"success": False, "error": f"Format {format} not implemented"}
     except Exception as e:
@@ -337,7 +377,11 @@ def _parse_duration_secs(duration: str) -> float:
 
 
 async def _package_mp4(
-    images: list[dict], project_id: str
+    images: list[dict],
+    project_id: str,
+    resolution: str = "1080p",
+    quality: str = "medium",
+    aspect_ratio: str = "16:9",
 ) -> tuple[bytes, str, str]:
     """Stitch video clips (trimmed to frame duration) into a single MP4.
 
@@ -348,6 +392,10 @@ async def _package_mp4(
     import subprocess
     import tempfile
     import os
+
+    width, height = _resolve_output_dims(resolution, aspect_ratio)
+    crf = _QUALITY_CRF.get(quality, 23)
+    vf = _vf_scale_pad(width, height)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         segment_paths = []
@@ -369,8 +417,9 @@ async def _package_mp4(
                     "-i", clip_path,
                     "-t", str(duration),
                     "-c:v", "libx264", "-preset", "fast",
+                    "-crf", str(crf),
                     "-pix_fmt", "yuv420p",
-                    "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                    "-vf", vf,
                     "-an",  # Strip audio for consistent concat
                     "-r", "24",
                     trimmed_path,
@@ -402,8 +451,9 @@ async def _package_mp4(
                 "-loop", "1", "-i", frame_path,
                 "-t", str(duration),
                 "-c:v", "libx264", "-preset", "fast",
+                "-crf", str(crf),
                 "-pix_fmt", "yuv420p",
-                "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-vf", vf,
                 "-r", "24",
                 still_seg,
             ]
@@ -452,7 +502,11 @@ async def _package_mp4(
 
 
 async def _package_mp4_zip(
-    images: list[dict], project_id: str
+    images: list[dict],
+    project_id: str,
+    resolution: str = "1080p",
+    quality: str = "medium",
+    aspect_ratio: str = "16:9",
 ) -> tuple[bytes, str, str]:
     """Export individual video segments (trimmed) as separate MP4 files in a ZIP.
 
@@ -462,6 +516,10 @@ async def _package_mp4_zip(
     import subprocess
     import tempfile
     import os
+
+    width, height = _resolve_output_dims(resolution, aspect_ratio)
+    crf = _QUALITY_CRF.get(quality, 23)
+    vf = _vf_scale_pad(width, height)
 
     buf = io.BytesIO()
 
@@ -482,8 +540,9 @@ async def _package_mp4_zip(
                         "-i", clip_path,
                         "-t", str(duration),
                         "-c:v", "libx264", "-preset", "fast",
+                        "-crf", str(crf),
                         "-pix_fmt", "yuv420p",
-                        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                        "-vf", vf,
                         "-r", "24",
                         out_path,
                     ]
@@ -512,8 +571,9 @@ async def _package_mp4_zip(
                     "-loop", "1", "-i", frame_path,
                     "-t", str(duration),
                     "-c:v", "libx264", "-preset", "fast",
+                    "-crf", str(crf),
                     "-pix_fmt", "yuv420p",
-                    "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                    "-vf", vf,
                     "-r", "24",
                     out_path,
                 ]

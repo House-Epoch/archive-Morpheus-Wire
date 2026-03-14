@@ -1,13 +1,16 @@
 "use client";
 
-import { useRef, useEffect, useCallback } from "react";
+import { useRef, useEffect, useCallback, useState } from "react";
 import { useAppStore } from "@/lib/store";
 import { parseDurationSeconds } from "./timeline-card";
 import { cn } from "@/lib/utils";
-import { Play, Pause, Square, Repeat, Repeat1 } from "lucide-react";
+import { Play, Pause, Square, Repeat, Repeat1, SkipBack, SkipForward } from "lucide-react";
+
+const SPEED_OPTIONS = [0.25, 0.5, 1, 1.5, 2, 4] as const;
 
 /**
- * PlaybackControls — play/pause, stop, and loop toggle for storyboard timeline.
+ * PlaybackControls — play/pause, stop, loop toggle, frame stepping,
+ * and speed control for storyboard timeline.
  * Drives the playhead via requestAnimationFrame, auto-selects frames as the
  * playhead crosses their boundaries, and auto-scrolls to keep visible.
  */
@@ -28,6 +31,8 @@ export function PlaybackControls({
     setPlaybackTimeSec,
     loopMode,
     cycleLoopMode,
+    playbackSpeed,
+    setPlaybackSpeed,
     timelineScrollRef,
   } = useAppStore();
 
@@ -35,12 +40,25 @@ export function PlaybackControls({
 
   const rafRef = useRef<number>(0);
   const lastTsRef = useRef<number>(0);
+  const [speedOpen, setSpeedOpen] = useState(false);
 
   // Compute total duration
   const totalDuration = lucidboardCards.reduce(
     (sum, c) => sum + parseDurationSeconds(c.duration),
     0
   );
+
+  // Build frame boundary times: [{start, end, cardId}, ...]
+  const frameBoundaries = (() => {
+    const result: { start: number; end: number; id: string }[] = [];
+    let acc = 0;
+    for (const card of lucidboardCards) {
+      const dur = parseDurationSeconds(card.duration);
+      result.push({ start: acc, end: acc + dur, id: card.id });
+      acc += dur;
+    }
+    return result;
+  })();
 
   // The animation loop
   const tick = useCallback(
@@ -54,7 +72,8 @@ export function PlaybackControls({
         return;
       }
 
-      const deltaSec = (timestamp - lastTsRef.current) / 1000;
+      const rawDelta = (timestamp - lastTsRef.current) / 1000;
+      const deltaSec = rawDelta * state.playbackSpeed;
       lastTsRef.current = timestamp;
 
       const cards = state.lucidboardCards;
@@ -194,6 +213,35 @@ export function PlaybackControls({
     }
   }, [setIsPlaying, setPlaybackTimeSec, setPlayheadPosition, lucidboardCards, setLucidboardSelectedId]);
 
+  // Frame step: jump to the start of the previous frame boundary
+  const handleStepBack = useCallback(() => {
+    if (frameBoundaries.length === 0) return;
+    setIsPlaying(false);
+    // Find which frame we're in
+    const idx = frameBoundaries.findIndex(
+      (f) => playbackTimeSec >= f.start && playbackTimeSec < f.end
+    );
+    const targetIdx = idx <= 0 ? 0 : idx - 1;
+    const target = frameBoundaries[targetIdx];
+    setPlaybackTimeSec(target.start);
+    setPlayheadPosition(totalDuration > 0 ? target.start / totalDuration : 0);
+    setLucidboardSelectedId(target.id);
+  }, [frameBoundaries, playbackTimeSec, totalDuration, setIsPlaying, setPlaybackTimeSec, setPlayheadPosition, setLucidboardSelectedId]);
+
+  // Frame step: jump to the start of the next frame
+  const handleStepForward = useCallback(() => {
+    if (frameBoundaries.length === 0) return;
+    setIsPlaying(false);
+    const idx = frameBoundaries.findIndex(
+      (f) => playbackTimeSec >= f.start && playbackTimeSec < f.end
+    );
+    const targetIdx = idx < 0 ? 0 : Math.min(idx + 1, frameBoundaries.length - 1);
+    const target = frameBoundaries[targetIdx];
+    setPlaybackTimeSec(target.start);
+    setPlayheadPosition(totalDuration > 0 ? target.start / totalDuration : 0);
+    setLucidboardSelectedId(target.id);
+  }, [frameBoundaries, playbackTimeSec, totalDuration, setIsPlaying, setPlaybackTimeSec, setPlayheadPosition, setLucidboardSelectedId]);
+
   // Sync playback time when user manually scrubs while paused
   useEffect(() => {
     if (!isPlaying && totalDuration > 0) {
@@ -204,8 +252,19 @@ export function PlaybackControls({
   const loopLabel =
     loopMode === "none" ? "No loop" : loopMode === "clip" ? "Loop clip" : "Loop all";
 
+  const speedLabel = playbackSpeed === 1 ? "1x" : `${playbackSpeed}x`;
+
   return (
     <div className="flex items-center gap-1 shrink-0">
+      {/* Step back */}
+      <button
+        onClick={handleStepBack}
+        className="flex items-center justify-center w-6 h-6 rounded bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white transition-colors"
+        title="Previous frame"
+      >
+        <SkipBack className="h-3 w-3" />
+      </button>
+
       {/* Play / Pause */}
       <button
         onClick={handlePlayPause}
@@ -222,6 +281,15 @@ export function PlaybackControls({
         ) : (
           <Play className="h-3.5 w-3.5 ml-0.5" />
         )}
+      </button>
+
+      {/* Step forward */}
+      <button
+        onClick={handleStepForward}
+        className="flex items-center justify-center w-6 h-6 rounded bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white transition-colors"
+        title="Next frame"
+      >
+        <SkipForward className="h-3 w-3" />
       </button>
 
       {/* Stop */}
@@ -252,6 +320,43 @@ export function PlaybackControls({
           <Repeat className="h-3.5 w-3.5" />
         )}
       </button>
+
+      {/* Speed selector */}
+      <div className="relative">
+        <button
+          onClick={() => setSpeedOpen((o) => !o)}
+          className={cn(
+            "flex items-center justify-center px-1.5 h-5 rounded-full text-[10px] font-mono font-medium transition-colors",
+            playbackSpeed !== 1
+              ? "bg-[#39FF14]/20 text-[#39FF14] hover:bg-[#39FF14]/30"
+              : "bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white"
+          )}
+          title="Playback speed"
+        >
+          {speedLabel}
+        </button>
+        {speedOpen && (
+          <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 flex flex-col gap-0.5 bg-zinc-900 border border-zinc-700 rounded p-1 z-50 shadow-lg">
+            {SPEED_OPTIONS.map((s) => (
+              <button
+                key={s}
+                onClick={() => {
+                  setPlaybackSpeed(s);
+                  setSpeedOpen(false);
+                }}
+                className={cn(
+                  "px-2 py-0.5 text-[10px] font-mono rounded transition-colors text-left",
+                  playbackSpeed === s
+                    ? "bg-[#39FF14]/20 text-[#39FF14]"
+                    : "text-zinc-400 hover:bg-zinc-700 hover:text-white"
+                )}
+              >
+                {s === 1 ? "1x" : `${s}x`}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Current time display */}
       <span className="text-[10px] font-mono text-zinc-500 ml-1 tabular-nums min-w-[60px]">

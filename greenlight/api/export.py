@@ -22,6 +22,9 @@ router = APIRouter()
 class ExportRequest(BaseModel):
     run_id: str
     format: str  # webp, png_zip, jpeg_zip, pdf, mp4
+    resolution: str = "1080p"   # 480p | 720p | 1080p | 4k
+    quality: str = "medium"     # low | medium | high
+    aspect_ratio: str = "16:9"  # 16:9 | 9:16 | 1:1 | 4:5
 
 
 @router.post("/{project_id}/export")
@@ -59,6 +62,9 @@ async def start_export(
         format=body.format,
         dal=dal,
         storage=storage,
+        resolution=body.resolution,
+        quality=body.quality,
+        aspect_ratio=body.aspect_ratio,
     )
 
     if not result.get("success"):

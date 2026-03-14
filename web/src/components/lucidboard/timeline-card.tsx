@@ -70,6 +70,7 @@ interface TimelineClipProps {
   config: FormatConfig;
   projectId: string;
   runId: string;
+  zoom?: number;
 }
 
 export const TimelineClip = memo(function TimelineClip({
@@ -77,6 +78,7 @@ export const TimelineClip = memo(function TimelineClip({
   config,
   projectId,
   runId,
+  zoom = 1,
 }: TimelineClipProps) {
   const {
     lucidboardSelectedId,
@@ -124,7 +126,9 @@ export const TimelineClip = memo(function TimelineClip({
   }, [videoGenStatus?.state]);
 
   const durationSecs = parseDurationSeconds(card.duration);
-  const fullWidth = Math.max(MIN_CLIP_WIDTH, Math.round(durationSecs * PX_PER_SECOND));
+  const effectivePxPerSec = PX_PER_SECOND * zoom;
+  const effectiveMinClip = MIN_CLIP_WIDTH * zoom;
+  const fullWidth = Math.max(effectiveMinClip, Math.round(durationSecs * effectivePxPerSec));
 
   // Trim state (pixels trimmed from each edge)
   const [trimInPx, setTrimInPx] = useState(0);
@@ -132,7 +136,7 @@ export const TimelineClip = memo(function TimelineClip({
 
   // Display width accounts for extension (trimOutPx < 0 extends rightward)
   const displayWidth = fullWidth - trimOutPx;
-  const activeSecs = (fullWidth - trimInPx - trimOutPx) / PX_PER_SECOND;
+  const activeSecs = (fullWidth - trimInPx - trimOutPx) / effectivePxPerSec;
 
   // Commit trimmed duration to card + save to backend
   const commitTrim = useCallback(() => {
@@ -164,29 +168,30 @@ export const TimelineClip = memo(function TimelineClip({
 
   const handleLeftDrag = useCallback(
     (deltaPx: number) => {
+      const minActivePx = 1 * effectivePxPerSec;
+      const maxActivePx = 15 * effectivePxPerSec;
       setTrimInPx((prev) => {
         const next = prev + deltaPx;
-        // active = fullWidth - next - trimOutPx, clamped to [MIN, MAX]
-        const maxTrimIn = fullWidth - trimOutPx - MIN_ACTIVE_PX;
-        const minTrimIn = Math.max(0, fullWidth - trimOutPx - MAX_ACTIVE_PX);
+        const maxTrimIn = fullWidth - trimOutPx - minActivePx;
+        const minTrimIn = Math.max(0, fullWidth - trimOutPx - maxActivePx);
         return Math.max(minTrimIn, Math.min(maxTrimIn, next));
       });
     },
-    [fullWidth, trimOutPx]
+    [fullWidth, trimOutPx, effectivePxPerSec]
   );
 
   const handleRightDrag = useCallback(
     (deltaPx: number) => {
+      const minActivePx = 1 * effectivePxPerSec;
+      const maxActivePx = 15 * effectivePxPerSec;
       setTrimOutPx((prev) => {
         const next = prev - deltaPx;
-        // active = fullWidth - trimInPx - next, clamped to [MIN, MAX]
-        // next = fullWidth - trimInPx - active
-        const minTrimOut = fullWidth - trimInPx - MAX_ACTIVE_PX; // may be negative (extension)
-        const maxTrimOut = fullWidth - trimInPx - MIN_ACTIVE_PX;
+        const minTrimOut = fullWidth - trimInPx - maxActivePx;
+        const maxTrimOut = fullWidth - trimInPx - minActivePx;
         return Math.max(minTrimOut, Math.min(maxTrimOut, next));
       });
     },
-    [fullWidth, trimInPx]
+    [fullWidth, trimInPx, effectivePxPerSec]
   );
 
   const handleDelete = async (e: React.MouseEvent) => {
@@ -345,6 +350,7 @@ export const TimelineClip = memo(function TimelineClip({
     prev.card.duration === next.card.duration &&
     prev.config === next.config &&
     prev.projectId === next.projectId &&
-    prev.runId === next.runId
+    prev.runId === next.runId &&
+    prev.zoom === next.zoom
   );
 });
