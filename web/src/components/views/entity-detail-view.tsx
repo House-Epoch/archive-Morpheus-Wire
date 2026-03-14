@@ -489,54 +489,29 @@ export function EntityDetailView({
       const response = await fetchAPI<{
         success: boolean;
         updated_fields?: string[];
-        suggestions?: Record<string, unknown>;
+        suggestions?: Record<string, string>;
         message?: string;
         error?: string;
-      }>(`/api/projects/${projectId}/entities/${entity.tag}/analyze-image`, {
+      }>(`/api/projects/${projectId}/entities/${entity.tag}/analyze-image?dry_run=true`, {
         method: "POST",
       });
 
-      if (response.success && response.updated_fields && response.updated_fields.length > 0) {
+      if (response.success && response.suggestions && response.updated_fields && response.updated_fields.length > 0) {
         const fieldNames = response.updated_fields;
         setAnalyzeResult({ count: fieldNames.length, fields: fieldNames });
 
-        // Refresh world data from server so parent gets updated worldData
-        onRefresh();
-
-        // Re-fetch the specific entity to get the actual updated values from the server
-        try {
-          const worldData = await fetchAPI<{
-            characters?: WorldEntity[];
-            locations?: WorldEntity[];
-            props?: WorldEntity[];
-          }>(`/api/projects/${projectId}/world`);
-
-          const allEntities = [
-            ...(worldData.characters || []),
-            ...(worldData.locations || []),
-            ...(worldData.props || []),
-          ];
-          const freshEntity = allEntities.find((e) => e.tag === entity.tag);
-          if (freshEntity) {
-            setEntity(freshEntity);
-          }
-        } catch {
-          // Fallback: if re-fetch fails, apply suggestions directly
-          if (response.suggestions) {
-            setEntity((prev) => ({ ...prev, ...response.suggestions } as WorldEntity));
-          }
-        }
-
-        // Clear any pending edits that overlap with analyzed fields
+        // Populate editedFields with suggestions so user can review and Save
         setEditedFields((prev) => {
           const next = { ...prev };
-          for (const key of fieldNames) {
-            delete (next as any)[key];
+          for (const [key, value] of Object.entries(response.suggestions!)) {
+            if (value && typeof value === "string" && value.trim()) {
+              (next as any)[key] = value.trim();
+            }
           }
           return next;
         });
 
-        // Highlight the updated fields
+        // Highlight the analyzed fields (amber "unsaved" ring will show via editedFields)
         const newHighlights = new Set(fieldNames);
         setHighlightedFields(newHighlights);
         if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
@@ -544,7 +519,7 @@ export function EntityDetailView({
           setHighlightedFields(new Set());
         }, 8000);
 
-        // Auto-clear success message after 8 seconds (match highlight duration)
+        // Auto-clear success message after 8 seconds
         setTimeout(() => setAnalyzeResult(null), 8000);
       } else if (response.success) {
         setAnalyzeResult({ count: 0, fields: [] });

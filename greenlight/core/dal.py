@@ -270,7 +270,14 @@ class DAL:
             for entity in entities:
                 if entity.get("tag") == entity_tag:
                     for field, value in updates.items():
-                        entity[field] = value
+                        # Handle dot-notation (e.g. "appearance.body")
+                        if "." in field:
+                            parent, child = field.split(".", 1)
+                            if not isinstance(entity.get(parent), dict):
+                                entity[parent] = {}
+                            entity[parent][child] = value
+                        else:
+                            entity[field] = value
                     found = True
                     break
             if found:

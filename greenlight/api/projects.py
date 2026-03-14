@@ -861,6 +861,7 @@ async def label_all_references(
 async def analyze_entity_image(
     project_id: str,
     tag: str,
+    dry_run: bool = False,
     user: UserContext = Depends(get_current_user),
 ) -> dict:
     """Manually trigger vision analysis of an entity's key reference image.
@@ -935,7 +936,16 @@ async def analyze_entity_image(
         raise HTTPException(status_code=500, detail=f"Vision analysis failed: {e}")
 
     if not suggestions:
-        return {"success": True, "message": "Analysis returned no suggestions", "updated_fields": []}
+        return {"success": True, "message": "Analysis returned no suggestions", "updated_fields": [], "suggestions": {}}
+
+    if dry_run:
+        # Return suggestions without persisting — let the frontend populate editedFields
+        return {
+            "success": True,
+            "message": f"Analyzed image for {tag} (dry run)",
+            "suggestions": suggestions,
+            "updated_fields": list(suggestions.keys()),
+        }
 
     # Re-fetch config, merge, save
     config = await dal.get_world_config(project_id)
