@@ -27,6 +27,8 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     updateCardVideoUrl,
     addPipelineProcess,
     updatePipelineProcess,
+    lucidboardVideoGenStatus,
+    setCardVideoGenStatus,
   } = useAppStore();
 
   const genStatus = lucidboardGenStatus[card.id];
@@ -42,7 +44,8 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
 
   // Default to video when videoUrl exists
   const [viewMode, setViewMode] = useState<"image" | "video">(hasVideo ? "video" : "image");
-  const [isGeneratingVideo, setIsGeneratingVideo] = useState(false);
+  const videoGenStatus = lucidboardVideoGenStatus[card.id];
+  const isGeneratingVideo = videoGenStatus?.state === "generating";
   const [showExtendModal, setShowExtendModal] = useState(false);
 
   const [imgLoaded, setImgLoaded] = useState(false);
@@ -155,7 +158,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     });
 
     try {
-      setIsGeneratingVideo(true);
+      setCardVideoGenStatus(card.id, { state: "generating" });
 
       const result = await fetchAPI<{ success: boolean; video_url?: string; error?: string; generation_time_ms?: number; model_used?: string }>(
         `/api/projects/${projectId}/produce/${runId}/generate-video`,
@@ -174,6 +177,10 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
 
       if (result.success && result.video_url) {
         updateCardVideoUrl(card.id, result.video_url);
+        setCardVideoGenStatus(card.id, {
+          state: "complete",
+          generationTimeMs: result.generation_time_ms || 0,
+        });
         updatePipelineProcess(processId, {
           status: "complete",
           progress: 1,
@@ -181,6 +188,10 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
           endTime: new Date(),
         });
       } else {
+        setCardVideoGenStatus(card.id, {
+          state: "error",
+          error: result.error || "Video generation failed",
+        });
         updatePipelineProcess(processId, {
           status: "error",
           progress: 1,
@@ -191,16 +202,18 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : "Video generation failed";
       console.error("Video generation failed:", err);
+      setCardVideoGenStatus(card.id, {
+        state: "error",
+        error: errorMsg,
+      });
       updatePipelineProcess(processId, {
         status: "error",
         progress: 1,
         endTime: new Date(),
         error: errorMsg,
       });
-    } finally {
-      setIsGeneratingVideo(false);
     }
-  }, [card.id, card.imageUrl, card.itemPath, card.label, card.duration, card.imagePrompt, card.videoPrompt, card.soundPrompt, projectId, runId, addPipelineProcess, updatePipelineProcess, updateCardVideoUrl]);
+  }, [card.id, card.imageUrl, card.itemPath, card.label, card.duration, card.imagePrompt, card.videoPrompt, card.soundPrompt, projectId, runId, addPipelineProcess, updatePipelineProcess, updateCardVideoUrl, setCardVideoGenStatus]);
 
   // ── Error: no image ──
   if (isError && !card.imageUrl) {

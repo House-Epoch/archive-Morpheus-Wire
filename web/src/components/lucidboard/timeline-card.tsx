@@ -7,9 +7,9 @@ import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
 import { Loader2, AlertCircle, Trash2 } from "lucide-react";
 
 export const PX_PER_SECOND = 50;
-export const MIN_CLIP_WIDTH = 100;
+export const MIN_CLIP_WIDTH = 50;
 export const CLIP_HEIGHT = 76;
-const MIN_ACTIVE_PX = 3 * PX_PER_SECOND;   // 3s minimum
+const MIN_ACTIVE_PX = 1 * PX_PER_SECOND;   // 1s minimum
 const MAX_ACTIVE_PX = 15 * PX_PER_SECOND;  // 15s maximum
 
 export function parseDurationSeconds(duration?: string): number {
@@ -77,6 +77,7 @@ export const TimelineClip = memo(function TimelineClip({
     lucidboardSelectedId,
     setLucidboardSelectedId,
     lucidboardGenStatus,
+    lucidboardVideoGenStatus,
     deleteCardById,
   } = useAppStore();
 
@@ -84,9 +85,15 @@ export const TimelineClip = memo(function TimelineClip({
   const genStatus = lucidboardGenStatus[card.id];
   const isGenerating = genStatus?.state === "generating";
   const isError = genStatus?.state === "error";
-  const isWorking = isGenerating;
 
-  // Brief completion flash when generation finishes
+  // Video generation status
+  const videoGenStatus = lucidboardVideoGenStatus[card.id];
+  const isGeneratingVideo = videoGenStatus?.state === "generating";
+  const isVideoError = videoGenStatus?.state === "error";
+
+  const isWorking = isGenerating || isGeneratingVideo;
+
+  // Brief completion flash when image generation finishes (green)
   const [justCompleted, setJustCompleted] = useState(false);
   const prevGenStateRef = useRef(genStatus?.state);
   useEffect(() => {
@@ -97,6 +104,18 @@ export const TimelineClip = memo(function TimelineClip({
     }
     prevGenStateRef.current = genStatus?.state;
   }, [genStatus?.state]);
+
+  // Brief completion flash when video generation finishes (cyan)
+  const [justCompletedVideo, setJustCompletedVideo] = useState(false);
+  const prevVideoGenStateRef = useRef(videoGenStatus?.state);
+  useEffect(() => {
+    if (prevVideoGenStateRef.current === "generating" && videoGenStatus?.state === "complete") {
+      setJustCompletedVideo(true);
+      const timer = setTimeout(() => setJustCompletedVideo(false), 2000);
+      return () => clearTimeout(timer);
+    }
+    prevVideoGenStateRef.current = videoGenStatus?.state;
+  }, [videoGenStatus?.state]);
 
   const durationSecs = parseDurationSeconds(card.duration);
   const fullWidth = Math.max(MIN_CLIP_WIDTH, Math.round(durationSecs * PX_PER_SECOND));
@@ -176,6 +195,10 @@ export const TimelineClip = memo(function TimelineClip({
           "hover:border-primary/40",
           isSelected
             ? "border-[#39FF14] shadow-[0_0_10px_rgba(57,255,20,0.35)]"
+            : isGeneratingVideo
+            ? "border-[#06B6D4] animate-pulse shadow-[0_0_8px_rgba(6,182,212,0.3)]"
+            : justCompletedVideo
+            ? "border-[#06B6D4] shadow-[0_0_14px_rgba(6,182,212,0.5)] transition-shadow duration-500"
             : isGenerating
             ? "border-[#39FF14] animate-pulse shadow-[0_0_8px_rgba(57,255,20,0.25)]"
             : justCompleted
@@ -227,7 +250,17 @@ export const TimelineClip = memo(function TimelineClip({
             <Loader2 className="h-4 w-4 animate-spin text-[#39FF14]" />
           </div>
         )}
+        {isGeneratingVideo && (
+          <div className="absolute inset-0 bg-black/45 flex items-center justify-center pointer-events-none">
+            <Loader2 className="h-4 w-4 animate-spin text-[#06B6D4]" />
+          </div>
+        )}
         {isError && (
+          <div className="absolute top-1 right-1 pointer-events-none">
+            <AlertCircle className="h-3 w-3 text-red-400" />
+          </div>
+        )}
+        {isVideoError && !isError && (
           <div className="absolute top-1 right-1 pointer-events-none">
             <AlertCircle className="h-3 w-3 text-red-400" />
           </div>

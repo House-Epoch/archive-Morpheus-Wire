@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
 import { TimelineClip, parseDurationSeconds, PX_PER_SECOND, MIN_CLIP_WIDTH } from "./timeline-card";
 import { Playhead } from "./playhead";
+import { PlaybackControls } from "./playback-controls";
 import { InsertFrameModal } from "./insert-frame-modal";
 import { Plus } from "lucide-react";
 
@@ -21,6 +22,8 @@ interface MiniMapProps {
   totalFrames: number;
   totalDuration: string;
   cardLabel: string;
+  isPlaying: boolean;
+  playbackTimeSec: number;
 }
 
 const SCENE_SHADES = ["bg-zinc-800", "bg-zinc-800/60"] as const;
@@ -35,6 +38,8 @@ function MiniMap({
   totalFrames,
   totalDuration,
   cardLabel,
+  isPlaying,
+  playbackTimeSec,
 }: MiniMapProps) {
   const barRef = useRef<HTMLDivElement>(null);
   const [viewportLeft, setViewportLeft] = useState(0);
@@ -140,23 +145,30 @@ function MiniMap({
           }}
         />
 
-        {/* Selected-frame indicator */}
-        {selectedId &&
-          (() => {
+        {/* Playhead indicator — real-time during playback, selected-frame center when idle */}
+        {(() => {
+          let indicatorPct: number | null = null;
+          if (isPlaying && totalSecs > 0) {
+            // Real-time position based on playback time
+            indicatorPct = (playbackTimeSec / totalSecs) * 100;
+          } else if (selectedId) {
             const entry = cardFractions.find((f) => f.id === selectedId);
-            if (!entry) return null;
-            const centerPct = (entry.start + entry.width / 2) * 100;
-            return (
-              <div
-                className="absolute top-0 bottom-0 w-[3px] -translate-x-1/2 pointer-events-none rounded-full"
-                style={{
-                  left: `${centerPct}%`,
-                  backgroundColor: "#39FF14",
-                  boxShadow: "0 0 6px #39FF14aa",
-                }}
-              />
-            );
-          })()}
+            if (entry) {
+              indicatorPct = (entry.start + entry.width / 2) * 100;
+            }
+          }
+          if (indicatorPct === null) return null;
+          return (
+            <div
+              className="absolute top-0 bottom-0 w-[3px] -translate-x-1/2 pointer-events-none rounded-full"
+              style={{
+                left: `${Math.min(100, Math.max(0, indicatorPct))}%`,
+                backgroundColor: "#39FF14",
+                boxShadow: "0 0 6px #39FF14aa",
+              }}
+            />
+          );
+        })()}
       </div>
 
       {/* Stats (moved from old header) */}
@@ -230,7 +242,7 @@ function InsertZone({
 }
 
 export function Timeline({ config, projectId, runId }: TimelineProps) {
-  const { lucidboardCards, lucidboardSelectedId, setLucidboardSelectedId } = useAppStore();
+  const { lucidboardCards, lucidboardSelectedId, setLucidboardSelectedId, isPlaying, playbackTimeSec } = useAppStore();
   const scrollRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
 
@@ -325,7 +337,7 @@ export function Timeline({ config, projectId, runId }: TimelineProps) {
 
   return (
     <div className="h-full flex flex-col bg-zinc-950 select-none">
-      {/* MiniMap navigation bar */}
+      {/* MiniMap + Playback Controls row */}
       <MiniMap
         groups={groups}
         allCards={lucidboardCards}
@@ -336,7 +348,14 @@ export function Timeline({ config, projectId, runId }: TimelineProps) {
         totalFrames={lucidboardCards.length}
         totalDuration={formatDuration(totalSecs)}
         cardLabel={config.cardLabel}
+        isPlaying={isPlaying}
+        playbackTimeSec={playbackTimeSec}
       />
+
+      {/* Playback controls bar */}
+      <div className="shrink-0 px-3 pb-1 flex items-center">
+        <PlaybackControls scrollRef={scrollRef} />
+      </div>
 
       {/* Scrollable clip track */}
       <div

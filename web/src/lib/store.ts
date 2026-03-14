@@ -149,6 +149,7 @@ interface AppState extends PersistedState {
   updateCardImageUrl: (cardId: string, imageUrl: string, modelUsed?: string) => void;
   updateCardVideoUrl: (cardId: string, videoUrl: string) => void;
   updateCardPrompt: (cardId: string, newPrompt: string) => void;
+  updateCardField: (cardId: string, field: keyof TimelineCard, value: string) => void;
   lucidboardSelectedId: string | null;
   setLucidboardSelectedId: (id: string | null) => void;
   lucidboardGenStatus: Record<string, CardGenStatus>;
@@ -156,6 +157,12 @@ interface AppState extends PersistedState {
   clearGenStatuses: () => void;
   lucidboardGeneratingAll: boolean;
   setLucidboardGeneratingAll: (generating: boolean) => void;
+  // Video generation status tracking (separate from image gen)
+  lucidboardVideoGenStatus: Record<string, CardGenStatus>;
+  setCardVideoGenStatus: (cardId: string, status: CardGenStatus) => void;
+  clearVideoGenStatuses: () => void;
+  lucidboardGeneratingAllVideos: boolean;
+  setLucidboardGeneratingAllVideos: (generating: boolean) => void;
   lucidboardReferenceUrls: Record<string, string>;
   setLucidboardReferenceUrls: (urls: Record<string, string>) => void;
   insertCardAfter: (cardId: string, newCard: TimelineCard) => void;
@@ -164,6 +171,13 @@ interface AppState extends PersistedState {
   selectPrevCard: () => void;
   playheadPosition: number;
   setPlayheadPosition: (pos: number) => void;
+  // Playback controls state
+  isPlaying: boolean;
+  setIsPlaying: (playing: boolean) => void;
+  playbackTimeSec: number;
+  setPlaybackTimeSec: (time: number) => void;
+  loopMode: "none" | "clip" | "all";
+  cycleLoopMode: () => void;
   // Pipeline stepper widget state
   pipelineStepperMinimized: boolean;
   setPipelineStepperMinimized: (minimized: boolean) => void;
@@ -240,6 +254,8 @@ export const useAppStore = create<AppState>()(
         lucidboardSelectedId: null,
         lucidboardGenStatus: {},
         lucidboardGeneratingAll: false,
+        lucidboardVideoGenStatus: {},
+        lucidboardGeneratingAllVideos: false,
         lucidboardReferenceUrls: {},
       }),
       setProjectId: (id) => set({ projectId: id }),
@@ -372,6 +388,11 @@ export const useAppStore = create<AppState>()(
           c.id === cardId ? { ...c, imagePrompt: newPrompt } : c
         ),
       })),
+      updateCardField: (cardId, field, value) => set((state) => ({
+        lucidboardCards: state.lucidboardCards.map((c) =>
+          c.id === cardId ? { ...c, [field]: value } : c
+        ),
+      })),
       lucidboardSelectedId: null,
       setLucidboardSelectedId: (id) => set({ lucidboardSelectedId: id }),
       lucidboardGenStatus: {},
@@ -381,6 +402,14 @@ export const useAppStore = create<AppState>()(
       clearGenStatuses: () => set({ lucidboardGenStatus: {} }),
       lucidboardGeneratingAll: false,
       setLucidboardGeneratingAll: (generating) => set({ lucidboardGeneratingAll: generating }),
+      // Video generation status tracking
+      lucidboardVideoGenStatus: {},
+      setCardVideoGenStatus: (cardId, status) => set((state) => ({
+        lucidboardVideoGenStatus: { ...state.lucidboardVideoGenStatus, [cardId]: status },
+      })),
+      clearVideoGenStatuses: () => set({ lucidboardVideoGenStatus: {} }),
+      lucidboardGeneratingAllVideos: false,
+      setLucidboardGeneratingAllVideos: (generating) => set({ lucidboardGeneratingAllVideos: generating }),
       lucidboardReferenceUrls: {},
       setLucidboardReferenceUrls: (urls) => set({ lucidboardReferenceUrls: urls }),
       insertCardAfter: (cardId, newCard) => set((state) => {
@@ -416,6 +445,17 @@ export const useAppStore = create<AppState>()(
       }),
       playheadPosition: 0,
       setPlayheadPosition: (pos) => set({ playheadPosition: pos }),
+      // Playback controls state
+      isPlaying: false,
+      setIsPlaying: (playing) => set({ isPlaying: playing }),
+      playbackTimeSec: 0,
+      setPlaybackTimeSec: (time) => set({ playbackTimeSec: time }),
+      loopMode: "none" as "none" | "clip" | "all",
+      cycleLoopMode: () => set((state) => {
+        const modes: Array<"none" | "clip" | "all"> = ["none", "clip", "all"];
+        const idx = modes.indexOf(state.loopMode);
+        return { loopMode: modes[(idx + 1) % 3] };
+      }),
       // Entity confirmation state
       pendingEntityConfirmation: false,
       setPendingEntityConfirmation: (pending) => set({ pendingEntityConfirmation: pending }),

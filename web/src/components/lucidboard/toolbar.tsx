@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import type { FormatConfig, GenerateFrameResponse } from "@/lib/lucidboard-types";
-import { Sparkles, Square, ImageIcon, CheckCircle2, Play } from "lucide-react";
+import { Sparkles, Square, ImageIcon, CheckCircle2, Play, Film } from "lucide-react";
 
 interface ToolbarProps {
   projectId: string;
@@ -20,15 +20,21 @@ export function Toolbar({ projectId, runId, config, onPreview }: ToolbarProps) {
     setLucidboardGeneratingAll,
     setCardGenStatus,
     updateCardImageUrl,
+    updateCardVideoUrl,
     setLucidboardSelectedId,
     lucidboardGenStatus,
     addPipelineProcess,
     updatePipelineProcess,
+    lucidboardGeneratingAllVideos,
+    setLucidboardGeneratingAllVideos,
+    setCardVideoGenStatus,
   } = useAppStore();
 
   const generatedCount = lucidboardCards.filter((c) => c.imageUrl).length;
   const totalCount = lucidboardCards.length;
   const isComic = config.format === "comic";
+  const isVideo = config.format === "video";
+  const videoReadyCount = lucidboardCards.filter((c) => c.imageUrl && !c.videoUrl).length;
 
   const handleGenerateAll = useCallback(async () => {
     if (lucidboardGeneratingAll) return;
@@ -138,6 +144,134 @@ export function Toolbar({ projectId, runId, config, onPreview }: ToolbarProps) {
     setLucidboardGeneratingAll(false);
   };
 
+  const handleCancelVideos = () => {
+    setLucidboardGeneratingAllVideos(false);
+  };
+
+  const handleGenerateAllVideos = useCallback(async () => {
+    if (lucidboardGeneratingAllVideos) return;
+    setLucidboardGeneratingAllVideos(true);
+
+    const cardsToGenerate = useAppStore.getState().lucidboardCards.filter(
+      (c) => c.imageUrl && !c.videoUrl
+    );
+    const total = cardsToGenerate.length;
+    if (total === 0) {
+      setLucidboardGeneratingAllVideos(false);
+      return;
+    }
+
+    const processId = `generate-all-videos-${Date.now()}`;
+    addPipelineProcess({
+      id: processId,
+      name: "Generate All Videos",
+      status: "running",
+      progress: 0,
+      startTime: new Date(),
+      totalItems: total,
+      completedItems: 0,
+    });
+
+    const MAX_CONCURRENT = 5;
+    let completed = 0;
+    let errors = 0;
+    let nextIndex = 0;
+
+    const generateOne = async (card: typeof cardsToGenerate[0]): Promise<void> => {
+      // Check cancellation
+      if (!useAppStore.getState().lucidboardGeneratingAllVideos) return;
+
+      const durationSecs = card.duration
+        ? parseFloat(card.duration.match(/^(\d+(?:\.\d+)?)/)?.[1] || "4")
+        : 4;
+
+      setCardVideoGenStatus(card.id, { state: "generating" });
+
+      try {
+        const result = await fetchAPI<{
+          success: boolean;
+          video_url?: string;
+          error?: string;
+          generation_time_ms?: number;
+        }>(
+          `/api/projects/${projectId}/produce/${runId}/generate-video`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              item_path: card.itemPath,
+              image_context: card.imagePrompt,
+              motion_direction: card.videoPrompt || "",
+              audio_direction: card.soundPrompt || "",
+              source_frame: card.imageUrl,
+              duration_seconds: durationSecs,
+            }),
+          }
+        );
+
+        if (result.success && result.video_url) {
+          updateCardVideoUrl(card.id, result.video_url);
+          setCardVideoGenStatus(card.id, {
+            state: "complete",
+            generationTimeMs: result.generation_time_ms || 0,
+          });
+        } else {
+          setCardVideoGenStatus(card.id, {
+            state: "error",
+            error: result.error || "Video generation failed",
+          });
+          errors++;
+        }
+      } catch (err) {
+        setCardVideoGenStatus(card.id, {
+          state: "error",
+          error: err instanceof Error ? err.message : "Video generation failed",
+        });
+        errors++;
+      }
+
+      completed++;
+      updatePipelineProcess(processId, {
+        progress: completed / total,
+        completedItems: completed,
+        currentItem: `${completed}/${total}`,
+      });
+    };
+
+    // Semaphore: run up to MAX_CONCURRENT at a time
+    const workers: Promise<void>[] = [];
+
+    const spawnWorker = async (): Promise<void> => {
+      while (nextIndex < cardsToGenerate.length) {
+        if (!useAppStore.getState().lucidboardGeneratingAllVideos) break;
+        const card = cardsToGenerate[nextIndex++];
+        await generateOne(card);
+      }
+    };
+
+    for (let i = 0; i < Math.min(MAX_CONCURRENT, total); i++) {
+      workers.push(spawnWorker());
+    }
+
+    await Promise.all(workers);
+
+    setLucidboardGeneratingAllVideos(false);
+
+    const proc = useAppStore.getState().pipelineProcesses.find((p) => p.id === processId);
+    if (proc?.status === "running") {
+      updatePipelineProcess(processId, {
+        status: errors > 0 ? "error" : "complete",
+        progress: 1,
+        endTime: new Date(),
+        ...(errors > 0 ? { error: `${errors} of ${total} failed` } : {}),
+      });
+    } else if (proc?.status !== "cancelled") {
+      updatePipelineProcess(processId, {
+        status: "cancelled",
+        endTime: new Date(),
+      });
+    }
+  }, [lucidboardGeneratingAllVideos, setLucidboardGeneratingAllVideos, setCardVideoGenStatus, updateCardVideoUrl, addPipelineProcess, updatePipelineProcess, projectId, runId]);
+
   return (
     <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-background">
       {/* Left: format badge + counts */}
@@ -200,6 +334,27 @@ export function Toolbar({ projectId, runId, config, onPreview }: ToolbarProps) {
             <Sparkles className="h-3.5 w-3.5" />
             Generate All ({totalCount - generatedCount})
           </button>
+        )}
+        {isVideo && (
+          lucidboardGeneratingAllVideos ? (
+            <button
+              onClick={handleCancelVideos}
+              className="inline-flex items-center gap-2 px-3 py-1.5 bg-destructive/15 text-destructive rounded-lg hover:bg-destructive/25 transition-colors text-xs font-medium"
+            >
+              <Square className="h-3.5 w-3.5" />
+              Stop Videos
+            </button>
+          ) : (
+            <button
+              onClick={handleGenerateAllVideos}
+              disabled={videoReadyCount === 0 || lucidboardGeneratingAll}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg transition-colors text-xs font-medium disabled:opacity-50 disabled:pointer-events-none text-black"
+              style={{ backgroundColor: "#06B6D4" }}
+            >
+              <Film className="h-3.5 w-3.5" />
+              Generate All Videos ({videoReadyCount})
+            </button>
+          )
         )}
       </div>
     </div>

@@ -49,6 +49,7 @@ export function ProduceView() {
   const setLucidboardSelectedId = useAppStore(s => s.setLucidboardSelectedId);
   const setLucidboardReferenceUrls = useAppStore(s => s.setLucidboardReferenceUrls);
   const clearGenStatuses = useAppStore(s => s.clearGenStatuses);
+  const clearVideoGenStatuses = useAppStore(s => s.clearVideoGenStatuses);
 
   const [status, setStatus] = useState<StagingStatus | null>(null);
   const [isPolling, setIsPolling] = useState(false);
@@ -70,10 +71,11 @@ export function ProduceView() {
       prevProjectRef.current = currentProject.id;
       setLucidboardCards([]);
       clearGenStatuses();
+      clearVideoGenStatuses();
       setLucidboardReady(false);
       setLoadError(null);
     }
-  }, [currentProject?.id, setLucidboardCards, clearGenStatuses]);
+  }, [currentProject?.id, setLucidboardCards, clearGenStatuses, clearVideoGenStatuses]);
 
   // Refresh project metadata on mount to ensure has_pitch / has_world_config are current
   useEffect(() => {
@@ -258,6 +260,7 @@ export function ProduceView() {
         startTransition(() => {
           setLucidboardCards(cards);
           clearGenStatuses();
+          clearVideoGenStatuses();
 
           // Auto-select first card
           if (cards.length > 0) {
@@ -280,7 +283,7 @@ export function ProduceView() {
 
     loadPrompts();
     return () => { cancelled = true; clearTimeout(timeoutId); abortController.abort(); };
-  }, [isComplete, currentProject, productionRunId, lucidboardReady, lucidboardCards.length, setLucidboardCards, setLucidboardSelectedId, setLucidboardReferenceUrls, clearGenStatuses]);
+  }, [isComplete, currentProject, productionRunId, lucidboardReady, lucidboardCards.length, setLucidboardCards, setLucidboardSelectedId, setLucidboardReferenceUrls, clearGenStatuses, clearVideoGenStatuses]);
 
   const formatIcon = productionFormat === "comic"
     ? BookOpen
