@@ -104,7 +104,9 @@ def _download_references_for_tags(
         candidates = [tag_lower]
         if not tag_lower.startswith(("char_", "loc_", "prop_")):
             # Display name — also try with entity prefixes
-            name_slug = tag_lower.replace(" ", "_").replace("'", "_").replace("'", "_")
+            import re as _re
+            name_slug = _re.sub(r"[^a-z0-9_]", "_", tag_lower).strip("_")
+            name_slug = _re.sub(r"_+", "_", name_slug)  # collapse multi-underscores
             candidates.extend([f"char_{name_slug}", f"loc_{name_slug}", f"prop_{name_slug}"])
 
         match = None
