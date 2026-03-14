@@ -172,6 +172,18 @@
   border-radius: 4px;
 }
 
+/* Tooltip fade+slide: used for timeline clip hover labels */
+@keyframes tooltipIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 /* ── Scrollbar styling ──────────────────────────────────────────── */
 
 ::-webkit-scrollbar {

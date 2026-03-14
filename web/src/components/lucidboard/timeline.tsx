@@ -9,6 +9,164 @@ import { Playhead } from "./playhead";
 import { InsertFrameModal } from "./insert-frame-modal";
 import { Plus } from "lucide-react";
 
+/* ── MiniMap ─────────────────────────────────────────────────────────── */
+
+interface MiniMapProps {
+  groups: { label: string; cards: TimelineCard[] }[];
+  allCards: TimelineCard[];
+  selectedId: string | null;
+  onSelectCard: (id: string) => void;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  totalWidthPx: number;
+  totalFrames: number;
+  totalDuration: string;
+  cardLabel: string;
+}
+
+const SCENE_SHADES = ["bg-zinc-800", "bg-zinc-800/60"] as const;
+
+function MiniMap({
+  groups,
+  allCards,
+  selectedId,
+  onSelectCard,
+  scrollRef,
+  totalWidthPx,
+  totalFrames,
+  totalDuration,
+  cardLabel,
+}: MiniMapProps) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const [viewportLeft, setViewportLeft] = useState(0);
+  const [viewportWidth, setViewportWidth] = useState(1);
+
+  // Track scroll position so we can render the viewport overlay
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const sync = () => {
+      if (totalWidthPx <= 0) return;
+      setViewportLeft(el.scrollLeft / totalWidthPx);
+      setViewportWidth(el.clientWidth / totalWidthPx);
+    };
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", sync);
+      ro.disconnect();
+    };
+  }, [scrollRef, totalWidthPx]);
+
+  // Total duration in seconds for proportional widths
+  const totalSecs = useMemo(
+    () => allCards.reduce((s, c) => s + parseDurationSeconds(c.duration), 0),
+    [allCards]
+  );
+
+  // Build a flat list with cumulative fractions for hit-testing
+  const cardFractions = useMemo(() => {
+    if (totalSecs === 0) return [];
+    let acc = 0;
+    return allCards.map((c) => {
+      const start = acc / totalSecs;
+      const dur = parseDurationSeconds(c.duration);
+      acc += dur;
+      return { id: c.id, start, width: dur / totalSecs };
+    });
+  }, [allCards, totalSecs]);
+
+  const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const bar = barRef.current;
+    if (!bar || allCards.length === 0) return;
+    const rect = bar.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+
+    // Find which card this fraction falls in
+    let acc = 0;
+    for (const card of allCards) {
+      const dur = parseDurationSeconds(card.duration);
+      const cardEnd = (acc + dur) / totalSecs;
+      if (frac <= cardEnd) {
+        onSelectCard(card.id);
+        // Scroll the timeline to that card's proportional position
+        if (scrollRef.current) {
+          const targetLeft = frac * totalWidthPx - scrollRef.current.clientWidth / 2;
+          scrollRef.current.scrollTo({ left: targetLeft, behavior: "smooth" });
+        }
+        return;
+      }
+      acc += dur;
+    }
+    // Fallback: last card
+    const last = allCards[allCards.length - 1];
+    if (last) onSelectCard(last.id);
+  };
+
+  return (
+    <div className="shrink-0 px-3 pt-1.5 pb-0.5 flex items-center gap-2">
+      {/* Minimap bar */}
+      <div
+        ref={barRef}
+        onClick={handleClick}
+        className="relative flex-1 h-[18px] rounded-sm overflow-hidden cursor-pointer"
+        style={{ minWidth: 0 }}
+      >
+        {/* Scene segments */}
+        <div className="absolute inset-0 flex">
+          {groups.map((group, gi) => {
+            const groupDur = group.cards.reduce((s, c) => s + parseDurationSeconds(c.duration), 0);
+            const pct = totalSecs > 0 ? (groupDur / totalSecs) * 100 : 0;
+            return (
+              <div
+                key={gi}
+                className={cn("h-full relative", SCENE_SHADES[gi % 2])}
+                style={{ width: `${pct}%` }}
+              >
+                {/* Scene boundary divider (except first) */}
+                {gi > 0 && <div className="absolute left-0 inset-y-0 w-px bg-zinc-600/60" />}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Viewport overlay */}
+        <div
+          className="absolute inset-y-0 bg-white/[0.07] pointer-events-none rounded-sm"
+          style={{
+            left: `${viewportLeft * 100}%`,
+            width: `${Math.min(viewportWidth, 1) * 100}%`,
+          }}
+        />
+
+        {/* Selected-frame indicator */}
+        {selectedId &&
+          (() => {
+            const entry = cardFractions.find((f) => f.id === selectedId);
+            if (!entry) return null;
+            const centerPct = (entry.start + entry.width / 2) * 100;
+            return (
+              <div
+                className="absolute top-0 bottom-0 w-[3px] -translate-x-1/2 pointer-events-none rounded-full"
+                style={{
+                  left: `${centerPct}%`,
+                  backgroundColor: "#39FF14",
+                  boxShadow: "0 0 6px #39FF14aa",
+                }}
+              />
+            );
+          })()}
+      </div>
+
+      {/* Stats (moved from old header) */}
+      <span className="text-[10px] font-mono text-zinc-600 shrink-0 whitespace-nowrap">
+        {totalFrames} {cardLabel.toLowerCase()}s · {totalDuration}
+      </span>
+    </div>
+  );
+}
+
 interface TimelineProps {
   config: FormatConfig;
   projectId: string;
@@ -167,20 +325,18 @@ export function Timeline({ config, projectId, runId }: TimelineProps) {
 
   return (
     <div className="h-full flex flex-col bg-zinc-950 select-none">
-      {/* Header row: scene labels + stats */}
-      <div className="flex items-center justify-between px-3 pt-1.5 pb-1 shrink-0">
-        <div className="flex items-center gap-3 overflow-hidden">
-          {groups.map((group, gi) => (
-            <span key={gi} className="text-[10px] font-medium text-zinc-500 uppercase tracking-wider truncate">
-              {group.label}
-              <span className="text-zinc-700 font-normal ml-1">({group.cards.length})</span>
-            </span>
-          ))}
-        </div>
-        <span className="text-[10px] font-mono text-zinc-600 shrink-0 ml-2">
-          {lucidboardCards.length} {config.cardLabel.toLowerCase()}s · {formatDuration(totalSecs)}
-        </span>
-      </div>
+      {/* MiniMap navigation bar */}
+      <MiniMap
+        groups={groups}
+        allCards={lucidboardCards}
+        selectedId={lucidboardSelectedId}
+        onSelectCard={setLucidboardSelectedId}
+        scrollRef={scrollRef}
+        totalWidthPx={totalWidthPx}
+        totalFrames={lucidboardCards.length}
+        totalDuration={formatDuration(totalSecs)}
+        cardLabel={config.cardLabel}
+      />
 
       {/* Scrollable clip track */}
       <div

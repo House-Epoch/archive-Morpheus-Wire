@@ -217,10 +217,25 @@ export const TimelineClip = memo(function TimelineClip({
           </div>
         )}
 
-        {/* Frame label — top-left */}
-        <div className="absolute top-1 left-1 bg-black/75 rounded px-1 py-0.5 pointer-events-none">
-          <span className="text-[9px] font-mono text-white/80">{card.label}</span>
-        </div>
+        {/* Frame label — hover tooltip above clip */}
+        {hovered && card.label && (() => {
+          const parts = card.label.split(' ');
+          return (
+            <div className="absolute -top-1 left-1/2 -translate-x-1/2 -translate-y-full pointer-events-none z-20">
+              <div
+                className="flex flex-col items-center"
+                style={{ animation: 'tooltipIn 150ms ease-out' }}
+              >
+                <div className="bg-zinc-800/90 rounded-full px-1.5 py-1.5 flex flex-col items-center gap-0.5">
+                  {parts.map((p, i) => (
+                    <span key={i} className="text-[9px] font-mono text-white/80 leading-none">{p}</span>
+                  ))}
+                </div>
+                <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[4px] border-t-zinc-800/90" />
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Duration badge — bottom-right */}
         <div className="absolute bottom-1 right-1 bg-black/75 rounded px-1 py-0.5 pointer-events-none">
