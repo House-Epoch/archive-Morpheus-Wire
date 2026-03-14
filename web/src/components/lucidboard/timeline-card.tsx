@@ -86,6 +86,18 @@ export const TimelineClip = memo(function TimelineClip({
   const isError = genStatus?.state === "error";
   const isWorking = isGenerating;
 
+  // Brief completion flash when generation finishes
+  const [justCompleted, setJustCompleted] = useState(false);
+  const prevGenStateRef = useRef(genStatus?.state);
+  useEffect(() => {
+    if (prevGenStateRef.current === "generating" && genStatus?.state === "complete") {
+      setJustCompleted(true);
+      const timer = setTimeout(() => setJustCompleted(false), 2000);
+      return () => clearTimeout(timer);
+    }
+    prevGenStateRef.current = genStatus?.state;
+  }, [genStatus?.state]);
+
   const durationSecs = parseDurationSeconds(card.duration);
   const fullWidth = Math.max(MIN_CLIP_WIDTH, Math.round(durationSecs * PX_PER_SECOND));
 
@@ -164,6 +176,10 @@ export const TimelineClip = memo(function TimelineClip({
           "hover:border-primary/40",
           isSelected
             ? "border-[#39FF14] shadow-[0_0_10px_rgba(57,255,20,0.35)]"
+            : isGenerating
+            ? "border-[#39FF14] animate-pulse shadow-[0_0_8px_rgba(57,255,20,0.25)]"
+            : justCompleted
+            ? "border-[#39FF14] shadow-[0_0_14px_rgba(57,255,20,0.5)] transition-shadow duration-500"
             : "border-zinc-700/60"
         )}
         style={{ height: CLIP_HEIGHT }}
@@ -262,5 +278,18 @@ export const TimelineClip = memo(function TimelineClip({
         </>
       )}
     </div>
+  );
+}, (prev, next) => {
+  // Re-render when card media or identity changes
+  return (
+    prev.card.id === next.card.id &&
+    prev.card.imageUrl === next.card.imageUrl &&
+    prev.card.videoUrl === next.card.videoUrl &&
+    prev.card.label === next.card.label &&
+    prev.card.imagePrompt === next.card.imagePrompt &&
+    prev.card.duration === next.card.duration &&
+    prev.config === next.config &&
+    prev.projectId === next.projectId &&
+    prev.runId === next.runId
   );
 });
