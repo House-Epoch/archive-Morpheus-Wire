@@ -5,7 +5,7 @@ import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import type { TimelineCard, FormatConfig, GenerateFrameResponse } from "@/lib/lucidboard-types";
 import { cn } from "@/lib/utils";
-import { ImageIcon, Loader2, RefreshCw, AlertCircle, Sparkles, Film } from "lucide-react";
+import { ImageIcon, Loader2, RefreshCw, AlertCircle, Sparkles, Film, Volume2, VolumeX } from "lucide-react";
 import { ExtendVideoModal } from "./extend-video-modal";
 
 interface ImageViewerProps {
@@ -46,6 +46,10 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
   const [showExtendModal, setShowExtendModal] = useState(false);
 
   const [imgLoaded, setImgLoaded] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
+  const [volume, setVolume] = useState(0.7);
+  const [showVolumeSlider, setShowVolumeSlider] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const prevUrlRef = useRef(card.imageUrl);
 
   // Reset loaded state when URL changes
@@ -60,6 +64,28 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
   useEffect(() => {
     if (card.videoUrl) setViewMode("video");
   }, [card.videoUrl]);
+
+  // Sync volume/mute state to video element
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = isMuted;
+      videoRef.current.volume = volume;
+    }
+  }, [isMuted, volume]);
+
+  const toggleMute = useCallback(() => {
+    setIsMuted(prev => !prev);
+  }, []);
+
+  const handleVolumeChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = parseFloat(e.target.value);
+    setVolume(val);
+    if (val === 0) {
+      setIsMuted(true);
+    } else if (isMuted) {
+      setIsMuted(false);
+    }
+  }, [isMuted]);
 
   const handleImgLoad = useCallback(() => setImgLoaded(true), []);
 
@@ -266,17 +292,47 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
 
         {/* Media content */}
         {showingVideo ? (
-          <video
-            key={card.videoUrl!}
-            src={card.videoUrl!}
-            poster={card.imageUrl || undefined}
-            autoPlay
-            loop
-            muted
-            controls
-            className="w-full h-full object-contain"
-            style={{ aspectRatio: '16 / 9' }}
-          />
+          <div className="relative w-full h-full">
+            <video
+              ref={videoRef}
+              key={card.videoUrl!}
+              src={card.videoUrl!}
+              poster={card.imageUrl || undefined}
+              autoPlay
+              loop
+              muted={isMuted}
+              controls
+              className="w-full h-full object-contain"
+              style={{ aspectRatio: '16 / 9' }}
+            />
+            {/* Volume control */}
+            <div
+              className="absolute bottom-12 right-2 z-20 flex items-center gap-1"
+              onMouseEnter={() => setShowVolumeSlider(true)}
+              onMouseLeave={() => setShowVolumeSlider(false)}
+            >
+              {showVolumeSlider && (
+                <div className="flex items-center bg-zinc-900/90 backdrop-blur-sm rounded-full px-2 py-1">
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={isMuted ? 0 : volume}
+                    onChange={handleVolumeChange}
+                    className="w-20 h-1 accent-[#39FF14] cursor-pointer"
+                  />
+                </div>
+              )}
+              <button
+                onClick={toggleMute}
+                className="flex items-center justify-center w-7 h-7 rounded-full bg-zinc-900/90 backdrop-blur-sm text-zinc-300 hover:text-white transition-colors"
+                title={isMuted ? "Unmute" : "Mute"}
+              >
+                {isMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </div>
         ) : (
           <>
             {!imgLoaded && (

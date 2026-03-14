@@ -46,6 +46,18 @@ export function ProjectCardsView({ onNewProject }: ProjectCardsViewProps) {
     loadProjects();
   }, []);
 
+  // Poll every 3s while any project is initializing
+  useEffect(() => {
+    const hasInitializing = projects.some(p => p.status === "initializing");
+    if (!hasInitializing) return;
+
+    const interval = setInterval(() => {
+      loadProjects();
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [projects]);
+
   const loadProjects = async () => {
     try {
       const data = await fetchAPI<ProjectInfo[]>('/api/projects');
