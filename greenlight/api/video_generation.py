@@ -18,7 +18,7 @@ from greenlight.core.dal import AsyncDAL
 from greenlight.core.video_gen import VideoGenerator, VideoRequest, VideoModel
 from greenlight.core.supabase_client import get_user_client, get_admin_client
 from greenlight.core.storage_service import StorageService
-from greenlight.api.generation import _download_references_for_tags, _get_storage
+from greenlight.api.generation import _download_references_for_tags, _get_storage, _build_storage_filename
 
 logger = logging.getLogger(__name__)
 
@@ -127,10 +127,20 @@ async def generate_video(
         # Clamp duration to Grok Imagine Video's allowed range (1–15s)
         duration = max(1.0, min(15.0, request.duration_seconds))
 
+        # Get fresh signed URL for the source frame image (avoids expired URLs)
+        frame_filename = _build_storage_filename(run_id, request.item_path)
+        frame_storage_path = f"{project_id}/{frame_filename}"
+        source_image_url = await asyncio.to_thread(
+            storage.get_signed_url, "storyboard", frame_storage_path
+        )
+        if not source_image_url:
+            # Fall back to client-provided URL if storage lookup fails
+            source_image_url = request.source_frame
+
         gen_request = VideoRequest(
             prompt=combined_prompt,
             model=VideoModel.GROK_IMAGINE_VIDEO,
-            source_image_url=request.source_frame,
+            source_image_url=source_image_url,
             duration_seconds=duration,
             aspect_ratio="16:9",
             image_context=request.image_context,
