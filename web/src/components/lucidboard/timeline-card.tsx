@@ -22,10 +22,12 @@ function TrimHandle({
   side,
   offsetPx,
   onDrag,
+  onDragEnd,
 }: {
   side: "left" | "right";
   offsetPx: number;
   onDrag: (deltaPx: number) => void;
+  onDragEnd?: () => void;
 }) {
   const startXRef = useRef<number | null>(null);
 
@@ -44,7 +46,10 @@ function TrimHandle({
   };
 
   const handlePointerUp = () => {
-    startXRef.current = null;
+    if (startXRef.current !== null) {
+      startXRef.current = null;
+      onDragEnd?.();
+    }
   };
 
   return (
@@ -79,6 +84,7 @@ export const TimelineClip = memo(function TimelineClip({
     lucidboardGenStatus,
     lucidboardVideoGenStatus,
     deleteCardById,
+    updateCardField,
   } = useAppStore();
 
   const isSelected = lucidboardSelectedId === card.id;
@@ -120,13 +126,29 @@ export const TimelineClip = memo(function TimelineClip({
   const durationSecs = parseDurationSeconds(card.duration);
   const fullWidth = Math.max(MIN_CLIP_WIDTH, Math.round(durationSecs * PX_PER_SECOND));
 
-  // Trim state — local/visual only (pixels trimmed from each edge)
+  // Trim state (pixels trimmed from each edge)
   const [trimInPx, setTrimInPx] = useState(0);
   const [trimOutPx, setTrimOutPx] = useState(0);
 
   // Display width accounts for extension (trimOutPx < 0 extends rightward)
   const displayWidth = fullWidth - trimOutPx;
   const activeSecs = (fullWidth - trimInPx - trimOutPx) / PX_PER_SECOND;
+
+  // Commit trimmed duration to card + save to backend
+  const commitTrim = useCallback(() => {
+    const newDuration = `${activeSecs.toFixed(1)}s`;
+    if (newDuration !== card.duration) {
+      updateCardField(card.id, "duration", newDuration);
+      // Save to backend
+      fetchAPI(
+        `/api/projects/${projectId}/produce/${runId}/prompts/${card.itemPath}`,
+        { method: "PUT", body: JSON.stringify({ updates: { duration: newDuration } }) }
+      ).catch((err) => console.error("Failed to save trimmed duration:", err));
+      // Reset trim pixels since duration is now the trimmed value
+      setTrimInPx(0);
+      setTrimOutPx(0);
+    }
+  }, [activeSecs, card.duration, card.id, card.itemPath, projectId, runId, updateCardField]);
 
   const thumbSrc = card.imageUrl ? getThumbnailUrl(card.imageUrl, 320, 180) : null;
   const [thumbLoaded, setThumbLoaded] = useState(false);
@@ -306,8 +328,8 @@ export const TimelineClip = memo(function TimelineClip({
       {/* Trim handles — appear on hover */}
       {hovered && !isWorking && (
         <>
-          <TrimHandle side="left" offsetPx={trimInPx} onDrag={handleLeftDrag} />
-          <TrimHandle side="right" offsetPx={trimOutPx} onDrag={handleRightDrag} />
+          <TrimHandle side="left" offsetPx={trimInPx} onDrag={handleLeftDrag} onDragEnd={commitTrim} />
+          <TrimHandle side="right" offsetPx={trimOutPx} onDrag={handleRightDrag} onDragEnd={commitTrim} />
         </>
       )}
     </div>

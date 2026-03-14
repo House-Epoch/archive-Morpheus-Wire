@@ -5,6 +5,7 @@ import { useAppStore } from "@/lib/store";
 import type { FormatConfig } from "@/lib/lucidboard-types";
 import { PromptEditor } from "./prompt-editor";
 import { ImageViewer } from "./image-viewer";
+import { PlaybackControls } from "./playback-controls";
 import { MousePointerClick, GripVertical } from "lucide-react";
 
 interface DetailPanelProps {
@@ -48,10 +49,13 @@ export function DetailPanel({ projectId, runId, config }: DetailPanelProps) {
 
   if (!selectedCard) {
     return (
-      <div className="h-full flex items-center justify-center text-muted-foreground">
+      <div className="h-full relative flex items-center justify-center text-muted-foreground">
         <div className="text-center space-y-2">
           <MousePointerClick className="h-8 w-8 mx-auto opacity-50" />
           <p className="text-sm">Select a frame from the timeline above</p>
+        </div>
+        <div className="absolute bottom-0 left-0 right-0 z-10 flex items-center gap-2 px-3 py-1.5 bg-black/60 backdrop-blur-sm">
+          <PlaybackControls />
         </div>
       </div>
     );

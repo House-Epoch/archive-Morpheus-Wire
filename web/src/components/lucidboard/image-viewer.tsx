@@ -216,10 +216,17 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     }
   }, [card.id, card.imageUrl, card.itemPath, card.label, card.duration, card.imagePrompt, card.videoPrompt, card.soundPrompt, projectId, runId, addPipelineProcess, updatePipelineProcess, updateCardVideoUrl, setCardVideoGenStatus]);
 
+  // Shared playback bar for all states
+  const playbackBar = (
+    <div className="absolute bottom-0 left-0 right-0 z-10 flex items-center gap-2 px-3 py-1.5 bg-black/60 backdrop-blur-sm" data-tutorial="playback-controls">
+      <PlaybackControls />
+    </div>
+  );
+
   // ── Error: no image ──
   if (isError && !card.imageUrl) {
     return (
-      <div className="h-full flex items-center justify-center bg-destructive/5 border-2 border-destructive/20">
+      <div className="h-full relative flex items-center justify-center bg-destructive/5 border-2 border-destructive/20">
         <div className="text-center space-y-3 px-4">
           <AlertCircle className="h-8 w-8 text-destructive mx-auto" />
           <p className="text-sm text-destructive max-w-[240px]">{genStatus?.error || "Generation failed"}</p>
@@ -231,6 +238,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
             Retry
           </button>
         </div>
+        {playbackBar}
       </div>
     );
   }
@@ -238,7 +246,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
   // ── No image, not working ──
   if (!card.imageUrl && !isWorking) {
     return (
-      <div className="h-full flex items-center justify-center bg-secondary/20">
+      <div className="h-full relative flex items-center justify-center bg-secondary/20">
         <div className="text-center space-y-3">
           <ImageIcon className="h-10 w-10 text-muted-foreground/40 mx-auto" />
           <button
@@ -250,6 +258,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
             Generate Image
           </button>
         </div>
+        {playbackBar}
       </div>
     );
   }
@@ -259,11 +268,12 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
   // ── Generating ──
   if (isGenerating) {
     return (
-      <div className="h-full flex items-center justify-center bg-secondary/20">
+      <div className="h-full relative flex items-center justify-center bg-secondary/20">
         <div className="text-center space-y-3">
           <Loader2 className="h-8 w-8 animate-spin text-primary mx-auto" />
           <p className="text-sm text-muted-foreground">Generating image...</p>
         </div>
+        {playbackBar}
       </div>
     );
   }
@@ -430,35 +440,32 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
           <PlaybackControls />
           <div className="flex-1" />
           {/* Download button */}
-          {(hasImage || hasVideo) && (
-            <button
-              onClick={async () => {
-                const url = showingVideo ? card.videoUrl! : card.imageUrl!;
-                const ext = showingVideo ? "mp4" : "png";
-                try {
-                  const resp = await fetch(url);
-                  const blob = await resp.blob();
-                  const blobUrl = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = blobUrl;
-                  a.download = `${card.label || "frame"}.${ext}`;
-                  a.click();
-                  URL.revokeObjectURL(blobUrl);
-                } catch {
-                  // Fallback: direct link
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `${card.label || "frame"}.${ext}`;
-                  a.target = "_blank";
-                  a.click();
-                }
-              }}
-              className="flex items-center justify-center w-6 h-6 rounded bg-zinc-800/80 text-zinc-400 hover:bg-zinc-700 hover:text-white transition-colors"
-              title={`Download ${showingVideo ? "video" : "image"}`}
-            >
-              <Download className="h-3.5 w-3.5" />
-            </button>
-          )}
+          <button
+            onClick={async () => {
+              const url = showingVideo ? card.videoUrl! : card.imageUrl!;
+              const ext = showingVideo ? "mp4" : "png";
+              try {
+                const resp = await fetch(url);
+                const blob = await resp.blob();
+                const blobUrl = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = blobUrl;
+                a.download = `${card.label || "frame"}.${ext}`;
+                a.click();
+                URL.revokeObjectURL(blobUrl);
+              } catch {
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${card.label || "frame"}.${ext}`;
+                a.target = "_blank";
+                a.click();
+              }
+            }}
+            className="flex items-center justify-center w-6 h-6 rounded bg-zinc-800/80 text-zinc-400 hover:bg-zinc-700 hover:text-white transition-colors"
+            title={`Download ${showingVideo ? "video" : "image"}`}
+          >
+            <Download className="h-3.5 w-3.5" />
+          </button>
           {/* Model + time info */}
           {card.modelUsed && !showingVideo && (
             <span className="text-[10px] text-zinc-500 font-mono">

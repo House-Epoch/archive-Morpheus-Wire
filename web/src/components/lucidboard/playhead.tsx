@@ -10,7 +10,7 @@ interface PlayheadProps {
 }
 
 export function Playhead({ totalWidthPx, containerRef, onScrubToFrame }: PlayheadProps) {
-  const { playheadPosition, setPlayheadPosition } = useAppStore();
+  const { playheadPosition, setPlayheadPosition, isPlaying, setIsPlaying } = useAppStore();
   const isDragging = useRef(false);
   const lineRef = useRef<HTMLDivElement>(null);
 
@@ -19,6 +19,10 @@ export function Playhead({ totalWidthPx, containerRef, onScrubToFrame }: Playhea
   const updatePosition = useCallback(
     (clientX: number) => {
       if (!containerRef.current) return;
+      // Pause playback when user scrubs
+      if (useAppStore.getState().isPlaying) {
+        useAppStore.getState().setIsPlaying(false);
+      }
       const rect = containerRef.current.getBoundingClientRect();
       const scrollLeft = containerRef.current.scrollLeft;
       const x = clientX - rect.left + scrollLeft;
