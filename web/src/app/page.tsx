@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useCallback, useState } from "react";
+import { useEffect, useCallback, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Sidebar } from "@/components/sidebar";
 import { Header } from "@/components/header";
@@ -38,6 +38,7 @@ export default function Home() {
   } = useAppStore();
 
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const autoOpenedForProjectRef = useRef<string | null>(null);
 
   // On startup: read URL params and restore state, or land on project list
   useEffect(() => {
@@ -108,11 +109,17 @@ export default function Home() {
       }>(`/api/ingestion/pending-confirmation/${projectId}`);
 
       setPendingEntityConfirmation(result.pending);
+
+      // Auto-open the confirmation modal once per project when entities are pending
+      if (result.pending && autoOpenedForProjectRef.current !== projectId) {
+        autoOpenedForProjectRef.current = projectId;
+        setEntityConfirmationOpen(true);
+      }
     } catch {
       // Silently fail - project may not have any ingestion data yet
       setPendingEntityConfirmation(false);
     }
-  }, [projectId, setPendingEntityConfirmation]);
+  }, [projectId, setPendingEntityConfirmation, setEntityConfirmationOpen]);
 
   // Check on project change
   useEffect(() => {
