@@ -132,6 +132,7 @@ async def generate_video(
             model=VideoModel.GROK_IMAGINE_VIDEO,
             source_image_url=request.source_frame,
             duration_seconds=duration,
+            aspect_ratio="16:9",
             image_context=request.image_context,
             motion_direction=request.motion_direction,
             audio_direction=request.audio_direction,

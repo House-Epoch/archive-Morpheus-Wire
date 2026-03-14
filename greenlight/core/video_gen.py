@@ -159,7 +159,8 @@ class VideoGenerator:
 
         logger.info(
             f"Generating video: model={model_id}, duration={request.duration_seconds}s, "
-            f"has_source_image={bool(request.source_image_url)}, prompt_length={len(prompt)}"
+            f"has_source_image={bool(request.source_image_url)}, "
+            f"aspect_ratio={request.aspect_ratio}, input_keys={list(input_data.keys())}"
         )
 
         try:
