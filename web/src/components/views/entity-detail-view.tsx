@@ -210,6 +210,7 @@ export function EntityDetailView({
   // Edit state — all fields always editable; save button appears on change
   const [editedFields, setEditedFields] = useState<Partial<WorldEntity>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
 
   // Image state
   const [localImageUrl, setLocalImageUrl] = useState<string | null>(null);
@@ -237,9 +238,33 @@ export function EntityDetailView({
   const hasChanges = Object.keys(editedFields).length > 0;
 
   // Sync local entity state when parent passes new data (e.g. after loadWorld refresh)
+  // Preserve editedFields so local unsaved work is not lost
   useEffect(() => {
     setEntity(initialEntity);
   }, [initialEntity]);
+
+  // Warn on browser navigation away (tab close, reload) with unsaved changes
+  useEffect(() => {
+    if (!hasChanges) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [hasChanges]);
+
+  // Guarded back handler — confirms if there are unsaved changes
+  const handleBack = () => {
+    if (hasChanges) {
+      const confirmed = window.confirm(
+        "You have unsaved changes. Leave without saving?"
+      );
+      if (!confirmed) return;
+    }
+    setEditedFields({});
+    onBack();
+  };
 
   // Clean up highlight timer on unmount
   useEffect(() => {
@@ -256,7 +281,26 @@ export function EntityDetailView({
   };
 
   const updateField = (field: keyof WorldEntity, value: string) => {
-    setEditedFields((prev) => ({ ...prev, [field]: value }));
+    // Resolve the original value for this field
+    let originalValue: string;
+    const fieldStr = field as string;
+    if (fieldStr.startsWith("appearance.")) {
+      const subKey = fieldStr.replace("appearance.", "") as keyof CharacterAppearance;
+      originalValue = (typeof entity.appearance === "object" ? entity.appearance?.[subKey] : "") ?? "";
+    } else {
+      originalValue = (entity[field] as string) ?? "";
+    }
+
+    // If edited back to original, remove from editedFields (no longer dirty)
+    if (value === originalValue) {
+      setEditedFields((prev) => {
+        const next = { ...prev };
+        delete (next as any)[fieldStr];
+        return next;
+      });
+    } else {
+      setEditedFields((prev) => ({ ...prev, [fieldStr]: value }));
+    }
   };
 
   const getFieldValue = (field: keyof WorldEntity): string => {
@@ -267,6 +311,7 @@ export function EntityDetailView({
   const saveChanges = async () => {
     if (!projectId || !hasChanges) return;
     setIsSaving(true);
+    setSaveSuccess(false);
     try {
       await fetchAPI(`/api/projects/${projectId}/world/entity/${entity.tag}`, {
         method: "PATCH",
@@ -274,6 +319,8 @@ export function EntityDetailView({
       });
       setEntity((prev) => ({ ...prev, ...editedFields }));
       setEditedFields({});
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 3000);
       onRefresh();
     } catch (err) {
       console.error("Failed to save entity:", err);
@@ -528,7 +575,7 @@ export function EntityDetailView({
       {/* ── Header ─────────────────────────────────────────────────────── */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card/50 flex-shrink-0 min-w-0">
         <button
-          onClick={onBack}
+          onClick={handleBack}
           className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors flex-shrink-0"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -581,7 +628,12 @@ export function EntityDetailView({
           </span>
         </div>
 
-        {/* Save button — appears when there are unsaved changes */}
+        {/* Save button — enabled when there are unsaved changes */}
+        {saveSuccess && (
+          <span className="flex items-center gap-1 text-xs text-green-400 flex-shrink-0 animate-fade-in">
+            <CheckCircle2 className="h-3.5 w-3.5" /> Saved
+          </span>
+        )}
         <button
           onClick={saveChanges}
           disabled={isSaving || !hasChanges}
@@ -758,7 +810,9 @@ export function EntityDetailView({
                   Dossier
                 </h2>
                 <span className="text-xs text-muted-foreground">
-                  All changes auto-staged — click Save Changes to commit
+                  {hasChanges
+                    ? `${Object.keys(editedFields).length} unsaved change${Object.keys(editedFields).length > 1 ? "s" : ""} — click Save Changes`
+                    : "Edit fields below — changes are saved only when you click Save"}
                 </span>
               </div>
 
@@ -931,7 +985,7 @@ export function EntityDetailView({
               )}
 
               {/* Bottom Save + Delete */}
-              <div className="pt-2 pb-8 flex justify-between border-t border-border">
+              <div className="pt-2 pb-8 flex justify-between items-center border-t border-border">
                 {onDelete ? (
                   <button
                     onClick={() => onDelete(entity.tag, entity.name)}
@@ -941,19 +995,26 @@ export function EntityDetailView({
                     Delete Entity
                   </button>
                 ) : <div />}
-                <button
-                  onClick={saveChanges}
-                  disabled={isSaving || !hasChanges}
-                  className={cn(
-                    "flex items-center gap-2 px-5 py-2.5 rounded-md font-medium text-sm transition-all",
-                    hasChanges
-                      ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                      : "bg-secondary text-muted-foreground cursor-not-allowed opacity-50"
+                <div className="flex items-center gap-3">
+                  {saveSuccess && (
+                    <span className="flex items-center gap-1 text-xs text-green-400 animate-fade-in">
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Changes saved
+                    </span>
                   )}
-                >
-                  {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  Save Changes
-                </button>
+                  <button
+                    onClick={saveChanges}
+                    disabled={isSaving || !hasChanges}
+                    className={cn(
+                      "flex items-center gap-2 px-5 py-2.5 rounded-md font-medium text-sm transition-all",
+                      hasChanges
+                        ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                        : "bg-secondary text-muted-foreground cursor-not-allowed opacity-50"
+                    )}
+                  >
+                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    Save Changes
+                  </button>
+                </div>
               </div>
             </div>
           </ScrollArea.Viewport>
