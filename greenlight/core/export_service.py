@@ -18,7 +18,7 @@ from greenlight.core.storage_service import StorageService
 
 logger = logging.getLogger(__name__)
 
-EXPORT_FORMATS = {"webp", "png_zip", "jpeg_zip", "pdf", "mp4"}
+EXPORT_FORMATS = {"webp", "png_zip", "jpeg_zip", "pdf", "mp4", "mp4_zip"}
 
 
 async def create_export(
@@ -75,6 +75,8 @@ async def create_export(
             data, content_type, filename = _package_pdf(images, project_id)
         elif format == "mp4":
             data, content_type, filename = await _package_mp4(images, project_id)
+        elif format == "mp4_zip":
+            data, content_type, filename = await _package_mp4_zip(images, project_id)
         else:
             return {"success": False, "error": f"Format {format} not implemented"}
     except Exception as e:
@@ -108,12 +110,12 @@ def _resolve_urls(entries: list[dict], storage: StorageService) -> list[dict]:
 
     If a URL is a storage path (no http prefix), generate a fresh signed URL
     via the storage service. Legacy signed URLs are passed through as-is.
+    Also resolves video_url fields if present.
     """
     resolved = []
     for entry in entries:
         url = entry["url"]
         if not url.startswith("http"):
-            # It's a storage path — mint a fresh signed URL
             try:
                 signed = storage.get_signed_url("storyboard", url, expires_in=7200)
                 if signed:
@@ -124,6 +126,15 @@ def _resolve_urls(entries: list[dict], storage: StorageService) -> list[dict]:
             except Exception as e:
                 logger.warning(f"Failed to sign storage path {url}: {e}")
                 continue
+        # Also resolve video_url if present
+        video_url = entry.get("video_url")
+        if video_url and not video_url.startswith("http"):
+            try:
+                signed = storage.get_signed_url("storyboard", video_url, expires_in=7200)
+                if signed:
+                    entry = {**entry, "video_url": signed}
+            except Exception as e:
+                logger.warning(f"Failed to sign video path {video_url}: {e}")
         resolved.append(entry)
     return resolved
 
@@ -160,28 +171,52 @@ def _collect_images(package: dict, format: str) -> list[dict]:
                 if url:
                     sn = scene.get("scene_number", 1)
                     fn = frame.get("frame_number", len(entries) + 1)
-                    entries.append({
+                    entry = {
                         "label": f"scene{sn:02d}_frame{fn:03d}",
                         "url": url,
-                    })
+                    }
+                    # Include video URL and duration for video exports
+                    video_url = frame.get("video_url")
+                    if video_url:
+                        entry["video_url"] = video_url
+                    duration = frame.get("duration", "4s")
+                    entry["duration"] = duration
+                    entries.append(entry)
 
     return entries
 
 
 async def _download_images(entries: list[dict]) -> list[dict]:
-    """Download images from URLs. Returns list of {label, data, url}."""
+    """Download images (and optional videos) from URLs.
+
+    Returns list of {label, data, url, video_data?, duration?}.
+    """
     import httpx
 
     async def download_one(entry: dict) -> Optional[dict]:
         try:
-            async with httpx.AsyncClient(timeout=30) as client:
+            async with httpx.AsyncClient(timeout=60) as client:
                 resp = await client.get(entry["url"])
                 resp.raise_for_status()
-                return {
+                result = {
                     "label": entry["label"],
                     "data": resp.content,
                     "url": entry["url"],
                 }
+                # Carry duration through
+                if "duration" in entry:
+                    result["duration"] = entry["duration"]
+                # Download video if available
+                video_url = entry.get("video_url")
+                if video_url:
+                    try:
+                        vresp = await client.get(video_url)
+                        vresp.raise_for_status()
+                        result["video_data"] = vresp.content
+                        result["video_url"] = video_url
+                    except Exception as ve:
+                        logger.warning(f"Failed to download video for {entry['label']}: {ve}")
+                return result
         except Exception as e:
             logger.warning(f"Failed to download {entry['label']}: {e}")
             return None
@@ -292,52 +327,203 @@ def _package_pdf(
         raise RuntimeError("Pillow required for PDF export. Install: pip install Pillow")
 
 
+def _parse_duration_secs(duration: str) -> float:
+    """Parse duration string like '4s' or '3.5s' to float seconds."""
+    if not duration:
+        return 4.0
+    import re
+    m = re.match(r"^(\d+(?:\.\d+)?)", str(duration))
+    return float(m.group(1)) if m else 4.0
+
+
 async def _package_mp4(
     images: list[dict], project_id: str
 ) -> tuple[bytes, str, str]:
-    """Package images into an MP4 video using ffmpeg."""
+    """Stitch video clips (trimmed to frame duration) into a single MP4.
+
+    For frames with video_data, trims each clip to the frame's duration.
+    For frames without video, creates a still image segment.
+    Concatenates all segments into one final MP4 via ffmpeg.
+    """
     import subprocess
     import tempfile
     import os
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        # Write frames as numbered PNGs
+        segment_paths = []
+        concat_lines = []
+
         for i, img in enumerate(images):
+            duration = _parse_duration_secs(img.get("duration", "4s"))
+
+            if img.get("video_data"):
+                # Write the video clip
+                clip_path = os.path.join(tmpdir, f"clip_{i:04d}.mp4")
+                with open(clip_path, "wb") as f:
+                    f.write(img["video_data"])
+
+                # Trim to frame duration
+                trimmed_path = os.path.join(tmpdir, f"seg_{i:04d}.mp4")
+                trim_cmd = [
+                    "ffmpeg", "-y",
+                    "-i", clip_path,
+                    "-t", str(duration),
+                    "-c:v", "libx264", "-preset", "fast",
+                    "-pix_fmt", "yuv420p",
+                    "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                    "-an",  # Strip audio for consistent concat
+                    "-r", "24",
+                    trimmed_path,
+                ]
+                proc = await asyncio.to_thread(
+                    subprocess.run, trim_cmd,
+                    capture_output=True, timeout=60,
+                )
+                if proc.returncode != 0:
+                    logger.warning(f"Trim failed for segment {i}, falling back to still: {proc.stderr[:200]}")
+                else:
+                    segment_paths.append(trimmed_path)
+                    concat_lines.append(f"file '{trimmed_path}'")
+                    continue
+
+            # Fallback: still image for this frame's duration
+            frame_path = os.path.join(tmpdir, f"still_{i:04d}.png")
             try:
                 from PIL import Image
                 pil_img = Image.open(io.BytesIO(img["data"]))
-                # Ensure consistent size — resize to largest common dimensions
-                pil_img.save(os.path.join(tmpdir, f"frame_{i:04d}.png"))
+                pil_img.save(frame_path)
             except ImportError:
-                # Write raw data
-                with open(os.path.join(tmpdir, f"frame_{i:04d}.png"), "wb") as f:
+                with open(frame_path, "wb") as f:
                     f.write(img["data"])
 
-        output_path = os.path.join(tmpdir, "output.mp4")
+            still_seg = os.path.join(tmpdir, f"seg_{i:04d}.mp4")
+            still_cmd = [
+                "ffmpeg", "-y",
+                "-loop", "1", "-i", frame_path,
+                "-t", str(duration),
+                "-c:v", "libx264", "-preset", "fast",
+                "-pix_fmt", "yuv420p",
+                "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                "-r", "24",
+                still_seg,
+            ]
+            proc = await asyncio.to_thread(
+                subprocess.run, still_cmd,
+                capture_output=True, timeout=60,
+            )
+            if proc.returncode != 0:
+                logger.warning(f"Still segment {i} failed: {proc.stderr[:200]}")
+                continue
+            segment_paths.append(still_seg)
+            concat_lines.append(f"file '{still_seg}'")
 
-        # FFmpeg: 1 frame per 3 seconds, H.264
-        cmd = [
+        if not concat_lines:
+            raise RuntimeError("No segments could be created")
+
+        # Write concat file
+        concat_file = os.path.join(tmpdir, "concat.txt")
+        with open(concat_file, "w") as f:
+            f.write("\n".join(concat_lines))
+
+        # Concatenate all segments
+        output_path = os.path.join(tmpdir, "output.mp4")
+        concat_cmd = [
             "ffmpeg", "-y",
-            "-framerate", "1/3",
-            "-i", os.path.join(tmpdir, "frame_%04d.png"),
-            "-c:v", "libx264",
+            "-f", "concat", "-safe", "0",
+            "-i", concat_file,
+            "-c:v", "libx264", "-preset", "fast",
             "-pix_fmt", "yuv420p",
-            "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
-            "-r", "24",
+            "-movflags", "+faststart",
             output_path,
         ]
-
         proc = await asyncio.to_thread(
-            subprocess.run, cmd,
-            capture_output=True, timeout=120,
+            subprocess.run, concat_cmd,
+            capture_output=True, timeout=180,
         )
-
         if proc.returncode != 0:
             stderr = proc.stderr.decode("utf-8", errors="replace")
-            raise RuntimeError(f"FFmpeg failed: {stderr[:500]}")
+            raise RuntimeError(f"FFmpeg concat failed: {stderr[:500]}")
 
         with open(output_path, "rb") as f:
             data = f.read()
 
     filename = f"greenlight_{project_id[:8]}.mp4"
     return data, "video/mp4", filename
+
+
+async def _package_mp4_zip(
+    images: list[dict], project_id: str
+) -> tuple[bytes, str, str]:
+    """Export individual video segments (trimmed) as separate MP4 files in a ZIP.
+
+    Each frame's video is trimmed to its duration and packaged individually.
+    Frames without video get a still-image MP4 segment.
+    """
+    import subprocess
+    import tempfile
+    import os
+
+    buf = io.BytesIO()
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for i, img in enumerate(images):
+                duration = _parse_duration_secs(img.get("duration", "4s"))
+                label = img["label"]
+
+                if img.get("video_data"):
+                    clip_path = os.path.join(tmpdir, f"clip_{i:04d}.mp4")
+                    with open(clip_path, "wb") as f:
+                        f.write(img["video_data"])
+
+                    out_path = os.path.join(tmpdir, f"{label}.mp4")
+                    trim_cmd = [
+                        "ffmpeg", "-y",
+                        "-i", clip_path,
+                        "-t", str(duration),
+                        "-c:v", "libx264", "-preset", "fast",
+                        "-pix_fmt", "yuv420p",
+                        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                        "-r", "24",
+                        out_path,
+                    ]
+                    proc = await asyncio.to_thread(
+                        subprocess.run, trim_cmd,
+                        capture_output=True, timeout=60,
+                    )
+                    if proc.returncode == 0:
+                        with open(out_path, "rb") as f:
+                            zf.writestr(f"{label}.mp4", f.read())
+                        continue
+
+                # Fallback: still image segment
+                frame_path = os.path.join(tmpdir, f"still_{i:04d}.png")
+                try:
+                    from PIL import Image
+                    pil_img = Image.open(io.BytesIO(img["data"]))
+                    pil_img.save(frame_path)
+                except ImportError:
+                    with open(frame_path, "wb") as f:
+                        f.write(img["data"])
+
+                out_path = os.path.join(tmpdir, f"{label}.mp4")
+                still_cmd = [
+                    "ffmpeg", "-y",
+                    "-loop", "1", "-i", frame_path,
+                    "-t", str(duration),
+                    "-c:v", "libx264", "-preset", "fast",
+                    "-pix_fmt", "yuv420p",
+                    "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+                    "-r", "24",
+                    out_path,
+                ]
+                proc = await asyncio.to_thread(
+                    subprocess.run, still_cmd,
+                    capture_output=True, timeout=60,
+                )
+                if proc.returncode == 0:
+                    with open(out_path, "rb") as f:
+                        zf.writestr(f"{label}.mp4", f.read())
+
+    filename = f"greenlight_{project_id[:8]}_segments.zip"
+    return buf.getvalue(), "application/zip", filename

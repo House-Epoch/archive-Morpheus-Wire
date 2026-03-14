@@ -49,9 +49,16 @@ const EXPORT_FORMATS = [
   {
     id: "mp4",
     label: "MP4 Video",
-    description: "Slideshow video (3s per frame)",
+    description: "Stitched video — clips trimmed to frame durations",
     icon: Film,
     ext: ".mp4",
+  },
+  {
+    id: "mp4_zip",
+    label: "MP4 Segments (ZIP)",
+    description: "Individual trimmed clips as separate files",
+    icon: Archive,
+    ext: ".zip",
   },
 ];
 
