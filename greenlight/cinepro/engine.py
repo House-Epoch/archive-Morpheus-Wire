@@ -343,15 +343,21 @@ async def run_staging(
 
     llm = LLMClient()
 
-    # Build beats text from all scenes
-    all_beats = []
+    # Build beats text preserving scene structure and locations
+    beats_sections = []
+    beat_num = 1
     for scene in scenes:
+        location = scene.get("location", "")
+        header = f"Scene {scene.get('number', '?')}"
+        if location:
+            header += f" — Location: {location}"
+        lines = [header]
         for beat in scene.get("beats", []):
-            all_beats.append(beat)
+            lines.append(f"  {beat_num:02d}. {beat}")
+            beat_num += 1
+        beats_sections.append("\n".join(lines))
 
-    beats_text = "\n".join(
-        f"{i + 1:02d}. {beat}" for i, beat in enumerate(all_beats)
-    )
+    beats_text = "\n\n".join(beats_sections)
 
     user_prompt = STAGING_USER_TEMPLATE.format(
         world_context=world_context,
@@ -379,7 +385,14 @@ async def run_staging(
             # Fallback: build a minimal scene graph from beats
             scene_graph = _build_fallback_scene_graph(scenes)
 
+        # Post-process: backfill empty locations from input scenes
         graph_scenes = scene_graph.get("scenes", [])
+        for idx, gs in enumerate(graph_scenes):
+            if not gs.get("location") and idx < len(scenes):
+                input_loc = scenes[idx].get("location", "")
+                if input_loc:
+                    gs["location"] = input_loc
+
         total_frames = sum(len(s.get("frames", [])) for s in graph_scenes)
         dal.add_production_log(
             run_id,
