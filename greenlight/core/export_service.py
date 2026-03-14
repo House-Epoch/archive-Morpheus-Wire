@@ -215,12 +215,15 @@ def _collect_images(package: dict, format: str) -> list[dict]:
                         "label": f"scene{sn:02d}_frame{fn:03d}",
                         "url": url,
                     }
-                    # Include video URL and duration for video exports
+                    # Include video URL, duration, and trim offset for video exports
                     video_url = frame.get("video_url")
                     if video_url:
                         entry["video_url"] = video_url
                     duration = frame.get("duration", "4s")
                     entry["duration"] = duration
+                    trim_in = frame.get("trim_in", 0)
+                    if trim_in:
+                        entry["trim_in"] = float(trim_in)
                     entries.append(entry)
 
     return entries
@@ -403,6 +406,7 @@ async def _package_mp4(
 
         for i, img in enumerate(images):
             duration = _parse_duration_secs(img.get("duration", "4s"))
+            trim_in = float(img.get("trim_in", 0))
 
             if img.get("video_data"):
                 # Write the video clip
@@ -410,10 +414,14 @@ async def _package_mp4(
                 with open(clip_path, "wb") as f:
                     f.write(img["video_data"])
 
-                # Trim to frame duration
+                # Trim to frame duration (with start offset if trimmed from left)
                 trimmed_path = os.path.join(tmpdir, f"seg_{i:04d}.mp4")
                 trim_cmd = [
                     "ffmpeg", "-y",
+                ]
+                if trim_in > 0:
+                    trim_cmd += ["-ss", f"{trim_in:.2f}"]
+                trim_cmd += [
                     "-i", clip_path,
                     "-t", str(duration),
                     "-c:v", "libx264", "-preset", "fast",
@@ -527,6 +535,7 @@ async def _package_mp4_zip(
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for i, img in enumerate(images):
                 duration = _parse_duration_secs(img.get("duration", "4s"))
+                trim_in = float(img.get("trim_in", 0))
                 label = img["label"]
 
                 if img.get("video_data"):
@@ -537,6 +546,10 @@ async def _package_mp4_zip(
                     out_path = os.path.join(tmpdir, f"{label}.mp4")
                     trim_cmd = [
                         "ffmpeg", "-y",
+                    ]
+                    if trim_in > 0:
+                        trim_cmd += ["-ss", f"{trim_in:.2f}"]
+                    trim_cmd += [
                         "-i", clip_path,
                         "-t", str(duration),
                         "-c:v", "libx264", "-preset", "fast",

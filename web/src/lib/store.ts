@@ -150,7 +150,7 @@ interface AppState extends PersistedState {
   updateCardImageUrl: (cardId: string, imageUrl: string, modelUsed?: string) => void;
   updateCardVideoUrl: (cardId: string, videoUrl: string) => void;
   updateCardPrompt: (cardId: string, newPrompt: string) => void;
-  updateCardField: (cardId: string, field: keyof TimelineCard, value: string) => void;
+  updateCardField: (cardId: string, field: keyof TimelineCard, value: string | number) => void;
   lucidboardSelectedId: string | null;
   setLucidboardSelectedId: (id: string | null) => void;
   lucidboardGenStatus: Record<string, CardGenStatus>;

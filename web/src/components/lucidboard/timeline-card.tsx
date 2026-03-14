@@ -138,21 +138,39 @@ export const TimelineClip = memo(function TimelineClip({
   const displayWidth = fullWidth - trimOutPx;
   const activeSecs = (fullWidth - trimInPx - trimOutPx) / effectivePxPerSec;
 
-  // Commit trimmed duration to card + save to backend
+  // Commit trimmed duration + start offset to card + save to backend
   const commitTrim = useCallback(() => {
     const newDuration = `${activeSecs.toFixed(1)}s`;
-    if (newDuration !== card.duration) {
+    // Calculate how many seconds the left handle trimmed from original start
+    const trimInSecs = trimInPx / effectivePxPerSec;
+    // Accumulate with any existing trimIn offset
+    const newTrimIn = (card.trimIn || 0) + trimInSecs;
+
+    const durationChanged = newDuration !== card.duration;
+    const trimInChanged = trimInSecs > 0.05; // threshold to avoid floating point noise
+
+    if (durationChanged || trimInChanged) {
       updateCardField(card.id, "duration", newDuration);
-      // Save to backend
+      if (trimInChanged) {
+        updateCardField(card.id, "trimIn", parseFloat(newTrimIn.toFixed(2)));
+      }
+
+      // Build updates for backend
+      const updates: Record<string, unknown> = { duration: newDuration };
+      if (trimInChanged) {
+        updates.trim_in = parseFloat(newTrimIn.toFixed(2));
+      }
+
       fetchAPI(
         `/api/projects/${projectId}/produce/${runId}/prompts/${card.itemPath}`,
-        { method: "PUT", body: JSON.stringify({ updates: { duration: newDuration } }) }
+        { method: "PUT", body: JSON.stringify({ updates }) }
       ).catch((err) => console.error("Failed to save trimmed duration:", err));
+
       // Reset trim pixels since duration is now the trimmed value
       setTrimInPx(0);
       setTrimOutPx(0);
     }
-  }, [activeSecs, card.duration, card.id, card.itemPath, projectId, runId, updateCardField]);
+  }, [activeSecs, trimInPx, effectivePxPerSec, card.trimIn, card.duration, card.id, card.itemPath, projectId, runId, updateCardField]);
 
   const thumbSrc = card.imageUrl ? getThumbnailUrl(card.imageUrl, 320, 180) : null;
   const [thumbLoaded, setThumbLoaded] = useState(false);
@@ -348,6 +366,7 @@ export const TimelineClip = memo(function TimelineClip({
     prev.card.label === next.card.label &&
     prev.card.imagePrompt === next.card.imagePrompt &&
     prev.card.duration === next.card.duration &&
+    prev.card.trimIn === next.card.trimIn &&
     prev.config === next.config &&
     prev.projectId === next.projectId &&
     prev.runId === next.runId &&

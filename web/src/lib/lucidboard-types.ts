@@ -60,8 +60,8 @@ export interface TimelineCard {
   dialoguePrompt?: string | Record<string, unknown>;
   soundPrompt?: string;
   duration?: string;
-  trimIn?: number;   // seconds trimmed from start (visual only)
-  trimOut?: number;  // seconds trimmed from end (visual only)
+  trimIn?: number;   // seconds trimmed from start — video starts at this offset
+  trimOut?: number;  // seconds trimmed from end
   videoUrl?: string | null;
 }
 
