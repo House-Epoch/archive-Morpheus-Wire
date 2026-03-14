@@ -39,6 +39,36 @@ from greenlight.cinepro.prompts import (
 logger = logging.getLogger(__name__)
 
 
+def _build_frame_video_prompt(vdata: dict, image_prompt: dict, scene_fallback: str) -> str:
+    """Build a unique per-frame video prompt from available data.
+
+    Priority:
+    1. Per-frame camera_motion + subject_motion from video generator
+    2. Composition/shot hints from image prompt + scene fallback excerpt
+    3. Empty string if nothing available
+    """
+    parts = []
+    camera = vdata.get("camera_motion", "")
+    subject = vdata.get("subject_motion", "")
+    if camera:
+        parts.append(camera)
+    if subject:
+        parts.append(subject)
+    if parts:
+        return ". ".join(parts)
+
+    # Fallback: derive a unique hint from image prompt composition + scene choreography
+    shot_type = image_prompt.get("composition", {}).get("shot_type", "")
+    frame_id = image_prompt.get("frame_id", "")
+    prompt_excerpt = image_prompt.get("prompt", "")[:120]
+    if shot_type or prompt_excerpt:
+        hint = f"{shot_type + ': ' if shot_type else ''}{prompt_excerpt}"
+        return hint.strip()
+
+    # Last resort: scene-level prompt (should rarely hit)
+    return scene_fallback[:200] if scene_fallback else ""
+
+
 async def generate_video(
     scene_graph: dict,
     world_context: str,
@@ -106,12 +136,16 @@ async def generate_video(
 
         image_prompts = image_result.get("image_prompts", [])
 
-        # Build video prompt lookup
+        # Build video prompt lookup — index by ref AND by normalized ref (strip brackets)
         video_lookup = {}
         if video_result:
             for vs in video_result.get("video_prompts", {}).get("scenes", []):
                 for ft in vs.get("frame_timeline", []):
-                    video_lookup[ft.get("ref", "")] = ft
+                    ref = ft.get("ref", "")
+                    video_lookup[ref] = ft
+                    # Also index without brackets for fuzzy matching
+                    stripped = ref.strip("[]")
+                    video_lookup[stripped] = ft
 
         # Build dialogue lookup
         dialogue_lookup = {}
@@ -149,8 +183,10 @@ async def generate_video(
         for ip in image_prompts:
             frame_id = ip.get("frame_id", "")
 
-            # Get video data for this frame
+            # Get video data for this frame — try exact match, then stripped
             vdata = video_lookup.get(frame_id, {})
+            if not vdata:
+                vdata = video_lookup.get(frame_id.strip("[]"), {})
 
             # Get dialogue for this frame
             ddata = dialogue_lookup.get(frame_id)
@@ -187,7 +223,7 @@ async def generate_video(
             frame = {
                 "frame_number": len(frames) + 1,
                 "image_prompt": ip.get("prompt", ""),
-                "video_prompt": vdata.get("camera_motion", scene_video_prompt[:200] if scene_video_prompt else ""),
+                "video_prompt": _build_frame_video_prompt(vdata, ip, scene_video_prompt),
                 "dialogue_prompt": ddata if ddata else None,
                 "sound_prompt": sound_prompt,
                 "camera": ip.get("composition", {}).get("shot_type", "MS"),

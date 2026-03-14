@@ -74,7 +74,7 @@ function EditableField({
         `/api/projects/${projectId}/produce/${runId}/prompts/${card.itemPath}`,
         {
           method: "PUT",
-          body: JSON.stringify({ [apiField]: value }),
+          body: JSON.stringify({ updates: { [apiField]: value } }),
         }
       );
       lastSavedRef.current = value;
