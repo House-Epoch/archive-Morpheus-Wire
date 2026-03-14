@@ -42,7 +42,7 @@ def _get_storage() -> StorageService:
     """Lazy singleton for admin storage."""
     global _storage_instance
     if _storage_instance is None:
-        _storage_instance = _get_storage()
+        _storage_instance = StorageService(get_admin_client())
     return _storage_instance
 
 _storage_instance: StorageService | None = None
