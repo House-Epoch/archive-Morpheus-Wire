@@ -267,11 +267,15 @@ async def analyze_reference_image(
     raise RuntimeError(f"All vision providers failed for {entity_tag}: {last_exc}") from last_exc
 
 
-def merge_analysis_into_entity(entity: dict, suggestions: dict) -> dict:
-    """Merge vision analysis suggestions into an entity, preserving existing data.
+def merge_analysis_into_entity(entity: dict, suggestions: dict, overwrite: bool = False) -> dict:
+    """Merge vision analysis suggestions into an entity.
 
-    Only populates fields that are empty/missing in the entity. Handles
-    nested appearance fields (e.g. "appearance.body").
+    When overwrite=False (default, used for background auto-analysis on upload),
+    only populates fields that are empty/missing.
+    When overwrite=True (used for manual "Analyze Reference" button),
+    overwrites all fields with fresh analysis.
+
+    Handles nested appearance fields (e.g. "appearance.body").
 
     Returns:
         Dict of fields that were actually updated (for logging).
@@ -288,21 +292,20 @@ def merge_analysis_into_entity(entity: dict, suggestions: dict) -> dict:
             parent, child = parts[0], parts[1]
             current_parent = entity.get(parent)
 
-            # If appearance is a flat string and we're trying to set a subfield,
-            # only set if the parent is already a dict or missing
             if isinstance(current_parent, dict):
                 existing_val = current_parent.get(child, "")
-                if not existing_val or not str(existing_val).strip():
+                if overwrite or not existing_val or not str(existing_val).strip():
                     current_parent[child] = value.strip()
                     updated[field] = value.strip()
-            elif current_parent is None or current_parent == "":
-                # Create the nested structure
-                entity[parent] = {child: value.strip()}
+            elif current_parent is None or current_parent == "" or overwrite:
+                if isinstance(current_parent, dict):
+                    current_parent[child] = value.strip()
+                else:
+                    entity[parent] = {child: value.strip()}
                 updated[field] = value.strip()
-            # If appearance is a non-empty string, don't overwrite
         else:
             existing_val = entity.get(field, "")
-            if not existing_val or not str(existing_val).strip():
+            if overwrite or not existing_val or not str(existing_val).strip():
                 entity[field] = value.strip()
                 updated[field] = value.strip()
 

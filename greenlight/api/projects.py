@@ -944,7 +944,7 @@ async def analyze_entity_image(
             entity = ent
             break
 
-    updated_fields = merge_analysis_into_entity(entity, suggestions)
+    updated_fields = merge_analysis_into_entity(entity, suggestions, overwrite=True)
 
     if updated_fields:
         for cat in ["characters", "locations", "props"]:
