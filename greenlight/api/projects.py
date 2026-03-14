@@ -498,9 +498,36 @@ async def upload_reference(
         if image.mode in ("RGBA", "P"):
             image = image.convert("RGB")
 
-        buf = io.BytesIO()
-        image.save(buf, "PNG")
-        png_bytes = buf.getvalue()
+        # Save to a temp file so we can burn the label onto it
+        import tempfile
+        from greenlight.pipelines.references import add_label_to_image, get_display_name_from_tag
+
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+            image.save(tmp_path, "PNG")
+
+        # Determine display name from world config entity, fall back to tag
+        display_name = None
+        try:
+            config = await dal.get_world_config(project_id)
+            for category in ["characters", "locations", "props"]:
+                for entity in config.get(category, []):
+                    if entity.get("tag") == tag:
+                        display_name = entity.get("name", "")
+                        break
+                if display_name is not None:
+                    break
+        except Exception:
+            pass
+        if not display_name:
+            display_name = get_display_name_from_tag(tag)
+        display_name = display_name.upper()
+
+        # Burn label into the image before uploading
+        add_label_to_image(tmp_path, display_name)
+
+        png_bytes = tmp_path.read_bytes()
+        tmp_path.unlink(missing_ok=True)
 
         # Upload to Supabase Storage
         storage = _get_storage()
@@ -635,6 +662,48 @@ async def set_key_reference(
     await dal.save_world_config(project_id, config)
 
     return {"success": True, "message": f"Key reference set for {tag}"}
+
+
+@router.post("/{project_id}/references/label-all")
+async def label_all_references(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+) -> dict:
+    """Label all existing reference images for a project.
+
+    Downloads reference images from Supabase Storage to a temp directory,
+    applies entity name labels via label_existing_references(), then
+    re-uploads the labeled images.
+    """
+    from greenlight.pipelines.references import label_existing_references
+
+    dal = _get_dal(user)
+    await _require_project(dal, project_id, user.user_id)
+
+    ctx = PipelineContext(project_id, get_user_client(user.access_token))
+
+    try:
+        await ctx.setup(needed=["world_bible/world_config.json"])
+        await ctx.download_all_references()
+
+        # Load world config for entity name lookups
+        import json as _json
+        config_path = ctx.project_path / "world_bible" / "world_config.json"
+        world_config = _json.loads(config_path.read_text(encoding="utf-8"))
+
+        refs_dir = ctx.project_path / "references"
+        labeled_count = label_existing_references(refs_dir, world_config)
+
+        # Re-upload labeled images to Supabase
+        await ctx.sync_reference_images()
+
+        return {"success": True, "labeled": labeled_count}
+
+    except Exception as e:
+        logger.error("label-all failed for project %s: %s", project_id, traceback.format_exc())
+        return {"success": False, "error": str(e)}
+    finally:
+        await ctx.cleanup()
 
 
 @router.post("/{project_id}/references/generate")
