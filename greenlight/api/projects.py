@@ -878,6 +878,94 @@ async def delete_checkpoint(
 
 
 # =============================================================================
+# REFERENCE DIAGNOSTICS
+# =============================================================================
+
+@router.get("/{project_id}/references/resolve-check")
+async def resolve_check(
+    project_id: str,
+    user: UserContext = Depends(get_current_user),
+) -> dict:
+    """Diagnostic: show how each entity's reference image resolves.
+
+    For every entity in the world config, returns:
+    - tag, name, keyReference filename
+    - whether the keyReference file exists in storage
+    - the resolved signed URL (using same priority as generation)
+    - which resolution method was used (keyReference vs prefix fallback)
+    """
+    dal = _get_dal(user)
+    await _require_project(dal, project_id, user.user_id)
+
+    config = await dal.get_world_config(project_id)
+    storage = _get_storage()
+    all_files = await asyncio.to_thread(storage.list_files, "references", project_id)
+    all_files_set = set(all_files)
+
+    results = []
+    for entity_type in ["characters", "locations", "props"]:
+        for entity in config.get(entity_type, []):
+            tag = entity.get("tag", "")
+            name = entity.get("name", "")
+            key_ref = entity.get("keyReference", "")
+            tag_lower = tag.lower()
+
+            resolved_file = None
+            method = None
+
+            # Priority 1: keyReference
+            if key_ref and key_ref in all_files_set:
+                resolved_file = key_ref
+                method = "keyReference"
+            elif key_ref:
+                # keyReference is set but file is missing
+                method = "keyReference_MISSING"
+            # Priority 2: prefix fallback
+            if not resolved_file:
+                for f in all_files:
+                    fl = f.lower()
+                    if fl == f"{tag_lower}.png" or fl.startswith(f"{tag_lower}_"):
+                        resolved_file = f
+                        if method != "keyReference_MISSING":
+                            method = "prefix_fallback"
+                        else:
+                            method = "keyReference_MISSING_fell_back_to_prefix"
+                        break
+
+            signed_url = None
+            if resolved_file:
+                signed_url = await asyncio.to_thread(
+                    storage.get_signed_url, "references", f"{project_id}/{resolved_file}"
+                )
+
+            # Count total files for this entity
+            matching_files = [
+                f for f in all_files
+                if f.lower() == f"{tag_lower}.png" or f.lower().startswith(f"{tag_lower}_")
+            ]
+
+            results.append({
+                "entity_type": entity_type.rstrip("s"),
+                "tag": tag,
+                "name": name,
+                "keyReference": key_ref or None,
+                "keyReference_exists": bool(key_ref and key_ref in all_files_set),
+                "resolved_file": resolved_file,
+                "resolution_method": method or "none",
+                "signed_url": signed_url,
+                "total_files_for_entity": len(matching_files),
+                "all_files": matching_files,
+            })
+
+    return {
+        "project_id": project_id,
+        "total_entities": len(results),
+        "total_reference_files": len(all_files),
+        "entities": results,
+    }
+
+
+# =============================================================================
 # FRAME VERSIONS
 # =============================================================================
 

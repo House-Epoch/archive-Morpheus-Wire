@@ -76,12 +76,39 @@ def _navigate_package_path(package: dict, item_path: str) -> Optional[dict]:
         return None
 
 
+def _build_key_reference_map(world_config: dict) -> dict[str, str]:
+    """Build a mapping from entity tag (and display name) to keyReference filename.
+
+    Returns a dict where keys are lowercased tags AND lowercased display names,
+    and values are the keyReference filenames. This allows lookup by either the
+    full tag ("CHAR_DR_WATANABE") or the display name ("Dr. Watanabe").
+    """
+    key_map: dict[str, str] = {}
+    for entity_type in ["characters", "locations", "props"]:
+        for entity in world_config.get(entity_type, []):
+            key_ref = entity.get("keyReference", "")
+            if not key_ref:
+                continue
+            tag = entity.get("tag", "")
+            name = entity.get("name", "")
+            if tag:
+                key_map[tag.lower()] = key_ref
+            if name:
+                key_map[name.lower()] = key_ref
+    return key_map
+
+
 def _download_references_for_tags(
     storage: StorageService,
     project_id: str,
     entity_tags: list[str],
+    key_references: dict[str, str] | None = None,
 ) -> list[Path]:
     """Download reference images for specific entity tags from storage.
+
+    Priority for each tag:
+    1. key_references[tag] — exact filename from world config's keyReference
+    2. Fallback: prefix matching (first file matching tag pattern)
 
     Handles both tag formats found in frames:
     - Full tags: "CHAR_MOLLY" matches "CHAR_MOLLY.png" or "CHAR_MOLLY_uuid.png"
@@ -90,41 +117,56 @@ def _download_references_for_tags(
     if not entity_tags:
         return []
 
+    if key_references is None:
+        key_references = {}
+
     ref_files = storage.list_files("references", project_id)
     if not ref_files:
         return []
+
+    ref_files_set = set(ref_files)
 
     # Match files to requested tags
     temp_paths = []
     matched_files = set()
     for tag in entity_tags:
         tag_lower = tag.lower()
-        # Build candidate prefixes: direct tag + common entity prefixes
-        # e.g. "Molly" -> check "molly", "char_molly", "loc_molly", "prop_molly"
-        candidates = [tag_lower]
-        if not tag_lower.startswith(("char_", "loc_", "prop_")):
-            # Display name — also try with entity prefixes
-            import re as _re
-            name_slug = _re.sub(r"[^a-z0-9_]", "_", tag_lower).strip("_")
-            name_slug = _re.sub(r"_+", "_", name_slug)  # collapse multi-underscores
-            candidates.extend([f"char_{name_slug}", f"loc_{name_slug}", f"prop_{name_slug}"])
-
         match = None
-        for f in ref_files:
-            if f in matched_files:
-                continue
-            fl = f.lower()
-            for candidate in candidates:
-                if fl == f"{candidate}.png" or fl.startswith(f"{candidate}_"):
-                    match = f
+
+        # Priority 1: keyReference from world config (exact filename match)
+        key_ref = key_references.get(tag_lower, "")
+        if key_ref and key_ref in ref_files_set and key_ref not in matched_files:
+            match = key_ref
+        else:
+            # Priority 2: prefix matching fallback
+            # Build candidate prefixes: direct tag + common entity prefixes
+            # e.g. "Molly" -> check "molly", "char_molly", "loc_molly", "prop_molly"
+            candidates = [tag_lower]
+            if not tag_lower.startswith(("char_", "loc_", "prop_")):
+                # Display name — also try with entity prefixes
+                import re as _re
+                name_slug = _re.sub(r"[^a-z0-9_]", "_", tag_lower).strip("_")
+                name_slug = _re.sub(r"_+", "_", name_slug)  # collapse multi-underscores
+                candidates.extend([f"char_{name_slug}", f"loc_{name_slug}", f"prop_{name_slug}"])
+
+            for f in ref_files:
+                if f in matched_files:
+                    continue
+                fl = f.lower()
+                for candidate in candidates:
+                    if fl == f"{candidate}.png" or fl.startswith(f"{candidate}_"):
+                        match = f
+                        break
+                if match:
                     break
-            if match:
-                break
 
         if not match:
+            logger.debug(f"No reference image found for tag '{tag}'")
             continue
 
         matched_files.add(match)
+        logger.info(f"Reference for '{tag}': using '{match}'"
+                     f"{' (keyReference)' if key_ref and match == key_ref else ' (prefix fallback)'}")
         try:
             data = storage.download_image("references", f"{project_id}/{match}")
             if data:
@@ -214,9 +256,14 @@ async def generate_frame(
     if location_tag:
         frame_tags.append(location_tag)
 
+    # Load world config and build tag→keyReference map so we send the
+    # correct reference image for each entity (not just the first prefix match)
+    world_config = await admin_dal.get_world_config(project_id)
+    key_references = _build_key_reference_map(world_config)
+
     # Download only the reference images for entities in this frame
     temp_ref_paths = await asyncio.to_thread(
-        _download_references_for_tags, storage, project_id, frame_tags
+        _download_references_for_tags, storage, project_id, frame_tags, key_references
     )
 
     try:
