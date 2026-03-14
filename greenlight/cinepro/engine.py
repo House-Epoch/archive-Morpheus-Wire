@@ -293,16 +293,30 @@ def build_reference_urls(
     """Build reference image URLs for all entities with images.
 
     Returns dict: tag → signed_url
+
+    Matches files by exact name ({tag}.png) or prefix ({tag}_*) to handle
+    both legacy filenames and the newer {tag}_{uuid}.png convention.
     """
-    ref_files = set(storage.list_files("references", project_id))
+    ref_files = list(storage.list_files("references", project_id))
     references = {}
 
     for key in ["characters", "locations", "props"]:
         for entity in world_config.get(key, []):
             tag = entity.get("tag", "")
-            filename = f"{tag}.png"
-            if filename in ref_files:
-                url = storage.get_signed_url("references", f"{project_id}/{filename}")
+            if not tag:
+                continue
+            tag_lower = tag.lower()
+
+            # Find matching file: exact {tag}.png or prefix {tag}_*
+            match = None
+            for f in ref_files:
+                fl = f.lower()
+                if fl == f"{tag_lower}.png" or fl.startswith(f"{tag_lower}_"):
+                    match = f
+                    break
+
+            if match:
+                url = storage.get_signed_url("references", f"{project_id}/{match}")
                 if url:
                     references[tag] = url
 

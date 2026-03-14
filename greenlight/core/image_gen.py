@@ -246,11 +246,13 @@ class ImageGenerator:
             "prompt": prompt,
         }
 
+        # Lock aspect ratio — default to 16:9 for cinematic output
+        aspect = request.aspect_ratio or "16:9"
+
         # Handle model-specific parameters
         if request.model in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
             # google/nano-banana-2 and nano-banana-pro on Replicate
-            if request.aspect_ratio:
-                input_data["aspect_ratio"] = request.aspect_ratio
+            input_data["aspect_ratio"] = aspect
             input_data["resolution"] = request.resolution or "2K"
             input_data["output_format"] = "png"
         elif request.model == ImageModel.Z_IMAGE_TURBO:
@@ -264,11 +266,10 @@ class ImageGenerator:
                 "4:3": 608,   # 816x608 ≈ 0.50 MP
                 "3:4": 816,   # 608x816 ≈ 0.50 MP
             }
-            input_data["height"] = aspect_to_height.get(request.aspect_ratio, 704)
+            input_data["height"] = aspect_to_height.get(aspect, 528)
         else:
-            # Most models use aspect_ratio
-            if request.aspect_ratio:
-                input_data["aspect_ratio"] = request.aspect_ratio
+            # All other Replicate models use aspect_ratio param
+            input_data["aspect_ratio"] = aspect
 
         # Add seed — nano-banana models don't use seed param
         if request.model not in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
