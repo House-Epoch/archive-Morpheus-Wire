@@ -277,9 +277,10 @@ async def generate_frame(
         storage_path = f"{project_id}/{filename}"
         signed_url = storage.get_signed_url("storyboard", storage_path)
 
-        # Update the JSONB item with image_url
+        # Update the JSONB item — store the storage path (not the signed URL,
+        # which expires).  The /prompts endpoint refreshes signed URLs on read.
         await admin_dal.update_staged_prompt_item(run_id, request.item_path, {
-            "image_url": signed_url,
+            "image_url": storage_path,           # e.g. "proj-uuid/run-uuid/slug.png"
             "generated_at": datetime.now().isoformat(),
             "model_used": result.model_used,
         })

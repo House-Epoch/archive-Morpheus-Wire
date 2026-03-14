@@ -266,9 +266,19 @@ def _refresh_signed_urls(package: dict, project_id: str, run_id: str, storage: S
     def _collect(item: dict, item_path: str) -> None:
         slug = item_path.replace(".", "_")
         if item.get("image_url"):
-            refresh_list.append((item, "image_url", f"{project_id}/{run_id}/{slug}.png"))
+            url = item["image_url"]
+            if url.startswith("http"):
+                # Legacy: value is an expired signed URL — derive path from convention
+                refresh_list.append((item, "image_url", f"{project_id}/{run_id}/{slug}.png"))
+            else:
+                # New: value IS the storage path
+                refresh_list.append((item, "image_url", url))
         if item.get("video_url"):
-            refresh_list.append((item, "video_url", f"{project_id}/{run_id}/{slug}.mp4"))
+            url = item["video_url"]
+            if url.startswith("http"):
+                refresh_list.append((item, "video_url", f"{project_id}/{run_id}/{slug}.mp4"))
+            else:
+                refresh_list.append((item, "video_url", url))
 
     if fmt == "storyboard":
         for i, frame in enumerate(package.get("frames", [])):

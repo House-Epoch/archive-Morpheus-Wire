@@ -53,6 +53,9 @@ async def create_export(
     if not image_entries:
         return {"success": False, "error": "No generated images to export"}
 
+    # Resolve storage paths to fresh signed URLs
+    image_entries = _resolve_urls(image_entries, storage)
+
     # Download all images
     logger.info(f"Export {export_id}: downloading {len(image_entries)} images")
     images = await _download_images(image_entries)
@@ -98,6 +101,31 @@ async def create_export(
     except Exception as e:
         logger.error(f"Export upload failed: {e}")
         return {"success": False, "error": f"Upload failed: {e}"}
+
+
+def _resolve_urls(entries: list[dict], storage: StorageService) -> list[dict]:
+    """Resolve storage paths to fresh signed URLs.
+
+    If a URL is a storage path (no http prefix), generate a fresh signed URL
+    via the storage service. Legacy signed URLs are passed through as-is.
+    """
+    resolved = []
+    for entry in entries:
+        url = entry["url"]
+        if not url.startswith("http"):
+            # It's a storage path — mint a fresh signed URL
+            try:
+                signed = storage.get_signed_url("storyboard", url, expires_in=7200)
+                if signed:
+                    entry = {**entry, "url": signed}
+                else:
+                    logger.warning(f"Empty signed URL for path {url}, skipping")
+                    continue
+            except Exception as e:
+                logger.warning(f"Failed to sign storage path {url}: {e}")
+                continue
+        resolved.append(entry)
+    return resolved
 
 
 def _collect_images(package: dict, format: str) -> list[dict]:

@@ -175,16 +175,17 @@ async def generate_video(
             result.video_data,
         )
 
-        # Get signed URL
+        # Store the storage path (not a signed URL) so it never expires
         storage_path = f"{project_id}/{filename}"
-        signed_url = storage.get_signed_url("storyboard", storage_path)
 
-        # Update JSONB item with video_url
         await admin_dal.update_staged_prompt_item(run_id, request.item_path, {
-            "video_url": signed_url,
+            "video_url": storage_path,
             "video_generated_at": datetime.now().isoformat(),
             "video_model_used": result.model_used,
         })
+
+        # Generate a signed URL for the immediate response only
+        signed_url = storage.get_signed_url("storyboard", storage_path)
 
         logger.info(
             f"Generated video: project={project_id}, path={request.item_path}, "
