@@ -68,6 +68,7 @@ export function DetailPanel({ projectId, runId, config }: DetailPanelProps) {
       <div
         className="min-w-[200px] border-r border-border overflow-y-auto"
         style={{ width: `${leftPercent}%` }}
+        data-tutorial="prompt-editor"
       >
         <PromptEditor
           card={selectedCard}
@@ -86,7 +87,7 @@ export function DetailPanel({ projectId, runId, config }: DetailPanelProps) {
       </div>
 
       {/* Right: Image Viewer */}
-      <div className="flex-1 min-w-[200px] overflow-hidden">
+      <div className="flex-1 min-w-[200px] overflow-hidden" data-tutorial="image-viewer">
         <ImageViewer
           card={selectedCard}
           projectId={projectId}

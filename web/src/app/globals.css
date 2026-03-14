@@ -221,6 +221,22 @@
   }
 }
 
+/* Tutorial tooltip enter: fade + slide up */
+@keyframes tutorial-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-tutorial-enter {
+  animation: tutorial-enter 0.25s ease-out;
+}
+
 /* Fade-in: used for delayed hint text on spinners */
 @keyframes fadeIn {
   from { opacity: 0; }

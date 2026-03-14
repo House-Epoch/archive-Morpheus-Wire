@@ -353,7 +353,7 @@ export function Timeline({ config, projectId, runId }: TimelineProps) {
       />
 
       {/* Playback controls bar */}
-      <div className="shrink-0 px-3 pb-1 flex items-center">
+      <div className="shrink-0 px-3 pb-1 flex items-center" data-tutorial="playback-controls">
         <PlaybackControls scrollRef={scrollRef} />
       </div>
 

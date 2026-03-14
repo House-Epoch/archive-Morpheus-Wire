@@ -7,6 +7,7 @@ import { Toolbar } from "./toolbar";
 import { Timeline } from "./timeline";
 import { DetailPanel } from "./detail-panel";
 import { PreviewPlayer } from "./preview-player";
+import { StoryboardTutorial } from "./storyboard-tutorial";
 
 interface LucidboardProps {
   projectId: string;
@@ -48,12 +49,14 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
   return (
     <div className="h-full flex flex-col overflow-hidden">
       {/* TOP: Toolbar */}
-      <Toolbar
-        projectId={projectId}
-        runId={runId}
-        config={config}
-        onPreview={() => setPreviewOpen(true)}
-      />
+      <div data-tutorial="toolbar">
+        <Toolbar
+          projectId={projectId}
+          runId={runId}
+          config={config}
+          onPreview={() => setPreviewOpen(true)}
+        />
+      </div>
 
       {/* MIDDLE: Detail panel + image viewer — takes all remaining space */}
       <div className="flex-1 min-h-0 overflow-hidden">
@@ -65,13 +68,16 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
       </div>
 
       {/* BOTTOM: Timeline strip — fixed height */}
-      <div className="h-[140px] shrink-0 border-t border-zinc-800">
+      <div className="h-[140px] shrink-0 border-t border-zinc-800" data-tutorial="timeline">
         <Timeline config={config} projectId={projectId} runId={runId} />
       </div>
 
       {previewOpen && (
         <PreviewPlayer config={config} onClose={() => setPreviewOpen(false)} />
       )}
+
+      {/* First-time tutorial overlay */}
+      <StoryboardTutorial />
     </div>
   );
 }
