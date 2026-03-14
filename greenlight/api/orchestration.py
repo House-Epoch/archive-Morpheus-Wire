@@ -252,6 +252,62 @@ async def cancel_production_run(
     return {"success": True, "run_id": run_id}
 
 
+def _refresh_signed_urls(package: dict, project_id: str, run_id: str, storage: StorageService) -> dict:
+    """Walk a staged prompt package and regenerate fresh signed URLs.
+
+    Uses Supabase batch create_signed_urls for a single API call instead of
+    one per frame. Only refreshes items that already have a generated URL.
+    """
+    fmt = package.get("format", "storyboard")
+
+    # Collect items that need URL refresh: list of (item_dict, field, storage_path)
+    refresh_list: list[tuple[dict, str, str]] = []
+
+    def _collect(item: dict, item_path: str) -> None:
+        slug = item_path.replace(".", "_")
+        if item.get("image_url"):
+            refresh_list.append((item, "image_url", f"{project_id}/{run_id}/{slug}.png"))
+        if item.get("video_url"):
+            refresh_list.append((item, "video_url", f"{project_id}/{run_id}/{slug}.mp4"))
+
+    if fmt == "storyboard":
+        for i, frame in enumerate(package.get("frames", [])):
+            _collect(frame, f"frames.{i}")
+    elif fmt == "comic":
+        for pi, page in enumerate(package.get("pages", [])):
+            for ni, panel in enumerate(page.get("panels", [])):
+                _collect(panel, f"pages.{pi}.panels.{ni}")
+    elif fmt == "video":
+        for si, scene in enumerate(package.get("scenes", [])):
+            for fi, frame in enumerate(scene.get("frames", [])):
+                _collect(frame, f"scenes.{si}.frames.{fi}")
+
+    if not refresh_list:
+        return package
+
+    # Batch request: one API call for all paths
+    paths = [entry[2] for entry in refresh_list]
+    bucket_name = storage._bucket("storyboard")
+    try:
+        results = storage.client.storage.from_(bucket_name).create_signed_urls(paths, 7200)
+    except Exception:
+        logger.warning("Batch signed URL refresh failed, serving existing URLs")
+        return package
+
+    # Map path → fresh URL
+    url_map: dict[str, str] = {}
+    for r in results:
+        if isinstance(r, dict) and r.get("signedURL") and not r.get("error"):
+            url_map[r["path"]] = r["signedURL"]
+
+    # Apply fresh URLs
+    for item, field, path in refresh_list:
+        if path in url_map:
+            item[field] = url_map[path]
+
+    return package
+
+
 @router.get("/{project_id}/produce/{run_id}/prompts")
 async def get_staged_prompts(
     project_id: str,
@@ -270,10 +326,18 @@ async def get_staged_prompts(
     if not row:
         raise HTTPException(status_code=404, detail="No staged prompts found for this run")
 
+    package = row.get("package", {})
+
+    # Refresh expired signed URLs before serving
+    storage = StorageService(get_admin_client())
+    package = await asyncio.to_thread(
+        _refresh_signed_urls, package, project_id, run_id, storage,
+    )
+
     return {
         "run_id": run_id,
         "format": row.get("format"),
-        "package": row.get("package", {}),
+        "package": package,
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
     }
