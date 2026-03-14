@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { ImageIcon, Loader2, RefreshCw, AlertCircle, Sparkles, Film, Volume2, VolumeX, Download } from "lucide-react";
 import { ExtendVideoModal } from "./extend-video-modal";
 import { PlaybackControls } from "./playback-controls";
+import { parseDurationSeconds } from "./timeline-card";
 
 interface ImageViewerProps {
   card: TimelineCard;
@@ -30,6 +31,9 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     updatePipelineProcess,
     lucidboardVideoGenStatus,
     setCardVideoGenStatus,
+    isPlaying,
+    playbackTimeSec,
+    lucidboardCards,
   } = useAppStore();
 
   const genStatus = lucidboardGenStatus[card.id];
@@ -76,6 +80,62 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
       videoRef.current.volume = volume;
     }
   }, [isMuted, volume]);
+
+  // Compute this frame's time window within the full timeline
+  const frameTiming = useCallback(() => {
+    let start = 0;
+    for (const c of lucidboardCards) {
+      const dur = parseDurationSeconds(c.duration);
+      if (c.id === card.id) return { start, duration: dur };
+      start += dur;
+    }
+    return { start: 0, duration: parseDurationSeconds(card.duration) };
+  }, [lucidboardCards, card.id, card.duration]);
+
+  // Sync video playback with timeline during playback mode
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    if (isPlaying) {
+      // Calculate where we are within this frame's window
+      const { start, duration } = frameTiming();
+      const frameElapsed = playbackTimeSec - start;
+
+      // Clamp to frame duration
+      const targetTime = Math.max(0, Math.min(frameElapsed, duration));
+
+      // Seek video to match timeline position (only if drift > 0.3s to avoid jitter)
+      if (Math.abs(vid.currentTime - targetTime) > 0.3) {
+        vid.currentTime = targetTime;
+      }
+
+      // Ensure playing, not looping
+      vid.loop = false;
+      if (vid.paused) vid.play().catch(() => {});
+
+      // Pause video if past this frame's duration
+      if (frameElapsed >= duration) {
+        vid.pause();
+      }
+    } else {
+      // When not in timeline playback, restore loop behavior
+      vid.loop = true;
+    }
+  }, [isPlaying, playbackTimeSec, frameTiming]);
+
+  // Reset video to start when card changes during playback
+  const prevCardIdRef = useRef(card.id);
+  useEffect(() => {
+    if (prevCardIdRef.current !== card.id) {
+      prevCardIdRef.current = card.id;
+      const vid = videoRef.current;
+      if (vid && isPlaying) {
+        vid.currentTime = 0;
+        vid.play().catch(() => {});
+      }
+    }
+  }, [card.id, isPlaying]);
 
   const toggleMute = useCallback(() => {
     setIsMuted(prev => !prev);
