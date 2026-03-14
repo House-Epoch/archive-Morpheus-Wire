@@ -76,32 +76,49 @@ def _navigate_package_path(package: dict, item_path: str) -> Optional[dict]:
         return None
 
 
-def _download_references_from_storage(
+def _download_references_for_tags(
     storage: StorageService,
     project_id: str,
+    entity_tags: list[str],
 ) -> list[Path]:
-    """Download all entity reference images directly from storage to temp files.
+    """Download reference images for specific entity tags from storage.
 
-    Bypasses signed URLs (which expire) — pulls bytes straight from the bucket
-    so references are always available regardless of when generation runs.
+    Only fetches images matching the tags attached to the current frame,
+    using prefix matching ({tag}.png or {tag}_*) to handle both filename
+    conventions.
     """
-    temp_paths = []
+    if not entity_tags:
+        return []
+
     ref_files = storage.list_files("references", project_id)
     if not ref_files:
-        return temp_paths
+        return []
 
-    for filename in ref_files:
+    # Match files to requested tags
+    temp_paths = []
+    for tag in entity_tags:
+        tag_lower = tag.lower()
+        match = None
+        for f in ref_files:
+            fl = f.lower()
+            if fl == f"{tag_lower}.png" or fl.startswith(f"{tag_lower}_"):
+                match = f
+                break
+
+        if not match:
+            continue
+
         try:
-            data = storage.download_image("references", f"{project_id}/{filename}")
+            data = storage.download_image("references", f"{project_id}/{match}")
             if data:
                 tmp = tempfile.NamedTemporaryFile(
-                    suffix=".png", prefix=f"ref_{filename}_", delete=False
+                    suffix=".png", prefix=f"ref_{tag}_", delete=False
                 )
                 tmp.write(data)
                 tmp.close()
                 temp_paths.append(Path(tmp.name))
         except Exception as e:
-            logger.warning(f"Failed to download reference {filename}: {e}")
+            logger.warning(f"Failed to download reference for {tag}: {e}")
 
     return temp_paths
 
@@ -173,9 +190,15 @@ async def generate_frame(
             detail=f"No image_prompt found at path: {request.item_path}"
         )
 
-    # Download entity reference images directly from storage (avoids expired signed URLs)
+    # Collect entity tags from this frame (characters + location)
+    frame_tags = list(item.get("characters", []))
+    location_tag = item.get("location", "")
+    if location_tag:
+        frame_tags.append(location_tag)
+
+    # Download only the reference images for entities in this frame
     temp_ref_paths = await asyncio.to_thread(
-        _download_references_from_storage, storage, project_id
+        _download_references_for_tags, storage, project_id, frame_tags
     )
 
     try:
