@@ -290,12 +290,14 @@ def build_reference_urls(
     project_id: str,
     storage: StorageService,
 ) -> dict:
-    """Build reference image URLs for all entities with images.
+    """Build reference image filenames for all entities with images.
 
-    Returns dict: tag → signed_url
+    Returns dict: tag → filename (not signed URL).
 
-    Matches files by exact name ({tag}.png) or prefix ({tag}_*) to handle
-    both legacy filenames and the newer {tag}_{uuid}.png convention.
+    Generation.py downloads directly from storage, so only filenames are
+    needed in the staged prompt package. Matches files by exact name
+    ({tag}.png) or prefix ({tag}_*) to handle both legacy filenames and
+    the newer {tag}_{uuid}.png convention.
     """
     ref_files = list(storage.list_files("references", project_id))
     references = {}
@@ -308,17 +310,11 @@ def build_reference_urls(
             tag_lower = tag.lower()
 
             # Find matching file: exact {tag}.png or prefix {tag}_*
-            match = None
             for f in ref_files:
                 fl = f.lower()
                 if fl == f"{tag_lower}.png" or fl.startswith(f"{tag_lower}_"):
-                    match = f
+                    references[tag] = f
                     break
-
-            if match:
-                url = storage.get_signed_url("references", f"{project_id}/{match}")
-                if url:
-                    references[tag] = url
 
     return references
 

@@ -531,12 +531,19 @@ async def get_confirmed_package(
     script_content = ingestion.get("source_text", "")
 
     # Build references map with signed URLs (get_signed_url is sync — wrap each)
-    entity_tags_with_refs = [
-        (entity.get("tag", ""), f"{entity.get('tag', '')}.png")
-        for key in ["characters", "locations", "props"]
-        for entity in world_config.get(key, [])
-        if f"{entity.get('tag', '')}.png" in ref_files
-    ]
+    # Match files by exact {tag}.png or prefix {tag}_ to handle {tag}_{uuid}.png
+    entity_tags_with_refs = []
+    for key in ["characters", "locations", "props"]:
+        for entity in world_config.get(key, []):
+            tag = entity.get("tag", "")
+            if not tag:
+                continue
+            tag_lower = tag.lower()
+            for f in ref_files:
+                fl = f.lower()
+                if fl == f"{tag_lower}.png" or fl.startswith(f"{tag_lower}_"):
+                    entity_tags_with_refs.append((tag, f))
+                    break
 
     async def _get_ref_url(tag, filename):
         url = await asyncio.to_thread(storage.get_signed_url, "references", f"{project_id}/{filename}")

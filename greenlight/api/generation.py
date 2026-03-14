@@ -120,6 +120,7 @@ def _download_references_for_tags(
         except Exception as e:
             logger.warning(f"Failed to download reference for {tag}: {e}")
 
+    logger.info(f"Downloaded {len(temp_paths)}/{len(entity_tags)} reference images for frame")
     return temp_paths
 
 

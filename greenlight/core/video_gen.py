@@ -8,7 +8,7 @@ Follows the same patterns as image_gen.py.
 import asyncio
 import logging
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Optional
@@ -44,6 +44,7 @@ class VideoRequest:
     audio_direction: str = ""
     aspect_ratio: str = "9:16"
     resolution: str = "720p"
+    reference_images: list = field(default_factory=list)
 
 
 @dataclass

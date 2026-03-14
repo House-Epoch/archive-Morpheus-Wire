@@ -5,7 +5,9 @@ Generates videos from staged prompt frames using a source image + motion/audio p
 Mirrors the image generation endpoint pattern from generation.py.
 """
 
+import asyncio
 import logging
+import os
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,6 +18,7 @@ from greenlight.core.dal import AsyncDAL
 from greenlight.core.video_gen import VideoGenerator, VideoRequest, VideoModel
 from greenlight.core.supabase_client import get_user_client, get_admin_client
 from greenlight.core.storage_service import StorageService
+from greenlight.api.generation import _download_references_for_tags, _get_storage
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +92,7 @@ async def generate_video(
         raise HTTPException(status_code=404, detail="Project not found")
 
     admin_dal = AsyncDAL(get_admin_client())
-    storage = StorageService(get_admin_client())
+    storage = _get_storage()
 
     row = await admin_dal.get_staged_prompts(run_id)
     if not row:
@@ -106,67 +109,88 @@ async def generate_video(
             detail=f"Item not found at path: {request.item_path}",
         )
 
-    # Build combined prompt from three layers
-    combined_prompt = _build_combined_prompt(request)
+    # Collect entity tags from this frame (characters + location)
+    frame_tags = list(item.get("characters", []))
+    location_tag = item.get("location", "")
+    if location_tag:
+        frame_tags.append(location_tag)
 
-    # Clamp duration to Grok Imagine Video's allowed range (1–15s)
-    duration = max(1.0, min(15.0, request.duration_seconds))
-
-    gen_request = VideoRequest(
-        prompt=combined_prompt,
-        model=VideoModel.GROK_IMAGINE_VIDEO,
-        source_image_url=request.source_frame,
-        duration_seconds=duration,
-        image_context=request.image_context,
-        motion_direction=request.motion_direction,
-        audio_direction=request.audio_direction,
+    # Download only the reference images for entities in this frame
+    temp_ref_paths = await asyncio.to_thread(
+        _download_references_for_tags, storage, project_id, frame_tags
     )
 
-    generator = VideoGenerator()
-    result = await generator.generate(gen_request)
+    try:
+        # Build combined prompt from three layers
+        combined_prompt = _build_combined_prompt(request)
 
-    if not result.success:
+        # Clamp duration to Grok Imagine Video's allowed range (1–15s)
+        duration = max(1.0, min(15.0, request.duration_seconds))
+
+        gen_request = VideoRequest(
+            prompt=combined_prompt,
+            model=VideoModel.GROK_IMAGINE_VIDEO,
+            source_image_url=request.source_frame,
+            duration_seconds=duration,
+            image_context=request.image_context,
+            motion_direction=request.motion_direction,
+            audio_direction=request.audio_direction,
+            reference_images=list(temp_ref_paths),
+        )
+
+        generator = VideoGenerator()
+        result = await generator.generate(gen_request)
+
+        if not result.success:
+            return {
+                "success": False,
+                "error": result.error or "Video generation failed",
+                "model_used": result.model_used,
+            }
+
+        if not result.video_data:
+            return {
+                "success": False,
+                "error": "No video data returned from generator",
+                "model_used": result.model_used,
+            }
+
+        # Upload to Supabase storage (storyboard bucket, .mp4)
+        filename = _build_video_storage_filename(run_id, request.item_path)
+        storage.upload_image(
+            "storyboard",
+            project_id,
+            filename,
+            result.video_data,
+        )
+
+        # Get signed URL
+        storage_path = f"{project_id}/{filename}"
+        signed_url = storage.get_signed_url("storyboard", storage_path)
+
+        # Update JSONB item with video_url
+        await admin_dal.update_staged_prompt_item(run_id, request.item_path, {
+            "video_url": signed_url,
+            "video_generated_at": datetime.now().isoformat(),
+            "video_model_used": result.model_used,
+        })
+
+        logger.info(
+            f"Generated video: project={project_id}, path={request.item_path}, "
+            f"model={result.model_used}, time={result.generation_time_ms}ms"
+        )
+
         return {
-            "success": False,
-            "error": result.error or "Video generation failed",
+            "success": True,
+            "video_url": signed_url,
+            "generation_time_ms": result.generation_time_ms,
             "model_used": result.model_used,
         }
 
-    if not result.video_data:
-        return {
-            "success": False,
-            "error": "No video data returned from generator",
-            "model_used": result.model_used,
-        }
-
-    # Upload to Supabase storage (storyboard bucket, .mp4)
-    filename = _build_video_storage_filename(run_id, request.item_path)
-    storage.upload_image(
-        "storyboard",
-        project_id,
-        filename,
-        result.video_data,
-    )
-
-    # Get signed URL
-    storage_path = f"{project_id}/{filename}"
-    signed_url = storage.get_signed_url("storyboard", storage_path)
-
-    # Update JSONB item with video_url
-    await admin_dal.update_staged_prompt_item(run_id, request.item_path, {
-        "video_url": signed_url,
-        "video_generated_at": datetime.now().isoformat(),
-        "video_model_used": result.model_used,
-    })
-
-    logger.info(
-        f"Generated video: project={project_id}, path={request.item_path}, "
-        f"model={result.model_used}, time={result.generation_time_ms}ms"
-    )
-
-    return {
-        "success": True,
-        "video_url": signed_url,
-        "generation_time_ms": result.generation_time_ms,
-        "model_used": result.model_used,
-    }
+    finally:
+        # Cleanup temp reference image files
+        for tmp_path in temp_ref_paths:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass

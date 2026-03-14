@@ -626,6 +626,11 @@ async def set_key_reference(
     if not updated:
         raise HTTPException(status_code=404, detail=f"Entity '{tag}' not found")
 
+    # Strip computed imagePaths before saving (they are re-added on read)
+    for category in ["characters", "locations", "props"]:
+        for entity in config.get(category, []):
+            entity.pop("imagePath", None)
+
     # Save updated config
     await dal.save_world_config(project_id, config)
 
@@ -670,8 +675,13 @@ async def generate_reference(
     if not body.overwrite:
         storage = _get_storage()
         existing = await asyncio.to_thread(storage.list_files, "references", project_id)
-        if f"{body.tag}.png" in existing:
-            url = await asyncio.to_thread(storage.get_signed_url, "references", f"{project_id}/{body.tag}.png")
+        tag_lower = body.tag.lower()
+        existing_match = next(
+            (f for f in existing if f.lower() == f"{tag_lower}.png" or f.lower().startswith(f"{tag_lower}_")),
+            None,
+        )
+        if existing_match:
+            url = await asyncio.to_thread(storage.get_signed_url, "references", f"{project_id}/{existing_match}")
             return {"success": True, "message": "Reference already exists", "imagePath": url}
 
     ctx = PipelineContext(project_id, get_user_client(user.access_token))
