@@ -538,15 +538,21 @@ async def upload_reference(
         # Return a signed URL so the frontend can display immediately
         signed_url = await asyncio.to_thread(storage.get_signed_url, "references", storage_path)
 
-        # Update the entity's imagePath in world config so it becomes the featured image
+        # Mark entity as user-uploaded so auto-generation won't overwrite it,
+        # and update imagePath so the frontend can display immediately.
         try:
             config = await dal.get_world_config(project_id)
             for category in ["characters", "locations", "props"]:
                 for entity in config.get(category, []):
                     if entity.get("tag") == tag:
+                        entity["userUploaded"] = True
                         entity["imagePath"] = signed_url
-                        await dal.save_world_config(project_id, config)
                         break
+            # Strip computed imagePaths before persisting (re-added on read)
+            for category in ["characters", "locations", "props"]:
+                for entity in config.get(category, []):
+                    entity.pop("imagePath", None)
+            await dal.save_world_config(project_id, config)
         except Exception:
             pass  # Non-critical — image is still uploaded
 

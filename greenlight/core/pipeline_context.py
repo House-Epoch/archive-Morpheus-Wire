@@ -220,13 +220,27 @@ class PipelineContext:
                 "storyboard", self.project_id, image_file.name, image_data
             )
 
-    async def sync_reference_images(self):
-        """Upload all reference images from temp directory to storage."""
+    async def sync_reference_images(self, skip_tags: set[str] | None = None):
+        """Upload all reference images from temp directory to storage.
+
+        Args:
+            skip_tags: Optional set of entity tags to skip (e.g. user-uploaded).
+                       A file is skipped when its stem exactly matches a tag or
+                       starts with ``{tag}_`` (covers directional variants).
+        """
         refs_dir = self.temp_dir / "references"
         if not refs_dir.exists():
             return
 
         for image_file in refs_dir.glob("*.png"):
+            if skip_tags:
+                stem = image_file.stem
+                should_skip = any(
+                    stem == tag or stem.startswith(f"{tag}_")
+                    for tag in skip_tags
+                )
+                if should_skip:
+                    continue
             image_data = image_file.read_bytes()
             self.storage.upload_image(
                 "references", self.project_id, image_file.name, image_data

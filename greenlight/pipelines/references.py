@@ -36,7 +36,7 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
     """
     Overlay a compact stylish label on a reference image.
     Design: regular-weight font, tight spacing, neon green text on
-    semi-transparent dark pill, thin stroke. Top-right corner.
+    semi-transparent dark pill, thin stroke. Centered horizontally at top.
 
     Returns:
         True if successful, False otherwise
@@ -55,8 +55,8 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         img = Image.open(image_path).convert("RGBA")
         img_width, img_height = img.size
 
-        # Compact font: 6% of image height (half the previous 12%)
-        target_font_size = max(28, int(img_height * 0.06))
+        # Compact font: 6% of image height, then reduced by 30%
+        target_font_size = max(20, int(img_height * 0.06 * 0.7))
 
         # Prefer regular-weight (not bold) fonts for a stylish, clean look
         font = None
@@ -93,7 +93,7 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         for _ in range(20):
             bbox = temp_draw.textbbox((0, 0), label, font=font)
             text_width = bbox[2] - bbox[0]
-            if text_width <= max_text_width or font_size <= 18:
+            if text_width <= max_text_width or font_size <= 14:
                 break
             font_size = int(font_size * 0.9)
             for font_name in style_fonts:
@@ -103,23 +103,36 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
                 except (OSError, IOError):
                     continue
 
-        # Final text measurements
+        # Final text measurements using textbbox at origin
         bbox = temp_draw.textbbox((0, 0), label, font=font)
         text_width = bbox[2] - bbox[0]
         text_height = bbox[3] - bbox[1]
+        # Offsets from origin to actual glyph start (for precise centering)
+        text_offset_x = bbox[0]
+        text_offset_y = bbox[1]
 
-        # Position: top-right corner, tight margin
-        margin = max(12, int(img_width * 0.02))
-        x = img_width - text_width - margin
-        y = margin
-
-        # --- Background pill: semi-transparent dark rounded box ---
+        # Pill padding
         pad_x = max(12, font_size // 3)
         pad_y = max(6, font_size // 5)
+
+        # Pill dimensions
+        pill_width = text_width + 2 * pad_x
+        pill_height = text_height + 2 * pad_y
+
+        # Position: horizontally centered at the top of the image
+        margin_top = max(12, int(img_height * 0.02))
+        pill_x = (img_width - pill_width) // 2
+        pill_y = margin_top
+
+        # Text position: centered within the pill
+        text_x = pill_x + pad_x - text_offset_x
+        text_y = pill_y + pad_y - text_offset_y
+
+        # --- Background pill: semi-transparent dark rounded box ---
         bg_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
         bg_draw = ImageDraw.Draw(bg_layer)
         bg_draw.rounded_rectangle(
-            [x - pad_x, y - pad_y, x + text_width + pad_x, y + text_height + pad_y],
+            [pill_x, pill_y, pill_x + pill_width, pill_y + pill_height],
             radius=max(8, font_size // 3),
             fill=(0, 0, 0, 160),
         )
@@ -130,7 +143,7 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         shadow_draw = ImageDraw.Draw(shadow_layer)
         shadow_offset = max(1, font_size // 25)
         shadow_draw.text(
-            (x + shadow_offset, y + shadow_offset),
+            (text_x + shadow_offset, text_y + shadow_offset),
             label, font=font, fill=(0, 0, 0, 100)
         )
         shadow_layer = shadow_layer.filter(ImageFilter.GaussianBlur(radius=max(1, font_size // 30)))
@@ -143,7 +156,7 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
             for dy in range(-stroke_width, stroke_width + 1):
                 if dx * dx + dy * dy <= stroke_width * stroke_width:
                     stroke_draw.text(
-                        (x + dx, y + dy),
+                        (text_x + dx, text_y + dy),
                         label, font=font, fill=(0, 0, 0, 200)
                     )
 
@@ -151,7 +164,7 @@ def add_label_to_image(image_path: Path, label: str, position: str = "top") -> b
         text_layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
         text_draw = ImageDraw.Draw(text_layer)
         neon_green = (57, 255, 20, 255)  # #39FF14
-        text_draw.text((x, y), label, font=font, fill=neon_green)
+        text_draw.text((text_x, text_y), label, font=font, fill=neon_green)
 
         # Composite: base (with bg) → shadow → stroke → text
         img = Image.alpha_composite(img, shadow_layer)

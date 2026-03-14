@@ -425,7 +425,23 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
         result = await pipeline.run()
 
         if result.get("success"):
-            await ctx.sync_reference_images()
+            # Before syncing, check which entities the user has already uploaded
+            # images for (userUploaded flag in world config). Skip those to
+            # avoid overwriting user uploads with auto-generated images.
+            skip_tags: set[str] = set()
+            try:
+                admin_dal = AsyncDAL(get_admin_client())
+                fresh_config = await admin_dal.get_world_config(project_id)
+                for category in ["characters", "locations", "props"]:
+                    for entity in fresh_config.get(category, []):
+                        if entity.get("userUploaded"):
+                            skip_tags.add(entity["tag"])
+                if skip_tags:
+                    _add_log(ref_run_id, f"Skipping sync for user-uploaded entities: {', '.join(sorted(skip_tags))}")
+            except Exception as e:
+                logger.warning(f"Could not check userUploaded flags: {e}")
+
+            await ctx.sync_reference_images(skip_tags=skip_tags or None)
             _add_log(ref_run_id, f"References complete! "
                     f"{result.get('characters', 0)} characters, "
                     f"{result.get('locations', 0)} locations, "
@@ -508,7 +524,21 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
         result = await pipeline.run()
 
         if result["success"]:
-            await ctx.sync_reference_images()
+            # Check for user-uploaded entities to avoid overwriting them
+            skip_tags: set[str] = set()
+            try:
+                admin_dal = AsyncDAL(get_admin_client())
+                fresh_config = await admin_dal.get_world_config(request.project_id)
+                for category in ["characters", "locations", "props"]:
+                    for entity in fresh_config.get(category, []):
+                        if entity.get("userUploaded"):
+                            skip_tags.add(entity["tag"])
+                if skip_tags:
+                    _add_log(run_id, f"Skipping sync for user-uploaded entities: {', '.join(sorted(skip_tags))}")
+            except Exception as e:
+                logger.warning(f"Could not check userUploaded flags: {e}")
+
+            await ctx.sync_reference_images(skip_tags=skip_tags or None)
             _add_log(run_id, f"References complete! {result.get('generated', 0)} images generated.")
             _complete(run_id, success=True)
         else:
