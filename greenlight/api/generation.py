@@ -83,9 +83,9 @@ def _download_references_for_tags(
 ) -> list[Path]:
     """Download reference images for specific entity tags from storage.
 
-    Only fetches images matching the tags attached to the current frame,
-    using prefix matching ({tag}.png or {tag}_*) to handle both filename
-    conventions.
+    Handles both tag formats found in frames:
+    - Full tags: "CHAR_MOLLY" matches "CHAR_MOLLY.png" or "CHAR_MOLLY_uuid.png"
+    - Display names: "Molly" matches "CHAR_MOLLY.png" via CHAR_/LOC_/PROP_ prefix
     """
     if not entity_tags:
         return []
@@ -96,18 +96,33 @@ def _download_references_for_tags(
 
     # Match files to requested tags
     temp_paths = []
+    matched_files = set()
     for tag in entity_tags:
         tag_lower = tag.lower()
+        # Build candidate prefixes: direct tag + common entity prefixes
+        # e.g. "Molly" -> check "molly", "char_molly", "loc_molly", "prop_molly"
+        candidates = [tag_lower]
+        if not tag_lower.startswith(("char_", "loc_", "prop_")):
+            # Display name — also try with entity prefixes
+            name_slug = tag_lower.replace(" ", "_").replace("'", "_").replace("'", "_")
+            candidates.extend([f"char_{name_slug}", f"loc_{name_slug}", f"prop_{name_slug}"])
+
         match = None
         for f in ref_files:
+            if f in matched_files:
+                continue
             fl = f.lower()
-            if fl == f"{tag_lower}.png" or fl.startswith(f"{tag_lower}_"):
-                match = f
+            for candidate in candidates:
+                if fl == f"{candidate}.png" or fl.startswith(f"{candidate}_"):
+                    match = f
+                    break
+            if match:
                 break
 
         if not match:
             continue
 
+        matched_files.add(match)
         try:
             data = storage.download_image("references", f"{project_id}/{match}")
             if data:
