@@ -207,6 +207,16 @@
   }
 }
 
+/* Fade-in: used for delayed hint text on spinners */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.3s ease-out;
+}
+
 /* ── Scrollbar styling ──────────────────────────────────────────── */
 
 ::-webkit-scrollbar {

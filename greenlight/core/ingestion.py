@@ -36,6 +36,8 @@ Extract ALL NAMED ENTITIES from the provided story text. Read the ENTIRE text ca
 1. CHARACTERS: Named people, described individuals who could be characters
    - Include protagonists, antagonists, supporting characters
    - Note their role if apparent (protagonist, love interest, mentor, etc.)
+   - Note their age if apparent or inferable (e.g. "30s", "teenager", "elderly", "mid-40s")
+   - Note their gender if apparent or inferable (e.g. "male", "female", "non-binary")
    - Include ALL named characters, even minor ones
 
 2. LOCATIONS: Named places, described settings
@@ -56,7 +58,7 @@ CRITICAL RULES:
 Output JSON:
 {
     "characters": [
-        {"name": "Character Name", "role_hint": "protagonist/antagonist/supporting/mentioned", "context": "brief description from story"}
+        {"name": "Character Name", "role_hint": "protagonist/antagonist/supporting/mentioned", "age": "estimated age or range (e.g. 30s, teenager, elderly)", "gender": "male/female/non-binary/unknown", "context": "brief description from story"}
     ],
     "locations": [
         {"name": "Location Name", "type_hint": "interior/exterior/both", "context": "brief description from story"}

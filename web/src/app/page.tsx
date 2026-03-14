@@ -18,6 +18,7 @@ export default function Home() {
   const router = useRouter();
   const hasHydrated = useHasHydrated();
   const [isRestoring, setIsRestoring] = useState(true);
+  const [showHint, setShowHint] = useState(false);
 
   const {
     settingsOpen,
@@ -36,6 +37,15 @@ export default function Home() {
     workspaceMode,
     setWorkspaceMode,
   } = useAppStore();
+
+  // Show a refresh hint if any loading spinner persists for too long
+  useEffect(() => {
+    if ((!hasHydrated || !sessionChecked || isRestoring) && isAuthenticated !== false) {
+      const timer = setTimeout(() => setShowHint(true), 4000);
+      return () => clearTimeout(timer);
+    }
+    setShowHint(false);
+  }, [hasHydrated, sessionChecked, isRestoring, isAuthenticated]);
 
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const autoOpenedForProjectRef = useRef<string | null>(null);
@@ -180,6 +190,11 @@ export default function Home() {
         <div className="text-center">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
           <p className="text-muted-foreground text-sm">Loading...</p>
+          {showHint && (
+            <p className="text-xs text-zinc-500 mt-3 animate-fadeIn">
+              If you run into a long spinner, hit refresh — we&apos;re figuring it out still
+            </p>
+          )}
         </div>
       </div>
     );
@@ -197,6 +212,11 @@ export default function Home() {
         <div className="text-center">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
           <p className="text-muted-foreground text-sm">Loading...</p>
+          {showHint && (
+            <p className="text-xs text-zinc-500 mt-3 animate-fadeIn">
+              If you run into a long spinner, hit refresh — we&apos;re figuring it out still
+            </p>
+          )}
         </div>
       </div>
     );

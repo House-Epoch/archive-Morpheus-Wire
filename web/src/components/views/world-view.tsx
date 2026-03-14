@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
 import { useAppStore } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { fetchAPI, fetchAPIFormData, cn, API_BASE_URL } from "@/lib/utils";
-import { Globe, User, MapPin, Package, RefreshCw, ChevronDown, ChevronUp, Save, Edit2, Sparkles, Loader2, X, Info, ImageIcon, ZoomIn, ZoomOut, Upload, ArrowUpRight } from "lucide-react";
+import { Globe, User, MapPin, Package, RefreshCw, ChevronDown, ChevronUp, Save, Edit2, Sparkles, Loader2, X, Info, ImageIcon, ZoomIn, ZoomOut, Upload, ArrowUpRight, Trash2 } from "lucide-react";
 import * as Tabs from "@radix-ui/react-tabs";
 import * as ScrollArea from "@radix-ui/react-scroll-area";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -47,6 +47,8 @@ interface WorldEntity {
   scenes?: number[];
   // Character-specific fields (v2: nested appearance + psychology)
   role?: string;
+  age?: string;
+  gender?: string;
   appearance?: string | CharacterAppearance;
   clothing?: string;
   personality?: string;
@@ -143,6 +145,7 @@ export function WorldView() {
   const pipelineProcesses = useAppStore(useShallow(s => s.pipelineProcesses));
   const [worldData, setWorldData] = useState<WorldData | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showLoadHint, setShowLoadHint] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("characters");
 
@@ -233,6 +236,24 @@ export function WorldView() {
     setSelectedEntityTabType(activeTab);
   }, [activeTab]);
 
+  const handleDeleteEntity = useCallback(async (tag: string, name: string) => {
+    if (!currentProject) return;
+    const confirmed = window.confirm(`Delete "${name}" (${tag})? This will also remove all reference images.`);
+    if (!confirmed) return;
+
+    try {
+      await fetchAPI(`/api/projects/${currentProject.id}/entities/${encodeURIComponent(tag)}`, {
+        method: "DELETE",
+      });
+      if (selectedEntity?.tag === tag) {
+        setSelectedEntity(null);
+      }
+      loadWorld();
+    } catch (err) {
+      console.error("Failed to delete entity:", err);
+    }
+  }, [currentProject, selectedEntity, loadWorld]);
+
   const handleGenerateAll = async () => {
     if (!currentProject || generatingAll) return;
 
@@ -281,6 +302,16 @@ export function WorldView() {
     }
   };
 
+  // Show a refresh hint if the loading skeleton persists
+  useEffect(() => {
+    if (loading) {
+      setShowLoadHint(false);
+      const timer = setTimeout(() => setShowLoadHint(true), 4000);
+      return () => clearTimeout(timer);
+    }
+    setShowLoadHint(false);
+  }, [loading]);
+
   if (loading) {
     return (
       <div className="h-full flex flex-col">
@@ -310,6 +341,11 @@ export function WorldView() {
               </div>
             ))}
           </div>
+          {showLoadHint && (
+            <p className="text-xs text-zinc-500 mt-4 text-center animate-fadeIn">
+              If you run into a long spinner, hit refresh — we&apos;re figuring it out still
+            </p>
+          )}
         </div>
       </div>
     );
@@ -379,6 +415,7 @@ export function WorldView() {
         projectId={currentProject?.id}
         onBack={() => setSelectedEntity(null)}
         onRefresh={() => loadWorld(false)}
+        onDelete={handleDeleteEntity}
       />
     );
   }
@@ -449,6 +486,7 @@ export function WorldView() {
             onRefresh={loadWorld}
             columns={zoomLevel}
             onSelectEntity={handleSelectEntity}
+            onDeleteEntity={handleDeleteEntity}
           />
         </Tabs.Content>
       )}
@@ -500,6 +538,7 @@ const EntityGrid = memo(function EntityGrid({
   onRefresh,
   columns = 4,
   onSelectEntity,
+  onDeleteEntity,
 }: {
   entities: WorldEntity[];
   tabType: string;
@@ -507,6 +546,7 @@ const EntityGrid = memo(function EntityGrid({
   onRefresh?: () => void;
   columns?: number;
   onSelectEntity?: (entity: WorldEntity) => void;
+  onDeleteEntity?: (tag: string, name: string) => void;
 }) {
   const Icon = getEntityIcon(tabType);
   const [currentPage, setCurrentPage] = useState(0);
@@ -589,6 +629,7 @@ const EntityGrid = memo(function EntityGrid({
                 projectId={projectId}
                 onRefresh={onRefresh}
                 onSelect={() => onSelectEntity?.(entity)}
+                onDelete={onDeleteEntity ? () => onDeleteEntity(entity.tag, entity.name) : undefined}
               />
             ))}
           </div>
@@ -684,12 +725,14 @@ const EntityCard = memo(function EntityCard({
   projectId,
   onRefresh,
   onSelect,
+  onDelete,
 }: {
   entity: WorldEntity;
   tabType: string;
   projectId?: string;
   onRefresh?: () => void;
   onSelect?: () => void;
+  onDelete?: () => void;
 }) {
   const addPipelineProcess = useAppStore(s => s.addPipelineProcess);
   const updatePipelineProcess = useAppStore(s => s.updatePipelineProcess);
@@ -831,7 +874,17 @@ const EntityCard = memo(function EntityCard({
         className="hidden"
       />
 
-      <div data-tutorial="entity-card" className="bg-card rounded-lg border border-border overflow-hidden hover:border-primary/50 transition-colors">
+      <div data-tutorial="entity-card" className="bg-card rounded-lg border border-border overflow-hidden hover:border-primary/50 transition-colors relative group/card">
+        {/* Delete button — top-right, visible on hover */}
+        {onDelete && (
+          <button
+            onClick={(e) => { e.stopPropagation(); onDelete(); }}
+            className="absolute top-2 right-2 z-10 p-1.5 bg-red-600/90 hover:bg-red-600 text-white rounded-md opacity-0 group-hover/card:opacity-100 transition-opacity"
+            title="Delete entity"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        )}
         {/* Image Section */}
         <div className="aspect-[9/16] bg-secondary flex items-center justify-center relative group">
           {(localImageUrl || entity.imagePath) ? (
@@ -943,6 +996,11 @@ const EntityCard = memo(function EntityCard({
             <h3 className="font-semibold text-sm leading-tight truncate">
               {entity.name}
             </h3>
+            {(entity.age || entity.gender) && (
+              <p className="text-[10px] text-muted-foreground mt-0.5 truncate">
+                {[entity.age, entity.gender].filter(Boolean).join(" \u00b7 ")}
+              </p>
+            )}
           </div>
           {/* Open Dossier Button */}
           {onSelect && (

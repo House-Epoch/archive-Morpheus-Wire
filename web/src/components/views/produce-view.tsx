@@ -58,6 +58,7 @@ export function ProduceView() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
   const [isCheckingRuns, setIsCheckingRuns] = useState(false);
+  const [showCheckHint, setShowCheckHint] = useState(false);
   const [stagingError, setStagingError] = useState<string | null>(null);
   const [pipelineStuck, setPipelineStuck] = useState(false);
   const pollAttemptsRef = useRef(0);
@@ -376,13 +377,30 @@ export function ProduceView() {
     setGeneratingMissing(false);
   };
 
+  // Show a refresh hint if the initial check spinner persists
+  useEffect(() => {
+    if (isCheckingRuns || checkingRefs) {
+      setShowCheckHint(false);
+      const timer = setTimeout(() => setShowCheckHint(true), 4000);
+      return () => clearTimeout(timer);
+    }
+    setShowCheckHint(false);
+  }, [isCheckingRuns, checkingRefs]);
+
   // No active production run — show loading spinner or onboarding
   if (!productionRunId) {
     // Still checking backend for existing runs — show spinner to prevent flash
     if (isCheckingRuns || checkingRefs) {
       return (
         <div className="flex-1 flex items-center justify-center h-full animate-view-fade-in">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          <div className="text-center">
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground mx-auto" />
+            {showCheckHint && (
+              <p className="text-xs text-zinc-500 mt-3 animate-fadeIn">
+                If you run into a long spinner, hit refresh — we&apos;re figuring it out still
+              </p>
+            )}
+          </div>
         </div>
       );
     }

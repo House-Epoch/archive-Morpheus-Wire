@@ -133,6 +133,8 @@ class Character(BaseModel):
     tag: str  # e.g., "CHAR_MEI" - canonical format
     name: str
     role: str = ""  # protagonist, antagonist, supporting, love_interest, mentor
+    age: str = ""  # e.g., "30s", "teenager", "elderly", "mid-40s"
+    gender: str = ""  # e.g., "male", "female", "non-binary"
     summary: str = ""  # Brief character overview
     appearance: CharacterAppearance = Field(default_factory=CharacterAppearance)
     psychology: str = ""  # Personality, motivation, emotional tendencies

@@ -3,7 +3,7 @@
 import { useState, useRef } from "react";
 import {
   ArrowLeft, User, MapPin, Package, Upload, Sparkles, Save,
-  Loader2, Images, CheckCircle2, AlertCircle, MinusCircle
+  Loader2, Images, CheckCircle2, AlertCircle, MinusCircle, Trash2, Scan
 } from "lucide-react";
 import * as ScrollArea from "@radix-ui/react-scroll-area";
 import { fetchAPI, fetchAPIFormData, API_BASE_URL, cn } from "@/lib/utils";
@@ -25,6 +25,8 @@ interface WorldEntity {
   relationships?: string[];
   scenes?: number[];
   role?: string;
+  age?: string;
+  gender?: string;
   appearance?: string | CharacterAppearance;
   clothing?: string;
   personality?: string;
@@ -178,6 +180,7 @@ interface EntityDetailViewProps {
   projectId?: string;
   onBack: () => void;
   onRefresh: () => void;
+  onDelete?: (tag: string, name: string) => void;
 }
 
 export function EntityDetailView({
@@ -186,6 +189,7 @@ export function EntityDetailView({
   projectId,
   onBack,
   onRefresh,
+  onDelete,
 }: EntityDetailViewProps) {
   const { addPipelineProcess, updatePipelineProcess } = useAppStore();
   const [entity, setEntity] = useState<WorldEntity>(initialEntity);
@@ -202,6 +206,9 @@ export function EntityDetailView({
   const [isUploading, setIsUploading] = useState(false);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [referenceModalOpen, setReferenceModalOpen] = useState(false);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analyzeResult, setAnalyzeResult] = useState<{ count: number; fields: string[] } | null>(null);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const Icon = getEntityIcon(tabType);
@@ -391,6 +398,45 @@ export function EntityDetailView({
     }
   };
 
+  const handleAnalyzeReference = async () => {
+    if (!projectId || isAnalyzing) return;
+    setIsAnalyzing(true);
+    setAnalyzeResult(null);
+    setAnalyzeError(null);
+
+    try {
+      const response = await fetchAPI<{
+        success: boolean;
+        updated_fields?: Record<string, unknown>;
+        suggestions?: Record<string, unknown>;
+        error?: string;
+      }>(`/api/projects/${projectId}/entities/${entity.tag}/analyze-image`, {
+        method: "POST",
+      });
+
+      if (response.success && response.updated_fields) {
+        const fieldNames = Object.keys(response.updated_fields);
+        setAnalyzeResult({ count: fieldNames.length, fields: fieldNames });
+        // Refresh entity data from server
+        onRefresh();
+        // Also merge updated fields into local entity state so dossier fields update immediately
+        setEntity((prev) => ({ ...prev, ...response.updated_fields } as WorldEntity));
+        setEditedFields({});
+        // Auto-clear success message after 5 seconds
+        setTimeout(() => setAnalyzeResult(null), 5000);
+      } else {
+        setAnalyzeError(response.error || "Analysis failed");
+        setTimeout(() => setAnalyzeError(null), 5000);
+      }
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : "Analysis failed";
+      setAnalyzeError(errMsg);
+      setTimeout(() => setAnalyzeError(null), 5000);
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
   const imageUrl = (() => {
     const url = localImageUrl || entity.imagePath;
     if (!url) return null;
@@ -555,6 +601,36 @@ export function EntityDetailView({
               <Images className="h-4 w-4" />
               Manage References
             </button>
+
+            {/* Analyze Reference — only shown when entity has a reference image */}
+            {(localImageUrl || entity.imagePath) && (
+              <button
+                onClick={handleAnalyzeReference}
+                disabled={isAnalyzing}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-violet-600 hover:bg-violet-700 text-white text-sm rounded-md transition-colors disabled:opacity-50"
+              >
+                {isAnalyzing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Scan className="h-4 w-4" />
+                )}
+                {isAnalyzing ? "Analyzing..." : "Analyze Reference"}
+              </button>
+            )}
+
+            {/* Analyze feedback */}
+            {analyzeResult && (
+              <div className="flex items-center gap-2 px-3 py-2 bg-green-500/10 text-green-400 text-xs rounded-md">
+                <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" />
+                <span>Updated {analyzeResult.count} field{analyzeResult.count !== 1 ? "s" : ""}</span>
+              </div>
+            )}
+            {analyzeError && (
+              <div className="flex items-center gap-2 px-3 py-2 bg-red-500/10 text-red-400 text-xs rounded-md">
+                <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" />
+                <span>{analyzeError}</span>
+              </div>
+            )}
           </div>
 
           {/* Relationships (compact) */}
@@ -614,6 +690,20 @@ export function EntityDetailView({
                     placeholder="One-paragraph character summary..."
                     multiline
                   />
+                  <div className="grid grid-cols-2 gap-4">
+                    <DossierField
+                      label="Age"
+                      value={getFieldValue("age")}
+                      onChange={(v) => updateField("age", v)}
+                      placeholder="e.g. 30s, teenager, elderly"
+                    />
+                    <DossierField
+                      label="Gender"
+                      value={getFieldValue("gender")}
+                      onChange={(v) => updateField("gender", v)}
+                      placeholder="e.g. male, female, non-binary"
+                    />
+                  </div>
                   <DossierField
                     label="Body"
                     value={(editedFields as any)?.['appearance.body'] ?? (typeof entity.appearance === 'object' ? entity.appearance?.body : entity.appearance) ?? ''}
@@ -742,8 +832,17 @@ export function EntityDetailView({
                 </>
               )}
 
-              {/* Bottom Save */}
-              <div className="pt-2 pb-8 flex justify-end border-t border-border">
+              {/* Bottom Save + Delete */}
+              <div className="pt-2 pb-8 flex justify-between border-t border-border">
+                {onDelete ? (
+                  <button
+                    onClick={() => onDelete(entity.tag, entity.name)}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-md font-medium text-sm bg-red-600/10 text-red-500 hover:bg-red-600/20 transition-all"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Delete Entity
+                  </button>
+                ) : <div />}
                 <button
                   onClick={saveChanges}
                   disabled={isSaving || !hasChanges}

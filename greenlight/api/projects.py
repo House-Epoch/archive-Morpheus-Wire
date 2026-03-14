@@ -14,7 +14,7 @@ from uuid import uuid4
 import logging
 import traceback
 
-from fastapi import APIRouter, Depends, HTTPException, File, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, File, UploadFile
 from pydantic import BaseModel
 
 from greenlight.core.auth import get_current_user, UserContext
@@ -22,6 +22,7 @@ from greenlight.core.dal import AsyncDAL
 from greenlight.core.supabase_client import get_user_client, get_admin_client
 from greenlight.core.storage_service import StorageService
 from greenlight.core.pipeline_context import PipelineContext
+from greenlight.core.vision import analyze_reference_image, merge_analysis_into_entity
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -150,6 +151,79 @@ async def _require_project(dal: AsyncDAL, project_id: str, user_id: str) -> dict
     if not project or project.get("user_id") != user_id:
         raise HTTPException(status_code=404, detail="Project not found")
     return project
+
+
+async def _run_image_analysis_background(
+    project_id: str,
+    tag: str,
+    image_bytes: bytes,
+    access_token: str,
+) -> None:
+    """Background task: analyze uploaded reference image and merge into entity dossier.
+
+    Runs vision analysis, then merges results into the entity's world config
+    fields — only populating empty/missing fields, never overwriting user data.
+    """
+    try:
+        dal = AsyncDAL(get_user_client(access_token))
+        config = await dal.get_world_config(project_id)
+
+        # Find the entity and determine its type
+        entity = None
+        entity_type = None
+        entity_category = None
+        for etype, key in [("character", "characters"), ("location", "locations"), ("prop", "props")]:
+            for ent in config.get(key, []):
+                if ent.get("tag") == tag:
+                    entity = ent
+                    entity_type = etype
+                    entity_category = key
+                    break
+            if entity:
+                break
+
+        if not entity or not entity_type:
+            logger.warning("Image analysis skipped: entity %s not found in world config", tag)
+            return
+
+        # Run vision analysis
+        suggestions = await analyze_reference_image(
+            image_bytes=image_bytes,
+            entity_tag=tag,
+            entity_type=entity_type,
+            existing_entity=entity,
+        )
+
+        if not suggestions:
+            logger.info("Vision analysis returned no suggestions for %s", tag)
+            return
+
+        # Re-fetch config to get the latest state (avoid stale writes)
+        config = await dal.get_world_config(project_id)
+        for ent in config.get(entity_category, []):
+            if ent.get("tag") == tag:
+                entity = ent
+                break
+
+        # Merge suggestions into entity, only filling empty fields
+        updated_fields = merge_analysis_into_entity(entity, suggestions)
+
+        if updated_fields:
+            # Strip computed imagePaths before saving
+            for cat in ["characters", "locations", "props"]:
+                for ent in config.get(cat, []):
+                    ent.pop("imagePath", None)
+            await dal.save_world_config(project_id, config)
+            logger.info(
+                "Vision analysis updated %d fields for %s: %s",
+                len(updated_fields), tag, list(updated_fields.keys()),
+            )
+        else:
+            logger.info("Vision analysis: all suggested fields already populated for %s", tag)
+
+    except Exception:
+        # Never let background task crash propagate — the upload already succeeded
+        logger.error("Background image analysis failed for %s/%s: %s", project_id, tag, traceback.format_exc())
 
 
 # =============================================================================
@@ -286,6 +360,47 @@ async def update_entity(
         raise HTTPException(status_code=404, detail=f"Entity '{tag}' not found")
 
     return {"success": True, "updated_fields": list(body.keys())}
+
+
+@router.delete("/{project_id}/entities/{tag}")
+async def delete_entity(
+    project_id: str,
+    tag: str,
+    user: UserContext = Depends(get_current_user),
+) -> dict:
+    """Delete an entity from the world config and clean up its reference images.
+
+    Removes the entity from whichever category it belongs to (characters,
+    locations, or props) and deletes all associated reference images from
+    the reference-images storage bucket.
+    """
+    dal = _get_dal(user)
+    await _require_project(dal, project_id, user.user_id)
+
+    # Remove entity from world config
+    success = await dal.delete_entity(project_id, tag)
+    if not success:
+        raise HTTPException(status_code=404, detail=f"Entity '{tag}' not found")
+
+    # Clean up reference images in storage
+    deleted_count = 0
+    try:
+        storage = _get_storage()
+        all_files = await asyncio.to_thread(storage.list_files, "references", project_id)
+        tag_lower = tag.lower()
+        matching = [
+            f for f in all_files
+            if f.lower() == f"{tag_lower}.png" or f.lower().startswith(f"{tag_lower}_")
+        ]
+        for filename in matching:
+            await asyncio.to_thread(
+                storage.delete_image, "references", f"{project_id}/{filename}"
+            )
+            deleted_count += 1
+    except Exception as e:
+        logger.warning("Failed to clean up reference images for %s: %s", tag, e)
+
+    return {"success": True, "deleted": tag, "references_removed": deleted_count}
 
 
 @router.patch("/{project_id}/world/context/{field}")
@@ -457,6 +572,7 @@ async def regenerate_frame(
 @router.post("/{project_id}/references/upload")
 async def upload_reference(
     project_id: str,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     tag: str = "",
     user: UserContext = Depends(get_current_user),
@@ -556,6 +672,15 @@ async def upload_reference(
             await dal.save_world_config(project_id, config)
         except Exception as cfg_err:
             logger.warning("Failed to update world config after upload: %s", cfg_err)
+
+        # Fire off background vision analysis to auto-populate empty dossier fields
+        background_tasks.add_task(
+            _run_image_analysis_background,
+            project_id=project_id,
+            tag=tag,
+            image_bytes=png_bytes,
+            access_token=user.access_token,
+        )
 
         return {
             "success": True,
@@ -730,6 +855,109 @@ async def label_all_references(
         return {"success": False, "error": str(e)}
     finally:
         await ctx.cleanup()
+
+
+@router.post("/{project_id}/entities/{tag}/analyze-image")
+async def analyze_entity_image(
+    project_id: str,
+    tag: str,
+    user: UserContext = Depends(get_current_user),
+) -> dict:
+    """Manually trigger vision analysis of an entity's key reference image.
+
+    Downloads the entity's current key reference image from Supabase Storage,
+    runs vision analysis, and merges results into the entity's dossier fields
+    (only filling empty/missing fields).
+    """
+    dal = _get_dal(user)
+    await _require_project(dal, project_id, user.user_id)
+
+    # Find the entity and its type
+    config = await dal.get_world_config(project_id)
+    entity = None
+    entity_type = None
+    entity_category = None
+    for etype, key in [("character", "characters"), ("location", "locations"), ("prop", "props")]:
+        for ent in config.get(key, []):
+            if ent.get("tag") == tag:
+                entity = ent
+                entity_type = etype
+                entity_category = key
+                break
+        if entity:
+            break
+
+    if not entity or not entity_type:
+        raise HTTPException(status_code=404, detail=f"Entity '{tag}' not found")
+
+    # Resolve the reference image file
+    storage = _get_storage()
+    all_files = await asyncio.to_thread(storage.list_files, "references", project_id)
+
+    key_ref = entity.get("keyReference", "")
+    tag_lower = tag.lower()
+    resolved_file = None
+
+    if key_ref and key_ref in set(all_files):
+        resolved_file = key_ref
+    else:
+        for f in all_files:
+            fl = f.lower()
+            if fl == f"{tag_lower}.png" or fl.startswith(f"{tag_lower}_"):
+                resolved_file = f
+                break
+
+    if not resolved_file:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No reference image found for entity '{tag}'. Upload one first.",
+        )
+
+    # Download the image bytes
+    try:
+        image_bytes = await asyncio.to_thread(
+            storage.download_image, "references", f"{project_id}/{resolved_file}"
+        )
+    except Exception as e:
+        logger.error("Failed to download reference for %s: %s", tag, e)
+        raise HTTPException(status_code=500, detail="Failed to download reference image")
+
+    # Run vision analysis
+    try:
+        suggestions = await analyze_reference_image(
+            image_bytes=image_bytes,
+            entity_tag=tag,
+            entity_type=entity_type,
+            existing_entity=entity,
+        )
+    except Exception as e:
+        logger.error("Vision analysis failed for %s: %s", tag, e)
+        raise HTTPException(status_code=500, detail=f"Vision analysis failed: {e}")
+
+    if not suggestions:
+        return {"success": True, "message": "Analysis returned no suggestions", "updated_fields": []}
+
+    # Re-fetch config, merge, save
+    config = await dal.get_world_config(project_id)
+    for ent in config.get(entity_category, []):
+        if ent.get("tag") == tag:
+            entity = ent
+            break
+
+    updated_fields = merge_analysis_into_entity(entity, suggestions)
+
+    if updated_fields:
+        for cat in ["characters", "locations", "props"]:
+            for ent in config.get(cat, []):
+                ent.pop("imagePath", None)
+        await dal.save_world_config(project_id, config)
+
+    return {
+        "success": True,
+        "message": f"Analyzed image for {tag}",
+        "suggestions": suggestions,
+        "updated_fields": list(updated_fields.keys()),
+    }
 
 
 @router.post("/{project_id}/references/generate")

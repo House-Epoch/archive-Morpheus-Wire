@@ -287,6 +287,45 @@ class DAL:
         self.save_world_config(project_id, config)
         return True
 
+    def delete_entity(self, project_id: str, tag: str) -> bool:
+        """Remove an entity from the world config by tag. Returns False if not found."""
+        config = self.get_world_config(project_id)
+
+        found = False
+        for entity_type in ["characters", "locations", "props"]:
+            entities = config.get(entity_type, [])
+            original_len = len(entities)
+            config[entity_type] = [e for e in entities if e.get("tag") != tag]
+            if len(config[entity_type]) < original_len:
+                found = True
+                break
+
+        if not found:
+            return False
+
+        # Remove imagePath before saving (it's computed on read)
+        for entity_type in ["characters", "locations", "props"]:
+            for entity in config.get(entity_type, []):
+                entity.pop("imagePath", None)
+
+        self.save_world_config(project_id, config)
+        return True
+
+    def delete_entity_references(self, project_id: str, tag: str) -> int:
+        """Delete all reference images for an entity tag. Returns count deleted."""
+        ref_files = self._admin_storage.list_files("references", project_id)
+        tag_lower = tag.lower()
+        matching = [
+            f for f in ref_files
+            if f.lower() == f"{tag_lower}.png" or f.lower().startswith(f"{tag_lower}_")
+        ]
+
+        if matching:
+            for filename in matching:
+                self._admin_storage.delete_image("references", f"{project_id}/{filename}")
+
+        return len(matching)
+
     def update_world_context_field(self, project_id: str, field_key: str, value: str) -> bool:
         """Update a single world context field."""
         config = self.get_world_config(project_id)

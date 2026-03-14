@@ -544,11 +544,16 @@ Generate the {field_name.replace('_', ' ')} for this story world."""
             # Extract character-specific context from full story
             char_context = self._extract_character_context(char_name, source_text)
 
+            char_age = char_data.get("age", "")
+            char_gender = char_data.get("gender", "")
+
             for field_name in field_names:
                 system_prompt = CHARACTER_FIELD_PROMPTS[field_name]
+                age_line = f"\nAGE: {char_age}" if char_age else ""
+                gender_line = f"\nGENDER: {char_gender}" if char_gender else ""
                 user_prompt = f"""CHARACTER: {char_name}
 TAG: {char_tag}
-ROLE: {char_data.get('role_hint', 'supporting')}
+ROLE: {char_data.get('role_hint', 'supporting')}{age_line}{gender_line}
 
 {world_context_str}
 
@@ -588,6 +593,8 @@ Generate the {field_name} for this character."""
                 tag=char_tag,
                 name=char_name,
                 role=char_data.get("role_hint", "supporting"),
+                age=char_data.get("age", ""),
+                gender=char_data.get("gender", ""),
                 summary=field_values.get("summary", ""),
                 appearance=appearance,
                 psychology=field_values.get("psychology", ""),
