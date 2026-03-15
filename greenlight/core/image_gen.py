@@ -271,10 +271,23 @@ class ImageGenerator:
             }
             input_data["height"] = aspect_to_height.get(aspect, 528)
         elif request.model == ImageModel.P_IMAGE:
-            # P-Image: use aspect_ratio and height params
-            # Default reference output: 3:5 at 768px height
-            input_data["aspect_ratio"] = aspect
-            input_data["height"] = 768
+            # P-Image: supported ratios are 1:1,16:9,9:16,4:3,3:4,3:2,2:3,custom
+            # For 3:5 references we use custom with explicit dimensions
+            # 3:5 at 768px height → width = 768*3/5 = 460.8 → 464 (nearest mult of 16)
+            native_ratios = {"1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"}
+            if aspect in native_ratios:
+                input_data["aspect_ratio"] = aspect
+            else:
+                # Custom dimensions for non-native ratios (e.g. 3:5)
+                parts = aspect.split(":")
+                w_ratio, h_ratio = int(parts[0]), int(parts[1])
+                height = 768
+                width = int(height * w_ratio / h_ratio)
+                # Round to nearest multiple of 16
+                width = ((width + 8) // 16) * 16
+                input_data["aspect_ratio"] = "custom"
+                input_data["width"] = width
+                input_data["height"] = height
         else:
             # All other Replicate models use aspect_ratio param
             input_data["aspect_ratio"] = aspect
@@ -316,9 +329,6 @@ class ImageGenerator:
                 max_refs = 8
                 ref_param = "input_images"
             elif request.model == ImageModel.P_IMAGE_EDIT:
-                max_refs = 8
-                ref_param = "reference_images"
-            elif request.model == ImageModel.P_IMAGE:
                 max_refs = 8
                 ref_param = "reference_images"
             else:
