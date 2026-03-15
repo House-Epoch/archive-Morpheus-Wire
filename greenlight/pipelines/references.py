@@ -457,7 +457,7 @@ class ReferencesPipeline:
                 self._progress(1.0)
                 return {"success": True, "generated": 0, "skipped": skipped, "failed": 0, "total_entities": total_entities}
 
-            max_concurrent = 5
+            max_concurrent = 20
             sem = asyncio.Semaphore(max_concurrent)
             generated = 0
             failed = 0
