@@ -32,6 +32,7 @@ class ImageModel(str, Enum):
     P_IMAGE_EDIT = "p_image_edit"  # P-Image-Edit - Fast editing
     FLUX_1_1_PRO = "flux_1_1_pro"  # FLUX 1.1 Pro - Flagship
     Z_IMAGE_TURBO = "z_image_turbo"  # Pruna AI Z-Image-Turbo - Fast, quality
+    P_IMAGE = "p_image"  # Pruna AI P-Image - Quality generation
 
     # Google/Gemini
     NANO_BANANA = "nano_banana"  # Gemini Flash Image
@@ -52,6 +53,7 @@ MODEL_PROVIDERS = {
     ImageModel.P_IMAGE_EDIT: "replicate",
     ImageModel.FLUX_1_1_PRO: "replicate",
     ImageModel.Z_IMAGE_TURBO: "replicate",
+    ImageModel.P_IMAGE: "replicate",
     ImageModel.NANO_BANANA: "replicate",
     ImageModel.NANO_BANANA_PRO: "replicate",
     ImageModel.GROK_IMAGINE: "xai",
@@ -66,6 +68,7 @@ REPLICATE_MODELS = {
     ImageModel.P_IMAGE_EDIT: "prunaai/p-image-edit",
     ImageModel.FLUX_1_1_PRO: "black-forest-labs/flux-1.1-pro",
     ImageModel.Z_IMAGE_TURBO: "prunaai/z-image-turbo",
+    ImageModel.P_IMAGE: "prunaai/p-image",
     ImageModel.NANO_BANANA: "google/nano-banana-2",
     ImageModel.NANO_BANANA_PRO: "google/nano-banana-pro",  # Nano Banana Pro via Replicate
     ImageModel.SDXL: "stability-ai/sdxl:latest",
@@ -267,6 +270,11 @@ class ImageGenerator:
                 "3:4": 816,   # 608x816 ≈ 0.50 MP
             }
             input_data["height"] = aspect_to_height.get(aspect, 528)
+        elif request.model == ImageModel.P_IMAGE:
+            # P-Image: use aspect_ratio and height params
+            # Default reference output: 3:5 at 768px height
+            input_data["aspect_ratio"] = aspect
+            input_data["height"] = 768
         else:
             # All other Replicate models use aspect_ratio param
             input_data["aspect_ratio"] = aspect
@@ -308,6 +316,9 @@ class ImageGenerator:
                 max_refs = 8
                 ref_param = "input_images"
             elif request.model == ImageModel.P_IMAGE_EDIT:
+                max_refs = 8
+                ref_param = "reference_images"
+            elif request.model == ImageModel.P_IMAGE:
                 max_refs = 8
                 ref_param = "reference_images"
             else:

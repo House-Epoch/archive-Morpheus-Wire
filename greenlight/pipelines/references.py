@@ -316,7 +316,7 @@ class ReferencesPipeline:
     def __init__(
         self,
         project_path: Path,
-        image_model: str = "flux_2_pro",
+        image_model: str = "p_image",
         entity_filter: Optional[list[str]] = None,  # Generate only specific tags
         log_callback: Optional[Callable[[str], None]] = None,
         stage_callback: Optional[Callable[[str, str, Optional[str]], None]] = None,
@@ -338,6 +338,7 @@ class ReferencesPipeline:
             "seedream": ImageModel.SEEDREAM,
             "flux_2_pro": ImageModel.FLUX_2_PRO,
             "p_image_edit": ImageModel.P_IMAGE_EDIT,
+            "p_image": ImageModel.P_IMAGE,
             "z_image_turbo": ImageModel.Z_IMAGE_TURBO,
             "nano_banana": ImageModel.NANO_BANANA,
             "nano_banana_pro": ImageModel.NANO_BANANA_PRO,
@@ -471,7 +472,7 @@ class ReferencesPipeline:
                         prompt=task["prompt"],
                         model=self.image_model,
                         output_path=task["path"],
-                        aspect_ratio="9:16",
+                        aspect_ratio="3:5",
                         prefix_type="none",
                     ))
 
@@ -557,7 +558,7 @@ class ReferencesPipeline:
                 media_style_prompt=media_style_prompt,
                 style_notes=style_notes,
             )
-            aspect = "9:16"
+            aspect = "3:5"
         elif entity_type == "location":
             prompt = LOCATION_REF_PROMPT.format(
                 name=name,
@@ -565,7 +566,7 @@ class ReferencesPipeline:
                 media_style_prompt=media_style_prompt,
                 style_notes=style_notes,
             )
-            aspect = "9:16"
+            aspect = "3:5"
         else:  # prop
             prompt = PROP_REF_PROMPT.format(
                 name=name,
@@ -573,7 +574,7 @@ class ReferencesPipeline:
                 media_style_prompt=media_style_prompt,
                 style_notes=style_notes,
             )
-            aspect = "9:16"
+            aspect = "3:5"
 
         result = await self.generator.generate(ImageRequest(
             prompt=prompt,

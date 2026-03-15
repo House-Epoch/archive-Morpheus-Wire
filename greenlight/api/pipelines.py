@@ -367,14 +367,14 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
                 "run_auto_references_task",
                 request.project_id,
                 request.visual_style,
-                "flux_2_pro",
+                "p_image",
             )
             if not enqueued:
                 try:
                     task = asyncio.create_task(_auto_generate_references(
                         project_id=request.project_id,
                         visual_style=request.visual_style,
-                        image_model="flux_2_pro",
+                        image_model="p_image",
                     ))
                     _background_tasks.add(task)
                     task.add_done_callback(_background_tasks.discard)
@@ -514,7 +514,7 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
 
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
-            image_model="flux_2_pro",
+            image_model="p_image",
             entity_filter=request.entity_filter,
             log_callback=lambda msg: _add_log(run_id, msg),
             stage_callback=lambda name, status, msg=None: _set_stage(run_id, name, status, msg),
