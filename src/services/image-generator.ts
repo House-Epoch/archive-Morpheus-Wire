@@ -134,11 +134,13 @@ export async function generateEntityPortrait(
   if (refModel.promptStyle === 'glyph') {
     // ── Glyph prompt path (for models that use legend image input) ──
     const glyphParts: string[] = [];
-    const appearanceKeys = [
-      'appearance', 'body', 'head_face', 'hair', 'clothing',
-      'build', 'skin', 'distinguishing_features',
-    ];
-    for (const key of appearanceKeys) {
+    const glyphKeyMap: Record<string, string[]> = {
+      character: ['appearance', 'body', 'head_face', 'hair', 'clothing', 'build', 'skin', 'distinguishing_features'],
+      location: ['atmosphere', 'architecture', 'props'],
+      prop: ['appearance', 'material', 'function'],
+    };
+    const keys = glyphKeyMap[entity.entityType] ?? Object.keys(fields);
+    for (const key of keys) {
       if (fields[key]) glyphParts.push(fields[key]);
     }
     const glyphFragment = glyphParts.join(', ');
@@ -168,24 +170,45 @@ export async function generateEntityPortrait(
 
   if (entity.entityType === 'character') {
     descParts.push('character reference portrait, medium close-up shot, eye-level angle');
+    if (fields.appearance) descParts.push(fields.appearance);
+    if (fields.body) descParts.push(fields.body);
+    if (fields.head_face) descParts.push(fields.head_face);
+    if (fields.hair) descParts.push(fields.hair);
+    if (fields.skin) descParts.push(fields.skin);
+    if (fields.build) descParts.push(fields.build);
+    if (fields.clothing) descParts.push(fields.clothing);
+    if (fields.distinguishing_features) descParts.push(fields.distinguishing_features);
+    descParts.push(`character named ${entity.name}`);
   } else if (entity.entityType === 'location') {
-    descParts.push('establishing wide shot, location reference');
+    descParts.push('cinematic establishing wide shot, location reference, empty scene with no people');
+    if (fields.atmosphere) descParts.push(fields.atmosphere);
+    if (fields.architecture) descParts.push(fields.architecture);
+    if (fields.props) descParts.push(fields.props);
+    descParts.push(`location: ${entity.name}`);
+    descParts.push('no people, no figures, no characters, no humans visible');
+  } else if (entity.entityType === 'prop') {
+    descParts.push('product photography, isolated object on neutral background, studio lighting');
+    if (fields.appearance) descParts.push(fields.appearance);
+    if (fields.material) descParts.push(fields.material);
+    if (fields.function) descParts.push(fields.function);
+    descParts.push(`object: ${entity.name}`);
+    descParts.push('no people, no hands, no figures, no characters visible');
   } else {
     descParts.push('reference image');
+    // Generic fallback — pull any available fields
+    for (const [, val] of Object.entries(fields)) {
+      if (val) descParts.push(val);
+    }
+    descParts.push(entity.name);
   }
 
-  if (fields.appearance) descParts.push(fields.appearance);
-  if (fields.body) descParts.push(fields.body);
-  if (fields.head_face) descParts.push(fields.head_face);
-  if (fields.hair) descParts.push(fields.hair);
-  if (fields.skin) descParts.push(fields.skin);
-  if (fields.build) descParts.push(fields.build);
-  if (fields.clothing) descParts.push(fields.clothing);
-  if (fields.distinguishing_features) descParts.push(fields.distinguishing_features);
-  descParts.push(`character named ${entity.name}`);
+  // Strip people-related words that may have leaked from enrichment
+  const PEOPLE_FILTER = /\b(he |she |his |her |they |their |him |man |woman |person |people |figure|character|wearing a |dressed in )/gi;
 
-  prompt = descParts.filter(Boolean).join(', ') +
-    ', no text, no watermark, no words, no writing visible in image';
+  prompt = descParts.filter(Boolean).join(', ')
+    .replace(entity.entityType !== 'character' ? PEOPLE_FILTER : /(?!)/g, '')
+    .replace(/,\s*,/g, ',').replace(/\s{2,}/g, ' ').trim()
+    + ', no text, no watermark, no words, no writing visible in image';
 
   const result = await callReferenceModel(prompt);
 
