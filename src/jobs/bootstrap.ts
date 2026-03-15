@@ -1,7 +1,23 @@
+/**
+ * Bootstrap Pipeline — the core ingestion + enrichment engine for Lucid Lines.
+ *
+ * Pipeline Architecture:
+ *   Phase 1: ingest → extract_entities → awaiting_confirmation (user gate)
+ *   Phase 2: extract_points → world_context → threading → glyphing → complete
+ *   Post:    image_generation (fire-and-forget after enrichment)
+ *            aftereffects (grain summaries → coarse summary bubbling)
+ *
+ * Handlers:
+ *   handleBootstrapPhase1 — Phase 1 (BullMQ job name: 'bootstrap-phase1')
+ *   handleBootstrapPhase2 — Phase 2 (BullMQ job name: 'bootstrap-phase2')
+ *   handleRerun           — Selective stage re-run (BullMQ job name: 'rerun')
+ *   handleBootstrap       — Legacy single-pass (fallback for unknown job names)
+ *
+ * Stage functions are exported for direct use in re-runs and testing.
+ */
 import type { Job as BullJob } from 'bullmq';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, and, inArray } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { and } from 'drizzle-orm';
 import {
   jobs,
   sources,
@@ -83,6 +99,7 @@ import { fastExtractEntities } from '../context_engine/extraction/fast-extract.j
 import { generateEntityPortrait, generateProjectCover } from '../services/image-generator.js';
 import { fullSync } from '../services/enrichment-sync.js';
 
+/** Job payload for Phase 1 (ingest + entity extraction) and legacy bootstrap. */
 interface BootstrapData {
   sourceId: string;
   jobId: string;
@@ -90,11 +107,13 @@ interface BootstrapData {
   projectTitle?: string;
 }
 
+/** Job payload for Phase 2 (points + enrichment + threading + glyphing). */
 interface BootstrapPhase2Data extends BootstrapData {
   /** Entity IDs confirmed by the user (already in DB). */
   entityIds: string[];
 }
 
+/** Legacy stage weights — used only by handleBootstrap (single-pass, no confirmation gate). */
 const STAGES: { name: BootstrapStage; weight: number }[] = [
   { name: 'ingest', weight: 10 },
   { name: 'extract_entities', weight: 25 },
@@ -104,11 +123,13 @@ const STAGES: { name: BootstrapStage; weight: number }[] = [
   { name: 'glyphing', weight: 10 },
 ];
 
+/** Phase 1 weights — ingest + entity extraction → awaiting_confirmation. */
 const PHASE1_STAGES: { name: BootstrapStage; weight: number }[] = [
   { name: 'ingest', weight: 40 },
   { name: 'extract_entities', weight: 60 },
 ];
 
+/** Phase 2 weights — points + enrichment + threading + glyphing → complete. */
 const PHASE2_STAGES: { name: BootstrapStage; weight: number }[] = [
   { name: 'extract_points', weight: 25 },
   { name: 'world_context', weight: 25 },
@@ -154,26 +175,15 @@ async function updateJobProgress(
     .where(eq(jobs.id, jobId));
 }
 
-/** Map scene-parser SceneFrame fields to auto-prompter SceneFrame shape. */
-function toAutoPrompterScene(sf: SceneFrame) {
-  return {
-    sceneNumber: sf.scene_number,
-    sceneHeading: sf.scene_heading,
-    intExt: sf.int_ext,
-    location: sf.location,
-    timeOfDay: sf.time_of_day,
-    actionDescription: sf.action_description,
-    charactersPresent: sf.characters_present,
-    dialogueLines: sf.dialogue_lines.map((dl) => ({
-      character: dl.character,
-      text: dl.text,
-    })),
-    moodKeywords: sf.mood_keywords,
-  };
-}
-
 // ─── Stage 1: Ingest ─────────────────────────────────────────────────────────
 
+/**
+ * Stage 1: Ingest — reads source text, normalizes formatting, parses into scenes.
+ *
+ * @param sourceId - UUID of the source document in the DB
+ * @param logger   - Pipeline logger instance for structured logging
+ * @returns Parsed format, scene frames, raw text, and behavior hints from the linter
+ */
 export async function stageIngest(
   sourceId: string,
   logger: PipelineLogger,
@@ -223,12 +233,28 @@ export async function stageIngest(
 
 // ─── Stage 2: Extract Entities ───────────────────────────────────────────────
 
+/** Lightweight entity record used throughout the pipeline stages. */
 interface EntityDbRecord {
   id: string;
   name: string;
+  /** One of: character, location, faction, prop, world */
   entityType: string;
 }
 
+/**
+ * Stage 2: Extract Entities — identifies characters, locations, factions, and props from parsed scenes.
+ *
+ * Uses the fast SP1 extraction path (script-parser heuristics, no LLM).
+ * Persists entity rows + evidence to DB, then creates prop entities from possessive patterns.
+ *
+ * @param sourceId      - UUID of the source document
+ * @param scenes        - Parsed scene frames from stageIngest
+ * @param rawText       - Original source text
+ * @param projectTitle  - Project name (used for filtering false-positive entities)
+ * @param logger        - Pipeline logger
+ * @param behaviorHints - Optional behavior hints from the linter (possessives, dialogue counts)
+ * @returns Array of persisted entity records (id, name, entityType)
+ */
 async function stageExtractEntities(
   sourceId: string,
   scenes: SceneFrame[],
@@ -489,6 +515,12 @@ async function stageExtractEntities(
 
 // ─── Stage 3: Extract Points ─────────────────────────────────────────────────
 
+/**
+ * Lightweight point record used throughout the pipeline stages.
+ *
+ * Grain levels: 1 = Scene, 2 = Beat, 3 = Frame (null for coarse points).
+ * Coarse levels: 3 = CP3 (project), 2 = CP2 (act/season), 1 = CP1 (episode/sequence).
+ */
 interface PointDbRecord {
   id: string;
   pointClass: 'coarse' | 'grain';
@@ -500,6 +532,19 @@ interface PointDbRecord {
   prose: string | null;
 }
 
+/**
+ * Stage 3: Extract Points — builds the hierarchical point structure from scenes.
+ *
+ * Creates: CP3 root → G1 scenes → G2 beats → G3 frames.
+ * Links characters to scene/beat points. Persists frame components (action, dialogue, signals).
+ * Wipes existing points first to prevent duplicates on re-run.
+ *
+ * @param sourceId      - UUID of the source document
+ * @param scenes        - Parsed scene frames
+ * @param entityRecords - Confirmed entity records for character linking
+ * @param logger        - Pipeline logger
+ * @returns Array of all created point records
+ */
 export async function stageExtractPoints(
   sourceId: string,
   scenes: SceneFrame[],
@@ -809,6 +854,21 @@ function extractBeatSummary(prose: string, maxChars = 200): string {
 
 // ─── Stage 4: World Context ──────────────────────────────────────────────────
 
+/**
+ * Stage 4: World Context — LLM-powered entity enrichment + world-building.
+ *
+ * 1. Extracts entity profiles from raw text (pure TS, no LLM)
+ * 2. Builds world context via Grok (era, biome, mood, architecture, etc.)
+ * 3. Synthesizes per-entity structured fields via Grok (appearance, clothing, etc.)
+ * 4. Persists world context, entity fields, faction links, and glyph mappings to DB
+ *
+ * @param sourceId       - UUID of the source document
+ * @param scenes         - Parsed scene frames
+ * @param rawText        - Original source text
+ * @param entityRecords  - Confirmed entity records (filters enrichment to these only)
+ * @param logger         - Pipeline logger
+ * @param onSubProgress  - Optional callback for mid-stage progress updates (0.0–1.0)
+ */
 async function stageWorldContext(
   sourceId: string,
   scenes: SceneFrame[],
@@ -997,6 +1057,18 @@ async function stageWorldContext(
 
 // ─── Stage 5: Threading ──────────────────────────────────────────────────────
 
+/**
+ * Stage 5: Threading — builds narrative threads (character arcs, plot lines).
+ *
+ * Creates thread rows and links them to points via thread_points junction table.
+ * Each thread tracks intensity across the story's point timeline.
+ *
+ * @param sourceId      - UUID of the source document
+ * @param scenes        - Parsed scene frames
+ * @param entityRecords - Confirmed entity records
+ * @param pointRecords  - Point records from stageExtractPoints
+ * @param logger        - Pipeline logger
+ */
 export async function stageThreading(
   sourceId: string,
   scenes: SceneFrame[],
@@ -1130,6 +1202,18 @@ export async function stageThreading(
 
 // ─── Stage 6: Glyphing ──────────────────────────────────────────────────────
 
+/**
+ * Stage 6: Glyphing — maps enriched entity fields and scene signals to glyph tokens.
+ *
+ * Resolves field values to glyph IDs using the glyph library matcher.
+ * Persists entity_glyphs and point_glyphs junction rows.
+ *
+ * @param sourceId      - UUID of the source document
+ * @param scenes        - Parsed scene frames
+ * @param entityRecords - Confirmed entity records
+ * @param pointRecords  - Point records from stageExtractPoints
+ * @param logger        - Pipeline logger
+ */
 async function stageGlyphing(
   sourceId: string,
   scenes: SceneFrame[],
@@ -1549,8 +1633,20 @@ async function stageGlyphing(
   }
 }
 
-// ─── Stage 7: Image Generation ───────────────────────────────────────────────
+// ─── Stage 7: Image Generation (fire-and-forget, post-enrichment) ───────────
 
+/**
+ * Stage 7: Image Generation — generates entity portraits + project cover.
+ *
+ * Runs as fire-and-forget after world_context enrichment completes (fields must be in DB).
+ * Skips entities without enriched fields. Failures are logged but never block the pipeline.
+ *
+ * @param sourceId      - UUID of the source document
+ * @param projectId     - UUID of the project (for cover generation)
+ * @param jobId         - UUID of the job (for progress updates)
+ * @param entityRecords - Confirmed entity records
+ * @param logger        - Pipeline logger
+ */
 async function stageImageGeneration(
   sourceId: string,
   projectId: string,
@@ -1637,8 +1733,12 @@ async function stageImageGeneration(
   });
 }
 
-// ─── Main Handler (legacy — single phase) ────────────────────────────────────
+// ─── Main Handler (legacy — single phase, no confirmation gate) ──────────────
 
+/**
+ * Legacy handler — runs all stages in a single pass without entity confirmation.
+ * Kept as fallback for unknown job names. New pipelines use Phase 1 + Phase 2.
+ */
 export async function handleBootstrap(bullJob: BullJob<BootstrapData>): Promise<void> {
   const { sourceId, jobId, projectId, projectTitle } = bullJob.data;
   const logger = new PipelineLogger(jobId);
@@ -1741,8 +1841,14 @@ export async function handleBootstrap(bullJob: BullJob<BootstrapData>): Promise<
   }
 }
 
-// ─── Phase 1 Handler (Ingest + Extract Entities → Pause) ─────────────────────
+// ─── Phase 1 Handler (Ingest + Extract Entities → awaiting_confirmation) ─────
 
+/**
+ * Phase 1: Ingest source text → extract entities → pause for user confirmation.
+ *
+ * Pipeline flow: ingest → extract_entities → set job status to 'awaiting_confirmation'.
+ * User reviews entities on the frontend, then POST /jobs/:id/confirm-entities triggers Phase 2.
+ */
 export async function handleBootstrapPhase1(bullJob: BullJob<BootstrapData>): Promise<void> {
   const { sourceId, jobId, projectId, projectTitle } = bullJob.data;
   const logger = new PipelineLogger(jobId);
@@ -1850,8 +1956,14 @@ export async function handleBootstrapPhase1(bullJob: BullJob<BootstrapData>): Pr
   }
 }
 
-// ─── Phase 2 Handler (Points + World Context + Threading + Glyphing) ─────────
+// ─── Phase 2 Handler (Points + Enrichment + Threading + Glyphing) ────────────
 
+/**
+ * Phase 2: Build point hierarchy → enrich entities via LLM → thread narrative arcs → map glyphs.
+ *
+ * Pipeline flow: extract_points → world_context (+ fire-and-forget image gen) → threading → glyphing → complete.
+ * Triggered after user confirms entities. Aftereffects (summaries) run post-completion.
+ */
 export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data>): Promise<void> {
   const { sourceId, jobId, projectId, entityIds } = bullJob.data;
   const logger = new PipelineLogger(jobId);
@@ -2055,6 +2167,13 @@ async function entityHasPortrait(entityId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/**
+ * Selective Re-run — re-executes specific pipeline stages without full bootstrap.
+ *
+ * Stages: extract | enrich | points | world | threads | glyphs | images | all.
+ * Loads existing entities/points from DB. Skips image gen for entities that already have portraits
+ * unless force=true.
+ */
 export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
   const { sourceId, jobId, projectId, stages, force } = bullJob.data;
   const logger = new PipelineLogger(jobId);
