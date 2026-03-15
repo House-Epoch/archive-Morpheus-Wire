@@ -92,12 +92,15 @@ async def generate_storyboard(
                     "characters": ip.get("subjects", []),
                     "location": graph_scene.get("location", ""),
                     "notes": f"Frame: {ip.get('frame_id', '')}",
+                    "dialogue": None,
                 }
-                # Add caption from scene graph frame action
+                # Add caption + dialogue from scene graph frame
                 for gf in graph_scene.get("frames", []):
                     if gf.get("id") and ip.get("frame_id", "").startswith(gf["id"]):
                         frame["caption"] = gf.get("action", frame["caption"])
                         frame["beat"] = gf.get("action", "")
+                        if gf.get("dialogue"):
+                            frame["dialogue"] = gf["dialogue"]
                         break
                 frames.append(frame)
 

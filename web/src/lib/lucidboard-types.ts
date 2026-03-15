@@ -16,7 +16,7 @@ export interface FormatConfig {
 export const FORMAT_CONFIGS: Record<string, FormatConfig> = {
   storyboard: {
     format: "storyboard",
-    layers: ["IMAGE"],
+    layers: ["IMAGE", "DIALOGUE"],
     aspectRatio: "16:9",
     cardLabel: "Frame",
     groupLabel: "Scene",
@@ -129,6 +129,7 @@ export interface RawStoryboardFrame {
   location: string;
   notes?: string;
   beat?: string;
+  dialogue?: string;
   image_url?: string;
   generated_at?: string;
   model_used?: string;
