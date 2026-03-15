@@ -23,6 +23,7 @@ import {
   threadPoints,
 } from '../db/schema.js';
 import type { BootstrapStage } from '../types/index.js';
+import { runAftereffects } from './aftereffects.js';
 import { PipelineLogger } from '../lib/pipeline-logger.js';
 
 // Pre-processing imports
@@ -1534,6 +1535,9 @@ export async function handleBootstrap(bullJob: BullJob<BootstrapData>): Promise<
       })
       .where(eq(jobs.id, jobId));
 
+    // Fire-and-forget aftereffects (Grok summaries, etc.)
+    runAftereffects(sourceId);
+
     await bullJob.updateProgress(100);
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
@@ -1656,6 +1660,9 @@ export async function handleBootstrapPhase1(bullJob: BullJob<BootstrapData>): Pr
         updatedAt: new Date(),
       })
       .where(eq(jobs.id, jobId));
+
+    // Fire-and-forget aftereffects (Grok summaries, etc.)
+    runAftereffects(sourceId);
 
     await bullJob.updateProgress(100);
     logger.info('pipeline', 'Phase 1: job paused at awaiting_confirmation');
@@ -1804,6 +1811,9 @@ export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data
         updatedAt: new Date(),
       })
       .where(eq(jobs.id, jobId));
+
+    // Fire-and-forget aftereffects (Grok summaries, etc.)
+    runAftereffects(sourceId);
 
     await bullJob.updateProgress(100);
   } catch (err) {
