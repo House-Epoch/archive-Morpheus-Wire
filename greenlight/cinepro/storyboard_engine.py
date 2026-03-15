@@ -102,11 +102,13 @@ async def generate_storyboard(
                     "props": ip.get("props", []),
                     "location": frame_location,
                     "notes": f"Frame: {ip.get('frame_id', '')}",
-                    "dialogue": None,
+                    "dialogue": "",
                 }
                 # Add caption + dialogue from scene graph frame
+                # Strip brackets from frame_id (e.g. "[S01.F02.MS-EL]" → "S01.F02.MS-EL")
+                bare_frame_id = ip.get("frame_id", "").strip("[]")
                 for gf in graph_scene.get("frames", []):
-                    if gf.get("id") and ip.get("frame_id", "").startswith(gf["id"]):
+                    if gf.get("id") and bare_frame_id.startswith(gf["id"]):
                         frame["caption"] = gf.get("action", frame["caption"])
                         frame["beat"] = gf.get("action", "")
                         if gf.get("dialogue"):

@@ -52,7 +52,7 @@ function normalizeStoryboard(pkg: StoryboardPackage): TimelineCard[] {
     caption: frame.caption,
     beat: frame.beat,
     notes: frame.notes,
-    dialogue: frame.dialogue,
+    dialogue: frame.dialogue ?? "",
   }));
 }
 

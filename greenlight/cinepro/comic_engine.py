@@ -138,9 +138,13 @@ async def generate_comic(
 
             # Find dialogue for this frame
             dialogue_text = dialogue_lookup.get(frame_id, "")
+            # Also try without brackets for dialogue lookup
+            bare_frame_id = frame_id.strip("[]")
+            if not dialogue_text:
+                dialogue_text = dialogue_lookup.get(bare_frame_id, "")
             if not dialogue_text:
                 for gf in graph_scene.get("frames", []):
-                    if gf.get("dialogue") and frame_id.startswith(gf.get("id", "")):
+                    if gf.get("dialogue") and bare_frame_id.startswith(gf.get("id", "")):
                         dialogue_text = gf["dialogue"]
                         break
 

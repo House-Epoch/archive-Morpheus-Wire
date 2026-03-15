@@ -256,8 +256,9 @@ async def generate_video(
                 )
             else:
                 # Fall back to scene graph dialogue
+                bare_fid = frame_id.strip("[]")
                 for gf in graph_scene.get("frames", []):
-                    if gf.get("dialogue") and frame_id.startswith(gf.get("id", "")):
+                    if gf.get("dialogue") and bare_fid.startswith(gf.get("id", "")):
                         ddata = {
                             "character": "",
                             "line": gf["dialogue"],
