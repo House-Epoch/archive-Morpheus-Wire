@@ -85,6 +85,7 @@ export interface PaginatedResponse<T = unknown> extends ApiResponse<T[]> {
 export type BootstrapStage =
   | 'ingest'
   | 'extract_entities'
+  | 'awaiting_confirmation'
   | 'extract_points'
   | 'world_context'
   | 'threading'

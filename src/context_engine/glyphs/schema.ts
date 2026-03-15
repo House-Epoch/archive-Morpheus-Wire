@@ -8,24 +8,7 @@
  */
 
 import { deflateSync, inflateSync } from 'zlib';
-
-// ── Types ──────────────────────────────────────────────────────────────
-
-export type NodeType = 'entity' | 'field' | 'relation' | 'domain' | 'category' | 'value';
-
-export interface GlyphNode {
-  glyphId: string;       // e.g. "⬡A1" — the visual anchor symbol + code
-  label: string;         // human-readable name
-  content: string;       // the actual text/context payload
-  nodeType: NodeType;    // entity | field | relation | domain | category | value
-  metadata: Record<string, string>;
-}
-
-export interface GlyphEdge {
-  sourceGlyph: string;   // glyphId of source
-  targetGlyph: string;   // glyphId of target
-  relation: string;      // has | references | depends_on | etc.
-}
+import type { NodeType, GlyphNode, GlyphEdge } from '../types.js';
 
 // ── GlyphGraph ─────────────────────────────────────────────────────────
 

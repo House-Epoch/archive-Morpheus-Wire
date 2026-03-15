@@ -8,6 +8,8 @@
  * NO LLM dependency — pure pattern matching.
  */
 
+import type { EntityFields } from '../types.js';
+
 // ─── Keyword vocabularies mapped to glyph domains ───────────────────────────
 
 export const HAIR_LENGTH: Record<string, string> = {
@@ -458,29 +460,7 @@ export const NARRATIVE_DEVICE_KEYWORDS: Record<string, string> = {
   twist: "twist",
 };
 
-// ─── Data structures ────────────────────────────────────────────────────────
-
-export interface EntityFields {
-  name: string;
-  entityType: string; // 'character', 'location', 'prop'
-  hairLength: string | null;
-  hairStyle: string | null;
-  hairColor: string | null;
-  build: string | null;
-  skin: string | null;
-  clothing: string[];
-  clothingStyle: string | null;
-  props: string[];
-  locationType: string | null;
-  era: string | null;
-  ageDescriptor: string | null;
-  materialContext: string[];
-  vocalStyle: string | null;
-  spatialContext: string | null;
-  dynamics: string | null;
-  narrativeDevice: string | null;
-  rawDescription: string;
-}
+// ─── Extraction ──────────────────────────────────────────────────────────────
 
 function createEntityFields(
   name: string,
@@ -508,8 +488,6 @@ function createEntityFields(
     rawDescription: "",
   };
 }
-
-// ─── Extraction ──────────────────────────────────────────────────────────────
 
 /** Find first matching keyword in text from vocabulary. */
 export function searchKeywords(

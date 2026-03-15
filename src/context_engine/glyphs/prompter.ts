@@ -9,7 +9,8 @@
  * Prompt = symbolic expression using those glyphs
  */
 
-import { GlyphGraph, GlyphEdge } from './glyph-schema.js';
+import { GlyphGraph } from './schema.js';
+import type { GlyphEdge } from '../types.js';
 
 // ── Symbolic operators ─────────────────────────────────────────────────
 

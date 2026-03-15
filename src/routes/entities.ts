@@ -86,9 +86,17 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       db.select().from(entityRelationships).where(eq(entityRelationships.sourceEntityId, id)),
     ]);
 
+    // Build keyed record from field rows for easy UI consumption
+    const fieldsRecord: Record<string, string> = {};
+    for (const f of fields) {
+      if (f.fieldName && f.fieldValue) {
+        fieldsRecord[f.fieldName] = f.fieldValue;
+      }
+    }
+
     return reply.send({
       success: true,
-      data: { ...entity, fields, aliases, evidence, glyphs, relationships },
+      data: { ...entity, fields, fieldsRecord, aliases, evidence, glyphs, relationships },
     });
   });
 

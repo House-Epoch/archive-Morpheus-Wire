@@ -2,18 +2,28 @@ import type { FastifyInstance } from 'fastify';
 import { eq, and } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
-import { projects } from '../db/schema.js';
+import { projects, sources, jobs } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
+import { getBootstrapQueue } from '../jobs/queue.js';
 
 const createProjectSchema = z.object({
   name: z.string().min(1).max(255),
   description: z.string().optional(),
+  projectType: z.enum(['series', 'feature', 'book']).optional().default('series'),
+  pitchText: z.string().optional(),
+  fileContent: z.string().optional(),
+  fileName: z.string().optional(),
 });
 
 const updateProjectSchema = z.object({
   name: z.string().min(1).max(255).optional(),
   description: z.string().optional(),
   status: z.enum(['bootstrap', 'active', 'archived']).optional(),
+  projectType: z.enum(['series', 'feature', 'book']).optional(),
+});
+
+const patchProjectSchema = z.object({
+  projectType: z.enum(['series', 'feature', 'book']),
 });
 
 export async function projectRoutes(app: FastifyInstance): Promise<void> {
@@ -48,7 +58,8 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ success: true, data: project });
   });
 
-  // POST /projects
+  // POST /projects — enhanced: accepts projectType, pitchText, fileContent
+  // If pitchText or fileContent provided, auto-creates source and triggers bootstrap
   app.post('/projects', async (request, reply) => {
     const parsed = createProjectSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -58,21 +69,84 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
+    const { name, description, projectType, pitchText, fileContent, fileName } = parsed.data;
+
     const [project] = await db
       .insert(projects)
       .values({
-        ...parsed.data,
+        name,
+        description,
+        projectType: projectType ?? 'series',
         userId: request.jwtUser.id,
       })
       .returning();
 
-    return reply.status(201).send({ success: true, data: project });
+    // If no source content, return project only
+    const sourceText = pitchText || fileContent;
+    if (!sourceText) {
+      return reply.status(201).send({ success: true, data: { project } });
+    }
+
+    // Auto-create source from pitch/file content
+    const sourceName = fileName || (pitchText ? 'Pitch' : 'Imported Source');
+    const tokenCount = Math.ceil(sourceText.length / 4);
+
+    const [source] = await db
+      .insert(sources)
+      .values({ projectId: project.id, name: sourceName, format: 'document', rawText: sourceText, tokenCount })
+      .returning();
+
+    // Create job record and enqueue bootstrap pipeline
+    const [job] = await db
+      .insert(jobs)
+      .values({ projectId: project.id, jobType: 'bootstrap', status: 'pending' })
+      .returning();
+
+    const queue = getBootstrapQueue();
+    await queue.add('bootstrap-phase1', {
+      sourceId: source.id,
+      jobId: job.id,
+      projectId: project.id,
+      projectTitle: project.name,
+    });
+
+    return reply.status(201).send({ success: true, data: { project, source, job } });
   });
 
   // PUT /projects/:id
   app.put<{ Params: { id: string } }>('/projects/:id', async (request, reply) => {
     const { id } = request.params;
     const parsed = updateProjectSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: parsed.error.issues.map((i) => i.message).join(', '),
+      });
+    }
+
+    const [existing] = await db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.id, id), eq(projects.userId, request.jwtUser.id)))
+      .limit(1);
+
+    if (!existing) {
+      return reply.status(404).send({ success: false, error: 'Project not found' });
+    }
+
+    const [updated] = await db
+      .update(projects)
+      .set({ ...parsed.data, updatedAt: new Date() })
+      .where(eq(projects.id, id))
+      .returning();
+
+    return reply.send({ success: true, data: updated });
+  });
+
+  // PATCH /projects/:id — partial update (e.g. projectType)
+  app.patch<{ Params: { id: string } }>('/projects/:id', async (request, reply) => {
+    const { id } = request.params;
+    const parsed = patchProjectSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({
         success: false,
@@ -115,6 +189,6 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
 
     await db.delete(projects).where(eq(projects.id, id));
 
-    return reply.send({ success: true, data: { deleted: id } });
+    return reply.send({ success: true, data: { deletedId: id } });
   });
 }

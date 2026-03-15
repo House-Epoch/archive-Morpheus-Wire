@@ -11,10 +11,12 @@ import { fileURLToPath } from 'node:url';
 import { authRoutes } from './routes/auth.js';
 import { projectRoutes } from './routes/projects.js';
 import { sourceRoutes } from './routes/sources.js';
-import { pipelineRoutes } from './routes/pipeline.js';
+import { pipelineRoutes, pipelineDebugRoutes } from './routes/pipeline.js';
 import { entityRoutes } from './routes/entities.js';
 import { pointRoutes } from './routes/points.js';
 import { chronographRoutes } from './routes/chronograph.js';
+import { worldRoutes } from './routes/world.js';
+import { imageRoutes } from './routes/images.js';
 import { startWorkers, shutdownWorkers } from './jobs/queue.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -69,9 +71,19 @@ async function main() {
   await app.register(projectRoutes);
   await app.register(sourceRoutes);
   await app.register(pipelineRoutes);
+  await app.register(pipelineDebugRoutes);
   await app.register(entityRoutes);
   await app.register(pointRoutes);
   await app.register(chronographRoutes);
+  await app.register(worldRoutes);
+  await app.register(imageRoutes);
+
+  // --- Agent test routes (dev/test only) ---
+  if (process.env.NODE_ENV !== 'production') {
+    const { agentTestRoutes } = await import('./routes/agent-test.js');
+    await app.register(agentTestRoutes);
+    app.log.info('Agent test routes registered at /agent-test/*');
+  }
 
   // --- Start BullMQ workers ---
 

@@ -11,49 +11,7 @@
  * - 5-factor importance scoring (PageRank-like, betweenness, degree)
  */
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// TYPES
-// ═══════════════════════════════════════════════════════════════════════════════
-
-export interface DialogueLine {
-  speaker: string;
-  text: string;
-  offset: number;
-}
-
-export interface SceneFrame {
-  scene_number: number;
-  scene_heading: string;
-  location: string;
-  time_of_day: string;
-  int_ext: string;
-  characters_present: string[];
-  dialogue_lines: DialogueLine[];
-  action_description: string;
-  mood_keywords: string[];
-  offset: number;
-}
-
-export interface GraphNode {
-  name: string;
-  entityType: 'character' | 'location';
-  sceneCount: number;
-  dialogueCount: number;
-  importance: number;
-}
-
-export interface GraphEdge {
-  source: string;
-  target: string;
-  weight: number;
-  edgeType: 'co-occurrence' | 'dialogue' | 'transition';
-}
-
-export interface EntityGraph {
-  nodes: Record<string, GraphNode>;
-  edges: GraphEdge[];
-  sceneTransitions: Array<[number, number]>;
-}
+import type { DialogueLine, SceneFrame, GraphNode, GraphEdge, EntityGraph } from '../types.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // GRAPH CONSTRUCTION
@@ -89,7 +47,7 @@ export function buildGraph(
 
   if (dialogueLines) {
     for (const dl of dialogueLines) {
-      charDialogue[dl.speaker] = (charDialogue[dl.speaker] ?? 0) + 1;
+      charDialogue[dl.character] = (charDialogue[dl.character] ?? 0) + 1;
     }
   }
 
@@ -97,7 +55,7 @@ export function buildGraph(
   const allChars = new Set<string>(Object.keys(charScenes));
   if (dialogueLines) {
     for (const dl of dialogueLines) {
-      allChars.add(dl.speaker);
+      allChars.add(dl.character);
     }
   }
 
@@ -158,8 +116,8 @@ export function buildGraph(
     for (let i = 0; i < sortedDl.length - 1; i++) {
       const a = sortedDl[i];
       const b = sortedDl[i + 1];
-      if (a.speaker !== b.speaker) {
-        const key = [a.speaker, b.speaker].sort().join('|||');
+      if (a.character !== b.character) {
+        const key = [a.character, b.character].sort().join('|||');
         dialEdges[key] = (dialEdges[key] ?? 0) + 1;
       }
     }

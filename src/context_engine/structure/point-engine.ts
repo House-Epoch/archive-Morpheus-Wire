@@ -1,8 +1,13 @@
 /**
  * Glyph Point Engine — Hierarchical narrative point system with breadcrumb chains.
  *
+ * Taxonomy:
+ *   Coarse Points: CP3 (series/feature/book) | CP2 (season/act/chapter) | CP1 (episode/sequence/panel)
+ *   Grain Points:  GP1 (scene) | GP2 (beat) | GP3 (frame)
+ *   GP3 components: dialogue | action | signals
+ *
  * Handles:
- * 1. Ingestion from Grok event inference JSON -> tier/grain points
+ * 1. Ingestion from Grok event inference JSON -> coarse/grain points
  * 2. Prose parsing via /s/ /b/ /f/ markers -> scene/beat/frame hierarchy
  * 3. Summary bubbling (bottom-up via Grok)
  * 4. Glyph mapping at frame level
@@ -10,152 +15,32 @@
  */
 
 import OpenAI from 'openai';
-import type { CompositionResult } from './composition-engine.js';
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// TYPES
-// ═══════════════════════════════════════════════════════════════════════════════
-
-export type GlyphTable = Record<string, string>;
-
-// Placeholder glyph tables — inject with setPointGlyphTables() at startup
-export let MOOD_GLYPH: GlyphTable = {};
-export let ENV_GLYPH: GlyphTable = {};
-export let TIME_GLYPH: GlyphTable = {};
-export let ACTION_KEYWORDS: GlyphTable = {};
-export let SCENE_EVENT_KEYWORDS: GlyphTable = {};
-export let DYNAMICS_KEYWORDS: GlyphTable = {};
-export let DY_EMOTION_KEYWORDS: GlyphTable = {};
-export let SCENE_INTENSITY_MAP: GlyphTable = {};
-export let LIGHTING_KEYWORD_MAP: GlyphTable = {};
-export let MATERIAL_MAP: GlyphTable = {};
-export let COLOR_GLYPH: GlyphTable = {};
-export let ERA_GLYPH: GlyphTable = {};
-export let SPATIAL_POSITION_MAP: GlyphTable = {};
-export let SPATIAL_FOCAL_MAP: GlyphTable = {};
-export let NARRATIVE_BEAT_MAP: GlyphTable = {};
-export let LIGHTING_PRESETS: GlyphTable = {};
-
-/** Media preset string (import from glyph library). */
-export let MEDIA_PRESET = '';
-
-export function setPointGlyphTables(tables: Record<string, GlyphTable | string>): void {
-  if (tables.MOOD_GLYPH) MOOD_GLYPH = tables.MOOD_GLYPH as GlyphTable;
-  if (tables.ENV_GLYPH) ENV_GLYPH = tables.ENV_GLYPH as GlyphTable;
-  if (tables.TIME_GLYPH) TIME_GLYPH = tables.TIME_GLYPH as GlyphTable;
-  if (tables.ACTION_KEYWORDS) ACTION_KEYWORDS = tables.ACTION_KEYWORDS as GlyphTable;
-  if (tables.SCENE_EVENT_KEYWORDS) SCENE_EVENT_KEYWORDS = tables.SCENE_EVENT_KEYWORDS as GlyphTable;
-  if (tables.DYNAMICS_KEYWORDS) DYNAMICS_KEYWORDS = tables.DYNAMICS_KEYWORDS as GlyphTable;
-  if (tables.DY_EMOTION_KEYWORDS) DY_EMOTION_KEYWORDS = tables.DY_EMOTION_KEYWORDS as GlyphTable;
-  if (tables.SCENE_INTENSITY_MAP) SCENE_INTENSITY_MAP = tables.SCENE_INTENSITY_MAP as GlyphTable;
-  if (tables.LIGHTING_KEYWORD_MAP) LIGHTING_KEYWORD_MAP = tables.LIGHTING_KEYWORD_MAP as GlyphTable;
-  if (tables.MATERIAL_MAP) MATERIAL_MAP = tables.MATERIAL_MAP as GlyphTable;
-  if (tables.COLOR_GLYPH) COLOR_GLYPH = tables.COLOR_GLYPH as GlyphTable;
-  if (tables.ERA_GLYPH) ERA_GLYPH = tables.ERA_GLYPH as GlyphTable;
-  if (tables.SPATIAL_POSITION_MAP) SPATIAL_POSITION_MAP = tables.SPATIAL_POSITION_MAP as GlyphTable;
-  if (tables.SPATIAL_FOCAL_MAP) SPATIAL_FOCAL_MAP = tables.SPATIAL_FOCAL_MAP as GlyphTable;
-  if (tables.NARRATIVE_BEAT_MAP) NARRATIVE_BEAT_MAP = tables.NARRATIVE_BEAT_MAP as GlyphTable;
-  if (tables.LIGHTING_PRESETS) LIGHTING_PRESETS = tables.LIGHTING_PRESETS as GlyphTable;
-  if (typeof tables.MEDIA_PRESET === 'string') MEDIA_PRESET = tables.MEDIA_PRESET;
-}
+import type { CompositionResult, PointRecord, FrameComponent, PointCharacter, PointDB, NarrativeEvent, IngestResult, GlyphTable } from '../types.js';
+import {
+  MOOD_GLYPH, ENV_GLYPH, TIME_GLYPH, ACTION_KEYWORDS, SCENE_EVENT_KEYWORDS,
+  DYNAMICS_KEYWORDS, DY_EMOTION_KEYWORDS, SCENE_INTENSITY_MAP, LIGHTING_KEYWORD_MAP,
+  MATERIAL_MAP, COLOR_GLYPH, ERA_GLYPH, SPATIAL_POSITION_MAP, SPATIAL_FOCAL_MAP,
+  NARRATIVE_BEAT_MAP,
+} from '../glyphs/auto-prompter.js';
+import { MEDIA_PRESET } from '../glyphs/library.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // VALID TYPES
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export const TIER_TYPES: Record<number, string[]> = {
-  3: ['series', 'feature', 'book'],
-  2: ['season', 'act', 'chapter'],
-  1: ['episode', 'sequence', 'panel'],
+// CP3/CP2/CP1 — Coarse point types by level
+export const COARSE_TYPES: Record<number, string[]> = {
+  3: ['series', 'feature', 'book'],   // CP3
+  2: ['season', 'act', 'chapter'],    // CP2
+  1: ['episode', 'sequence', 'panel'], // CP1
 };
 
+// GP1/GP2/GP3 — Grain point types by level
 export const GRAIN_TYPES: Record<number, string> = {
-  1: 'scene',
-  2: 'beat',
-  3: 'frame',
+  1: 'scene', // GP1
+  2: 'beat',  // GP2
+  3: 'frame', // GP3
 };
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// DB INTERFACE — abstract the storage backend
-// ═══════════════════════════════════════════════════════════════════════════════
-
-export interface PointRecord {
-  id: number;
-  source_id: number;
-  parent_id: number | null;
-  point_class: 'tier' | 'grain';
-  point_type: string;
-  tier_level?: number;
-  grain_level?: number;
-  title: string;
-  summary?: string;
-  prose?: string;
-  ordinal: number;
-  breadcrumb?: string;
-}
-
-export interface FrameComponent {
-  id?: number;
-  point_id: number;
-  component_type: 'action' | 'dialogue' | 'visual';
-  content: string;
-  speaker?: string | null;
-  ordinal: number;
-}
-
-export interface PointCharacter {
-  point_id: number;
-  entity_id: number | null;
-  character_name: string;
-}
-
-export interface PointDB {
-  storePoint(opts: {
-    sourceId: number;
-    parentId: number | null;
-    pointClass: 'tier' | 'grain';
-    pointType: string;
-    tierLevel?: number;
-    grainLevel?: number;
-    title: string;
-    summary?: string;
-    prose?: string;
-    ordinal: number;
-  }): number;
-
-  getPoint(id: number): PointRecord | null;
-  getPointChildren(id: number): PointRecord[];
-  getPointsBySource(sourceId: number, opts?: { pointClass?: string; pointType?: string }): PointRecord[];
-  updateBreadcrumb(id: number): void;
-  updateSummary(id: number, summary: string): void;
-  storeFrameComponent(pointId: number, componentType: string, content: string, opts?: { speaker?: string; ordinal?: number }): void;
-  getFrameComponents(pointId: number): FrameComponent[];
-  storePointGlyph(pointId: number, glyph: string, domain: string, source: string): void;
-  getPointGlyphChain(pointId: number, inherit?: boolean): string[];
-  getPointCharacters(pointId: number): PointCharacter[];
-  linkPointCharacter(pointId: number, entityId: number | null, characterName: string): void;
-  getGlyphs(entityId: number): string[];
-  getEntities(sourceId: number): Array<{ entity_id: number; entity_name: string }>;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// EVENT TYPES (from Grok inference)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-export interface NarrativeEvent {
-  type: 'point' | 'scene' | 'frame';
-  title?: string;
-  description?: string;
-  characters_present?: string[];
-  location?: string;
-  mood?: string;
-  time?: string;
-}
-
-export interface IngestResult {
-  counts: Record<string, number>;
-  ids: Record<string, number[]>;
-}
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // POINT ENGINE
@@ -197,16 +82,16 @@ export class PointEngine {
     const scenes = events.filter(e => e.type === 'scene');
     const frames = events.filter(e => e.type === 'frame');
 
-    // Story points -> tier 1 (episode-level beats)
+    // Story points -> CP1 (episode-level beats)
     const pointIds: Record<string, number> = {};
     for (let i = 0; i < points.length; i++) {
       const ev = points[i];
       const pid = this.db.storePoint({
         sourceId,
         parentId: parentPointId,
-        pointClass: 'tier',
+        pointClass: 'coarse',
         pointType: 'episode',
-        tierLevel: 1,
+        coarseLevel: 1,
         title: ev.title ?? `Point ${i + 1}`,
         summary: ev.description ?? '',
         ordinal: i,
@@ -250,14 +135,14 @@ export class PointEngine {
       });
       created.frame.push(pid);
 
-      // Store mood/location as frame components (visual type)
+      // Store mood/location as GP3 signals components
       const mood = ev.mood ?? '';
       const location = ev.location ?? '';
       if (mood) {
-        this.db.storeFrameComponent(pid, 'visual', `mood: ${mood}`, { ordinal: 0 });
+        this.db.storeFrameComponent(pid, 'signals', `mood: ${mood}`, { ordinal: 0 });
       }
       if (location) {
-        this.db.storeFrameComponent(pid, 'visual', `location: ${location}`, { ordinal: 1 });
+        this.db.storeFrameComponent(pid, 'signals', `location: ${location}`, { ordinal: 1 });
       }
     }
 
@@ -393,7 +278,7 @@ export class PointEngine {
   }
 
   /**
-   * Extract action/dialogue/visual from frame prose.
+   * Extract action/dialogue/signals from frame prose (GP3).
    * Dialogue: ALL CAPS name before colon or quoted speech.
    */
   extractFrameComponents(framePointId: number, frameText: string): void {
@@ -430,15 +315,15 @@ export class PointEngine {
         continue;
       }
 
-      // Visual descriptors (colors, lighting, spatial)
+      // Signals: visual descriptors (colors, lighting, spatial)
       const lower = line.toLowerCase();
-      const isVisual = [
+      const isSignal = [
         'light', 'shadow', 'color', 'glow', 'dark', 'bright',
         'camera', 'close-up', 'wide', 'silhouette', 'dawn', 'dusk',
       ].some(kw => lower.includes(kw));
 
-      if (isVisual) {
-        this.db.storeFrameComponent(framePointId, 'visual', line, { ordinal });
+      if (isSignal) {
+        this.db.storeFrameComponent(framePointId, 'signals', line, { ordinal });
         ordinal++;
         continue;
       }
@@ -452,16 +337,16 @@ export class PointEngine {
   // ─── 3. SUMMARY BUBBLING (bottom-up) ─────────────────────────────────────
 
   /**
-   * For each tier point without a summary, generate one from children.
-   * Processes bottom-up: tier 1 first, then 2, then 3.
+   * For each coarse point without a summary, generate one from children.
+   * Processes bottom-up: CP1 first, then CP2, then CP3.
    */
   async bubbleSummaries(sourceId: number): Promise<void> {
     const client = this.getGrokClient();
 
-    for (const tier of [1, 2, 3]) {
-      const tierPoints = this.db.getPointsBySource(sourceId, { pointClass: 'tier' });
-      for (const pt of tierPoints) {
-        if (pt.tier_level !== tier) continue;
+    for (const level of [1, 2, 3]) {
+      const coarsePoints = this.db.getPointsBySource(sourceId, { pointClass: 'coarse' });
+      for (const pt of coarsePoints) {
+        if (pt.coarse_level !== level) continue;
         if (pt.summary) continue;
 
         const children = this.db.getPointChildren(pt.id);
@@ -739,13 +624,13 @@ export class PointEngine {
   private printNode(point: PointRecord, indent: number): void {
     const prefix = '  '.repeat(indent);
     const marker = indent > 0 ? '\u251C\u2500' : '\u25A0';
-    const tierInfo = point.tier_level ? ` T${point.tier_level}` : '';
-    const grainInfo = point.grain_level ? ` G${point.grain_level}` : '';
+    const coarseInfo = point.coarse_level ? ` CP${point.coarse_level}` : '';
+    const grainInfo = point.grain_level ? ` GP${point.grain_level}` : '';
     const bc = point.breadcrumb ?? '';
 
     console.log(
       `${prefix}${marker} [${point.point_class.toUpperCase()}/${point.point_type}]` +
-      `${tierInfo}${grainInfo} ${point.title ?? '?'}`,
+      `${coarseInfo}${grainInfo} ${point.title ?? '?'}`,
     );
     if (bc) console.log(`${prefix}   BC: ${bc}`);
 

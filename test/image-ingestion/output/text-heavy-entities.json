@@ -1,0 +1,56 @@
+[
+  {
+    "name": "Bookshelf",
+    "entityType": "location",
+    "mentions": [
+      {
+        "text": "Bookshelf — Library or study — Warm artificial",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "",
+    "ageVariants": [],
+    "lowConfidence": false
+  },
+  {
+    "name": "hardcover book",
+    "entityType": "prop",
+    "mentions": [
+      {
+        "text": "hardcover book",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "",
+    "ageVariants": [],
+    "lowConfidence": true
+  },
+  {
+    "name": "reading glasses",
+    "entityType": "prop",
+    "mentions": [
+      {
+        "text": "reading glasses",
+        "sceneNumber": 0,
+        "offset": 0
+      }
+    ],
+    "relations": {},
+    "sceneIds": [
+      0
+    ],
+    "actorHint": "",
+    "ageVariants": [],
+    "lowConfidence": true
+  }
+]

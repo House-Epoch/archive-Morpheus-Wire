@@ -1,1 +1,97 @@
 @import "tailwindcss";
+
+@theme {
+  --color-surface: #0d0d0d;
+  --color-surface-raised: #161616;
+  --color-surface-overlay: #1a1a1a;
+  --color-border-subtle: #232323;
+  --color-border-default: #2a2a2a;
+  --color-accent: #22c55e;
+  --color-accent-hover: #16a34a;
+  --color-accent-muted: rgba(34, 197, 94, 0.15);
+  --color-chrono-warm: #c2410c;
+  --color-chrono-cool: #0d9488;
+}
+
+/* Base */
+html {
+  background-color: #0a0a0a;
+  color-scheme: dark;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #444;
+}
+
+/* Horizontal scroll container */
+.scroll-row {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  padding-bottom: 0.5rem;
+  scroll-snap-type: x proximity;
+}
+.scroll-row > * {
+  scroll-snap-align: start;
+  flex-shrink: 0;
+}
+
+/* Spinner animation */
+@keyframes spin-green {
+  to { transform: rotate(360deg); }
+}
+.spinner-green {
+  width: 80px;
+  height: 80px;
+  border: 4px solid transparent;
+  border-top-color: #22c55e;
+  border-radius: 50%;
+  animation: spin-green 1s linear infinite;
+}
+
+/* Chronograph gradient background */
+.chrono-bg {
+  background: linear-gradient(
+    180deg,
+    rgba(194, 65, 12, 0.25) 0%,
+    rgba(13, 148, 136, 0.3) 100%
+  );
+}
+
+/* Scene divider */
+.scene-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #ef4444;
+  font-size: 0.875rem;
+}
+.scene-divider::before,
+.scene-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #ef4444;
+}
+
+/* Entity tag colors */
+.tag-character { border-color: #22c55e; color: #22c55e; }
+.tag-prop { border-color: #eab308; color: #eab308; }
+.tag-location { border-color: #f97316; color: #f97316; }
+.tag-faction { border-color: #a855f7; color: #a855f7; }

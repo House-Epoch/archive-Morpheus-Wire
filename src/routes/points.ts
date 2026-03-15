@@ -14,9 +14,9 @@ import { authenticate } from '../middleware/auth.js';
 
 const createPointSchema = z.object({
   parentId: z.string().uuid().nullable().optional(),
-  pointClass: z.enum(['tier', 'grain']),
+  pointClass: z.enum(['coarse', 'grain']),
   pointType: z.string().optional(),
-  tierLevel: z.number().int().optional(),
+  coarseLevel: z.number().int().optional(),
   grainLevel: z.number().int().optional(),
   title: z.string().optional(),
   summary: z.string().optional(),
@@ -27,9 +27,9 @@ const createPointSchema = z.object({
 
 const updatePointSchema = z.object({
   parentId: z.string().uuid().nullable().optional(),
-  pointClass: z.enum(['tier', 'grain']).optional(),
+  pointClass: z.enum(['coarse', 'grain']).optional(),
   pointType: z.string().optional(),
-  tierLevel: z.number().int().optional(),
+  coarseLevel: z.number().int().optional(),
   grainLevel: z.number().int().optional(),
   title: z.string().optional(),
   summary: z.string().optional(),
@@ -55,18 +55,34 @@ async function verifySourceAccess(sourceId: string, userId: string): Promise<boo
 export async function pointRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authenticate);
 
-  // GET /sources/:id/points — flat list
-  app.get<{ Params: { id: string } }>('/sources/:id/points', async (request, reply) => {
+  // GET /sources/:id/points — flat list, supports ?pointClass=&coarseLevel=&parentId=
+  app.get<{
+    Params: { id: string }
+    Querystring: { pointClass?: string; coarseLevel?: string; parentId?: string }
+  }>('/sources/:id/points', async (request, reply) => {
     const sourceId = request.params.id;
+    const { pointClass, coarseLevel, parentId } = request.query;
 
     if (!(await verifySourceAccess(sourceId, request.jwtUser.id))) {
       return reply.status(404).send({ success: false, error: 'Source not found' });
     }
 
+    const conditions = [eq(points.sourceId, sourceId)];
+    if (pointClass === 'coarse' || pointClass === 'grain') {
+      conditions.push(eq(points.pointClass, pointClass));
+    }
+    if (coarseLevel !== undefined) {
+      const lvl = parseInt(coarseLevel, 10);
+      if (!isNaN(lvl)) conditions.push(eq(points.coarseLevel, lvl));
+    }
+    if (parentId) {
+      conditions.push(eq(points.parentId, parentId));
+    }
+
     const sourcePoints = await db
       .select()
       .from(points)
-      .where(eq(points.sourceId, sourceId))
+      .where(and(...conditions))
       .orderBy(asc(points.ordinal));
 
     return reply.send({ success: true, data: sourcePoints });

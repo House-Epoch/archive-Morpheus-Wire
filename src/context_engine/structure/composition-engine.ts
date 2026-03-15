@@ -7,45 +7,7 @@
  * NOT from keyword matching.
  */
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// TYPES
-// ═══════════════════════════════════════════════════════════════════════════════
-
-export interface DialogueLine {
-  speaker: string;
-  text: string;
-  offset: number;
-}
-
-export interface SceneFrame {
-  scene_number: number;
-  scene_heading: string;
-  location: string;
-  time_of_day: string;
-  int_ext: string;
-  characters_present: string[];
-  dialogue_lines: DialogueLine[];
-  action_description: string;
-  mood_keywords: string[];
-  offset: number;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// COMPOSITION RESULT
-// ═══════════════════════════════════════════════════════════════════════════════
-
-export interface CompositionResult {
-  shot: string;
-  angle: string;
-  placement: string;
-  grouping: string;
-  focus: string;
-  movement: string;
-  blocking: string;
-  transition: string;
-  lens: string;
-  rule: string;
-}
+import type { DialogueLine, SceneFrame, CompositionResult } from '../types.js';
 
 export function createCompositionResult(): CompositionResult {
   return {
@@ -105,12 +67,12 @@ function hasFlash(scene: SceneFrame): boolean {
 
 function isMonologue(scene: SceneFrame): boolean {
   if (dialogueCount(scene) < 3) return false;
-  const speakers = new Set(scene.dialogue_lines.map(dl => dl.speaker));
+  const speakers = new Set(scene.dialogue_lines.map(dl => dl.character));
   return speakers.size === 1;
 }
 
 function isTwoCharDialogue(scene: SceneFrame): boolean {
-  const speakers = new Set(scene.dialogue_lines.map(dl => dl.speaker));
+  const speakers = new Set(scene.dialogue_lines.map(dl => dl.character));
   return speakers.size === 2;
 }
 

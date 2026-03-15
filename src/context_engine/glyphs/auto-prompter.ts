@@ -10,7 +10,7 @@
  * and the prompt assembly logic.
  */
 
-import { MEDIA_PRESET } from './glyph-library.js';
+import { MEDIA_PRESET } from './library.js';
 
 // ═══════════════════════════════════════════════════════════════════════
 // GLYPH LOOKUP TABLES — keyword value -> glyph ID

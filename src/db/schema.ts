@@ -36,13 +36,14 @@ export const entityTypeEnum = pgEnum('entity_type', [
   'world',
 ]);
 
-export const pointClassEnum = pgEnum('point_class', ['tier', 'grain']);
+// pointClass: 'coarse' = CP3/CP2/CP1 (series/season/episode), 'grain' = GP1/GP2/GP3 (scene/beat/frame)
+export const pointClassEnum = pgEnum('point_class', ['coarse', 'grain']);
 
+// GP3 (frame) component types: dialogue, action, signals (visual + narration unified)
 export const frameComponentTypeEnum = pgEnum('frame_component_type', [
   'dialogue',
   'action',
-  'visual',
-  'narration',
+  'signals',
 ]);
 
 export const jobStatusEnum = pgEnum('job_status', [
@@ -50,6 +51,7 @@ export const jobStatusEnum = pgEnum('job_status', [
   'running',
   'completed',
   'failed',
+  'awaiting_confirmation',
 ]);
 
 // --- Tables ---
@@ -69,6 +71,8 @@ export const projects = pgTable('projects', {
     .references(() => users.id, { onDelete: 'cascade' }),
   name: varchar('name', { length: 255 }).notNull(),
   description: text('description'),
+  // projectType drives CP3/CP2/CP1 labels: series→Series/Season/Episode, feature→Feature/Act/Sequence, book→Book/Chapter/Panel
+  projectType: varchar('project_type', { length: 50 }).notNull().default('series'),
   status: projectStatusEnum('status').notNull().default('bootstrap'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -85,6 +89,18 @@ export const sources = pgTable('sources', {
   rawText: text('raw_text'),
   tokenCount: integer('token_count'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const sourceVersions = pgTable('source_versions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  sourceId: uuid('source_id')
+    .notNull()
+    .references(() => sources.id, { onDelete: 'cascade' }),
+  versionNumber: integer('version_number').notNull(),
+  content: text('content').notNull(),
+  diff: text('diff'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const worldContext = pgTable('world_context', {
@@ -99,6 +115,14 @@ export const worldContext = pgTable('world_context', {
   colorPalette: text('color_palette'),
   lightingStyle: text('lighting_style'),
   mood: text('mood'),
+  technologyLevel: varchar('technology_level', { length: 255 }),
+  technologyItems: text('technology_items'),
+  infrastructure: text('infrastructure'),
+  biome: varchar('biome', { length: 255 }),
+  climate: varchar('climate', { length: 255 }),
+  floraDesc: text('flora_desc'),
+  naturalMood: varchar('natural_mood', { length: 255 }),
+  timeDistribution: jsonb('time_distribution'),
   rawJson: jsonb('raw_json'),
 });
 
@@ -172,7 +196,8 @@ export const points = pgTable('points', {
   parentId: uuid('parent_id'),
   pointClass: pointClassEnum('point_class').notNull(),
   pointType: varchar('point_type', { length: 255 }),
-  tierLevel: integer('tier_level'),
+  // coarseLevel: 3=CP3 (series/feature/book), 2=CP2 (season/act/chapter), 1=CP1 (episode/sequence/panel)
+  coarseLevel: integer('coarse_level'),
   grainLevel: integer('grain_level'),
   title: varchar('title', { length: 512 }),
   summary: text('summary'),
@@ -245,6 +270,7 @@ export const jobs = pgTable('jobs', {
     .references(() => projects.id, { onDelete: 'cascade' }),
   jobType: varchar('job_type', { length: 255 }).notNull(),
   status: jobStatusEnum('status').notNull().default('pending'),
+  stage: varchar('stage', { length: 255 }),
   progress: integer('progress').default(0),
   result: jsonb('result'),
   error: text('error'),
@@ -270,6 +296,11 @@ export const sourcesRelations = relations(sources, ({ one, many }) => ({
   entities: many(entities),
   points: many(points),
   narrativeThreads: many(narrativeThreads),
+  versions: many(sourceVersions),
+}));
+
+export const sourceVersionsRelations = relations(sourceVersions, ({ one }) => ({
+  source: one(sources, { fields: [sourceVersions.sourceId], references: [sources.id] }),
 }));
 
 export const entitiesRelations = relations(entities, ({ one, many }) => ({

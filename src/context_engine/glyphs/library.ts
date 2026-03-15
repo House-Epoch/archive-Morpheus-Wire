@@ -13,7 +13,7 @@
  * The library IS the type system. Content is instances.
  */
 
-import { GlyphGraph } from './glyph-schema.js';
+import { GlyphGraph } from './schema.js';
 
 // ── Types ──────────────────────────────────────────────────────────────
 

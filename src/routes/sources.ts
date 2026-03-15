@@ -1,14 +1,19 @@
 import type { FastifyInstance } from 'fastify';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, max, desc } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
-import { sources, projects } from '../db/schema.js';
+import { sources, projects, sourceVersions } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
+import { parseScriptAuto } from '../context_engine/extraction/scene-parser.js';
 
 const createSourceSchema = z.object({
   name: z.string().min(1).max(255),
   format: z.enum(['screenplay', 'markdown_script', 'prose', 'document', 'lore']),
   rawText: z.string().optional(),
+});
+
+const updateSourceSchema = z.object({
+  rawText: z.string(),
 });
 
 export async function sourceRoutes(app: FastifyInstance): Promise<void> {
@@ -22,6 +27,18 @@ export async function sourceRoutes(app: FastifyInstance): Promise<void> {
       .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
       .limit(1);
     return !!project;
+  }
+
+  async function verifySourceAccess(sourceId: string, userId: string): Promise<{ source: typeof sources.$inferSelect } | null> {
+    const [source] = await db
+      .select()
+      .from(sources)
+      .where(eq(sources.id, sourceId))
+      .limit(1);
+    if (!source) return null;
+    const hasAccess = await verifyProjectAccess(source.projectId, userId);
+    if (!hasAccess) return null;
+    return { source };
   }
 
   // POST /projects/:id/sources — file upload or text
@@ -126,4 +143,151 @@ export async function sourceRoutes(app: FastifyInstance): Promise<void> {
 
     return reply.send({ success: true, data: source });
   });
+
+  // PUT /sources/:id — auto-save: update rawText, create version snapshot, run lightweight parse
+  app.put<{ Params: { id: string } }>('/sources/:id', async (request, reply) => {
+    const { id } = request.params;
+
+    const accessed = await verifySourceAccess(id, request.jwtUser.id);
+    if (!accessed) {
+      return reply.status(404).send({ success: false, error: 'Source not found' });
+    }
+
+    const parsed = updateSourceSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: parsed.error.issues.map((i) => i.message).join(', '),
+      });
+    }
+
+    const { rawText } = parsed.data;
+    const tokenCount = Math.ceil(rawText.length / 4);
+
+    // Update source
+    const [updatedSource] = await db
+      .update(sources)
+      .set({ rawText, tokenCount, updatedAt: new Date() })
+      .where(eq(sources.id, id))
+      .returning();
+
+    // Determine next version number
+    const [maxResult] = await db
+      .select({ maxVersion: max(sourceVersions.versionNumber) })
+      .from(sourceVersions)
+      .where(eq(sourceVersions.sourceId, id));
+
+    const nextVersion = (maxResult?.maxVersion ?? 0) + 1;
+
+    // Insert version snapshot (content preview truncated to 500 chars for storage efficiency)
+    await db.insert(sourceVersions).values({
+      sourceId: id,
+      versionNumber: nextVersion,
+      content: rawText,
+    });
+
+    // Lightweight scene parse (no LLM, pure regex)
+    let parseResult: { sceneCount: number; entities: string[]; beats: Array<{ index: number; sceneNumber: number; heading: string; characters: string[] }> };
+    try {
+      const [, scenes] = parseScriptAuto(rawText);
+      const allChars = [...new Set(scenes.flatMap((s) => s.characters_present))];
+      parseResult = {
+        sceneCount: scenes.length,
+        entities: allChars.slice(0, 20),
+        beats: scenes.map((s, i) => ({
+          index: i,
+          sceneNumber: s.scene_number,
+          heading: s.scene_heading,
+          characters: s.characters_present,
+        })),
+      };
+    } catch {
+      parseResult = { sceneCount: 0, entities: [], beats: [] };
+    }
+
+    return reply.send({
+      success: true,
+      data: { source: updatedSource, parseResult },
+    });
+  });
+
+  // GET /sources/:id/versions — list version history
+  app.get<{ Params: { id: string } }>('/sources/:id/versions', async (request, reply) => {
+    const { id } = request.params;
+
+    const accessed = await verifySourceAccess(id, request.jwtUser.id);
+    if (!accessed) {
+      return reply.status(404).send({ success: false, error: 'Source not found' });
+    }
+
+    const versions = await db
+      .select({
+        id: sourceVersions.id,
+        versionNumber: sourceVersions.versionNumber,
+        createdAt: sourceVersions.createdAt,
+        contentPreview: sourceVersions.content,
+      })
+      .from(sourceVersions)
+      .where(eq(sourceVersions.sourceId, id))
+      .orderBy(desc(sourceVersions.versionNumber));
+
+    // Trim content to preview
+    const versionsWithPreview = versions.map((v) => ({
+      ...v,
+      contentPreview: v.contentPreview?.slice(0, 150) ?? '',
+    }));
+
+    return reply.send({ success: true, data: versionsWithPreview });
+  });
+
+  // POST /sources/:id/revert/:versionId — revert to a specific version
+  app.post<{ Params: { id: string; versionId: string } }>(
+    '/sources/:id/revert/:versionId',
+    async (request, reply) => {
+      const { id, versionId } = request.params;
+
+      const accessed = await verifySourceAccess(id, request.jwtUser.id);
+      if (!accessed) {
+        return reply.status(404).send({ success: false, error: 'Source not found' });
+      }
+
+      const [version] = await db
+        .select()
+        .from(sourceVersions)
+        .where(and(eq(sourceVersions.id, versionId), eq(sourceVersions.sourceId, id)))
+        .limit(1);
+
+      if (!version) {
+        return reply.status(404).send({ success: false, error: 'Version not found' });
+      }
+
+      // Update source to version content
+      const [updatedSource] = await db
+        .update(sources)
+        .set({
+          rawText: version.content,
+          tokenCount: Math.ceil(version.content.length / 4),
+          updatedAt: new Date(),
+        })
+        .where(eq(sources.id, id))
+        .returning();
+
+      // Create a new version snapshot recording the revert
+      const [maxResult] = await db
+        .select({ maxVersion: max(sourceVersions.versionNumber) })
+        .from(sourceVersions)
+        .where(eq(sourceVersions.sourceId, id));
+
+      const nextVersion = (maxResult?.maxVersion ?? 0) + 1;
+
+      await db.insert(sourceVersions).values({
+        sourceId: id,
+        versionNumber: nextVersion,
+        content: version.content,
+        diff: `Reverted to v${version.versionNumber}`,
+      });
+
+      return reply.send({ success: true, data: { source: updatedSource, revertedTo: version.versionNumber } });
+    },
+  );
 }

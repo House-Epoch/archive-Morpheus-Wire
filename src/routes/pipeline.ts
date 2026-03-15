@@ -1,9 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { eq, and } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '../db/index.js';
-import { jobs, sources, projects } from '../db/schema.js';
+import { jobs, sources, projects, entities } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
 import { getBootstrapQueue } from '../jobs/queue.js';
+import { getJobLogs, getAllRecentLogs } from '../lib/pipeline-logger.js';
 import type { WebSocket } from 'ws';
 
 export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
@@ -25,7 +27,7 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const [project] = await db
-      .select({ id: projects.id })
+      .select({ id: projects.id, name: projects.name })
       .from(projects)
       .where(and(eq(projects.id, source.projectId), eq(projects.userId, request.jwtUser.id)))
       .limit(1);
@@ -46,10 +48,11 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
 
     // Enqueue BullMQ job
     const queue = getBootstrapQueue();
-    await queue.add('bootstrap', {
+    await queue.add('bootstrap-phase1', {
       sourceId,
       jobId: job.id,
       projectId: source.projectId,
+      projectTitle: project.name,
     });
 
     return reply.status(202).send({ success: true, data: job });
@@ -81,6 +84,194 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
     }
 
     return reply.send({ success: true, data: job });
+  });
+
+  // GET /jobs/:id/entities — return extracted entities from phase1
+  app.get<{ Params: { id: string } }>('/jobs/:id/entities', async (request, reply) => {
+    const { id } = request.params;
+
+    const [job] = await db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.id, id))
+      .limit(1);
+
+    if (!job) {
+      return reply.status(404).send({ success: false, error: 'Job not found' });
+    }
+
+    // Verify ownership
+    const [project] = await db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.id, job.projectId), eq(projects.userId, request.jwtUser.id)))
+      .limit(1);
+
+    if (!project) {
+      return reply.status(404).send({ success: false, error: 'Job not found' });
+    }
+
+    // Get sourceId from job result or find from project sources
+    const result = job.result as Record<string, unknown> | null;
+    const sourceId = result?.sourceId as string | undefined;
+
+    if (!sourceId) {
+      return reply.status(400).send({ success: false, error: 'No source associated with this job' });
+    }
+
+    // Fetch entities for this source (non-noise only)
+    const entityList = await db
+      .select({
+        id: entities.id,
+        name: entities.name,
+        entityType: entities.entityType,
+        mentionCount: entities.mentionCount,
+        confidence: entities.confidence,
+      })
+      .from(entities)
+      .where(and(eq(entities.sourceId, sourceId), eq(entities.isNoise, false)));
+
+    return reply.send({ success: true, data: entityList });
+  });
+
+  // POST /jobs/:id/confirm-entities — apply user edits and trigger phase2
+  const confirmSchema = z.object({
+    confirmed: z.array(
+      z.object({
+        id: z.string().optional(),
+        name: z.string().min(1),
+        entityType: z.enum(['character', 'location', 'faction', 'prop', 'world']),
+        action: z.enum(['keep', 'remove', 'add']),
+      }),
+    ),
+  });
+
+  app.post<{ Params: { id: string } }>('/jobs/:id/confirm-entities', async (request, reply) => {
+    const { id } = request.params;
+
+    const [job] = await db
+      .select()
+      .from(jobs)
+      .where(eq(jobs.id, id))
+      .limit(1);
+
+    if (!job) {
+      return reply.status(404).send({ success: false, error: 'Job not found' });
+    }
+
+    if (job.status !== 'awaiting_confirmation') {
+      return reply.status(400).send({ success: false, error: 'Job is not awaiting confirmation' });
+    }
+
+    // Verify ownership
+    const [project] = await db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.id, job.projectId), eq(projects.userId, request.jwtUser.id)))
+      .limit(1);
+
+    if (!project) {
+      return reply.status(404).send({ success: false, error: 'Job not found' });
+    }
+
+    const parsed = confirmSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: parsed.error.issues.map((i) => i.message).join(', '),
+      });
+    }
+
+    const result = job.result as Record<string, unknown> | null;
+    const sourceId = result?.sourceId as string;
+
+    if (!sourceId) {
+      return reply.status(400).send({ success: false, error: 'No source associated with this job' });
+    }
+
+    const confirmedEntityIds: string[] = [];
+
+    for (const edit of parsed.data.confirmed) {
+      if (edit.action === 'remove' && edit.id) {
+        // Mark as noise (soft delete — preserves evidence)
+        await db
+          .update(entities)
+          .set({ isNoise: true })
+          .where(eq(entities.id, edit.id));
+      } else if (edit.action === 'keep' && edit.id) {
+        // Update name/type if changed
+        await db
+          .update(entities)
+          .set({ name: edit.name, entityType: edit.entityType })
+          .where(eq(entities.id, edit.id));
+        confirmedEntityIds.push(edit.id);
+      } else if (edit.action === 'add') {
+        // Insert new user-added entity
+        const [inserted] = await db
+          .insert(entities)
+          .values({
+            sourceId,
+            name: edit.name,
+            entityType: edit.entityType,
+            mentionCount: 0,
+            confidence: 1.0,
+            isNoise: false,
+          })
+          .returning({ id: entities.id });
+        confirmedEntityIds.push(inserted.id);
+      }
+    }
+
+    // Trigger phase2
+    const queue = getBootstrapQueue();
+    await queue.add('bootstrap-phase2', {
+      sourceId,
+      jobId: job.id,
+      projectId: job.projectId,
+      entityIds: confirmedEntityIds,
+    });
+
+    // Set job back to running
+    await db
+      .update(jobs)
+      .set({
+        status: 'running',
+        stage: 'extract_points',
+        progress: 0,
+        result: { stage: 'extract_points', message: 'Phase 2 starting...' },
+        updatedAt: new Date(),
+      })
+      .where(eq(jobs.id, id));
+
+    return reply.send({ success: true, data: { confirmed: confirmedEntityIds.length, jobId: id } });
+  });
+
+  // GET /jobs/:id/logs — return in-memory pipeline log entries for this job
+  app.get<{ Params: { id: string } }>('/jobs/:id/logs', async (request, reply) => {
+    const { id } = request.params;
+
+    const [job] = await db
+      .select({ id: jobs.id, projectId: jobs.projectId })
+      .from(jobs)
+      .where(eq(jobs.id, id))
+      .limit(1);
+
+    if (!job) {
+      return reply.status(404).send({ success: false, error: 'Job not found' });
+    }
+
+    // Verify ownership through project
+    const [project] = await db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.id, job.projectId), eq(projects.userId, request.jwtUser.id)))
+      .limit(1);
+
+    if (!project) {
+      return reply.status(404).send({ success: false, error: 'Job not found' });
+    }
+
+    return reply.send({ success: true, data: getJobLogs(id) });
   });
 
   // WebSocket /jobs/:id/stream — real-time progress
@@ -138,4 +329,13 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
       });
     },
   );
+}
+
+// ─── Debug Routes (no auth — dev only) ───────────────────────────────────────
+
+export async function pipelineDebugRoutes(app: FastifyInstance): Promise<void> {
+  // GET /debug/pipeline — all recent pipeline logs across all jobs
+  app.get('/debug/pipeline', async (_request, reply) => {
+    return reply.send({ success: true, data: getAllRecentLogs() });
+  });
 }

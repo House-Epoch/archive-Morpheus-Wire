@@ -17,49 +17,7 @@
  *   - Name structure (title prefixes, org suffixes)
  */
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// DATA TYPES
-// ═══════════════════════════════════════════════════════════════════════════════
-
-/** Raw entity candidate from extraction. */
-export interface EntityCandidate {
-  name: string;
-  mentionCount: number;
-  contexts: string[]; // surrounding text snippets
-  entityType: string; // hint from extractor, default 'unknown'
-}
-
-/** Entity with type score breakdown. */
-export interface ScoredEntity {
-  name: string;
-  mentionCount: number;
-  deducedType: string; // character, location, faction, prop, noise, partial
-  confidence: number; // 0.0-1.0
-  scores: Record<string, unknown>;
-  reasoning: string;
-}
-
-/** Group of names referring to the same entity. */
-export interface AliasGroup {
-  canonical: string; // primary name (most mentioned / longest)
-  aliases: string[];
-  confidence: number;
-  signals: string[];
-}
-
-/** Full resolve pipeline output. */
-export interface ResolveResult {
-  confirmed: ScoredEntity[];
-  noise: ScoredEntity[];
-  aliases: AliasGroup[];
-  stats: Record<string, number>;
-}
-
-/** Dialogue info used for type scoring. */
-export interface DialogueInfo {
-  speakerLines: Record<string, number>; // speaker -> line count
-  addressees: Set<string>; // entities spoken to
-}
+import type { EntityCandidate, ScoredEntity, AliasGroup, ResolveResult, DialogueInfo } from '../types.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // NOISE WORD LISTS

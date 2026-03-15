@@ -19,17 +19,15 @@ import {
   threadPoints,
 } from '../db/schema.js';
 import type { BootstrapStage } from '../types/index.js';
+import { PipelineLogger } from '../lib/pipeline-logger.js';
 
-// Pipeline imports
-import { parseScriptAuto } from '../pipeline/scene-parser.js';
-import type { SceneFrame, ScriptFormat } from '../pipeline/scene-parser.js';
-import { extractAllEntities } from '../pipeline/entity-extractor.js';
-import { runResolve } from '../pipeline/resolve-pipeline.js';
-import type { EntityCandidate } from '../pipeline/resolve-pipeline.js';
-import { buildGraph } from '../pipeline/graph-builder.js';
-import { EntityEnricher } from '../pipeline/entity-enricher.js';
-import { CompositionEngine, getGlyphChainFromResult } from '../pipeline/composition-engine.js';
+// Context engine imports
 import {
+  parseScriptAuto,
+  buildGraph,
+  EntityEnricher,
+  CompositionEngine,
+  getGlyphChainFromResult,
   buildFramePrompt,
   ENV_GLYPH,
   MOOD_GLYPH,
@@ -44,12 +42,20 @@ import {
   PROP_GLYPH,
   ERA_GLYPH,
   ACTION_KEYWORDS,
-} from '../pipeline/auto-prompter.js';
+} from '../context_engine/index.js';
+import type { SceneFrame, ScriptFormat } from '../context_engine/index.js';
+import { fastExtractEntities } from '../context_engine/extraction/fast-extract.js';
 
 interface BootstrapData {
   sourceId: string;
   jobId: string;
   projectId: string;
+  projectTitle?: string;
+}
+
+interface BootstrapPhase2Data extends BootstrapData {
+  /** Entity IDs confirmed by the user (already in DB). */
+  entityIds: string[];
 }
 
 const STAGES: { name: BootstrapStage; weight: number }[] = [
@@ -61,7 +67,39 @@ const STAGES: { name: BootstrapStage; weight: number }[] = [
   { name: 'glyphing', weight: 10 },
 ];
 
+const PHASE1_STAGES: { name: BootstrapStage; weight: number }[] = [
+  { name: 'ingest', weight: 30 },
+  { name: 'extract_entities', weight: 70 },
+];
+
+const PHASE2_STAGES: { name: BootstrapStage; weight: number }[] = [
+  { name: 'extract_points', weight: 30 },
+  { name: 'world_context', weight: 25 },
+  { name: 'threading', weight: 25 },
+  { name: 'glyphing', weight: 20 },
+];
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * Build entity name → ID map including aliases from DB.
+ * This ensures renamed entities still match scene parser names.
+ */
+async function buildEntityNameMap(entityRecords: EntityDbRecord[]): Promise<Record<string, string>> {
+  const map: Record<string, string> = {};
+  for (const e of entityRecords) {
+    map[e.name] = e.id;
+    // Also map aliases to this entity's ID
+    const aliases = await db
+      .select({ aliasName: entityAliases.aliasName })
+      .from(entityAliases)
+      .where(eq(entityAliases.entityId, e.id));
+    for (const a of aliases) {
+      map[a.aliasName] = e.id;
+    }
+  }
+  return map;
+}
 
 async function updateJobProgress(
   jobId: string,
@@ -72,6 +110,7 @@ async function updateJobProgress(
     .update(jobs)
     .set({
       progress,
+      stage,
       result: { stage, message: `Running ${stage}...` },
       updatedAt: new Date(),
     })
@@ -100,8 +139,10 @@ function toAutoPrompterScene(sf: SceneFrame) {
 
 async function stageIngest(
   sourceId: string,
+  logger: PipelineLogger,
 ): Promise<{ format: ScriptFormat; scenes: SceneFrame[]; rawText: string }> {
-  console.log(`[Bootstrap:ingest] Reading source rawText...`);
+  logger.info('ingest', 'Reading source rawText from DB', { sourceId });
+  logger.startTimer('ingest');
 
   const [source] = await db
     .select({ rawText: sources.rawText })
@@ -114,9 +155,17 @@ async function stageIngest(
   }
 
   const rawText = source.rawText;
+  logger.debug('ingest', 'Raw text retrieved', { rawTextLength: rawText.length });
+
   const [format, scenes] = parseScriptAuto(rawText);
 
-  console.log(`[Bootstrap:ingest] Detected format="${format}", parsed ${scenes.length} scenes`);
+  const durationMs = logger.endTimer('ingest');
+  logger.info('ingest', 'Ingestion complete', {
+    format,
+    sceneCount: scenes.length,
+    rawTextLength: rawText.length,
+    durationMs,
+  });
 
   // Update source format in DB
   await db
@@ -139,135 +188,73 @@ async function stageExtractEntities(
   sourceId: string,
   scenes: SceneFrame[],
   rawText: string,
+  projectTitle: string | undefined,
+  logger: PipelineLogger,
 ): Promise<EntityDbRecord[]> {
-  console.log(`[Bootstrap:extract_entities] Extracting entities...`);
+  logger.info('extract_entities', 'Starting fast extraction (SP1 path)', {
+    sceneCount: scenes.length,
+    projectTitle,
+  });
+  logger.startTimer('extract_entities');
 
-  // Collect all characters and locations from parsed scenes
-  const allChars = new Set<string>();
-  const allLocations = new Set<string>();
-  for (const scene of scenes) {
-    for (const c of scene.characters_present) allChars.add(c);
-    if (scene.location) allLocations.add(scene.location);
-  }
+  const fastEntities = fastExtractEntities(scenes, rawText, projectTitle);
+  logger.info('extract_entities', 'Fast extract complete', {
+    candidateCount: fastEntities.length,
+    candidates: fastEntities.map((e) => ({ name: e.name, type: e.suggestedType, mentions: e.mentionCount })),
+  });
 
-  // Extract entity fields using keyword analysis
-  const entityFieldsMap = extractAllEntities(
-    rawText,
-    [...allChars],
-    [...allLocations],
-  );
-
-  // Build candidates for resolve pipeline
-  const mentionCounts: Record<string, number> = {};
-  const mentionContexts: Record<string, string[]> = {};
-  for (const scene of scenes) {
-    for (const c of scene.characters_present) {
-      mentionCounts[c] = (mentionCounts[c] || 0) + 1;
-      if (!mentionContexts[c]) mentionContexts[c] = [];
-      mentionContexts[c].push(scene.action_description.slice(0, 200));
-    }
-    if (scene.location) {
-      mentionCounts[scene.location] = (mentionCounts[scene.location] || 0) + 1;
-      if (!mentionContexts[scene.location]) mentionContexts[scene.location] = [];
-      mentionContexts[scene.location].push(scene.action_description.slice(0, 200));
-    }
-  }
-
-  const candidates: EntityCandidate[] = Object.keys(entityFieldsMap).map((name) => ({
-    name,
-    mentionCount: mentionCounts[name] || 1,
-    contexts: mentionContexts[name] || [],
-    entityType: entityFieldsMap[name].entityType || 'unknown',
-  }));
-
-  // Run resolve pipeline: scoring, noise filtering, alias detection
-  const resolveResult = runResolve(candidates, rawText);
-  console.log(
-    `[Bootstrap:extract_entities] Resolve: ${resolveResult.confirmed.length} confirmed, ` +
-    `${resolveResult.noise.length} noise, ${resolveResult.aliases.length} alias groups`,
-  );
-
-  // Build entity graph for relationships
-  const graph = buildGraph(scenes as any);
-
-  // Persist confirmed entities
   const entityRecords: EntityDbRecord[] = [];
   const entityNameToId: Record<string, string> = {};
 
-  for (const scored of resolveResult.confirmed) {
+  for (const fe of fastEntities) {
     const validTypes = ['character', 'location', 'faction', 'prop', 'world'] as const;
-    const entityType = validTypes.includes(scored.deducedType as typeof validTypes[number])
-      ? (scored.deducedType as typeof validTypes[number])
+    const entityType = validTypes.includes(fe.suggestedType as typeof validTypes[number])
+      ? (fe.suggestedType as typeof validTypes[number])
       : 'character';
 
     const [inserted] = await db
       .insert(entities)
       .values({
         sourceId,
-        name: scored.name,
+        name: fe.name,
         entityType,
-        mentionCount: scored.mentionCount,
-        confidence: scored.confidence,
+        mentionCount: fe.mentionCount,
+        confidence: fe.confidence,
         isNoise: false,
       })
       .returning({ id: entities.id });
 
-    entityNameToId[scored.name] = inserted.id;
-    entityRecords.push({ id: inserted.id, name: scored.name, entityType });
+    entityNameToId[fe.name] = inserted.id;
+    entityRecords.push({ id: inserted.id, name: fe.name, entityType });
 
-    // Persist entity fields from extractor
-    const fields = entityFieldsMap[scored.name];
-    if (fields) {
-      const fieldEntries = Object.entries(fields).filter(
-        ([k, v]) =>
-          v != null &&
-          k !== 'name' &&
-          k !== 'entityType' &&
-          k !== 'rawDescription' &&
-          (typeof v !== 'object' || (Array.isArray(v) && v.length > 0)),
-      );
-
-      for (const [fieldName, fieldValue] of fieldEntries) {
-        const val = Array.isArray(fieldValue) ? fieldValue.join(', ') : String(fieldValue);
-        if (val) {
-          await db.insert(entityFields).values({
-            entityId: inserted.id,
-            fieldName,
-            fieldValue: val,
-          });
-        }
+    // Persist evidence per scene
+    for (const sceneNum of fe.scenes) {
+      const scene = scenes.find((s) => s.scene_number === sceneNum);
+      if (scene) {
+        await db.insert(entityEvidence).values({
+          entityId: inserted.id,
+          sceneNumber: sceneNum,
+          mentionText: fe.name,
+          contextWindow: scene.action_description.slice(0, 300),
+        });
       }
     }
 
-    // Persist evidence (mentions per scene)
-    for (const scene of scenes) {
-      const isPresent =
-        scene.characters_present.includes(scored.name) ||
-        scene.location === scored.name;
-      if (isPresent) {
-        await db.insert(entityEvidence).values({
+    // Persist aliases detected during deduplication
+    if (fe.aliases && fe.aliases.length > 0) {
+      for (const alias of fe.aliases) {
+        await db.insert(entityAliases).values({
           entityId: inserted.id,
-          sceneNumber: scene.scene_number,
-          mentionText: scored.name,
-          contextWindow: scene.action_description.slice(0, 300),
+          aliasName: alias,
         });
       }
     }
   }
 
-  // Persist aliases
-  for (const group of resolveResult.aliases) {
-    const canonicalId = entityNameToId[group.canonical];
-    if (!canonicalId) continue;
-    for (const alias of group.aliases) {
-      await db.insert(entityAliases).values({
-        entityId: canonicalId,
-        aliasName: alias,
-      });
-    }
-  }
+  // Persist co-occurrence relationships from graph
+  const graph = buildGraph(scenes);
+  logger.debug('extract_entities', 'Graph built', { edgeCount: graph.edges.length });
 
-  // Persist relationships from graph
   for (const edge of graph.edges) {
     const srcId = entityNameToId[edge.source];
     const tgtId = entityNameToId[edge.target];
@@ -281,7 +268,14 @@ async function stageExtractEntities(
     }
   }
 
-  console.log(`[Bootstrap:extract_entities] Persisted ${entityRecords.length} entities`);
+  const durationMs = logger.endTimer('extract_entities');
+  logger.info('extract_entities', 'Entities persisted to DB', {
+    entityCount: entityRecords.length,
+    relationshipCount: graph.edges.length,
+    durationMs,
+    entities: entityRecords.map((e) => ({ name: e.name, type: e.entityType })),
+  });
+
   return entityRecords;
 }
 
@@ -289,7 +283,7 @@ async function stageExtractEntities(
 
 interface PointDbRecord {
   id: string;
-  pointClass: 'tier' | 'grain';
+  pointClass: 'coarse' | 'grain';
   pointType: string | null;
   title: string | null;
   ordinal: number | null;
@@ -299,22 +293,26 @@ async function stageExtractPoints(
   sourceId: string,
   scenes: SceneFrame[],
   entityRecords: EntityDbRecord[],
+  logger: PipelineLogger,
 ): Promise<PointDbRecord[]> {
-  console.log(`[Bootstrap:extract_points] Building point hierarchy from ${scenes.length} scenes...`);
+  logger.info('extract_points', 'Building point hierarchy', {
+    sceneCount: scenes.length,
+    entityCount: entityRecords.length,
+  });
+  logger.startTimer('extract_points');
 
   const pointRecords: PointDbRecord[] = [];
-  const entityNameToId: Record<string, string> = {};
-  for (const e of entityRecords) entityNameToId[e.name] = e.id;
+  const entityNameToId = await buildEntityNameMap(entityRecords);
 
-  // Create top-level T3 tier point for the project
+  // Create top-level CP3 coarse point for the project
   const [t3Point] = await db
     .insert(points)
     .values({
       sourceId,
       parentId: null,
-      pointClass: 'tier',
+      pointClass: 'coarse',
       pointType: 'feature',
-      tierLevel: 3,
+      coarseLevel: 3,
       title: 'Project Root',
       ordinal: 0,
       breadcrumb: '/Project Root',
@@ -323,11 +321,13 @@ async function stageExtractPoints(
 
   pointRecords.push({
     id: t3Point.id,
-    pointClass: 'tier',
+    pointClass: 'coarse',
     pointType: 'feature',
     title: 'Project Root',
     ordinal: 0,
   });
+
+  let beatCount = 0;
 
   // Create scene-level grain points (G1)
   for (let i = 0; i < scenes.length; i++) {
@@ -373,6 +373,7 @@ async function stageExtractPoints(
 
     // Create beat-level grain points (G2) — one per significant dialogue exchange
     const dialogueChunks = chunkDialogue(scene.dialogue_lines, 5);
+    beatCount += dialogueChunks.length;
     for (let b = 0; b < dialogueChunks.length; b++) {
       const chunk = dialogueChunks[b];
       const beatTitle = `Beat ${b + 1}`;
@@ -431,7 +432,6 @@ async function stageExtractPoints(
     // Persist frame components (dialogue, action, visual)
     let compOrdinal = 0;
 
-    // Action component
     if (scene.action_description) {
       await db.insert(frameComponents).values({
         framePointId: framePoint.id,
@@ -441,7 +441,6 @@ async function stageExtractPoints(
       });
     }
 
-    // Dialogue components
     for (const dl of scene.dialogue_lines) {
       await db.insert(frameComponents).values({
         framePointId: framePoint.id,
@@ -452,8 +451,7 @@ async function stageExtractPoints(
       });
     }
 
-    // Visual component (mood + location context)
-    const visualContext = [
+    const signalsContext = [
       scene.int_ext,
       scene.location,
       scene.time_of_day,
@@ -462,17 +460,25 @@ async function stageExtractPoints(
       .filter(Boolean)
       .join(' | ');
 
-    if (visualContext) {
+    if (signalsContext) {
       await db.insert(frameComponents).values({
         framePointId: framePoint.id,
-        componentType: 'visual',
-        content: visualContext,
+        componentType: 'signals',
+        content: signalsContext,
         ordinal: compOrdinal++,
       });
     }
   }
 
-  console.log(`[Bootstrap:extract_points] Persisted ${pointRecords.length} points`);
+  const durationMs = logger.endTimer('extract_points');
+  logger.info('extract_points', 'Point hierarchy persisted', {
+    totalPoints: pointRecords.length,
+    scenePoints: scenes.length,
+    beatCount,
+    frameCount: scenes.length,
+    durationMs,
+  });
+
   return pointRecords;
 }
 
@@ -493,41 +499,54 @@ async function stageWorldContext(
   scenes: SceneFrame[],
   rawText: string,
   entityRecords: EntityDbRecord[],
+  logger: PipelineLogger,
 ): Promise<void> {
   const apiKey = process.env.XAI_API_KEY;
   if (!apiKey) {
-    console.log(`[Bootstrap:world_context] XAI_API_KEY not set — skipping enrichment`);
+    logger.warn('world_context', 'XAI_API_KEY not set — skipping LLM enrichment');
     return;
   }
 
-  console.log(`[Bootstrap:world_context] Running entity enrichment via Grok...`);
+  logger.info('world_context', 'Starting entity enrichment via Grok', {
+    entityCount: entityRecords.length,
+    sceneCount: scenes.length,
+  });
+  logger.startTimer('world_context');
 
   const enricher = new EntityEnricher(apiKey);
 
-  // Map scenes to enricher's SceneFrame shape
-  const enricherScenes = scenes.map((sf) => ({
-    scene_number: sf.scene_number,
-    scene_heading: sf.scene_heading,
-    location: sf.location,
-    time_of_day: sf.time_of_day,
-    int_ext: sf.int_ext,
-    characters_present: sf.characters_present,
-    dialogue_lines: sf.dialogue_lines.map((dl) => ({
-      speaker: dl.character,
-      text: dl.text,
-      offset: dl.offset,
-    })),
-    action_description: sf.action_description,
-    mood_keywords: sf.mood_keywords,
-    offset: sf.offset,
-  }));
+  // Step 1: Extract entity profiles (pure TS, no LLM call)
+  const entityProfiles = enricher.extractEntities(rawText, scenes);
+  logger.debug('world_context', 'Entity profiles extracted', {
+    profileCount: Object.keys(entityProfiles).length,
+  });
 
-  // Run full enrichment pipeline (extract -> world context -> synthesize -> glyph)
-  const enriched = await enricher.enrich(rawText, enricherScenes);
-
-  // Extract world context from the first enriched entity's evidence or build separately
-  // The enricher builds world context internally; we call buildWorldContext separately to persist
+  // Step 2: Build world context — single LLM call
+  logger.info('world_context', 'Calling Grok: buildWorldContext');
+  const t0 = Date.now();
   const wc = await enricher.buildWorldContext(rawText);
+  logger.debug('world_context', 'Grok buildWorldContext returned', {
+    responseTimeMs: Date.now() - t0,
+    fields: Object.keys(wc as unknown as Record<string, unknown>).filter((k) => (wc as unknown as Record<string, unknown>)[k]),
+  });
+
+  // Step 3: Synthesize per-entity structured fields — N LLM calls
+  logger.info('world_context', 'Calling Grok: synthesizeFields', {
+    entityCount: Object.keys(entityProfiles).length,
+  });
+  const t1 = Date.now();
+  const structuredFields = await enricher.synthesizeFields(entityProfiles, wc, rawText, scenes);
+  logger.debug('world_context', 'Grok synthesizeFields returned', {
+    responseTimeMs: Date.now() - t1,
+    synthesizedCount: Object.keys(structuredFields).length,
+  });
+
+  // Aggregate time_of_day counts from scenes
+  const timeCounts: Record<string, number> = {};
+  for (const scene of scenes) {
+    const tod = scene.time_of_day || 'unspecified';
+    timeCounts[tod] = (timeCounts[tod] || 0) + 1;
+  }
 
   // Persist world context
   await db.insert(worldContext).values({
@@ -539,34 +558,68 @@ async function stageWorldContext(
     colorPalette: wc.color_palette || null,
     lightingStyle: wc.lighting_style || null,
     mood: wc.mood || null,
+    technologyLevel: wc.technology_level || null,
+    technologyItems: wc.technology_items || null,
+    infrastructure: wc.infrastructure || null,
+    biome: wc.biome || null,
+    climate: wc.climate || null,
+    floraDesc: wc.flora_desc || null,
+    naturalMood: wc.natural_mood || null,
+    timeDistribution: timeCounts,
     rawJson: wc as unknown as Record<string, unknown>,
   });
 
-  console.log(`[Bootstrap:world_context] World context persisted`);
+  logger.info('world_context', 'World context persisted to DB', {
+    era: wc.era,
+    mood: wc.mood,
+    timeDistribution: timeCounts,
+  });
 
-  // Update entity fields with structured fields from enrichment
-  const entityNameToId: Record<string, string> = {};
-  for (const e of entityRecords) entityNameToId[e.name] = e.id;
+  // Update entity fields with structured fields from synthesis
+  const entityNameToId = await buildEntityNameMap(entityRecords);
 
-  for (const [name, enrichedEntity] of Object.entries(enriched)) {
+  let fieldCount = 0;
+  let glyphCount = 0;
+
+  for (const [name, fields] of Object.entries(structuredFields)) {
     const entityId = entityNameToId[name];
     if (!entityId) continue;
 
-    // Persist structured fields (body, head_face, clothing, posture, etc.)
-    for (const [fieldName, fieldValue] of Object.entries(enrichedEntity.structuredFields)) {
+    for (const [fieldName, fieldValue] of Object.entries(fields)) {
       if (fieldValue) {
         await db.insert(entityFields).values({
           entityId,
           fieldName: `enriched_${fieldName}`,
           fieldValue: String(fieldValue),
         });
+        fieldCount++;
       }
     }
   }
 
-  console.log(
-    `[Bootstrap:world_context] Enriched ${Object.keys(enriched).length} entities with structured fields`,
-  );
+  // Map enriched fields to glyphs
+  const glyphMap = enricher.mapGlyphsWithSourceFields(structuredFields);
+  for (const [name, glyphTuples] of Object.entries(glyphMap)) {
+    const entityId = entityNameToId[name];
+    if (!entityId) continue;
+    for (const [glyphId, sourceField] of glyphTuples) {
+      await db.insert(entityGlyphs).values({
+        entityId,
+        glyphId,
+        glyphDomain: 'enriched',
+        sourceField,
+      });
+      glyphCount++;
+    }
+  }
+
+  const durationMs = logger.endTimer('world_context');
+  logger.info('world_context', 'World context stage complete', {
+    enrichedEntityCount: Object.keys(structuredFields).length,
+    fieldCount,
+    glyphCount,
+    durationMs,
+  });
 }
 
 // ─── Stage 5: Threading ──────────────────────────────────────────────────────
@@ -576,10 +629,14 @@ async function stageThreading(
   scenes: SceneFrame[],
   entityRecords: EntityDbRecord[],
   pointRecords: PointDbRecord[],
+  logger: PipelineLogger,
 ): Promise<void> {
-  console.log(`[Bootstrap:threading] Building narrative threads...`);
+  logger.info('threading', 'Building narrative threads', {
+    sceneCount: scenes.length,
+    entityCount: entityRecords.length,
+  });
+  logger.startTimer('threading');
 
-  // Identify main characters (those with enough scene appearances)
   const charSceneCounts: Record<string, number> = {};
   for (const scene of scenes) {
     for (const c of scene.characters_present) {
@@ -587,24 +644,24 @@ async function stageThreading(
     }
   }
 
-  // Main characters appear in at least 3 scenes or top 5 by appearances
   const sortedChars = Object.entries(charSceneCounts)
     .filter(([name]) => entityRecords.some((e) => e.name === name && e.entityType === 'character'))
     .sort((a, b) => b[1] - a[1]);
 
   const mainChars = sortedChars.slice(0, Math.min(sortedChars.length, 8));
+  logger.debug('threading', 'Main characters selected', {
+    mainChars: mainChars.map(([name, count]) => ({ name, sceneCount: count })),
+  });
 
-  // Color palette for threads
   const threadColors = [
     '#E63946', '#457B9D', '#2A9D8F', '#E9C46A',
     '#F4A261', '#264653', '#A8DADC', '#6D6875',
   ];
 
-  const entityNameToId: Record<string, string> = {};
-  for (const e of entityRecords) entityNameToId[e.name] = e.id;
+  const entityNameToId = await buildEntityNameMap(entityRecords);
 
-  // Get scene-level point records for linking
   const scenePoints = pointRecords.filter((p) => p.pointType === 'scene');
+  let totalThreadPoints = 0;
 
   for (let ti = 0; ti < mainChars.length; ti++) {
     const [charName, totalAppearances] = mainChars[ti];
@@ -620,7 +677,6 @@ async function stageThreading(
       })
       .returning();
 
-    // Link scene points where this character appears, with intensity based on importance
     for (let si = 0; si < scenes.length; si++) {
       const scene = scenes[si];
       if (!scene.characters_present.includes(charName)) continue;
@@ -628,7 +684,6 @@ async function stageThreading(
       const scenePoint = scenePoints[si];
       if (!scenePoint) continue;
 
-      // Intensity: fraction of dialogue lines spoken by this character in the scene
       const totalLines = scene.dialogue_lines.length || 1;
       const charLines = scene.dialogue_lines.filter(
         (dl) => dl.character.toUpperCase() === charName.toUpperCase(),
@@ -641,10 +696,16 @@ async function stageThreading(
         intensity,
         position: si,
       });
+      totalThreadPoints++;
     }
   }
 
-  console.log(`[Bootstrap:threading] Created ${mainChars.length} narrative threads`);
+  const durationMs = logger.endTimer('threading');
+  logger.info('threading', 'Narrative threads created', {
+    threadCount: mainChars.length,
+    totalThreadPoints,
+    durationMs,
+  });
 }
 
 // ─── Stage 6: Glyphing ──────────────────────────────────────────────────────
@@ -654,13 +715,16 @@ async function stageGlyphing(
   scenes: SceneFrame[],
   entityRecords: EntityDbRecord[],
   pointRecords: PointDbRecord[],
+  logger: PipelineLogger,
 ): Promise<void> {
-  console.log(`[Bootstrap:glyphing] Mapping entities and scenes to glyphs...`);
+  logger.info('glyphing', 'Mapping entities and scenes to glyphs', {
+    entityCount: entityRecords.length,
+    sceneCount: scenes.length,
+  });
+  logger.startTimer('glyphing');
 
-  const entityNameToId: Record<string, string> = {};
-  for (const e of entityRecords) entityNameToId[e.name] = e.id;
+  const entityNameToId = await buildEntityNameMap(entityRecords);
 
-  // Build glyph tables map for entity field -> glyph lookups
   const glyphTables: Record<string, Record<string, string>> = {
     hairLength: HAIR_LENGTH_GLYPH,
     hairStyle: HAIR_STYLE_GLYPH,
@@ -672,9 +736,9 @@ async function stageGlyphing(
     era: ERA_GLYPH,
   };
 
-  // Map entity fields to glyphs
+  let entityGlyphCount = 0;
+
   for (const entityRec of entityRecords) {
-    // Read the entity's fields from DB
     const fields = await db
       .select()
       .from(entityFields)
@@ -684,7 +748,6 @@ async function stageGlyphing(
       const table = glyphTables[field.fieldName];
       if (!table || !field.fieldValue) continue;
 
-      // Look up each value in the glyph table
       const values = field.fieldValue.split(', ');
       for (const val of values) {
         const lowerVal = val.toLowerCase().trim();
@@ -696,11 +759,11 @@ async function stageGlyphing(
             glyphDomain: field.fieldName,
             sourceField: field.fieldName,
           });
+          entityGlyphCount++;
         }
       }
     }
 
-    // Also check props
     const propFields = fields.filter((f) => f.fieldName === 'props' && f.fieldValue);
     for (const pf of propFields) {
       const propValues = pf.fieldValue!.split(', ');
@@ -713,48 +776,26 @@ async function stageGlyphing(
             glyphDomain: 'prop',
             sourceField: 'props',
           });
+          entityGlyphCount++;
         }
       }
     }
   }
 
-  console.log(`[Bootstrap:glyphing] Entity glyphs mapped`);
+  logger.debug('glyphing', 'Entity field glyphs mapped', { entityGlyphCount });
 
   // Run composition engine on each scene and persist point glyphs
   const compositionEngine = new CompositionEngine();
   const scenePoints = pointRecords.filter((p) => p.pointType === 'scene');
   const framePoints = pointRecords.filter((p) => p.pointType === 'frame');
-
-  // Map scenes for composition engine (uses its own SceneFrame shape)
-  const compScenes = scenes.map((sf) => ({
-    scene_number: sf.scene_number,
-    scene_heading: sf.scene_heading,
-    location: sf.location,
-    time_of_day: sf.time_of_day,
-    int_ext: sf.int_ext,
-    characters_present: sf.characters_present,
-    dialogue_lines: sf.dialogue_lines.map((dl) => ({
-      speaker: dl.character,
-      text: dl.text,
-      offset: dl.offset,
-    })),
-    action_description: sf.action_description,
-    mood_keywords: sf.mood_keywords,
-    offset: sf.offset,
-  }));
+  let pointGlyphCount = 0;
 
   for (let i = 0; i < scenes.length; i++) {
-    const compResult = compositionEngine.inferComposition(
-      compScenes[i] as any,
-      compScenes as any[],
-      i,
-    );
+    const compResult = compositionEngine.inferComposition(scenes[i], scenes, i);
     const glyphChain = getGlyphChainFromResult(compResult);
 
-    // Persist composition glyphs to the frame point
     const framePoint = framePoints[i];
     if (framePoint && glyphChain) {
-      // Store individual composition glyphs
       for (const [field, value] of Object.entries(compResult)) {
         if (value) {
           await db.insert(pointGlyphs).values({
@@ -763,16 +804,15 @@ async function stageGlyphing(
             glyphDomain: 'composition',
             sourceField: field,
           });
+          pointGlyphCount++;
         }
       }
     }
 
-    // Also add environment/mood/time glyphs to the scene point
     const scenePoint = scenePoints[i];
     if (scenePoint) {
       const scene = scenes[i];
 
-      // Environment glyph
       const locLower = scene.location.toLowerCase();
       for (const [keyword, glyph] of Object.entries(ENV_GLYPH)) {
         if (locLower.includes(keyword)) {
@@ -782,11 +822,11 @@ async function stageGlyphing(
             glyphDomain: 'environment',
             sourceField: 'location',
           });
+          pointGlyphCount++;
           break;
         }
       }
 
-      // Time glyph
       const timeGlyph = TIME_GLYPH[scene.time_of_day];
       if (timeGlyph) {
         await db.insert(pointGlyphs).values({
@@ -795,9 +835,9 @@ async function stageGlyphing(
           glyphDomain: 'time',
           sourceField: 'time_of_day',
         });
+        pointGlyphCount++;
       }
 
-      // Mood glyph
       const primaryMood = scene.mood_keywords[0];
       if (primaryMood) {
         const moodGlyph = MOOD_GLYPH[primaryMood];
@@ -808,10 +848,10 @@ async function stageGlyphing(
             glyphDomain: 'mood',
             sourceField: 'mood_keywords',
           });
+          pointGlyphCount++;
         }
       }
 
-      // Action glyphs
       const actionLower = scene.action_description.toLowerCase();
       for (const [keyword, glyph] of Object.entries(ACTION_KEYWORDS)) {
         if (actionLower.includes(keyword)) {
@@ -821,21 +861,29 @@ async function stageGlyphing(
             glyphDomain: 'action',
             sourceField: 'action_description',
           });
-          break; // one action glyph per scene
+          pointGlyphCount++;
+          break;
         }
       }
     }
   }
 
-  console.log(`[Bootstrap:glyphing] Point glyphs persisted for ${scenes.length} scenes`);
+  const durationMs = logger.endTimer('glyphing');
+  logger.info('glyphing', 'Glyphing stage complete', {
+    entityGlyphCount,
+    pointGlyphCount,
+    sceneCount: scenes.length,
+    durationMs,
+  });
 }
 
-// ─── Main Handler ────────────────────────────────────────────────────────────
+// ─── Main Handler (legacy — single phase) ────────────────────────────────────
 
 export async function handleBootstrap(bullJob: BullJob<BootstrapData>): Promise<void> {
-  const { sourceId, jobId, projectId } = bullJob.data;
+  const { sourceId, jobId, projectId, projectTitle } = bullJob.data;
+  const logger = new PipelineLogger(jobId);
 
-  console.log(`[Bootstrap] Starting pipeline for source=${sourceId}, job=${jobId}`);
+  logger.info('pipeline', 'Starting full bootstrap pipeline', { sourceId, jobId, projectId });
 
   await db
     .update(jobs)
@@ -844,7 +892,6 @@ export async function handleBootstrap(bullJob: BullJob<BootstrapData>): Promise<
 
   let cumulativeProgress = 0;
 
-  // Shared state across stages
   let scenes: SceneFrame[] = [];
   let rawText = '';
   let entityRecords: EntityDbRecord[] = [];
@@ -855,60 +902,311 @@ export async function handleBootstrap(bullJob: BullJob<BootstrapData>): Promise<
       await updateJobProgress(jobId, cumulativeProgress, stage.name);
       await bullJob.updateProgress(cumulativeProgress);
 
-      switch (stage.name) {
-        case 'ingest': {
-          const result = await stageIngest(sourceId);
-          scenes = result.scenes;
-          rawText = result.rawText;
-          break;
+      try {
+        switch (stage.name) {
+          case 'ingest': {
+            const result = await stageIngest(sourceId, logger);
+            scenes = result.scenes;
+            rawText = result.rawText;
+            break;
+          }
+          case 'extract_entities': {
+            entityRecords = await stageExtractEntities(sourceId, scenes, rawText, projectTitle, logger);
+            break;
+          }
+          case 'extract_points': {
+            pointRecords = await stageExtractPoints(sourceId, scenes, entityRecords, logger);
+            break;
+          }
+          case 'world_context': {
+            await stageWorldContext(sourceId, scenes, rawText, entityRecords, logger);
+            break;
+          }
+          case 'threading': {
+            await stageThreading(sourceId, scenes, entityRecords, pointRecords, logger);
+            break;
+          }
+          case 'glyphing': {
+            await stageGlyphing(sourceId, scenes, entityRecords, pointRecords, logger);
+            break;
+          }
         }
-        case 'extract_entities': {
-          entityRecords = await stageExtractEntities(sourceId, scenes, rawText);
-          break;
-        }
-        case 'extract_points': {
-          pointRecords = await stageExtractPoints(sourceId, scenes, entityRecords);
-          break;
-        }
-        case 'world_context': {
-          await stageWorldContext(sourceId, scenes, rawText, entityRecords);
-          break;
-        }
-        case 'threading': {
-          await stageThreading(sourceId, scenes, entityRecords, pointRecords);
-          break;
-        }
-        case 'glyphing': {
-          await stageGlyphing(sourceId, scenes, entityRecords, pointRecords);
-          break;
-        }
+        await logger.flush();
+        logger.info('pipeline', `Stage "${stage.name}" complete`);
+      } catch (stageErr) {
+        const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
+        logger.error(stage.name, `Stage "${stage.name}" FAILED`, err, { sourceId, jobId });
+        await logger.flush();
+        throw stageErr;
       }
 
-      console.log(`[Bootstrap] Stage "${stage.name}" complete for source=${sourceId}`);
       cumulativeProgress += stage.weight;
     }
 
     // Mark complete
+    const finalLog = logger.getEntries();
+    logger.info('pipeline', 'Bootstrap pipeline finished');
     await db
       .update(jobs)
       .set({
         status: 'completed',
+        stage: 'complete',
         progress: 100,
-        result: { stage: 'complete', message: 'Bootstrap pipeline finished' },
+        result: { stage: 'complete', message: 'Bootstrap pipeline finished', log: finalLog },
         updatedAt: new Date(),
       })
       .where(eq(jobs.id, jobId));
 
     await bullJob.updateProgress(100);
-    console.log(`[Bootstrap] Pipeline complete for source=${sourceId}`);
   } catch (err) {
     const errorMessage = err instanceof Error ? err.message : String(err);
+    const failLog = logger.getEntries();
 
     await db
       .update(jobs)
       .set({
         status: 'failed',
         error: errorMessage,
+        result: { log: failLog },
+        updatedAt: new Date(),
+      })
+      .where(eq(jobs.id, jobId));
+
+    throw err;
+  }
+}
+
+// ─── Phase 1 Handler (Ingest + Extract Entities → Pause) ─────────────────────
+
+export async function handleBootstrapPhase1(bullJob: BullJob<BootstrapData>): Promise<void> {
+  const { sourceId, jobId, projectId, projectTitle } = bullJob.data;
+  const logger = new PipelineLogger(jobId);
+
+  logger.info('pipeline', 'Starting Phase 1 (ingest + extract_entities)', {
+    sourceId,
+    jobId,
+    projectId,
+    projectTitle,
+  });
+
+  await db
+    .update(jobs)
+    .set({ status: 'running', updatedAt: new Date() })
+    .where(eq(jobs.id, jobId));
+
+  let cumulativeProgress = 0;
+
+  try {
+    // ── Stage 1: Ingest ───────────────────────────────────────────────────────
+    await updateJobProgress(jobId, cumulativeProgress, 'ingest');
+    await bullJob.updateProgress(cumulativeProgress);
+
+    let scenes: SceneFrame[];
+    let rawText: string;
+
+    try {
+      const result = await stageIngest(sourceId, logger);
+      scenes = result.scenes;
+      rawText = result.rawText;
+      await logger.flush();
+    } catch (stageErr) {
+      const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
+      logger.error('ingest', 'Ingest stage FAILED', err, { sourceId });
+      await logger.flush();
+      throw stageErr;
+    }
+
+    cumulativeProgress += PHASE1_STAGES[0].weight;
+
+    // ── Stage 2: Extract Entities ─────────────────────────────────────────────
+    await updateJobProgress(jobId, cumulativeProgress, 'extract_entities');
+    await bullJob.updateProgress(cumulativeProgress);
+
+    let entityRecords: EntityDbRecord[];
+
+    try {
+      entityRecords = await stageExtractEntities(sourceId, scenes, rawText, projectTitle, logger);
+      await logger.flush();
+    } catch (stageErr) {
+      const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
+      logger.error('extract_entities', 'Extract entities stage FAILED', err, { sourceId, sceneCount: scenes.length });
+      await logger.flush();
+      throw stageErr;
+    }
+
+    cumulativeProgress += PHASE1_STAGES[1].weight;
+    logger.info('pipeline', 'Phase 1 complete — pausing for entity confirmation', {
+      entityCount: entityRecords.length,
+    });
+
+    // Pause: set status to awaiting_confirmation
+    const phase1Log = logger.getEntries();
+    await db
+      .update(jobs)
+      .set({
+        status: 'awaiting_confirmation',
+        stage: 'awaiting_confirmation',
+        progress: 100,
+        result: {
+          stage: 'awaiting_confirmation',
+          message: `Extracted ${entityRecords.length} entities — awaiting user confirmation`,
+          sourceId,
+          entityIds: entityRecords.map((e) => e.id),
+          entityCount: entityRecords.length,
+          log: phase1Log,
+        },
+        updatedAt: new Date(),
+      })
+      .where(eq(jobs.id, jobId));
+
+    await bullJob.updateProgress(100);
+    logger.info('pipeline', 'Phase 1: job paused at awaiting_confirmation');
+  } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    const failLog = logger.getEntries();
+
+    await db
+      .update(jobs)
+      .set({
+        status: 'failed',
+        error: errorMessage,
+        result: { log: failLog },
+        updatedAt: new Date(),
+      })
+      .where(eq(jobs.id, jobId));
+
+    throw err;
+  }
+}
+
+// ─── Phase 2 Handler (Points + World Context + Threading + Glyphing) ─────────
+
+export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data>): Promise<void> {
+  const { sourceId, jobId, projectId, entityIds } = bullJob.data;
+  const logger = new PipelineLogger(jobId);
+
+  logger.info('pipeline', 'Starting Phase 2 (points + world + threading + glyphing)', {
+    sourceId,
+    jobId,
+    projectId,
+    confirmedEntityCount: entityIds.length,
+  });
+
+  await db
+    .update(jobs)
+    .set({ status: 'running', progress: 0, updatedAt: new Date() })
+    .where(eq(jobs.id, jobId));
+
+  let cumulativeProgress = 0;
+
+  try {
+    // Re-read source text + scenes
+    logger.info('pipeline', 'Re-reading source for Phase 2');
+    const { scenes, rawText } = await stageIngest(sourceId, logger);
+    await logger.flush();
+
+    // Load confirmed entity records from DB
+    const entityRecords: EntityDbRecord[] = [];
+    for (const eid of entityIds) {
+      const [ent] = await db
+        .select({ id: entities.id, name: entities.name, entityType: entities.entityType })
+        .from(entities)
+        .where(eq(entities.id, eid))
+        .limit(1);
+      if (ent) entityRecords.push(ent);
+    }
+    logger.info('pipeline', 'Confirmed entities loaded', {
+      requested: entityIds.length,
+      loaded: entityRecords.length,
+    });
+
+    // ── Stage 3: Extract Points ───────────────────────────────────────────────
+    await updateJobProgress(jobId, cumulativeProgress, 'extract_points');
+    await bullJob.updateProgress(cumulativeProgress);
+
+    let pointRecords: PointDbRecord[];
+    try {
+      pointRecords = await stageExtractPoints(sourceId, scenes, entityRecords, logger);
+      await logger.flush();
+    } catch (stageErr) {
+      const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
+      logger.error('extract_points', 'Extract points stage FAILED', err, { sourceId });
+      await logger.flush();
+      throw stageErr;
+    }
+    cumulativeProgress += PHASE2_STAGES[0].weight;
+
+    // ── Stage 4: World Context ────────────────────────────────────────────────
+    await updateJobProgress(jobId, cumulativeProgress, 'world_context');
+    await bullJob.updateProgress(cumulativeProgress);
+
+    try {
+      await stageWorldContext(sourceId, scenes, rawText, entityRecords, logger);
+      await logger.flush();
+    } catch (stageErr) {
+      const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
+      logger.error('world_context', 'World context stage FAILED', err, { sourceId });
+      await logger.flush();
+      throw stageErr;
+    }
+    cumulativeProgress += PHASE2_STAGES[1].weight;
+
+    // ── Stage 5: Threading ────────────────────────────────────────────────────
+    await updateJobProgress(jobId, cumulativeProgress, 'threading');
+    await bullJob.updateProgress(cumulativeProgress);
+
+    try {
+      await stageThreading(sourceId, scenes, entityRecords, pointRecords, logger);
+      await logger.flush();
+    } catch (stageErr) {
+      const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
+      logger.error('threading', 'Threading stage FAILED', err, { sourceId });
+      await logger.flush();
+      throw stageErr;
+    }
+    cumulativeProgress += PHASE2_STAGES[2].weight;
+
+    // ── Stage 6: Glyphing ─────────────────────────────────────────────────────
+    await updateJobProgress(jobId, cumulativeProgress, 'glyphing');
+    await bullJob.updateProgress(cumulativeProgress);
+
+    try {
+      await stageGlyphing(sourceId, scenes, entityRecords, pointRecords, logger);
+      await logger.flush();
+    } catch (stageErr) {
+      const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
+      logger.error('glyphing', 'Glyphing stage FAILED', err, { sourceId });
+      await logger.flush();
+      throw stageErr;
+    }
+    cumulativeProgress += PHASE2_STAGES[3].weight;
+
+    // Mark complete
+    logger.info('pipeline', 'Phase 2 complete — bootstrap pipeline finished');
+    const finalLog = logger.getEntries();
+
+    await db
+      .update(jobs)
+      .set({
+        status: 'completed',
+        stage: 'complete',
+        progress: 100,
+        result: { stage: 'complete', message: 'Bootstrap pipeline finished', log: finalLog },
+        updatedAt: new Date(),
+      })
+      .where(eq(jobs.id, jobId));
+
+    await bullJob.updateProgress(100);
+  } catch (err) {
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    const failLog = logger.getEntries();
+
+    await db
+      .update(jobs)
+      .set({
+        status: 'failed',
+        error: errorMessage,
+        result: { log: failLog },
         updatedAt: new Date(),
       })
       .where(eq(jobs.id, jobId));

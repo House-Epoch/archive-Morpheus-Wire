@@ -1,22 +1,45 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, FolderOpen, LogOut, Sparkles, X } from 'lucide-react'
-import { getProjects, createProject, type Project } from '../lib/api'
+import { Plus, X, Upload, Image, FileText, Trash2, AlertTriangle } from 'lucide-react'
+import { getProjects, createProject, deleteProject, analyzeImage as analyzeImageApi, type Project, type ProjectType, type ImageAnalysis } from '../lib/api'
 
-const statusStyles: Record<string, string> = {
-  bootstrap: 'bg-amber-500/20 text-amber-400',
-  active: 'bg-emerald-500/20 text-emerald-400',
-  archived: 'bg-gray-500/20 text-gray-400',
-}
+type DashTab = 'project' | 'gallery' | 'journeys'
+
+const PROJECT_TYPES: { value: ProjectType; label: string; sub: string }[] = [
+  { value: 'series', label: 'Series', sub: 'Series / Season / Episode' },
+  { value: 'feature', label: 'Feature', sub: 'Feature / Act / Sequence' },
+  { value: 'book', label: 'Book', sub: 'Book / Chapter / Panel' },
+]
 
 export default function Dashboard() {
   const navigate = useNavigate()
   const [projects, setProjects] = useState<Project[]>([])
   const [loading, setLoading] = useState(true)
-  const [showModal, setShowModal] = useState(false)
+  const [activeTab, setActiveTab] = useState<DashTab>('project')
+
+  // Modal state
+  const [showNew, setShowNew] = useState(false)
   const [newName, setNewName] = useState('')
-  const [newDesc, setNewDesc] = useState('')
+  const [newType, setNewType] = useState<ProjectType>('series')
+  const [pitchText, setPitchText] = useState('')
+  const [fileContent, setFileContent] = useState('')
+  const [fileName, setFileName] = useState('')
   const [creating, setCreating] = useState(false)
+  const [createError, setCreateError] = useState('')
+  const [imageFile, setImageFile] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState<ImageAnalysis | null>(null)
+  const [analyzingImage, setAnalyzingImage] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Delete modal state
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const dashTabs: { key: DashTab; label: string }[] = [
+    { key: 'project', label: 'Project' },
+    { key: 'gallery', label: 'Gallery' },
+    { key: 'journeys', label: 'Journeys' },
+  ]
 
   useEffect(() => {
     loadProjects()
@@ -24,28 +47,113 @@ export default function Dashboard() {
 
   async function loadProjects() {
     try {
-      const res = await getProjects()
-      setProjects(res.projects)
+      const p = await getProjects()
+      setProjects(p)
     } catch {
-      // token may be invalid
+      /* token may be invalid */
     } finally {
       setLoading(false)
     }
   }
 
+  const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
+
+  function isImageFileName(name: string): boolean {
+    const ext = name.toLowerCase().slice(name.lastIndexOf('.'))
+    return IMAGE_EXTENSIONS.includes(ext)
+  }
+
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setFileName(file.name)
+
+    if (isImageFileName(file.name)) {
+      // Image file — store for later analysis
+      setImageFile(file)
+      setFileContent('') // no text content for images
+      setImagePreview(null)
+    } else {
+      // Text file — read as text
+      setImageFile(null)
+      setImagePreview(null)
+      const reader = new FileReader()
+      reader.onload = (ev) => {
+        setFileContent(ev.target?.result as string)
+      }
+      reader.readAsText(file)
+    }
+  }
+
+  function resetModal() {
+    setNewName('')
+    setNewType('series')
+    setPitchText('')
+    setFileContent('')
+    setFileName('')
+    setCreateError('')
+    setImageFile(null)
+    setImagePreview(null)
+    setAnalyzingImage(false)
+  }
+
   async function handleCreate() {
     if (!newName.trim()) return
     setCreating(true)
+    setCreateError('')
     try {
-      await createProject(newName, newDesc)
-      setShowModal(false)
-      setNewName('')
-      setNewDesc('')
-      loadProjects()
-    } catch {
-      // handle error
+      const result = await createProject({
+        name: newName.trim(),
+        projectType: newType,
+        pitchText: pitchText.trim() || undefined,
+        fileContent: fileContent || undefined,
+        fileName: fileName || undefined,
+      })
+
+      const { project, source, job } = result
+
+      // If an image was uploaded and we have a source, trigger image analysis
+      if (imageFile && source) {
+        setAnalyzingImage(true)
+        try {
+          const imageResult = await analyzeImageApi(source.id, imageFile)
+          setImagePreview(imageResult.analysis)
+        } catch {
+          // Non-blocking — project was still created
+        } finally {
+          setAnalyzingImage(false)
+        }
+      }
+
+      setShowNew(false)
+      resetModal()
+
+      if (job) {
+        navigate(`/project/${project.id}/init`, { state: { jobId: job.id, projectName: project.name } })
+      } else {
+        navigate(`/project/${project.id}`)
+      }
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : 'Failed to create project')
     } finally {
       setCreating(false)
+    }
+  }
+
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+
+  async function handleDelete() {
+    if (!deleteTarget) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await deleteProject(deleteTarget.id)
+      setProjects((prev) => prev.filter((p) => p.id !== deleteTarget.id))
+      setDeleteTarget(null)
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete project')
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -55,31 +163,45 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen">
-      {/* Header */}
-      <header className="flex items-center justify-between px-8 py-5 border-b border-gray-800/50">
-        <div className="flex items-center gap-2">
-          <Sparkles className="w-5 h-5 text-indigo-400" />
-          <span className="font-semibold">Lucid Lines</span>
-        </div>
-        <button
-          onClick={handleLogout}
-          className="flex items-center gap-2 text-sm text-gray-400 hover:text-gray-200 transition-colors"
-        >
-          <LogOut className="w-4 h-4" />
-          Sign out
-        </button>
-      </header>
+    <div className="min-h-screen bg-[#0a0a0a]">
+      {/* Top Nav */}
+      <nav className="flex items-center justify-between px-8 py-4 border-b border-[#1a1a1a]">
+        <span className="text-lg font-light tracking-wide text-gray-300">
+          Lucid Lines
+        </span>
 
-      <main className="max-w-5xl mx-auto px-6 py-10">
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="text-2xl font-bold">Projects</h1>
-            <p className="text-gray-500 text-sm mt-1">Manage your narrative worlds</p>
-          </div>
+        <div className="flex items-center gap-8">
+          {dashTabs.map((t) => (
+            <button
+              key={t.key}
+              onClick={() => setActiveTab(t.key)}
+              className={`text-base font-medium pb-1 transition-colors ${
+                activeTab === t.key
+                  ? 'text-green-500 border-b-2 border-green-500'
+                  : 'text-gray-500 hover:text-gray-300'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-4">
           <button
-            onClick={() => setShowModal(true)}
-            className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium transition-colors"
+            onClick={handleLogout}
+            className="text-xs text-gray-500 hover:text-gray-300"
+          >
+            Sign out
+          </button>
+          <div className="w-9 h-9 rounded-full bg-gray-700 border-2 border-green-500" />
+        </div>
+      </nav>
+
+      <main className="px-8 py-6">
+        <div className="flex justify-end mb-6">
+          <button
+            onClick={() => { resetModal(); setShowNew(true) }}
+            className="flex items-center gap-2 px-5 py-2.5 border border-green-500 text-green-500 rounded-lg text-sm font-medium hover:bg-green-500/10 transition-colors"
           >
             <Plus className="w-4 h-4" />
             New Project
@@ -87,87 +209,313 @@ export default function Dashboard() {
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center py-20 text-gray-500">Loading...</div>
-        ) : projects.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <FolderOpen className="w-12 h-12 text-gray-700 mb-4" />
-            <p className="text-gray-400 mb-2">No projects yet</p>
-            <p className="text-gray-600 text-sm">Create your first project to get started</p>
+          <div className="flex items-center justify-center py-32 text-gray-600">
+            Loading...
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {projects.map((project) => (
-              <button
-                key={project.id}
-                onClick={() => navigate(`/project/${project.id}`)}
-                className="bg-gray-900 border border-gray-800 rounded-xl p-5 text-left hover:border-gray-700 transition-all group"
-              >
-                <div className="flex items-start justify-between mb-3">
-                  <h3 className="font-semibold text-gray-100 group-hover:text-white transition-colors">
-                    {project.name}
-                  </h3>
-                  <span className={`text-xs px-2 py-0.5 rounded-full ${statusStyles[project.status] || statusStyles.active}`}>
-                    {project.status}
-                  </span>
-                </div>
-                <p className="text-sm text-gray-500 line-clamp-2">{project.description || 'No description'}</p>
-                <p className="text-xs text-gray-600 mt-3">
-                  {new Date(project.createdAt).toLocaleDateString()}
-                </p>
-              </button>
-            ))}
-          </div>
+          <>
+            {/* Library */}
+            <section className="mb-12">
+              <h2 className="text-2xl font-bold text-white mb-5">Library</h2>
+              <div className="scroll-row">
+                {projects.length === 0 ? (
+                  <div className="flex items-center justify-center w-full py-16 text-gray-600">
+                    No projects yet — create your first one above
+                  </div>
+                ) : (
+                  projects.map((p) => (
+                    <div
+                      key={p.id}
+                      className="group relative w-[180px] h-[260px] rounded-lg overflow-hidden bg-gradient-to-b from-gray-800 to-gray-900 border border-[#2a2a2a] hover:border-gray-600 transition-all hover:scale-[1.03] cursor-pointer"
+                      onClick={() => navigate(`/project/${p.id}`)}
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                      <div className="absolute bottom-0 left-0 right-0 p-3">
+                        <p className="text-sm font-medium text-white truncate">{p.name}</p>
+                      </div>
+                      <div className="absolute top-2 right-2">
+                        <span
+                          className={`text-[10px] px-2 py-0.5 rounded-full ${
+                            p.status === 'active'
+                              ? 'bg-green-500/20 text-green-400'
+                              : p.status === 'bootstrap'
+                              ? 'bg-amber-500/20 text-amber-400'
+                              : 'bg-gray-500/20 text-gray-400'
+                          }`}
+                        >
+                          {p.status}
+                        </span>
+                      </div>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setDeleteTarget(p) }}
+                        className="absolute bottom-2 right-2 p-1.5 rounded-md text-gray-600 hover:text-red-400 hover:bg-black/40 opacity-0 group-hover:opacity-100 transition-all"
+                        title="Delete project"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+
+            {/* Recent */}
+            <section>
+              <h2 className="text-2xl font-bold text-white mb-5">Recent</h2>
+              <div className="scroll-row">
+                {(projects.length > 0
+                  ? projects
+                  : Array.from({ length: 8 }, (_, i) => ({ _placeholder: true, _i: i } as unknown as Project))
+                ).map((p, i) => {
+                  const isReal = 'id' in p
+                  return (
+                    <div
+                      key={isReal ? p.id : `placeholder-${i}`}
+                      onClick={() => (isReal ? navigate(`/project/${p.id}`) : undefined)}
+                      className="group relative w-[160px] h-[160px] rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 transition-all flex flex-col items-center justify-center gap-3 cursor-pointer"
+                    >
+                      <Image className="w-8 h-8 text-gray-600" />
+                      <p className="text-xs text-green-500 font-medium">
+                        {isReal ? p.name : 'Project Title Hover'}
+                      </p>
+                      {isReal && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); setDeleteTarget(p) }}
+                          className="absolute top-1.5 right-1.5 p-1 rounded-md text-gray-600 hover:text-red-400 hover:bg-black/40 opacity-0 group-hover:opacity-100 transition-all"
+                          title="Delete project"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+          </>
         )}
       </main>
 
-      {/* Create Modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-6 w-full max-w-md mx-4 shadow-2xl">
-            <div className="flex items-center justify-between mb-5">
-              <h2 className="text-lg font-semibold">New Project</h2>
-              <button onClick={() => setShowModal(false)} className="text-gray-500 hover:text-gray-300">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-400 mb-1.5">Name</label>
-                <input
-                  type="text"
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-gray-100 placeholder-gray-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
-                  placeholder="My Screenplay"
-                />
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
+          <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-2xl w-full max-w-md mx-4 shadow-2xl">
+            <div className="px-6 py-6 flex flex-col items-center text-center gap-4">
+              <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
+                <AlertTriangle className="w-6 h-6 text-red-400" />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-400 mb-1.5">Description</label>
-                <textarea
-                  value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
-                  rows={3}
-                  className="w-full px-4 py-2.5 bg-gray-800 border border-gray-700 rounded-lg text-gray-100 placeholder-gray-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 resize-none"
-                  placeholder="A brief description of the narrative..."
-                />
+                <h2 className="text-lg font-semibold text-white">Delete Project</h2>
+                <p className="text-sm text-gray-400 mt-2 leading-relaxed">
+                  Are you sure you want to delete{' '}
+                  <span className="text-white font-medium">{deleteTarget.name}</span>?{' '}
+                  This will permanently remove all sources, entities, points, and analysis data. This action cannot be undone.
+                </p>
               </div>
             </div>
-
-            <div className="flex justify-end gap-3 mt-6">
+            {deleteError && (
+              <p className="text-sm text-red-400 px-6 py-2 border-t border-red-500/20 bg-red-500/5">{deleteError}</p>
+            )}
+            <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-[#1e1e1e]">
               <button
-                onClick={() => setShowModal(false)}
-                className="px-4 py-2 text-sm text-gray-400 hover:text-gray-200 transition-colors"
+                onClick={() => { setDeleteTarget(null); setDeleteError(null) }}
+                disabled={deleting}
+                className="px-4 py-2 text-sm text-gray-400 border border-[#2a2a2a] rounded-lg hover:text-white hover:border-[#3a3a3a] transition-colors disabled:opacity-40"
               >
                 Cancel
               </button>
               <button
-                onClick={handleCreate}
-                disabled={creating || !newName.trim()}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-lg text-sm font-medium transition-colors"
+                onClick={handleDelete}
+                disabled={deleting}
+                className="flex items-center gap-2 px-5 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-white transition-colors"
               >
-                {creating ? 'Creating...' : 'Create Project'}
+                {deleting && (
+                  <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8h4z" />
+                  </svg>
+                )}
+                Delete Project
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* New Project Modal */}
+      {showNew && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
+          <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-2xl w-full max-w-xl mx-4 shadow-2xl">
+
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-5 border-b border-[#1e1e1e]">
+              <div>
+                <h2 className="text-lg font-semibold text-white">Initialize Project</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Set the foundation for your story world</p>
+              </div>
+              <button
+                onClick={() => setShowNew(false)}
+                className="text-gray-600 hover:text-gray-300 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="px-6 py-5 space-y-5">
+              {/* Project Name */}
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">
+                  Project Name
+                </label>
+                <input
+                  type="text"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  autoFocus
+                  className="w-full px-4 py-3 bg-[#0a0a0a] border border-[#2a2a2a] rounded-lg text-white placeholder-gray-600 focus:outline-none focus:border-green-500/60 transition-colors text-sm"
+                  placeholder="My Screenplay"
+                />
+              </div>
+
+              {/* Project Type */}
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">
+                  Project Type
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {PROJECT_TYPES.map((pt) => (
+                    <button
+                      key={pt.value}
+                      onClick={() => setNewType(pt.value)}
+                      className={`py-2.5 px-3 rounded-lg border text-sm font-medium transition-all ${
+                        newType === pt.value
+                          ? 'border-green-500 bg-green-500/10 text-green-400'
+                          : 'border-[#2a2a2a] text-gray-500 hover:border-[#3a3a3a] hover:text-gray-300'
+                      }`}
+                    >
+                      <span className="block">{pt.label}</span>
+                      <span className="block text-[10px] mt-0.5 opacity-60 font-normal">{pt.sub}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Pitch Idea */}
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">
+                  Pitch Idea
+                </label>
+                <textarea
+                  value={pitchText}
+                  onChange={(e) => setPitchText(e.target.value)}
+                  rows={5}
+                  className="w-full px-4 py-3 bg-[#0a0a0a] border border-[#2a2a2a] rounded-lg text-white placeholder-gray-600 focus:outline-none focus:border-green-500/60 transition-colors text-sm resize-none leading-relaxed"
+                  placeholder="Describe your story, characters, world, tone… The more you share, the richer your world context will be."
+                />
+              </div>
+
+              {/* Upload Source */}
+              <div>
+                <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">
+                  Source Material <span className="text-gray-600 normal-case">(optional)</span>
+                </label>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".txt,.md,.fountain,.fdx,.pdf,.png,.jpg,.jpeg,.webp"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click() }}
+                  className={`flex items-center gap-3 w-full px-4 py-3 border rounded-lg text-sm transition-colors cursor-pointer ${
+                    fileName
+                      ? 'border-green-500/40 bg-green-500/5 text-green-400'
+                      : 'border-[#2a2a2a] border-dashed text-gray-500 hover:border-[#3a3a3a] hover:text-gray-400'
+                  }`}
+                >
+                  {fileName ? (
+                    <>
+                      <FileText className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{fileName}</span>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setFileContent(''); setFileName(''); setImageFile(null); setImagePreview(null) }}
+                        className="ml-auto text-gray-600 hover:text-gray-400"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-4 h-4 shrink-0" />
+                      <span>Upload screenplay, bible, outline, or image…</span>
+                    </>
+                  )}
+                </div>
+
+                {/* Image indicator */}
+                {imageFile && (
+                  <div className="mt-2 flex items-center gap-2 text-xs text-amber-400">
+                    <Image className="w-3.5 h-3.5" />
+                    <span>Image detected — will be analyzed with AI vision after project creation</span>
+                  </div>
+                )}
+
+                {/* Image analysis preview */}
+                {imagePreview && (
+                  <div className="mt-3 p-3 bg-[#0a0a0a] border border-green-500/30 rounded-lg text-xs space-y-2">
+                    <p className="text-green-400 font-medium">Image Analysis Preview</p>
+                    {imagePreview.characters.length > 0 && (
+                      <p className="text-gray-400">
+                        <span className="text-gray-500">Characters:</span>{' '}
+                        {imagePreview.characters.map(c => c.description).join(', ')}
+                      </p>
+                    )}
+                    <p className="text-gray-400">
+                      <span className="text-gray-500">Setting:</span> {imagePreview.location.setting}
+                    </p>
+                    {imagePreview.action && (
+                      <p className="text-gray-400">
+                        <span className="text-gray-500">Action:</span> {imagePreview.action}
+                      </p>
+                    )}
+                    <p className="text-gray-400">
+                      <span className="text-gray-500">Mood:</span> {imagePreview.mood.tone}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {createError && (
+                <p className="text-xs text-red-400">{createError}</p>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-between px-6 py-4 border-t border-[#1e1e1e]">
+              <p className="text-xs text-gray-600">
+                {pitchText || fileContent
+                  ? 'AI will analyze your content and build the world'
+                  : 'Add a pitch or upload to enable AI initialization'}
+              </p>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setShowNew(false)}
+                  className="px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleCreate}
+                  disabled={creating || !newName.trim()}
+                  className="px-6 py-2 bg-green-600 hover:bg-green-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-white transition-colors"
+                >
+                  {analyzingImage ? 'Analyzing image…' : creating ? 'Initializing…' : 'Create'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

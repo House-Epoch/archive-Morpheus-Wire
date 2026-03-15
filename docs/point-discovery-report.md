@@ -1,0 +1,184 @@
+# Point Discovery Report — Inter Knotted S1
+
+Generated: 2026-03-15T03:47:27.758Z
+Fixture: `Test Scripts/scripts/inter-knotted-s1.linted.txt`
+
+---
+
+## Executive Summary
+
+| Metric | Value |
+|---|---|
+| Format Detected | `document` |
+| Scenes Parsed | 6 |
+| Total Points Created | 8 |
+| Tier Points (Series/Season) | 2 |
+| Grain Points (Scenes/Beats/Frames) | 6 |
+| Ground Truth Coverage | 9/9 (100%) |
+| Orphaned Points | 0 |
+| Points w/ Breadcrumb | 8/8 |
+
+---
+
+## SP1 — Scene Parser Granularity
+
+Format detected: **document**
+Total scenes parsed: **6**
+
+### Scene Inventory
+
+| # | Heading | Location | Characters | Mood | Action (first 70 chars) |
+|---|---|---|---|---|---|
+| 1 | 1. Major Factions & Political Entities | 1. Major Factions & Polit | Magla, Lyrans, Earth | dramatic | The Magla Coalition
+* An ancient, widespread coalition of species—a m |
+| 2 | 2. Species & Physiology | 2. Species & Physiology | Magla, Lyrans, Lyre | dramatic | Lyrans
+* Hybrid descendants of the Magla and a massive, lion-like anc |
+| 3 | 3. Earth and Human Society | 3. Earth and Human Societ | Earth, Wanatabe, Lyron | dramatic | * Season 1: Earth's first contact brokered by Dr. Wanatabe of Saber In |
+| 4 | 4. Advanced Technology & Key Constructs | 4. Advanced Technology &  | Earth, Relay, Niagara | dramatic | * Jump Network: Interplanetary travel/communication lattice. Relay poi |
+| 5 | 5. Major Locations | 5. Major Locations | Wanatabe, Japan, Lyra | dramatic | * Japan: Entry point for Lyra; center for first contact. Chosen for it |
+| 6 | 6. Main Characters & Arcs | 6. Main Characters & Arcs | Inter, Knotted, Outline | calm | Lyra
+* Female Lyran, daughter of Lyron (the leading Lyran). Approx. 3 |
+
+### Ground Truth Coverage
+
+| ID | Story Point | Found | Scene Numbers |
+|---|---|---|---|
+| GT1 | Earth's first off-world communication | ✓ | 1, 2, 3, 4, 5, 6 |
+| GT2 | Lyra launches pod, lands in Japan | ✓ | 3, 5, 6 |
+| GT3 | Petey hired as personal tailor | ✓ | 6 |
+| GT4 | Lyra meets Guillian at charity auction | ✓ | 5, 6 |
+| GT5 | Lucy's obsession with Lyra | ✓ | 6 |
+| GT6 | Suzu's freedom from Lucy | ✓ | 6 |
+| GT7 | Concert appearance | ✓ | 2, 6 |
+| GT8 | Choker/tracker scene | ✓ | 6 |
+| GT9 | Masles deployed as bodyguard | ✓ | 6 |
+
+**Coverage: 9/9 (100%)**
+
+---
+
+## SP2 — Raw Text Structure Detection
+
+| Marker Type | Count |
+|---|---|
+| Total lines | 997 |
+| Non-empty lines | 739 |
+| Episode header lines | 3 |
+| Episode refs (unique) | 3 |
+| ALL-CAPS short lines | 0 |
+| Transition phrases | 5 |
+| Paragraph blocks (\n\n) | 171 |
+| Triple-newline blocks | 59 |
+| Scene parser scenes | 6 |
+
+Episode references found: `episode 1, episode 2, ep1`
+
+---
+
+## SP3 — Point Hierarchy
+
+| Level | Type | Count |
+|---|---|---|
+| T3 | Series | 1 |
+| T2 | Season | 1 |
+| G1 | Scenes | 6 |
+| G2 | Beats | 0 |
+| G3 | Frames | 0 |
+| **Total** | | **8** |
+
+Ingest result: `{"point":0,"scene":6,"frame":0}`
+
+---
+
+## SP4 — Prose Markers (/s/ /b/ /f/)
+
+| Marker | Count | Status |
+|---|---|---|
+| /s/ scene | 0 | ✗ ABSENT |
+| /b/ beat | 0 | ✗ ABSENT |
+| /f/ frame | 0 | ✗ ABSENT |
+
+**Assessment:** markers-absent-transform-required
+
+> **Transform required**: Inject `/s/` markers at scene boundaries before calling `parseProseToGrain()`.
+
+---
+
+## SP5 — Character-Point Association
+
+Total character-point links: **43**
+Unique characters: **27**
+
+### Top 20 Characters by Scene Frequency
+
+| Character | Scenes |
+|---|---|
+| Earth | 4 |
+| Magla | 3 |
+| Relay | 3 |
+| Niagara | 3 |
+| Lyrans | 2 |
+| Lyron | 2 |
+| Wanatabe | 2 |
+| Saber | 2 |
+| Japan | 2 |
+| Dr. Wanatabe | 2 |
+| Lyra | 2 |
+| Lyre | 1 |
+| Alsire | 1 |
+| Birth | 1 |
+| Captain | 1 |
+| Aqua | 1 |
+| Topia | 1 |
+| Guillian | 1 |
+| Inter | 1 |
+| Knotted | 1 |
+
+---
+
+## SP6 — Breadcrumb Chain Integrity
+
+| Metric | Count |
+|---|---|
+| Total points | 8 |
+| With breadcrumb | 8 |
+| Without breadcrumb | 0 |
+| Orphaned points | 0 |
+
+Sample breadcrumbs:
+- `Inter Knotted`
+- `Inter Knotted > Season 1`
+- `Inter Knotted > Season 1 > 1. Major Factions & Political Entities`
+- `Inter Knotted > Season 1 > 2. Species & Physiology`
+- `Inter Knotted > Season 1 > 3. Earth and Human Society`
+
+---
+
+## SP7 — Event Inference Structure
+
+| Metric | Value |
+|---|---|
+| Fixture length | 156,910 chars |
+| Estimated Grok prompt | ~157,521 chars |
+| Prior Grok output found | No |
+| Prior Grok event count | N/A |
+
+> No prior Grok output found. Run `reference/glyphic_rag/grok_event_inference_test.py` to generate.
+
+### Expected Event Schema
+
+```json
+{
+  "type": "point | scene | frame",
+  "title": "Short descriptive title",
+  "description": "1-2 sentence visual description",
+  "characters_present": ["CharA", "CharB"],
+  "location": "Where it takes place",
+  "mood": "dramatic | epic | mysterious | ...",
+  "time": "Episode N / Season position"
+}
+```
+
+---
+
+_Generated by `test/point-discovery/probe.test.ts`_

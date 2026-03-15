@@ -15,6 +15,8 @@
  * Pure regex — no LLM, no external deps.
  */
 
+import type { ScriptFormat, DialogueLine, SceneFrame } from '../types.js';
+
 // ─── Regex patterns ──────────────────────────────────────────────────────────
 
 /** Slug line: INT./EXT./INT-EXT. LOCATION -- TIME */
@@ -90,32 +92,6 @@ const EMOTION_KEYWORDS: Record<Emotion, string[]> = {
   ],
   neutral: [],
 };
-
-// ─── Data structures ────────────────────────────────────────────────────────
-
-export type ScriptFormat = 'screenplay' | 'markdown_script' | 'prose' | 'document' | 'lore';
-
-export interface DialogueLine {
-  character: string;
-  text: string;
-  emotion: Emotion;
-  parenthetical?: string;
-  offset: number;
-}
-
-export interface SceneFrame {
-  scene_number: number;
-  location: string;
-  time_of_day: string;
-  int_ext: string;
-  characters_present: string[];
-  action_description: string;
-  mood_keywords: string[];
-  dialogue_lines: DialogueLine[];
-  scene_heading: string;
-  raw_text: string;
-  offset: number;
-}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 

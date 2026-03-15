@@ -1,5 +1,5 @@
 import { Queue, Worker, type Job as BullJob } from 'bullmq';
-import { handleBootstrap } from './bootstrap.js';
+import { handleBootstrap, handleBootstrapPhase1, handleBootstrapPhase2 } from './bootstrap.js';
 
 function getRedisOpts() {
   const url = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -12,7 +12,7 @@ function getRedisOpts() {
   };
 }
 
-export const BOOTSTRAP_QUEUE = 'bootstrap';
+export const BOOTSTRAP_QUEUE = process.env.NODE_ENV === 'production' ? 'bootstrap' : 'bootstrap-dev';
 
 let bootstrapQueue: Queue | null = null;
 
@@ -37,7 +37,18 @@ export function startWorkers(): void {
   bootstrapWorker = new Worker(
     BOOTSTRAP_QUEUE,
     async (job: BullJob) => {
-      return handleBootstrap(job);
+      console.log(`[Worker] Processing job name="${job.name}" id="${job.id}"`);
+      switch (job.name) {
+        case 'bootstrap-phase1':
+          console.log('[Worker] → Routing to handleBootstrapPhase1');
+          return handleBootstrapPhase1(job);
+        case 'bootstrap-phase2':
+          console.log('[Worker] → Routing to handleBootstrapPhase2');
+          return handleBootstrapPhase2(job);
+        default:
+          console.warn(`[Worker] → WARNING: Unknown job name "${job.name}", falling back to legacy handleBootstrap`);
+          return handleBootstrap(job);
+      }
     },
     {
       connection: getRedisOpts(),

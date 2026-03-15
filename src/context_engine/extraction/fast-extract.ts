@@ -1,0 +1,499 @@
+/**
+ * Fast Entity Extractor — SP1-based pre-filter
+ *
+ * Uses scene parser characters_present + location fields to collect candidate
+ * entity names, then applies lightweight heuristic filters to reduce noise
+ * before presenting candidates to the user for confirmation.
+ *
+ * No LLM calls. No heavy scoring. Pure string matching + sets + sorts.
+ * Target: < 2 seconds for a full script, ~15-20 clean candidates output.
+ */
+
+import type { SceneFrame } from '../types.js';
+
+// ─── Public Types ─────────────────────────────────────────────────────────────
+
+export interface FastEntity {
+  name: string;
+  suggestedType: 'character' | 'location' | 'faction' | 'prop' | 'unknown';
+  mentionCount: number;
+  confidence: number; // 0-1, simple heuristic
+  scenes: number[]; // scene numbers where they appear
+  aliases?: string[];
+}
+
+// ─── Stoplist ─────────────────────────────────────────────────────────────────
+
+const STOPLIST = new Set([
+  // Document structure
+  'Season', 'Episode', 'Chapter', 'Outline', 'Summary', 'Script', 'Scene', 'Act',
+  'Series', 'Volume', 'Part', 'Section', 'Note', 'Draft', 'Title', 'Description',
+  'Prologue', 'Epilogue', 'Introduction',
+  // Common English words
+  'The', 'She', 'Her', 'His', 'They', 'You', 'And', 'But', 'For', 'With',
+  'This', 'That', 'Then', 'There', 'What', 'Where', 'When', 'How', 'Not',
+  'Just', 'Are', 'Can', 'Does', 'Come', 'Back', 'One', 'Three', 'Yes',
+  'Hello', 'Thank', 'However', 'Because', 'During', 'Through', 'Together',
+  'Someone', 'Nothing', 'Being', 'Every', 'More', 'Really', 'Our', 'Your',
+  'Their', 'First', 'Next', 'Another', 'Better', 'Slowly', 'Quickly',
+  'Halfway', 'Immediately', 'Throughout', 'Meanwhile',
+  // Action/state words
+  'Birth', 'Growth', 'Fear', 'Repair', 'Show', 'Let', 'Use', 'Day', 'May', 'Son',
+  // Common titles/ranks (used standalone = noise)
+  'Captain', 'Commander', 'Doctor', 'Officer', 'General', 'Colonel', 'Sergeant',
+  'Lieutenant', 'Admiral', 'Major', 'Corporal',
+  // Common nouns that appear as capitalized in scripts
+  'Game', 'Grand', 'Merchant', 'Pitch', 'Props', 'Themes', 'Madame',
+  'Young', 'Old', 'Man', 'Woman', 'Girl', 'Boy', 'Child', 'Baby',
+  'King', 'Queen', 'Prince', 'Princess', 'Lord', 'Lady',
+  'Night', 'Morning', 'Evening', 'Afternoon', 'Dark', 'Light',
+  'Love', 'Death', 'War', 'Peace', 'Truth', 'Lies', 'Hope',
+  'Room', 'House', 'Shop', 'Street', 'Door', 'Window', 'Floor',
+  'Hand', 'Head', 'Eyes', 'Face', 'Heart', 'Mind', 'Body',
+  // Other noise
+  'Don', 'Grammar', 'Relay',
+]);
+
+// ─── Dedup Stopwords ──────────────────────────────────────────────────────────
+// Generic words that should NOT trigger shared-component merges in dedup passes.
+
+const DEDUP_STOPWORDS = new Set([
+  // Place / building nouns (from spec)
+  'king', 'queen', 'team', 'group', 'room', 'house', 'city', 'town', 'castle',
+  'street', 'road', 'river', 'lake', 'mountain', 'forest', 'island', 'bay',
+  'port', 'bridge', 'tower', 'hall', 'park', 'square', 'market', 'temple',
+  'church', 'palace', 'garden', 'gate', 'wall', 'camp', 'fort', 'dock',
+  'mine', 'cave', 'farm', 'mill', 'inn', 'shop', 'pub', 'bank', 'court',
+  'prison', 'school', 'library', 'hospital', 'factory', 'station', 'office',
+  'warehouse', 'arena', 'theater', 'museum', 'gallery', 'chapel',
+  // Titles / ranks — prevents "Captain Lyron" + "Captain Drake" merging on "captain"
+  'captain', 'commander', 'doctor', 'officer', 'general', 'colonel', 'sergeant',
+  'lieutenant', 'admiral', 'major', 'corporal', 'lord', 'lady', 'prince', 'princess',
+]);
+
+// ─── Dedup Helpers ────────────────────────────────────────────────────────────
+
+/** Levenshtein edit distance. */
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => Array(n + 1).fill(0));
+  for (let i = 0; i <= m; i++) dp[i][0] = i;
+  for (let j = 0; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      dp[i][j] = a[i - 1] === b[j - 1]
+        ? dp[i - 1][j - 1]
+        : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+    }
+  }
+  return dp[m][n];
+}
+
+/** Normalize a name for dedup: lowercase, strip leading articles, collapse whitespace. */
+function normalizeForDedup(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/^(the|a|an)\s+/i, '')
+    .replace(/[''`]/g, "'")
+    .replace(/[^\w\s'-]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Extract significant components: words ≥3 chars, not in DEDUP_STOPWORDS. */
+function nameComponents(name: string): string[] {
+  return normalizeForDedup(name)
+    .split(' ')
+    .filter((w) => w.length >= 3 && !DEDUP_STOPWORDS.has(w));
+}
+
+/**
+ * True if `shorter` is a fragment of `longer`.
+ * "Petey" is a fragment of "Petey Sarutobi".
+ */
+function isFragmentOf(shorter: string, longer: string): boolean {
+  const s = normalizeForDedup(shorter);
+  const l = normalizeForDedup(longer);
+  if (s === l || s.length >= l.length) return false;
+  if (l.includes(s)) return true;
+  const sc = nameComponents(shorter);
+  const lc = nameComponents(longer);
+  return sc.length > 0 && sc.every((c) => lc.some((lp) => lp === c || levenshtein(lp, c) <= 1));
+}
+
+/** Significant components shared between two names (with 1-edit tolerance for >5-char words). */
+function sharedSignificantComponents(a: string, b: string): string[] {
+  const ac = nameComponents(a);
+  const bc = nameComponents(b);
+  const shared: string[] = [];
+  for (const ca of ac) {
+    for (const cb of bc) {
+      const maxDist = ca.length > 5 && cb.length > 5 ? 1 : 0;
+      if (ca === cb || (maxDist > 0 && levenshtein(ca, cb) <= maxDist)) {
+        shared.push(ca);
+        break;
+      }
+    }
+  }
+  return shared;
+}
+
+/** True if two names are likely typos (1 edit per 5 chars, max 2 edits). */
+function isTypo(a: string, b: string): boolean {
+  const na = normalizeForDedup(a);
+  const nb = normalizeForDedup(b);
+  const dist = levenshtein(na, nb);
+  const maxLen = Math.max(na.length, nb.length);
+  return dist > 0 && dist <= Math.min(2, Math.ceil(maxLen / 5));
+}
+
+// ─── Faction Keywords ─────────────────────────────────────────────────────────
+
+const FACTION_KEYWORDS = [
+  'Industries', 'Coalition', 'Corp', 'Corporation', 'Organization', 'Guild',
+  'Alliance', 'Empire', 'Kingdom', 'Council', 'Bureau', 'Agency', 'Company',
+  'Federation', 'Union', 'Order', 'Institute', 'Foundation',
+];
+
+const FACTION_KEYWORDS_SET = new Set(FACTION_KEYWORDS);
+
+// Regex to find multi-word faction names in raw text (at least one prefix word)
+const FACTION_RE = new RegExp(
+  `\\b([A-Z][a-zA-Z]+(?:\\s+[A-Z][a-zA-Z]+)*)\\s+(${FACTION_KEYWORDS.join('|')})\\b`,
+  'g',
+);
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Count case-insensitive occurrences of needle in haystack. */
+function countMentions(haystack: string, needle: string): number {
+  const lower = needle.toLowerCase();
+  let count = 0;
+  let pos = 0;
+  while (true) {
+    const idx = haystack.indexOf(lower, pos);
+    if (idx === -1) break;
+    count++;
+    pos = idx + lower.length;
+  }
+  return count;
+}
+
+/** Reject if the name (case-insensitive) is in the stoplist. */
+function isStopword(name: string): boolean {
+  const tokens = name.split(/\s+/);
+  if (tokens.length === 1) return STOPLIST.has(tokens[0]);
+  return tokens.every((t) => STOPLIST.has(t));
+}
+
+/** Reject names that are pure numbers. */
+function isNumericNoise(name: string): boolean {
+  return /^\d+$/.test(name);
+}
+
+/**
+ * Returns true if name B is a whole-word substring of name A (or vice versa).
+ * "The Coalition" is NOT contained in "Magla Coalition" via this,
+ * but "Magla" IS contained in "Magla Coalition".
+ */
+function nameContains(outer: string, inner: string): boolean {
+  if (outer === inner) return false;
+  const lo = outer.toLowerCase();
+  const li = inner.toLowerCase();
+  const idx = lo.indexOf(li);
+  if (idx === -1) return false;
+  const before = idx === 0 || !/[a-z0-9]/i.test(lo[idx - 1]);
+  const after = idx + li.length >= lo.length || !/[a-z0-9]/i.test(lo[idx + li.length]);
+  return before && after;
+}
+
+/** Last word of a name. "Magla Coalition" → "Coalition" */
+function lastWord(name: string): string {
+  const parts = name.split(/\s+/);
+  return parts[parts.length - 1];
+}
+
+// ─── Main Export ──────────────────────────────────────────────────────────────
+
+/**
+ * Fast entity extraction using SP1 (scene parser output) as the signal source.
+ *
+ * @param scenes    SceneFrame[] from parseScriptAuto
+ * @param rawText   Original script text (lowercased internally for counting)
+ * @param projectTitle  Optional project title — words in the title are filtered out
+ */
+export function fastExtractEntities(
+  scenes: SceneFrame[],
+  rawText: string,
+  projectTitle?: string,
+): FastEntity[] {
+  const lowerRaw = rawText.toLowerCase();
+
+  // ── STEP 1: Collect raw names from SP1 ──────────────────────────────────────
+
+  // character name → set of scene numbers
+  const charScenes = new Map<string, Set<number>>();
+  // location name → set of scene numbers
+  const locScenes = new Map<string, Set<number>>();
+
+  for (const scene of scenes) {
+    const sn = scene.scene_number;
+
+    for (const charName of scene.characters_present) {
+      const trimmed = charName.trim();
+      if (!trimmed) continue;
+      if (!charScenes.has(trimmed)) charScenes.set(trimmed, new Set());
+      charScenes.get(trimmed)!.add(sn);
+    }
+
+    const loc = scene.location?.trim();
+    if (loc) {
+      if (!locScenes.has(loc)) locScenes.set(loc, new Set());
+      locScenes.get(loc)!.add(sn);
+    }
+  }
+
+  // Supplemental: scan raw text for multi-word faction names (not in SP1 characters_present)
+  const factionNames = new Map<string, Set<number>>();
+  let m: RegExpExecArray | null;
+  FACTION_RE.lastIndex = 0;
+  while ((m = FACTION_RE.exec(rawText)) !== null) {
+    const full = m[0].trim();
+    if (!factionNames.has(full)) factionNames.set(full, new Set());
+  }
+
+  // Assign faction scene numbers: check raw_text and action_description per scene
+  for (const [name] of factionNames) {
+    const lowerName = name.toLowerCase();
+    for (const scene of scenes) {
+      const haystack = [
+        scene.raw_text ?? '',
+        scene.action_description,
+      ].join(' ').toLowerCase();
+      if (haystack.includes(lowerName)) {
+        factionNames.get(name)!.add(scene.scene_number);
+      }
+    }
+    // Fallback: if no scene matched, assign scene 1 (name still appears in rawText)
+    if (factionNames.get(name)!.size === 0) {
+      factionNames.get(name)!.add(scenes[0]?.scene_number ?? 1);
+    }
+  }
+
+  // ── STEP 2: Build project title word set ────────────────────────────────────
+
+  const titleWords = new Set<string>();
+  if (projectTitle) {
+    for (const word of projectTitle.split(/\s+/)) {
+      if (word.length >= 2) titleWords.add(word.toLowerCase());
+    }
+  }
+
+  // ── STEP 3: Pre-filter noise ─────────────────────────────────────────────────
+
+  interface RawCandidate {
+    name: string;
+    source: 'character' | 'location' | 'faction';
+    sceneNums: Set<number>;
+    mentionCount: number;
+  }
+
+  const candidates: RawCandidate[] = [];
+
+  function shouldReject(name: string): boolean {
+    if (name.length < 2) return true;
+    if (isNumericNoise(name)) return true;
+    if (isStopword(name)) return true;
+    const tokens = name.split(/\s+/);
+    // Single-word project title filter
+    if (tokens.length === 1 && titleWords.has(name.toLowerCase())) return true;
+    // Standalone faction keyword word = noise (e.g. just "Industries")
+    if (FACTION_KEYWORDS_SET.has(name)) return true;
+    return false;
+  }
+
+  // Process character names — if also in locScenes, promote to 'location' source
+  for (const [name, sceneNums] of charScenes) {
+    if (shouldReject(name)) continue;
+    const source: 'character' | 'location' = locScenes.has(name) ? 'location' : 'character';
+    const mentions = Math.max(countMentions(lowerRaw, name), 1);
+    const combinedScenes = new Set(sceneNums);
+    if (locScenes.has(name)) {
+      for (const sn of locScenes.get(name)!) combinedScenes.add(sn);
+    }
+    candidates.push({ name, source, sceneNums: combinedScenes, mentionCount: mentions });
+  }
+
+  // Process location names NOT already captured from characters_present
+  for (const [name, sceneNums] of locScenes) {
+    if (charScenes.has(name)) continue; // already processed above
+    if (shouldReject(name)) continue;
+    const mentions = countMentions(lowerRaw, name);
+    if (mentions < 2) continue; // mention floor for pure locations
+    candidates.push({ name, source: 'location', sceneNums, mentionCount: mentions });
+  }
+
+  // Process faction names
+  for (const [name, sceneNums] of factionNames) {
+    if (shouldReject(name)) continue;
+    const mentions = Math.max(countMentions(lowerRaw, name), 1);
+    candidates.push({ name, source: 'faction', sceneNums, mentionCount: mentions });
+  }
+
+  // ── STEP 4: Type suggestion ──────────────────────────────────────────────────
+
+  interface TypedCandidate extends RawCandidate {
+    suggestedType: FastEntity['suggestedType'];
+    confidence: number;
+  }
+
+  const typed: TypedCandidate[] = candidates.map((c) => {
+    let suggestedType: FastEntity['suggestedType'];
+    let confidence = 0.6;
+
+    if (c.source === 'faction') {
+      suggestedType = 'faction';
+      confidence = 0.85;
+    } else if (c.source === 'location') {
+      suggestedType = 'location';
+      confidence = 0.7;
+    } else {
+      // characters_present — check if name's last token is a faction keyword
+      const nameTokens = c.name.split(/\s+/);
+      if (nameTokens.some((t) => FACTION_KEYWORDS_SET.has(t))) {
+        suggestedType = 'faction';
+        confidence = 0.8;
+      } else {
+        suggestedType = 'character';
+        confidence = 0.75;
+      }
+    }
+
+    // Boost confidence for higher mention counts
+    if (c.mentionCount >= 20) confidence = Math.min(confidence + 0.15, 1.0);
+    else if (c.mentionCount >= 5) confidence = Math.min(confidence + 0.1, 1.0);
+
+    return { ...c, suggestedType, confidence };
+  });
+
+  // ── STEP 5: 3-pass deduplication ─────────────────────────────────────────────
+  // Pass 1: Fragment matches  ("Petey" → "Petey Sarutobi")
+  // Pass 2: Shared significant components  ("Captain Lyron" + "Lyron Alsire" → share "Lyron")
+  // Pass 3: Typo detection  ("Brce Wayne" → "Bruce Wayne")
+  // Merging candidates are absorbed into their canonical: mention counts summed,
+  // scene sets unioned, absorbed name stored in aliases.
+
+  type AliasedCandidate = TypedCandidate & { _aliases?: string[] };
+
+  // Live map: name → candidate. Removing an entry = absorbed into another.
+  const entityMap = new Map<string, AliasedCandidate>();
+  for (const c of typed) entityMap.set(c.name, c as AliasedCandidate);
+
+  /**
+   * Absorb `fromName` into `intoName`: sum mentions, union scenes, collect aliases.
+   * Transitives are handled naturally because we mutate the live map entry for `into`.
+   */
+  function absorb(fromName: string, intoName: string): void {
+    const from = entityMap.get(fromName);
+    const into = entityMap.get(intoName);
+    if (!from || !into || from === into) return;
+    into.mentionCount += from.mentionCount;
+    for (const sn of from.sceneNums) into.sceneNums.add(sn);
+    into._aliases = [
+      ...(into._aliases ?? []),
+      fromName,
+      ...(from._aliases ?? []),
+    ];
+    entityMap.delete(fromName);
+  }
+
+  /** Pick which of two candidates should be the canonical one. */
+  function pickCanonical(a: AliasedCandidate, b: AliasedCandidate): AliasedCandidate {
+    if (a.name.length !== b.name.length) return a.name.length > b.name.length ? a : b;
+    if (a.mentionCount !== b.mentionCount) return a.mentionCount > b.mentionCount ? a : b;
+    return a.name < b.name ? a : b;
+  }
+
+  // ── Pass 1: Fragment matches ─────────────────────────────────────────────────
+  // Snapshot keys; check entityMap.has() before acting (entries may be absorbed mid-loop).
+  for (const a of [...entityMap.keys()]) {
+    if (!entityMap.has(a)) continue;
+    for (const b of [...entityMap.keys()]) {
+      if (a === b || !entityMap.has(b)) continue;
+      if (isFragmentOf(a, b)) {
+        // a is a fragment of b — absorb a into b
+        absorb(a, b);
+        break;
+      } else if (isFragmentOf(b, a)) {
+        // b is a fragment of a — absorb b into a
+        absorb(b, a);
+      }
+    }
+  }
+
+  // ── Pass 2: Shared significant components ───────────────────────────────────
+  const pass2 = [...entityMap.keys()];
+  for (let i = 0; i < pass2.length; i++) {
+    const aName = pass2[i];
+    if (!entityMap.has(aName)) continue;
+    for (let j = i + 1; j < pass2.length; j++) {
+      if (!entityMap.has(aName)) break; // aName may have been absorbed
+      const bName = pass2[j];
+      if (!entityMap.has(bName)) continue;
+      const ca = entityMap.get(aName)!;
+      const cb = entityMap.get(bName)!;
+      if (ca.suggestedType !== cb.suggestedType) continue;
+
+      const shared = sharedSignificantComponents(aName, bName);
+      if (shared.length === 0) continue;
+
+      // For 2-component names require ALL to match; for longer require ≥50%.
+      const shorterComps = Math.min(nameComponents(aName).length, nameComponents(bName).length);
+      const threshold = shorterComps <= 2 ? shorterComps : Math.ceil(shorterComps * 0.5);
+      if (shared.length >= threshold) {
+        const canonical = pickCanonical(ca, cb);
+        const other = canonical === ca ? cb : ca;
+        absorb(other.name, canonical.name);
+      }
+    }
+  }
+
+  // ── Pass 3: Typo detection ───────────────────────────────────────────────────
+  const pass3 = [...entityMap.keys()];
+  for (let i = 0; i < pass3.length; i++) {
+    const aName = pass3[i];
+    if (!entityMap.has(aName)) continue;
+    for (let j = i + 1; j < pass3.length; j++) {
+      if (!entityMap.has(aName)) break; // aName may have been absorbed
+      const bName = pass3[j];
+      if (!entityMap.has(bName)) continue;
+      const ca = entityMap.get(aName)!;
+      const cb = entityMap.get(bName)!;
+      if (ca.suggestedType !== cb.suggestedType) continue;
+      if (isTypo(aName, bName)) {
+        const canonical = pickCanonical(ca, cb);
+        const other = canonical === ca ? cb : ca;
+        absorb(other.name, canonical.name);
+      }
+    }
+  }
+
+  const merged = [...entityMap.values()];
+
+  // ── STEP 6: Build output ─────────────────────────────────────────────────────
+
+  const result: FastEntity[] = merged.map((c) => ({
+    name: c.name,
+    suggestedType: c.suggestedType,
+    mentionCount: c.mentionCount,
+    confidence: c.confidence,
+    scenes: [...c.sceneNums].sort((a, b) => a - b),
+    aliases: c._aliases,
+  }));
+
+  // Final sort: by mentionCount descending
+  result.sort((a, b) => b.mentionCount - a.mentionCount);
+
+  return result;
+}

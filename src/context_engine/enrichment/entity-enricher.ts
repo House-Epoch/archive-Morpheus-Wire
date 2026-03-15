@@ -10,171 +10,31 @@
  */
 
 import OpenAI from 'openai';
+import type { SceneFrame, EntityProfile, EnrichedEntity, WorldContext, GlyphTable, Mention } from '../types.js';
+import {
+  HAIR_LENGTH_GLYPH, HAIR_STYLE_GLYPH, HAIR_COLOR_GLYPH, BUILD_GLYPH, SKIN_GLYPH,
+  CLOTHING_GLYPH, CLOTHING_STYLE_GLYPH, PROP_GLYPH, ENV_GLYPH, TIME_GLYPH, MOOD_GLYPH,
+  ERA_GLYPH, ACTION_KEYWORDS, SCENE_EVENT_KEYWORDS, DYNAMICS_KEYWORDS, DY_EMOTION_KEYWORDS,
+  MATERIAL_MAP, POSTURE_GLYPH, CLOTHING_ACCESSORY_GLYPH, CLOTHING_FIT_GLYPH,
+  CLOTHING_FABRIC_GLYPH, CLOTHING_LOWER_GLYPH, CLOTHING_FEET_GLYPH, CLOTHING_OUTFIT_GLYPH,
+  CLOTHING_STYLE_EXTENDED, CLOTHING_INNER_GLYPH, LIGHTING_KEYWORD_MAP, COLOR_GLYPH,
+} from '../glyphs/auto-prompter.js';
+import {
+  HAIR_LENGTH, HAIR_STYLE, HAIR_COLOR, BUILD_KEYWORDS, SKIN_KEYWORDS,
+  CLOTHING_KEYWORDS, CLOTHING_STYLE, PROP_KEYWORDS, LOCATION_TYPE, ERA_KEYWORDS,
+} from '../extraction/entity-extractor.js';
+import { grabEntityContext } from '../extraction/context-grabber.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// TYPES — SceneFrame stub (import from your scene parser when available)
+// TYPES
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export interface DialogueLine {
-  speaker: string;
-  text: string;
-  offset: number;
-}
-
-export interface SceneFrame {
-  scene_number: number;
-  scene_heading: string;
-  location: string;
-  time_of_day: string;
-  int_ext: string;
-  characters_present: string[];
-  dialogue_lines: DialogueLine[];
-  action_description: string;
-  mood_keywords: string[];
-  offset: number;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// DATA CLASSES
-// ═══════════════════════════════════════════════════════════════════════════════
-
-export interface Mention {
-  /** ~40 token evidence block (20 before + 20 after) */
-  text: string;
-  sceneNumber: number;
-  offset: number;
-}
-
-export interface EntityProfile {
-  name: string;
-  entityType: 'character' | 'location' | 'prop' | 'faction';
-  mentions: Mention[];
-  relations: Record<string, number>;
-  sceneIds: number[];
-  actorHint: string;
-  ageVariants: string[];
-  lowConfidence: boolean;
-}
-
-export interface EnrichedEntity {
-  name: string;
-  entityType: string;
-  rawEvidence: string[];
-  structuredFields: Record<string, string>;
-  glyphChain: string[];
-  glyphPromptFragment: string;
-  lowConfidence: boolean;
-}
-
-export interface WorldContext {
-  era: string;
-  culture: string;
-  clothing_norms: string;
-  architecture_style: string;
-  color_palette: string;
-  lighting_style: string;
-  mood: string;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// GLYPH LOOKUP TABLES — placeholder maps (import from your glyph_auto_prompter)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-// These are typed as Record<string, string> so downstream code compiles.
-// Replace with actual imports from your glyph library module.
-export type GlyphTable = Record<string, string>;
 export type KeywordTable = Record<string, string>;
 
 // Two-step tables: keyword -> canonical -> glyph
 export interface TwoStepTable {
   keywords: KeywordTable;
   glyphs: GlyphTable;
-}
-
-// Placeholder imports — replace with real tables
-export let HAIR_LENGTH_GLYPH: GlyphTable = {};
-export let HAIR_STYLE_GLYPH: GlyphTable = {};
-export let HAIR_COLOR_GLYPH: GlyphTable = {};
-export let BUILD_GLYPH: GlyphTable = {};
-export let SKIN_GLYPH: GlyphTable = {};
-export let CLOTHING_GLYPH: GlyphTable = {};
-export let CLOTHING_STYLE_GLYPH: GlyphTable = {};
-export let PROP_GLYPH: GlyphTable = {};
-export let ENV_GLYPH: GlyphTable = {};
-export let TIME_GLYPH: GlyphTable = {};
-export let MOOD_GLYPH: GlyphTable = {};
-export let ERA_GLYPH: GlyphTable = {};
-export let ACTION_KEYWORDS: GlyphTable = {};
-export let SCENE_EVENT_KEYWORDS: GlyphTable = {};
-export let DYNAMICS_KEYWORDS: GlyphTable = {};
-export let DY_EMOTION_KEYWORDS: GlyphTable = {};
-export let MATERIAL_MAP: GlyphTable = {};
-export let POSTURE_GLYPH: GlyphTable = {};
-export let CLOTHING_ACCESSORY_GLYPH: GlyphTable = {};
-export let CLOTHING_FIT_GLYPH: GlyphTable = {};
-export let CLOTHING_FABRIC_GLYPH: GlyphTable = {};
-export let CLOTHING_LOWER_GLYPH: GlyphTable = {};
-export let CLOTHING_FEET_GLYPH: GlyphTable = {};
-export let CLOTHING_OUTFIT_GLYPH: GlyphTable = {};
-export let CLOTHING_STYLE_EXTENDED: GlyphTable = {};
-export let CLOTHING_INNER_GLYPH: GlyphTable = {};
-export let LIGHTING_KEYWORD_MAP: GlyphTable = {};
-export let COLOR_GLYPH: GlyphTable = {};
-
-// Two-step keyword tables (keyword -> canonical form)
-export let HAIR_LENGTH: KeywordTable = {};
-export let HAIR_STYLE: KeywordTable = {};
-export let HAIR_COLOR: KeywordTable = {};
-export let BUILD_KEYWORDS: KeywordTable = {};
-export let SKIN_KEYWORDS: KeywordTable = {};
-export let CLOTHING_KEYWORDS: KeywordTable = {};
-export let CLOTHING_STYLE: KeywordTable = {};
-export let PROP_KEYWORDS: KeywordTable = {};
-export let LOCATION_TYPE: KeywordTable = {};
-export let ERA_KEYWORDS: KeywordTable = {};
-
-/**
- * Inject real glyph tables at runtime (call once at startup).
- */
-export function setGlyphTables(tables: Record<string, GlyphTable | KeywordTable>): void {
-  if (tables.HAIR_LENGTH_GLYPH) HAIR_LENGTH_GLYPH = tables.HAIR_LENGTH_GLYPH;
-  if (tables.HAIR_STYLE_GLYPH) HAIR_STYLE_GLYPH = tables.HAIR_STYLE_GLYPH;
-  if (tables.HAIR_COLOR_GLYPH) HAIR_COLOR_GLYPH = tables.HAIR_COLOR_GLYPH;
-  if (tables.BUILD_GLYPH) BUILD_GLYPH = tables.BUILD_GLYPH;
-  if (tables.SKIN_GLYPH) SKIN_GLYPH = tables.SKIN_GLYPH;
-  if (tables.CLOTHING_GLYPH) CLOTHING_GLYPH = tables.CLOTHING_GLYPH;
-  if (tables.CLOTHING_STYLE_GLYPH) CLOTHING_STYLE_GLYPH = tables.CLOTHING_STYLE_GLYPH;
-  if (tables.PROP_GLYPH) PROP_GLYPH = tables.PROP_GLYPH;
-  if (tables.ENV_GLYPH) ENV_GLYPH = tables.ENV_GLYPH;
-  if (tables.TIME_GLYPH) TIME_GLYPH = tables.TIME_GLYPH;
-  if (tables.MOOD_GLYPH) MOOD_GLYPH = tables.MOOD_GLYPH;
-  if (tables.ERA_GLYPH) ERA_GLYPH = tables.ERA_GLYPH;
-  if (tables.ACTION_KEYWORDS) ACTION_KEYWORDS = tables.ACTION_KEYWORDS;
-  if (tables.SCENE_EVENT_KEYWORDS) SCENE_EVENT_KEYWORDS = tables.SCENE_EVENT_KEYWORDS;
-  if (tables.DYNAMICS_KEYWORDS) DYNAMICS_KEYWORDS = tables.DYNAMICS_KEYWORDS;
-  if (tables.DY_EMOTION_KEYWORDS) DY_EMOTION_KEYWORDS = tables.DY_EMOTION_KEYWORDS;
-  if (tables.MATERIAL_MAP) MATERIAL_MAP = tables.MATERIAL_MAP;
-  if (tables.POSTURE_GLYPH) POSTURE_GLYPH = tables.POSTURE_GLYPH;
-  if (tables.CLOTHING_ACCESSORY_GLYPH) CLOTHING_ACCESSORY_GLYPH = tables.CLOTHING_ACCESSORY_GLYPH;
-  if (tables.CLOTHING_FIT_GLYPH) CLOTHING_FIT_GLYPH = tables.CLOTHING_FIT_GLYPH;
-  if (tables.CLOTHING_FABRIC_GLYPH) CLOTHING_FABRIC_GLYPH = tables.CLOTHING_FABRIC_GLYPH;
-  if (tables.CLOTHING_LOWER_GLYPH) CLOTHING_LOWER_GLYPH = tables.CLOTHING_LOWER_GLYPH;
-  if (tables.CLOTHING_FEET_GLYPH) CLOTHING_FEET_GLYPH = tables.CLOTHING_FEET_GLYPH;
-  if (tables.CLOTHING_OUTFIT_GLYPH) CLOTHING_OUTFIT_GLYPH = tables.CLOTHING_OUTFIT_GLYPH;
-  if (tables.CLOTHING_STYLE_EXTENDED) CLOTHING_STYLE_EXTENDED = tables.CLOTHING_STYLE_EXTENDED;
-  if (tables.CLOTHING_INNER_GLYPH) CLOTHING_INNER_GLYPH = tables.CLOTHING_INNER_GLYPH;
-  if (tables.LIGHTING_KEYWORD_MAP) LIGHTING_KEYWORD_MAP = tables.LIGHTING_KEYWORD_MAP;
-  if (tables.COLOR_GLYPH) COLOR_GLYPH = tables.COLOR_GLYPH;
-  if (tables.HAIR_LENGTH) HAIR_LENGTH = tables.HAIR_LENGTH;
-  if (tables.HAIR_STYLE) HAIR_STYLE = tables.HAIR_STYLE;
-  if (tables.HAIR_COLOR) HAIR_COLOR = tables.HAIR_COLOR;
-  if (tables.BUILD_KEYWORDS) BUILD_KEYWORDS = tables.BUILD_KEYWORDS;
-  if (tables.SKIN_KEYWORDS) SKIN_KEYWORDS = tables.SKIN_KEYWORDS;
-  if (tables.CLOTHING_KEYWORDS) CLOTHING_KEYWORDS = tables.CLOTHING_KEYWORDS;
-  if (tables.CLOTHING_STYLE) CLOTHING_STYLE = tables.CLOTHING_STYLE;
-  if (tables.PROP_KEYWORDS) PROP_KEYWORDS = tables.PROP_KEYWORDS;
-  if (tables.LOCATION_TYPE) LOCATION_TYPE = tables.LOCATION_TYPE;
-  if (tables.ERA_KEYWORDS) ERA_KEYWORDS = tables.ERA_KEYWORDS;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -567,7 +427,14 @@ export class EntityEnricher {
       '- architecture_style: dominant building styles and interiors\n' +
       '- color_palette: dominant visual colors of this world\n' +
       '- lighting_style: natural lighting conditions, time of day tendencies\n' +
-      '- mood: overall emotional tone\n\n' +
+      '- mood: overall emotional tone\n' +
+      '- technology_level: technology era label (e.g., "pre-industrial", "modern", "near-future", "post-apocalyptic")\n' +
+      '- technology_items: key technological artifacts present (e.g., "pulse rifles, hover transports, neural interfaces")\n' +
+      '- infrastructure: prose describing built environment and infrastructure tech\n' +
+      '- biome: dominant natural biome (e.g., "temperate_forest", "arid_desert", "tropical", "tundra", "urban")\n' +
+      '- climate: climate descriptor (e.g., "wet", "dry", "cold", "temperate", "extreme")\n' +
+      '- flora_desc: notable plant life and natural environment description\n' +
+      '- natural_mood: environmental mood (e.g., "lush", "barren", "overgrown", "pristine", "blighted")\n\n' +
       'Return as JSON with these exact keys, each value 30-50 words. ' +
       'Return ONLY valid JSON, no markdown fences.\n\n' +
       `SCRIPT:\n${scriptText.slice(0, contextLimit)}`;
@@ -576,7 +443,7 @@ export class EntityEnricher {
       const response = await client.chat.completions.create({
         model: 'grok-4-1-fast',
         messages: [{ role: 'user', content: prompt }],
-        max_tokens: 600,
+        max_tokens: 1200,
       });
 
       let raw = response.choices[0]?.message?.content?.trim() ?? '{}';
@@ -619,27 +486,56 @@ export class EntityEnricher {
     entities: Record<string, EntityProfile>,
     worldContext: WorldContext,
     scriptText: string,
+    scenes?: SceneFrame[],
   ): Promise<Record<string, Record<string, string>>> {
     const fields: Record<string, Record<string, string>> = {};
     const worldXml = this.buildXmlWorldContext(worldContext);
 
-    for (const [name, profile] of Object.entries(entities)) {
-      // Collect evidence
-      const evidenceBlocks = [...new Set(profile.mentions.map(m => m.text))].slice(0, 15);
-      const evidenceStr = evidenceBlocks.length > 0
-        ? evidenceBlocks.join('\n---\n')
-        : '(no direct evidence)';
+    // Pre-collect dialogue lines per character from scenes
+    const charDialogue: Record<string, string[]> = {};
+    if (scenes) {
+      for (const scene of scenes) {
+        for (const dl of scene.dialogue_lines) {
+          const speaker = dl.character.toUpperCase();
+          if (!charDialogue[speaker]) charDialogue[speaker] = [];
+          charDialogue[speaker].push(dl.text);
+        }
+      }
+    }
 
-      const entityContext = this.extractEntityContext(name, scriptText);
+    // Parallelize Grok calls — up to 5 concurrent entity syntheses
+    const MAX_CONCURRENT = 5;
+    const entityEntries = Object.entries(entities);
 
-      if (profile.entityType === 'prop') {
-        fields[name] = await this.synthesizePropFields(name, profile, evidenceStr, entityContext, worldXml);
-      } else if (profile.entityType === 'character') {
-        fields[name] = await this.synthesizeCharacterFields(name, profile, evidenceStr, entityContext, worldXml);
-      } else if (profile.entityType === 'location') {
-        fields[name] = await this.synthesizeLocationFields(name, profile, evidenceStr, entityContext, worldXml);
-      } else if (profile.entityType === 'faction') {
-        fields[name] = await this.synthesizeFactionFields(name, profile, evidenceStr, entityContext, worldXml);
+    // Process in batches of MAX_CONCURRENT
+    for (let i = 0; i < entityEntries.length; i += MAX_CONCURRENT) {
+      const batch = entityEntries.slice(i, i + MAX_CONCURRENT);
+      const results = await Promise.all(
+        batch.map(async ([name, profile]) => {
+          const evidenceBlocks = [...new Set(profile.mentions.map(m => m.text))].slice(0, 15);
+          const evidenceStr = evidenceBlocks.length > 0
+            ? evidenceBlocks.join('\n---\n')
+            : '(no direct evidence)';
+
+          const entityCtx = grabEntityContext(scriptText, name, profile.ageVariants || []);
+          const evidenceBlock = entityCtx.evidenceBlock;
+
+          let result: Record<string, string> = {};
+          if (profile.entityType === 'prop') {
+            result = await this.synthesizePropFields(name, profile, evidenceStr, evidenceBlock, worldXml);
+          } else if (profile.entityType === 'character') {
+            const dialogueLines = charDialogue[name.toUpperCase()]?.slice(0, 5) || [];
+            result = await this.synthesizeCharacterFields(name, profile, evidenceStr, evidenceBlock, worldXml, dialogueLines);
+          } else if (profile.entityType === 'location') {
+            result = await this.synthesizeLocationFields(name, profile, evidenceStr, evidenceBlock, worldXml);
+          } else if (profile.entityType === 'faction') {
+            result = await this.synthesizeFactionFields(name, profile, evidenceStr, evidenceBlock, worldXml);
+          }
+          return [name, result] as const;
+        }),
+      );
+      for (const [name, result] of results) {
+        fields[name] = result;
       }
     }
 
@@ -650,8 +546,9 @@ export class EntityEnricher {
     name: string,
     profile: EntityProfile,
     evidenceStr: string,
-    entityContext: string,
+    evidenceBlock: string,
     worldXml: string,
+    dialogueLines: string[] = [],
   ): Promise<Record<string, string>> {
     const client = this.getGrokClient();
 
@@ -685,8 +582,11 @@ export class EntityEnricher {
       `CHARACTER: ${name}${actorNote}\n` +
       `ROLE IN STORY: appears in scenes ${JSON.stringify(profile.sceneIds)}\n` +
       `${actorConstraint}${variantNote}${inferenceRule}\n\n` +
-      `SCRIPT CONTEXT:\n${entityContext.slice(0, 3000)}\n\n` +
+      `SCRIPT CONTEXT:\n${evidenceBlock}\n\n` +
       `EVIDENCE BLOCKS:\n${evidenceStr}\n\n` +
+      (dialogueLines.length > 0
+        ? `DIALOGUE SAMPLES:\n${dialogueLines.map((l, i) => `${i + 1}. "${l}"`).join('\n')}\n\n`
+        : '') +
       `Generate these EXACT fields as JSON (no markdown fences):\n` +
       `- "body": ethnicity, age, gender, build, height, skin tone, ` +
       `distinguishing physical traits. MUST match world cultural context and era. (30-50 words)\n` +
@@ -696,14 +596,19 @@ export class EntityEnricher {
       `MUST match world clothing norms and era. (30-50 words)\n` +
       `- "posture": stance, movement style, body language, energy. (20-30 words)\n` +
       `- "faction_affiliation": name of the faction/organization/group this character ` +
-      `belongs to, or "none" if independent. Just the faction name, nothing else.\n\n` +
-      `Return ONLY valid JSON with these 5 keys.`;
+      `belongs to, or "none" if independent. Just the faction name, nothing else.\n` +
+      `- "summary": 1-2 sentence character overview — who they are and their role in the story. (20-40 words)\n` +
+      `- "appearance": prose paragraph combining hair, build, skin, clothing into a unified visual description. (40-60 words)\n` +
+      `- "psychology": personality traits, motivations, and inner conflicts. (30-50 words)\n` +
+      `- "tendencies": behavioral patterns derived from scene dynamics, recurring props, and spatial habits. (30-50 words)\n` +
+      `- "language": speech patterns based on dialogue lines and vocal style — formality, rhythm, register. (30-50 words)\n\n` +
+      `Return ONLY valid JSON with these 10 keys.`;
 
     try {
       const response = await client.chat.completions.create({
         model: 'grok-4-1-fast',
         messages: [{ role: 'user', content: prompt }],
-        max_tokens: 500,
+        max_tokens: 1000,
       });
       let raw = response.choices[0]?.message?.content?.trim() ?? '{}';
       if (raw.startsWith('```')) {
@@ -716,6 +621,11 @@ export class EntityEnricher {
         head_face: '',
         clothing: '',
         posture: '',
+        summary: '',
+        appearance: '',
+        psychology: '',
+        tendencies: '',
+        language: '',
       };
     }
   }
@@ -724,7 +634,7 @@ export class EntityEnricher {
     name: string,
     profile: EntityProfile,
     evidenceStr: string,
-    entityContext: string,
+    evidenceBlock: string,
     worldXml: string,
   ): Promise<Record<string, string>> {
     const client = this.getGrokClient();
@@ -734,7 +644,7 @@ export class EntityEnricher {
       `${worldXml}\n\n` +
       `FACTION / ORGANIZATION: ${name}\n` +
       `APPEARS IN SCENES: ${JSON.stringify(profile.sceneIds)}\n\n` +
-      `SCRIPT CONTEXT:\n${entityContext.slice(0, 3000)}\n\n` +
+      `SCRIPT CONTEXT:\n${evidenceBlock}\n\n` +
       `EVIDENCE BLOCKS:\n${evidenceStr}\n\n` +
       `If direct description is limited, INFER from world context. ` +
       `A faction in this era and setting would typically look like...\n\n` +
@@ -776,7 +686,7 @@ export class EntityEnricher {
     name: string,
     profile: EntityProfile,
     evidenceStr: string,
-    entityContext: string,
+    evidenceBlock: string,
     worldXml: string,
   ): Promise<Record<string, string>> {
     const client = this.getGrokClient();
@@ -786,7 +696,7 @@ export class EntityEnricher {
       `${worldXml}\n\n` +
       `LOCATION: ${name}\n` +
       `APPEARS IN SCENES: ${JSON.stringify(profile.sceneIds)}\n\n` +
-      `SCRIPT CONTEXT:\n${entityContext.slice(0, 3000)}\n\n` +
+      `SCRIPT CONTEXT:\n${evidenceBlock}\n\n` +
       `EVIDENCE BLOCKS:\n${evidenceStr}\n\n` +
       `If direct description is limited, INFER from world context. ` +
       `A location in this era and setting would typically look like...\n\n` +
@@ -823,7 +733,7 @@ export class EntityEnricher {
     name: string,
     profile: EntityProfile,
     evidenceStr: string,
-    entityContext: string,
+    evidenceBlock: string,
     worldXml: string,
   ): Promise<Record<string, string>> {
     const client = this.getGrokClient();
@@ -832,7 +742,7 @@ export class EntityEnricher {
       `You are a props master for cinematic pre-production.\n\n` +
       `${worldXml}\n\n` +
       `PROP/OBJECT: ${name}\n\n` +
-      `SCRIPT CONTEXT:\n${entityContext.slice(0, 3000)}\n\n` +
+      `SCRIPT CONTEXT:\n${evidenceBlock}\n\n` +
       `EVIDENCE BLOCKS:\n${evidenceStr}\n\n` +
       `If direct description is limited, INFER from world context. ` +
       `A prop in this era and setting would typically look like...\n\n` +
@@ -1232,7 +1142,7 @@ export class EntityEnricher {
 
     // Stage 2: Build world context + synthesize structured fields
     const worldContext = await this.buildWorldContext(scriptText);
-    const structuredFields = await this.synthesizeFields(entities, worldContext, scriptText);
+    const structuredFields = await this.synthesizeFields(entities, worldContext, scriptText, scenes);
 
     // Stage 3: Map fields to glyphs
     const glyphChains = this.mapFieldsToGlyphs(structuredFields);

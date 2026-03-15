@@ -4,7 +4,10 @@ import Login from './pages/Login'
 import Register from './pages/Register'
 import Dashboard from './pages/Dashboard'
 import Workspace from './pages/Workspace'
+import ProjectInit from './pages/ProjectInit'
+import AgentBackdoor from './pages/AgentBackdoor'
 import ProtectedRoute from './components/ProtectedRoute'
+import DevPanel from './components/DevPanel'
 
 export default function App() {
   return (
@@ -22,6 +25,14 @@ export default function App() {
           }
         />
         <Route
+          path="/project/:id/init"
+          element={
+            <ProtectedRoute>
+              <ProjectInit />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/project/:id"
           element={
             <ProtectedRoute>
@@ -29,7 +40,9 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+        <Route path="/agent-backdoor-frontend" element={<AgentBackdoor />} />
       </Routes>
+      {import.meta.env.DEV && <DevPanel />}
     </div>
   )
 }
