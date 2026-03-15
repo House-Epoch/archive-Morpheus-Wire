@@ -31,7 +31,7 @@ import {
   type EntityFields,
   type SceneFrame,
 } from '../context_engine/glyphs/auto-prompter.js';
-import { callNanoBanana2 } from './replicate.js';
+import { callNanoBanana2, callReferenceModel, get_reference_model } from './replicate.js';
 
 import { uploadEntityImage, uploadProjectCover } from './image-storage.js';
 import { entityImages } from '../db/schema.js';
@@ -100,15 +100,17 @@ export interface GenerateResult {
 
 /**
  * Generate a reference portrait for an entity.
- * Uses Method 1: legend-only image input.
- * Default aspect ratio: '2:3' (tall portrait). Pass aspectRatio to override.
+ * Uses whichever model is active via set_reference_model().
+ * Automatically adapts prompt style (glyph vs natural language) to the active model.
  * After generation, uploads to Supabase and creates an entity_images DB row.
  */
 export async function generateEntityPortrait(
   entityId: string,
   _sourceId: string,
-  aspectRatio?: string,
+  _aspectRatio?: string,
 ): Promise<GenerateResult> {
+  const refModel = get_reference_model();
+
   // Load entity and fields
   const [entity] = await db
     .select()
@@ -126,59 +128,95 @@ export async function generateEntityPortrait(
   }
 
   const fields = await loadEntityFieldMap(entityId);
+  let prompt: string;
+  let glyphCount = 0;
 
-  // Build glyph prompt fragment from entity fields
-  const glyphParts: string[] = [];
+  if (refModel.promptStyle === 'glyph') {
+    // ── Glyph prompt path (for models that use legend image input) ──
+    const glyphParts: string[] = [];
+    const appearanceKeys = [
+      'appearance', 'body', 'head_face', 'hair', 'clothing',
+      'build', 'skin', 'distinguishing_features',
+    ];
+    for (const key of appearanceKeys) {
+      if (fields[key]) glyphParts.push(fields[key]);
+    }
+    const glyphFragment = glyphParts.join(', ');
+    const entityLabel = entity.entityType === 'character' ? 'portrait' : 'scene';
+    const shotGlyph = entity.entityType === 'character' ? '◈KsMC' : '◈KsWS';
 
-  // Appearance fields → glyph chain
-  const appearanceKeys = [
-    'appearance', 'body', 'head_face', 'hair', 'clothing',
-    'build', 'skin', 'distinguishing_features',
-  ];
-  for (const key of appearanceKeys) {
-    if (fields[key]) glyphParts.push(fields[key]);
+    prompt =
+      `${set_media_type(mediaStyle)}\n` +
+      `◉ ${entityLabel}:: ${glyphFragment} ` +
+      `∧ ${shotGlyph} ∧ ◈KaEL ⇒ ◈Pi` + PROMPT_SUFFIX;
+    glyphCount = glyphParts.length;
+
+    // Glyph models need legend + image_input — use callNanoBanana2 directly
+    const legendUri = await loadLegendDataUri();
+    const result = await callNanoBanana2(prompt, [legendUri], '2:3');
+
+    if (!result.success || !result.outputUrl) {
+      throw new Error(`Reference image generation failed (${refModel.name}): ${result.error}`);
+    }
+
+    return await uploadAndSave(entityId, result.outputUrl, prompt, glyphCount);
   }
 
-  const glyphFragment = glyphParts.join(', ');
-  const entityLabel = entity.entityType === 'character' ? 'portrait' : 'scene';
-  const shotGlyph = entity.entityType === 'character' ? '◈KsMC' : '◈KsWS';
+  // ── Natural language prompt path ──
+  const descParts: string[] = [];
+  descParts.push(set_media_type(mediaStyle));
 
-  const prompt =
-    `${set_media_type(mediaStyle)}\n` +
-    `◉ ${entityLabel}:: ${glyphFragment} ` +
-    `∧ ${shotGlyph} ∧ ◈KaEL ⇒ ◈Pi` + PROMPT_SUFFIX;
+  if (entity.entityType === 'character') {
+    descParts.push('character reference portrait, medium close-up shot, eye-level angle');
+  } else if (entity.entityType === 'location') {
+    descParts.push('establishing wide shot, location reference');
+  } else {
+    descParts.push('reference image');
+  }
 
-  // Load legend
-  const legendUri = await loadLegendDataUri();
+  if (fields.appearance) descParts.push(fields.appearance);
+  if (fields.body) descParts.push(fields.body);
+  if (fields.head_face) descParts.push(fields.head_face);
+  if (fields.hair) descParts.push(fields.hair);
+  if (fields.skin) descParts.push(fields.skin);
+  if (fields.build) descParts.push(fields.build);
+  if (fields.clothing) descParts.push(fields.clothing);
+  if (fields.distinguishing_features) descParts.push(fields.distinguishing_features);
+  descParts.push(`character named ${entity.name}`);
 
-  // 2:5 isn't a standard Replicate ratio — use '2:3' as the closest tall portrait
-  const finalRatio = aspectRatio ?? (entity.entityType === 'character' ? '2:3' : '16:9');
-  const result = await callNanoBanana2(prompt, [legendUri], finalRatio);
+  prompt = descParts.filter(Boolean).join(', ') +
+    ', no text, no watermark, no words, no writing visible in image';
+
+  const result = await callReferenceModel(prompt);
 
   if (!result.success || !result.outputUrl) {
-    throw new Error(`Image generation failed: ${result.error}`);
+    throw new Error(`Reference image generation failed (${refModel.name}): ${result.error}`);
   }
 
-  // Download generated image and upload to Supabase
-  const imgResp = await fetch(result.outputUrl, { signal: AbortSignal.timeout(60_000) });
+  return await uploadAndSave(entityId, result.outputUrl, prompt, 0);
+}
+
+/** Download generated image, upload to Supabase, save DB row */
+async function uploadAndSave(
+  entityId: string,
+  outputUrl: string,
+  prompt: string,
+  glyphCount: number,
+): Promise<GenerateResult> {
+  const imgResp = await fetch(outputUrl, { signal: AbortSignal.timeout(60_000) });
   if (!imgResp.ok) throw new Error(`Failed to download generated image: HTTP ${imgResp.status}`);
   const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
   const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
 
   const supabaseUrl = await uploadEntityImage(entityId, imgBuffer, mimeType);
 
-  // Create entity_images DB row
   await db.insert(entityImages).values({
     entityId,
     imageUrl: supabaseUrl,
     imageType: 'profile',
   });
 
-  return {
-    imageUrl: supabaseUrl,
-    prompt,
-    glyphCount: glyphParts.length,
-  };
+  return { imageUrl: supabaseUrl, prompt, glyphCount };
 }
 
 // ═══════════════════════════════════════════════════════════════════════

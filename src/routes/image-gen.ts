@@ -16,6 +16,11 @@ import {
   generateSceneFrame,
   generateProjectCover,
 } from '../services/image-generator.js';
+import {
+  set_reference_model,
+  get_reference_model,
+  REFERENCE_MODELS,
+} from '../services/replicate.js';
 
 export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authenticate);
@@ -133,6 +138,46 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
         return reply.status(500).send({
           success: false,
           error: err instanceof Error ? err.message : 'Generation failed',
+        });
+      }
+    },
+  );
+
+  // ── GET /reference-model — current active model ─────────────────
+  app.get('/reference-model', async (_request, reply) => {
+    const model = get_reference_model();
+    return reply.send({
+      success: true,
+      data: {
+        active: model.name,
+        promptStyle: model.promptStyle,
+        usesImageInput: model.usesImageInput,
+        defaultWidth: model.defaultWidth,
+        defaultHeight: model.defaultHeight,
+      },
+      available: Object.keys(REFERENCE_MODELS),
+    });
+  });
+
+  // ── PUT /reference-model — swap model ──────────────────────────
+  app.put<{ Body: { model: string } }>(
+    '/reference-model',
+    async (request, reply) => {
+      const { model } = request.body as { model: string };
+      if (!model) {
+        return reply.status(400).send({ success: false, error: 'model key required' });
+      }
+      try {
+        set_reference_model(model);
+        const active = get_reference_model();
+        return reply.send({
+          success: true,
+          data: { active: active.name, key: model },
+        });
+      } catch (err) {
+        return reply.status(400).send({
+          success: false,
+          error: err instanceof Error ? err.message : 'Invalid model',
         });
       }
     },

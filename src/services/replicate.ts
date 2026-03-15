@@ -1,12 +1,13 @@
 /**
- * Replicate API Client — Nano Banana 2
+ * Replicate API Client
  *
- * Minimal fetch()-based client matching the Python reference.
- * Uses the `Prefer: wait` header for synchronous prediction.
- * Falls back to polling if the prediction isn't immediately ready.
+ * Two model tiers:
+ *   - Scene model: Nano Banana 2 (glyph prompts + legend image)
+ *   - Reference model: swappable via set_reference_model()
+ *
+ * Uses `Prefer: wait` for synchronous predictions, falls back to polling.
  */
 
-const REPLICATE_URL = 'https://api.replicate.com/v1/models/google/nano-banana-2/predictions';
 const POLL_INTERVAL_MS = 2_000;
 const MAX_POLL_ATTEMPTS = 60; // 2 min max
 
@@ -23,17 +24,161 @@ export interface ReplicateResult {
   rawResponse: unknown;
 }
 
+// ═══════════════════════════════════════════════════════════════════════
+// REFERENCE MODEL REGISTRY — set_reference_model()
+// ═══════════════════════════════════════════════════════════════════════
+
+export interface ReferenceModelConfig {
+  /** Display name */
+  name: string;
+  /** Replicate API URL */
+  url: string;
+  /** How to build the input payload from prompt + dimensions */
+  buildInput: (prompt: string, width: number, height: number) => Record<string, unknown>;
+  /** Default width in px */
+  defaultWidth: number;
+  /** Default height in px */
+  defaultHeight: number;
+  /** Whether this model uses image_input (legend, refs) */
+  usesImageInput: boolean;
+  /** Whether this model expects glyph prompts or natural language */
+  promptStyle: 'glyph' | 'natural';
+}
+
+/** Built-in model presets */
+export const REFERENCE_MODELS: Record<string, ReferenceModelConfig> = {
+  pimage_edit: {
+    name: 'PImage Edit',
+    url: 'https://api.replicate.com/v1/models/google/pimage-edit/predictions',
+    buildInput: (prompt, width, height) => ({
+      prompt,
+      width,
+      height,
+      output_format: 'jpg',
+    }),
+    defaultWidth: 768,
+    defaultHeight: 1280,
+    usesImageInput: false,
+    promptStyle: 'natural',
+  },
+  nano_banana_2: {
+    name: 'Nano Banana 2',
+    url: 'https://api.replicate.com/v1/models/google/nano-banana-2/predictions',
+    buildInput: (prompt, _w, _h) => ({
+      prompt,
+      aspect_ratio: '2:3',
+      output_format: 'jpg',
+    }),
+    defaultWidth: 768,
+    defaultHeight: 1152,
+    usesImageInput: true,
+    promptStyle: 'glyph',
+  },
+  flux_schnell: {
+    name: 'Flux Schnell',
+    url: 'https://api.replicate.com/v1/models/black-forest-labs/flux-schnell/predictions',
+    buildInput: (prompt, width, height) => ({
+      prompt,
+      width,
+      height,
+      output_format: 'jpg',
+      num_outputs: 1,
+    }),
+    defaultWidth: 768,
+    defaultHeight: 1280,
+    usesImageInput: false,
+    promptStyle: 'natural',
+  },
+  sdxl: {
+    name: 'SDXL',
+    url: 'https://api.replicate.com/v1/models/stability-ai/sdxl/predictions',
+    buildInput: (prompt, width, height) => ({
+      prompt,
+      width,
+      height,
+      output_format: 'jpg',
+      num_outputs: 1,
+    }),
+    defaultWidth: 768,
+    defaultHeight: 1280,
+    usesImageInput: false,
+    promptStyle: 'natural',
+  },
+};
+
+/** Active reference model — defaults to pimage_edit */
+let _activeRefModel: ReferenceModelConfig = REFERENCE_MODELS.pimage_edit;
+
 /**
- * Call Replicate's google/nano-banana-2 model.
- *
- * Mirrors the Python reference: sends `Prefer: wait` so the response
- * includes the output directly when the prediction completes within
- * the server timeout. If it returns processing status, polls until done.
+ * Swap the reference image model.
+ * Pass a preset key ('pimage_edit', 'nano_banana_2', 'flux_schnell', 'sdxl')
+ * or a full ReferenceModelConfig for custom models.
+ */
+export function set_reference_model(modelOrKey: string | ReferenceModelConfig): void {
+  if (typeof modelOrKey === 'string') {
+    const preset = REFERENCE_MODELS[modelOrKey];
+    if (!preset) {
+      throw new Error(
+        `Unknown reference model "${modelOrKey}". Available: ${Object.keys(REFERENCE_MODELS).join(', ')}`,
+      );
+    }
+    _activeRefModel = preset;
+  } else {
+    _activeRefModel = modelOrKey;
+  }
+}
+
+/** Get the current reference model config */
+export function get_reference_model(): ReferenceModelConfig {
+  return _activeRefModel;
+}
+
+/**
+ * Call the active reference model.
+ * Dispatches through whichever model is set via set_reference_model().
+ */
+export async function callReferenceModel(
+  prompt: string,
+  width?: number,
+  height?: number,
+): Promise<ReplicateResult> {
+  const model = _activeRefModel;
+  const w = width ?? model.defaultWidth;
+  const h = height ?? model.defaultHeight;
+
+  return callReplicateModel(model.url, model.buildInput(prompt, w, h));
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SCENE MODEL — Nano Banana 2 (fixed, glyph-based)
+// ═══════════════════════════════════════════════════════════════════════
+
+const NANO_BANANA_URL = 'https://api.replicate.com/v1/models/google/nano-banana-2/predictions';
+
+/**
+ * Call Nano Banana 2 for scene frames (glyph prompts + legend image).
+ * This is NOT swappable — scene generation always uses this model.
  */
 export async function callNanoBanana2(
   prompt: string,
   imageInput: string[],
   aspectRatio: string = '16:9',
+): Promise<ReplicateResult> {
+  return callReplicateModel(NANO_BANANA_URL, {
+    prompt,
+    image_input: imageInput,
+    aspect_ratio: aspectRatio,
+    output_format: 'jpg',
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// SHARED — generic Replicate caller with Prefer:wait + polling
+// ═══════════════════════════════════════════════════════════════════════
+
+async function callReplicateModel(
+  url: string,
+  input: Record<string, unknown>,
 ): Promise<ReplicateResult> {
   const token = getToken();
 
@@ -43,31 +188,20 @@ export async function callNanoBanana2(
     'Prefer': 'wait',
   };
 
-  const payload = {
-    input: {
-      prompt,
-      image_input: imageInput,
-      aspect_ratio: aspectRatio,
-      output_format: 'jpg',
-    },
-  };
-
   try {
-    const resp = await fetch(REPLICATE_URL, {
+    const resp = await fetch(url, {
       method: 'POST',
       headers,
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ input }),
       signal: AbortSignal.timeout(120_000),
     });
 
     const data = await resp.json() as Record<string, unknown>;
 
-    // If output is already present (Prefer: wait succeeded)
     if ((resp.status === 200 || resp.status === 201) && data.output) {
       return parseOutput(data);
     }
 
-    // If prediction is still processing, poll the prediction URL
     if (data.status === 'starting' || data.status === 'processing') {
       const pollUrl = (data.urls as Record<string, string>)?.get;
       if (pollUrl) {
@@ -75,7 +209,6 @@ export async function callNanoBanana2(
       }
     }
 
-    // Error case
     const error = (data.error ?? data.detail ?? `HTTP ${resp.status}`) as string;
     return { success: false, outputUrl: null, error: String(error), rawResponse: data };
   } catch (err) {
@@ -129,8 +262,6 @@ async function pollPrediction(url: string, token: string): Promise<ReplicateResu
         rawResponse: data,
       };
     }
-
-    // Still processing — continue polling
   }
 
   return {
