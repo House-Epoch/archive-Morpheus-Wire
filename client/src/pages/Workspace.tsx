@@ -70,12 +70,12 @@ import { getUnseenChanges } from '../lib/changelog'
 type SidebarView = 'world' | 'writer' | 'boards'
 type CenterTab = 'scripts' | 'chronograph' | 'prompts'
 type WorldSubTab = 'world' | 'characters' | 'locations' | 'factions' | 'props' | 'technology' | 'events' | 'flora' | 'clocks'
-type ScopeLevel = 'cp3' | 'cp2' | 'cp1'
+type ScopeLevel = 'cp3' | 'scenes' | 'beats' | 'prose'
 
 interface ScopeState {
   level: ScopeLevel
-  cp2Point?: ScopePoint  // selected Season/Act/Chapter
-  cp1Point?: ScopePoint  // selected Episode/Sequence/Panel
+  scenePoint?: ScopePoint  // selected G1 scene
+  beatPoint?: ScopePoint   // selected G2 beat
 }
 
 // Placeholder threads for demo
@@ -147,6 +147,7 @@ export default function Workspace() {
   const [scope, setScope] = useState<ScopeState>({ level: 'cp3' })
   const [scopePoints, setScopePoints] = useState<ScopePoint[]>([])
   const [loadingScopePoints, setLoadingScopePoints] = useState(false)
+  const [cp3Point, setCp3Point] = useState<ScopePoint | null>(null)
 
   // Project state
   const [project, setProject] = useState<Project | null>(null)
@@ -200,9 +201,13 @@ export default function Workspace() {
     const sourceId = sources[0]?.id
     if (!sourceId) return
     if (scope.level === 'cp3') {
-      loadScopeGridPoints(sourceId, 1, undefined)        // G1 scenes
-    } else if (scope.level === 'cp2' && scope.cp2Point) {
-      loadScopeGridPoints(sourceId, 2, scope.cp2Point.id) // G2 beats for selected scene
+      getPointsByScope(sourceId, 'coarse', 3)
+        .then((pts) => setCp3Point(pts[0] ?? null))
+        .catch(() => setCp3Point(null))
+    } else if (scope.level === 'scenes') {
+      loadScopeGridPoints(sourceId, 1, undefined)          // G1 scenes
+    } else if (scope.level === 'beats' && scope.scenePoint) {
+      loadScopeGridPoints(sourceId, 2, scope.scenePoint.id) // G2 beats for selected scene
     }
   }, [scope, sources])
 
@@ -296,20 +301,28 @@ export default function Workspace() {
     }
   }
 
-  function drillIntoCP2(point: ScopePoint) {
-    setScope({ level: 'cp2', cp2Point: point })
+  function drillIntoScenes() {
+    setScope({ level: 'scenes' })
   }
 
-  function drillIntoCP1(point: ScopePoint) {
-    setScope((prev) => ({ level: 'cp1', cp2Point: prev.cp2Point, cp1Point: point }))
+  function drillIntoBeats(point: ScopePoint) {
+    setScope({ level: 'beats', scenePoint: point })
   }
 
-  function navigateToCP3() {
+  function drillIntoProse(point: ScopePoint) {
+    setScope((prev) => ({ level: 'prose', scenePoint: prev.scenePoint, beatPoint: point }))
+  }
+
+  function backToCP3() {
     setScope({ level: 'cp3' })
   }
 
-  function navigateToCP2() {
-    setScope((prev) => ({ level: 'cp2', cp2Point: prev.cp2Point }))
+  function backToScenes() {
+    setScope({ level: 'scenes' })
+  }
+
+  function backToBeats() {
+    setScope((prev) => ({ level: 'beats', scenePoint: prev.scenePoint }))
   }
 
   async function loadSources() {
@@ -609,8 +622,9 @@ export default function Workspace() {
                 <ScopeBreadcrumb
                   scope={scope}
                   projectName={projectName}
-                  onNavigateCP3={navigateToCP3}
-                  onNavigateCP2={navigateToCP2}
+                  onBackToCP3={backToCP3}
+                  onBackToScenes={backToScenes}
+                  onBackToBeats={backToBeats}
                 />
               </div>
 
@@ -637,8 +651,18 @@ export default function Workspace() {
                   />
                 )}
 
-                {/* Level 1 — G1 scene grid */}
+                {/* Level cp3 — Project overview */}
                 {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp3' && (
+                  <ProjectOverviewCard
+                    projectName={projectName}
+                    source={sources[0]}
+                    cp3Point={cp3Point}
+                    onEnterProject={drillIntoScenes}
+                  />
+                )}
+
+                {/* Level scenes — G1 scene grid */}
+                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'scenes' && (
                   <SceneGridLevel
                     points={scopePoints}
                     loading={loadingScopePoints}
@@ -648,27 +672,27 @@ export default function Workspace() {
                     handleBootstrap={handleBootstrap}
                     handleRerun={handleRerun}
                     bootstrapping={bootstrapping}
-                    onDrillDown={drillIntoCP2}
+                    onDrillDown={drillIntoBeats}
                   />
                 )}
 
-                {/* Level 2 — G2 beat grid for selected scene */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp2' && (
+                {/* Level beats — G2 beat grid for selected scene */}
+                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'beats' && (
                   <ScopeGridView
                     points={scopePoints}
                     loading={loadingScopePoints}
                     cardLabel="Beat"
                     emptyLabel="No beats yet"
-                    onDrillDown={drillIntoCP1}
-                    onViewScript={() => drillIntoCP1({ id: '__full__', title: null, summary: null, ordinal: null, coarseLevel: null, grainLevel: 2, parentId: scope.cp2Point?.id ?? null, pointClass: 'grain', pointType: 'beat', breadcrumb: null })}
+                    onDrillDown={drillIntoProse}
+                    onViewScript={() => drillIntoProse({ id: '__full__', title: null, summary: null, ordinal: null, coarseLevel: null, grainLevel: 2, parentId: scope.scenePoint?.id ?? null, pointClass: 'grain', pointType: 'beat', breadcrumb: null })}
                   />
                 )}
 
-                {/* Level 3 — full prose document view */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp1' && (
+                {/* Level prose — full prose document view */}
+                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'prose' && (
                   <ProseDocumentView
                     sourceId={sources[0].id}
-                    scene={scope.cp2Point ?? null}
+                    scene={scope.scenePoint ?? null}
                     source={sources[0]}
                     job={job}
                     setJob={setJob}
@@ -906,10 +930,11 @@ function buildScopePath(
   projectName: string,
 ): string {
   if (scope.level === 'cp3') return projectName
-  const cp2Label = scope.cp2Point?.title ?? labels.cp2
-  if (scope.level === 'cp2') return `${projectName} > ${cp2Label}`
-  const cp1Label = scope.cp1Point?.title ?? labels.cp1
-  return `${projectName} > ${cp2Label} > ${cp1Label} > Script`
+  if (scope.level === 'scenes') return `${projectName} > Scenes`
+  const sceneLabel = scope.scenePoint?.title ?? 'Scene'
+  if (scope.level === 'beats') return `${projectName} > ${sceneLabel} > Beats`
+  const beatLabel = scope.beatPoint?.title ?? 'Beat'
+  return `${projectName} > ${sceneLabel} > ${beatLabel} > Script`
 }
 
 /* ════════════════════════════════════
@@ -918,50 +943,115 @@ function buildScopePath(
 function ScopeBreadcrumb({
   scope,
   projectName,
-  onNavigateCP3,
-  onNavigateCP2,
+  onBackToCP3,
+  onBackToScenes,
+  onBackToBeats,
 }: {
   scope: ScopeState
   projectName: string
-  onNavigateCP3: () => void
-  onNavigateCP2: () => void
+  onBackToCP3: () => void
+  onBackToScenes: () => void
+  onBackToBeats: () => void
 }) {
-  const sceneLabel = scope.cp2Point
-    ? (scope.cp2Point.title ?? `Scene ${scope.cp2Point.ordinal ?? ''}`)
+  const sceneLabel = scope.scenePoint
+    ? (scope.scenePoint.title ?? `Scene ${scope.scenePoint.ordinal ?? ''}`)
     : null
+  const beatLabel = scope.beatPoint
+    ? (scope.beatPoint.title ?? `Beat ${scope.beatPoint.ordinal ?? ''}`)
+    : null
+  const atRoot = scope.level === 'cp3'
 
   return (
     <div className="flex items-center gap-1 text-sm font-bold flex-wrap font-mono">
-      {/* Project name — clickable if not at root */}
-      {scope.level === 'cp3' ? (
+      {/* Project name */}
+      {atRoot ? (
         <span className="text-green-400">{projectName}</span>
       ) : (
-        <button onClick={onNavigateCP3} className="text-green-400 hover:text-green-300 transition-colors">
+        <button onClick={onBackToCP3} className="text-green-400 hover:text-green-300 transition-colors">
           {projectName}
         </button>
       )}
 
-      {/* Scene level */}
-      {(scope.level === 'cp2' || scope.level === 'cp1') && sceneLabel && (
+      {/* Scenes level */}
+      {(scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose') && (
         <>
           <span className="text-green-600">{'>'}</span>
-          {scope.level === 'cp2' ? (
+          {scope.level === 'scenes' ? (
+            <span className="text-green-400">Scenes</span>
+          ) : (
+            <button onClick={onBackToScenes} className="text-green-400 hover:text-green-300 transition-colors">
+              Scenes
+            </button>
+          )}
+        </>
+      )}
+
+      {/* Scene title (beats / prose) */}
+      {(scope.level === 'beats' || scope.level === 'prose') && sceneLabel && (
+        <>
+          <span className="text-green-600">{'>'}</span>
+          {scope.level === 'beats' ? (
             <span className="text-green-400">{sceneLabel}</span>
           ) : (
-            <button onClick={onNavigateCP2} className="text-green-400 hover:text-green-300 transition-colors">
+            <button onClick={onBackToBeats} className="text-green-400 hover:text-green-300 transition-colors">
               {sceneLabel}
             </button>
           )}
         </>
       )}
 
-      {/* Script level */}
-      {scope.level === 'cp1' && (
+      {/* Beat title (prose) */}
+      {scope.level === 'prose' && beatLabel && (
         <>
           <span className="text-green-600">{'>'}</span>
-          <span className="text-green-400">Script</span>
+          <span className="text-green-400">{beatLabel}</span>
         </>
       )}
+    </div>
+  )
+}
+
+/* ════════════════════════════════════
+   Project Overview Card — cp3 level
+   ════════════════════════════════════ */
+function ProjectOverviewCard({
+  projectName,
+  source,
+  cp3Point,
+  onEnterProject,
+}: {
+  projectName: string
+  source: Source
+  cp3Point: ScopePoint | null
+  onEnterProject: () => void
+}) {
+  return (
+    <div className="max-w-2xl mx-auto w-full">
+      <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-xl p-8 space-y-6">
+        {/* Header */}
+        <div>
+          <p className="text-xs text-gray-600 font-mono mb-1 uppercase tracking-widest">Project</p>
+          <h2 className="text-2xl font-semibold text-white">{projectName}</h2>
+          <p className="text-sm text-gray-500 mt-1">{source.name}</p>
+        </div>
+
+        {/* CP3 summary */}
+        {cp3Point?.summary && (
+          <div className="bg-[#111] border border-[#1e1e1e] rounded-lg p-4">
+            <p className="text-xs text-green-600 font-mono mb-2 uppercase tracking-widest">Overview</p>
+            <p className="text-sm text-gray-300 leading-relaxed">{cp3Point.summary}</p>
+          </div>
+        )}
+
+        {/* Enter project */}
+        <button
+          onClick={onEnterProject}
+          className="flex items-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-medium text-white transition-colors"
+        >
+          View Scenes
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </div>
     </div>
   )
 }
