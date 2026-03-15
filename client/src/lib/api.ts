@@ -471,7 +471,8 @@ export interface EntityEdit {
   id?: string
   name: string
   entityType: 'character' | 'location' | 'faction' | 'prop' | 'world'
-  action: 'keep' | 'remove' | 'add'
+  action: 'keep' | 'remove' | 'add' | 'merge'
+  mergeIntoId?: string  // target entity when action='merge'
 }
 
 export function getJobEntities(jobId: string) {

@@ -1,0 +1,1 @@
+ALTER TABLE "thread_points" ALTER COLUMN "position" SET DATA TYPE real;

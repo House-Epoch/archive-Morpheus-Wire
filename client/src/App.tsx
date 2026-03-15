@@ -7,6 +7,8 @@ import Workspace from './pages/Workspace'
 import ProjectInit from './pages/ProjectInit'
 import AgentBackdoor from './pages/AgentBackdoor'
 import News from './pages/News'
+import Gallery from './pages/Gallery'
+import Journeys from './pages/Journeys'
 import ProtectedRoute from './components/ProtectedRoute'
 import DevPanel from './components/DevPanel'
 
@@ -47,6 +49,22 @@ export default function App() {
           element={
             <ProtectedRoute>
               <News />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/gallery"
+          element={
+            <ProtectedRoute>
+              <Gallery />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/journeys"
+          element={
+            <ProtectedRoute>
+              <Journeys />
             </ProtectedRoute>
           }
         />

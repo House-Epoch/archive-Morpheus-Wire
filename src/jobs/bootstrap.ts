@@ -29,7 +29,7 @@ import { PipelineLogger } from '../lib/pipeline-logger.js';
 // Pre-processing imports
 import { normalizeSourceText } from '../context_engine/extraction/script-linter.js';
 import type { BehaviorHints } from '../context_engine/types.js';
-import { scoreBehavior } from '../context_engine/extraction/resolve-pipeline.js';
+import { scoreBehavior, runResolve, buildDialogueInfo } from '../context_engine/extraction/resolve-pipeline.js';
 
 // Context engine imports
 import {
@@ -105,15 +105,15 @@ const STAGES: { name: BootstrapStage; weight: number }[] = [
 ];
 
 const PHASE1_STAGES: { name: BootstrapStage; weight: number }[] = [
-  { name: 'ingest', weight: 20 },
-  { name: 'extract_entities', weight: 40 },
-  { name: 'extract_points', weight: 40 },
+  { name: 'ingest', weight: 40 },
+  { name: 'extract_entities', weight: 60 },
 ];
 
 const PHASE2_STAGES: { name: BootstrapStage; weight: number }[] = [
-  { name: 'world_context', weight: 35 },
-  { name: 'threading', weight: 35 },
-  { name: 'glyphing', weight: 30 },
+  { name: 'extract_points', weight: 25 },
+  { name: 'world_context', weight: 25 },
+  { name: 'threading', weight: 25 },
+  { name: 'glyphing', weight: 25 },
 ];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -244,84 +244,223 @@ async function stageExtractEntities(
   });
   logger.startTimer('extract_entities');
 
+  // Wipe existing entities for this source to prevent duplicates on re-run
+  const existingEnts = await db.select({ id: entities.id }).from(entities).where(eq(entities.sourceId, sourceId));
+  if (existingEnts.length > 0) {
+    const entIds = existingEnts.map(e => e.id);
+    await db.delete(entityFields).where(inArray(entityFields.entityId, entIds));
+    await db.delete(entityEvidence).where(inArray(entityEvidence.entityId, entIds));
+    await db.delete(entityAliases).where(inArray(entityAliases.entityId, entIds));
+    await db.delete(entityRelationships).where(inArray(entityRelationships.sourceEntityId, entIds));
+    await db.delete(entityFactions).where(inArray(entityFactions.entityId, entIds));
+    await db.delete(entityGlyphs).where(inArray(entityGlyphs.entityId, entIds));
+    await db.delete(entityImages).where(inArray(entityImages.entityId, entIds));
+    await db.delete(entities).where(eq(entities.sourceId, sourceId));
+    logger.info('extract_entities', `Wiped ${entIds.length} existing entities before rebuild`);
+  }
+
   const fastEntities = fastExtractEntities(scenes, rawText, projectTitle);
   logger.info('extract_entities', 'Fast extract complete', {
     candidateCount: fastEntities.length,
     candidates: fastEntities.map((e) => ({ name: e.name, type: e.suggestedType, mentions: e.mentionCount })),
   });
 
-  const entityRecords: EntityDbRecord[] = [];
-  const entityNameToId: Record<string, string> = {};
-
-  for (const fe of fastEntities) {
-    const validTypes = ['character', 'location', 'faction', 'prop', 'world'] as const;
-    const entityType = validTypes.includes(fe.suggestedType as typeof validTypes[number])
-      ? (fe.suggestedType as typeof validTypes[number])
-      : 'character';
-
-    // Apply behavior signal #8: adjust confidence using linter's behavioral evidence
-    let confidence = fe.confidence;
-    if (behaviorHints) {
-      const hints = behaviorHints.get(fe.name) ?? behaviorHints.get(fe.name.toLowerCase());
-      if (hints) {
-        const behaviorScore = scoreBehavior(
-          { name: fe.name, mentionCount: fe.mentionCount, contexts: [], entityType },
-          hints,
-        );
-        // Clamp adjusted confidence to [0.1, 1.0]
-        confidence = Math.min(1.0, Math.max(0.1, confidence + behaviorScore * 0.15));
-        if (behaviorScore !== 0) {
-          logger.debug('extract_entities', `Behavior-adjusted confidence for "${fe.name}"`, {
-            original: fe.confidence,
-            adjusted: confidence,
-            behaviorScore,
-            hints,
+  // ── Supplement: inject high-evidence proper nouns from linter that fast-extract missed
+  // The linter discovers entities via behavioral signals (dialogue, action) that the
+  // scene parser may not include in characters_present. These are real characters.
+  // Pronouns and common words that the linter tracks but are never entities
+  const LINT_IGNORE = new Set([
+    'He', 'She', 'It', 'They', 'We', 'You', 'I', 'Me', 'My', 'His', 'Her',
+    'But', 'And', 'The', 'This', 'That', 'For', 'Not', 'All', 'How', 'What',
+    'Do', 'Did', 'Let', 'Come', 'Look', 'See', 'Well', 'Why', 'Are', 'Was',
+    'Should', 'Does', 'Sir', 'One', 'As', 'If', 'So', 'Or', 'No', 'Yes',
+    'Stay', 'Listen', 'Wait', 'Big', 'Deep', 'Class', 'Smaller', 'Dad',
+    'Seriously', 'Patience', 'Schedule', 'Destination', 'Confinement',
+  ]);
+  const fastNames = new Set(fastEntities.map((fe) => fe.name));
+  if (behaviorHints) {
+    for (const [name, hints] of behaviorHints) {
+      if (fastNames.has(name)) continue;
+      if (LINT_IGNORE.has(name)) continue;
+      // Skip multi-word fragments that start with common words (e.g. "But Petey", "As Lyra")
+      if (name.includes(' ') && LINT_IGNORE.has(name.split(' ')[0])) continue;
+      // Only inject if the name has strong character evidence
+      if (hints.dialogueCount > 0 || hints.actionSubject >= 3) {
+        const mentionCount = (rawText.toLowerCase().match(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').toLowerCase(), 'g')) || []).length;
+        if (mentionCount >= 2) {
+          fastEntities.push({
+            name,
+            suggestedType: 'character',
+            mentionCount,
+            confidence: 0.7,
+            scenes: [],
           });
+          logger.info('extract_entities', `Linter-supplemented entity: "${name}" (dialogue=${hints.dialogueCount}, action=${hints.actionSubject}, mentions=${mentionCount})`);
         }
       }
     }
+  }
+
+  // ── Run resolve pipeline: 8-signal scoring + noise filtering ──────────────
+  // Convert FastEntity[] → EntityCandidate[] for resolve pipeline
+  const candidates = fastEntities.map((fe) => ({
+    name: fe.name,
+    mentionCount: fe.mentionCount,
+    contexts: [] as string[],
+    entityType: fe.suggestedType === 'unknown' ? 'character' : fe.suggestedType,
+  }));
+
+  // Build co-occurrence graph edges for alias detection
+  const graph = buildGraph(scenes);
+  const graphEdges: Record<string, Set<string>> = {};
+  for (const edge of graph.edges) {
+    if (!graphEdges[edge.source]) graphEdges[edge.source] = new Set();
+    if (!graphEdges[edge.target]) graphEdges[edge.target] = new Set();
+    graphEdges[edge.source].add(edge.target);
+    graphEdges[edge.target].add(edge.source);
+  }
+
+  const resolveResult = runResolve(candidates, rawText, {
+    minMentions: 2,
+    confirmThreshold: 0.65,
+    graphEdges,
+    behaviorHints,
+  });
+
+  logger.info('extract_entities', 'Resolve pipeline complete', {
+    confirmed: resolveResult.confirmed.length,
+    noiseRemoved: resolveResult.noise.length,
+    aliasesMerged: resolveResult.stats.aliases_merged,
+    noise: resolveResult.noise.map((e) => ({ name: e.name, reason: e.reasoning })),
+  });
+
+  // Map fast-extract data by name for scene/alias lookups
+  const fastByName = new Map(fastEntities.map((fe) => [fe.name, fe]));
+
+  // Only insert confirmed (non-noise) entities
+  const entityRecords: EntityDbRecord[] = [];
+  const entityNameToId: Record<string, string> = {};
+
+  for (const scored of resolveResult.confirmed) {
+    // Skip noise and partial — they were confirmed as noise
+    if (scored.deducedType === 'noise' || scored.deducedType === 'partial') continue;
+
+    const validTypes = ['character', 'location', 'faction', 'prop', 'world'] as const;
+    const entityType = validTypes.includes(scored.deducedType as typeof validTypes[number])
+      ? (scored.deducedType as typeof validTypes[number])
+      : 'character';
+
+    const fe = fastByName.get(scored.name);
 
     const [inserted] = await db
       .insert(entities)
       .values({
         sourceId,
-        name: fe.name,
+        name: scored.name,
         entityType,
-        mentionCount: fe.mentionCount,
-        confidence,
+        mentionCount: scored.mentionCount,
+        confidence: scored.confidence,
         isNoise: false,
       })
       .returning({ id: entities.id });
 
-    entityNameToId[fe.name] = inserted.id;
-    entityRecords.push({ id: inserted.id, name: fe.name, entityType });
+    entityNameToId[scored.name] = inserted.id;
+    entityRecords.push({ id: inserted.id, name: scored.name, entityType });
 
-    // Persist evidence per scene
-    for (const sceneNum of fe.scenes) {
-      const scene = scenes.find((s) => s.scene_number === sceneNum);
-      if (scene) {
-        await db.insert(entityEvidence).values({
-          entityId: inserted.id,
-          sceneNumber: sceneNum,
-          mentionText: fe.name,
-          contextWindow: scene.action_description.slice(0, 300),
-        });
+    // Persist evidence per scene (from fast-extract data)
+    if (fe) {
+      for (const sceneNum of fe.scenes) {
+        const scene = scenes.find((s) => s.scene_number === sceneNum);
+        if (scene) {
+          await db.insert(entityEvidence).values({
+            entityId: inserted.id,
+            sceneNumber: sceneNum,
+            mentionText: scored.name,
+            contextWindow: scene.action_description.slice(0, 300),
+          });
+        }
+      }
+
+      // Persist aliases detected during deduplication
+      if (fe.aliases && fe.aliases.length > 0) {
+        for (const alias of fe.aliases) {
+          await db.insert(entityAliases).values({
+            entityId: inserted.id,
+            aliasName: alias,
+          });
+        }
       }
     }
 
-    // Persist aliases detected during deduplication
-    if (fe.aliases && fe.aliases.length > 0) {
-      for (const alias of fe.aliases) {
-        await db.insert(entityAliases).values({
-          entityId: inserted.id,
-          aliasName: alias,
-        });
+    // Also persist aliases from resolve pipeline
+    for (const aliasGroup of resolveResult.aliases) {
+      if (aliasGroup.canonical === scored.name) {
+        for (const alias of aliasGroup.aliases) {
+          await db.insert(entityAliases).values({
+            entityId: inserted.id,
+            aliasName: alias,
+          });
+        }
       }
     }
   }
 
-  // Persist co-occurrence relationships from graph
-  const graph = buildGraph(scenes);
+  // ── Prop extraction from possessive patterns ──────────────────────────────
+  // Collect unique possessed objects across all characters and create prop entities
+  if (behaviorHints) {
+    const propOwners = new Map<string, string[]>(); // prop → owner names
+    for (const [name, hints] of behaviorHints) {
+      if (!hints.possessedObjects || hints.possessedObjects.length === 0) continue;
+      // Only extract props from confirmed character entities
+      if (!entityNameToId[name]) continue;
+      const unique = [...new Set(hints.possessedObjects)];
+      for (const obj of unique) {
+        if (!propOwners.has(obj)) propOwners.set(obj, []);
+        propOwners.get(obj)!.push(name);
+      }
+    }
+
+    for (const [propName, owners] of propOwners) {
+      // Skip props that are already entities (e.g. a character name)
+      if (entityNameToId[propName]) continue;
+
+      const [inserted] = await db
+        .insert(entities)
+        .values({
+          sourceId,
+          name: propName,
+          entityType: 'prop',
+          mentionCount: owners.length,
+          confidence: 0.6,
+          isNoise: false,
+        })
+        .returning({ id: entities.id });
+
+      entityNameToId[propName] = inserted.id;
+      entityRecords.push({ id: inserted.id, name: propName, entityType: 'prop' });
+
+      // Create possession edges: character → prop
+      for (const owner of owners) {
+        const ownerId = entityNameToId[owner];
+        if (ownerId) {
+          await db.insert(entityRelationships).values({
+            sourceEntityId: ownerId,
+            targetEntityId: inserted.id,
+            relationshipType: 'possession',
+            weight: 1,
+          });
+        }
+      }
+    }
+
+    if (propOwners.size > 0) {
+      logger.info('extract_entities', `Extracted ${propOwners.size} props from possessive patterns`, {
+        props: [...propOwners.entries()].map(([p, o]) => ({ prop: p, owners: o })),
+      });
+    }
+  }
+
+  // Persist co-occurrence relationships from graph (already built above for resolve)
   logger.debug('extract_entities', 'Graph built', { edgeCount: graph.edges.length });
 
   for (const edge of graph.edges) {
@@ -676,6 +815,7 @@ async function stageWorldContext(
   rawText: string,
   entityRecords: EntityDbRecord[],
   logger: PipelineLogger,
+  onSubProgress?: (fraction: number) => Promise<void>,
 ): Promise<void> {
   const apiKey = process.env.XAI_API_KEY;
   if (!apiKey) {
@@ -692,9 +832,19 @@ async function stageWorldContext(
   const enricher = new EntityEnricher(apiKey);
 
   // Step 1: Extract entity profiles (pure TS, no LLM call)
-  const entityProfiles = enricher.extractEntities(rawText, scenes);
+  const allProfiles = enricher.extractEntities(rawText, scenes);
+
+  // Filter to only confirmed entities — skip enriching noise/removed entities
+  const confirmedNames = new Set(entityRecords.map((e) => e.name));
+  const entityProfiles: Record<string, typeof allProfiles[string]> = {};
+  for (const [name, profile] of Object.entries(allProfiles)) {
+    if (confirmedNames.has(name)) {
+      entityProfiles[name] = profile;
+    }
+  }
   logger.debug('world_context', 'Entity profiles extracted', {
-    profileCount: Object.keys(entityProfiles).length,
+    totalProfiles: Object.keys(allProfiles).length,
+    confirmedProfiles: Object.keys(entityProfiles).length,
   });
 
   // Step 2: Build world context — single LLM call
@@ -706,6 +856,9 @@ async function stageWorldContext(
     fields: Object.keys(wc as unknown as Record<string, unknown>).filter((k) => (wc as unknown as Record<string, unknown>)[k]),
   });
 
+  // Sub-progress: world context built (~30% of this stage)
+  if (onSubProgress) await onSubProgress(0.3);
+
   // Step 3: Synthesize per-entity structured fields — N LLM calls
   logger.info('world_context', 'Calling Grok: synthesizeFields', {
     entityCount: Object.keys(entityProfiles).length,
@@ -716,6 +869,9 @@ async function stageWorldContext(
     responseTimeMs: Date.now() - t1,
     synthesizedCount: Object.keys(structuredFields).length,
   });
+
+  // Sub-progress: fields synthesized (~70% of this stage)
+  if (onSubProgress) await onSubProgress(0.7);
 
   // Aggregate time_of_day counts from scenes
   const timeCounts: Record<string, number> = {};
@@ -1409,11 +1565,28 @@ async function stageImageGeneration(
   logger.startTimer('image_generation');
 
   const results: { name: string; status: 'success' | 'failed'; imageUrl?: string; error?: string }[] = [];
-  const totalItems = entityRecords.length + 1; // entities + 1 cover
+
+  // Only generate portraits for entities whose fields are populated
+  // (enrichment must have completed and saved fields to DB)
+  const entitiesWithFields: EntityDbRecord[] = [];
+  for (const entity of entityRecords) {
+    const fieldRows = await db
+      .select({ fieldName: entityFields.fieldName })
+      .from(entityFields)
+      .where(eq(entityFields.entityId, entity.id))
+      .limit(1);
+    if (fieldRows.length > 0) {
+      entitiesWithFields.push(entity);
+    } else {
+      logger.info('image_generation', `Skipping ${entity.name} — no enriched fields yet`);
+    }
+  }
+
+  const totalItems = entitiesWithFields.length + 1; // entities with fields + 1 cover
 
   // Generate entity portraits sequentially (Replicate rate limits)
-  for (let i = 0; i < entityRecords.length; i++) {
-    const entity = entityRecords[i];
+  for (let i = 0; i < entitiesWithFields.length; i++) {
+    const entity = entitiesWithFields[i];
     const progressPct = Math.round((i / totalItems) * 100);
 
     await updateJobProgress(jobId, progressPct, 'image_generation');
@@ -1435,7 +1608,7 @@ async function stageImageGeneration(
   }
 
   // Generate project cover
-  const coverProgress = Math.round((entityRecords.length / totalItems) * 100);
+  const coverProgress = Math.round((entitiesWithFields.length / totalItems) * 100);
   await updateJobProgress(jobId, coverProgress, 'image_generation');
 
   try {
@@ -1630,25 +1803,8 @@ export async function handleBootstrapPhase1(bullJob: BullJob<BootstrapData>): Pr
 
     cumulativeProgress += PHASE1_STAGES[1].weight;
 
-    // ── Stage 3: Extract Points ───────────────────────────────────────────────
-    await updateJobProgress(jobId, cumulativeProgress, 'extract_points');
-    await bullJob.updateProgress(cumulativeProgress);
-
-    let pointRecords: PointDbRecord[];
-    try {
-      pointRecords = await stageExtractPoints(sourceId, scenes, entityRecords, logger);
-      await logger.flush();
-    } catch (stageErr) {
-      const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
-      logger.error('extract_points', 'Extract points stage FAILED', err, { sourceId });
-      await logger.flush();
-      throw stageErr;
-    }
-
-    cumulativeProgress += PHASE1_STAGES[2].weight;
     logger.info('pipeline', 'Phase 1 complete — pausing for entity confirmation', {
       entityCount: entityRecords.length,
-      pointCount: pointRecords.length,
     });
 
     // Pause: set status to awaiting_confirmation
@@ -1661,11 +1817,10 @@ export async function handleBootstrapPhase1(bullJob: BullJob<BootstrapData>): Pr
         progress: 100,
         result: {
           stage: 'awaiting_confirmation',
-          message: `Extracted ${entityRecords.length} entities and ${pointRecords.length} points — awaiting user confirmation`,
+          message: `Extracted ${entityRecords.length} entities — awaiting user confirmation`,
           sourceId,
           entityIds: entityRecords.map((e) => e.id),
           entityCount: entityRecords.length,
-          pointCount: pointRecords.length,
           log: phase1Log,
         },
         updatedAt: new Date(),
@@ -1736,25 +1891,34 @@ export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data
       loaded: entityRecords.length,
     });
 
-    // Load points extracted during Phase 1
-    const pointRecords = await db.select({
-      id: points.id,
-      pointClass: points.pointClass,
-      pointType: points.pointType,
-      grainLevel: points.grainLevel,
-      ordinal: points.ordinal,
-      title: points.title,
-      parentId: points.parentId,
-      prose: points.prose,
-    }).from(points).where(eq(points.sourceId, sourceId)) as PointDbRecord[];
-    logger.info('pipeline', 'Phase 1 points loaded from DB', { pointCount: pointRecords.length });
+    // ── Stage 3: Extract Points (moved from Phase 1 for faster entity review) ──
+    await updateJobProgress(jobId, cumulativeProgress, 'extract_points');
+    await bullJob.updateProgress(cumulativeProgress);
+
+    let pointRecords: PointDbRecord[];
+    try {
+      pointRecords = await stageExtractPoints(sourceId, scenes, entityRecords, logger);
+      await logger.flush();
+    } catch (stageErr) {
+      const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
+      logger.error('extract_points', 'Extract points stage FAILED', err, { sourceId });
+      await logger.flush();
+      throw stageErr;
+    }
+    cumulativeProgress += PHASE2_STAGES[0].weight;
 
     // ── Stage 4: World Context ────────────────────────────────────────────────
     await updateJobProgress(jobId, cumulativeProgress, 'world_context');
     await bullJob.updateProgress(cumulativeProgress);
 
     try {
-      await stageWorldContext(sourceId, scenes, rawText, entityRecords, logger);
+      const wcBaseProgress = cumulativeProgress;
+      const wcWeight = PHASE2_STAGES[1].weight;
+      await stageWorldContext(sourceId, scenes, rawText, entityRecords, logger, async (fraction) => {
+        const subProgress = Math.round(wcBaseProgress + wcWeight * fraction);
+        await updateJobProgress(jobId, subProgress, 'world_context');
+        await bullJob.updateProgress(subProgress);
+      });
       await logger.flush();
     } catch (stageErr) {
       const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
@@ -1762,7 +1926,16 @@ export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data
       await logger.flush();
       throw stageErr;
     }
-    cumulativeProgress += PHASE2_STAGES[0].weight;
+    cumulativeProgress += PHASE2_STAGES[1].weight;
+
+    // ── Fire-and-forget image gen right after enrichment hydrates fields ──────
+    // Entity fields are now in DB — launch portrait generation in parallel with
+    // threading & glyphing so images render while the graph stages continue.
+    const imageGenPromise = stageImageGeneration(sourceId, projectId, jobId, entityRecords, logger).catch((stageErr) => {
+      const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
+      logger.warn('image_generation', 'Image generation failed (non-blocking)', { error: err.message });
+      logger.flush();
+    });
 
     // ── Stage 5: Threading ────────────────────────────────────────────────────
     await updateJobProgress(jobId, cumulativeProgress, 'threading');
@@ -1777,7 +1950,7 @@ export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data
       await logger.flush();
       throw stageErr;
     }
-    cumulativeProgress += PHASE2_STAGES[1].weight;
+    cumulativeProgress += PHASE2_STAGES[2].weight;
 
     // ── Stage 6: Glyphing ─────────────────────────────────────────────────────
     await updateJobProgress(jobId, cumulativeProgress, 'glyphing');
@@ -1792,24 +1965,10 @@ export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data
       await logger.flush();
       throw stageErr;
     }
-    cumulativeProgress += PHASE2_STAGES[2].weight;
+    cumulativeProgress += PHASE2_STAGES[3].weight;
 
-    // ── Phase 3: Image Generation ──────────────────────────────────────────────
-    await updateJobProgress(jobId, cumulativeProgress, 'image_generation');
-    await bullJob.updateProgress(cumulativeProgress);
-
-    try {
-      await stageImageGeneration(sourceId, projectId, jobId, entityRecords, logger);
-      await logger.flush();
-    } catch (stageErr) {
-      // Image generation failures are non-fatal — log and continue
-      const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
-      logger.warn('image_generation', 'Image generation stage had errors (non-fatal)', { error: err.message });
-      await logger.flush();
-    }
-
-    // Mark complete
-    logger.info('pipeline', 'Phase 2 + Phase 3 complete — bootstrap pipeline finished');
+    // Mark pipeline complete BEFORE image generation
+    logger.info('pipeline', 'Phase 2 complete — bootstrap pipeline finished');
     const finalLog = logger.getEntries();
 
     await db
@@ -1825,6 +1984,9 @@ export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data
 
     // Fire-and-forget aftereffects (Grok summaries, etc.)
     runAftereffects(sourceId);
+
+    // Image gen was already launched after world_context — no need to await it here,
+    // but ensure it doesn't outlive the process if pipeline errors out elsewhere.
 
     await bullJob.updateProgress(100);
   } catch (err) {

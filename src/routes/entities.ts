@@ -55,7 +55,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
     const sourceEntities = await db
       .select()
       .from(entities)
-      .where(eq(entities.sourceId, sourceId))
+      .where(and(eq(entities.sourceId, sourceId), eq(entities.isNoise, false)))
       .orderBy(entities.name);
 
     // Attach images to each entity

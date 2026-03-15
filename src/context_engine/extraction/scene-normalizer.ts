@@ -35,11 +35,11 @@ export interface SceneMarker {
  * Handles PDF line-break artifacts, missing periods, spelled-out forms.
  */
 const INT_EXT_PATTERNS = [
-  // Standard: INT. LOCATION - TIME
-  /^[ \t]*(INT(?:ERIOR)?|EXT(?:ERIOR)?|INT\.?\/?EXT\.?)[\s.\-–—]+(.+?)(?:\s*[-–—]+\s*(DAY|NIGHT|DAWN|DUSK|EVENING|MORNING|LATER|CONTINUOUS|SAME|MOMENTS?\s+LATER))?[ \t]*$/gim,
+  // Standard: INT. LOCATION - TIME  (with optional leading scene number like "1 EXT. ..." or "32 INT. ...")
+  /^[ \t]*(?:\d+\s+)?(INT(?:ERIOR)?|EXT(?:ERIOR)?|INT\.?\/?EXT\.?)[\s.\-–—]+(.+?)(?:\s*[-–—]+\s*(DAY|NIGHT|DAWN|DUSK|EVENING|MORNING|LATER|CONTINUOUS|SAME|MOMENTS?\s+LATER))?\s*\d*[ \t]*$/gim,
 
   // PDF artifact: INT.\nLOCATION - TIME (line break inside marker)
-  /^[ \t]*(INT(?:ERIOR)?|EXT(?:ERIOR)?|INT\.?\/?EXT\.?)\s*\n\s*(.+?)(?:\s*[-–—]+\s*(DAY|NIGHT|DAWN|DUSK|EVENING|MORNING|LATER|CONTINUOUS|SAME))?[ \t]*$/gim,
+  /^[ \t]*(?:\d+\s+)?(INT(?:ERIOR)?|EXT(?:ERIOR)?|INT\.?\/?EXT\.?)\s*\n\s*(.+?)(?:\s*[-–—]+\s*(DAY|NIGHT|DAWN|DUSK|EVENING|MORNING|LATER|CONTINUOUS|SAME))?[ \t]*$/gim,
 ];
 
 /**

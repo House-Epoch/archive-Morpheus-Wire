@@ -20,7 +20,7 @@ import type { ScriptFormat, DialogueLine, SceneFrame } from '../types.js';
 // ─── Regex patterns ──────────────────────────────────────────────────────────
 
 /** Slug line: INT./EXT./INT-EXT. LOCATION -- TIME */
-const SLUG_RE = /^(INT\.|EXT\.|INT\/EXT\.|INT\.\/EXT\.|I\/E\.)\s*(.+?)(?:\s*[-—]+\s*(.+))?$/im;
+const SLUG_RE = /^(?:\d+\s+)?(INT\.|EXT\.|INT\/EXT\.|INT\.\/EXT\.|I\/E\.)\s*(.+?)(?:\s*[-—]+\s*(.+?))?(?:\s+\d+)?$/im;
 
 /** Character cue: ALL-CAPS name, optionally with (V.O.)/(O.S.)/(CONT'D) */
 const CHAR_CUE_RE = /^([A-Z][A-Z\s'\-\.]{1,40})(?:\s*\([^)]+\))?\s*$/;

@@ -21,7 +21,9 @@ interface ReviewEntity {
   name: string
   entityType: EntityType
   mentionCount: number
-  action: 'keep' | 'remove' | 'add'
+  action: 'keep' | 'remove' | 'add' | 'merge'
+  mergeIntoId?: string  // target entity when merged
+  mergedAliases?: string[]  // names that were merged into this entity
   isNew?: boolean
 }
 
@@ -37,15 +39,78 @@ const ENTITY_TYPE_COLORS: Record<EntityType, { bg: string; border: string; text:
 const ENTITY_TYPES: EntityType[] = ['character', 'location', 'faction', 'prop']
 
 const PHASE1_PHASES = [
-  { label: 'Ingesting source material', detail: 'Parsing and tokenizing your content', minProgress: 0 },
-  { label: 'Extracting entities', detail: 'Identifying characters, locations, and factions', minProgress: 50 },
+  {
+    label: 'Ingesting source material',
+    detail: 'Parsing and tokenizing your content',
+    minProgress: 0,
+    messages: [
+      'Reading your script...',
+      'Detecting format and structure...',
+      'Normalizing scene markers...',
+      'Scanning dialogue patterns...',
+    ],
+  },
+  {
+    label: 'Extracting entities',
+    detail: 'Identifying characters, locations, and factions',
+    minProgress: 40,
+    messages: [
+      'Finding characters in scenes...',
+      'Analyzing behavioral signals...',
+      'Scoring entity confidence...',
+      'Filtering noise candidates...',
+      'Building co-occurrence graph...',
+    ],
+  },
 ]
 
 const PHASE2_PHASES = [
-  { label: 'Building point hierarchy', detail: 'Creating scenes, beats, and frames', minProgress: 0 },
-  { label: 'Building world context', detail: 'Assembling era, tone, and environment data', minProgress: 30 },
-  { label: 'Threading narratives', detail: 'Mapping character arcs across scenes', minProgress: 55 },
-  { label: 'Mapping glyphs', detail: 'Assigning visual identifiers to entities', minProgress: 80 },
+  {
+    label: 'Building point hierarchy',
+    detail: 'Creating scenes, beats, and frames',
+    minProgress: 0,
+    messages: [
+      'Mapping scene boundaries...',
+      'Extracting dialogue beats...',
+      'Building frame components...',
+      'Linking characters to scenes...',
+      'Assembling narrative structure...',
+    ],
+  },
+  {
+    label: 'Building world context',
+    detail: 'Assembling era, tone, and environment data',
+    minProgress: 25,
+    messages: [
+      'Analyzing world setting...',
+      'Extracting character descriptions...',
+      'Synthesizing appearance fields...',
+      'Building cultural context...',
+      'Mapping visual identity...',
+    ],
+  },
+  {
+    label: 'Threading narratives',
+    detail: 'Mapping character arcs across scenes',
+    minProgress: 50,
+    messages: [
+      'Tracing character journeys...',
+      'Detecting relationship dynamics...',
+      'Mapping scene transitions...',
+      'Building narrative threads...',
+    ],
+  },
+  {
+    label: 'Mapping glyphs',
+    detail: 'Assigning visual identifiers to entities',
+    minProgress: 75,
+    messages: [
+      'Encoding visual attributes...',
+      'Generating glyph chains...',
+      'Mapping entity signatures...',
+      'Finalizing visual language...',
+    ],
+  },
 ]
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -84,6 +149,28 @@ export default function ProjectInit() {
   const [showAddForm, setShowAddForm] = useState(false)
   const [newEntityName, setNewEntityName] = useState('')
   const [newEntityType, setNewEntityType] = useState<EntityType>('character')
+
+  // Drag-to-merge state
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [dropTarget, setDropTarget] = useState<number | null>(null)
+
+  // Rotating status messages
+  const [msgTick, setMsgTick] = useState(0)
+  const [elapsed, setElapsed] = useState(0)
+  const phaseStartRef = useRef(Date.now())
+
+  // Rotate messages every 3s, tick elapsed every 1s
+  useEffect(() => {
+    if (flowState === 'confirm') return
+    phaseStartRef.current = Date.now()
+    setElapsed(0)
+    setMsgTick(0)
+    const tickInterval = setInterval(() => {
+      setElapsed(Math.floor((Date.now() - phaseStartRef.current) / 1000))
+      setMsgTick((t) => t + 1)
+    }, 3000)
+    return () => clearInterval(tickInterval)
+  }, [flowState])
 
   const clearPoll = useCallback(() => {
     if (intervalRef.current) {
@@ -220,6 +307,44 @@ export default function ProjectInit() {
     )
   }
 
+  function mergeEntities(sourceIdx: number, targetIdx: number) {
+    if (sourceIdx === targetIdx) return
+    setReviewEntities((prev) => {
+      const next = [...prev]
+      const src = next[sourceIdx]
+      const tgt = next[targetIdx]
+      // Mark source as merged into target
+      next[sourceIdx] = { ...src, action: 'merge', mergeIntoId: tgt.id }
+      // Track alias on the target + accumulate mentions
+      next[targetIdx] = {
+        ...tgt,
+        mergedAliases: [...(tgt.mergedAliases || []), src.name],
+        mentionCount: tgt.mentionCount + src.mentionCount,
+      }
+      return next
+    })
+  }
+
+  function unmergeEntity(index: number) {
+    setReviewEntities((prev) => {
+      const next = [...prev]
+      const entity = next[index]
+      if (entity.action !== 'merge' || !entity.mergeIntoId) return prev
+      // Find the target and remove this alias
+      const targetIdx = next.findIndex((e) => e.id === entity.mergeIntoId)
+      if (targetIdx >= 0) {
+        const tgt = next[targetIdx]
+        next[targetIdx] = {
+          ...tgt,
+          mergedAliases: (tgt.mergedAliases || []).filter((a) => a !== entity.name),
+          mentionCount: tgt.mentionCount - entity.mentionCount,
+        }
+      }
+      next[index] = { ...entity, action: 'keep', mergeIntoId: undefined }
+      return next
+    })
+  }
+
   function addEntity() {
     if (!newEntityName.trim()) return
     setReviewEntities((prev) => [
@@ -246,6 +371,7 @@ export default function ProjectInit() {
         name: e.name,
         entityType: e.entityType,
         action: e.action,
+        mergeIntoId: e.mergeIntoId,
       }))
       await confirmEntities(jobId, edits)
       startPhase2Poll()
@@ -260,6 +386,7 @@ export default function ProjectInit() {
   const kept = reviewEntities.filter((e) => e.action === 'keep').length
   const removed = reviewEntities.filter((e) => e.action === 'remove').length
   const added = reviewEntities.filter((e) => e.action === 'add').length
+  const merged = reviewEntities.filter((e) => e.action === 'merge').length
 
   // ─── Render: Entity Confirmation Screen ────────────────────────────────────
 
@@ -289,6 +416,7 @@ export default function ProjectInit() {
           {/* Stats bar */}
           <div className="flex items-center justify-center gap-6 mb-6 text-xs">
             <span className="text-green-400">{kept} confirmed</span>
+            {merged > 0 && <span className="text-cyan-400">{merged} merged</span>}
             {removed > 0 && <span className="text-red-400">{removed} removed</span>}
             {added > 0 && <span className="text-blue-400">{added} added</span>}
           </div>
@@ -300,21 +428,72 @@ export default function ProjectInit() {
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
-              {[...reviewEntities].sort((a, b) => (a.action === 'remove' ? 1 : 0) - (b.action === 'remove' ? 1 : 0)).map((entity, _si) => {
+              {[...reviewEntities].sort((a, b) => {
+                // Sort: merged → bottom, removed → bottom, rest by original order
+                const rank = (e: ReviewEntity) => e.action === 'merge' ? 2 : e.action === 'remove' ? 1 : 0
+                return rank(a) - rank(b)
+              }).map((entity, _si) => {
                 const i = reviewEntities.indexOf(entity)
                 const colors = ENTITY_TYPE_COLORS[entity.entityType]
                 const isRemoved = entity.action === 'remove'
+                const isMerged = entity.action === 'merge'
+                const isDragging = dragIndex === i
+                const isDropTarget = dropTarget === i && dragIndex !== null && dragIndex !== i
+
+                // Skip rendering merged entities as full cards — show inline on target
+                if (isMerged) {
+                  return (
+                    <div
+                      key={entity.id ?? `new-${i}`}
+                      className="relative p-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 opacity-60"
+                    >
+                      <button
+                        onClick={() => unmergeEntity(i)}
+                        className="absolute top-2 right-2 w-5 h-5 rounded-full flex items-center justify-center bg-cyan-500/20 text-cyan-400 hover:bg-cyan-500/30 text-[10px]"
+                        title="Undo merge"
+                      >
+                        ↩
+                      </button>
+                      <p className="text-xs text-cyan-300 font-medium">{entity.name}</p>
+                      <p className="text-[10px] text-cyan-500/60 mt-1">
+                        merged → {reviewEntities.find((e) => e.id === entity.mergeIntoId)?.name}
+                      </p>
+                    </div>
+                  )
+                }
 
                 return (
                   <div
                     key={entity.id ?? `new-${i}`}
+                    draggable={!isRemoved && !entity.isNew && !!entity.id}
+                    onDragStart={() => setDragIndex(i)}
+                    onDragEnd={() => { setDragIndex(null); setDropTarget(null) }}
+                    onDragOver={(e) => {
+                      e.preventDefault()
+                      if (dragIndex !== null && dragIndex !== i && !isRemoved) {
+                        setDropTarget(i)
+                      }
+                    }}
+                    onDragLeave={() => { if (dropTarget === i) setDropTarget(null) }}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      if (dragIndex !== null && dragIndex !== i && !isRemoved) {
+                        mergeEntities(dragIndex, i)
+                      }
+                      setDragIndex(null)
+                      setDropTarget(null)
+                    }}
                     className={`relative p-4 rounded-xl border transition-all ${
-                      isRemoved
+                      isDragging
+                        ? 'opacity-40 scale-95 border-cyan-500/50 bg-cyan-500/5'
+                        : isDropTarget
+                        ? 'border-cyan-400/60 bg-cyan-500/10 ring-2 ring-cyan-400/30 scale-[1.02]'
+                        : isRemoved
                         ? 'border-red-500/30 bg-red-500/5 opacity-50'
                         : entity.isNew
                         ? 'border-blue-500/30 bg-blue-500/5'
                         : `${colors.border} ${colors.bg}`
-                    }`}
+                    } ${!isRemoved && entity.id ? 'cursor-grab active:cursor-grabbing' : ''}`}
                   >
                     {/* Remove button */}
                     <button
@@ -355,6 +534,24 @@ export default function ProjectInit() {
 
                     {entity.isNew && (
                       <p className="text-[10px] text-blue-400 mt-1">manually added</p>
+                    )}
+
+                    {/* Merged aliases badge */}
+                    {entity.mergedAliases && entity.mergedAliases.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {entity.mergedAliases.map((alias) => (
+                          <span key={alias} className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] bg-cyan-500/15 text-cyan-400 border border-cyan-500/20">
+                            aka {alias}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Drop hint overlay */}
+                    {isDropTarget && (
+                      <div className="absolute inset-0 rounded-xl flex items-center justify-center bg-cyan-500/10 pointer-events-none">
+                        <span className="text-xs text-cyan-400 font-medium">Merge as alias</span>
+                      </div>
                     )}
                   </div>
                 )
@@ -479,6 +676,11 @@ export default function ProjectInit() {
           <p className="text-sm text-gray-600">
             {flowState === 'phase1' ? 'Analyzing your story...' : 'Building your story world...'}
           </p>
+          {elapsed > 0 && (
+            <p className="text-[10px] text-gray-700 mt-1">
+              {elapsed < 60 ? `${elapsed}s` : `${Math.floor(elapsed / 60)}m ${elapsed % 60}s`}
+            </p>
+          )}
         </div>
 
         {/* Progress bar */}
@@ -537,8 +739,13 @@ export default function ProjectInit() {
                   }`}>
                     {phase.label}
                   </p>
-                  {isActive && (
-                    <p className="text-xs text-gray-600 mt-0.5">{phase.detail}</p>
+                  {isActive && phase.messages && (
+                    <p className="text-xs text-gray-500 mt-0.5 transition-opacity duration-500">
+                      {phase.messages[msgTick % phase.messages.length]}
+                    </p>
+                  )}
+                  {isDone && (
+                    <p className="text-xs text-green-600/50 mt-0.5">Complete</p>
                   )}
                 </div>
               </div>

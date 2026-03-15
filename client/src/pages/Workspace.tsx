@@ -2104,8 +2104,12 @@ function WorldEntityView({
       {/* ── Left: world context ── */}
       <div className="flex-1 min-w-0">
         <div className="flex items-start gap-6 mb-8">
-          <div className="w-24 h-28 rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] shrink-0 flex items-center justify-center">
-            <span className="text-3xl text-gray-600">W</span>
+          <div className="w-24 h-28 rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] shrink-0 flex items-center justify-center overflow-hidden">
+            {project?.coverImageUrl ? (
+              <img src={project.coverImageUrl} alt={projectName} className="w-full h-full object-cover" />
+            ) : (
+              <span className="text-3xl text-gray-600">W</span>
+            )}
           </div>
           <div className="flex-1">
             <div className="flex items-center justify-between mb-2">

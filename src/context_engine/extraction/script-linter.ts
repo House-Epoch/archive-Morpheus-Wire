@@ -213,6 +213,7 @@ function scanBehaviorAtOffset(
     passiveContext: 0,
     possessiveLinks: 0,
     headerPresence: 0,
+    possessedObjects: [],
   };
 
   // ── hasDialogue: speech attribution patterns ─────────────────────────────
@@ -237,14 +238,27 @@ function scanBehaviorAtOffset(
     hints.passiveContext = 1;
   }
 
-  // ── hasPossessions: possessive links (wider 40-char window for pronouns) ─
+  // ── hasPossessions: possessive links + capture possessed object ───────────
   const wideStart = Math.max(0, offset - 40);
   const wideEnd = Math.min(text.length, offset + length + 40);
   const wideCtx = text.slice(wideStart, wideEnd);
-  if (
-    new RegExp(`${esc}'s\\s+\\w+`, 'i').test(ctx) ||
-    /(his|her|its|their)\s+\w+/.test(wideCtx)
-  ) {
+
+  // Direct possessive: "Name's object"
+  const possMatch = new RegExp(`${esc}'s\\s+(\\w+)`, 'i').exec(ctx);
+  if (possMatch) {
+    hints.possessiveLinks = 1;
+    const obj = possMatch[1].toLowerCase();
+    // Filter body parts and generic words — keep only prop-like objects
+    const BODY_PARTS = new Set(['eyes', 'face', 'hand', 'hands', 'head', 'heart', 'mind', 'body', 'arm', 'arms', 'leg', 'legs', 'back', 'shoulder', 'shoulders', 'chest', 'neck', 'hair', 'lips', 'mouth', 'nose', 'ear', 'ears', 'finger', 'fingers', 'foot', 'feet', 'skin', 'voice', 'breath', 'gaze', 'jaw', 'brow', 'forehead', 'cheek', 'cheeks', 'throat', 'palm', 'palms', 'wrist', 'chin', 'knee', 'knees', 'stomach', 'belly', 'tongue', 'teeth', 'elbow']);
+    const ABSTRACT = new Set(['life', 'world', 'name', 'way', 'own', 'work', 'words', 'time', 'place', 'side', 'part', 'end', 'attention', 'presence', 'absence', 'moment', 'story', 'past', 'future', 'fate', 'death', 'fear', 'joy', 'love', 'anger', 'thought', 'thoughts', 'idea', 'plan', 'decision', 'role', 'tone', 'expression', 'demeanor', 'posture', 'approach', 'smile', 'focus', 'appearance', 'enthusiasm', 'proximity', 'agriculture', 'culture', 'muscles', 'thighs', 'tail', 'vision', 'nature', 'power', 'strength', 'speed', 'grace', 'beauty', 'skill', 'knowledge', 'wisdom', 'mission', 'purpose', 'goal', 'task', 'question', 'answer', 'response', 'reaction', 'movement', 'gesture', 'form', 'shape', 'size', 'color', 'scent', 'touch', 'warmth', 'silence', 'laughter', 'tears']);
+    // Filter "'s" as contraction of "is"/"has" — these aren't possessives
+    const CONTRACTION_FOLLOWERS = new Set(['not', 'just', 'the', 'for', 'about', 'like', 'real', 'incredible', 'been', 'got', 'going', 'being', 'only', 'still', 'already', 'always', 'never', 'also', 'more', 'what', 'how', 'why', 'when', 'where', 'who', 'that', 'this', 'all', 'too', 'very', 'really', 'actually', 'probably', 'clearly', 'right', 'fine', 'okay', 'enough', 'here', 'there', 'true', 'gone', 'done', 'dead', 'different', 'nothing', 'something', 'everything', 'anything']);
+    // Filter adjectives/adverbs/verbs that aren't prop nouns
+    const NON_PROP = new Set(['calm', 'luminous', 'four', 'six', 'two', 'three', 'run', 'see', 'crispy', 'chewy', 'new', 'old', 'big', 'small', 'best', 'worst', 'long', 'short', 'first', 'last', 'good', 'bad']);
+    if (!BODY_PARTS.has(obj) && !ABSTRACT.has(obj) && !CONTRACTION_FOLLOWERS.has(obj) && !NON_PROP.has(obj) && obj.length >= 3) {
+      hints.possessedObjects.push(obj);
+    }
+  } else if (/(his|her|its|their)\s+\w+/.test(wideCtx)) {
     hints.possessiveLinks = 1;
   }
 
@@ -724,6 +738,7 @@ export function lintScript(
       passiveContext: 0,
       possessiveLinks: 0,
       headerPresence: 0,
+      possessedObjects: [],
     };
     for (const variant of entry.variants) {
       for (const offset of variant.offsets) {
@@ -733,6 +748,7 @@ export function lintScript(
         hints.passiveContext += partial.passiveContext;
         hints.possessiveLinks += partial.possessiveLinks;
         hints.headerPresence += partial.headerPresence;
+        hints.possessedObjects.push(...partial.possessedObjects);
       }
     }
     behaviorHints.set(entry.canonical, hints);

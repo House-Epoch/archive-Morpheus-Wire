@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { eq, and } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
-import { jobs, sources, projects, entities } from '../db/schema.js';
+import { jobs, sources, projects, entities, entityAliases } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
 import { getBootstrapQueue } from '../jobs/queue.js';
 import { getJobLogs, getAllRecentLogs } from '../lib/pipeline-logger.js';
@@ -202,7 +202,8 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
         id: z.string().optional(),
         name: z.string().min(1),
         entityType: z.enum(['character', 'location', 'faction', 'prop', 'world']),
-        action: z.enum(['keep', 'remove', 'add']),
+        action: z.enum(['keep', 'remove', 'add', 'merge']),
+        mergeIntoId: z.string().optional(),
       }),
     ),
   });
@@ -266,6 +267,25 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
           .set({ name: edit.name, entityType: edit.entityType })
           .where(eq(entities.id, edit.id));
         confirmedEntityIds.push(edit.id);
+      } else if (edit.action === 'merge' && edit.id && edit.mergeIntoId) {
+        // Merge: dragged entity becomes alias of the target
+        // Mark source entity as noise
+        await db
+          .update(entities)
+          .set({ isNoise: true })
+          .where(eq(entities.id, edit.id));
+        // Create alias record on the target entity
+        await db.insert(entityAliases).values({
+          entityId: edit.mergeIntoId,
+          aliasName: edit.name,
+        });
+        // Add target's mention count (accumulate)
+        const [src] = await db.select({ mentionCount: entities.mentionCount }).from(entities).where(eq(entities.id, edit.id)).limit(1);
+        if (src?.mentionCount) {
+          const [tgt] = await db.select({ mentionCount: entities.mentionCount }).from(entities).where(eq(entities.id, edit.mergeIntoId)).limit(1);
+          await db.update(entities).set({ mentionCount: (tgt?.mentionCount ?? 0) + src.mentionCount }).where(eq(entities.id, edit.mergeIntoId));
+        }
+        // Target stays confirmed (it will be in the list as 'keep')
       } else if (edit.action === 'add') {
         // Insert new user-added entity
         const [inserted] = await db

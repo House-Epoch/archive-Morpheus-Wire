@@ -359,12 +359,13 @@ export async function generateSceneFrame(
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// 3. PROJECT COVER — cinematic establishing shot, 16:9
+// 3. PROJECT COVER — cinematic title card, 9:13 (matches project card)
 // ═══════════════════════════════════════════════════════════════════════
 
 /**
  * Generate a cinematic project cover image.
- * Builds a world-level glyph prompt from project description + world context.
+ * Uses a natural-language prompt with the project title + world summary.
+ * Aspect ratio matches the project selection card (9:13 / 540×780).
  */
 export async function generateProjectCover(
   projectId: string,
@@ -376,16 +377,15 @@ export async function generateProjectCover(
     .where(eq(projects.id, projectId))
     .limit(1);
   if (!project) throw new Error(`Project not found: ${projectId}`);
-  const mediaStyle = project.mediaStyle;
 
-  // Load first source's world context
+  // Load first source's world context for the world summary
   const [source] = await db
     .select({ id: sources.id })
     .from(sources)
     .where(eq(sources.projectId, projectId))
     .limit(1);
 
-  let worldFields: Record<string, string | null> = {};
+  const worldParts: string[] = [];
   if (source) {
     const [wc] = await db
       .select()
@@ -393,61 +393,29 @@ export async function generateProjectCover(
       .where(eq(worldContext.sourceId, source.id))
       .limit(1);
     if (wc) {
-      worldFields = {
-        era: wc.era,
-        biome: wc.biome,
-        mood: wc.mood,
-        architectureStyle: wc.architectureStyle,
-        lightingStyle: wc.lightingStyle,
-        colorPalette: wc.colorPalette,
-        climate: wc.climate,
-      };
+      if (wc.era) worldParts.push(wc.era);
+      if (wc.biome) worldParts.push(wc.biome);
+      if (wc.mood) worldParts.push(wc.mood);
+      if (wc.architectureStyle) worldParts.push(wc.architectureStyle);
+      if (wc.lightingStyle) worldParts.push(wc.lightingStyle);
+      if (wc.colorPalette) worldParts.push(wc.colorPalette);
+      if (wc.climate) worldParts.push(wc.climate);
+      if (wc.culture) worldParts.push(wc.culture);
     }
   }
 
-  // Build cinematic establishing shot prompt
-  const worldParts: string[] = [];
-  if (worldFields.era) worldParts.push(worldFields.era);
-  if (worldFields.biome) worldParts.push(worldFields.biome);
-  if (worldFields.mood) worldParts.push(worldFields.mood);
-  if (worldFields.architectureStyle) worldParts.push(worldFields.architectureStyle);
-  if (worldFields.lightingStyle) worldParts.push(worldFields.lightingStyle);
-  if (worldFields.colorPalette) worldParts.push(worldFields.colorPalette);
-
-  const worldFragment = worldParts.length > 0
+  const worldSummary = worldParts.length > 0
     ? worldParts.join(', ')
     : project.description ?? project.name;
 
+  // Natural-language cinematic title cover prompt
   const prompt =
-    `${set_media_type(mediaStyle)}\n` +
-    `◉ scene:: ${worldFragment} ` +
-    `∧ ◈KsWS ∧ ◈KaEL ∧ ◈MOep ∧ ◈LdF ∧ ◈LqH ∧ ◈LtN ⇒ ◈Pi` + PROMPT_SUFFIX;
+    `Create a cinematic movie title cover shot with title text centered on the lower third saying "${project.name}", ` +
+    `make the image inspired, the show is about "${worldSummary}", ` +
+    `dramatic lighting, film poster composition, no watermark`;
 
-  const legendUri = await loadLegendDataUri();
-  const imageInputs: string[] = [legendUri];
-
-  // Load any location reference images
-  if (source) {
-    const locationEntities = await db
-      .select({ id: entities.id })
-      .from(entities)
-      .where(eq(entities.sourceId, source.id))
-      .limit(1);
-
-    for (const loc of locationEntities) {
-      const locFields = await loadEntityFieldMap(loc.id);
-      if (locFields.referenceUrl) {
-        try {
-          const locUri = await loadImageAsDataUri(locFields.referenceUrl);
-          imageInputs.push(locUri);
-        } catch {
-          // Skip
-        }
-      }
-    }
-  }
-
-  const result = await callNanoBanana2(prompt, imageInputs, '16:9');
+  // 9:13 ratio matching the 180×260 project card (scaled up for quality)
+  const result = await callReferenceModel(prompt, 540, 780);
 
   if (!result.success || !result.outputUrl) {
     throw new Error(`Project cover generation failed: ${result.error}`);
@@ -470,6 +438,6 @@ export async function generateProjectCover(
   return {
     imageUrl: supabaseUrl,
     prompt,
-    glyphCount: worldParts.length,
+    glyphCount: 0,
   };
 }

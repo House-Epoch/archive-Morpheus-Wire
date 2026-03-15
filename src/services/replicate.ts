@@ -47,9 +47,9 @@ export interface ReferenceModelConfig {
 
 /** Built-in model presets */
 export const REFERENCE_MODELS: Record<string, ReferenceModelConfig> = {
-  pimage_edit: {
-    name: 'PImage Edit',
-    url: 'https://api.replicate.com/v1/models/google/pimage-edit/predictions',
+  pimage: {
+    name: 'PImage',
+    url: 'https://api.replicate.com/v1/models/prunaai/p-image/predictions',
     buildInput: (prompt, width, height) => ({
       prompt,
       width,
@@ -106,12 +106,12 @@ export const REFERENCE_MODELS: Record<string, ReferenceModelConfig> = {
   },
 };
 
-/** Active reference model — defaults to pimage_edit */
-let _activeRefModel: ReferenceModelConfig = REFERENCE_MODELS.pimage_edit;
+/** Active reference model — defaults to pimage */
+let _activeRefModel: ReferenceModelConfig = REFERENCE_MODELS.pimage;
 
 /**
  * Swap the reference image model.
- * Pass a preset key ('pimage_edit', 'nano_banana_2', 'flux_schnell', 'sdxl')
+ * Pass a preset key ('pimage', 'nano_banana_2', 'flux_schnell', 'sdxl')
  * or a full ReferenceModelConfig for custom models.
  */
 export function set_reference_model(modelOrKey: string | ReferenceModelConfig): void {

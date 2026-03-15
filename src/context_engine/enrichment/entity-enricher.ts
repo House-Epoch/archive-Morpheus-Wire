@@ -503,8 +503,8 @@ export class EntityEnricher {
       }
     }
 
-    // Parallelize Grok calls — up to 5 concurrent entity syntheses
-    const MAX_CONCURRENT = 5;
+    // Parallelize Grok calls — all confirmed entities at once
+    const MAX_CONCURRENT = 20;
     const entityEntries = Object.entries(entities);
 
     // Process in batches of MAX_CONCURRENT

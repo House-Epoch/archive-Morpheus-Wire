@@ -296,6 +296,7 @@ export interface BehaviorHints {
   passiveContext: number;   // 'the Name was/grew/stood' — location/object signal
   possessiveLinks: number;  // 'Name's thing' — ownership
   headerPresence: number;   // appears in INT./EXT. slug lines — location signal
+  possessedObjects: string[]; // objects after 'Name's ___' — prop candidates
 }
 
 export interface BehaviorEdge {

@@ -280,13 +280,21 @@ export function scoreBehavior(candidate: EntityCandidate, hints?: BehaviorHints)
   // Strong character signals
   if (hints.dialogueCount > 0) score += 0.3;   // speaks → almost certainly character
   if (hints.actionSubject > 0) score += 0.2;   // does things → character
-  if (hints.possessiveLinks > 0) score += 0.1; // owns things → character or faction
+  if (hints.possessiveLinks > 2) score += 0.1; // owns multiple things → character or faction
 
   // Location signals (subtracted)
   if (hints.passiveContext > 1) score -= 0.2;  // 'the X was/grew' → likely location
   if (hints.headerPresence > 0) score -= 0.3;  // in INT./EXT. → location
 
-  // Unused param guard (candidate reserved for future entity-type-aware adjustments)
+  // Absence of character evidence: if hints were scanned but entity shows NO
+  // dialogue and NO action — it behaves like noise or a descriptor.
+  // Passive context is excluded (locations are passive too).
+  // Single possessive links (e.g. "Japanese culture") are not character evidence.
+  const totalActivity = hints.dialogueCount + hints.actionSubject;
+  if (totalActivity === 0 && hints.headerPresence === 0) {
+    score -= 0.35; // no behavioral evidence at all → penalize character assumption
+  }
+
   void candidate;
 
   return score;
@@ -345,6 +353,24 @@ function deduceType(
   const behavior = (scores["behavior"] as number) ?? 0;  // signal #8
 
   const highMention = mentionCount >= 10;
+
+  // ── BEHAVIOR OVERRIDE (highest priority for prose text) ─────────────────
+  // Linter behavioral evidence is the most reliable signal. If an entity has
+  // dialogue or action in the linter, it IS a character — override everything.
+  if (behavior >= 0.4) {
+    return {
+      type: "character",
+      confidence: 0.9,
+      reasoning: `Strong behavioral evidence: dialogue + action (behavior_score=${behavior.toFixed(2)})`,
+    };
+  }
+  if (behavior >= 0.2) {
+    return {
+      type: "character",
+      confidence: 0.8,
+      reasoning: `Behavioral evidence: action or dialogue (behavior_score=${behavior.toFixed(2)})`,
+    };
+  }
 
   // ── NOISE detection (high priority)
   if (noiseScore >= 0.4 && !highMention) {
@@ -466,7 +492,7 @@ function deduceType(
   }
 
   // ── BEHAVIOR signal #8: use linter hints when other signals are weak ───────
-  // behavior > 0 = character bias (dialogue/action); behavior < 0 = location bias (header/passive)
+  // behavior > 0 = character bias (dialogue/action); behavior < 0 = location/noise bias
   if (behavior >= 0.3 && dialogue === 0 && capsCue === 0) {
     return {
       type: "character",
@@ -474,11 +500,20 @@ function deduceType(
       reasoning: `Behavioral signals suggest character (behavior_score=${behavior.toFixed(2)})`,
     };
   }
-  if (behavior <= -0.3 && dialogue === 0) {
+  if (behavior <= -0.3 && dialogue === 0 && actionVerbs === 0) {
+    // No behavioral evidence for character + no dialogue + no action verbs
+    // If also no location signals, this is likely noise (common word, descriptor)
+    if (sceneHeader > 0 || prepositions >= 0.1) {
+      return {
+        type: "location",
+        confidence: 0.7,
+        reasoning: `No character behavior + location signals (behavior_score=${behavior.toFixed(2)})`,
+      };
+    }
     return {
-      type: "location",
-      confidence: 0.7,
-      reasoning: `Behavioral signals suggest location (behavior_score=${behavior.toFixed(2)})`,
+      type: "noise",
+      confidence: 0.75,
+      reasoning: `No dialogue, no action, no behavioral evidence (behavior_score=${behavior.toFixed(2)})`,
     };
   }
 
@@ -505,7 +540,15 @@ function deduceType(
     };
   }
 
-  // Fallback
+  // Fallback — if behavior is negative, don't assume character
+  if (behavior < -0.1) {
+    return {
+      type: "noise",
+      confidence: 0.6,
+      reasoning: `No signals, negative behavior (${behavior.toFixed(2)}) — likely not an entity`,
+    };
+  }
+
   if (highMention) {
     return {
       type: "character",
@@ -515,9 +558,9 @@ function deduceType(
   }
 
   return {
-    type: "character",
-    confidence: 0.3,
-    reasoning: "Insufficient signals, defaulting to character",
+    type: "noise",
+    confidence: 0.5,
+    reasoning: "Insufficient signals — no evidence this is a real entity",
   };
 }
 

@@ -31,15 +31,19 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
     async (request, reply) => {
       const entityId = request.params.id;
 
-      // Load entity and verify ownership
+      // Load entity and verify ownership (skip noise/rejected entities)
       const [entity] = await db
-        .select({ id: entities.id, sourceId: entities.sourceId })
+        .select({ id: entities.id, sourceId: entities.sourceId, isNoise: entities.isNoise })
         .from(entities)
         .where(eq(entities.id, entityId))
         .limit(1);
 
       if (!entity) {
         return reply.status(404).send({ success: false, error: 'Entity not found' });
+      }
+
+      if (entity.isNoise) {
+        return reply.status(400).send({ success: false, error: 'Cannot generate portrait for a rejected entity' });
       }
 
       const [source] = await db
