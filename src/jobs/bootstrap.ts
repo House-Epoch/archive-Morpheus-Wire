@@ -373,6 +373,17 @@ export async function stageExtractPoints(
   });
   logger.startTimer('extract_points');
 
+  // Wipe existing points for this source to prevent duplicates on re-run
+  const existingPts = await db.select({ id: points.id }).from(points).where(eq(points.sourceId, sourceId));
+  if (existingPts.length > 0) {
+    const ptIds = existingPts.map(p => p.id);
+    await db.delete(pointCharacters).where(inArray(pointCharacters.pointId, ptIds));
+    await db.delete(pointGlyphs).where(inArray(pointGlyphs.pointId, ptIds));
+    await db.delete(frameComponents).where(inArray(frameComponents.framePointId, ptIds));
+    await db.delete(points).where(eq(points.sourceId, sourceId));
+    logger.info('extract_points', `Wiped ${ptIds.length} existing points before rebuild`);
+  }
+
   const pointRecords: PointDbRecord[] = [];
   const entityNameToId = await buildEntityNameMap(entityRecords);
 
