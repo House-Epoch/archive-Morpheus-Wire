@@ -1,0 +1,110 @@
+import 'dotenv/config';
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import jwt from '@fastify/jwt';
+import multipart from '@fastify/multipart';
+import websocket from '@fastify/websocket';
+import fastifyStatic from '@fastify/static';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { authRoutes } from './routes/auth.js';
+import { projectRoutes } from './routes/projects.js';
+import { sourceRoutes } from './routes/sources.js';
+import { pipelineRoutes } from './routes/pipeline.js';
+import { entityRoutes } from './routes/entities.js';
+import { pointRoutes } from './routes/points.js';
+import { chronographRoutes } from './routes/chronograph.js';
+import { startWorkers, shutdownWorkers } from './jobs/queue.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+async function main() {
+  const app = Fastify({
+    logger: {
+      level: process.env.LOG_LEVEL || 'info',
+      transport:
+        process.env.NODE_ENV !== 'production'
+          ? { target: 'pino-pretty', options: { colorize: true } }
+          : undefined,
+    },
+  });
+
+  // --- Plugins ---
+
+  await app.register(cors, {
+    origin: true,
+    credentials: true,
+  });
+
+  await app.register(jwt, {
+    secret: process.env.JWT_SECRET || 'dev-secret-change-me',
+    sign: { expiresIn: '7d' },
+  });
+
+  await app.register(multipart, {
+    limits: {
+      fileSize: 50 * 1024 * 1024, // 50 MB
+    },
+  });
+
+  await app.register(websocket);
+
+  await app.register(fastifyStatic, {
+    root: join(__dirname, '..', 'public'),
+    prefix: '/public/',
+    decorateReply: false,
+  });
+
+  // --- Health check ---
+
+  app.get('/health', async () => {
+    return { status: 'ok', timestamp: new Date().toISOString() };
+  });
+
+  // --- Routes ---
+
+  await app.register(authRoutes);
+  await app.register(projectRoutes);
+  await app.register(sourceRoutes);
+  await app.register(pipelineRoutes);
+  await app.register(entityRoutes);
+  await app.register(pointRoutes);
+  await app.register(chronographRoutes);
+
+  // --- Start BullMQ workers ---
+
+  try {
+    startWorkers();
+  } catch (err) {
+    app.log.warn('Could not start BullMQ workers (Redis may be unavailable): %s', err);
+  }
+
+  // --- Graceful shutdown ---
+
+  const shutdown = async (signal: string) => {
+    app.log.info(`Received ${signal}, shutting down...`);
+    await shutdownWorkers();
+    await app.close();
+    process.exit(0);
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
+  // --- Start server ---
+
+  const port = parseInt(process.env.PORT || '3000', 10);
+  const host = process.env.HOST || '0.0.0.0';
+
+  try {
+    await app.listen({ port, host });
+    app.log.info(`Lucid Lines AI backend running on ${host}:${port}`);
+  } catch (err) {
+    app.log.error(err);
+    process.exit(1);
+  }
+}
+
+main();

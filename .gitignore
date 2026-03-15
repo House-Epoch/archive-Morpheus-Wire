@@ -1,0 +1,16 @@
+node_modules
+dist
+.env
+*.db
+reference/
+*.pyc
+__pycache__/
+Lucid Lines AI/poc/
+Lucid Lines AI/sessions/
+Lucid Lines AI/.cache/
+starter context/
+Test Scripts/
+*.png
+*.pdf
+*.drawio
+*.drawio.xml
