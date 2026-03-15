@@ -1477,14 +1477,17 @@ function WorldView({
    Entity Detail (character sheet style)
    ════════════════════════════════════ */
 
-// Canonical character sections — look for enriched_* first, fall back to bare key
+// Canonical character sections — match glyph breadcrumb reference field names
 const CHAR_SECTIONS: { key: string; altKey?: string; label: string }[] = [
-  { key: 'enriched_summary', altKey: 'summary', label: 'Summary' },
-  { key: 'enriched_appearance', altKey: 'appearance', label: 'Appearance' },
-  { key: 'enriched_psychology', altKey: 'psychology', label: 'Psychology' },
-  { key: 'enriched_tendencies', altKey: 'tendencies', label: 'Tendencies' },
-  { key: 'enriched_relationships', altKey: 'relationships', label: 'Relationships' },
-  { key: 'enriched_language', altKey: 'language', label: 'Language' },
+  { key: 'summary', altKey: 'enriched_summary', label: 'Summary' },
+  { key: 'body', altKey: 'enriched_body', label: 'Body' },
+  { key: 'head_face', altKey: 'enriched_head_face', label: 'Head & Face' },
+  { key: 'clothing', altKey: 'enriched_clothing', label: 'Clothing' },
+  { key: 'posture', altKey: 'enriched_posture', label: 'Posture' },
+  { key: 'appearance', altKey: 'enriched_appearance', label: 'Appearance' },
+  { key: 'psychology', altKey: 'enriched_psychology', label: 'Psychology' },
+  { key: 'tendencies', altKey: 'enriched_tendencies', label: 'Tendencies' },
+  { key: 'language', altKey: 'enriched_language', label: 'Language' },
 ]
 
 const KNOWN_KEYS = new Set([

@@ -589,7 +589,7 @@ async function stageWorldContext(
       if (fieldValue) {
         await db.insert(entityFields).values({
           entityId,
-          fieldName: `enriched_${fieldName}`,
+          fieldName,
           fieldValue: String(fieldValue),
         });
         fieldCount++;
