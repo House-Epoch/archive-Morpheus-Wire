@@ -535,7 +535,12 @@ export class EntityEnricher {
         }),
       );
       for (const [name, result] of results) {
-        fields[name] = result;
+        // Cap each field at ~200 tokens (~800 chars) for initial pass
+        const capped: Record<string, string> = {};
+        for (const [k, v] of Object.entries(result)) {
+          capped[k] = typeof v === 'string' && v.length > 800 ? v.slice(0, 800) : v;
+        }
+        fields[name] = capped;
       }
     }
 
@@ -608,7 +613,7 @@ export class EntityEnricher {
       const response = await client.chat.completions.create({
         model: 'grok-4-1-fast',
         messages: [{ role: 'user', content: prompt }],
-        max_tokens: 1000,
+        max_tokens: 600,
       });
       let raw = response.choices[0]?.message?.content?.trim() ?? '{}';
       if (raw.startsWith('```')) {
