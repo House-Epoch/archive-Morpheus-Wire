@@ -54,6 +54,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
     isPlaying,
     playbackTimeSec,
     lucidboardCards,
+    updateCardField,
   } = useAppStore();
 
   const genStatus = lucidboardGenStatus[card.id];
@@ -181,6 +182,35 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
       }
     }
   }, [card.id, trimIn]);
+
+  // Detect video natural duration and store on the card
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    const onMetadata = () => {
+      if (vid.duration && isFinite(vid.duration) && card.videoDurationSec == null) {
+        updateCardField(card.id, "videoDurationSec", parseFloat(vid.duration.toFixed(2)));
+      }
+    };
+
+    vid.addEventListener("loadedmetadata", onMetadata);
+    // Handle already-loaded case
+    if (vid.readyState >= 1 && vid.duration && isFinite(vid.duration)) {
+      onMetadata();
+    }
+
+    return () => vid.removeEventListener("loadedmetadata", onMetadata);
+  }, [card.id, card.videoUrl, card.videoDurationSec, updateCardField]);
+
+  // Compute whether playback is in the overflow region (beyond actual video content)
+  const frameTimingResult = frameTiming();
+  const frameElapsed = playbackTimeSec - frameTimingResult.start;
+  const availableVideoContent = card.videoDurationSec != null
+    ? Math.max(0, card.videoDurationSec - trimIn)
+    : Infinity;
+  const inOverflowRegion = isPlaying && !!card.videoUrl && card.videoDurationSec != null
+    && frameElapsed > availableVideoContent;
 
   const toggleMute = useCallback(() => {
     setIsMuted(prev => !prev);
@@ -435,6 +465,12 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
               className="w-full h-full object-contain"
               style={{ aspectRatio: '16 / 9' }}
             />
+            {/* Black overlay when playback is past the video's actual content */}
+            {inOverflowRegion && (
+              <div className="absolute inset-0 bg-black z-[5] flex items-center justify-center">
+                <p className="text-xs text-zinc-600 font-mono">Regenerate video to fill</p>
+              </div>
+            )}
             {/* Volume control */}
             <div
               className="absolute bottom-12 right-2 z-20 flex items-center gap-1"

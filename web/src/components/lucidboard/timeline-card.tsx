@@ -151,7 +151,7 @@ export const TimelineClip = memo(function TimelineClip({
 
     const durationChanged = newDuration !== card.duration;
     const trimInChanged = trimInSecs > 0.05; // threshold to avoid floating point noise
-    const trimOutChanged = trimOutSecs > 0.05;
+    const trimOutChanged = trimOutSecs > 0.05; // only track positive trims (not extensions)
 
     if (durationChanged || trimInChanged || trimOutChanged) {
       updateCardField(card.id, "duration", newDuration);
@@ -212,12 +212,14 @@ export const TimelineClip = memo(function TimelineClip({
       const minActivePx = 1 * effectivePxPerSec;
       setTrimOutPx((prev) => {
         const next = prev - deltaPx;
-        // Clamp: min 0 (can't extend past original), max leaves at least 1s active
         const maxTrimOut = fullWidth - trimInPx - minActivePx;
-        return Math.max(0, Math.min(maxTrimOut, next));
+        // Allow extension: negative trimOutPx extends the clip, capped at 15s total
+        const maxExtensionPx = MAX_ACTIVE_PX * zoom;
+        const minTrimOut = -(maxExtensionPx - fullWidth + trimInPx);
+        return Math.max(minTrimOut, Math.min(maxTrimOut, next));
       });
     },
-    [fullWidth, trimInPx, effectivePxPerSec]
+    [fullWidth, trimInPx, effectivePxPerSec, zoom]
   );
 
   const handleDelete = async (e: React.MouseEvent) => {
@@ -296,6 +298,26 @@ export const TimelineClip = memo(function TimelineClip({
             style={{ width: trimOutPx }}
           />
         )}
+
+        {/* Video overflow overlay — red region beyond actual video content */}
+        {(() => {
+          if (!card.videoUrl || card.videoDurationSec == null) return null;
+          const effectiveTrimInSecs = (card.trimIn || 0) + trimInPx / effectivePxPerSec;
+          const availableContentSecs = Math.max(0, card.videoDurationSec - effectiveTrimInSecs);
+          const contentEndPx = trimInPx + availableContentSecs * effectivePxPerSec;
+          const overflowWidth = displayWidth - contentEndPx;
+          if (overflowWidth < 2) return null;
+          return (
+            <div
+              className="absolute top-0 bottom-0 bg-red-500/20 border-l-2 border-red-500/50 pointer-events-none z-[5] flex items-center justify-center"
+              style={{ left: contentEndPx, width: overflowWidth }}
+            >
+              {overflowWidth > 30 && (
+                <span className="text-[7px] text-red-400/70 font-mono uppercase tracking-wider">empty</span>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Generation status overlays */}
         {isGenerating && (
@@ -376,6 +398,7 @@ export const TimelineClip = memo(function TimelineClip({
     prev.card.duration === next.card.duration &&
     prev.card.trimIn === next.card.trimIn &&
     prev.card.trimOut === next.card.trimOut &&
+    prev.card.videoDurationSec === next.card.videoDurationSec &&
     prev.config === next.config &&
     prev.projectId === next.projectId &&
     prev.runId === next.runId &&

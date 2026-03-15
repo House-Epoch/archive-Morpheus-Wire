@@ -83,6 +83,7 @@ export interface TimelineCard {
   duration?: string;
   trimIn?: number;   // seconds trimmed from start — video starts at this offset
   trimOut?: number;  // seconds trimmed from end
+  videoDurationSec?: number;  // natural duration of the generated video file
   videoUrl?: string | null;
 }
 
