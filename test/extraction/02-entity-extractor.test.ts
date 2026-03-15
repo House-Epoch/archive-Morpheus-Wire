@@ -9,13 +9,13 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
-import { parseScriptAuto, extractProperNames } from '../../src/pipeline/scene-parser.js';
+import { parseScriptAuto, extractProperNames } from '../../src/context_engine/extraction/scene-parser.js';
 import {
   extractCharacterFields,
   extractLocationFields,
   extractAllEntities,
-} from '../../src/pipeline/entity-extractor.js';
-import type { EntityFields } from '../../src/pipeline/entity-extractor.js';
+} from '../../src/context_engine/extraction/entity-extractor.js';
+import type { EntityFields } from '../../src/context_engine/types.js';
 
 // ─── Fixture ──────────────────────────────────────────────────────────────────
 

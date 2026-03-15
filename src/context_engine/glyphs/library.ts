@@ -49,6 +49,9 @@ export interface GlyphDomain {
 export const MEDIA_PRESET =
   '8k cinematic clarity, professional controlled lighting, masterpiece, photorealistic detail';
 
+export const PROMPT_SUFFIX =
+  '\n--no text, no watermark, no glyph symbols, no legend overlay, no letters, no words, no writing visible in image';
+
 // ═══════════════════════════════════════════════════════════════════════
 // GLYPH LIBRARY — Permanent assignments, never change
 // ═══════════════════════════════════════════════════════════════════════

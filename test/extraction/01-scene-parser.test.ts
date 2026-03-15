@@ -15,8 +15,8 @@ import {
   extractProperNames,
   extractLocationsFromText,
   extractDialogueFromQuotes,
-} from '../../src/pipeline/scene-parser.js';
-import type { SceneFrame, ScriptFormat } from '../../src/pipeline/scene-parser.js';
+} from '../../src/context_engine/extraction/scene-parser.js';
+import type { SceneFrame, ScriptFormat } from '../../src/context_engine/types.js';
 
 // ─── Fixture ──────────────────────────────────────────────────────────────────
 

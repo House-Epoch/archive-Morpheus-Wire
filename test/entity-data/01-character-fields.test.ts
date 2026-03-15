@@ -17,8 +17,8 @@ import {
   extractCharacterFields,
   getCharacterContext,
 } from '../../src/context_engine/extraction/entity-extractor.js';
-import { runResolve } from '../../src/pipeline/resolve-pipeline.js';
-import type { EntityCandidate } from '../../src/pipeline/resolve-pipeline.js';
+import { runResolve } from '../../src/context_engine/extraction/resolve-pipeline.js';
+import type { EntityCandidate } from '../../src/context_engine/types.js';
 import type { SceneFrame } from '../../src/context_engine/types.js';
 
 // ─── Fixture path ─────────────────────────────────────────────────────────────

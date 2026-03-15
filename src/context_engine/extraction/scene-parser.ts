@@ -763,6 +763,39 @@ function parseMarkdownScript(text: string): SceneFrame[] {
 // PROSE PARSER
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/** Target and max chars per prose scene chunk. */
+const PROSE_TARGET_CHARS = 1500;
+const PROSE_MAX_CHARS = 3000;
+
+/**
+ * Split a prose body into paragraph-grouped chunks of roughly PROSE_TARGET_CHARS.
+ * Keeps contiguous paragraphs together until the target is exceeded.
+ */
+function splitBodyIntoParagraphChunks(body: string, header: string): Array<{ header: string; body: string }> {
+  const chunks: Array<{ header: string; body: string }> = [];
+  const paragraphs = body.split(/\n[ \t]*\n/);
+  let batch: string[] = [];
+  let batchLen = 0;
+  let firstChunk = true;
+
+  for (const para of paragraphs) {
+    const pLen = para.trim().length;
+    if (batchLen + pLen > PROSE_TARGET_CHARS && batchLen > 0) {
+      chunks.push({ header: firstChunk ? header : '', body: batch.join('\n\n').trim() });
+      firstChunk = false;
+      batch = [para];
+      batchLen = pLen;
+    } else {
+      batch.push(para);
+      batchLen += pLen + 2;
+    }
+  }
+  if (batch.length > 0) {
+    chunks.push({ header: firstChunk ? header : '', body: batch.join('\n\n').trim() });
+  }
+  return chunks.filter((c) => c.body.trim().length > 0);
+}
+
 function parseProse(text: string): SceneFrame[] {
   // Clean markdown heading markers
   const cleanedLines: string[] = [];
@@ -773,100 +806,116 @@ function parseProse(text: string): SceneFrame[] {
   }
   const cleanedText = cleanedLines.join('\n');
 
-  // Split into sections by chapter/section headers or double newlines
-  let sections = cleanedText.split(
-    /\n\s*(?:#{1,4}\s+.+|Chapter\s+\d+[:\.\s].*|CHAPTER\s+\d+[:\.\s].*)\s*\n/
-  );
-  // Also find the headers for labeling
-  const headers: string[] = [];
-  const headerMatches = cleanedText.match(
-    /(?:#{1,4}\s+(.+)|(?:Chapter|CHAPTER)\s+(\d+[:\.\s].*))/g
-  ) || [];
-  for (const h of headerMatches) {
-    const m = h.match(/#{1,4}\s+(.+)/);
-    const m2 = h.match(/(?:Chapter|CHAPTER)\s+(\d+[:\.\s].*)/);
-    headers.push(((m && m[1]) || (m2 && m2[1]) || h).trim());
+  // ── Step 1: Structural break detection ───────────────────────────────────
+  // Detect any line that signals a new major section:
+  //   - Markdown headers: ## Title, ### Sub, etc.
+  //   - Chapter/Part markers: CHAPTER 1, Chapter One, PART I, Part 2:
+  //   - Horizontal rules: ---, ***, ===  (3+ chars on their own line)
+  //   - Numbered section lines at line-start: "1. Title" or "I. Title"
+  const STRUCTURAL_RE =
+    /(?:^|\n)([ \t]*(?:#{1,4} [^\n]+|(?:CHAPTER|Chapter|PART|Part) [\dIVXivxA-Za-z]+(?:[:\. ][^\n]*)?|[-*=]{3,}[ \t]*|[\dIVX]+[.)]\s+[A-Z][^\n]{0,80}))(?=\n|$)/gm;
+
+  type BreakInfo = { index: number; header: string; endIndex: number };
+  const breaks: BreakInfo[] = [];
+  let bm: RegExpExecArray | null;
+  const structRe = new RegExp(STRUCTURAL_RE.source, 'gm');
+  while ((bm = structRe.exec(cleanedText)) !== null) {
+    const raw = bm[1].trim();
+    // Derive a clean heading from the matched text
+    const heading = raw
+      .replace(/^#{1,4}\s+/, '')
+      .replace(/^[-*=]{3,}\s*$/, '')
+      .trim();
+    breaks.push({ index: bm.index, header: heading, endIndex: bm.index + bm[0].length });
   }
 
-  // If no chapter splits, split by large gaps or every ~2000 chars
-  if (sections.length <= 1) {
-    sections = cleanedText.split(/\n\s*\n\s*\n/);
-  }
+  // ── Step 2: Build raw segments from break positions ──────────────────────
+  type RawSegment = { header: string; body: string };
+  const rawSegments: RawSegment[] = [];
 
-  if (sections.length <= 1) {
-    const paragraphs = cleanedText.split(/\n\s*\n/);
-    sections = [];
-    let currentChunk: string[] = [];
-    let currentLen = 0;
-    for (const para of paragraphs) {
-      currentChunk.push(para);
-      currentLen += para.length;
-      if (currentLen > 1500) {
-        sections.push(currentChunk.join('\n\n'));
-        currentChunk = [];
-        currentLen = 0;
-      }
+  if (breaks.length > 0) {
+    // Preamble text before the first structural break
+    const pre = cleanedText.slice(0, breaks[0].index).trim();
+    if (pre) rawSegments.push({ header: '', body: pre });
+
+    for (let i = 0; i < breaks.length; i++) {
+      const { endIndex, header } = breaks[i];
+      const bodyEnd = i + 1 < breaks.length ? breaks[i + 1].index : cleanedText.length;
+      const body = cleanedText.slice(endIndex, bodyEnd).trim();
+      if (body || header) rawSegments.push({ header, body });
     }
-    if (currentChunk.length > 0) {
-      sections.push(currentChunk.join('\n\n'));
+  } else {
+    // No structural breaks — try triple newlines as a coarser split
+    const tripleBlocks = cleanedText.split(/\n[ \t]*\n[ \t]*\n/);
+    for (const block of tripleBlocks) {
+      const b = block.trim();
+      if (b) rawSegments.push({ header: '', body: b });
+    }
+    if (rawSegments.length === 0) rawSegments.push({ header: '', body: cleanedText.trim() });
+  }
+
+  // ── Step 3: Sub-split any segment > PROSE_MAX_CHARS into paragraph chunks ─
+  const chunks: RawSegment[] = [];
+  for (const seg of rawSegments) {
+    if (!seg.body && !seg.header) continue;
+    if (seg.body.length <= PROSE_MAX_CHARS) {
+      chunks.push(seg);
+    } else {
+      const subChunks = splitBodyIntoParagraphChunks(seg.body, seg.header);
+      chunks.push(...subChunks);
     }
   }
 
-  // Extract names across full text for frequency filtering
+  if (chunks.length === 0) chunks.push({ header: '', body: cleanedText.trim() });
+
+  // ── Step 4: Build SceneFrames ─────────────────────────────────────────────
   const allNames = extractProperNames(cleanedText, 2);
-
   const scenes: SceneFrame[] = [];
   let sceneCounter = 0;
   let charOffset = 0;
 
-  for (let i = 0; i < sections.length; i++) {
-    const section = sections[i];
-    if (!section.trim()) {
-      charOffset += section.length + 1;
+  for (const chunk of chunks) {
+    const sectionText = chunk.body;
+    if (!sectionText.trim()) {
+      charOffset += sectionText.length + 1;
       continue;
     }
 
     sceneCounter++;
 
-    // Characters in this section
-    const sectionNames = extractProperNames(section, 1);
+    // Characters present in this chunk
+    const sectionNames = extractProperNames(sectionText, 1);
     let chars = sectionNames.filter((n) => allNames.includes(n));
     if (chars.length === 0) chars = sectionNames.slice(0, 10);
 
-    // Dialogue
-    const dialogues = extractDialogueFromQuotes(section);
+    // Dialogue from quoted speech
+    const dialogues = extractDialogueFromQuotes(sectionText);
     for (const dl of dialogues) {
       if (!chars.includes(dl.character)) chars.push(dl.character);
     }
 
-    // Location from setting words
-    const locations = extractLocationsFromText(section);
-    const location =
-      locations.length > 0
-        ? locations[0]
-        : i < headers.length
-          ? headers[i]
-          : `Scene ${sceneCounter}`;
-
-    const heading = i < headers.length ? headers[i] : `Scene ${sceneCounter}`;
-    const action = section.trim().slice(0, 500);
+    // Location from setting vocabulary
+    const locations = extractLocationsFromText(sectionText);
+    const heading = chunk.header || `Scene ${sceneCounter}`;
+    const location = locations.length > 0 ? locations[0] : heading;
+    const action = sectionText.trim().slice(0, 500);
 
     const scene: SceneFrame = {
       scene_number: sceneCounter,
       location,
-      time_of_day: normalizeTime(section),
+      time_of_day: normalizeTime(sectionText),
       int_ext: 'INT',
       characters_present: chars.slice(0, 20),
       action_description: action,
       mood_keywords: [],
       dialogue_lines: dialogues,
       scene_heading: heading,
-      raw_text: section,
+      raw_text: sectionText,
       offset: charOffset,
     };
     finalizeScene(scene);
     scenes.push(scene);
-    charOffset += section.length + 1;
+    charOffset += sectionText.length + 1;
   }
 
   return scenes;
@@ -877,29 +926,81 @@ function parseProse(text: string): SceneFrame[] {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function parseDocument(text: string): SceneFrame[] {
-  // Extract headers for labeling
-  const headerRe = /(?:^|\n)(#{1,4}\s+(.+)|(\d+[.)]\s+.+))/g;
-  const headerMatches: { header: string; end: number; start: number }[] = [];
+  // ── Collect all structural break positions ───────────────────────────────
+  // Patterns detected (in order of priority):
+  //   1. Markdown headers: ## Title, ### Sub
+  //   2. Numbered sections: 1. Title, 1) Title
+  //   3. ALL-CAPS section headers (whole line, 3–60 chars)
+  //   4. Horizontal rules: ---, ***, ===
+  type HMatch = { header: string; start: number; end: number };
+  const headerMatches: HMatch[] = [];
+
+  // Markdown headers + numbered sections
+  const mdRe = /(?:^|\n)(#{1,4}\s+(.+)|(\d+[.)]\s+[^\n]+))/g;
   let hm: RegExpExecArray | null;
-  while ((hm = headerRe.exec(text)) !== null) {
+  while ((hm = mdRe.exec(text)) !== null) {
     const header = ((hm[2] || hm[3]) || '').trim().replace(/\*\*/g, '');
     headerMatches.push({ header, start: hm.index, end: hm.index + hm[0].length });
   }
 
-  // Build sections with their headers
-  const sections: Array<[string, string]> = [];
-  if (headerMatches.length > 0) {
-    for (let i = 0; i < headerMatches.length; i++) {
-      const { header, end } = headerMatches[i];
-      const nextStart = i + 1 < headerMatches.length ? headerMatches[i + 1].start : text.length;
+  // ALL-CAPS lines (e.g. "OVERVIEW", "BACKGROUND", "THE HIERARCHY OF POWER")
+  const capsRe = /(?:^|\n)((?:THE )?[A-Z][A-Z :'"\-—,\.]{2,58}[A-Z])[ \t]*(?=\n|$)/gm;
+  while ((hm = capsRe.exec(text)) !== null) {
+    // Skip if this position is already covered by a markdown match
+    const alreadyCovered = headerMatches.some(
+      (m) => hm!.index >= m.start && hm!.index < m.end
+    );
+    if (!alreadyCovered) {
+      const header = hm[1].trim().replace(/\*\*/g, '');
+      headerMatches.push({ header, start: hm.index, end: hm.index + hm[0].length });
+    }
+  }
+
+  // Horizontal rules (---  ***  ===)
+  const hRuleRe = /(?:^|\n)([-*=]{3,})[ \t]*(?=\n|$)/gm;
+  while ((hm = hRuleRe.exec(text)) !== null) {
+    const alreadyCovered = headerMatches.some(
+      (m) => hm!.index >= m.start && hm!.index < m.end
+    );
+    if (!alreadyCovered) {
+      headerMatches.push({ header: '', start: hm.index, end: hm.index + hm[0].length });
+    }
+  }
+
+  // Sort by position, remove overlaps
+  headerMatches.sort((a, b) => a.start - b.start);
+  const dedupedHeaders: HMatch[] = [];
+  for (const h of headerMatches) {
+    if (dedupedHeaders.length === 0 || h.start >= dedupedHeaders[dedupedHeaders.length - 1].end) {
+      dedupedHeaders.push(h);
+    }
+  }
+
+  // ── Build raw sections from break positions ──────────────────────────────
+  const rawSections: Array<[string, string]> = [];
+  if (dedupedHeaders.length > 0) {
+    for (let i = 0; i < dedupedHeaders.length; i++) {
+      const { header, end } = dedupedHeaders[i];
+      const nextStart = i + 1 < dedupedHeaders.length ? dedupedHeaders[i + 1].start : text.length;
       const body = text.slice(end, nextStart).trim();
-      if (body || header) sections.push([header, body]);
+      if (body || header) rawSections.push([header, body]);
     }
   } else {
     const paragraphs = text.split(/\n\s*\n/);
     paragraphs.forEach((para, i) => {
-      if (para.trim()) sections.push([`Section ${i + 1}`, para.trim()]);
+      if (para.trim()) rawSections.push([`Section ${i + 1}`, para.trim()]);
     });
+  }
+
+  // ── Sub-split large sections by paragraph grouping ───────────────────────
+  const sections: Array<[string, string]> = [];
+  for (const [header, body] of rawSections) {
+    if (body.length <= PROSE_MAX_CHARS) {
+      sections.push([header, body]);
+    } else {
+      const subChunks = splitBodyIntoParagraphChunks(body, header);
+      for (const c of subChunks) sections.push([c.header, c.body]);
+    }
   }
 
   const allNames = extractProperNames(text, 2);
@@ -985,7 +1086,7 @@ function parseDocument(text: string): SceneFrame[] {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function parseLore(text: string): SceneFrame[] {
-  // Split by markdown headers
+  // ── Collect markdown headers ──────────────────────────────────────────────
   const headerRe = /(?:^|\n)(#{1,4})\s+\*{0,2}(.+?)\*{0,2}\s*$/gm;
   const headerMatches: Array<{ header: string; level: number; end: number; matchStart: number }> = [];
   let hm: RegExpExecArray | null;
@@ -998,14 +1099,104 @@ function parseLore(text: string): SceneFrame[] {
     });
   }
 
-  if (headerMatches.length === 0) return parseDocument(text);
+  // ── If no markdown headers, try ALL-CAPS and horizontal-rule breaks ───────
+  if (headerMatches.length === 0) {
+    // ALL-CAPS lines like "GEOGRAPHY", "THE FACTIONS", "HISTORY & LORE"
+    const capsRe = /(?:^|\n)((?:THE )?[A-Z][A-Z :'"\-—,\.]{2,58}[A-Z])[ \t]*(?=\n|$)/gm;
+    const hRuleRe = /(?:^|\n)([-*=]{3,})[ \t]*(?=\n|$)/gm;
+    const altBreaks: Array<{ header: string; end: number; matchStart: number }> = [];
+    while ((hm = capsRe.exec(text)) !== null) {
+      altBreaks.push({
+        header: hm[1].trim(),
+        matchStart: hm.index,
+        end: hm.index + hm[0].length,
+      });
+    }
+    while ((hm = hRuleRe.exec(text)) !== null) {
+      const alreadyCovered = altBreaks.some(
+        (b) => hm!.index >= b.matchStart && hm!.index < b.end
+      );
+      if (!alreadyCovered) {
+        altBreaks.push({ header: '', matchStart: hm.index, end: hm.index + hm[0].length });
+      }
+    }
+    altBreaks.sort((a, b) => a.matchStart - b.matchStart);
 
-  const sections: Array<{ header: string; level: number; body: string }> = [];
+    if (altBreaks.length === 0) return parseDocument(text);
+
+    // Build sections from these alt breaks, then route through lore scene builder
+    const allNames = extractProperNames(text, 2);
+    const scenes: SceneFrame[] = [];
+    let sceneCounter = 0;
+    let charOffset = 0;
+
+    for (let i = 0; i < altBreaks.length; i++) {
+      const { header, end } = altBreaks[i];
+      const nextStart = i + 1 < altBreaks.length ? altBreaks[i + 1].matchStart : text.length;
+      const body = text.slice(end, nextStart).trim();
+      if (!body) { charOffset += header.length + 2; continue; }
+
+      // Sub-split large bodies
+      const bodyChunks: Array<{ header: string; body: string }> = body.length <= PROSE_MAX_CHARS
+        ? [{ header, body }]
+        : splitBodyIntoParagraphChunks(body, header);
+
+      for (const chunk of bodyChunks) {
+        if (!chunk.body.trim()) continue;
+        sceneCounter++;
+        const fullSection = (chunk.header ? chunk.header + '\n' : '') + chunk.body;
+        const chars: string[] = [];
+        if (/^[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2}$/.test(chunk.header) && !FALSE_POSITIVE_NAMES.has(chunk.header)) {
+          chars.push(chunk.header);
+        }
+        const sectionNames = extractProperNames(fullSection, 1);
+        for (const n of sectionNames) {
+          if (!chars.includes(n) && (allNames.includes(n) || chunk.body.length < 500)) chars.push(n);
+        }
+        const isLocation = /\b(location|place|city|planet|region|territory|realm|world|site|area|zone)\b/i.test(
+          chunk.header + ' ' + chunk.body.slice(0, 200)
+        );
+        const scene: SceneFrame = {
+          scene_number: sceneCounter,
+          location: chunk.header || `Section ${sceneCounter}`,
+          time_of_day: 'day',
+          int_ext: isLocation ? 'EXT' : 'INT',
+          characters_present: chars.slice(0, 20),
+          action_description: chunk.body.trim().slice(0, 500),
+          mood_keywords: [],
+          dialogue_lines: [],
+          scene_heading: chunk.header || `Section ${sceneCounter}`,
+          raw_text: fullSection,
+          offset: charOffset,
+        };
+        finalizeScene(scene);
+        scenes.push(scene);
+        charOffset += fullSection.length + 1;
+      }
+    }
+    return scenes;
+  }
+
+  // Build raw sections from markdown headers
+  const rawLoreSections: Array<{ header: string; level: number; body: string }> = [];
   for (let i = 0; i < headerMatches.length; i++) {
     const { header, level, end } = headerMatches[i];
     const nextStart = i + 1 < headerMatches.length ? headerMatches[i + 1].matchStart : text.length;
     const body = text.slice(end, nextStart).trim();
-    sections.push({ header, level, body });
+    rawLoreSections.push({ header, level, body });
+  }
+
+  // Sub-split large sections into paragraph chunks
+  type LoreChunk = { header: string; body: string };
+  const loreChunks: LoreChunk[] = [];
+  for (const { header, body } of rawLoreSections) {
+    if (!body.trim()) continue;
+    if (body.length <= PROSE_MAX_CHARS) {
+      loreChunks.push({ header, body });
+    } else {
+      const subChunks = splitBodyIntoParagraphChunks(body, header);
+      for (const c of subChunks) loreChunks.push({ header: c.header, body: c.body });
+    }
   }
 
   const allNames = extractProperNames(text, 2);
@@ -1013,14 +1204,14 @@ function parseLore(text: string): SceneFrame[] {
   let sceneCounter = 0;
   let charOffset = 0;
 
-  for (const { header, body } of sections) {
+  for (const { header, body } of loreChunks) {
     if (!body.trim()) {
       charOffset += header.length + body.length + 2;
       continue;
     }
 
     sceneCounter++;
-    const fullSection = header + '\n' + body;
+    const fullSection = (header ? header + '\n' : '') + body;
 
     const chars: string[] = [];
 
@@ -1041,7 +1232,7 @@ function parseLore(text: string): SceneFrame[] {
     const bulletRe = /(?:^\s*[*\-\u2022]\s*)([A-Z][a-zA-Z\s]+?)(?:\s*[:—\-]|\s+is\b|\s+are\b)/gm;
     let bm: RegExpExecArray | null;
     while ((bm = bulletRe.exec(body)) !== null) {
-      let name = bm[1].trim().replace(/\*\*/g, '');
+      const name = bm[1].trim().replace(/\*\*/g, '');
       if (!chars.includes(name) && !FALSE_POSITIVE_NAMES.has(name) && name.length < 30) {
         chars.push(name);
       }
@@ -1052,20 +1243,16 @@ function parseLore(text: string): SceneFrame[] {
       header + ' ' + body.slice(0, 200)
     );
 
-    const location = header;
-    const intExt = isLocation ? 'EXT' : 'INT';
-    const action = body.trim().slice(0, 500);
-
     const scene: SceneFrame = {
       scene_number: sceneCounter,
-      location,
+      location: header || `Section ${sceneCounter}`,
       time_of_day: 'day',
-      int_ext: intExt,
+      int_ext: isLocation ? 'EXT' : 'INT',
       characters_present: chars.slice(0, 20),
-      action_description: action,
+      action_description: body.trim().slice(0, 500),
       mood_keywords: [],
       dialogue_lines: [],
-      scene_heading: header,
+      scene_heading: header || `Section ${sceneCounter}`,
       raw_text: fullSection,
       offset: charOffset,
     };

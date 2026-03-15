@@ -35,10 +35,16 @@ export type {
   PointDB,
   NarrativeEvent,
   IngestResult,
+  BehaviorHints,
+  BehaviorEdge,
 } from './types.js';
 
 // ── Extraction ─────────────────────────────────────────────────────────────────
 export { parseScript, detectFormat, parseScriptAuto } from './extraction/scene-parser.js';
+export { normalizeSourceText, lintScript, applyAutoFixes } from './extraction/script-linter.js';
+export type { LintSuggestion, LintReport, VocabularyProfile, VariantGroup } from './extraction/script-linter.js';
+export { findSceneMarkers, checkSceneMarkers } from './extraction/scene-normalizer.js';
+export type { SceneMarker } from './extraction/scene-normalizer.js';
 export {
   extractAllEntities,
   extractCharacterFields,
@@ -50,7 +56,9 @@ export {
   detectAliases,
   filterNoise,
   buildDialogueInfo,
+  scoreBehavior,
 } from './extraction/resolve-pipeline.js';
+export { buildBehaviorEdges } from './extraction/behavior-graph.js';
 export { parseDialogue, buildDialogueEdges } from './extraction/dialogue-parser.js';
 
 // ── Enrichment ─────────────────────────────────────────────────────────────────
@@ -80,6 +88,8 @@ export {
   buildFramePrompt,
   getLighting,
   getShotType,
+  findKeyword,
+  findAllKeywords,
   ENV_GLYPH,
   INT_EXT_GLYPH,
   TIME_GLYPH,
@@ -90,10 +100,33 @@ export {
   SKIN_GLYPH,
   CLOTHING_GLYPH,
   CLOTHING_STYLE_GLYPH,
+  CLOTHING_LOWER_GLYPH,
+  CLOTHING_FEET_GLYPH,
+  CLOTHING_ACCESSORY_GLYPH,
+  CLOTHING_FIT_GLYPH,
+  CLOTHING_FABRIC_GLYPH,
+  CLOTHING_INNER_GLYPH,
+  CLOTHING_OUTFIT_GLYPH,
+  CLOTHING_STYLE_EXTENDED,
   PROP_GLYPH,
   ERA_GLYPH,
   MOOD_GLYPH,
   ACTION_KEYWORDS,
+  POSTURE_GLYPH,
+  MATERIAL_MAP,
+  VOCAL_TONE_MAP,
+  VOCAL_PACE_MAP,
+  COLOR_GLYPH,
+  SCENE_EVENT_KEYWORDS,
+  DYNAMICS_KEYWORDS,
+  DY_EMOTION_KEYWORDS,
+  SCENE_INTENSITY_MAP,
+  SPATIAL_POSITION_MAP,
+  SPATIAL_FOCAL_MAP,
+  NARRATIVE_BEAT_MAP,
+  NARRATIVE_SCOPE_MAP,
+  LIGHTING_KEYWORD_MAP,
+  resolveCharacterFactionGlyphs,
 } from './glyphs/auto-prompter.js';
 
 // ── Engine ─────────────────────────────────────────────────────────────────────

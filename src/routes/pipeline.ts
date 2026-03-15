@@ -58,6 +58,67 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
     return reply.status(202).send({ success: true, data: job });
   });
 
+  // POST /sources/:id/rerun — selective stage re-run
+  const rerunSchema = z.object({
+    stages: z.array(z.enum(['extract', 'enrich', 'points', 'world', 'threads', 'glyphs', 'images', 'all'])).min(1),
+    force: z.boolean().optional(),
+  });
+
+  app.post<{ Params: { id: string } }>('/sources/:id/rerun', async (request, reply) => {
+    const sourceId = request.params.id;
+
+    const parsed = rerunSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        success: false,
+        error: parsed.error.issues.map((i) => i.message).join(', '),
+      });
+    }
+
+    // Verify source exists and user has access
+    const [source] = await db
+      .select()
+      .from(sources)
+      .where(eq(sources.id, sourceId))
+      .limit(1);
+
+    if (!source) {
+      return reply.status(404).send({ success: false, error: 'Source not found' });
+    }
+
+    const [project] = await db
+      .select({ id: projects.id, name: projects.name })
+      .from(projects)
+      .where(and(eq(projects.id, source.projectId), eq(projects.userId, request.jwtUser.id)))
+      .limit(1);
+
+    if (!project) {
+      return reply.status(404).send({ success: false, error: 'Source not found' });
+    }
+
+    // Create job record
+    const [job] = await db
+      .insert(jobs)
+      .values({
+        projectId: source.projectId,
+        jobType: 'bootstrap',
+        status: 'pending',
+      })
+      .returning();
+
+    // Enqueue rerun job
+    const queue = getBootstrapQueue();
+    await queue.add('rerun', {
+      sourceId,
+      jobId: job.id,
+      projectId: source.projectId,
+      stages: parsed.data.stages,
+      force: parsed.data.force ?? false,
+    });
+
+    return reply.status(202).send({ success: true, data: job });
+  });
+
   // GET /jobs/:id — poll job status
   app.get<{ Params: { id: string } }>('/jobs/:id', async (request, reply) => {
     const { id } = request.params;

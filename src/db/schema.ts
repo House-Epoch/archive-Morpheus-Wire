@@ -54,6 +54,8 @@ export const jobStatusEnum = pgEnum('job_status', [
   'awaiting_confirmation',
 ]);
 
+export const imageTypeEnum = pgEnum('image_type', ['profile', 'reference']);
+
 // --- Tables ---
 
 export const users = pgTable('users', {
@@ -74,6 +76,8 @@ export const projects = pgTable('projects', {
   // projectType drives CP3/CP2/CP1 labels: series→Series/Season/Episode, feature→Feature/Act/Sequence, book→Book/Chapter/Panel
   projectType: varchar('project_type', { length: 50 }).notNull().default('series'),
   status: projectStatusEnum('status').notNull().default('bootstrap'),
+  mediaStyle: varchar('media_style', { length: 50 }).default('live_action'),
+  coverImageUrl: text('cover_image_url'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -176,6 +180,16 @@ export const entityAliases = pgTable('entity_aliases', {
   aliasName: varchar('alias_name', { length: 255 }).notNull(),
 });
 
+export const entityImages = pgTable('entity_images', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  entityId: uuid('entity_id')
+    .notNull()
+    .references(() => entities.id, { onDelete: 'cascade' }),
+  imageUrl: text('image_url').notNull(),
+  imageType: imageTypeEnum('image_type').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const entityFactions = pgTable('entity_factions', {
   id: uuid('id').primaryKey().defaultRandom(),
   entityId: uuid('entity_id')
@@ -271,7 +285,7 @@ export const threadPoints = pgTable('thread_points', {
     .notNull()
     .references(() => points.id, { onDelete: 'cascade' }),
   intensity: real('intensity'),
-  position: integer('position'),
+  position: real('position'),
 });
 
 export const jobs = pgTable('jobs', {
@@ -320,6 +334,7 @@ export const entitiesRelations = relations(entities, ({ one, many }) => ({
   evidence: many(entityEvidence),
   glyphs: many(entityGlyphs),
   aliases: many(entityAliases),
+  images: many(entityImages),
   factions: many(entityFactions, { relationName: 'memberEntity' }),
   factionMembers: many(entityFactions, { relationName: 'factionEntity' }),
   outgoingRelationships: many(entityRelationships, { relationName: 'sourceEntity' }),
@@ -340,6 +355,10 @@ export const entityGlyphsRelations = relations(entityGlyphs, ({ one }) => ({
 
 export const entityAliasesRelations = relations(entityAliases, ({ one }) => ({
   entity: one(entities, { fields: [entityAliases.entityId], references: [entities.id] }),
+}));
+
+export const entityImagesRelations = relations(entityImages, ({ one }) => ({
+  entity: one(entities, { fields: [entityImages.entityId], references: [entities.id] }),
 }));
 
 export const entityFactionsRelations = relations(entityFactions, ({ one }) => ({

@@ -17,7 +17,7 @@
  *   - Name structure (title prefixes, org suffixes)
  */
 
-import type { EntityCandidate, ScoredEntity, AliasGroup, ResolveResult, DialogueInfo } from '../types.js';
+import type { EntityCandidate, ScoredEntity, AliasGroup, ResolveResult, DialogueInfo, BehaviorHints } from '../types.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // NOISE WORD LISTS
@@ -264,6 +264,34 @@ function scoreNoise(name: string): number {
   return score;
 }
 
+/**
+ * Score behavioral signals (8th signal) from the linter's behavior hints.
+ *
+ * Positive score → character bias (dialogue, action).
+ * Negative score → location bias (header presence, passive context).
+ *
+ * This is additive weight only — does not override hard deduction rules.
+ */
+export function scoreBehavior(candidate: EntityCandidate, hints?: BehaviorHints): number {
+  if (!hints) return 0;
+
+  let score = 0;
+
+  // Strong character signals
+  if (hints.dialogueCount > 0) score += 0.3;   // speaks → almost certainly character
+  if (hints.actionSubject > 0) score += 0.2;   // does things → character
+  if (hints.possessiveLinks > 0) score += 0.1; // owns things → character or faction
+
+  // Location signals (subtracted)
+  if (hints.passiveContext > 1) score -= 0.2;  // 'the X was/grew' → likely location
+  if (hints.headerPresence > 0) score -= 0.3;  // in INT./EXT. → location
+
+  // Unused param guard (candidate reserved for future entity-type-aware adjustments)
+  void candidate;
+
+  return score;
+}
+
 /** Score name structure signals. */
 function scoreStructure(name: string): Record<string, number> {
   const signals: Record<string, number> = {};
@@ -314,6 +342,7 @@ function deduceType(
   const prepositions = (scores["prepositions"] as number) ?? 0;
   const noiseScore = (scores["noise"] as number) ?? 0;
   const structure = (scores["structure"] as Record<string, number>) ?? {};
+  const behavior = (scores["behavior"] as number) ?? 0;  // signal #8
 
   const highMention = mentionCount >= 10;
 
@@ -436,9 +465,27 @@ function deduceType(
     };
   }
 
+  // ── BEHAVIOR signal #8: use linter hints when other signals are weak ───────
+  // behavior > 0 = character bias (dialogue/action); behavior < 0 = location bias (header/passive)
+  if (behavior >= 0.3 && dialogue === 0 && capsCue === 0) {
+    return {
+      type: "character",
+      confidence: 0.7,
+      reasoning: `Behavioral signals suggest character (behavior_score=${behavior.toFixed(2)})`,
+    };
+  }
+  if (behavior <= -0.3 && dialogue === 0) {
+    return {
+      type: "location",
+      confidence: 0.7,
+      reasoning: `Behavioral signals suggest location (behavior_score=${behavior.toFixed(2)})`,
+    };
+  }
+
   // ── Weak / uncertain — use mention count and original type hint
-  const charScore = dialogue + capsCue + actionVerbs;
-  const locScore = sceneHeader + prepositions;
+  // Behavior signal adds weight to char/loc totals without overriding hard rules
+  const charScore = dialogue + capsCue + actionVerbs + Math.max(0, behavior);
+  const locScore = sceneHeader + prepositions + Math.max(0, -behavior);
 
   if (charScore > locScore && charScore > 0) {
     const conf = Math.min(0.65, 0.4 + charScore);
@@ -487,7 +534,8 @@ export function scoreEntityTypes(
   candidates: EntityCandidate[],
   scriptText: string,
   dialogueInfo?: DialogueInfo | null,
-  confirmThreshold: number = 0.7
+  confirmThreshold: number = 0.7,
+  behaviorHints?: Map<string, BehaviorHints> | null,
 ): [ScoredEntity[], ScoredEntity[]] {
   const info: DialogueInfo = dialogueInfo ?? {
     speakerLines: {},
@@ -503,6 +551,9 @@ export function scoreEntityTypes(
   for (const candidate of candidates) {
     const name = candidate.name;
 
+    // Look up behavior hints by canonical name or lowercase key
+    const hints = behaviorHints?.get(name) ?? behaviorHints?.get(name.toLowerCase());
+
     const scores: Record<string, unknown> = {
       dialogue: scoreDialogue(name, speakerLines, addressees),
       caps_cue: scoreCapsCue(name, scriptText),
@@ -511,6 +562,7 @@ export function scoreEntityTypes(
       prepositions: scorePrepositions(name, scriptText),
       noise: scoreNoise(name),
       structure: scoreStructure(name),
+      behavior: scoreBehavior(candidate, hints),   // signal #8
     };
 
     const { type: deducedType, confidence, reasoning } = deduceType(
@@ -833,11 +885,13 @@ export function runResolve(
     minMentions?: number;
     confirmThreshold?: number;
     graphEdges?: Record<string, Set<string>> | null;
+    behaviorHints?: Map<string, BehaviorHints> | null;
   } = {}
 ): ResolveResult {
   const minMentions = options.minMentions ?? 2;
   const confirmThreshold = options.confirmThreshold ?? 0.7;
   const graphEdges = options.graphEdges ?? null;
+  const behaviorHints = options.behaviorHints ?? null;
 
   const totalCandidates = candidates.length;
 
@@ -851,12 +905,13 @@ export function runResolve(
     .map((c) => c.name);
   const dialogueInfo = buildDialogueInfo(scriptText, knownChars);
 
-  // Step 1: Score entity types
+  // Step 1: Score entity types (signal #8 behaviorHints injected here)
   const [confirmedScored, ambiguousScored] = scoreEntityTypes(
     filtered,
     scriptText,
     dialogueInfo,
-    confirmThreshold
+    confirmThreshold,
+    behaviorHints,
   );
 
   // Step 2: Separate noise/partials from confirmed

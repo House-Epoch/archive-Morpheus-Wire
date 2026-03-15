@@ -9,7 +9,7 @@ import { getBootstrapQueue } from '../jobs/queue.js';
 const createProjectSchema = z.object({
   name: z.string().min(1).max(255),
   description: z.string().optional(),
-  projectType: z.enum(['series', 'feature', 'book']).optional().default('series'),
+  projectType: z.enum(['series', 'feature', 'short_film', 'comic', 'comic_book', 'novel']).optional().default('series'),
   pitchText: z.string().optional(),
   fileContent: z.string().optional(),
   fileName: z.string().optional(),
@@ -19,11 +19,15 @@ const updateProjectSchema = z.object({
   name: z.string().min(1).max(255).optional(),
   description: z.string().optional(),
   status: z.enum(['bootstrap', 'active', 'archived']).optional(),
-  projectType: z.enum(['series', 'feature', 'book']).optional(),
+  projectType: z.enum(['series', 'feature', 'short_film', 'comic', 'comic_book', 'novel']).optional(),
+  mediaStyle: z.string().max(50).optional(),
 });
 
 const patchProjectSchema = z.object({
-  projectType: z.enum(['series', 'feature', 'book']),
+  projectType: z.enum(['series', 'feature', 'short_film', 'comic', 'comic_book', 'novel']).optional(),
+  mediaStyle: z.string().max(50).optional(),
+}).refine((d) => d.projectType !== undefined || d.mediaStyle !== undefined, {
+  message: 'At least one field (projectType or mediaStyle) is required',
 });
 
 export async function projectRoutes(app: FastifyInstance): Promise<void> {

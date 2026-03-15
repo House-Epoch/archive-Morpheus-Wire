@@ -9,6 +9,7 @@ import {
   entityEvidence,
   entityGlyphs,
   entityRelationships,
+  entityImages,
   sources,
   projects,
 } from '../db/schema.js';
@@ -57,7 +58,18 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       .where(eq(entities.sourceId, sourceId))
       .orderBy(entities.name);
 
-    return reply.send({ success: true, data: sourceEntities });
+    // Attach images to each entity
+    const entitiesWithImages = await Promise.all(
+      sourceEntities.map(async (entity) => {
+        const images = await db
+          .select()
+          .from(entityImages)
+          .where(eq(entityImages.entityId, entity.id));
+        return { ...entity, images };
+      }),
+    );
+
+    return reply.send({ success: true, data: entitiesWithImages });
   });
 
   // GET /entities/:id — full entity with fields, aliases, evidence, glyphs, relationships
@@ -78,12 +90,13 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
-    const [fields, aliases, evidence, glyphs, relationships] = await Promise.all([
+    const [fields, aliases, evidence, glyphs, relationships, images] = await Promise.all([
       db.select().from(entityFields).where(eq(entityFields.entityId, id)),
       db.select().from(entityAliases).where(eq(entityAliases.entityId, id)),
       db.select().from(entityEvidence).where(eq(entityEvidence.entityId, id)),
       db.select().from(entityGlyphs).where(eq(entityGlyphs.entityId, id)),
       db.select().from(entityRelationships).where(eq(entityRelationships.sourceEntityId, id)),
+      db.select().from(entityImages).where(eq(entityImages.entityId, id)),
     ]);
 
     // Build keyed record from field rows for easy UI consumption
@@ -96,7 +109,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
 
     return reply.send({
       success: true,
-      data: { ...entity, fields, fieldsRecord, aliases, evidence, glyphs, relationships },
+      data: { ...entity, fields, fieldsRecord, aliases, evidence, glyphs, relationships, images },
     });
   });
 

@@ -58,10 +58,10 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
   // GET /sources/:id/points — flat list, supports ?pointClass=&coarseLevel=&parentId=
   app.get<{
     Params: { id: string }
-    Querystring: { pointClass?: string; coarseLevel?: string; parentId?: string }
+    Querystring: { pointClass?: string; coarseLevel?: string; grainLevel?: string; parentId?: string }
   }>('/sources/:id/points', async (request, reply) => {
     const sourceId = request.params.id;
-    const { pointClass, coarseLevel, parentId } = request.query;
+    const { pointClass, coarseLevel, grainLevel, parentId } = request.query;
 
     if (!(await verifySourceAccess(sourceId, request.jwtUser.id))) {
       return reply.status(404).send({ success: false, error: 'Source not found' });
@@ -74,6 +74,10 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
     if (coarseLevel !== undefined) {
       const lvl = parseInt(coarseLevel, 10);
       if (!isNaN(lvl)) conditions.push(eq(points.coarseLevel, lvl));
+    }
+    if (grainLevel !== undefined) {
+      const lvl = parseInt(grainLevel, 10);
+      if (!isNaN(lvl)) conditions.push(eq(points.grainLevel, lvl));
     }
     if (parentId) {
       conditions.push(eq(points.parentId, parentId));

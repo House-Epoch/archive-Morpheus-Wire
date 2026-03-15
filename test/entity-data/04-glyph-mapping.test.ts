@@ -19,8 +19,8 @@ import { parseScriptAuto } from '../../src/context_engine/extraction/scene-parse
 import {
   extractCharacterFields,
 } from '../../src/context_engine/extraction/entity-extractor.js';
-import { runResolve } from '../../src/pipeline/resolve-pipeline.js';
-import type { EntityCandidate } from '../../src/pipeline/resolve-pipeline.js';
+import { runResolve } from '../../src/context_engine/extraction/resolve-pipeline.js';
+import type { EntityCandidate } from '../../src/context_engine/types.js';
 import type { SceneFrame } from '../../src/context_engine/types.js';
 
 // Auto-prompter exports
@@ -43,7 +43,7 @@ import {
   MOOD_GLYPH,
   PROP_GLYPH,
   ERA_GLYPH,
-} from '../../src/pipeline/auto-prompter.js';
+} from '../../src/context_engine/glyphs/auto-prompter.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

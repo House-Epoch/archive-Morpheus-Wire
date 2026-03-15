@@ -10,12 +10,10 @@ import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 
-import { parseScriptAuto, extractProperNames, extractLocationsFromText } from '../../src/pipeline/scene-parser.js';
-import { extractAllEntities } from '../../src/pipeline/entity-extractor.js';
-import { runResolve } from '../../src/pipeline/resolve-pipeline.js';
-import type { SceneFrame, ScriptFormat } from '../../src/pipeline/scene-parser.js';
-import type { EntityFields } from '../../src/pipeline/entity-extractor.js';
-import type { EntityCandidate, ScoredEntity, ResolveResult } from '../../src/pipeline/resolve-pipeline.js';
+import { parseScriptAuto, extractProperNames, extractLocationsFromText } from '../../src/context_engine/extraction/scene-parser.js';
+import { extractAllEntities } from '../../src/context_engine/extraction/entity-extractor.js';
+import { runResolve } from '../../src/context_engine/extraction/resolve-pipeline.js';
+import type { SceneFrame, ScriptFormat, EntityFields, EntityCandidate, ScoredEntity, ResolveResult } from '../../src/context_engine/types.js';
 
 // ─── Fixture ──────────────────────────────────────────────────────────────────
 

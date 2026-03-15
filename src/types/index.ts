@@ -90,6 +90,7 @@ export type BootstrapStage =
   | 'world_context'
   | 'threading'
   | 'glyphing'
+  | 'image_generation'
   | 'complete';
 
 export interface JobProgress {

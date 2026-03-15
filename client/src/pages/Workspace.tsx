@@ -16,26 +16,30 @@ import {
   Edit3,
   ChevronDown,
   ChevronRight,
-  Image,
-  Camera,
+  RefreshCw,
 } from 'lucide-react'
 import {
   getSources,
   createSource,
   bootstrapSource,
+  rerunStages,
+  type RerunStage,
   getJobStatus,
   getEntities,
   getEntity,
   getChronograph,
   getWorldContext,
   getPointsByScope,
+  getPointDetail,
   getProject,
   updateProjectType,
+  updateProjectMediaStyle,
   getScopeLabels,
   updateSource,
   getSourceVersions,
   revertSource,
-  analyzeImage as analyzeImageApi,
+  confirmEntities,
+  getJobEntities,
   type Source,
   type Entity,
   type ChronoThread,
@@ -45,7 +49,8 @@ import {
   type ScopePoint,
   type Project,
   type ProjectType,
-  type ImageAnalysisResult,
+  type PointDetail,
+  type ExtractedEntity,
 } from '../lib/api'
 import {
   BarChart,
@@ -58,6 +63,9 @@ import {
 } from 'recharts'
 import Chronograph from '../components/Chronograph'
 import MorpheusModal from '../components/MorpheusModal'
+import EntityProfileModal from '../components/EntityProfileModal'
+import SystemMessenger from '../components/SystemMessenger'
+import { getUnseenChanges } from '../lib/changelog'
 
 type SidebarView = 'world' | 'writer' | 'boards'
 type CenterTab = 'scripts' | 'chronograph' | 'prompts'
@@ -153,19 +161,26 @@ export default function Workspace() {
   const [job, setJob] = useState<Job | null>(null)
   const [bootstrapping, setBootstrapping] = useState(false)
 
-  // Image analysis state
-  const [imageAnalysisResult, setImageAnalysisResult] = useState<ImageAnalysisResult | null>(null)
-  const [analyzingImage, setAnalyzingImage] = useState(false)
-  const imageInputRef = useRef<HTMLInputElement>(null)
+  // Entity profile modal state
+  const [extractedEntities, setExtractedEntities] = useState<ExtractedEntity[]>([])
+  const [showEntityProfileModal, setShowEntityProfileModal] = useState(false)
 
   // World view data
   const [worldContext, setWorldContext] = useState<WorldContext | null>(null)
   const [scenePoints, setScenePoints] = useState<ScopePoint[]>([])
 
+  // System messenger — unseen changelog entries
+  const unseenChanges = React.useMemo(() => {
+    const hasImages = entities.some((e) => e.images && e.images.length > 0)
+    const hasThreads = threads.length > 0
+    return getUnseenChanges({ hasImages, hasThreads })
+  }, [entities, threads])
+
   // Chronograph state (lifted from component so sidebar can share it)
-  const [selectedNarratives, setSelectedNarratives] = useState<Set<string>>(new Set())
+  const [activeThread, setActiveThread] = useState<string | null>(null)
   const [playhead, setPlayhead] = useState(1)
   const [hoveredPosition, setHoveredPosition] = useState<number | null>(null)
+  const [chronoPointSummary, setChronoPointSummary] = useState<{ title: string; summary: string } | null>(null)
 
   // Morpheus sidebar chat
   const [morpheusInput, setMorpheusInput] = useState('')
@@ -185,18 +200,12 @@ export default function Workspace() {
     const sourceId = sources[0]?.id
     if (!sourceId) return
     if (scope.level === 'cp3') {
-      loadScopeGridPoints(sourceId, 2, undefined)
+      loadScopeGridPoints(sourceId, 1, undefined)        // G1 scenes
     } else if (scope.level === 'cp2' && scope.cp2Point) {
-      loadScopeGridPoints(sourceId, 1, scope.cp2Point.id)
+      loadScopeGridPoints(sourceId, 2, scope.cp2Point.id) // G2 beats for selected scene
     }
   }, [scope, sources])
 
-  // Seed selectedNarratives with placeholder threads until real data loads
-  useEffect(() => {
-    if (selectedNarratives.size === 0 && threads.length > 0) {
-      setSelectedNarratives(new Set(threads.map((t) => t.name)))
-    }
-  }, [threads])
 
   // Load world data when entering world view
   useEffect(() => {
@@ -221,6 +230,14 @@ export default function Workspace() {
       try {
         const updated = await getJobStatus(job.id)
         setJob(updated)
+        if (updated.status === 'awaiting_confirmation') {
+          // Phase 1 done — load extracted entities and show profile modal
+          try {
+            const ents = await getJobEntities(updated.id)
+            setExtractedEntities(ents)
+            setShowEntityProfileModal(true)
+          } catch { /* ignore */ }
+        }
         if (updated.status === 'completed') {
           const sourceId = sources[0]?.id
           if (sourceId) {
@@ -244,11 +261,11 @@ export default function Workspace() {
     }
   }
 
-  async function loadScopeGridPoints(sourceId: string, coarseLevel: number, parentId?: string) {
+  async function loadScopeGridPoints(sourceId: string, grainLevel: number, parentId?: string) {
     setLoadingScopePoints(true)
     try {
-      const pts = await getPointsByScope(sourceId, 'coarse', coarseLevel, parentId)
-      setScopePoints(pts)
+      const pts = await getPointsByScope(sourceId, 'grain', grainLevel, parentId)
+      setScopePoints(pts.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0)))
     } catch {
       setScopePoints([])
     } finally {
@@ -262,6 +279,17 @@ export default function Workspace() {
     if (project) setProject({ ...project, projectType: type }) // optimistic
     try {
       const updated = await updateProjectType(id, type)
+      setProject(updated)
+    } catch {
+      if (project) setProject(project) // revert
+    }
+  }
+
+  async function handleChangeMediaStyle(style: string) {
+    if (!id) return
+    if (project) setProject({ ...project, mediaStyle: style }) // optimistic
+    try {
+      const updated = await updateProjectMediaStyle(id, style)
       setProject(updated)
     } catch {
       if (project) setProject(project) // revert
@@ -325,24 +353,9 @@ export default function Workspace() {
       const t = await getChronograph(sourceId)
       const loaded = t.length > 0 ? t : placeholderThreads
       setThreads(loaded)
-      setSelectedNarratives(new Set(loaded.map((th) => th.name)))
     } catch {
       setThreads(placeholderThreads)
-      setSelectedNarratives(new Set(placeholderThreads.map((th) => th.name)))
     }
-  }
-
-  function toggleNarrative(name: string) {
-    setSelectedNarratives((prev) => {
-      const next = new Set(prev)
-      if (next.has(name)) {
-        if (next.size === 1) return prev // keep at least one selected
-        next.delete(name)
-      } else {
-        next.add(name)
-      }
-      return next
-    })
   }
 
   async function handleUploadSource() {
@@ -373,6 +386,19 @@ export default function Workspace() {
     }
   }
 
+  async function handleRerun(stages: RerunStage[], force?: boolean) {
+    if (!sources.length) return
+    setBootstrapping(true)
+    try {
+      const res = await rerunStages(sources[0].id, stages, force)
+      setJob({ id: res.id, status: 'pending', progress: 0 })
+    } catch {
+      /* error */
+    } finally {
+      setBootstrapping(false)
+    }
+  }
+
   // Group entities by type
   const entityGroups = entities.reduce<Record<string, Entity[]>>((acc, e) => {
     ;(acc[e.entityType] = acc[e.entityType] || []).push(e)
@@ -381,22 +407,18 @@ export default function Workspace() {
 
   const selectedEntity = selectedEntityDetail ?? entities.find((e) => e.id === selectedEntityId)
 
-  async function handleImageAnalysis(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file || sources.length === 0) return
-    setAnalyzingImage(true)
-    try {
-      const result = await analyzeImageApi(sources[0].id, file)
-      setImageAnalysisResult(result)
-      // Refresh entities since the analysis persists new ones
-      const ents = await getEntities(sources[0].id)
-      setEntities(ents)
-    } catch (err) {
-      console.error('Image analysis failed:', err)
-    } finally {
-      setAnalyzingImage(false)
-      if (imageInputRef.current) imageInputRef.current.value = ''
-    }
+  async function handleEntityConfirm() {
+    if (!job) return
+    // Confirm all entities with 'keep' action to trigger Phase 2
+    const confirmed = extractedEntities.map((e) => ({
+      id: e.id,
+      name: e.name,
+      entityType: e.entityType,
+      action: 'keep' as const,
+    }))
+    await confirmEntities(job.id, confirmed)
+    setShowEntityProfileModal(false)
+    // Job will transition to running (Phase 2) — polling will pick it up
   }
 
   const scopePath = buildScopePath(scope, labels, projectName)
@@ -500,40 +522,6 @@ export default function Workspace() {
             ))}
           </div>
 
-          {/* Image Analysis */}
-          <div className="px-3 pb-2 border-b border-[#1a1a1a]">
-            <input
-              ref={imageInputRef}
-              type="file"
-              accept=".png,.jpg,.jpeg,.webp"
-              onChange={handleImageAnalysis}
-              className="hidden"
-            />
-            <button
-              onClick={() => imageInputRef.current?.click()}
-              disabled={analyzingImage || sources.length === 0}
-              className="w-full flex items-center gap-2 py-2 px-3 rounded-lg text-xs font-medium text-amber-400 hover:bg-amber-500/10 border border-amber-500/30 hover:border-amber-500/50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {analyzingImage ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Camera className="w-3.5 h-3.5" />
-              )}
-              {analyzingImage ? 'Analyzing…' : 'Analyze Image'}
-            </button>
-            {imageAnalysisResult && (
-              <div className="mt-2 p-2 bg-[#0a0a0a] border border-green-500/20 rounded text-[10px] text-gray-400 space-y-1">
-                <p className="text-green-400 font-medium">
-                  {imageAnalysisResult.entities.length} entities found
-                </p>
-                <p className="truncate">{imageAnalysisResult.analysis.location.setting}</p>
-                {imageAnalysisResult.analysis.action && (
-                  <p className="truncate">{imageAnalysisResult.analysis.action}</p>
-                )}
-              </div>
-            )}
-          </div>
-
           {/* Morpheus mini sidebar */}
           <div className="flex-1 flex flex-col p-3">
             <p className="text-xs text-gray-500 mb-2">Morpheus</p>
@@ -585,6 +573,9 @@ export default function Workspace() {
               worldContext={worldContext}
               scenePoints={scenePoints}
               projectName={projectName}
+              project={project}
+              onProjectTypeChange={handleChangeProjectType}
+              onMediaStyleChange={handleChangeMediaStyle}
             />
           ) : (
             <>
@@ -617,48 +608,73 @@ export default function Workspace() {
               <div className="px-6 py-2 border-b border-[#1a1a1a] shrink-0">
                 <ScopeBreadcrumb
                   scope={scope}
-                  labels={labels}
+                  projectName={projectName}
                   onNavigateCP3={navigateToCP3}
                   onNavigateCP2={navigateToCP2}
                 />
               </div>
 
+              {/* System messenger */}
+              {id && unseenChanges.length > 0 && (
+                <SystemMessenger
+                  projectId={id}
+                  entries={unseenChanges}
+                  onApply={(stages) => handleRerun(stages)}
+                />
+              )}
+
               {/* Tab content */}
               <div className="flex-1 overflow-y-auto p-6">
-                {centerTab === 'scripts' && scope.level === 'cp3' && (
-                  <ScopeGridView
-                    points={scopePoints}
-                    loading={loadingScopePoints}
-                    cardLabel={labels.cp2}
-                    emptyLabel={`No ${labels.cp2.toLowerCase()}s yet`}
-                    onDrillDown={drillIntoCP2}
-                    onSkipToScript={() => drillIntoCP1({ id: '__manual__', title: null, summary: null, ordinal: 1, coarseLevel: 1, grainLevel: null, parentId: null, pointClass: 'coarse', pointType: null, breadcrumb: null })}
-                  />
-                )}
-                {centerTab === 'scripts' && scope.level === 'cp2' && (
-                  <ScopeGridView
-                    points={scopePoints}
-                    loading={loadingScopePoints}
-                    cardLabel={labels.cp1}
-                    emptyLabel={`No ${labels.cp1.toLowerCase()}s yet`}
-                    onDrillDown={drillIntoCP1}
-                    onSkipToScript={() => drillIntoCP1({ id: '__manual__', title: null, summary: null, ordinal: 1, coarseLevel: 1, grainLevel: null, parentId: null, pointClass: 'coarse', pointType: null, breadcrumb: null })}
-                  />
-                )}
-                {centerTab === 'scripts' && scope.level === 'cp1' && (
-                  <ScriptView
-                    sources={sources}
+                {/* Upload form when no source yet */}
+                {centerTab === 'scripts' && sources.length === 0 && (
+                  <SourceUploadForm
                     sourceTitle={sourceTitle}
                     setSourceTitle={setSourceTitle}
                     sourceContent={sourceContent}
                     setSourceContent={setSourceContent}
                     uploading={uploading}
                     handleUploadSource={handleUploadSource}
-                    handleBootstrap={handleBootstrap}
-                    bootstrapping={bootstrapping}
+                  />
+                )}
+
+                {/* Level 1 — G1 scene grid */}
+                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp3' && (
+                  <SceneGridLevel
+                    points={scopePoints}
+                    loading={loadingScopePoints}
+                    source={sources[0]}
                     job={job}
                     setJob={setJob}
-                    hasSources={sources.length > 0}
+                    handleBootstrap={handleBootstrap}
+                    handleRerun={handleRerun}
+                    bootstrapping={bootstrapping}
+                    onDrillDown={drillIntoCP2}
+                  />
+                )}
+
+                {/* Level 2 — G2 beat grid for selected scene */}
+                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp2' && (
+                  <ScopeGridView
+                    points={scopePoints}
+                    loading={loadingScopePoints}
+                    cardLabel="Beat"
+                    emptyLabel="No beats yet"
+                    onDrillDown={drillIntoCP1}
+                    onViewScript={() => drillIntoCP1({ id: '__full__', title: null, summary: null, ordinal: null, coarseLevel: null, grainLevel: 2, parentId: scope.cp2Point?.id ?? null, pointClass: 'grain', pointType: 'beat', breadcrumb: null })}
+                  />
+                )}
+
+                {/* Level 3 — full prose document view */}
+                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp1' && (
+                  <ProseDocumentView
+                    sourceId={sources[0].id}
+                    scene={scope.cp2Point ?? null}
+                    source={sources[0]}
+                    job={job}
+                    setJob={setJob}
+                    handleBootstrap={handleBootstrap}
+                    handleRerun={handleRerun}
+                    bootstrapping={bootstrapping}
                     onSourceUpdate={(updated) => setSources((prev) => prev.map((s) => s.id === updated.id ? { ...s, ...updated } : s))}
                   />
                 )}
@@ -667,11 +683,29 @@ export default function Workspace() {
                     threads={threads}
                     scopePath={scopePath}
                     scopeLevel="beat"
-                    selectedNarratives={selectedNarratives}
+                    activeThread={activeThread}
+                    onActiveThreadChange={(name) => setActiveThread(name === activeThread ? null : name)}
                     playhead={playhead}
                     onPlayheadChange={setPlayhead}
                     onPointHover={setHoveredPosition}
-                    onDrillDown={(pos) => console.log('drill down to position', pos)}
+                    pointSummary={chronoPointSummary}
+                    sourceId={sources[0]?.id}
+                    onDrillDown={(pos) => {
+                      // Find the grain point at this position and fetch its detail
+                      const sourceId = sources[0]?.id
+                      if (!sourceId) return
+                      getPointsByScope(sourceId, 'grain', 1).then((pts) => {
+                        const match = pts.find((p) => p.ordinal === pos)
+                        if (match) {
+                          setChronoPointSummary({
+                            title: match.title ?? `Scene ${pos}`,
+                            summary: match.summary ?? '',
+                          })
+                        } else {
+                          setChronoPointSummary(null)
+                        }
+                      }).catch(() => setChronoPointSummary(null))
+                    }}
                   />
                 )}
                 {centerTab === 'prompts' && (
@@ -688,31 +722,94 @@ export default function Workspace() {
         <aside className="w-[220px] border-l border-[#1a1a1a] p-4 space-y-6 shrink-0 overflow-y-auto">
           {centerTab === 'chronograph' && sidebarView !== 'world' ? (
             <>
-              {/* Narratives — clickable toggles */}
+              {/* Narratives — click to set active thread (highlights in chronograph) */}
               <div>
                 <h4 className="text-sm font-medium text-gray-400 mb-3">Narratives</h4>
                 <div className="space-y-2">
                   {(threads.length > 0 ? threads : placeholderThreads).map((t) => {
-                    const active = selectedNarratives.has(t.name)
+                    const isActive = activeThread === t.name
                     return (
                       <button
                         key={t.name}
-                        onClick={() => toggleNarrative(t.name)}
-                        className="w-full px-3 py-2 rounded-lg border text-xs font-semibold text-center transition-all"
+                        onClick={() => setActiveThread(isActive ? null : t.name)}
+                        className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-semibold transition-all"
                         style={{
-                          borderColor: t.color,
-                          color: active ? '#0a0a0a' : t.color,
-                          backgroundColor: active ? t.color : 'transparent',
-                          opacity: active ? 1 : 0.45,
-                          boxShadow: active ? `0 0 10px ${t.color}88` : 'none',
+                          borderColor: isActive ? t.color : '#2a2a2a',
+                          color: isActive ? t.color : '#666',
+                          backgroundColor: isActive ? `${t.color}12` : 'transparent',
+                          boxShadow: isActive ? `0 0 8px ${t.color}40` : 'none',
                         }}
                       >
-                        {t.name}
+                        <div
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{
+                            background: t.color,
+                            boxShadow: isActive ? `0 0 5px ${t.color}` : 'none',
+                          }}
+                        />
+                        <span className="truncate text-left">{t.name}</span>
                       </button>
                     )
                   })}
                 </div>
               </div>
+
+              {/* Narrative Detail Card — shown when a thread is active */}
+              {activeThread && (() => {
+                const thread = (threads.length > 0 ? threads : placeholderThreads).find(
+                  (t) => t.name === activeThread,
+                )
+                if (!thread) return null
+                return (
+                  <div className="border border-[#2a2a2a] rounded-lg bg-[#111] p-3 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: thread.color }}
+                      />
+                      <span className="text-xs font-semibold text-white">{thread.name}</span>
+                    </div>
+                    {thread.description && (
+                      <p className="text-[11px] text-gray-400 leading-relaxed">{thread.description}</p>
+                    )}
+                    {thread.threadType && (
+                      <p className="text-[10px] text-gray-600">
+                        Type: <span className="text-gray-400">{thread.threadType}</span>
+                      </p>
+                    )}
+                    {/* Data points list */}
+                    <div>
+                      <p className="text-[10px] text-gray-600 mb-1">
+                        Events ({thread.data.length})
+                      </p>
+                      <div
+                        className="space-y-1 overflow-y-auto"
+                        style={{ maxHeight: 140 }}
+                      >
+                        {thread.data
+                          .slice()
+                          .sort((a, b) => a.position - b.position)
+                          .map((dp, i) => (
+                            <div
+                              key={i}
+                              className="flex items-center justify-between text-[11px] px-2 py-1 rounded"
+                              style={{
+                                backgroundColor:
+                                  dp.position === playhead ? `${thread.color}15` : 'transparent',
+                              }}
+                            >
+                              <span className="text-gray-300 truncate mr-2">
+                                {dp.label || `Point ${dp.position}`}
+                              </span>
+                              <span className="text-gray-600 shrink-0">{dp.intensity}</span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
+
               {/* Characters — context-aware for hovered/selected position */}
               <div>
                 <h4 className="text-sm font-medium text-gray-400 mb-1">Characters</h4>
@@ -776,6 +873,14 @@ export default function Workspace() {
         </aside>
       </div>
 
+      {/* ═══ Entity Profile Modal ═══ */}
+      {showEntityProfileModal && extractedEntities.length > 0 && (
+        <EntityProfileModal
+          entities={extractedEntities}
+          onConfirm={handleEntityConfirm}
+        />
+      )}
+
       {/* ═══ Morpheus Modal ═══ */}
       <MorpheusModal
         open={showMorpheus}
@@ -812,54 +917,49 @@ function buildScopePath(
    ════════════════════════════════════ */
 function ScopeBreadcrumb({
   scope,
-  labels,
+  projectName,
   onNavigateCP3,
   onNavigateCP2,
 }: {
   scope: ScopeState
-  labels: { cp3: string; cp2: string; cp1: string }
+  projectName: string
   onNavigateCP3: () => void
   onNavigateCP2: () => void
 }) {
+  const sceneLabel = scope.cp2Point
+    ? (scope.cp2Point.title ?? `Scene ${scope.cp2Point.ordinal ?? ''}`)
+    : null
+
   return (
-    <div className="flex items-center gap-1 text-sm font-bold flex-wrap">
+    <div className="flex items-center gap-1 text-sm font-bold flex-wrap font-mono">
+      {/* Project name — clickable if not at root */}
       {scope.level === 'cp3' ? (
-        <span className="text-white">{labels.cp3}</span>
+        <span className="text-green-400">{projectName}</span>
       ) : (
-        <button
-          onClick={onNavigateCP3}
-          className="text-green-400 hover:text-green-300 transition-colors"
-        >
-          {labels.cp3}
+        <button onClick={onNavigateCP3} className="text-green-400 hover:text-green-300 transition-colors">
+          {projectName}
         </button>
       )}
 
-      {(scope.level === 'cp2' || scope.level === 'cp1') && scope.cp2Point && (
+      {/* Scene level */}
+      {(scope.level === 'cp2' || scope.level === 'cp1') && sceneLabel && (
         <>
-          <ChevronRight className="w-3.5 h-3.5 text-gray-600 shrink-0" />
+          <span className="text-green-600">{'>'}</span>
           {scope.level === 'cp2' ? (
-            <span className="text-white">
-              {scope.cp2Point.title ?? `${labels.cp2} ${scope.cp2Point.ordinal ?? ''}`}
-            </span>
+            <span className="text-green-400">{sceneLabel}</span>
           ) : (
-            <button
-              onClick={onNavigateCP2}
-              className="text-green-400 hover:text-green-300 transition-colors"
-            >
-              {scope.cp2Point.title ?? `${labels.cp2} ${scope.cp2Point.ordinal ?? ''}`}
+            <button onClick={onNavigateCP2} className="text-green-400 hover:text-green-300 transition-colors">
+              {sceneLabel}
             </button>
           )}
         </>
       )}
 
-      {scope.level === 'cp1' && scope.cp1Point && (
+      {/* Script level */}
+      {scope.level === 'cp1' && (
         <>
-          <ChevronRight className="w-3.5 h-3.5 text-gray-600 shrink-0" />
-          <span className="text-white">
-            {scope.cp1Point.title ?? `${labels.cp1} ${scope.cp1Point.ordinal ?? ''}`}
-          </span>
-          <ChevronRight className="w-3.5 h-3.5 text-gray-600 shrink-0" />
-          <span className="text-white">Script</span>
+          <span className="text-green-600">{'>'}</span>
+          <span className="text-green-400">Script</span>
         </>
       )}
     </div>
@@ -867,7 +967,7 @@ function ScopeBreadcrumb({
 }
 
 /* ════════════════════════════════════
-   Scope Grid View (CP3 → CP2 cards, CP2 → CP1 cards)
+   Scope Grid View — Level 2 beat cards
    ════════════════════════════════════ */
 function ScopeGridView({
   points,
@@ -875,14 +975,14 @@ function ScopeGridView({
   cardLabel,
   emptyLabel,
   onDrillDown,
-  onSkipToScript,
+  onViewScript,
 }: {
   points: ScopePoint[]
   loading: boolean
   cardLabel: string
   emptyLabel: string
   onDrillDown: (point: ScopePoint) => void
-  onSkipToScript: () => void
+  onViewScript: () => void
 }) {
   if (loading) {
     return (
@@ -898,131 +998,232 @@ function ScopeGridView({
         <p className="text-gray-500 mb-1">{emptyLabel}</p>
         <p className="text-gray-700 text-sm">Run the pipeline to generate structure</p>
         <button
-          onClick={onSkipToScript}
+          onClick={onViewScript}
           className="mt-4 px-4 py-2 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg text-xs text-gray-400 hover:text-white hover:border-gray-500 transition-colors"
         >
-          Skip to Script View
+          View Script
         </button>
       </div>
     )
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-      {points.map((pt, i) => (
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {points.map((pt, i) => (
+          <button
+            key={pt.id}
+            onClick={() => onDrillDown(pt)}
+            className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4 text-left hover:border-green-600/50 hover:bg-[#141414] transition-colors group"
+          >
+            <p className="text-xs text-gray-600 mb-1 font-mono">
+              {cardLabel} {pt.ordinal ?? i + 1}
+            </p>
+            <h4 className="font-medium text-white mb-2 group-hover:text-green-400 transition-colors text-sm leading-snug">
+              {pt.title ?? `Untitled ${cardLabel}`}
+            </h4>
+            {pt.summary && (
+              <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">{pt.summary}</p>
+            )}
+          </button>
+        ))}
+      </div>
+      <div className="flex justify-center pt-2">
         <button
-          key={pt.id}
-          onClick={() => onDrillDown(pt)}
-          className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4 text-left hover:border-green-600/50 hover:bg-[#141414] transition-colors group"
+          onClick={onViewScript}
+          className="px-5 py-2 bg-green-700/20 border border-green-700/40 rounded-lg text-xs text-green-400 hover:bg-green-700/30 hover:border-green-600/60 transition-colors"
         >
-          <p className="text-xs text-gray-600 mb-1">
-            {cardLabel} {pt.ordinal ?? i + 1}
-          </p>
-          <h4 className="font-medium text-white mb-2 group-hover:text-green-400 transition-colors">
-            {pt.title ?? `Untitled ${cardLabel}`}
-          </h4>
-          {pt.summary && (
-            <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">{pt.summary}</p>
-          )}
+          View Full Script
         </button>
-      ))}
+      </div>
     </div>
   )
 }
 
 /* ════════════════════════════════════
-   Script View (center panel)
+   Scene Grid Level — Level 1 (G1 scenes + pipeline controls)
    ════════════════════════════════════ */
-function ScriptView({
-  sources,
+function SceneGridLevel({
+  points,
+  loading,
+  source,
+  job,
+  setJob,
+  handleBootstrap,
+  handleRerun,
+  bootstrapping,
+  onDrillDown,
+}: {
+  points: ScopePoint[]
+  loading: boolean
+  source: Source
+  job: Job | null
+  setJob: (j: Job | null) => void
+  handleBootstrap: () => void
+  handleRerun: (stages: RerunStage[], force?: boolean) => void
+  bootstrapping: boolean
+  onDrillDown: (point: ScopePoint) => void
+}) {
+  const [showRerunMenu, setShowRerunMenu] = useState(false)
+  const [rerunChecked, setRerunChecked] = useState<Record<RerunStage, boolean>>({
+    extract: false, enrich: false, points: false, world: false,
+    threads: false, glyphs: false, images: false, all: false,
+  })
+
+  return (
+    <div className="space-y-5">
+      {/* Pipeline controls */}
+      <div className="flex items-center justify-between py-3 px-4 bg-[#111] border border-[#2a2a2a] rounded-lg">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="text-xs text-gray-500 truncate">{source.name}</span>
+          {job && (
+            <div className="flex items-center gap-2">
+              {(job.status === 'pending' || job.status === 'running') && (
+                <Loader2 className="w-3.5 h-3.5 text-green-400 animate-spin" />
+              )}
+              {job.status === 'completed' && <CheckCircle2 className="w-3.5 h-3.5 text-green-400" />}
+              {job.status === 'failed' && <XCircle className="w-3.5 h-3.5 text-red-400" />}
+              <span className="text-xs text-gray-500 capitalize">{job.status}</span>
+              {job.stage && <span className="text-xs text-gray-700">· {job.stage}</span>}
+              {(job.status === 'completed' || job.status === 'failed') && (
+                <button onClick={() => setJob(null)} className="text-[11px] text-gray-600 hover:text-gray-400 ml-1">
+                  dismiss
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          {!job && (
+            <button
+              onClick={handleBootstrap}
+              disabled={bootstrapping}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-green-600 hover:bg-green-500 disabled:opacity-50 rounded text-xs font-medium text-white transition-colors"
+            >
+              <Play className="w-3 h-3" />
+              {bootstrapping ? 'Starting...' : 'Run Pipeline'}
+            </button>
+          )}
+          <div className="relative">
+            <button
+              onClick={() => setShowRerunMenu((v) => !v)}
+              disabled={bootstrapping}
+              className="px-2 py-1.5 bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 disabled:opacity-50 rounded text-gray-400 hover:text-white transition-colors"
+              title="Update Project"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+            {showRerunMenu && (
+              <div className="absolute right-0 top-full mt-1 w-52 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg shadow-xl z-50 p-3 space-y-1">
+                <p className="text-xs text-gray-500 font-medium mb-2">Update Project</p>
+                {([
+                  ['extract', 'Entity Extraction'],
+                  ['enrich', 'Enrichment'],
+                  ['points', 'Points'],
+                  ['world', 'World Context'],
+                  ['threads', 'Threading'],
+                  ['glyphs', 'Glyphs'],
+                  ['images', 'Image Generation'],
+                ] as [RerunStage, string][]).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 text-xs text-gray-300 hover:text-white cursor-pointer py-0.5">
+                    <input
+                      type="checkbox"
+                      checked={rerunChecked[key]}
+                      onChange={() => setRerunChecked((prev) => ({ ...prev, [key]: !prev[key] }))}
+                      className="rounded border-gray-600 bg-transparent accent-green-500"
+                    />
+                    {label}
+                  </label>
+                ))}
+                <div className="pt-2 border-t border-[#2a2a2a] mt-2">
+                  <button
+                    onClick={() => {
+                      const selected = (Object.entries(rerunChecked) as [RerunStage, boolean][])
+                        .filter(([, v]) => v)
+                        .map(([k]) => k)
+                      if (selected.length === 0) return
+                      setShowRerunMenu(false)
+                      handleRerun(selected)
+                    }}
+                    disabled={!Object.values(rerunChecked).some(Boolean)}
+                    className="w-full px-3 py-1.5 bg-green-600 hover:bg-green-500 disabled:opacity-30 rounded text-xs font-medium text-white transition-colors"
+                  >
+                    Apply Updates
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Job progress bar */}
+      {job && (job.status === 'pending' || job.status === 'running') && (
+        <div className="h-1 bg-[#1a1a1a] rounded-full overflow-hidden -mt-3">
+          <div
+            className="h-full bg-green-500 rounded-full transition-all duration-500"
+            style={{ width: `${job.progress}%` }}
+          />
+        </div>
+      )}
+
+      {/* Scene cards grid */}
+      {loading && (
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="w-5 h-5 text-green-400 animate-spin" />
+        </div>
+      )}
+
+      {!loading && points.length === 0 && (
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <p className="text-gray-500 mb-1">No scenes yet</p>
+          <p className="text-gray-700 text-sm">Run the pipeline to extract scenes</p>
+        </div>
+      )}
+
+      {!loading && points.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {points.map((pt, i) => (
+            <button
+              key={pt.id}
+              onClick={() => onDrillDown(pt)}
+              className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4 text-left hover:border-green-600/50 hover:bg-[#141414] transition-colors group"
+            >
+              <p className="text-xs text-gray-600 mb-1 font-mono">
+                Scene {pt.ordinal ?? i + 1}
+              </p>
+              <h4 className="font-medium text-white mb-2 group-hover:text-green-400 transition-colors text-sm leading-snug">
+                {pt.title ?? `Scene ${pt.ordinal ?? i + 1}`}
+              </h4>
+              {pt.summary && (
+                <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">{pt.summary}</p>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ════════════════════════════════════
+   Source Upload Form (no-source state)
+   ════════════════════════════════════ */
+function SourceUploadForm({
   sourceTitle,
   setSourceTitle,
   sourceContent,
   setSourceContent,
   uploading,
   handleUploadSource,
-  handleBootstrap,
-  bootstrapping,
-  job,
-  setJob,
-  hasSources,
-  onSourceUpdate,
 }: {
-  sources: Source[]
   sourceTitle: string
   setSourceTitle: (v: string) => void
   sourceContent: string
   setSourceContent: (v: string) => void
   uploading: boolean
   handleUploadSource: () => void
-  handleBootstrap: () => void
-  bootstrapping: boolean
-  job: Job | null
-  setJob: (j: Job | null) => void
-  hasSources: boolean
-  onSourceUpdate?: (src: Source) => void
 }) {
-  if (sources.length > 0) {
-    return (
-      <div className="flex gap-4 h-full">
-        {/* Episode Summary */}
-        <div className="w-[220px] shrink-0 flex flex-col gap-3">
-          <div className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4">
-            <p className="text-xs text-gray-500 mb-1 uppercase tracking-wider">Episode · Summary</p>
-            <p className="text-sm font-semibold text-white mb-3 leading-snug">{sources[0].name}</p>
-            <p className="text-xs text-gray-500 leading-relaxed">
-              {sources[0].rawText?.slice(0, 280)}
-              {(sources[0].rawText?.length || 0) > 280 ? '...' : ''}
-            </p>
-          </div>
-
-          {!job && (
-            <button
-              onClick={handleBootstrap}
-              disabled={bootstrapping}
-              className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500 disabled:opacity-50 rounded-lg text-sm font-medium text-white transition-colors w-full justify-center"
-            >
-              <Play className="w-4 h-4" />
-              {bootstrapping ? 'Starting...' : 'Run Bootstrap'}
-            </button>
-          )}
-
-          {job && (
-            <div className="bg-[#111] border border-[#2a2a2a] rounded-lg p-3 space-y-2">
-              <div className="flex items-center gap-2">
-                {(job.status === 'pending' || job.status === 'running') && (
-                  <Loader2 className="w-4 h-4 text-green-400 animate-spin" />
-                )}
-                {job.status === 'completed' && <CheckCircle2 className="w-4 h-4 text-green-400" />}
-                {job.status === 'failed' && <XCircle className="w-4 h-4 text-red-400" />}
-                <span className="text-xs capitalize text-gray-300">{job.status}</span>
-                {job.stage && <span className="text-xs text-gray-600">· {job.stage}</span>}
-              </div>
-              <div className="h-1 bg-[#1a1a1a] rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-green-500 rounded-full transition-all duration-500"
-                  style={{ width: `${job.progress}%` }}
-                />
-              </div>
-              {(job.status === 'completed' || job.status === 'failed') && (
-                <button
-                  onClick={() => { setJob(null); handleBootstrap() }}
-                  className="text-xs text-green-500 hover:text-green-400"
-                >
-                  Run Again
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Writer Editor */}
-        <WriterEditor source={sources[0]} onSourceUpdate={onSourceUpdate} />
-      </div>
-    )
-  }
-
-  // Upload form
   return (
     <div className="max-w-2xl mx-auto">
       <div className="bg-[#111] border border-[#2a2a2a] rounded-xl p-6">
@@ -1061,6 +1262,142 @@ function ScriptView({
           </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+/* ════════════════════════════════════
+   Prose Document View — Level 3 (full scene script)
+   ════════════════════════════════════ */
+function ProseDocumentView({
+  sourceId,
+  scene,
+  source,
+  job,
+  setJob,
+  handleBootstrap,
+  handleRerun,
+  bootstrapping,
+  onSourceUpdate,
+}: {
+  sourceId: string
+  scene: ScopePoint | null
+  source: Source
+  job: Job | null
+  setJob: (j: Job | null) => void
+  handleBootstrap: () => void
+  handleRerun: (stages: RerunStage[], force?: boolean) => void
+  bootstrapping: boolean
+  onSourceUpdate?: (src: Source) => void
+}) {
+  const [beats, setBeats] = useState<ScopePoint[]>([])
+  const [loading, setLoading] = useState(false)
+  const [showEditor, setShowEditor] = useState(false)
+
+  useEffect(() => {
+    if (!scene || scene.id === '__full__') { setBeats([]); return }
+    setLoading(true)
+    getPointsByScope(sourceId, 'grain', 2, scene.id)
+      .then((pts) => setBeats(pts.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))))
+      .catch(() => setBeats([]))
+      .finally(() => setLoading(false))
+  }, [sourceId, scene?.id])
+
+  if (showEditor) {
+    return (
+      <div className="flex flex-col h-full gap-3">
+        <button
+          onClick={() => setShowEditor(false)}
+          className="self-start text-xs text-green-400 hover:text-green-300 transition-colors"
+        >
+          ← Back to Script
+        </button>
+        <WriterEditor source={source} onSourceUpdate={onSourceUpdate} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto w-full">
+      {/* Header bar */}
+      <div className="flex items-center justify-between mb-6 pb-4 border-b border-[#1a1a1a]">
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-gray-600 font-mono">{source.name}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          {job && (job.status === 'pending' || job.status === 'running') && (
+            <div className="flex items-center gap-1.5 text-xs text-gray-500">
+              <Loader2 className="w-3 h-3 text-green-400 animate-spin" />
+              <span>{job.stage ?? job.status}</span>
+            </div>
+          )}
+          {job && job.status === 'completed' && (
+            <button onClick={() => setJob(null)} className="text-xs text-green-600 hover:text-green-400 transition-colors">
+              Pipeline done ✓
+            </button>
+          )}
+          {!job && (
+            <button
+              onClick={handleBootstrap}
+              disabled={bootstrapping}
+              className="flex items-center gap-1 px-2.5 py-1 bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 rounded text-xs text-gray-500 hover:text-white transition-colors disabled:opacity-50"
+            >
+              <Play className="w-3 h-3" />
+              Pipeline
+            </button>
+          )}
+          <button
+            onClick={() => setShowEditor(true)}
+            className="flex items-center gap-1 px-2.5 py-1 bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 rounded text-xs text-gray-500 hover:text-white transition-colors"
+          >
+            <Edit3 className="w-3 h-3" />
+            Edit Source
+          </button>
+        </div>
+      </div>
+
+      {/* Scene divider */}
+      {scene && scene.id !== '__full__' && (
+        <div className="my-6 flex items-center gap-4">
+          <div className="flex-1 h-px bg-[#2a2a2a]" />
+          <span className="text-xs text-gray-500 font-mono tracking-widest shrink-0">
+            {'//r ─── Scene '}{scene.ordinal ?? ''}{scene.title ? ` — ${scene.title}` : ' ───────'}
+          </span>
+          <div className="flex-1 h-px bg-[#2a2a2a]" />
+        </div>
+      )}
+
+      {loading && (
+        <div className="flex items-center justify-center py-16">
+          <Loader2 className="w-5 h-5 text-green-400 animate-spin" />
+        </div>
+      )}
+
+      {!loading && beats.length === 0 && (
+        <div className="text-center py-16">
+          <p className="text-gray-600 text-sm">No beats for this scene yet.</p>
+          <p className="text-gray-700 text-xs mt-1">Run the pipeline to extract story structure.</p>
+        </div>
+      )}
+
+      {/* Beats stacked as prose */}
+      {!loading && beats.map((beat) => (
+        <div key={beat.id} className="mb-8">
+          {beat.title && (
+            <p className="text-[11px] text-red-400/60 font-mono mb-2 leading-none">
+              {'[[= '}{beat.title}{' ]]'}
+            </p>
+          )}
+          {beat.summary && (
+            <div className="text-[13px] text-gray-300 leading-7 font-mono">
+              {beat.summary.split('\n').map((line, li) => renderScriptLine(line, li))}
+            </div>
+          )}
+          {!beat.summary && (
+            <p className="text-[13px] text-gray-600 italic font-mono">— no prose yet —</p>
+          )}
+        </div>
+      ))}
     </div>
   )
 }
@@ -1331,6 +1668,9 @@ function WorldView({
   worldContext,
   scenePoints,
   projectName,
+  project,
+  onProjectTypeChange,
+  onMediaStyleChange,
 }: {
   entities: Entity[]
   entityGroups: Record<string, Entity[]>
@@ -1344,6 +1684,9 @@ function WorldView({
   worldContext: WorldContext | null
   scenePoints: ScopePoint[]
   projectName: string
+  project: Project | null
+  onProjectTypeChange: (type: ProjectType) => void
+  onMediaStyleChange: (style: string) => void
 }) {
   const isEntityTab = ENTITY_TABS.includes(worldSubTab)
   // entity type key = tab name without trailing 's' (characters→character, etc.)
@@ -1430,7 +1773,13 @@ function WorldView({
       <div className="flex-1 overflow-y-auto p-6">
         {/* World entity view */}
         {worldSubTab === 'world' && (
-          <WorldEntityView worldContext={worldContext} projectName={projectName} />
+          <WorldEntityView
+            worldContext={worldContext}
+            projectName={projectName}
+            project={project}
+            onProjectTypeChange={onProjectTypeChange}
+            onMediaStyleChange={onMediaStyleChange}
+          />
         )}
 
         {/* World-level analysis tabs */}
@@ -1450,21 +1799,37 @@ function WorldView({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {currentEntities.map((e) => (
-                <button
-                  key={e.id}
-                  onClick={() => setSelectedEntityId(e.id)}
-                  className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4 text-left hover:border-gray-600 transition-colors"
-                >
-                  <h4 className="font-medium text-white mb-1">{e.name}</h4>
-                  <span className={`text-xs capitalize ${entityTagColors[e.entityType]?.split(' ')[1] || 'text-gray-500'}`}>
-                    {e.entityType}
-                  </span>
-                  <p className="text-xs text-gray-500 mt-1">
-                    {e.mentionCount} mention{e.mentionCount !== 1 ? 's' : ''}
-                  </p>
-                </button>
-              ))}
+              {currentEntities.map((e) => {
+                const profileImg = e.images?.find((img) => img.imageType === 'profile')
+                return (
+                  <button
+                    key={e.id}
+                    onClick={() => setSelectedEntityId(e.id)}
+                    className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4 text-left hover:border-gray-600 transition-colors flex items-start gap-3"
+                  >
+                    {profileImg ? (
+                      <img
+                        src={profileImg.imageUrl}
+                        alt={e.name}
+                        className="w-10 h-10 rounded-md object-cover shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-md bg-[#1a1a1a] border border-[#2a2a2a] shrink-0 flex items-center justify-center">
+                        <span className="text-sm text-gray-600">{e.name[0]?.toUpperCase()}</span>
+                      </div>
+                    )}
+                    <div>
+                      <h4 className="font-medium text-white mb-1">{e.name}</h4>
+                      <span className={`text-xs capitalize ${entityTagColors[e.entityType]?.split(' ')[1] || 'text-gray-500'}`}>
+                        {e.entityType}
+                      </span>
+                      <p className="text-xs text-gray-500 mt-1">
+                        {e.mentionCount} mention{e.mentionCount !== 1 ? 's' : ''}
+                      </p>
+                    </div>
+                  </button>
+                )
+              })}
             </div>
           )
         )}
@@ -1498,6 +1863,7 @@ const KNOWN_KEYS = new Set([
 function EntityDetail({ entity }: { entity: Entity }) {
   const fields = entity.fieldsRecord || entity.fields || {}
   const isCharacter = entity.entityType === 'character'
+  const profileImg = entity.images?.find((img) => img.imageType === 'profile')
 
   // For characters: always show canonical sections, fill from fields
   const charSections = isCharacter
@@ -1522,10 +1888,18 @@ function EntityDetail({ entity }: { entity: Entity }) {
   return (
     <div className="max-w-3xl">
       <div className="flex items-start gap-6 mb-8">
-        {/* Avatar placeholder */}
-        <div className="w-24 h-28 rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] shrink-0 flex items-center justify-center">
-          <span className="text-3xl text-gray-600">{entity.name[0]?.toUpperCase()}</span>
-        </div>
+        {/* Avatar */}
+        {profileImg ? (
+          <img
+            src={profileImg.imageUrl}
+            alt={entity.name}
+            className="w-24 h-28 rounded-lg object-cover shrink-0 border border-[#2a2a2a]"
+          />
+        ) : (
+          <div className="w-24 h-28 rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] shrink-0 flex items-center justify-center">
+            <span className="text-3xl text-gray-600">{entity.name[0]?.toUpperCase()}</span>
+          </div>
+        )}
         <div className="flex-1">
           <div className="flex items-center justify-between mb-2">
             <h2 className="text-2xl font-bold text-white">{entity.name}</h2>
@@ -1576,7 +1950,19 @@ function EntitySection({ label, value }: { label: string; value: string }) {
 /* ════════════════════════════════════
    World Entity View (world tab)
    ════════════════════════════════════ */
-function WorldEntityView({ worldContext, projectName }: { worldContext: WorldContext | null; projectName: string }) {
+function WorldEntityView({
+  worldContext,
+  projectName,
+  project,
+  onProjectTypeChange,
+  onMediaStyleChange,
+}: {
+  worldContext: WorldContext | null
+  projectName: string
+  project: Project | null
+  onProjectTypeChange: (type: ProjectType) => void
+  onMediaStyleChange: (style: string) => void
+}) {
   const hasData = !!(worldContext?.era || worldContext?.culture || worldContext?.mood)
 
   const sections = [
@@ -1624,38 +2010,186 @@ function WorldEntityView({ worldContext, projectName }: { worldContext: WorldCon
   ]
 
   return (
-    <div className="max-w-3xl">
-      <div className="flex items-start gap-6 mb-8">
-        <div className="w-24 h-28 rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] shrink-0 flex items-center justify-center">
-          <span className="text-3xl text-gray-600">W</span>
+    <div className="flex gap-6 max-w-5xl">
+      {/* ── Left: world context ── */}
+      <div className="flex-1 min-w-0">
+        <div className="flex items-start gap-6 mb-8">
+          <div className="w-24 h-28 rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] shrink-0 flex items-center justify-center">
+            <span className="text-3xl text-gray-600">W</span>
+          </div>
+          <div className="flex-1">
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="text-2xl font-bold text-white">{projectName}</h2>
+              <span className={`px-3 py-1 rounded-md text-xs font-medium ${hasData ? 'bg-green-600 text-white' : 'bg-orange-700/80 text-orange-200'}`}>
+                {hasData ? 'Saved' : 'Unfinished'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button className="px-2 py-1 text-[10px] border border-[#333] rounded text-gray-500 hover:text-white transition-colors">Upload</button>
+              <button className="px-2 py-1 text-[10px] border border-[#333] rounded text-gray-500 hover:text-white transition-colors">Generate</button>
+            </div>
+          </div>
         </div>
-        <div className="flex-1">
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="text-2xl font-bold text-white">{projectName}</h2>
-            <span className={`px-3 py-1 rounded-md text-xs font-medium ${hasData ? 'bg-green-600 text-white' : 'bg-orange-700/80 text-orange-200'}`}>
-              {hasData ? 'Saved' : 'Unfinished'}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button className="px-2 py-1 text-[10px] border border-[#333] rounded text-gray-500 hover:text-white transition-colors">Upload</button>
-            <button className="px-2 py-1 text-[10px] border border-[#333] rounded text-gray-500 hover:text-white transition-colors">Generate</button>
-            <select className="bg-[#111] border border-[#333] rounded text-[10px] text-gray-500 px-2 py-1 focus:outline-none">
-              <option>Live Action</option>
-              <option>Animation</option>
-              <option>Comic</option>
-            </select>
-          </div>
+
+        <div className="space-y-6">
+          {sections.map((section) => {
+            const content = section.fields
+              .filter((f) => f.val)
+              .map((f) => `${f.key}: ${f.val}`)
+              .join('\n')
+            return <EntitySection key={section.label} label={section.label} value={content} />
+          })}
         </div>
       </div>
 
-      <div className="space-y-6">
-        {sections.map((section) => {
-          const content = section.fields
-            .filter((f) => f.val)
-            .map((f) => `${f.key}: ${f.val}`)
-            .join('\n')
-          return <EntitySection key={section.label} label={section.label} value={content} />
-        })}
+      {/* ── Right: World Settings panel ── */}
+      <WorldSettingsPanel
+        project={project}
+        onProjectTypeChange={onProjectTypeChange}
+        onMediaStyleChange={onMediaStyleChange}
+      />
+    </div>
+  )
+}
+
+/* ════════════════════════════════════
+   World Settings Panel
+   ════════════════════════════════════ */
+
+const PROJECT_TYPE_OPTIONS: { value: ProjectType; label: string }[] = [
+  { value: 'series', label: 'Series' },
+  { value: 'feature', label: 'Feature' },
+  { value: 'short_film', label: 'Short Film' },
+  { value: 'comic_book', label: 'Comic Book' },
+  { value: 'novel', label: 'Novel' },
+]
+
+const MEDIA_STYLE_OPTIONS: Array<{
+  value: string
+  label: string
+  children?: { value: string; label: string }[]
+}> = [
+  { value: 'live_action', label: 'Live Action' },
+  {
+    value: 'anime',
+    label: 'Anime',
+    children: [
+      { value: 'anime_hand_drawn', label: 'Hand Drawn' },
+      { value: 'anime_modern', label: 'Modern' },
+      { value: 'anime_stylized', label: 'Stylized' },
+    ],
+  },
+  { value: '2d_animation', label: '2D Animation' },
+  { value: '3d_animation', label: '3D Animation' },
+  { value: 'unreal_render', label: 'Unreal Render' },
+  { value: 'mixed_reality', label: 'Mixed Reality' },
+]
+
+const ANIME_VALUES = new Set(['anime_hand_drawn', 'anime_modern', 'anime_stylized'])
+
+function WorldSettingsPanel({
+  project,
+  onProjectTypeChange,
+  onMediaStyleChange,
+}: {
+  project: Project | null
+  onProjectTypeChange: (type: ProjectType) => void
+  onMediaStyleChange: (style: string) => void
+}) {
+  const currentType = project?.projectType ?? 'series'
+  const currentStyle = project?.mediaStyle ?? 'live_action'
+  const [animeExpanded, setAnimeExpanded] = useState(ANIME_VALUES.has(currentStyle))
+
+  const isAnimeActive = ANIME_VALUES.has(currentStyle)
+
+  function handleStyleClick(value: string, hasChildren?: boolean) {
+    if (hasChildren) {
+      setAnimeExpanded((prev) => !prev)
+      // If no sub-option selected yet, select first child
+      if (!ANIME_VALUES.has(currentStyle)) {
+        onMediaStyleChange('anime_hand_drawn')
+      }
+    } else {
+      if (ANIME_VALUES.has(value) || value === 'anime') return // handled by children
+      setAnimeExpanded(false)
+      onMediaStyleChange(value)
+    }
+  }
+
+  return (
+    <div className="w-64 shrink-0 space-y-5">
+      {/* Project Type */}
+      <div className="bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg p-4">
+        <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-3">Project Type</p>
+        <div className="flex flex-wrap gap-1.5">
+          {PROJECT_TYPE_OPTIONS.map((opt) => {
+            const active = currentType === opt.value
+            return (
+              <button
+                key={opt.value}
+                onClick={() => onProjectTypeChange(opt.value)}
+                className={`px-2.5 py-1 rounded-full border text-[11px] font-medium transition-all ${
+                  active
+                    ? 'border-green-500 text-green-400 bg-green-600/10 shadow-[0_0_8px_rgba(34,197,94,0.3)]'
+                    : 'border-[#2a2a2a] text-gray-500 hover:border-gray-500 hover:text-gray-300'
+                }`}
+              >
+                {opt.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Media Style */}
+      <div className="bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg p-4">
+        <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-3">Media Style</p>
+        <div className="flex flex-col gap-1.5">
+          {MEDIA_STYLE_OPTIONS.map((opt) => {
+            const isAnimeGroup = !!opt.children
+            const active = isAnimeGroup ? isAnimeActive : currentStyle === opt.value
+            return (
+              <div key={opt.value}>
+                <button
+                  onClick={() => handleStyleClick(opt.value, isAnimeGroup)}
+                  className={`w-full flex items-center justify-between px-2.5 py-1 rounded-full border text-[11px] font-medium transition-all ${
+                    active
+                      ? 'border-green-500 text-green-400 bg-green-600/10 shadow-[0_0_8px_rgba(34,197,94,0.3)]'
+                      : 'border-[#2a2a2a] text-gray-500 hover:border-gray-500 hover:text-gray-300'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {isAnimeGroup && (
+                    animeExpanded
+                      ? <ChevronDown className="w-3 h-3" />
+                      : <ChevronRight className="w-3 h-3" />
+                  )}
+                </button>
+                {/* Anime sub-options */}
+                {isAnimeGroup && animeExpanded && (
+                  <div className="ml-3 mt-1 flex flex-col gap-1">
+                    {opt.children!.map((child) => {
+                      const childActive = currentStyle === child.value
+                      return (
+                        <button
+                          key={child.value}
+                          onClick={() => onMediaStyleChange(child.value)}
+                          className={`px-2.5 py-1 rounded-full border text-[11px] font-medium transition-all text-left ${
+                            childActive
+                              ? 'border-green-500 text-green-400 bg-green-600/10 shadow-[0_0_8px_rgba(34,197,94,0.3)]'
+                              : 'border-[#2a2a2a] text-gray-500 hover:border-gray-500 hover:text-gray-300'
+                          }`}
+                        >
+                          {child.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
       </div>
     </div>
   )

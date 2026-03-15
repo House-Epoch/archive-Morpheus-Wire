@@ -287,3 +287,21 @@ export interface IngestResult {
   counts: Record<string, number>;
   ids: Record<string, number[]>;
 }
+
+// ─── Behavior Signal Types ─────────────────────────────────────────────────────
+
+export interface BehaviorHints {
+  dialogueCount: number;
+  actionSubject: number;    // 'Name verbed' — character as agent
+  passiveContext: number;   // 'the Name was/grew/stood' — location/object signal
+  possessiveLinks: number;  // 'Name's thing' — ownership
+  headerPresence: number;   // appears in INT./EXT. slug lines — location signal
+}
+
+export interface BehaviorEdge {
+  source: string;
+  target: string;
+  edgeType: 'possession' | 'contains' | 'action' | 'dialogue' | 'co-occurrence';
+  weight: number;
+  evidence: string[];
+}

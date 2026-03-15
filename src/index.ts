@@ -17,8 +17,11 @@ import { pointRoutes } from './routes/points.js';
 import { chronographRoutes } from './routes/chronograph.js';
 import { worldRoutes } from './routes/world.js';
 import { imageRoutes } from './routes/images.js';
+import { imageStorageRoutes } from './routes/image-storage.js';
+import { imageGenRoutes } from './routes/image-gen.js';
 import { coverageStatsRoutes } from './routes/coverage-stats.js';
 import { startWorkers, shutdownWorkers } from './jobs/queue.js';
+import { ensureBuckets } from './services/image-storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -78,6 +81,8 @@ async function main() {
   await app.register(chronographRoutes);
   await app.register(worldRoutes);
   await app.register(imageRoutes);
+  await app.register(imageStorageRoutes);
+  await app.register(imageGenRoutes);
   await app.register(coverageStatsRoutes);
 
   // --- Agent test routes (dev/test only) ---
@@ -85,6 +90,14 @@ async function main() {
     const { agentTestRoutes } = await import('./routes/agent-test.js');
     await app.register(agentTestRoutes);
     app.log.info('Agent test routes registered at /agent-test/*');
+  }
+
+  // --- Ensure Supabase storage buckets ---
+
+  try {
+    await ensureBuckets();
+  } catch (err) {
+    app.log.warn('Could not initialize Supabase storage buckets: %s', err);
   }
 
   // --- Start BullMQ workers ---

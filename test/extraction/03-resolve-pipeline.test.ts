@@ -12,12 +12,12 @@ import { dirname, join } from 'path';
 
 import {
   runResolve,
-} from '../../src/pipeline/resolve-pipeline.js';
+} from '../../src/context_engine/extraction/resolve-pipeline.js';
 import type {
   EntityCandidate,
   ScoredEntity,
   ResolveResult,
-} from '../../src/pipeline/resolve-pipeline.js';
+} from '../../src/context_engine/types.js';
 
 // ─── Fixture ──────────────────────────────────────────────────────────────────
 

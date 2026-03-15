@@ -535,10 +535,10 @@ export class EntityEnricher {
         }),
       );
       for (const [name, result] of results) {
-        // Cap each field at ~200 tokens (~800 chars) for initial pass
+        // Cap each field at ~150 tokens (~600 chars) for initial pass
         const capped: Record<string, string> = {};
         for (const [k, v] of Object.entries(result)) {
-          capped[k] = typeof v === 'string' && v.length > 800 ? v.slice(0, 800) : v;
+          capped[k] = typeof v === 'string' && v.length > 600 ? v.slice(0, 600) : v;
         }
         fields[name] = capped;
       }

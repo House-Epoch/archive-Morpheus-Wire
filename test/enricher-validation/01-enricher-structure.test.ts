@@ -18,8 +18,9 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { EntityEnricher, EnrichedEntity } from '../../src/pipeline/entity-enricher.js';
-import { parseScriptAuto } from '../../src/pipeline/scene-parser.js';
+import { EntityEnricher } from '../../src/context_engine/enrichment/entity-enricher.js';
+import type { EnrichedEntity } from '../../src/context_engine/types.js';
+import { parseScriptAuto } from '../../src/context_engine/extraction/scene-parser.js';
 
 // ─── Paths ────────────────────────────────────────────────────────────────────
 

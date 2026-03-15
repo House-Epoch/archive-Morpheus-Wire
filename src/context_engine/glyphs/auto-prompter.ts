@@ -10,9 +10,43 @@
  * and the prompt assembly logic.
  */
 
-import { MEDIA_PRESET } from './library.js';
+import { eq, inArray } from 'drizzle-orm';
+import { PROMPT_SUFFIX } from './library.js';
 import { CompositionEngine } from '../structure/composition-engine.js';
 import type { SceneFrame as CanonicalSceneFrame } from '../types.js';
+import {
+  pointGlyphs as pointGlyphsSchema,
+  entityGlyphs as entityGlyphsSchema,
+  points as pointsSchema,
+} from '../../db/schema.js';
+import type { db as _dbRef } from '../../db/index.js';
+
+type Db = typeof _dbRef;
+
+// ═══════════════════════════════════════════════════════════════════════
+// MEDIA STYLE PRESETS — map media_style value to prompt prefix
+// Replaces the single MEDIA_PRESET constant when project has a style set
+// ═══════════════════════════════════════════════════════════════════════
+
+export const MEDIA_STYLE_PRESETS: Record<string, string> = {
+  live_action: 'live action, cinematic compositional blocking for feature film television direction, large format film quality and grain',
+  anime_hand_drawn: 'anime, classic hand drawn style',
+  anime_modern: 'anime, modern cel shading, computer animated studio production',
+  anime_stylized: 'Japanese animation style, expressive, anime, exaggerated line work, and visuals',
+  '2d_animation': 'Traditional hand-drawn animation aesthetic, clean line art, fluid motion implied, painterly backgrounds, character design with appealing shapes, warm color palette, storybook quality',
+  '3d_animation': 'Modern 3D CGI rendering, smooth subsurface scattering on skin, stylized but grounded character design, ambient occlusion, global illumination, cinematic camera angles',
+  unreal_render: 'Unreal Engine 5 render, ray tracing, nanite geometry, photorealistic CGI, cinematic lighting, game-engine quality',
+  mixed_reality: 'Hybrid visual style blending multiple mediums, creative compositing, artistic interpretation of reality, unique aesthetic fusion',
+};
+
+/**
+ * Resolve the media type prompt prefix for a given style key.
+ * Replaces the static MEDIA_PRESET insertion with a dynamic lookup.
+ */
+export function set_media_type(style?: string | null): string {
+  if (!style) return MEDIA_STYLE_PRESETS.live_action;
+  return MEDIA_STYLE_PRESETS[style] ?? MEDIA_STYLE_PRESETS.live_action;
+}
 
 // ═══════════════════════════════════════════════════════════════════════
 // GLYPH LOOKUP TABLES — keyword value -> glyph ID
@@ -804,6 +838,7 @@ export function buildFramePrompt(
   scene: SceneFrame,
   entityFields: Record<string, EntityFields>,
   frameIndex: number = 0,
+  mediaStyle?: string,
   scenes?: SceneFrame[],
   sceneIndex?: number,
 ): FramePromptResult {
@@ -1026,7 +1061,8 @@ export function buildFramePrompt(
 
   // ── Build prompt string with scope operators
   const glyphString = uniqueGlyphs.join(' \u2227 ');
-  const prompt = `${MEDIA_PRESET}\n\u25C9 scene:: ${glyphString} \u21D2 \u25C8Pi`;
+  const mediaPrefix = set_media_type(mediaStyle);
+  const prompt = `${mediaPrefix}\n\u25C9 scene:: ${glyphString} \u21D2 \u25C8Pi` + PROMPT_SUFFIX;
 
   return {
     frameNumber: frameIndex + 1,
@@ -1038,4 +1074,177 @@ export function buildFramePrompt(
     glyphCount: uniqueGlyphs.length,
     glyphsUsed: uniqueGlyphs,
   };
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// DB-BACKED FRAME PROMPT BUILDER
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * Build a frame prompt by loading glyphs directly from the database.
+ *
+ * Assembly:
+ *   1. pointGlyphs for pointId (most specific)
+ *   2. Walk points.parentId chain → accumulate parent pointGlyphs (inherited)
+ *   3. entityGlyphs for each entityId (character/entity characteristics)
+ *   4. Deduplicate preserving first-occurrence order
+ *   5. Assemble: MEDIA_PRESET + glyph chain + PROMPT_SUFFIX
+ */
+export async function buildFramePromptFromDB(
+  pointId: string,
+  entityIds: string[],
+  db: Db,
+  frameIndex: number = 0,
+  mediaStyle?: string,
+): Promise<FramePromptResult> {
+  // Load glyphs for the current point
+  const pointGlyphRows = await db
+    .select({ glyphId: pointGlyphsSchema.glyphId })
+    .from(pointGlyphsSchema)
+    .where(eq(pointGlyphsSchema.pointId, pointId));
+
+  // Walk parent chain to collect inherited glyphs
+  const parentGlyphs: string[] = [];
+  const visited = new Set<string>([pointId]);
+  let currentId: string | null = pointId;
+
+  while (currentId) {
+    const ptRows: Array<{ parentId: string | null }> = await db
+      .select({ parentId: pointsSchema.parentId })
+      .from(pointsSchema)
+      .where(eq(pointsSchema.id, currentId))
+      .limit(1);
+
+    const parentId: string | null = ptRows[0]?.parentId ?? null;
+    if (!parentId || visited.has(parentId)) break;
+    visited.add(parentId);
+
+    const parentRows = await db
+      .select({ glyphId: pointGlyphsSchema.glyphId })
+      .from(pointGlyphsSchema)
+      .where(eq(pointGlyphsSchema.pointId, parentId));
+
+    for (const row of parentRows) {
+      if (row.glyphId) parentGlyphs.push(row.glyphId);
+    }
+    currentId = parentId;
+  }
+
+  // Load entity glyphs for all provided entity IDs
+  const entityGlyphRows = entityIds.length > 0
+    ? await db
+        .select({ glyphId: entityGlyphsSchema.glyphId })
+        .from(entityGlyphsSchema)
+        .where(inArray(entityGlyphsSchema.entityId, entityIds))
+    : [];
+
+  // Combine: current point → parent chain → entity glyphs
+  const raw = [
+    ...pointGlyphRows.map(r => r.glyphId),
+    ...parentGlyphs,
+    ...entityGlyphRows.map(r => r.glyphId),
+  ].filter((g): g is string => Boolean(g));
+
+  // Deduplicate preserving first-occurrence (domain) order
+  const seen = new Set<string>();
+  const glyphs: string[] = [];
+  for (const g of raw) {
+    if (!seen.has(g)) {
+      seen.add(g);
+      glyphs.push(g);
+    }
+  }
+
+  const glyphString = glyphs.join(' \u2227 ');
+  const mediaPrefix = set_media_type(mediaStyle);
+  const prompt = `${mediaPrefix}\n\u25C9 scene:: ${glyphString} \u21D2 \u25C8Pi` + PROMPT_SUFFIX;
+
+  return {
+    frameNumber: frameIndex + 1,
+    prompt,
+    characters: [],
+    location: '',
+    mood: '',
+    composition: '',
+    glyphCount: glyphs.length,
+    glyphsUsed: glyphs,
+  };
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════
+// NATURAL LANGUAGE WEIGHT ENHANCER
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * Enhance a prompt by inserting natural language weighted terms before the
+ * glyph chain. Extracts mood and action keywords from the scene, wraps
+ * controlling terms with SD-style attention weights, and inserts them
+ * between the MEDIA_PRESET header and the ◉ scene:: line.
+ *
+ * Output format:
+ *   MEDIA_PRESET
+ *   (primary term:1.3), (secondary term:1.2),
+ *   ◉ scene:: [glyphs] ⇒ ◈Pi
+ *   PROMPT_SUFFIX
+ */
+export function enhancePromptWeights(prompt: string, scene: SceneFrame): string {
+  const allText = scene.actionDescription + ' ' +
+    scene.dialogueLines.map(dl => dl.text).join(' ');
+  const lower = allText.toLowerCase();
+
+  const terms: Array<{ term: string; weight: number }> = [];
+
+  // Primary mood at highest weight
+  const primaryMood = scene.moodKeywords[0];
+
+  // Look for a scene event to build a compound term
+  const matchedEvent = Object.keys(SCENE_EVENT_KEYWORDS).find(kw => lower.includes(kw));
+
+  if (matchedEvent && primaryMood) {
+    terms.push({ term: `${primaryMood} ${matchedEvent}`, weight: 1.3 });
+  } else if (matchedEvent) {
+    terms.push({ term: matchedEvent, weight: 1.3 });
+  } else if (primaryMood) {
+    terms.push({ term: primaryMood, weight: 1.3 });
+  }
+
+  // Secondary mood keyword
+  const secondaryMood = scene.moodKeywords[1];
+  if (secondaryMood) {
+    terms.push({ term: secondaryMood, weight: 1.2 });
+  }
+
+  // Key action verb from scene text
+  const matchedAction = Object.keys(ACTION_KEYWORDS).find(kw => lower.includes(kw));
+  if (matchedAction) {
+    terms.push({ term: matchedAction, weight: 1.2 });
+  }
+
+  // Dynamics (body language / relational emphasis)
+  const matchedDyn = Object.keys(DYNAMICS_KEYWORDS).find(kw => lower.includes(kw));
+  if (matchedDyn) {
+    terms.push({ term: matchedDyn, weight: 1.2 });
+  }
+
+  // Emotional state
+  const matchedEmotion = Object.keys(DY_EMOTION_KEYWORDS).find(kw => lower.includes(kw));
+  if (matchedEmotion) {
+    terms.push({ term: matchedEmotion, weight: 1.2 });
+  }
+
+  // Cap at 5 terms (~10-15 words total)
+  const finalTerms = terms.slice(0, 5);
+  if (finalTerms.length === 0) return prompt;
+
+  const weightPhrase = finalTerms
+    .map(({ term, weight }) => `(${term}:${weight})`)
+    .join(', ');
+
+  // Insert BEFORE the ◉ scene:: line (between \n and ◉)
+  return prompt.replace(
+    /\n(\u25C9 scene::)/,
+    `\n${weightPhrase},\n$1`,
+  );
 }

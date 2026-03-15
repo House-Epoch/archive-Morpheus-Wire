@@ -22,7 +22,7 @@ import {
   MATERIAL_MAP, COLOR_GLYPH, ERA_GLYPH, SPATIAL_POSITION_MAP, SPATIAL_FOCAL_MAP,
   NARRATIVE_BEAT_MAP,
 } from '../glyphs/auto-prompter.js';
-import { MEDIA_PRESET } from '../glyphs/library.js';
+import { MEDIA_PRESET, PROMPT_SUFFIX } from '../glyphs/library.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // VALID TYPES
@@ -520,7 +520,7 @@ export class PointEngine {
     }
 
     const glyphString = unique.join(' \u2227 ');
-    return `${MEDIA_PRESET}\n\u25C9 frame:: ${glyphString} \u21D2 \u25C8Pi`;
+    return `${MEDIA_PRESET}\n\u25C9 frame:: ${glyphString} \u21D2 \u25C8Pi` + PROMPT_SUFFIX;
   }
 
   /**
@@ -539,7 +539,7 @@ export class PointEngine {
       return `${MEDIA_PRESET}\n\u25C9 scene:: [no glyphs mapped]`;
     }
     const glyphString = glyphs.join(' \u2227 ');
-    return `${MEDIA_PRESET}\n\u25C9 scene:: ${glyphString} \u21D2 \u25C8Pi`;
+    return `${MEDIA_PRESET}\n\u25C9 scene:: ${glyphString} \u21D2 \u25C8Pi` + PROMPT_SUFFIX;
   }
 
   private findFirstFrame(pointId: number): number | null {

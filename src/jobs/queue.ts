@@ -1,5 +1,5 @@
 import { Queue, Worker, type Job as BullJob } from 'bullmq';
-import { handleBootstrap, handleBootstrapPhase1, handleBootstrapPhase2 } from './bootstrap.js';
+import { handleBootstrap, handleBootstrapPhase1, handleBootstrapPhase2, handleRerun } from './bootstrap.js';
 
 function getRedisOpts() {
   const url = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -45,6 +45,9 @@ export function startWorkers(): void {
         case 'bootstrap-phase2':
           console.log('[Worker] → Routing to handleBootstrapPhase2');
           return handleBootstrapPhase2(job);
+        case 'rerun':
+          console.log('[Worker] → Routing to handleRerun');
+          return handleRerun(job);
         default:
           console.warn(`[Worker] → WARNING: Unknown job name "${job.name}", falling back to legacy handleBootstrap`);
           return handleBootstrap(job);

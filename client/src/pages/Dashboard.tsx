@@ -229,6 +229,13 @@ export default function Dashboard() {
                       className="group relative w-[180px] h-[260px] rounded-lg overflow-hidden bg-gradient-to-b from-gray-800 to-gray-900 border border-[#2a2a2a] hover:border-gray-600 transition-all hover:scale-[1.03] cursor-pointer"
                       onClick={() => navigate(`/project/${p.id}`)}
                     >
+                      {p.coverImageUrl && (
+                        <img
+                          src={p.coverImageUrl}
+                          alt={p.name}
+                          className="absolute inset-0 w-full h-full object-cover"
+                        />
+                      )}
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
                       <div className="absolute bottom-0 left-0 right-0 p-3">
                         <p className="text-sm font-medium text-white truncate">{p.name}</p>

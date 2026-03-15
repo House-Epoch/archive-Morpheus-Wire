@@ -67,6 +67,9 @@ export function getScopeLabels(projectType: ProjectType): { cp3: string; cp2: st
   const map: Record<ProjectType, { cp3: string; cp2: string; cp1: string }> = {
     series: { cp3: 'Series', cp2: 'Season', cp1: 'Episode' },
     feature: { cp3: 'Feature', cp2: 'Act', cp1: 'Sequence' },
+    short_film: { cp3: 'Short Film', cp2: 'Act', cp1: 'Sequence' },
+    comic_book: { cp3: 'Comic Book', cp2: 'Issue', cp1: 'Page' },
+    novel: { cp3: 'Novel', cp2: 'Chapter', cp1: 'Section' },
     book: { cp3: 'Book', cp2: 'Chapter', cp1: 'Panel' },
   }
   return map[projectType] ?? map.series
@@ -80,6 +83,13 @@ export function updateProjectType(projectId: string, projectType: ProjectType) {
   return request<Project>(`/projects/${projectId}`, {
     method: 'PATCH',
     body: JSON.stringify({ projectType }),
+  })
+}
+
+export function updateProjectMediaStyle(projectId: string, mediaStyle: string) {
+  return request<Project>(`/projects/${projectId}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ mediaStyle }),
   })
 }
 
@@ -98,6 +108,16 @@ export function createSource(projectId: string, title: string, content: string) 
 // Bootstrap — backend route: POST /sources/:id/bootstrap
 export function bootstrapSource(sourceId: string) {
   return request<Job>(`/sources/${sourceId}/bootstrap`, { method: 'POST' })
+}
+
+// Selective re-run — backend route: POST /sources/:id/rerun
+export type RerunStage = 'extract' | 'enrich' | 'points' | 'world' | 'threads' | 'glyphs' | 'images' | 'all'
+
+export function rerunStages(sourceId: string, stages: RerunStage[], force?: boolean) {
+  return request<Job>(`/sources/${sourceId}/rerun`, {
+    method: 'POST',
+    body: JSON.stringify({ stages, force }),
+  })
 }
 
 // Jobs — backend route: GET /jobs/:id
@@ -128,13 +148,34 @@ export function getPoints(sourceId: string) {
 export function getPointsByScope(
   sourceId: string,
   pointClass: 'coarse' | 'grain',
-  coarseLevel?: number,
+  levelOrGrain?: number,
   parentId?: string,
 ) {
   const params = new URLSearchParams({ pointClass })
-  if (coarseLevel !== undefined) params.set('coarseLevel', String(coarseLevel))
+  if (levelOrGrain !== undefined) {
+    if (pointClass === 'coarse') {
+      params.set('coarseLevel', String(levelOrGrain))
+    } else {
+      params.set('grainLevel', String(levelOrGrain))
+    }
+  }
   if (parentId) params.set('parentId', parentId)
   return request<ScopePoint[]>(`/sources/${sourceId}/points?${params}`)
+}
+
+// Point hierarchy + detail
+export interface PointDetail extends ScopePoint {
+  characters: Array<{ id: string; name: string; entityType: string }>
+  glyphs: Array<{ id: string; label: string; glyphType: string }>
+  frameComponents: Array<{ id: string; componentType: string; content: string; ordinal: number }>
+}
+
+export function getPointHierarchy(sourceId: string) {
+  return request<ScopePoint[]>(`/sources/${sourceId}/points/hierarchy`)
+}
+
+export function getPointDetail(pointId: string) {
+  return request<PointDetail>(`/points/${pointId}`)
 }
 
 // Chronograph — backend route: GET /sources/:id/chronograph
@@ -150,9 +191,11 @@ export async function getChronograph(sourceId: string): Promise<ChronoThread[]> 
     pointCount: number
   }>(`/sources/${sourceId}/chronograph`)
   return data.threadTracks.map((track) => ({
+    threadId: track.threadId,
     name: track.threadName,
     color: track.color,
     data: track.dataPoints.map((dp) => ({
+      pointId: dp.pointId,
       position: dp.position,
       intensity: dp.intensity,
       label: dp.title,
@@ -235,8 +278,57 @@ export async function analyzeImage(sourceId: string, file: File): Promise<ImageA
   return (body.data !== undefined ? body.data : body) as ImageAnalysisResult
 }
 
+// Entity Images
+export interface EntityImage {
+  id: string
+  entityId: string
+  imageUrl: string
+  imageType: 'profile' | 'reference'
+  createdAt: string
+}
+
+export async function uploadEntityImage(entityId: string, file: File, imageType: 'profile' | 'reference' = 'reference'): Promise<EntityImage> {
+  const token = localStorage.getItem('token')
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('imageType', imageType)
+
+  const res = await fetch(`${BASE}/entities/${entityId}/images`, {
+    method: 'POST',
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: formData,
+  })
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.error || `Image upload failed: ${res.status}`)
+  }
+
+  const body = await res.json()
+  return (body.data !== undefined ? body.data : body) as EntityImage
+}
+
+export function getEntityImages(entityId: string) {
+  return request<EntityImage[]>(`/entities/${entityId}/images`)
+}
+
+export function deleteEntityImage(imageId: string) {
+  return request<{ deletedId: string }>(`/images/${imageId}`, { method: 'DELETE' })
+}
+
+// Stub — will be wired to a backend endpoint that extracts appearance info from an uploaded image
+export async function extractAppearanceFromImage(
+  entityId: string,
+  imageId: string,
+): Promise<Record<string, string>> {
+  // TODO: wire to POST /entities/:entityId/images/:imageId/extract
+  return request<Record<string, string>>(`/entities/${entityId}/images/${imageId}/extract`, {
+    method: 'POST',
+  })
+}
+
 // Types
-export type ProjectType = 'series' | 'feature' | 'book'
+export type ProjectType = 'series' | 'feature' | 'short_film' | 'comic_book' | 'novel' | 'book'
 
 export interface Project {
   id: string
@@ -244,6 +336,8 @@ export interface Project {
   description: string
   status: 'bootstrap' | 'active' | 'archived'
   projectType: ProjectType
+  mediaStyle?: string | null
+  coverImageUrl?: string | null
   createdAt: string
 }
 
@@ -251,6 +345,7 @@ export interface ScopePoint {
   id: string
   title: string | null
   summary: string | null
+  prose: string | null
   ordinal: number | null
   coarseLevel: number | null
   grainLevel: number | null
@@ -314,17 +409,23 @@ export interface Entity {
   fields: Record<string, string>
   // Populated by GET /entities/:id — keyed record of all entity_fields rows
   fieldsRecord?: Record<string, string>
+  // Profile/reference images from entity_images table
+  images?: EntityImage[]
 }
 
 export interface ChronoPoint {
   position: number
   intensity: number
   label?: string
+  pointId?: string
 }
 
 export interface ChronoThread {
+  threadId?: string
   name: string
   color: string
+  threadType?: string
+  description?: string
   data: ChronoPoint[]
 }
 
@@ -375,4 +476,48 @@ export async function getDebugPipelineLogs(): Promise<PipelineLogEntry[]> {
   if (!res.ok) return []
   const body = await res.json()
   return (body.data ?? []) as PipelineLogEntry[]
+}
+
+// Image Generation
+export interface GenerateImageResult {
+  imageUrl: string
+  prompt: string
+  glyphCount: number
+}
+
+export function generateEntityPortrait(entityId: string) {
+  return request<GenerateImageResult>(`/entities/${entityId}/generate-portrait`, {
+    method: 'POST',
+  })
+}
+
+export function generateSceneFrame(pointId: string, sceneIndex?: number) {
+  return request<GenerateImageResult>(`/points/${pointId}/generate-frame`, {
+    method: 'POST',
+    body: JSON.stringify({ sceneIndex: sceneIndex ?? 0 }),
+  })
+}
+
+export function generateProjectCover(projectId: string) {
+  return request<GenerateImageResult>(`/projects/${projectId}/generate-cover`, {
+    method: 'POST',
+  })
+}
+
+// Fetch scenes (grainLevel=1) and their child beats (grainLevel=2) for document view
+export async function getSceneBeats(sourceId: string): Promise<{ scene: ScopePoint; beats: ScopePoint[] }[]> {
+  const scenes = await getPointsByScope(sourceId, 'grain', 1)
+  const sorted = scenes.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
+  const results = await Promise.all(
+    sorted.map(async (scene) => {
+      const beats = await getPointsByScope(sourceId, 'grain', undefined, scene.id)
+      return {
+        scene,
+        beats: beats
+          .filter((b) => b.grainLevel === 2)
+          .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0)),
+      }
+    }),
+  )
+  return results
 }

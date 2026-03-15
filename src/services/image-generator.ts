@@ -1,0 +1,437 @@
+/**
+ * Image Generation Service — Glyph-prompted Nano Banana 2
+ *
+ * Three generation modes matching the Python reference pipeline:
+ *   1. Entity portrait — legend-only, 1:1 aspect (Phase 2 character refs)
+ *   2. Scene frame    — legend + character/location refs stacked, 16:9 (Phase 3)
+ *   3. Project cover  — cinematic establishing shot, 16:9
+ */
+
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { dirname as _dirname, join as _join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { db } from '../db/index.js';
+import {
+  entities,
+  entityFields,
+  points,
+  pointCharacters,
+  frameComponents,
+  worldContext,
+  projects,
+  sources,
+} from '../db/schema.js';
+import { PROMPT_SUFFIX } from '../context_engine/glyphs/library.js';
+import {
+  buildFramePrompt,
+  buildFramePromptFromDB,
+  enhancePromptWeights,
+  set_media_type,
+  type EntityFields,
+  type SceneFrame,
+} from '../context_engine/glyphs/auto-prompter.js';
+import { callNanoBanana2 } from './replicate.js';
+
+import { uploadEntityImage, uploadProjectCover } from './image-storage.js';
+import { entityImages } from '../db/schema.js';
+
+// ═══════════════════════════════════════════════════════════════════════
+// LEGEND LOADING — Core Legend PNG as base64 data URI
+// ═══════════════════════════════════════════════════════════════════════
+
+const _imgGenDir = _dirname(fileURLToPath(import.meta.url));
+const CORE_LEGEND_LOCAL = _join(_imgGenDir, '..', '..', 'Core Legend', 'master_glyph.png');
+
+let cachedLegendUri: string | null = null;
+
+/**
+ * Load the Core Legend PNG as a base64 data URI.
+ * Cached in memory after first load.
+ */
+export async function loadLegendDataUri(): Promise<string> {
+  if (cachedLegendUri) return cachedLegendUri;
+
+  // TODO: check Supabase storage first, fall back to local
+  const buffer = await readFile(CORE_LEGEND_LOCAL);
+  const b64 = buffer.toString('base64');
+  cachedLegendUri = `data:image/png;base64,${b64}`;
+  return cachedLegendUri;
+}
+
+/**
+ * Download an image from a URL and convert to base64 data URI.
+ */
+export async function loadImageAsDataUri(url: string): Promise<string> {
+  const resp = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  if (!resp.ok) throw new Error(`Failed to download image: HTTP ${resp.status}`);
+  const buffer = Buffer.from(await resp.arrayBuffer());
+  const mime = resp.headers.get('content-type') ?? 'image/jpeg';
+  const b64 = buffer.toString('base64');
+  return `data:${mime};base64,${b64}`;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// ENTITY FIELD LOADING
+// ═══════════════════════════════════════════════════════════════════════
+
+async function loadEntityFieldMap(entityId: string): Promise<Record<string, string>> {
+  const rows = await db
+    .select({ fieldName: entityFields.fieldName, fieldValue: entityFields.fieldValue })
+    .from(entityFields)
+    .where(eq(entityFields.entityId, entityId));
+
+  const map: Record<string, string> = {};
+  for (const row of rows) {
+    if (row.fieldValue) map[row.fieldName] = row.fieldValue;
+  }
+  return map;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 1. ENTITY PORTRAIT — legend-only, 1:1
+// ═══════════════════════════════════════════════════════════════════════
+
+export interface GenerateResult {
+  imageUrl: string;
+  prompt: string;
+  glyphCount: number;
+}
+
+/**
+ * Generate a reference portrait for an entity.
+ * Uses Method 1: legend-only image input.
+ * Default aspect ratio: '2:3' (tall portrait). Pass aspectRatio to override.
+ * After generation, uploads to Supabase and creates an entity_images DB row.
+ */
+export async function generateEntityPortrait(
+  entityId: string,
+  _sourceId: string,
+  aspectRatio?: string,
+): Promise<GenerateResult> {
+  // Load entity and fields
+  const [entity] = await db
+    .select()
+    .from(entities)
+    .where(eq(entities.id, entityId))
+    .limit(1);
+  if (!entity) throw new Error(`Entity not found: ${entityId}`);
+
+  // Load project mediaStyle via source → project
+  let mediaStyle: string | null = null;
+  const [src] = await db.select({ projectId: sources.projectId }).from(sources).where(eq(sources.id, entity.sourceId)).limit(1);
+  if (src?.projectId) {
+    const [proj] = await db.select({ mediaStyle: projects.mediaStyle }).from(projects).where(eq(projects.id, src.projectId)).limit(1);
+    mediaStyle = proj?.mediaStyle ?? null;
+  }
+
+  const fields = await loadEntityFieldMap(entityId);
+
+  // Build glyph prompt fragment from entity fields
+  const glyphParts: string[] = [];
+
+  // Appearance fields → glyph chain
+  const appearanceKeys = [
+    'appearance', 'body', 'head_face', 'hair', 'clothing',
+    'build', 'skin', 'distinguishing_features',
+  ];
+  for (const key of appearanceKeys) {
+    if (fields[key]) glyphParts.push(fields[key]);
+  }
+
+  const glyphFragment = glyphParts.join(', ');
+  const entityLabel = entity.entityType === 'character' ? 'portrait' : 'scene';
+  const shotGlyph = entity.entityType === 'character' ? '◈KsMC' : '◈KsWS';
+
+  const prompt =
+    `${set_media_type(mediaStyle)}\n` +
+    `◉ ${entityLabel}:: ${glyphFragment} ` +
+    `∧ ${shotGlyph} ∧ ◈KaEL ⇒ ◈Pi` + PROMPT_SUFFIX;
+
+  // Load legend
+  const legendUri = await loadLegendDataUri();
+
+  // 2:5 isn't a standard Replicate ratio — use '2:3' as the closest tall portrait
+  const finalRatio = aspectRatio ?? (entity.entityType === 'character' ? '2:3' : '16:9');
+  const result = await callNanoBanana2(prompt, [legendUri], finalRatio);
+
+  if (!result.success || !result.outputUrl) {
+    throw new Error(`Image generation failed: ${result.error}`);
+  }
+
+  // Download generated image and upload to Supabase
+  const imgResp = await fetch(result.outputUrl, { signal: AbortSignal.timeout(60_000) });
+  if (!imgResp.ok) throw new Error(`Failed to download generated image: HTTP ${imgResp.status}`);
+  const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
+  const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
+
+  const supabaseUrl = await uploadEntityImage(entityId, imgBuffer, mimeType);
+
+  // Create entity_images DB row
+  await db.insert(entityImages).values({
+    entityId,
+    imageUrl: supabaseUrl,
+    imageType: 'profile',
+  });
+
+  return {
+    imageUrl: supabaseUrl,
+    prompt,
+    glyphCount: glyphParts.length,
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 2. SCENE FRAME — legend + character/location refs stacked, 16:9
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * Generate a scene frame image for a point (scene beat).
+ * Uses Method 2: legend + character/location reference image stacking.
+ */
+export async function generateSceneFrame(
+  sourceId: string,
+  pointId: string,
+  _sceneIndex: number,
+): Promise<GenerateResult> {
+  // Load point data
+  const [point] = await db
+    .select()
+    .from(points)
+    .where(eq(points.id, pointId))
+    .limit(1);
+  if (!point) throw new Error(`Point not found: ${pointId}`);
+
+  // Load project mediaStyle
+  let mediaStyle: string | null = null;
+  const [src] = await db.select({ projectId: sources.projectId }).from(sources).where(eq(sources.id, sourceId)).limit(1);
+  if (src?.projectId) {
+    const [proj] = await db.select({ mediaStyle: projects.mediaStyle }).from(projects).where(eq(projects.id, src.projectId)).limit(1);
+    mediaStyle = proj?.mediaStyle ?? null;
+  }
+
+  // Load characters in this scene
+  const chars = await db
+    .select({
+      entityId: pointCharacters.entityId,
+      characterName: pointCharacters.characterName,
+    })
+    .from(pointCharacters)
+    .where(eq(pointCharacters.pointId, pointId));
+
+  // Load frame components (action, dialogue, etc.)
+  const fcs = await db
+    .select()
+    .from(frameComponents)
+    .where(eq(frameComponents.framePointId, pointId));
+
+  // Build action text from frame components
+  const actionParts = fcs
+    .filter(fc => fc.componentType === 'action' || fc.componentType === 'signals')
+    .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
+    .map(fc => fc.content ?? '');
+
+  const dialogueLines = fcs
+    .filter(fc => fc.componentType === 'dialogue')
+    .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
+    .map(fc => ({
+      character: fc.speaker ?? 'UNKNOWN',
+      text: fc.content ?? '',
+    }));
+
+  // Load entity fields for each character
+  const entityFieldsMap: Record<string, EntityFields> = {};
+  for (const char of chars.slice(0, 2)) {
+    const fields = await loadEntityFieldMap(char.entityId);
+    entityFieldsMap[char.characterName ?? char.entityId] = {
+      hairLength: fields.hair_length,
+      hairStyle: fields.hair_style,
+      hairColor: fields.hair_color,
+      build: fields.build,
+      skin: fields.skin,
+      clothing: (fields.clothing ?? '').split(',').map(s => s.trim()).filter(Boolean),
+      clothingStyle: fields.clothing_style,
+      props: (fields.props ?? '').split(',').map(s => s.trim()).filter(Boolean),
+      era: fields.era,
+      rawDescription: fields.appearance ?? fields.body,
+    };
+  }
+
+  // Parse scene heading info from point data
+  const heading = point.title ?? '';
+  const intExt = heading.startsWith('INT') ? 'INT' : 'EXT';
+  const location = heading.replace(/^(INT|EXT|INT\/EXT)\s*[-.]?\s*/i, '').split('-')[0]?.trim() ?? 'unknown';
+  const timeOfDay = heading.toLowerCase().includes('night') ? 'night'
+    : heading.toLowerCase().includes('dawn') ? 'dawn'
+    : heading.toLowerCase().includes('dusk') ? 'dusk'
+    : 'day';
+
+  // Build scene frame for the auto-prompter
+  const scene: SceneFrame = {
+    sceneNumber: point.ordinal ?? 1,
+    sceneHeading: heading,
+    intExt,
+    location,
+    timeOfDay,
+    actionDescription: actionParts.join(' '),
+    charactersPresent: chars.map(c => c.characterName ?? '').filter(Boolean),
+    dialogueLines,
+    moodKeywords: ['dramatic'], // Default; could be inferred from point data
+  };
+
+  // Build glyph prompt — try DB path first, fall back to in-memory build
+  let frameResult: Awaited<ReturnType<typeof buildFramePromptFromDB>>;
+  try {
+    const entityIdList = chars.map(c => c.entityId);
+    const dbResult = await buildFramePromptFromDB(pointId, entityIdList, db, 0, mediaStyle ?? undefined);
+    const enhancedPrompt = enhancePromptWeights(dbResult.prompt, scene);
+    frameResult = { ...dbResult, prompt: enhancedPrompt };
+  } catch {
+    frameResult = buildFramePrompt(scene, entityFieldsMap, 0, mediaStyle ?? undefined);
+  }
+
+  // Build image_input stack: legend + character refs + location ref
+  const legendUri = await loadLegendDataUri();
+  const imageInputs: string[] = [legendUri];
+
+  // Load character reference images if they have generated portraits
+  for (const char of chars.slice(0, 2)) {
+    const charFields = await loadEntityFieldMap(char.entityId);
+    if (charFields.portraitUrl) {
+      try {
+        const charUri = await loadImageAsDataUri(charFields.portraitUrl);
+        imageInputs.push(charUri);
+      } catch {
+        // Skip if reference image can't be loaded
+      }
+    }
+  }
+
+  const result = await callNanoBanana2(frameResult.prompt, imageInputs, '16:9');
+
+  if (!result.success || !result.outputUrl) {
+    throw new Error(`Scene frame generation failed: ${result.error}`);
+  }
+
+  return {
+    imageUrl: result.outputUrl,
+    prompt: frameResult.prompt,
+    glyphCount: frameResult.glyphCount,
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 3. PROJECT COVER — cinematic establishing shot, 16:9
+// ═══════════════════════════════════════════════════════════════════════
+
+/**
+ * Generate a cinematic project cover image.
+ * Builds a world-level glyph prompt from project description + world context.
+ */
+export async function generateProjectCover(
+  projectId: string,
+): Promise<GenerateResult> {
+  // Load project
+  const [project] = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.id, projectId))
+    .limit(1);
+  if (!project) throw new Error(`Project not found: ${projectId}`);
+  const mediaStyle = project.mediaStyle;
+
+  // Load first source's world context
+  const [source] = await db
+    .select({ id: sources.id })
+    .from(sources)
+    .where(eq(sources.projectId, projectId))
+    .limit(1);
+
+  let worldFields: Record<string, string | null> = {};
+  if (source) {
+    const [wc] = await db
+      .select()
+      .from(worldContext)
+      .where(eq(worldContext.sourceId, source.id))
+      .limit(1);
+    if (wc) {
+      worldFields = {
+        era: wc.era,
+        biome: wc.biome,
+        mood: wc.mood,
+        architectureStyle: wc.architectureStyle,
+        lightingStyle: wc.lightingStyle,
+        colorPalette: wc.colorPalette,
+        climate: wc.climate,
+      };
+    }
+  }
+
+  // Build cinematic establishing shot prompt
+  const worldParts: string[] = [];
+  if (worldFields.era) worldParts.push(worldFields.era);
+  if (worldFields.biome) worldParts.push(worldFields.biome);
+  if (worldFields.mood) worldParts.push(worldFields.mood);
+  if (worldFields.architectureStyle) worldParts.push(worldFields.architectureStyle);
+  if (worldFields.lightingStyle) worldParts.push(worldFields.lightingStyle);
+  if (worldFields.colorPalette) worldParts.push(worldFields.colorPalette);
+
+  const worldFragment = worldParts.length > 0
+    ? worldParts.join(', ')
+    : project.description ?? project.name;
+
+  const prompt =
+    `${set_media_type(mediaStyle)}\n` +
+    `◉ scene:: ${worldFragment} ` +
+    `∧ ◈KsWS ∧ ◈KaEL ∧ ◈MOep ∧ ◈LdF ∧ ◈LqH ∧ ◈LtN ⇒ ◈Pi` + PROMPT_SUFFIX;
+
+  const legendUri = await loadLegendDataUri();
+  const imageInputs: string[] = [legendUri];
+
+  // Load any location reference images
+  if (source) {
+    const locationEntities = await db
+      .select({ id: entities.id })
+      .from(entities)
+      .where(eq(entities.sourceId, source.id))
+      .limit(1);
+
+    for (const loc of locationEntities) {
+      const locFields = await loadEntityFieldMap(loc.id);
+      if (locFields.referenceUrl) {
+        try {
+          const locUri = await loadImageAsDataUri(locFields.referenceUrl);
+          imageInputs.push(locUri);
+        } catch {
+          // Skip
+        }
+      }
+    }
+  }
+
+  const result = await callNanoBanana2(prompt, imageInputs, '16:9');
+
+  if (!result.success || !result.outputUrl) {
+    throw new Error(`Project cover generation failed: ${result.error}`);
+  }
+
+  // Download generated image and upload to Supabase
+  const imgResp = await fetch(result.outputUrl, { signal: AbortSignal.timeout(60_000) });
+  if (!imgResp.ok) throw new Error(`Failed to download cover image: HTTP ${imgResp.status}`);
+  const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
+  const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
+
+  const supabaseUrl = await uploadProjectCover(projectId, imgBuffer, mimeType);
+
+  // Update projects table with cover image URL
+  await db
+    .update(projects)
+    .set({ coverImageUrl: supabaseUrl, updatedAt: new Date() })
+    .where(eq(projects.id, projectId));
+
+  return {
+    imageUrl: supabaseUrl,
+    prompt,
+    glyphCount: worldParts.length,
+  };
+}
