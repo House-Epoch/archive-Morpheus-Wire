@@ -69,6 +69,66 @@ def _build_frame_video_prompt(vdata: dict, image_prompt: dict, scene_fallback: s
     return scene_fallback[:200] if scene_fallback else ""
 
 
+def _build_dialogue_prompt(
+    lines: list[dict],
+    characters_in_frame: list[str],
+    entity_lookups: dict,
+) -> dict:
+    """Build enriched dialogue_prompt from generator lines + entity voice profiles.
+
+    Classifies each speaker as on_screen or off_screen based on the frame's
+    characters list, and attaches voice descriptions from the world config
+    so downstream TTS / video generation knows HOW each voice should sound.
+
+    Returns a single dialogue_prompt dict with a `voices` array containing
+    all dialogue lines for this frame, each with speaker, presence, voice
+    profile, and the tagged/plain script.
+    """
+    voice_db = entity_lookups.get("character_voices", {})
+    voices = []
+
+    for line in lines:
+        speaker = line.get("speaker", "")
+        speaker_lower = speaker.lower()
+
+        # Determine on/off screen
+        on_screen = any(
+            speaker_lower == c or speaker_lower in c or c in speaker_lower
+            for c in characters_in_frame
+        ) if characters_in_frame else False
+
+        # Look up voice profile from entity dossier
+        voice_profile = voice_db.get(speaker_lower, {})
+        # Try partial match if exact fails
+        if not voice_profile:
+            for name_key, profile in voice_db.items():
+                if name_key in speaker_lower or speaker_lower in name_key:
+                    voice_profile = profile
+                    break
+
+        voices.append({
+            "speaker": speaker,
+            "presence": "on_screen" if on_screen else "off_screen",
+            "line": line.get("script_plain", ""),
+            "tagged": line.get("script_tagged", ""),
+            "voice_description": voice_profile.get("voice", ""),
+            "psychology": voice_profile.get("psychology", ""),
+            "voice_settings": line.get("voice_settings", {}),
+        })
+
+    # Primary speaker (first on-screen, or first overall)
+    primary = next((v for v in voices if v["presence"] == "on_screen"), voices[0] if voices else None)
+
+    return {
+        "character": primary["speaker"] if primary else "",
+        "line": primary["line"] if primary else "",
+        "tagged": primary["tagged"] if primary else "",
+        "emotion": "",
+        "voice_settings": primary["voice_settings"] if primary else {},
+        "voices": voices,
+    }
+
+
 async def generate_video(
     scene_graph: dict,
     world_context: str,
@@ -147,20 +207,14 @@ async def generate_video(
                     stripped = ref.strip("[]")
                     video_lookup[stripped] = ft
 
-        # Build dialogue lookup
-        dialogue_lookup = {}
+        # Build dialogue lookup — group multiple lines per frame
+        dialogue_by_frame: dict[str, list[dict]] = {}
         if dialogue_result:
             for sd in dialogue_result.get("dialogue_prompts", {}).get("scenes", []):
                 for line in sd.get("lines", []):
                     ref = line.get("frame_ref", "")
                     if ref:
-                        dialogue_lookup[ref] = {
-                            "character": line.get("speaker", ""),
-                            "line": line.get("script_plain", ""),
-                            "tagged": line.get("script_tagged", ""),
-                            "emotion": "",
-                            "voice_settings": line.get("voice_settings", {}),
-                        }
+                        dialogue_by_frame.setdefault(ref, []).append(line)
 
         # Build sound data (scene-level, not per-frame)
         scene_sound = None
@@ -188,9 +242,19 @@ async def generate_video(
             if not vdata:
                 vdata = video_lookup.get(frame_id.strip("[]"), {})
 
-            # Get dialogue for this frame
-            ddata = dialogue_lookup.get(frame_id)
-            if not ddata:
+            # Get dialogue for this frame — enrich with voice profiles
+            characters_in_frame = [c.lower() for c in ip.get("subjects", [])]
+            frame_lines = dialogue_by_frame.get(frame_id, [])
+            if not frame_lines:
+                # Try stripped ref
+                frame_lines = dialogue_by_frame.get(frame_id.strip("[]"), [])
+
+            ddata = None
+            if frame_lines:
+                ddata = _build_dialogue_prompt(
+                    frame_lines, characters_in_frame, entity_lookups
+                )
+            else:
                 # Fall back to scene graph dialogue
                 for gf in graph_scene.get("frames", []):
                     if gf.get("dialogue") and frame_id.startswith(gf.get("id", "")):
@@ -200,6 +264,7 @@ async def generate_video(
                             "tagged": gf["dialogue"],
                             "emotion": "",
                             "voice_settings": {},
+                            "voices": [],
                         }
                         break
 

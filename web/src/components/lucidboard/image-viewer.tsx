@@ -3,12 +3,32 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
-import type { TimelineCard, FormatConfig, GenerateFrameResponse } from "@/lib/lucidboard-types";
+import type { TimelineCard, FormatConfig, GenerateFrameResponse, DialoguePrompt, DialogueVoice } from "@/lib/lucidboard-types";
 import { cn } from "@/lib/utils";
 import { ImageIcon, Loader2, RefreshCw, AlertCircle, Sparkles, Film, Volume2, VolumeX, Download } from "lucide-react";
 import { ExtendVideoModal } from "./extend-video-modal";
 import { PlaybackControls } from "./playback-controls";
 import { parseDurationSeconds } from "./timeline-card";
+
+/**
+ * Serialize dialoguePrompt into a concise direction string for video generation.
+ * Includes speaker, on/off screen status, line, and voice description.
+ */
+export function buildDialogueDirection(dp: TimelineCard["dialoguePrompt"]): string {
+  if (!dp || typeof dp === "string") return typeof dp === "string" ? dp : "";
+  const prompt = dp as DialoguePrompt;
+  const voices: DialogueVoice[] = Array.isArray(prompt.voices) && prompt.voices.length > 0
+    ? prompt.voices
+    : prompt.character && prompt.line
+      ? [{ speaker: prompt.character, presence: "on_screen" as const, line: prompt.line, tagged: "", voice_description: "", psychology: "", voice_settings: {} }]
+      : [];
+  if (voices.length === 0) return "";
+  return voices.map((v) => {
+    const parts = [`${v.speaker} (${v.presence === "on_screen" ? "on screen" : "off screen"}): "${v.line}"`];
+    if (v.voice_description) parts.push(`Voice: ${v.voice_description}`);
+    return parts.join(" — ");
+  }).join("; ");
+}
 
 interface ImageViewerProps {
   card: TimelineCard;
@@ -255,6 +275,7 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
             image_context: card.imagePrompt,
             motion_direction: card.videoPrompt || "",
             audio_direction: card.soundPrompt || "",
+            dialogue_direction: buildDialogueDirection(card.dialoguePrompt),
             source_frame: card.imageUrl,
             duration_seconds: durationSecs,
           }),

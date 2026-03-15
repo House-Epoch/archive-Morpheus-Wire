@@ -82,13 +82,15 @@ def extract_json(text: str) -> Optional[dict]:
 def build_entity_lookups(world_config: dict) -> dict:
     """Build lookup tables for mapping display names to entity tags.
 
-    Returns dict with keys: characters, locations, props
-    Each maps lowercase name → tag (e.g., "mei" → "CHAR_MEI")
+    Returns dict with keys: characters, locations, props, character_voices
+    - characters/locations/props: lowercase name → tag (e.g., "mei" → "CHAR_MEI")
+    - character_voices: lowercase name → {tag, name, voice, psychology}
     """
     lookups = {
         "characters": {},
         "locations": {},
         "props": {},
+        "character_voices": {},
     }
 
     for char in world_config.get("characters", []):
@@ -101,6 +103,16 @@ def build_entity_lookups(world_config: dict) -> dict:
                     lookups["characters"][word] = tag
             tag_name = tag.replace("CHAR_", "").replace("_", " ").lower()
             lookups["characters"][tag_name] = tag
+
+            # Voice profile for dialogue enrichment
+            appearance = char.get("appearance", {})
+            voice_desc = appearance.get("voice", "") if isinstance(appearance, dict) else ""
+            lookups["character_voices"][name] = {
+                "tag": tag,
+                "name": char.get("name", ""),
+                "voice": voice_desc,
+                "psychology": char.get("psychology", ""),
+            }
 
     for loc in world_config.get("locations", []):
         name = loc.get("name", "").lower()

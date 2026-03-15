@@ -35,6 +35,7 @@ class GenerateVideoRequest(BaseModel):
     image_context: str          # Scene context / image prompt
     motion_direction: str       # Camera/subject motion prompt
     audio_direction: str        # Sound design prompt
+    dialogue_direction: str = ""  # Dialogue context: who speaks, voice descriptions
     source_frame: str           # URL of the generated source frame image
     duration_seconds: float = 15.0  # 1–15 seconds (Grok Imagine Video range)
 
@@ -53,12 +54,14 @@ def _build_video_storage_filename(run_id: str, item_path: str) -> str:
 
 
 def _build_combined_prompt(request: GenerateVideoRequest) -> str:
-    """Combine the three-layer prompt into a single video generation prompt."""
+    """Combine the multi-layer prompt into a single video generation prompt."""
     parts = []
     if request.image_context:
         parts.append(request.image_context)
     if request.motion_direction:
         parts.append(f"Motion: {request.motion_direction}")
+    if request.dialogue_direction:
+        parts.append(f"Dialogue: {request.dialogue_direction}")
     if request.audio_direction:
         parts.append(f"Audio: {request.audio_direction}")
     return " | ".join(parts)
@@ -146,6 +149,7 @@ async def generate_video(
             image_context=request.image_context,
             motion_direction=request.motion_direction,
             audio_direction=request.audio_direction,
+            dialogue_direction=request.dialogue_direction,
             reference_images=list(temp_ref_paths),
         )
 

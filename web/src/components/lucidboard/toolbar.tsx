@@ -5,6 +5,7 @@ import { useAppStore } from "@/lib/store";
 import { fetchAPI } from "@/lib/utils";
 import type { FormatConfig, GenerateFrameResponse } from "@/lib/lucidboard-types";
 import { Sparkles, Square, ImageIcon, CheckCircle2, Play, Film } from "lucide-react";
+import { buildDialogueDirection } from "./image-viewer";
 
 interface ToolbarProps {
   projectId: string;
@@ -202,6 +203,7 @@ export function Toolbar({ projectId, runId, config, onPreview }: ToolbarProps) {
               image_context: card.imagePrompt,
               motion_direction: card.videoPrompt || "",
               audio_direction: card.soundPrompt || "",
+              dialogue_direction: buildDialogueDirection(card.dialoguePrompt),
               source_frame: card.imageUrl,
               duration_seconds: durationSecs,
             }),

@@ -42,6 +42,7 @@ class VideoRequest:
     image_context: str = ""
     motion_direction: str = ""
     audio_direction: str = ""
+    dialogue_direction: str = ""
     aspect_ratio: str = "9:16"
     resolution: str = "720p"
     reference_images: list = field(default_factory=list)

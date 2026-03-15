@@ -3,8 +3,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { cn, fetchAPI } from "@/lib/utils";
-import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
-import { Camera, MapPin, Users, Save, Loader2, CheckCircle2 } from "lucide-react";
+import type { DialoguePrompt, DialogueVoice, FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
+import { Camera, MapPin, Users, Save, Loader2, CheckCircle2, Mic, MicOff } from "lucide-react";
 
 // Maps frontend camelCase field names to backend snake_case API field names
 const FIELD_TO_API: Record<string, string> = {
@@ -141,6 +141,29 @@ export function PromptEditor({ card, projectId, runId, config }: PromptEditorPro
   const inputClasses = "w-full bg-secondary/50 border border-border rounded-lg p-3 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-ring transition-shadow duration-300";
   const dirtyRing = "ring-2 ring-amber-400/60";
 
+  // Extract dialogue voices from dialoguePrompt
+  const dialogueVoices: DialogueVoice[] = (() => {
+    const dp = card.dialoguePrompt;
+    if (!dp || typeof dp === "string") return [];
+    const prompt = dp as DialoguePrompt;
+    if (Array.isArray(prompt.voices) && prompt.voices.length > 0) {
+      return prompt.voices;
+    }
+    // Legacy single-voice format — wrap into voices array
+    if (prompt.character && prompt.line) {
+      return [{
+        speaker: prompt.character,
+        presence: "on_screen" as const,
+        line: prompt.line,
+        tagged: prompt.tagged || "",
+        voice_description: "",
+        psychology: "",
+        voice_settings: prompt.voice_settings || {},
+      }];
+    }
+    return [];
+  })();
+
   // Determine which fields to show
   const fields: {
     field: EditableFieldKey;
@@ -241,6 +264,61 @@ export function PromptEditor({ card, projectId, runId, config }: PromptEditorPro
           )}
         </div>
       ))}
+
+      {/* Dialogue Voices — per-frame voice breakdown */}
+      {dialogueVoices.length > 0 && (
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+            Dialogue
+          </label>
+          <div className="space-y-2">
+            {dialogueVoices.map((voice, i) => (
+              <div
+                key={i}
+                className={cn(
+                  "rounded-lg p-2.5 border text-sm",
+                  voice.presence === "on_screen"
+                    ? "bg-secondary/50 border-border"
+                    : "bg-secondary/20 border-dashed border-border/50"
+                )}
+              >
+                {/* Speaker header */}
+                <div className="flex items-center gap-1.5 mb-1">
+                  {voice.presence === "on_screen" ? (
+                    <Mic className="h-3 w-3 text-green-400 flex-shrink-0" />
+                  ) : (
+                    <MicOff className="h-3 w-3 text-zinc-500 flex-shrink-0" />
+                  )}
+                  <span className="font-medium text-xs">
+                    {voice.speaker}
+                  </span>
+                  <span className={cn(
+                    "text-[9px] px-1.5 py-0.5 rounded-full",
+                    voice.presence === "on_screen"
+                      ? "bg-green-500/15 text-green-400"
+                      : "bg-zinc-500/15 text-zinc-400"
+                  )}>
+                    {voice.presence === "on_screen" ? "on screen" : "off screen"}
+                  </span>
+                </div>
+
+                {/* Dialogue line */}
+                <p className="text-sm italic text-foreground/80 mb-1.5">
+                  &ldquo;{voice.line}&rdquo;
+                </p>
+
+                {/* Voice description from entity dossier */}
+                {voice.voice_description && (
+                  <p className="text-[10px] text-muted-foreground leading-snug">
+                    <span className="text-muted-foreground/60">Voice: </span>
+                    {voice.voice_description}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Beat — read-only */}
       {card.beat && (

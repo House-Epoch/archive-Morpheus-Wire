@@ -37,6 +37,27 @@ export const FORMAT_CONFIGS: Record<string, FormatConfig> = {
   },
 };
 
+// Dialogue voice entry — per-speaker per-frame
+export interface DialogueVoice {
+  speaker: string;
+  presence: "on_screen" | "off_screen";
+  line: string;
+  tagged: string;
+  voice_description: string;
+  psychology: string;
+  voice_settings: Record<string, number>;
+}
+
+// Enriched dialogue prompt for a frame
+export interface DialoguePrompt {
+  character: string;
+  line: string;
+  tagged: string;
+  emotion: string;
+  voice_settings: Record<string, number>;
+  voices: DialogueVoice[];
+}
+
 // Normalized timeline card
 export interface TimelineCard {
   id: string;
@@ -57,7 +78,7 @@ export interface TimelineCard {
   notes?: string;
   dialogue?: string;
   videoPrompt?: string;
-  dialoguePrompt?: string | Record<string, unknown>;
+  dialoguePrompt?: DialoguePrompt | string | Record<string, unknown>;
   soundPrompt?: string;
   duration?: string;
   trimIn?: number;   // seconds trimmed from start — video starts at this offset
@@ -135,7 +156,7 @@ export interface RawVideoFrame {
   frame_number: number;
   image_prompt: string;
   video_prompt?: string;
-  dialogue_prompt?: string | Record<string, unknown>;
+  dialogue_prompt?: DialoguePrompt | string | Record<string, unknown>;
   sound_prompt?: string;
   camera: string;
   duration?: string;
