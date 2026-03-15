@@ -52,6 +52,8 @@ const STOPLIST = new Set([
   'Hand', 'Head', 'Eyes', 'Face', 'Heart', 'Mind', 'Body',
   // Other noise
   'Don', 'Grammar', 'Relay',
+  // Title fragment noise (Inter/Knotted, Aqua Topia)
+  'Inter', 'Knotted', 'Aqua', 'Topia',
 ]);
 
 // ─── Dedup Stopwords ──────────────────────────────────────────────────────────
@@ -157,6 +159,20 @@ const FACTION_KEYWORDS = [
 ];
 
 const FACTION_KEYWORDS_SET = new Set(FACTION_KEYWORDS);
+
+// ─── Known Locations ──────────────────────────────────────────────────────────
+
+const KNOWN_LOCATIONS = new Set([
+  // Planets / celestial
+  'Earth', 'Mars', 'Moon', 'Venus', 'Jupiter', 'Saturn',
+  // Countries
+  'Japan', 'China', 'USA', 'America', 'France', 'Germany', 'Italy', 'Spain',
+  'Russia', 'India', 'Brazil', 'Canada', 'Australia', 'Mexico', 'Korea',
+  'England', 'Britain', 'Ireland', 'Sweden', 'Norway', 'Denmark',
+  // Major cities / regions
+  'Tokyo', 'Beijing', 'Paris', 'London', 'Berlin', 'Rome', 'Moscow',
+  'NewYork', 'LosAngeles', 'Chicago', 'Sydney', 'Mumbai', 'Seoul',
+]);
 
 // Regex to find multi-word faction names in raw text (at least one prefix word)
 const FACTION_RE = new RegExp(
@@ -285,7 +301,7 @@ export function fastExtractEntities(
 
   const titleWords = new Set<string>();
   if (projectTitle) {
-    for (const word of projectTitle.split(/\s+/)) {
+    for (const word of projectTitle.split(/[\s\/\-_|]+/)) {
       if (word.length >= 2) titleWords.add(word.toLowerCase());
     }
   }
@@ -352,7 +368,10 @@ export function fastExtractEntities(
     let suggestedType: FastEntity['suggestedType'];
     let confidence = 0.6;
 
-    if (c.source === 'faction') {
+    if (KNOWN_LOCATIONS.has(c.name)) {
+      suggestedType = 'location';
+      confidence = 0.9;
+    } else if (c.source === 'faction') {
       suggestedType = 'faction';
       confidence = 0.85;
     } else if (c.source === 'location') {

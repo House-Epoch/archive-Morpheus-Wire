@@ -312,6 +312,8 @@ export interface Entity {
   entityType: 'character' | 'location' | 'faction' | 'prop' | 'world'
   mentionCount: number
   fields: Record<string, string>
+  // Populated by GET /entities/:id — keyed record of all entity_fields rows
+  fieldsRecord?: Record<string, string>
 }
 
 export interface ChronoPoint {

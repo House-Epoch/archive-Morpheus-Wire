@@ -25,6 +25,7 @@ import {
   bootstrapSource,
   getJobStatus,
   getEntities,
+  getEntity,
   getChronograph,
   getWorldContext,
   getPointsByScope,
@@ -131,6 +132,7 @@ export default function Workspace() {
   const [worldSubTab, setWorldSubTab] = useState<WorldSubTab>('characters')
   const [showMorpheus, setShowMorpheus] = useState(false)
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null)
+  const [selectedEntityDetail, setSelectedEntityDetail] = useState<Entity | null>(null)
   const [showTypeMenu, setShowTypeMenu] = useState(false)
 
   // Scope state
@@ -203,6 +205,15 @@ export default function Workspace() {
       loadScenePoints(sources[0].id)
     }
   }, [sidebarView, sources])
+
+  // Fetch full entity (with enriched fields) when one is selected
+  useEffect(() => {
+    if (!selectedEntityId) {
+      setSelectedEntityDetail(null)
+      return
+    }
+    getEntity(selectedEntityId).then(setSelectedEntityDetail).catch(() => {})
+  }, [selectedEntityId])
 
   useEffect(() => {
     if (!job || !id || job.status === 'completed' || job.status === 'failed') return
@@ -368,7 +379,7 @@ export default function Workspace() {
     return acc
   }, {})
 
-  const selectedEntity = entities.find((e) => e.id === selectedEntityId)
+  const selectedEntity = selectedEntityDetail ?? entities.find((e) => e.id === selectedEntityId)
 
   async function handleImageAnalysis(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -1466,20 +1477,23 @@ function WorldView({
    Entity Detail (character sheet style)
    ════════════════════════════════════ */
 
-// Canonical character sections always shown in order
+// Canonical character sections — look for enriched_* first, fall back to bare key
 const CHAR_SECTIONS: { key: string; altKey?: string; label: string }[] = [
-  { key: 'summary', label: 'Summary' },
-  { key: 'appearance', label: 'Appearance' },
-  { key: 'psychology', altKey: 'phycology', label: 'Psychology' },
-  { key: 'tendencies', label: 'Tendencies' },
-  { key: 'relationships', label: 'Relationships' },
-  { key: 'language', label: 'Language' },
+  { key: 'enriched_summary', altKey: 'summary', label: 'Summary' },
+  { key: 'enriched_appearance', altKey: 'appearance', label: 'Appearance' },
+  { key: 'enriched_psychology', altKey: 'psychology', label: 'Psychology' },
+  { key: 'enriched_tendencies', altKey: 'tendencies', label: 'Tendencies' },
+  { key: 'enriched_relationships', altKey: 'relationships', label: 'Relationships' },
+  { key: 'enriched_language', altKey: 'language', label: 'Language' },
 ]
 
-const KNOWN_KEYS = new Set(CHAR_SECTIONS.flatMap((s) => [s.key, ...(s.altKey ? [s.altKey] : [])]))
+const KNOWN_KEYS = new Set([
+  ...CHAR_SECTIONS.flatMap((s) => [s.key, ...(s.altKey ? [s.altKey] : [])]),
+  'phycology', // old typo variant
+])
 
 function EntityDetail({ entity }: { entity: Entity }) {
-  const fields = entity.fields || {}
+  const fields = entity.fieldsRecord || entity.fields || {}
   const isCharacter = entity.entityType === 'character'
 
   // For characters: always show canonical sections, fill from fields
