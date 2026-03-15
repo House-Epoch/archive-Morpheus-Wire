@@ -151,7 +151,7 @@ async def generate_comic(
             # Get beat/action from scene graph
             beat_text = ""
             for gf in graph_scene.get("frames", []):
-                if gf.get("id") and frame_id.startswith(gf["id"]):
+                if gf.get("id") and bare_frame_id.startswith(gf["id"]):
                     beat_text = gf.get("action", "")
                     break
 

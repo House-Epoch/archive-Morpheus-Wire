@@ -272,8 +272,9 @@ async def generate_video(
             # Get duration from video timeline or scene graph
             duration = vdata.get("duration", 4.0)
             if not duration:
+                bare_dur_fid = frame_id.strip("[]")
                 for gf in graph_scene.get("frames", []):
-                    if gf.get("id") and frame_id.startswith(gf["id"]):
+                    if gf.get("id") and bare_dur_fid.startswith(gf["id"]):
                         duration = gf.get("duration", 4.0)
                         break
 
