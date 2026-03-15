@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { cn, fetchAPI } from "@/lib/utils";
 import type { DialoguePrompt, DialogueVoice, FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
-import { Camera, MapPin, Users, Save, Loader2, CheckCircle2, Mic, MicOff } from "lucide-react";
+import { Camera, MapPin, Users, Package, Save, Loader2, CheckCircle2, Mic, MicOff } from "lucide-react";
 
 // Maps frontend camelCase field names to backend snake_case API field names
 const FIELD_TO_API: Record<string, string> = {
@@ -235,6 +235,12 @@ export function PromptEditor({ card, projectId, runId, config }: PromptEditorPro
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-[10px] text-muted-foreground">
             <Users className="h-2.5 w-2.5" />
             {card.characters.join(", ")}
+          </span>
+        )}
+        {card.props && card.props.length > 0 && (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-[10px] text-muted-foreground">
+            <Package className="h-2.5 w-2.5" />
+            {card.props.join(", ")}
           </span>
         )}
       </div>

@@ -72,6 +72,7 @@ export interface TimelineCard {
   aspectRatio: "16:9" | "3:4";
   camera: string;
   characters: string[];
+  props?: string[];
   location: string;
   caption?: string;
   beat?: string;
@@ -127,6 +128,7 @@ export interface RawStoryboardFrame {
   caption?: string;
   camera: string;
   characters: string[];
+  props?: string[];
   location: string;
   notes?: string;
   beat?: string;
@@ -143,6 +145,7 @@ export interface RawComicPanel {
   dialogue?: string;
   camera: string;
   characters: string[];
+  props?: string[];
   location: string;
   image_url?: string;
   generated_at?: string;
@@ -163,6 +166,7 @@ export interface RawVideoFrame {
   camera: string;
   duration?: string;
   characters: string[];
+  props?: string[];
   location: string;
   image_url?: string;
   video_url?: string;

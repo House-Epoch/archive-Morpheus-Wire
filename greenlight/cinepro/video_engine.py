@@ -294,6 +294,7 @@ async def generate_video(
                 "camera": ip.get("composition", {}).get("shot_type", "MS"),
                 "duration": f"{duration}s" if isinstance(duration, (int, float)) else str(duration),
                 "characters": ip.get("subjects", []),
+                "props": ip.get("props", []),
                 "location": graph_scene.get("location", ""),
             }
             frames.append(frame)

@@ -250,11 +250,12 @@ async def generate_frame(
             detail=f"No image_prompt found at path: {request.item_path}"
         )
 
-    # Collect entity tags from this frame (characters + location)
+    # Collect entity tags from this frame (characters + location + props)
     frame_tags = list(item.get("characters", []))
     location_tag = item.get("location", "")
     if location_tag:
         frame_tags.append(location_tag)
+    frame_tags.extend(item.get("props", []))
 
     # Load world config and build tag→keyReference map so we send the
     # correct reference image for each entity (not just the first prefix match)

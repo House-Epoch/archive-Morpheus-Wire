@@ -165,6 +165,7 @@ async def generate_comic(
                 "dialogue": dialogue_text or "",
                 "camera": ip.get("composition", {}).get("shot_type", "MS"),
                 "characters": ip.get("subjects", []),
+                "props": ip.get("props", []),
                 "location": graph_scene.get("location", ""),
             })
 

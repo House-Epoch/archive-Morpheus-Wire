@@ -153,6 +153,7 @@ RULES:
 4. Keep it factual and direct. No poetry, no metaphor, no flowery language.
 5. End with a brief lighting or style note if relevant (e.g. "Morning light through window").
 6. Do NOT pad prompts. If 25 words covers it, stop.
+7. Tag props visible in frame using their entity tags (e.g. PROP_SWORD). Include props in the prompt text.
 
 GOOD EXAMPLE:
 "Medium shot, Drew and Molly at kitchen table arguing. Drew stands abruptly, knocking chair back. Molly's face shifts from anger to hurt. Morning light through window."
@@ -176,6 +177,7 @@ Return ONLY valid JSON:
       "scene_number": 1,
       "prompt": "[25-35 word factual shot description]",
       "subjects": ["CHARACTER_NAME"],
+      "props": ["PROP_TAG"],
       "composition": {
         "shot_type": "MS",
         "camera_angle": "EL",
@@ -215,6 +217,7 @@ CRITICAL REQUIREMENTS:
 4. Brief lighting/style note at end if relevant.
 5. No poetry, no metaphor, no flowery language.
 6. CHARACTER CONSISTENCY: Reference characters by name — appearance is defined by reference images.
+7. PROP TAGGING: List props visible in each frame using their entity tags in the "props" array.
 
 Output ONLY valid JSON."""
 

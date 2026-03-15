@@ -90,6 +90,7 @@ async def generate_storyboard(
                     "caption": f"Scene {graph_scene.get('id', scene_idx + 1)}",
                     "camera": ip.get("composition", {}).get("shot_type", "MS"),
                     "characters": ip.get("subjects", []),
+                    "props": ip.get("props", []),
                     "location": graph_scene.get("location", ""),
                     "notes": f"Frame: {ip.get('frame_id', '')}",
                     "dialogue": None,
