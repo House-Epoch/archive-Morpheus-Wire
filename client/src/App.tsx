@@ -6,6 +6,7 @@ import Dashboard from './pages/Dashboard'
 import Workspace from './pages/Workspace'
 import ProjectInit from './pages/ProjectInit'
 import AgentBackdoor from './pages/AgentBackdoor'
+import News from './pages/News'
 import ProtectedRoute from './components/ProtectedRoute'
 import DevPanel from './components/DevPanel'
 
@@ -41,6 +42,14 @@ export default function App() {
           }
         />
         <Route path="/agent-backdoor-frontend" element={<AgentBackdoor />} />
+        <Route
+          path="/news"
+          element={
+            <ProtectedRoute>
+              <News />
+            </ProtectedRoute>
+          }
+        />
       </Routes>
       {import.meta.env.DEV && <DevPanel />}
     </div>

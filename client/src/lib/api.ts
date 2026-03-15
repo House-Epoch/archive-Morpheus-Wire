@@ -327,6 +327,35 @@ export async function extractAppearanceFromImage(
   })
 }
 
+// News / Developer Changelog
+export interface NewsPost {
+  id: string
+  title: string
+  version: string | null
+  category: string
+  body: string
+  tags: string | null
+  pinned: boolean
+  createdAt: string
+  read: boolean
+}
+
+export function getNewsPosts() {
+  return request<NewsPost[]>('/news')
+}
+
+export function getUnreadNewsCount() {
+  return request<{ count: number }>('/news/unread-count')
+}
+
+export function markNewsRead(postId: string) {
+  return request<void>(`/news/${postId}/read`, { method: 'POST' })
+}
+
+export function markAllNewsRead() {
+  return request<void>('/news/mark-all-read', { method: 'POST' })
+}
+
 // Types
 export type ProjectType = 'series' | 'feature' | 'short_film' | 'comic_book' | 'novel' | 'book'
 

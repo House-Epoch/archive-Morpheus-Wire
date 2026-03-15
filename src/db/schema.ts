@@ -423,3 +423,32 @@ export const threadPointsRelations = relations(threadPoints, ({ one }) => ({
 export const jobsRelations = relations(jobs, ({ one }) => ({
   project: one(projects, { fields: [jobs.projectId], references: [projects.id] }),
 }));
+
+// --- News / Notifications ---
+
+export const newsPosts = pgTable('news_posts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  title: varchar('title', { length: 255 }).notNull(),
+  version: varchar('version', { length: 20 }),
+  category: varchar('category', { length: 50 }).notNull().default('update'), // 'update' | 'feature' | 'fix' | 'known_issue' | 'note'
+  body: text('body').notNull(),
+  tags: text('tags'), // comma-separated: 'pipeline,glyphs,frontend'
+  pinned: boolean('pinned').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const newsReads = pgTable('news_reads', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  postId: uuid('post_id').notNull().references(() => newsPosts.id, { onDelete: 'cascade' }),
+  readAt: timestamp('read_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const newsPostsRelations = relations(newsPosts, ({ many }) => ({
+  reads: many(newsReads),
+}));
+
+export const newsReadsRelations = relations(newsReads, ({ one }) => ({
+  user: one(users, { fields: [newsReads.userId], references: [users.id] }),
+  post: one(newsPosts, { fields: [newsReads.postId], references: [newsPosts.id] }),
+}));

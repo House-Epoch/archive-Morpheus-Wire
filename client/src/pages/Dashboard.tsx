@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, X, Upload, Image, FileText, Trash2, AlertTriangle } from 'lucide-react'
-import { getProjects, createProject, deleteProject, analyzeImage as analyzeImageApi, type Project, type ProjectType, type ImageAnalysis } from '../lib/api'
+import { Plus, X, Upload, Image, FileText, Trash2, AlertTriangle, Bell } from 'lucide-react'
+import { getProjects, createProject, deleteProject, analyzeImage as analyzeImageApi, getUnreadNewsCount, type Project, type ProjectType, type ImageAnalysis } from '../lib/api'
 
 type DashTab = 'project' | 'gallery' | 'journeys'
 
@@ -140,6 +140,14 @@ export default function Dashboard() {
     }
   }
 
+  const [unreadNews, setUnreadNews] = useState(0)
+
+  useEffect(() => {
+    getUnreadNewsCount()
+      .then(({ count }) => setUnreadNews(count))
+      .catch(() => {})
+  }, [])
+
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
   async function handleDelete() {
@@ -187,6 +195,18 @@ export default function Dashboard() {
         </div>
 
         <div className="flex items-center gap-4">
+          <button
+            onClick={() => navigate('/news')}
+            className="relative text-gray-500 hover:text-gray-300 transition-colors"
+            title="Developer Notes"
+          >
+            <Bell className="w-5 h-5" />
+            {unreadNews > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[16px] h-4 flex items-center justify-center rounded-full bg-blue-500 text-[10px] font-bold text-white px-0.5 leading-none">
+                {unreadNews > 99 ? '99+' : unreadNews}
+              </span>
+            )}
+          </button>
           <button
             onClick={handleLogout}
             className="text-xs text-gray-500 hover:text-gray-300"
