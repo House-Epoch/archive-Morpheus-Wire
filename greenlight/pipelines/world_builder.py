@@ -174,7 +174,7 @@ MUST INCLUDE:
 3. Gender
 4. Body type/build and height impression
 5. Skin tone
-6. 1-2 distinguishing physical traits (scars, posture, gait)
+6. 1-2 distinguishing physical traits (posture, gait, unique mannerisms) — only include scars or markings if explicitly described in the source material
 
 CRITICAL: Ethnicity MUST match the world's cultural context.
 
@@ -185,7 +185,7 @@ Describe this character's HEAD and FACE in 30-50 words.
 
 MUST INCLUDE: face shape, eye shape/color, nose, lips, jaw, brow.
 Hair: color, length, style, texture. Facial hair if applicable.
-Any distinctive facial features (moles, scars, dimples).
+Any distinctive facial features (dimples, freckles, beauty marks) — do NOT invent scars or markings unless explicitly described in the source material.
 
 CRITICAL: Features must be ethnically consistent with the world context.
 
