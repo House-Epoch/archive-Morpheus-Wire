@@ -13,6 +13,9 @@
  * The library IS the type system. Content is instances.
  */
 
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { GlyphGraph } from './schema.js';
 
 // ── Types ──────────────────────────────────────────────────────────────
@@ -882,4 +885,44 @@ export function buildLibraryGraph(): GlyphGraph {
   }
 
   return g;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Save canonical library artifacts to Core Legend/
+// ═══════════════════════════════════════════════════════════════════════
+
+export interface SaveCoreResult {
+  libraryB64: string;
+  libraryXml: string;
+}
+
+/**
+ * Build the library graph and save canonical artifacts to Core Legend/.
+ *
+ * Writes:
+ *   Core Legend/library.xml.b64  — compressed XML (source of truth)
+ *   Core Legend/library.xml      — raw XML (human-readable)
+ *
+ * PNG rendering is intentionally omitted (no Pillow equivalent needed).
+ */
+export function saveCoreLibrary(baseDir?: string): SaveCoreResult {
+  const root = baseDir
+    ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  const coreDir = join(root, 'Core Legend');
+  mkdirSync(coreDir, { recursive: true });
+
+  // Build graph and compress
+  const graph = buildLibraryGraph();
+  const compressed = graph.toCompressedXml();
+
+  // Save compressed XML (base64)
+  const b64Path = join(coreDir, 'library.xml.b64');
+  writeFileSync(b64Path, compressed, 'ascii');
+
+  // Save raw XML (human-readable)
+  const rawXml = graph.toXml();
+  const xmlPath = join(coreDir, 'library.xml');
+  writeFileSync(xmlPath, rawXml, 'utf-8');
+
+  return { libraryB64: b64Path, libraryXml: xmlPath };
 }

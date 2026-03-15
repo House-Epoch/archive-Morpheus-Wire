@@ -17,6 +17,7 @@ import { pointRoutes } from './routes/points.js';
 import { chronographRoutes } from './routes/chronograph.js';
 import { worldRoutes } from './routes/world.js';
 import { imageRoutes } from './routes/images.js';
+import { coverageStatsRoutes } from './routes/coverage-stats.js';
 import { startWorkers, shutdownWorkers } from './jobs/queue.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -77,6 +78,7 @@ async function main() {
   await app.register(chronographRoutes);
   await app.register(worldRoutes);
   await app.register(imageRoutes);
+  await app.register(coverageStatsRoutes);
 
   // --- Agent test routes (dev/test only) ---
   if (process.env.NODE_ENV !== 'production') {

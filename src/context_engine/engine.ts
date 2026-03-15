@@ -17,6 +17,12 @@ import { runResolve } from './extraction/resolve-pipeline.js';
 import { EntityEnricher } from './enrichment/entity-enricher.js';
 import { buildGraph } from './enrichment/graph-builder.js';
 import { CompositionEngine } from './structure/composition-engine.js';
+import {
+  buildFramePrompt,
+  type SceneFrame as PrompterSceneFrame,
+  type EntityFields as PrompterEntityFields,
+  type FramePromptResult,
+} from './glyphs/auto-prompter.js';
 
 import type {
   SceneFrame,
@@ -25,6 +31,7 @@ import type {
   EnrichedEntity,
   EntityGraph,
   CompositionResult,
+  EntityFields,
 } from './types.js';
 
 export interface ContextEngineOptions {
@@ -38,6 +45,12 @@ export interface ContextEngineResult {
   enrichedEntities: Record<string, EnrichedEntity>;
   graph: EntityGraph;
   compositionResults: CompositionResult[];
+}
+
+export interface ScenePromptResult {
+  sceneNumber: number;
+  sceneHeading: string;
+  frames: FramePromptResult[];
 }
 
 export class ContextEngine {
@@ -98,4 +111,77 @@ export class ContextEngine {
       compositionResults,
     };
   }
+
+  /**
+   * Full pipeline: script text → list of scene prompts with glyph strings.
+   *
+   * Port of Python script_to_prompts(). Chains: scene parser → entity
+   * extraction → resolve → graph → composition → buildFramePrompt() per scene.
+   */
+  async scriptToPrompts(scriptText: string): Promise<ScenePromptResult[]> {
+    const { scenes } = await this.run(scriptText);
+    if (scenes.length === 0) return [];
+
+    // Extract entity fields directly (run() enriches but we need raw fields for glyph mapping)
+    const allChars = [...new Set(scenes.flatMap(s => s.characters_present))];
+    const allLocs = [...new Set(scenes.map(s => s.location).filter(Boolean))];
+    const entityFieldsMap = extractAllEntities(scriptText, allChars, allLocs);
+
+    // Convert types.ts EntityFields → auto-prompter EntityFields
+    const prompterFields: Record<string, PrompterEntityFields> = {};
+    for (const [name, ef] of Object.entries(entityFieldsMap)) {
+      prompterFields[name] = toPrompterEntityFields(ef);
+    }
+
+    // Convert types.ts SceneFrame[] → auto-prompter SceneFrame[]
+    const prompterScenes = scenes.map(toPrompterSceneFrame);
+
+    // Build one frame prompt per scene
+    const results: ScenePromptResult[] = [];
+    for (let si = 0; si < scenes.length; si++) {
+      const frame = buildFramePrompt(prompterScenes[si], prompterFields, si);
+      results.push({
+        sceneNumber: scenes[si].scene_number,
+        sceneHeading: scenes[si].scene_heading,
+        frames: [frame],
+      });
+    }
+
+    console.log(`[ENGINE] Generated prompts for ${results.length} scenes`);
+    return results;
+  }
+}
+
+// ─── Converters ──────────────────────────────────────────────────────────────
+
+function toPrompterSceneFrame(s: SceneFrame): PrompterSceneFrame {
+  return {
+    sceneNumber: s.scene_number,
+    sceneHeading: s.scene_heading,
+    intExt: s.int_ext,
+    location: s.location,
+    timeOfDay: s.time_of_day,
+    actionDescription: s.action_description,
+    charactersPresent: s.characters_present,
+    dialogueLines: s.dialogue_lines.map(dl => ({
+      character: dl.character,
+      text: dl.text,
+    })),
+    moodKeywords: s.mood_keywords,
+  };
+}
+
+function toPrompterEntityFields(ef: EntityFields): PrompterEntityFields {
+  return {
+    hairLength: ef.hairLength ?? undefined,
+    hairStyle: ef.hairStyle ?? undefined,
+    hairColor: ef.hairColor ?? undefined,
+    build: ef.build ?? undefined,
+    skin: ef.skin ?? undefined,
+    clothing: ef.clothing,
+    clothingStyle: ef.clothingStyle ?? undefined,
+    props: ef.props,
+    era: ef.era ?? undefined,
+    rawDescription: ef.rawDescription,
+  };
 }

@@ -11,6 +11,8 @@
  */
 
 import { MEDIA_PRESET } from './library.js';
+import { CompositionEngine } from '../structure/composition-engine.js';
+import type { SceneFrame as CanonicalSceneFrame } from '../types.js';
 
 // ═══════════════════════════════════════════════════════════════════════
 // GLYPH LOOKUP TABLES — keyword value -> glyph ID
@@ -765,15 +767,45 @@ export interface FramePromptResult {
 }
 
 /**
+ * Convert local camelCase SceneFrame to canonical snake_case SceneFrame
+ * used by CompositionEngine.
+ */
+function toCanonicalScene(scene: SceneFrame): CanonicalSceneFrame {
+  return {
+    scene_number: scene.sceneNumber,
+    scene_heading: scene.sceneHeading,
+    int_ext: scene.intExt,
+    location: scene.location,
+    time_of_day: scene.timeOfDay,
+    action_description: scene.actionDescription,
+    characters_present: scene.charactersPresent,
+    dialogue_lines: scene.dialogueLines.map(dl => ({
+      character: dl.character,
+      text: dl.text,
+      offset: 0,
+    })),
+    mood_keywords: scene.moodKeywords,
+    raw_text: scene.actionDescription,
+    offset: 0,
+  };
+}
+
+/**
  * Build a single glyph prompt for a scene frame.
  *
  * Assembly order: environment -> time -> mood -> characters -> clothing ->
  * action -> spatial -> props -> dynamics -> composition -> lighting -> era
+ *
+ * When `scenes` is provided, CompositionEngine infers all 10 composition
+ * glyphs (shot, angle, placement, grouping, blocking, movement, focus,
+ * transition, lens, rule). Without it, falls back to getShotType() only.
  */
 export function buildFramePrompt(
   scene: SceneFrame,
   entityFields: Record<string, EntityFields>,
   frameIndex: number = 0,
+  scenes?: SceneFrame[],
+  sceneIndex?: number,
 ): FramePromptResult {
   const glyphs: string[] = [];
   const allText =
@@ -939,14 +971,31 @@ export function buildFramePrompt(
   const colorAccent = findKeyword(allText, COLOR_GLYPH);
   if (colorAccent) glyphs.push(colorAccent);
 
-  // ── 9. Composition (shot type fallback)
-  const shot = getShotType(
-    scene.actionDescription + ' ' + scene.sceneHeading,
-    frameIndex,
-    scene.dialogueLines.length > 0,
-    scene.charactersPresent.length,
-  );
-  glyphs.push(shot);
+  // ── 9. Composition (shot, angle, placement, grouping, blocking, movement,
+  //        focus, transition, lens, rule) — inferred from scene structure
+  let shot: string;
+  if (scenes) {
+    const idx = sceneIndex ?? frameIndex;
+    const canonicalScenes = scenes.map(toCanonicalScene);
+    const engine = new CompositionEngine();
+    const comp = engine.inferComposition(canonicalScenes[idx], canonicalScenes, idx);
+    const compGlyphs = [
+      comp.shot, comp.angle, comp.placement, comp.grouping,
+      comp.focus, comp.movement, comp.blocking, comp.transition,
+      comp.lens, comp.rule,
+    ].filter(Boolean);
+    glyphs.push(...compGlyphs);
+    shot = comp.shot;
+  } else {
+    // Fallback for callers that don't pass scenes
+    shot = getShotType(
+      scene.actionDescription + ' ' + scene.sceneHeading,
+      frameIndex,
+      scene.dialogueLines.length > 0,
+      scene.charactersPresent.length,
+    );
+    glyphs.push(shot);
+  }
 
   // ── 10. Lighting
   const lighting = getLighting(scene.intExt, scene.timeOfDay, primaryMood);

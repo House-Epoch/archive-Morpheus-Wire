@@ -96,6 +96,15 @@ export interface DialogueInfo {
   addressees: Set<string>;
 }
 
+// ─── Dialogue Parser Types ────────────────────────────────────────────────────
+
+export interface DialogueEdge {
+  speaker: string;
+  addressee: string;
+  exchangeCount: number;
+  sample: string;
+}
+
 // ─── Graph Builder Types ──────────────────────────────────────────────────────
 
 export interface GraphNode {

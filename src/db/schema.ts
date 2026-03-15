@@ -176,6 +176,17 @@ export const entityAliases = pgTable('entity_aliases', {
   aliasName: varchar('alias_name', { length: 255 }).notNull(),
 });
 
+export const entityFactions = pgTable('entity_factions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  entityId: uuid('entity_id')
+    .notNull()
+    .references(() => entities.id, { onDelete: 'cascade' }),
+  factionId: uuid('faction_id')
+    .notNull()
+    .references(() => entities.id, { onDelete: 'cascade' }),
+  role: varchar('role', { length: 255 }).default(''),
+});
+
 export const entityRelationships = pgTable('entity_relationships', {
   id: uuid('id').primaryKey().defaultRandom(),
   sourceEntityId: uuid('source_entity_id')
@@ -309,6 +320,8 @@ export const entitiesRelations = relations(entities, ({ one, many }) => ({
   evidence: many(entityEvidence),
   glyphs: many(entityGlyphs),
   aliases: many(entityAliases),
+  factions: many(entityFactions, { relationName: 'memberEntity' }),
+  factionMembers: many(entityFactions, { relationName: 'factionEntity' }),
   outgoingRelationships: many(entityRelationships, { relationName: 'sourceEntity' }),
   incomingRelationships: many(entityRelationships, { relationName: 'targetEntity' }),
 }));
@@ -327,6 +340,19 @@ export const entityGlyphsRelations = relations(entityGlyphs, ({ one }) => ({
 
 export const entityAliasesRelations = relations(entityAliases, ({ one }) => ({
   entity: one(entities, { fields: [entityAliases.entityId], references: [entities.id] }),
+}));
+
+export const entityFactionsRelations = relations(entityFactions, ({ one }) => ({
+  entity: one(entities, {
+    fields: [entityFactions.entityId],
+    references: [entities.id],
+    relationName: 'memberEntity',
+  }),
+  faction: one(entities, {
+    fields: [entityFactions.factionId],
+    references: [entities.id],
+    relationName: 'factionEntity',
+  }),
 }));
 
 export const entityRelationshipsRelations = relations(entityRelationships, ({ one }) => ({

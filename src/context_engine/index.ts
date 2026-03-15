@@ -9,6 +9,7 @@ export type {
   ScriptFormat,
   Emotion,
   DialogueLine,
+  DialogueEdge,
   SceneFrame,
   EntityFields,
   EntityCandidate,
@@ -50,6 +51,7 @@ export {
   filterNoise,
   buildDialogueInfo,
 } from './extraction/resolve-pipeline.js';
+export { parseDialogue, buildDialogueEdges } from './extraction/dialogue-parser.js';
 
 // ── Enrichment ─────────────────────────────────────────────────────────────────
 export { EntityEnricher } from './enrichment/entity-enricher.js';
@@ -73,6 +75,7 @@ export {
   buildTracePrompt,
   buildScopePrompt,
 } from './glyphs/prompter.js';
+export type { FramePromptResult } from './glyphs/auto-prompter.js';
 export {
   buildFramePrompt,
   getLighting,
@@ -95,4 +98,4 @@ export {
 
 // ── Engine ─────────────────────────────────────────────────────────────────────
 export { ContextEngine } from './engine.js';
-export type { ContextEngineOptions, ContextEngineResult } from './engine.js';
+export type { ContextEngineOptions, ContextEngineResult, ScenePromptResult } from './engine.js';

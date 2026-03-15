@@ -9,6 +9,7 @@ import {
   entityEvidence,
   entityAliases,
   entityRelationships,
+  entityFactions,
   entityGlyphs,
   points,
   pointCharacters,
@@ -596,6 +597,47 @@ async function stageWorldContext(
       }
     }
   }
+
+  // Link characters to factions via faction_affiliation field
+  const factionNameToId: Record<string, string> = {};
+  for (const e of entityRecords) {
+    if (e.entityType === 'faction') {
+      factionNameToId[e.name.toUpperCase()] = e.id;
+      if (e.name.toUpperCase().startsWith('THE ')) {
+        factionNameToId[e.name.toUpperCase().slice(4)] = e.id;
+      }
+    }
+  }
+
+  let factionLinkCount = 0;
+  for (const [name, fields] of Object.entries(structuredFields)) {
+    const affiliation = (fields.faction_affiliation ?? '').trim();
+    if (!affiliation || affiliation.toLowerCase() === 'none') continue;
+
+    const affilUpper = affiliation.toUpperCase();
+    let matchedFactionId = factionNameToId[affilUpper];
+
+    if (!matchedFactionId) {
+      for (const [fname, fid] of Object.entries(factionNameToId)) {
+        if (fname.includes(affilUpper) || affilUpper.includes(fname)) {
+          matchedFactionId = fid;
+          break;
+        }
+      }
+    }
+
+    const entityId = entityNameToId[name];
+    if (matchedFactionId && entityId) {
+      await db.insert(entityFactions).values({
+        entityId,
+        factionId: matchedFactionId,
+        role: '',
+      });
+      factionLinkCount++;
+    }
+  }
+
+  logger.debug('world_context', 'Faction links created', { factionLinkCount });
 
   // Map enriched fields to glyphs
   const glyphMap = enricher.mapGlyphsWithSourceFields(structuredFields);
