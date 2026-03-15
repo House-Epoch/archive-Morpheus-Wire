@@ -134,31 +134,41 @@ export const TimelineClip = memo(function TimelineClip({
   const [trimInPx, setTrimInPx] = useState(0);
   const [trimOutPx, setTrimOutPx] = useState(0);
 
-  // Display width accounts for extension (trimOutPx < 0 extends rightward)
+  // Display width after trimming from the right edge
   const displayWidth = fullWidth - trimOutPx;
   const activeSecs = (fullWidth - trimInPx - trimOutPx) / effectivePxPerSec;
 
   // Commit trimmed duration + start offset to card + save to backend
   const commitTrim = useCallback(() => {
     const newDuration = `${activeSecs.toFixed(1)}s`;
-    // Calculate how many seconds the left handle trimmed from original start
+    // Calculate how many seconds each handle trimmed
     const trimInSecs = trimInPx / effectivePxPerSec;
+    const trimOutSecs = trimOutPx / effectivePxPerSec;
     // Accumulate with any existing trimIn offset
     const newTrimIn = (card.trimIn || 0) + trimInSecs;
+    // Accumulate with any existing trimOut offset
+    const newTrimOut = (card.trimOut || 0) + trimOutSecs;
 
     const durationChanged = newDuration !== card.duration;
     const trimInChanged = trimInSecs > 0.05; // threshold to avoid floating point noise
+    const trimOutChanged = trimOutSecs > 0.05;
 
-    if (durationChanged || trimInChanged) {
+    if (durationChanged || trimInChanged || trimOutChanged) {
       updateCardField(card.id, "duration", newDuration);
       if (trimInChanged) {
         updateCardField(card.id, "trimIn", parseFloat(newTrimIn.toFixed(2)));
+      }
+      if (trimOutChanged) {
+        updateCardField(card.id, "trimOut", parseFloat(newTrimOut.toFixed(2)));
       }
 
       // Build updates for backend
       const updates: Record<string, unknown> = { duration: newDuration };
       if (trimInChanged) {
         updates.trim_in = parseFloat(newTrimIn.toFixed(2));
+      }
+      if (trimOutChanged) {
+        updates.trim_out = parseFloat(newTrimOut.toFixed(2));
       }
 
       fetchAPI(
@@ -170,7 +180,7 @@ export const TimelineClip = memo(function TimelineClip({
       setTrimInPx(0);
       setTrimOutPx(0);
     }
-  }, [activeSecs, trimInPx, effectivePxPerSec, card.trimIn, card.duration, card.id, card.itemPath, projectId, runId, updateCardField]);
+  }, [activeSecs, trimInPx, trimOutPx, effectivePxPerSec, card.trimIn, card.trimOut, card.duration, card.id, card.itemPath, projectId, runId, updateCardField]);
 
   const thumbSrc = card.imageUrl ? getThumbnailUrl(card.imageUrl, 320, 180) : null;
   const [thumbLoaded, setThumbLoaded] = useState(false);
@@ -187,12 +197,11 @@ export const TimelineClip = memo(function TimelineClip({
   const handleLeftDrag = useCallback(
     (deltaPx: number) => {
       const minActivePx = 1 * effectivePxPerSec;
-      const maxActivePx = 15 * effectivePxPerSec;
       setTrimInPx((prev) => {
         const next = prev + deltaPx;
+        // Clamp: min 0 (can't go before start), max leaves at least 1s active
         const maxTrimIn = fullWidth - trimOutPx - minActivePx;
-        const minTrimIn = Math.max(0, fullWidth - trimOutPx - maxActivePx);
-        return Math.max(minTrimIn, Math.min(maxTrimIn, next));
+        return Math.max(0, Math.min(maxTrimIn, next));
       });
     },
     [fullWidth, trimOutPx, effectivePxPerSec]
@@ -201,12 +210,11 @@ export const TimelineClip = memo(function TimelineClip({
   const handleRightDrag = useCallback(
     (deltaPx: number) => {
       const minActivePx = 1 * effectivePxPerSec;
-      const maxActivePx = 15 * effectivePxPerSec;
       setTrimOutPx((prev) => {
         const next = prev - deltaPx;
-        const minTrimOut = fullWidth - trimInPx - maxActivePx;
+        // Clamp: min 0 (can't extend past original), max leaves at least 1s active
         const maxTrimOut = fullWidth - trimInPx - minActivePx;
-        return Math.max(minTrimOut, Math.min(maxTrimOut, next));
+        return Math.max(0, Math.min(maxTrimOut, next));
       });
     },
     [fullWidth, trimInPx, effectivePxPerSec]
@@ -367,6 +375,7 @@ export const TimelineClip = memo(function TimelineClip({
     prev.card.imagePrompt === next.card.imagePrompt &&
     prev.card.duration === next.card.duration &&
     prev.card.trimIn === next.card.trimIn &&
+    prev.card.trimOut === next.card.trimOut &&
     prev.config === next.config &&
     prev.projectId === next.projectId &&
     prev.runId === next.runId &&

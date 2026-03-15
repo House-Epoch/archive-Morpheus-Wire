@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
-import { fetchAPI } from "@/lib/utils";
+import { cn, fetchAPI } from "@/lib/utils";
 import type { FormatConfig, TimelineCard } from "@/lib/lucidboard-types";
-import { Camera, MapPin, Users, Save, Loader2 } from "lucide-react";
+import { Camera, MapPin, Users, Save, Loader2, CheckCircle2 } from "lucide-react";
 
 // Maps frontend camelCase field names to backend snake_case API field names
 const FIELD_TO_API: Record<string, string> = {
@@ -15,161 +15,13 @@ const FIELD_TO_API: Record<string, string> = {
   duration: "duration",
 };
 
-type SaveState = "idle" | "saving" | "saved" | "error";
+type EditableFieldKey = keyof typeof FIELD_TO_API;
 
-interface EditableFieldProps {
-  card: TimelineCard;
-  field: keyof typeof FIELD_TO_API;
-  label: string;
-  projectId: string;
-  runId: string;
-  multiline?: boolean;
-  italic?: boolean;
-  placeholder?: string;
-  minHeight?: string;
-}
-
-/**
- * A single editable prompt field with debounced save.
- */
-function EditableField({
-  card,
-  field,
-  label,
-  projectId,
-  runId,
-  multiline = true,
-  italic = false,
-  placeholder,
-  minHeight = "80px",
-}: EditableFieldProps) {
-  const { updateCardPrompt, updateCardField } = useAppStore();
-  const rawValue = card[field as keyof TimelineCard];
-  const initialValue = typeof rawValue === "string" ? rawValue : rawValue ? JSON.stringify(rawValue) : "";
-
-  const [localValue, setLocalValue] = useState(initialValue);
-  const [saveState, setSaveState] = useState<SaveState>("idle");
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastSavedRef = useRef(initialValue);
-
-  // Sync when card changes (different card selected)
-  useEffect(() => {
-    const v = typeof card[field as keyof TimelineCard] === "string"
-      ? (card[field as keyof TimelineCard] as string)
-      : card[field as keyof TimelineCard]
-        ? JSON.stringify(card[field as keyof TimelineCard])
-        : "";
-    setLocalValue(v);
-    lastSavedRef.current = v;
-    setSaveState("idle");
-  }, [card.id, card[field as keyof TimelineCard]]);
-
-  const saveValue = useCallback(async (value: string) => {
-    if (value === lastSavedRef.current) return;
-
-    setSaveState("saving");
-    const apiField = FIELD_TO_API[field];
-    try {
-      await fetchAPI(
-        `/api/projects/${projectId}/produce/${runId}/prompts/${card.itemPath}`,
-        {
-          method: "PUT",
-          body: JSON.stringify({ updates: { [apiField]: value } }),
-        }
-      );
-      lastSavedRef.current = value;
-      // Use the specific updater for imagePrompt (keeps backward compat), generic for others
-      if (field === "imagePrompt") {
-        updateCardPrompt(card.id, value);
-      } else {
-        updateCardField(card.id, field as keyof TimelineCard, value);
-      }
-      setSaveState("saved");
-      setTimeout(() => setSaveState("idle"), 1500);
-    } catch {
-      setSaveState("error");
-      setTimeout(() => setSaveState("idle"), 3000);
-    }
-  }, [projectId, runId, card.itemPath, card.id, field, updateCardPrompt, updateCardField]);
-
-  const handleChange = (value: string) => {
-    setLocalValue(value);
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => {
-      saveValue(value);
-    }, 800);
-  };
-
-  // Expose flush for imagePrompt (used by image-viewer before generating)
-  useEffect(() => {
-    if (field === "imagePrompt") {
-      (window as unknown as Record<string, unknown>).__lucidboard_flush_prompt = () => {
-        if (debounceRef.current) {
-          clearTimeout(debounceRef.current);
-          debounceRef.current = null;
-        }
-        if (localValue !== lastSavedRef.current) {
-          saveValue(localValue);
-        }
-      };
-      return () => {
-        delete (window as unknown as Record<string, unknown>).__lucidboard_flush_prompt;
-      };
-    }
-  }, [field, localValue, saveValue]);
-
-  // Cleanup debounce on unmount
-  useEffect(() => {
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, []);
-
-  const inputClasses = "w-full bg-secondary/50 border border-border rounded-lg p-3 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-ring";
-
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between">
-        <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-          {label}
-        </label>
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          {saveState === "saving" && (
-            <>
-              <Loader2 className="h-3 w-3 animate-spin" />
-              <span>Saving...</span>
-            </>
-          )}
-          {saveState === "saved" && (
-            <>
-              <Save className="h-3 w-3 text-green-400" />
-              <span className="text-green-400">Saved</span>
-            </>
-          )}
-          {saveState === "error" && (
-            <span className="text-destructive">Save failed</span>
-          )}
-        </div>
-      </div>
-      {multiline ? (
-        <textarea
-          value={localValue}
-          onChange={(e) => handleChange(e.target.value)}
-          className={`${inputClasses} ${italic ? "italic" : ""}`}
-          style={{ minHeight }}
-          placeholder={placeholder || `${label}...`}
-        />
-      ) : (
-        <input
-          type="text"
-          value={localValue}
-          onChange={(e) => handleChange(e.target.value)}
-          className={`${inputClasses} ${italic ? "italic" : ""}`}
-          placeholder={placeholder || `${label}...`}
-        />
-      )}
-    </div>
-  );
+function getCardFieldValue(card: TimelineCard, field: EditableFieldKey): string {
+  const raw = card[field as keyof TimelineCard];
+  if (typeof raw === "string") return raw;
+  if (raw != null) return JSON.stringify(raw);
+  return "";
 }
 
 interface PromptEditorProps {
@@ -180,11 +32,166 @@ interface PromptEditorProps {
 }
 
 export function PromptEditor({ card, projectId, runId, config }: PromptEditorProps) {
+  const { updateCardPrompt, updateCardField } = useAppStore();
+
+  // Local edits — only fields that differ from card state
+  const [editedFields, setEditedFields] = useState<Partial<Record<EditableFieldKey, string>>>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+
+  const hasChanges = Object.keys(editedFields).length > 0;
+
+  // Reset edits when a different card is selected
+  const prevCardIdRef = useRef(card.id);
+  useEffect(() => {
+    if (prevCardIdRef.current !== card.id) {
+      prevCardIdRef.current = card.id;
+      setEditedFields({});
+      setSaveSuccess(false);
+      setSaveError(false);
+    }
+  }, [card.id]);
+
+  const updateField = useCallback((field: EditableFieldKey, value: string) => {
+    const originalValue = getCardFieldValue(card, field);
+    if (value === originalValue) {
+      // Edited back to original — remove from dirty set
+      setEditedFields((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    } else {
+      setEditedFields((prev) => ({ ...prev, [field]: value }));
+    }
+  }, [card]);
+
+  const getFieldValue = useCallback((field: EditableFieldKey): string => {
+    if (field in editedFields) return editedFields[field] ?? "";
+    return getCardFieldValue(card, field);
+  }, [card, editedFields]);
+
+  const isFieldDirty = useCallback((field: EditableFieldKey): boolean => {
+    return field in editedFields;
+  }, [editedFields]);
+
+  // Save all changed fields in a single API call
+  const saveChanges = useCallback(async () => {
+    if (!hasChanges) return;
+    setIsSaving(true);
+    setSaveSuccess(false);
+    setSaveError(false);
+
+    // Build backend update payload
+    const updates: Record<string, unknown> = {};
+    for (const [field, value] of Object.entries(editedFields)) {
+      const apiField = FIELD_TO_API[field];
+      if (apiField) updates[apiField] = value;
+    }
+
+    try {
+      await fetchAPI(
+        `/api/projects/${projectId}/produce/${runId}/prompts/${card.itemPath}`,
+        { method: "PUT", body: JSON.stringify({ updates }) }
+      );
+
+      // Sync saved values into store
+      for (const [field, value] of Object.entries(editedFields)) {
+        if (field === "imagePrompt") {
+          updateCardPrompt(card.id, value!);
+        } else {
+          updateCardField(card.id, field as keyof TimelineCard, value!);
+        }
+      }
+
+      setEditedFields({});
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 3000);
+    } catch (err) {
+      console.error("Failed to save prompt changes:", err);
+      setSaveError(true);
+      setTimeout(() => setSaveError(false), 5000);
+    } finally {
+      setIsSaving(false);
+    }
+  }, [hasChanges, editedFields, projectId, runId, card.itemPath, card.id, updateCardPrompt, updateCardField]);
+
+  // Expose flush for imagePrompt (used by image-viewer before generating)
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>).__lucidboard_flush_prompt = () => {
+      if (hasChanges) saveChanges();
+    };
+    return () => {
+      delete (window as unknown as Record<string, unknown>).__lucidboard_flush_prompt;
+    };
+  }, [hasChanges, saveChanges]);
+
+  // Warn before leaving with unsaved changes
+  useEffect(() => {
+    if (!hasChanges) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [hasChanges]);
+
+  const inputClasses = "w-full bg-secondary/50 border border-border rounded-lg p-3 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-ring transition-shadow duration-300";
+  const dirtyRing = "ring-2 ring-amber-400/60";
+
+  // Determine which fields to show
+  const fields: {
+    field: EditableFieldKey;
+    label: string;
+    multiline: boolean;
+    italic?: boolean;
+    placeholder: string;
+    minHeight: string;
+    show: boolean;
+  }[] = [
+    { field: "imagePrompt", label: "Image Prompt", multiline: true, placeholder: "Image generation prompt...", minHeight: "160px", show: true },
+    { field: "dialogue", label: "Dialogue", multiline: true, italic: true, placeholder: "Character dialogue...", minHeight: "60px", show: card.dialogue !== undefined },
+    { field: "videoPrompt", label: "Video Prompt", multiline: true, placeholder: "Video generation prompt...", minHeight: "80px", show: card.videoPrompt !== undefined },
+    { field: "soundPrompt", label: "Sound Prompt", multiline: true, placeholder: "Sound/music prompt...", minHeight: "60px", show: card.soundPrompt !== undefined },
+    { field: "duration", label: "Duration", multiline: false, placeholder: "e.g. 3s, 5s", minHeight: "0", show: card.duration !== undefined },
+  ];
+
   return (
     <div className="p-3 space-y-2">
-      {/* Card label */}
-      <div className="flex items-center justify-between">
+      {/* Header: card label + save controls */}
+      <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">{card.label}</h3>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          {hasChanges && (
+            <span className="text-[10px] text-amber-400">
+              {Object.keys(editedFields).length} unsaved
+            </span>
+          )}
+          {saveSuccess && (
+            <span className="flex items-center gap-1 text-xs text-green-400 animate-fade-in">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Saved
+            </span>
+          )}
+          {saveError && (
+            <span className="text-xs text-destructive">Save failed</span>
+          )}
+          <button
+            onClick={saveChanges}
+            disabled={isSaving || !hasChanges}
+            className={cn(
+              "flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md transition-all",
+              hasChanges
+                ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                : "bg-secondary text-muted-foreground cursor-not-allowed opacity-50"
+            )}
+            title={hasChanges ? "Save changes" : "No unsaved changes"}
+          >
+            {isSaving ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+            Save
+          </button>
+        </div>
       </div>
 
       {/* Metadata pills */}
@@ -209,18 +216,33 @@ export function PromptEditor({ card, projectId, runId, config }: PromptEditorPro
         )}
       </div>
 
-      {/* Image prompt — always shown */}
-      <EditableField
-        card={card}
-        field="imagePrompt"
-        label="Image Prompt"
-        projectId={projectId}
-        runId={runId}
-        minHeight="160px"
-        placeholder="Image generation prompt..."
-      />
+      {/* Editable fields */}
+      {fields.filter((f) => f.show).map(({ field, label, multiline, italic, placeholder, minHeight }) => (
+        <div key={field} className="space-y-1">
+          <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+            {label}
+          </label>
+          {multiline ? (
+            <textarea
+              value={getFieldValue(field)}
+              onChange={(e) => updateField(field, e.target.value)}
+              className={cn(inputClasses, italic && "italic", isFieldDirty(field) && dirtyRing)}
+              style={{ minHeight }}
+              placeholder={placeholder}
+            />
+          ) : (
+            <input
+              type="text"
+              value={getFieldValue(field)}
+              onChange={(e) => updateField(field, e.target.value)}
+              className={cn(inputClasses, isFieldDirty(field) && dirtyRing)}
+              placeholder={placeholder}
+            />
+          )}
+        </div>
+      ))}
 
-      {/* Beat — read-only structural/contextual field */}
+      {/* Beat — read-only */}
       {card.beat && (
         <div className="space-y-1">
           <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
@@ -230,59 +252,6 @@ export function PromptEditor({ card, projectId, runId, config }: PromptEditorPro
             {card.beat}
           </p>
         </div>
-      )}
-
-      {/* Dialogue — editable */}
-      {card.dialogue !== undefined && (
-        <EditableField
-          card={card}
-          field="dialogue"
-          label="Dialogue"
-          projectId={projectId}
-          runId={runId}
-          italic
-          minHeight="60px"
-          placeholder="Character dialogue..."
-        />
-      )}
-
-      {/* Video prompt — editable */}
-      {card.videoPrompt !== undefined && (
-        <EditableField
-          card={card}
-          field="videoPrompt"
-          label="Video Prompt"
-          projectId={projectId}
-          runId={runId}
-          minHeight="80px"
-          placeholder="Video generation prompt..."
-        />
-      )}
-
-      {/* Sound prompt — editable */}
-      {card.soundPrompt !== undefined && (
-        <EditableField
-          card={card}
-          field="soundPrompt"
-          label="Sound Prompt"
-          projectId={projectId}
-          runId={runId}
-          minHeight="60px"
-          placeholder="Sound/music prompt..."
-        />
-      )}
-
-      {/* Duration — editable, single-line input */}
-      {card.duration !== undefined && (
-        <EditableField
-          card={card}
-          field="duration"
-          label="Duration"
-          projectId={projectId}
-          runId={runId}
-          multiline={false}
-          placeholder="e.g. 3s, 5s"
-        />
       )}
     </div>
   );
