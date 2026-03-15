@@ -134,6 +134,7 @@ CRITICAL REQUIREMENTS:
 5. Include emotional beat classification for each frame.
 6. Duration estimates in seconds per frame.
 7. COMPOSITION MATTERS: Use depth, foreground elements, off-center framing, meaningful angles. Avoid flat "TV coverage" — every frame should have visual intention. Shoot through doorways, over shoulders, use insert shots of meaningful details.
+8. Every scene MUST have a "location" using entity tags from the reference (e.g. LOC_KITCHEN). Never leave location empty.
 
 Output ONLY valid JSON."""
 
@@ -154,6 +155,7 @@ RULES:
 5. End with a brief lighting or style note if relevant (e.g. "Morning light through window").
 6. Do NOT pad prompts. If 25 words covers it, stop.
 7. Tag props visible in frame using their entity tags (e.g. PROP_SWORD). Include props in the prompt text.
+8. Tag the location for each frame using entity tags (e.g. LOC_KITCHEN). Every frame MUST have a location.
 
 GOOD EXAMPLE:
 "Medium shot, Drew and Molly at kitchen table arguing. Drew stands abruptly, knocking chair back. Molly's face shifts from anger to hurt. Morning light through window."
@@ -178,6 +180,7 @@ Return ONLY valid JSON:
       "prompt": "[25-35 word factual shot description]",
       "subjects": ["CHARACTER_NAME"],
       "props": ["PROP_TAG"],
+      "location": "LOC_TAG",
       "composition": {
         "shot_type": "MS",
         "camera_angle": "EL",
@@ -218,6 +221,7 @@ CRITICAL REQUIREMENTS:
 5. No poetry, no metaphor, no flowery language.
 6. CHARACTER CONSISTENCY: Reference characters by name — appearance is defined by reference images.
 7. PROP TAGGING: List props visible in each frame using their entity tags in the "props" array.
+8. LOCATION TAGGING: Every frame MUST have a "location" field with the location entity tag (e.g. LOC_KITCHEN).
 
 Output ONLY valid JSON."""
 

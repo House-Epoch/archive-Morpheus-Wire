@@ -159,6 +159,13 @@ async def generate_comic(
                     prompt += ";"
                 prompt += " 3:4 aspect ratio, comic panel art"
 
+            # Resolve location: prefer per-frame, fall back to scene-level, resolve to tag
+            panel_location = ip.get("location", "") or graph_scene.get("location", "")
+            if panel_location:
+                resolved = entity_lookups.get("locations", {}).get(panel_location.lower(), "")
+                if resolved:
+                    panel_location = resolved
+
             panels.append({
                 "beat": beat_text,
                 "image_prompt": prompt,
@@ -166,7 +173,7 @@ async def generate_comic(
                 "camera": ip.get("composition", {}).get("shot_type", "MS"),
                 "characters": ip.get("subjects", []),
                 "props": ip.get("props", []),
-                "location": graph_scene.get("location", ""),
+                "location": panel_location,
             })
 
         return panels

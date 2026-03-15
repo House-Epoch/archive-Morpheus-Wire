@@ -85,13 +85,22 @@ async def generate_storyboard(
             # Convert to storyboard frame format
             frames = []
             for ip in image_prompts:
+                # Resolve location: prefer per-frame from IMAGE generator,
+                # fall back to scene-level, then resolve display name → tag
+                frame_location = ip.get("location", "") or graph_scene.get("location", "")
+                if frame_location:
+                    # Try resolving display name to entity tag via lookups
+                    resolved = entity_lookups.get("locations", {}).get(frame_location.lower(), "")
+                    if resolved:
+                        frame_location = resolved
+
                 frame = {
                     "image_prompt": ip.get("prompt", ""),
                     "caption": f"Scene {graph_scene.get('id', scene_idx + 1)}",
                     "camera": ip.get("composition", {}).get("shot_type", "MS"),
                     "characters": ip.get("subjects", []),
                     "props": ip.get("props", []),
-                    "location": graph_scene.get("location", ""),
+                    "location": frame_location,
                     "notes": f"Frame: {ip.get('frame_id', '')}",
                     "dialogue": None,
                 }

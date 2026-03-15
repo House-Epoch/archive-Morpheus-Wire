@@ -285,6 +285,13 @@ async def generate_video(
                 if music:
                     sound_prompt += f" | Music: {music}" if sound_prompt else f"Music: {music}"
 
+            # Resolve location: prefer per-frame, fall back to scene-level, resolve to tag
+            frame_location = ip.get("location", "") or graph_scene.get("location", "")
+            if frame_location:
+                resolved = entity_lookups.get("locations", {}).get(frame_location.lower(), "")
+                if resolved:
+                    frame_location = resolved
+
             frame = {
                 "frame_number": len(frames) + 1,
                 "image_prompt": ip.get("prompt", ""),
@@ -295,7 +302,7 @@ async def generate_video(
                 "duration": f"{duration}s" if isinstance(duration, (int, float)) else str(duration),
                 "characters": ip.get("subjects", []),
                 "props": ip.get("props", []),
-                "location": graph_scene.get("location", ""),
+                "location": frame_location,
             }
             frames.append(frame)
 
