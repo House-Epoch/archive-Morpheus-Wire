@@ -1028,7 +1028,7 @@ async def generate_reference(
 
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
-            image_model="flux_2_pro",
+            image_model="p_image",
         )
         result = await pipeline.generate_single(entity_type, body.tag)
 
