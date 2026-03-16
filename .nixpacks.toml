@@ -1,0 +1,11 @@
+# Railway Nixpacks configuration
+# This ensures ffmpeg is installed in the container
+
+[phases.setup]
+apt_pkgs = ["ffmpeg"]
+
+[phases.build]
+cmds = ["pip install -r requirements.txt"]
+
+[start]
+cmd = "python -m greenlight.api.main"

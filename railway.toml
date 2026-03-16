@@ -1,5 +1,10 @@
 [build]
-# Railway will detect services from Dockerfiles
+# Use Nixpacks to install ffmpeg during build
+builder = "nixpacks"
+
+[build.nixpacks]
+# Install ffmpeg as a system package
+aptPackages = ["ffmpeg"]
 
 [deploy]
 restartPolicyType = "ON_FAILURE"
