@@ -175,7 +175,7 @@ export function ReferenceModal({
     const anySucceeded = results.some(r => r.status === 'fulfilled' && r.value);
     if (anySucceeded) {
       await loadReferences();
-      onRefresh?.();
+      // Don't call onRefresh() - modal state already updated, prevents background flash
     }
 
     setUploading(false);
@@ -224,7 +224,7 @@ export function ReferenceModal({
         body: JSON.stringify({ imageName })
       });
       await loadReferences();
-      onRefresh?.();
+      // Don't call onRefresh() - modal state already updated, prevents background flash
       toast.success('Key Reference Set', `${name} key image updated`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to set key reference');
@@ -316,7 +316,7 @@ export function ReferenceModal({
         if (status.status === 'complete') {
           pollingActiveRef.current = false;
           updatePipelineProcess(localProcessId, { status: 'complete', progress: 1, endTime: new Date() });
-          onRefresh?.();
+          // Don't call onRefresh() - modal state already updated, prevents background flash
           // Show completion toast
           toast.success('Reference Generated', `${entityName || name} reference images complete`);
         } else if (status.status === 'error' || status.status === 'failed') {

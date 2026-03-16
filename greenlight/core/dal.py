@@ -356,19 +356,25 @@ class DAL:
         2. First matching file: exact {tag}.png or prefix {tag}_*
         """
         ref_files = self._admin_storage.list_files("references", project_id)
+        # Create case-insensitive lookup: lowercase -> original
+        ref_files_lower = {f.lower(): f for f in ref_files}
 
         for entity_type in ["characters", "locations", "props"]:
             for entity in config.get(entity_type, []):
                 tag = entity.get("tag", "")
                 tag_lower = tag.lower()
 
-                # Priority 1: explicit keyReference filename
+                # Priority 1: explicit keyReference filename (case-insensitive)
                 key_ref = entity.get("keyReference", "")
-                if key_ref and key_ref in ref_files:
-                    entity["imagePath"] = self._admin_storage.get_signed_url(
-                        "references", f"{project_id}/{key_ref}"
-                    )
-                    continue
+                if key_ref:
+                    key_ref_lower = key_ref.lower()
+                    if key_ref_lower in ref_files_lower:
+                        # Use the actual filename from storage (preserves case)
+                        actual_filename = ref_files_lower[key_ref_lower]
+                        entity["imagePath"] = self._admin_storage.get_signed_url(
+                            "references", f"{project_id}/{actual_filename}"
+                        )
+                        continue
 
                 # Priority 2: find first matching file
                 match = None

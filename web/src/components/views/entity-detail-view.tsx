@@ -321,7 +321,7 @@ export function EntityDetailView({
       setEditedFields({});
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
-      onRefresh();
+      // Don't call onRefresh() - local state already updated via setEntity
     } catch (err) {
       console.error("Failed to save entity:", err);
     } finally {
@@ -362,7 +362,7 @@ export function EntityDetailView({
         setLocalImageUrl(result.imagePath);
         setImageCacheBuster(Date.now());
         setEntity((prev) => ({ ...prev, imagePath: result.imagePath }));
-        onRefresh();
+        // Don't call onRefresh() - local state already updated, prevents view flash
       }
     } catch (err) {
       console.error("Upload failed:", err);
@@ -396,7 +396,7 @@ export function EntityDetailView({
         setLocalImageUrl(result.imagePath);
         setImageCacheBuster(Date.now());
         setEntity((prev) => ({ ...prev, imagePath: result.imagePath }));
-        onRefresh();
+        // Don't call onRefresh() - local state already updated, prevents view flash
       }
     } catch (err) {
       console.error("Upload failed:", err);
@@ -462,7 +462,7 @@ export function EntityDetailView({
         setImgLoaded(false);
         setLocalImageUrl(response.imagePath);
         setImageCacheBuster(Date.now());
-        onRefresh();
+        // Don't call onRefresh() - local state already updated, prevents view flash
         updatePipelineProcess(processId, { status: "complete", progress: 1, endTime: new Date() });
       } else {
         updatePipelineProcess(processId, {

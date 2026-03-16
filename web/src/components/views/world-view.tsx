@@ -809,7 +809,7 @@ const EntityCard = memo(function EntityCard({
           setLocalImageUrl(response.imagePath);
         }
         setImageCacheBuster(Date.now());
-        onRefresh?.();
+        // Don't call onRefresh() - local state already updated, prevents grid flash
         updatePipelineProcess(processId, { status: 'complete', progress: 1, endTime: new Date() });
       } else {
         const errMsg = response.error || response.message || 'Generation failed';
@@ -863,7 +863,7 @@ const EntityCard = memo(function EntityCard({
           setLocalImageUrl(result.imagePath);
         }
         setImageCacheBuster(Date.now());
-        onRefresh?.();
+        // Don't call onRefresh() - local state already updated, prevents grid flash
       } else {
         console.error('Upload failed:', result.error || result.message);
       }
@@ -903,7 +903,7 @@ const EntityCard = memo(function EntityCard({
         setRefImgLoaded(false);
         setLocalImageUrl(result.imagePath);
         setImageCacheBuster(Date.now());
-        onRefresh?.();
+        // Don't call onRefresh() - local state already updated, prevents grid flash
       }
     } catch (err) {
       console.error('Drop upload failed:', err);
