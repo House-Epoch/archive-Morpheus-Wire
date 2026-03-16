@@ -1024,7 +1024,10 @@ async def generate_reference(
             "world_bible/world_config.json",
             "world_bible/pitch.md",
         ])
-        await ctx.download_all_references()
+        # Only download the single reference we're regenerating (if it exists)
+        # to avoid race conditions when multiple regenerations run concurrently.
+        # download_all_references would pull stale copies of other entities that
+        # sync_reference_images would then overwrite back to storage.
 
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
@@ -1032,8 +1035,20 @@ async def generate_reference(
         )
         result = await pipeline.generate_single(entity_type, body.tag)
 
-        # Sync reference images back to Supabase Storage
-        await ctx.sync_reference_images()
+        if not result.get("success"):
+            return result
+
+        # Upload ONLY the newly generated image, not all references
+        refs_dir = ctx.project_path / "references"
+        generated_file = refs_dir / f"{body.tag}.png"
+        if generated_file.exists():
+            from greenlight.core.pipeline_context import async_read_bytes
+            image_data = await async_read_bytes(generated_file)
+            storage = _get_storage()
+            await asyncio.to_thread(
+                storage.upload_image,
+                "references", project_id, f"{body.tag}.png", image_data
+            )
 
         # Return signed URL for the generated image
         storage = _get_storage()
