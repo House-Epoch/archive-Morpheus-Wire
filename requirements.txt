@@ -33,3 +33,6 @@ python-dotenv>=1.0.0
 # Task queue (ARQ + Redis) — optional, enables background tasks to survive redeploys
 arq>=0.25.0
 redis>=5.0.0
+
+# Async file I/O
+aiofiles>=24.0.0

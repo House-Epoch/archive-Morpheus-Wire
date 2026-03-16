@@ -20,6 +20,23 @@ from pathlib import Path
 from typing import Optional, Any
 
 from .config import settings
+from .constants import (
+    REPLICATE_MODELS,
+    ASPECT_RATIOS,
+    Z_IMAGE_TURBO_HEIGHTS,
+    P_IMAGE_NATIVE_RATIOS,
+    P_IMAGE_CUSTOM_HEIGHT,
+    P_IMAGE_DIMENSION_ROUNDING,
+    MAX_REFERENCE_IMAGES,
+    REF_IMAGE_PARAMS,
+    SAFETY_TOLERANCE_MAX,
+    DEFAULT_SEED_MIN,
+    DEFAULT_SEED_MAX,
+    Z_IMAGE_FIXED_SEED,
+    IMAGE_GENERATION_TIMEOUT,
+    IMAGE_DOWNLOAD_TIMEOUT,
+    NANO_BANANA_DEFAULT_RESOLUTION,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -61,17 +78,17 @@ MODEL_PROVIDERS = {
     ImageModel.SDXL: "replicate",
 }
 
-# Replicate model identifiers
-REPLICATE_MODELS = {
-    ImageModel.SEEDREAM: "bytedance/seedream-4.5",  # Seedream 4.5 - supports up to 14 reference images
-    ImageModel.FLUX_2_PRO: "black-forest-labs/flux-2-pro",  # Flux 2 Pro - up to 8 reference images
-    ImageModel.P_IMAGE_EDIT: "prunaai/p-image-edit",
-    ImageModel.FLUX_1_1_PRO: "black-forest-labs/flux-1.1-pro",
-    ImageModel.Z_IMAGE_TURBO: "prunaai/z-image-turbo",
-    ImageModel.P_IMAGE: "prunaai/p-image",
-    ImageModel.NANO_BANANA: "google/nano-banana-2",
-    ImageModel.NANO_BANANA_PRO: "google/nano-banana-pro",  # Nano Banana Pro via Replicate
-    ImageModel.SDXL: "stability-ai/sdxl:latest",
+# Map ImageModel enum to REPLICATE_MODELS keys
+REPLICATE_MODEL_MAP = {
+    ImageModel.SEEDREAM: REPLICATE_MODELS["seedream"],
+    ImageModel.FLUX_2_PRO: REPLICATE_MODELS["flux_2_pro"],
+    ImageModel.P_IMAGE_EDIT: REPLICATE_MODELS["p_image_edit"],
+    ImageModel.FLUX_1_1_PRO: REPLICATE_MODELS["flux_1_1_pro"],
+    ImageModel.Z_IMAGE_TURBO: REPLICATE_MODELS["z_image_turbo"],
+    ImageModel.P_IMAGE: REPLICATE_MODELS["p_image"],
+    ImageModel.NANO_BANANA: REPLICATE_MODELS["nano_banana"],
+    ImageModel.NANO_BANANA_PRO: REPLICATE_MODELS["nano_banana_pro"],
+    ImageModel.SDXL: REPLICATE_MODELS["sdxl"],
 }
 
 
@@ -228,123 +245,139 @@ class ImageGenerator:
 
         return " ".join(parts)
 
+    def _build_replicate_input(self, request: ImageRequest, prompt: str) -> dict[str, Any]:
+        """Build input parameters for Replicate API request."""
+        input_data: dict[str, Any] = {"prompt": prompt}
+        aspect = request.aspect_ratio or "16:9"
+
+        # Handle model-specific parameters
+        if request.model in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
+            input_data["aspect_ratio"] = aspect
+            input_data["resolution"] = request.resolution or NANO_BANANA_DEFAULT_RESOLUTION
+            input_data["output_format"] = "png"
+        elif request.model == ImageModel.Z_IMAGE_TURBO:
+            input_data["height"] = Z_IMAGE_TURBO_HEIGHTS.get(aspect, 528)
+        elif request.model == ImageModel.P_IMAGE:
+            if aspect in P_IMAGE_NATIVE_RATIOS:
+                input_data["aspect_ratio"] = aspect
+            else:
+                parts = aspect.split(":")
+                w_ratio, h_ratio = int(parts[0]), int(parts[1])
+                height = P_IMAGE_CUSTOM_HEIGHT
+                width = int(height * w_ratio / h_ratio)
+                width = ((width + P_IMAGE_DIMENSION_ROUNDING // 2) // P_IMAGE_DIMENSION_ROUNDING) * P_IMAGE_DIMENSION_ROUNDING
+                input_data["aspect_ratio"] = "custom"
+                input_data["width"] = width
+                input_data["height"] = height
+        else:
+            input_data["aspect_ratio"] = aspect
+
+        # Add seed (except for nano-banana models)
+        if request.model not in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
+            if request.model == ImageModel.Z_IMAGE_TURBO:
+                seed = Z_IMAGE_FIXED_SEED
+            else:
+                seed = request.seed if request.seed is not None else random.randint(DEFAULT_SEED_MIN, DEFAULT_SEED_MAX)
+            input_data["seed"] = seed
+            logger.debug(f"Using seed: {seed}")
+
+        # Safety settings
+        if request.model not in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
+            input_data["disable_safety_checker"] = True
+
+        if request.model in [ImageModel.FLUX_2_PRO, ImageModel.FLUX_1_1_PRO]:
+            input_data["safety_tolerance"] = SAFETY_TOLERANCE_MAX
+            input_data["output_format"] = "png"
+
+        # Add negative prompt if provided
+        if request.negative_prompt:
+            input_data["negative_prompt"] = request.negative_prompt
+
+        return input_data
+
+    def _encode_reference_images(self, request: ImageRequest) -> tuple[str | None, list[str]]:
+        """Encode reference images as base64 data URIs."""
+        model_key = request.model.value
+        max_refs = MAX_REFERENCE_IMAGES.get(model_key, 0)
+        ref_param = REF_IMAGE_PARAMS.get(model_key)
+
+        if not ref_param or not request.reference_images:
+            return None, []
+
+        ref_images = []
+        for ref_path in request.reference_images[:max_refs]:
+            if ref_path.exists():
+                with open(ref_path, "rb") as f:
+                    img_data = base64.b64encode(f.read()).decode()
+                    ref_images.append(f"data:image/png;base64,{img_data}")
+
+        return ref_param, ref_images
+
+    async def _extract_image_from_replicate_output(self, output: Any) -> bytes | None:
+        """Extract image data from various Replicate output formats."""
+        image_url = None
+        image_data = None
+
+        if isinstance(output, list) and len(output) > 0:
+            item = output[0]
+            if hasattr(item, 'read'):
+                image_data = await asyncio.to_thread(item.read)
+            elif hasattr(item, 'url'):
+                image_url = item.url
+            elif isinstance(item, str):
+                image_url = item
+            else:
+                image_url = str(item)
+        elif hasattr(output, 'read'):
+            image_data = await asyncio.to_thread(output.read)
+        elif hasattr(output, 'url'):
+            image_url = output.url
+        elif isinstance(output, str):
+            image_url = output
+        else:
+            image_url = str(output)
+
+        # Download if we got a URL
+        if image_url and not image_data:
+            import httpx
+            async with httpx.AsyncClient(timeout=IMAGE_DOWNLOAD_TIMEOUT) as client:
+                response = await client.get(image_url)
+                response.raise_for_status()
+                image_data = response.content
+
+        return image_data
+
+    async def _save_generated_image(self, image_data: bytes, output_path: Path | None) -> Path | None:
+        """Save generated image to disk."""
+        if not output_path:
+            return None
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(output_path, "wb") as f:
+            f.write(image_data)
+        return output_path
+
     async def _generate_replicate(self, request: ImageRequest, prompt: str) -> ImageResult:
         """Generate using Replicate API."""
         if not settings.replicate_api_token:
             return ImageResult(success=False, error="Replicate API token not configured")
 
-        # Ensure the replicate library can find the token
-        # (pydantic loads from .env but doesn't export to os.environ)
         import os
         os.environ["REPLICATE_API_TOKEN"] = settings.replicate_api_token
-
         import replicate
 
-        model_id = REPLICATE_MODELS.get(request.model)
+        model_id = REPLICATE_MODEL_MAP.get(request.model)
         if not model_id:
             return ImageResult(success=False, error=f"Unknown Replicate model: {request.model}")
 
-        # Prepare input
-        input_data: dict[str, Any] = {
-            "prompt": prompt,
-        }
+        # Build input parameters
+        input_data = self._build_replicate_input(request, prompt)
 
-        # Lock aspect ratio — default to 16:9 for cinematic output
-        aspect = request.aspect_ratio or "16:9"
-
-        # Handle model-specific parameters
-        if request.model in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
-            # google/nano-banana-2 and nano-banana-pro on Replicate
-            input_data["aspect_ratio"] = aspect
-            input_data["resolution"] = request.resolution or "2K"
-            input_data["output_format"] = "png"
-        elif request.model == ImageModel.Z_IMAGE_TURBO:
-            # Z-Image-Turbo uses height parameter instead of aspect_ratio
-            # All z_image_turbo outputs target ~0.5 MP (~500k pixels)
-            # Heights must be divisible by 16 (model constraint)
-            aspect_to_height = {
-                "1:1": 704,   # 704x704 ≈ 0.50 MP
-                "16:9": 528,  # 944x528 ≈ 0.50 MP
-                "9:16": 944,  # 528x944 ≈ 0.50 MP
-                "4:3": 608,   # 816x608 ≈ 0.50 MP
-                "3:4": 816,   # 608x816 ≈ 0.50 MP
-            }
-            input_data["height"] = aspect_to_height.get(aspect, 528)
-        elif request.model == ImageModel.P_IMAGE:
-            # P-Image: supported ratios are 1:1,16:9,9:16,4:3,3:4,3:2,2:3,custom
-            # For 3:5 references we use custom with explicit dimensions
-            # 3:5 at 768px height → width = 768*3/5 = 460.8 → 464 (nearest mult of 16)
-            native_ratios = {"1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"}
-            if aspect in native_ratios:
-                input_data["aspect_ratio"] = aspect
-            else:
-                # Custom dimensions for non-native ratios (e.g. 3:5)
-                parts = aspect.split(":")
-                w_ratio, h_ratio = int(parts[0]), int(parts[1])
-                height = 768
-                width = int(height * w_ratio / h_ratio)
-                # Round to nearest multiple of 16
-                width = ((width + 8) // 16) * 16
-                input_data["aspect_ratio"] = "custom"
-                input_data["width"] = width
-                input_data["height"] = height
-        else:
-            # All other Replicate models use aspect_ratio param
-            input_data["aspect_ratio"] = aspect
-
-        # Add seed — nano-banana models don't use seed param
-        if request.model not in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
-            if request.model == ImageModel.Z_IMAGE_TURBO:
-                seed = 333666999
-            else:
-                seed = request.seed if request.seed is not None else random.randint(0, 2147483647)
-            input_data["seed"] = seed
-            logger.debug(f"Using seed: {seed}")
-
-        # Disable safety checker for legitimate creative content
-        # This prevents false positives on period-appropriate costume descriptions
-        # (not applicable to nano-banana models)
-        if request.model not in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
-            input_data["disable_safety_checker"] = True
-
-        # Set safety tolerance to max for Flux models (1-5 scale, 5 = most permissive)
-        if request.model in [ImageModel.FLUX_2_PRO, ImageModel.FLUX_1_1_PRO]:
-            input_data["safety_tolerance"] = 5  # Most permissive
-            input_data["output_format"] = "png"
-
-        # Add negative prompt
-        if request.negative_prompt:
-            input_data["negative_prompt"] = request.negative_prompt
-
-        # Handle reference images for models that support them
-        if request.reference_images:
-            # Determine max refs and parameter name based on model
-            if request.model in [ImageModel.NANO_BANANA, ImageModel.NANO_BANANA_PRO]:
-                max_refs = 14  # Nano Banana 2 supports reference images via image_input
-                ref_param = "image_input"
-            elif request.model == ImageModel.SEEDREAM:
-                max_refs = 14  # Seedream 4.5 supports up to 14 reference images
-                ref_param = "image_input"
-            elif request.model == ImageModel.FLUX_2_PRO:
-                max_refs = 8
-                ref_param = "input_images"
-            elif request.model == ImageModel.P_IMAGE_EDIT:
-                max_refs = 8
-                ref_param = "reference_images"
-            else:
-                max_refs = 0  # Model doesn't support reference images
-                ref_param = None
-
-            if ref_param:
-                ref_images = []
-                for ref_path in request.reference_images[:max_refs]:
-                    if ref_path.exists():
-                        with open(ref_path, "rb") as f:
-                            img_data = base64.b64encode(f.read()).decode()
-                            ref_images.append(f"data:image/png;base64,{img_data}")
-                if ref_images:
-                    input_data[ref_param] = ref_images
-                    logger.info(f"Added {len(ref_images)} reference images via '{ref_param}'")
+        # Add reference images if supported
+        ref_param, ref_images = self._encode_reference_images(request)
+        if ref_param and ref_images:
+            input_data[ref_param] = ref_images
+            logger.info(f"Added {len(ref_images)} reference images via '{ref_param}'")
 
         # Run the model
         try:
@@ -354,51 +387,11 @@ class ImageGenerator:
                 input=input_data
             )
 
-            # Handle different output formats from Replicate
-            # Newer versions return FileOutput objects, older return URLs
-            image_url = None
-            image_data = None
-
-            if isinstance(output, list) and len(output) > 0:
-                item = output[0]
-                # Check if it's a FileOutput object (has .read() method)
-                if hasattr(item, 'read'):
-                    image_data = await asyncio.to_thread(item.read)
-                elif hasattr(item, 'url'):
-                    image_url = item.url
-                elif isinstance(item, str):
-                    image_url = item
-                else:
-                    image_url = str(item)
-            elif hasattr(output, 'read'):
-                # Single FileOutput object
-                image_data = await asyncio.to_thread(output.read)
-            elif hasattr(output, 'url'):
-                image_url = output.url
-            elif isinstance(output, str):
-                image_url = output
-            else:
-                # Try to convert to string (might be a URL)
-                image_url = str(output)
-
-            # Download the image if we got a URL
-            if image_url and not image_data:
-                import httpx
-                async with httpx.AsyncClient() as client:
-                    response = await client.get(image_url)
-                    response.raise_for_status()
-                    image_data = response.content
-
+            image_data = await self._extract_image_from_replicate_output(output)
             if not image_data:
                 return ImageResult(success=False, error="No image data received from model")
 
-            # Save if output path provided
-            image_path = None
-            if request.output_path:
-                request.output_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(request.output_path, "wb") as f:
-                    f.write(image_data)
-                image_path = request.output_path
+            image_path = await self._save_generated_image(image_data, request.output_path)
 
             return ImageResult(
                 success=True,
@@ -632,7 +625,7 @@ class ImageGenerator:
                 "prompt": prompt,
             }
 
-            async with httpx.AsyncClient(timeout=120.0) as client:
+            async with httpx.AsyncClient(timeout=IMAGE_GENERATION_TIMEOUT) as client:
                 resp = await client.post(
                     "https://api.x.ai/v1/images/generations",
                     headers=headers,
@@ -644,7 +637,7 @@ class ImageGenerator:
             # Images returned as URLs by default — download the image
             image_url = data["data"][0]["url"]
 
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx.AsyncClient(timeout=IMAGE_DOWNLOAD_TIMEOUT) as client:
                 img_resp = await client.get(image_url)
                 img_resp.raise_for_status()
                 image_bytes = img_resp.content

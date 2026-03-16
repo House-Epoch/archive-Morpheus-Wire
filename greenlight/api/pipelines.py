@@ -128,16 +128,16 @@ async def _create_cost_tracker(run_id: str, project_id: str, pipeline_type: str)
     )
 
 
-def _add_log(run_id: str, message: str):
+async def _add_log(run_id: str, message: str):
     """Add a log message to the pipeline run."""
-    dal = _get_admin_dal()
-    dal.add_pipeline_log(run_id, message)
+    dal = AsyncDAL(get_admin_client())
+    await dal.add_pipeline_log(run_id, message)
 
 
-def _set_stage(run_id: str, stage_name: str, status: str, message: str = None):
+async def _set_stage(run_id: str, stage_name: str, status: str, message: str = None):
     """Update a stage's status within a pipeline run."""
-    dal = _get_admin_dal()
-    run = dal.get_pipeline_status(run_id)
+    dal = AsyncDAL(get_admin_client())
+    run = await dal.get_pipeline_status(run_id)
     if not run:
         return
 
@@ -156,50 +156,50 @@ def _set_stage(run_id: str, stage_name: str, status: str, message: str = None):
     updates = {"stages": stages}
     if status == PipelineStage.RUNNING.value:
         updates["current_stage"] = stage_name
-    dal.update_pipeline_run(run_id, updates)
+    await dal.update_pipeline_run(run_id, updates)
 
 
-def _set_progress(run_id: str, progress: float):
+async def _set_progress(run_id: str, progress: float):
     """Update progress (0.0 to 1.0)."""
-    dal = _get_admin_dal()
-    dal.update_pipeline_run(run_id, {
+    dal = AsyncDAL(get_admin_client())
+    await dal.update_pipeline_run(run_id, {
         "progress": min(1.0, max(0.0, progress)),
     })
 
 
-def _complete(run_id: str, success: bool = True, error: str = None):
+async def _complete(run_id: str, success: bool = True, error: str = None):
     """Mark pipeline as complete."""
-    dal = _get_admin_dal()
+    dal = AsyncDAL(get_admin_client())
     if error:
-        dal.complete_pipeline_run(run_id, error=error)
+        await dal.complete_pipeline_run(run_id, error=error)
     else:
-        dal.complete_pipeline_run(run_id)
+        await dal.complete_pipeline_run(run_id)
 
 
-def _set_field_progress(run_id: str, completed_fields: int, total_fields: int):
+async def _set_field_progress(run_id: str, completed_fields: int, total_fields: int):
     """Update field-based progress for World Builder."""
-    dal = _get_admin_dal()
+    dal = AsyncDAL(get_admin_client())
     updates = {
         "completed_fields": completed_fields,
         "total_fields": total_fields,
     }
     if total_fields > 0:
         updates["progress"] = min(0.95, 0.05 + (completed_fields / total_fields) * 0.90)
-    dal.update_pipeline_run(run_id, updates)
+    await dal.update_pipeline_run(run_id, updates)
 
 
-def _auto_checkpoint(project_id: str, pipeline_name: str) -> bool:
+async def _auto_checkpoint(project_id: str, pipeline_name: str) -> bool:
     """Create an auto-checkpoint before running a pipeline if data exists."""
-    dal = _get_admin_dal()
+    dal = AsyncDAL(get_admin_client())
 
     has_data = False
     if pipeline_name == "world_builder":
-        config = dal.get_world_config(project_id)
+        config = await dal.get_world_config(project_id)
         has_data = bool(config.get("characters") or config.get("locations") or config.get("props"))
 
     if has_data:
         try:
-            dal.create_checkpoint(
+            await dal.create_checkpoint(
                 project_id=project_id,
                 name=f"Before {pipeline_name.replace('_', ' ').title()}",
                 description=f"Auto-checkpoint before re-running {pipeline_name}",
@@ -305,8 +305,8 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
     tracker = await _create_cost_tracker(run_id, request.project_id, "world_builder")
     ctx = PipelineContext(request.project_id, get_admin_client())
     try:
-        if _auto_checkpoint(request.project_id, "world_builder"):
-            _add_log(run_id, "Archived existing world bible before regeneration")
+        if await _auto_checkpoint(request.project_id, "world_builder"):
+            await _add_log(run_id, "Archived existing world bible before regeneration")
 
         await ctx.setup(needed=[
             "ingestion/confirmed_entities.json",
@@ -317,7 +317,7 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
         completed_fields = 0
         total_fields = [0]
 
-        def field_callback(field_name: str, value: str, status: str):
+        async def field_callback(field_name: str, value: str, status: str):
             nonlocal completed_fields
             field_updates.append({
                 "field": field_name,
@@ -325,16 +325,14 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
                 "status": status,
             })
             completed_fields += 1
-            _set_field_progress(run_id, completed_fields, total_fields[0])
-            dal = _get_admin_dal()
-            dal.update_pipeline_run(run_id, {"current_item": field_name})
-            _add_log(run_id, f"[OK] {field_name}")
+            await _set_field_progress(run_id, completed_fields, total_fields[0])
+            await dal.update_pipeline_run(run_id, {"current_item": field_name})
+            await _add_log(run_id, f"[OK] {field_name}")
 
-        def update_total_fields(char_count: int, loc_count: int, prop_count: int):
+        async def update_total_fields(char_count: int, loc_count: int, prop_count: int):
             total_fields[0] = 11 + (char_count * 6) + (loc_count * 6) + (prop_count * 2)
-            dal = _get_admin_dal()
-            dal.update_pipeline_run(run_id, {"total_fields": total_fields[0]})
-            _add_log(run_id, f"Will populate {total_fields[0]} fields ({char_count} chars, {loc_count} locs, {prop_count} props)")
+            await dal.update_pipeline_run(run_id, {"total_fields": total_fields[0]})
+            await _add_log(run_id, f"Will populate {total_fields[0]} fields ({char_count} chars, {loc_count} locs, {prop_count} props)")
 
         pipeline = WorldBuilderPipeline(
             project_path=ctx.project_path,
@@ -345,23 +343,22 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
             total_fields_callback=update_total_fields,
         )
 
-        _set_stage(run_id, "Load Confirmed Entities", PipelineStage.RUNNING.value)
+        await _set_stage(run_id, "Load Confirmed Entities", PipelineStage.RUNNING.value)
 
         result = await pipeline.run()
 
         if result["success"]:
             await ctx.sync_back(outputs=["world_bible/world_config.json"])
-            _add_log(run_id, f"World Bible complete! "
+            await _add_log(run_id, f"World Bible complete! "
                     f"{result.get('characters', 0)} characters, "
                     f"{result.get('locations', 0)} locations, "
                     f"{result.get('props', 0)} props")
-            dal = _get_admin_dal()
-            dal.update_pipeline_run(run_id, {"field_updates": field_updates})
+            await dal.update_pipeline_run(run_id, {"field_updates": field_updates})
             # Status stays 'initializing' until reference images are all generated
-            _complete(run_id, success=True)
+            await _complete(run_id, success=True)
 
             # Auto-start reference image generation
-            _add_log(run_id, "Starting automatic reference image generation (nano-banana-2)...")
+            await _add_log(run_id, "Starting automatic reference image generation (nano-banana-2)...")
             from greenlight.core.worker import enqueue as _arq_enqueue
             enqueued = await _arq_enqueue(
                 "run_auto_references_task",
@@ -380,16 +377,16 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
                     task.add_done_callback(_background_tasks.discard)
                 except Exception as ref_err:
                     logger.error(f"Failed to start auto-references: {ref_err}")
-                    _get_admin_dal().update_project_status(request.project_id, "ready")
+                    await dal.update_project_status(request.project_id, "ready")
         else:
-            _add_log(run_id, f"World Builder failed: {result.get('error')}")
-            _get_admin_dal().update_project_status(request.project_id, "error")
-            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
+            await _add_log(run_id, f"World Builder failed: {result.get('error')}")
+            await dal.update_project_status(request.project_id, "error")
+            await _complete(run_id, success=False, error=result.get("error", "Unknown error"))
 
     except Exception as e:
-        _add_log(run_id, f"Error: {str(e)}")
-        _get_admin_dal().update_project_status(request.project_id, "error")
-        _complete(run_id, success=False, error=str(e))
+        await _add_log(run_id, f"Error: {str(e)}")
+        await dal.update_project_status(request.project_id, "error")
+        await _complete(run_id, success=False, error=str(e))
     finally:
         tracker.save()
         await ctx.cleanup()
@@ -416,9 +413,9 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
         pipeline = ReferencesPipeline(
             project_path=ctx.project_path,
             image_model=image_model,
-            log_callback=lambda msg: _add_log(ref_run_id, msg),
-            progress_callback=lambda p: _set_progress(ref_run_id, p),
-            stage_callback=lambda name, status, msg=None: _set_stage(ref_run_id, name, status, msg),
+            log_callback=lambda msg: asyncio.create_task(_add_log(ref_run_id, msg)),
+            progress_callback=lambda p: asyncio.create_task(_set_progress(ref_run_id, p)),
+            stage_callback=lambda name, status, msg=None: asyncio.create_task(_set_stage(ref_run_id, name, status, msg)),
         )
         pipeline.visual_style = visual_style
 
@@ -442,23 +439,23 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
                 logger.warning(f"Could not check userUploaded flags: {e}")
 
             await ctx.sync_reference_images(skip_tags=skip_tags or None)
-            _add_log(ref_run_id, f"References complete! "
+            await _add_log(ref_run_id, f"References complete! "
                     f"{result.get('characters', 0)} characters, "
                     f"{result.get('locations', 0)} locations, "
                     f"{result.get('props', 0)} props")
-            _complete(ref_run_id, success=True)
+            await _complete(ref_run_id, success=True)
             # All entity images generated — project is now ready
-            _get_admin_dal().update_project_status(project_id, "ready")
+            await dal.update_project_status(project_id, "ready")
         else:
-            _add_log(ref_run_id, f"References failed: {result.get('error')}")
-            _complete(ref_run_id, success=False, error=result.get("error", "Unknown error"))
-            _get_admin_dal().update_project_status(project_id, "error")
+            await _add_log(ref_run_id, f"References failed: {result.get('error')}")
+            await _complete(ref_run_id, success=False, error=result.get("error", "Unknown error"))
+            await dal.update_project_status(project_id, "error")
 
     except Exception as e:
         if ref_run_id:
-            _add_log(ref_run_id, f"Auto-reference error: {str(e)}")
-            _complete(ref_run_id, success=False, error=str(e))
-        _get_admin_dal().update_project_status(project_id, "error")
+            await _add_log(ref_run_id, f"Auto-reference error: {str(e)}")
+            await _complete(ref_run_id, success=False, error=str(e))
+        await dal.update_project_status(project_id, "error")
     finally:
         if ref_tracker:
             ref_tracker.save()
@@ -516,9 +513,9 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
             project_path=ctx.project_path,
             image_model="p_image",
             entity_filter=request.entity_filter,
-            log_callback=lambda msg: _add_log(run_id, msg),
-            stage_callback=lambda name, status, msg=None: _set_stage(run_id, name, status, msg),
-            progress_callback=lambda p: _set_progress(run_id, p),
+            log_callback=lambda msg: asyncio.create_task(_add_log(run_id, msg)),
+            stage_callback=lambda name, status, msg=None: asyncio.create_task(_set_stage(run_id, name, status, msg)),
+            progress_callback=lambda p: asyncio.create_task(_set_progress(run_id, p)),
         )
 
         result = await pipeline.run()
@@ -539,15 +536,15 @@ async def _execute_references_pipeline(run_id: str, request: PipelineRequest):
                 logger.warning(f"Could not check userUploaded flags: {e}")
 
             await ctx.sync_reference_images(skip_tags=skip_tags or None)
-            _add_log(run_id, f"References complete! {result.get('generated', 0)} images generated.")
-            _complete(run_id, success=True)
+            await _add_log(run_id, f"References complete! {result.get('generated', 0)} images generated.")
+            await _complete(run_id, success=True)
         else:
-            _add_log(run_id, f"References pipeline failed: {result.get('error')}")
-            _complete(run_id, success=False, error=result.get("error", "Unknown error"))
+            await _add_log(run_id, f"References pipeline failed: {result.get('error')}")
+            await _complete(run_id, success=False, error=result.get("error", "Unknown error"))
 
     except Exception as e:
-        _add_log(run_id, f"Error: {str(e)}")
-        _complete(run_id, success=False, error=str(e))
+        await _add_log(run_id, f"Error: {str(e)}")
+        await _complete(run_id, success=False, error=str(e))
     finally:
         tracker.save()
         await ctx.cleanup()

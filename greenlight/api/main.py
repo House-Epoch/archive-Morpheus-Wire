@@ -17,6 +17,8 @@ from greenlight.core.auth import get_current_user
 
 from greenlight.core.config import settings
 from greenlight.core.request_logger import RequestLoggingMiddleware
+from greenlight.core.request_limits import RequestSizeLimitMiddleware
+from greenlight.core.lifecycle import perform_startup_checks, shutdown_handler
 from .projects import router as projects_router
 from .pipelines import router as pipelines_router
 from .images import router as images_router
@@ -26,6 +28,8 @@ from .orchestration import router as orchestration_router
 from .generation import router as generation_router
 from .video_generation import router as video_generation_router
 from .export import router as export_router
+from .export_v2 import router as export_v2_router
+from .storyboard_v2 import router as storyboard_v2_router
 
 logger = logging.getLogger(__name__)
 
@@ -75,23 +79,44 @@ async def bootstrap_admin():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan events."""
-    # Startup
+    """Application lifespan events with proper startup validation and graceful shutdown."""
+    # Startup validation
+    if not await perform_startup_checks():
+        logger.error("Startup validation failed")
+        raise RuntimeError("Startup validation failed - check logs for details")
+    
+    # Bootstrap admin user
     await bootstrap_admin()
+    
+    # Initialize ARQ worker pool if available
     try:
         from greenlight.core.worker import init_arq_pool
         await init_arq_pool()
     except Exception as e:
         logger.warning("ARQ worker module unavailable (%s). Background tasks disabled.", e)
+    
+    logger.info("Project Greenlight API started successfully")
+    
     yield
+    
     # Shutdown
+    logger.info("Shutting down...")
+    
+    # Close HTTP client
     from greenlight.core.llm import close_http_client
     await close_http_client()
+    
+    # Close ARQ pool
     try:
         from greenlight.core.worker import close_arq_pool
         await close_arq_pool()
     except Exception:
         pass
+    
+    # Run shutdown handler for background tasks
+    await shutdown_handler()
+    
+    logger.info("Shutdown complete")
 
 
 app = FastAPI(
@@ -121,6 +146,8 @@ if settings.frontend_url:
 # NOTE: Middleware execution order is REVERSE of addition order in Starlette.
 # RequestLoggingMiddleware is added first so it runs AFTER CORSMiddleware,
 # ensuring CORS headers are already set before logging runs.
+# RequestSizeLimitMiddleware is added first to run last (after CORS and logging).
+app.add_middleware(RequestSizeLimitMiddleware)
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(
     CORSMiddleware,
@@ -141,6 +168,8 @@ app.include_router(orchestration_router, prefix="/api/projects", tags=["orchestr
 app.include_router(generation_router, prefix="/api/projects", tags=["generation"])
 app.include_router(video_generation_router, prefix="/api/projects", tags=["video-generation"])
 app.include_router(export_router, prefix="/api/projects", tags=["export"])
+app.include_router(export_v2_router, prefix="/api/v2/projects", tags=["export-v2"])
+app.include_router(storyboard_v2_router, prefix="/api/v2/projects", tags=["storyboard-v2"])
 
 
 @app.exception_handler(Exception)

@@ -16,6 +16,12 @@ from pathlib import Path
 
 from greenlight.core.dal import DAL
 from greenlight.core.storage_service import StorageService
+from greenlight.utils.async_files import (
+    async_write_text,
+    async_write_bytes,
+    async_read_text,
+    async_read_bytes,
+)
 
 
 class PipelineContext:
@@ -78,7 +84,7 @@ class PipelineContext:
         # Map file paths to DAL methods
         if relative_path == "world_bible/pitch.md":
             content = self.dal.get_pitch(self.project_id)
-            target.write_text(content, encoding="utf-8")
+            await async_write_text(target, content, encoding="utf-8")
 
         elif relative_path == "world_bible/world_config.json":
             config = self.dal.get_world_config(self.project_id)
@@ -86,41 +92,41 @@ class PipelineContext:
             for entity_type in ["characters", "locations", "props"]:
                 for entity in config.get(entity_type, []):
                     entity.pop("imagePath", None)
-            target.write_text(json.dumps(config, indent=2), encoding="utf-8")
+            await async_write_text(target, json.dumps(config, indent=2), encoding="utf-8")
 
         elif relative_path == "outlines/outline_variants.json":
             data = self.dal.get_outlines(self.project_id)
             # Extract just the variants data
-            target.write_text(json.dumps(data.get("variants", {}), indent=2), encoding="utf-8")
+            await async_write_text(target, json.dumps(data.get("variants", {}), indent=2), encoding="utf-8")
 
         elif relative_path == "outlines/confirmed_outline.json":
             data = self.dal.get_confirmed_outline(self.project_id)
             if data:
-                target.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                await async_write_text(target, json.dumps(data, indent=2), encoding="utf-8")
 
         elif relative_path == "storyboard/visual_script.json":
             script = self.dal.get_visual_script(self.project_id)
-            target.write_text(json.dumps(script, indent=2), encoding="utf-8")
+            await async_write_text(target, json.dumps(script, indent=2), encoding="utf-8")
 
         elif relative_path == "storyboard/prompts.json":
             prompts = self.dal.get_prompts(self.project_id)
-            target.write_text(json.dumps(prompts, indent=2), encoding="utf-8")
+            await async_write_text(target, json.dumps(prompts, indent=2), encoding="utf-8")
 
         elif relative_path == "ingestion/confirmed_entities.json":
             entities = self.dal.get_confirmed_entities(self.project_id)
-            target.write_text(json.dumps(entities, indent=2), encoding="utf-8")
+            await async_write_text(target, json.dumps(entities, indent=2), encoding="utf-8")
 
         elif relative_path == "ingestion/source_text.json":
             data = self.dal.get_ingestion_data(self.project_id)
             source_text = data.get("source_text", "")
-            target.write_text(json.dumps({
+            await async_write_text(target, json.dumps({
                 "text": source_text,
                 "char_count": len(source_text),
             }, indent=2), encoding="utf-8")
 
         elif relative_path == "ingestion/extracted_entities.json":
             data = self.dal.get_ingestion_data(self.project_id)
-            target.write_text(json.dumps(data.get("extracted_entities", {}), indent=2), encoding="utf-8")
+            await async_write_text(target, json.dumps(data.get("extracted_entities", {}), indent=2), encoding="utf-8")
 
         elif relative_path.startswith("references/"):
             # Download reference image from storage
@@ -129,7 +135,7 @@ class PipelineContext:
                 image_data = self.storage.download_image(
                     "references", f"{self.project_id}/{filename}"
                 )
-                target.write_bytes(image_data)
+                await async_write_bytes(target, image_data)
             except Exception:
                 pass  # Reference might not exist yet
 
@@ -142,7 +148,7 @@ class PipelineContext:
                     "references", f"{self.project_id}/{filename}"
                 )
                 target = self.temp_dir / "references" / filename
-                target.write_bytes(image_data)
+                await async_write_bytes(target, image_data)
             except Exception:
                 pass
 
@@ -168,7 +174,8 @@ class PipelineContext:
 
         # Map file paths to DAL methods
         if relative_path == "world_bible/world_config.json":
-            config = json.loads(source.read_text(encoding="utf-8"))
+            content = await async_read_text(source, encoding="utf-8")
+            config = json.loads(content)
             self.dal.save_world_config(self.project_id, config)
 
         elif relative_path == "scripts/script.md":
@@ -176,36 +183,44 @@ class PipelineContext:
             pass
 
         elif relative_path == "outlines/outline_variants.json":
-            data = json.loads(source.read_text(encoding="utf-8"))
+            content = await async_read_text(source, encoding="utf-8")
+            data = json.loads(content)
             self.dal.save_outlines(self.project_id, {"variants": data, "status": "draft"})
 
         elif relative_path == "outlines/confirmed_outline.json":
-            data = json.loads(source.read_text(encoding="utf-8"))
+            content = await async_read_text(source, encoding="utf-8")
+            data = json.loads(content)
             self.dal.save_confirmed_outline(self.project_id, data)
 
         elif relative_path == "storyboard/visual_script.json":
-            script = json.loads(source.read_text(encoding="utf-8"))
+            content = await async_read_text(source, encoding="utf-8")
+            script = json.loads(content)
             self.dal.save_visual_script(self.project_id, script)
 
         elif relative_path == "storyboard/prompts.json":
-            prompts = json.loads(source.read_text(encoding="utf-8"))
+            content = await async_read_text(source, encoding="utf-8")
+            prompts = json.loads(content)
             self.dal.save_prompts(self.project_id, prompts)
 
         elif relative_path == "ingestion/extracted_entities.json":
-            data = json.loads(source.read_text(encoding="utf-8"))
+            content = await async_read_text(source, encoding="utf-8")
+            data = json.loads(content)
             self.dal.save_extracted_entities(self.project_id, data)
 
         elif relative_path == "ingestion/confirmed_entities.json":
-            data = json.loads(source.read_text(encoding="utf-8"))
+            content = await async_read_text(source, encoding="utf-8")
+            data = json.loads(content)
             self.dal.save_confirmed_entities(self.project_id, data)
 
         elif relative_path == "ingestion/source_text.json":
-            data = json.loads(source.read_text(encoding="utf-8"))
+            content = await async_read_text(source, encoding="utf-8")
+            data = json.loads(content)
             text = data.get("text", "")
             self.dal.save_source_text(self.project_id, text)
 
         elif relative_path == "ingestion/chunks.json":
-            chunks = json.loads(source.read_text(encoding="utf-8"))
+            content = await async_read_text(source, encoding="utf-8")
+            chunks = json.loads(content)
             self.dal.save_chunks(self.project_id, chunks)
 
     async def sync_generated_images(self):
@@ -215,7 +230,7 @@ class PipelineContext:
             return
 
         for image_file in gen_dir.glob("*.png"):
-            image_data = image_file.read_bytes()
+            image_data = await async_read_bytes(image_file)
             self.storage.upload_image(
                 "storyboard", self.project_id, image_file.name, image_data
             )
@@ -241,7 +256,7 @@ class PipelineContext:
                 )
                 if should_skip:
                     continue
-            image_data = image_file.read_bytes()
+            image_data = await async_read_bytes(image_file)
             self.storage.upload_image(
                 "references", self.project_id, image_file.name, image_data
             )

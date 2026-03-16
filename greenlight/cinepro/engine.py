@@ -586,7 +586,20 @@ async def stage_project(
         dal.save_staged_prompts(run_id, project_id, format, package)
         dal.add_production_log(run_id, "Saved staged prompts to database")
 
-        # 6. Update production run
+        # 6. Import into Storyboard v2 (new hierarchical structure)
+        try:
+            from greenlight.core.storyboard_integration import StoryboardIntegration
+            integration = StoryboardIntegration(dal)
+            sb_result = integration.import_cinepro_package(project_id, run_id, package, format)
+            dal.add_production_log(
+                run_id,
+                f"Imported to Storyboard v2: {sb_result['scenes_created']} scenes, {sb_result['frames_created']} frames"
+            )
+        except Exception as sb_err:
+            # Don't fail if v2 import fails - it's additive
+            dal.add_production_log(run_id, f"Storyboard v2 import skipped: {sb_err}")
+
+        # 7. Update production run
         dal.update_production_run(run_id, {
             "status": "staged",
             "cinepro_status": "complete",

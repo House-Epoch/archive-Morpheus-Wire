@@ -39,6 +39,13 @@ from greenlight.core.models import (
 from greenlight.core.pipeline_context import PipelineContext
 from greenlight.core.storage_service import StorageService
 from greenlight.core.supabase_client import get_user_client, get_admin_client
+from greenlight.core.request_limits import (
+    validate_image_file,
+    validate_document_file,
+    sanitize_filename,
+    MAX_FILE_SIZE,
+    MAX_TEXT_CONTENT_SIZE,
+)
 
 router = APIRouter()
 
@@ -107,32 +114,14 @@ async def upload_files(
 
     for file in files:
         try:
-            # Validate file extension
-            suffix = Path(file.filename).suffix.lower()
-            valid_extensions = {
-                ".txt", ".md", ".pdf", ".docx",
-                ".png", ".jpg", ".jpeg", ".gif", ".webp",
-                ".zip"
-            }
-
-            if suffix not in valid_extensions:
-                errors.append({
-                    "filename": file.filename,
-                    "error": f"Unsupported file type: {suffix}"
-                })
-                continue
-
-            # Read file content (limit 50MB per file)
-            max_size = 50 * 1024 * 1024  # 50MB
+            # Sanitize filename
+            safe_filename = sanitize_filename(file.filename)
+            
+            # Read file content
             content = await file.read()
-            if len(content) > max_size:
-                errors.append({
-                    "filename": file.filename,
-                    "error": f"File too large ({len(content) // (1024*1024)}MB). Maximum is 50MB."
-                })
-                continue
-
-            # Determine content type
+            
+            # Determine content type from extension
+            suffix = Path(safe_filename).suffix.lower()
             content_type_map = {
                 ".txt": "text/plain",
                 ".md": "text/markdown",
@@ -146,15 +135,43 @@ async def upload_files(
                 ".zip": "application/zip",
             }
             content_type = content_type_map.get(suffix, "application/octet-stream")
+            
+            # Validate based on file type
+            if suffix in (".png", ".jpg", ".jpeg", ".gif", ".webp"):
+                try:
+                    validate_image_file(safe_filename, content_type, content)
+                except HTTPException as e:
+                    errors.append({"filename": file.filename, "error": e.detail})
+                    continue
+            elif suffix in (".txt", ".md", ".pdf", ".docx"):
+                try:
+                    validate_document_file(safe_filename, content_type, content)
+                except HTTPException as e:
+                    errors.append({"filename": file.filename, "error": e.detail})
+                    continue
+            elif suffix == ".zip":
+                # Zip validation - check size only
+                if len(content) > MAX_FILE_SIZE:
+                    errors.append({
+                        "filename": file.filename,
+                        "error": f"Archive too large ({len(content) // (1024*1024)}MB). Maximum is {MAX_FILE_SIZE // (1024*1024)}MB."
+                    })
+                    continue
+            else:
+                errors.append({
+                    "filename": file.filename,
+                    "error": f"Unsupported file type: {suffix}"
+                })
+                continue
 
             # Upload to Supabase Storage 'uploads' bucket
             storage_path = storage.upload_image(
-                "uploads", project_id, file.filename, content,
+                "uploads", project_id, safe_filename, content,
                 content_type=content_type,
             )
 
             uploaded_files.append({
-                "filename": file.filename,
+                "filename": safe_filename,
                 "storage_path": storage_path,
                 "size": len(content),
                 "type": suffix[1:],  # Remove the dot

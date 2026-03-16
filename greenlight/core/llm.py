@@ -14,28 +14,32 @@ from typing import Optional
 import httpx
 
 from .config import settings
+from .constants import (
+    XAI_MODEL,
+    XAI_API_URL,
+    ANTHROPIC_MODEL,
+    ANTHROPIC_API_URL,
+    ANTHROPIC_VERSION,
+    GEMINI_MODEL,
+    GEMINI_API_URL,
+    PROVIDER_FALLBACK_ORDER,
+    DEFAULT_MAX_TOKENS,
+    DEFAULT_TEMPERATURE,
+    LLM_TIMEOUT_SECONDS,
+    LLM_MAX_RETRIES,
+)
 
 logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Provider constants
-# ---------------------------------------------------------------------------
-
-_XAI_MODEL = "grok-4-1-fast"
-_XAI_API_URL = "https://api.x.ai/v1/chat/completions"
-
-_ANTHROPIC_MODEL = "claude-sonnet-4-6"
-_ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
-_ANTHROPIC_VERSION = "2023-06-01"
-
-_GEMINI_MODEL = "gemini-2.0-flash"
-_GEMINI_API_URL = (
-    "https://generativelanguage.googleapis.com/v1beta/models"
-    f"/{_GEMINI_MODEL}:generateContent"
-)
-
-# Ordered fallback chain — providers are skipped when their key is missing.
-_PROVIDER_ORDER = ["xai", "anthropic", "gemini"]
+# Local aliases for backward compatibility
+_XAI_MODEL = XAI_MODEL
+_XAI_API_URL = XAI_API_URL
+_ANTHROPIC_MODEL = ANTHROPIC_MODEL
+_ANTHROPIC_API_URL = ANTHROPIC_API_URL
+_ANTHROPIC_VERSION = ANTHROPIC_VERSION
+_GEMINI_MODEL = GEMINI_MODEL
+_GEMINI_API_URL = GEMINI_API_URL
+_PROVIDER_ORDER = PROVIDER_FALLBACK_ORDER
 
 # Shared HTTP client — created lazily, closed on shutdown.
 _shared_client: Optional[httpx.AsyncClient] = None
@@ -44,7 +48,7 @@ _shared_client: Optional[httpx.AsyncClient] = None
 def _get_http_client() -> httpx.AsyncClient:
     global _shared_client
     if _shared_client is None:
-        _shared_client = httpx.AsyncClient(timeout=120.0)
+        _shared_client = httpx.AsyncClient(timeout=LLM_TIMEOUT_SECONDS)
     return _shared_client
 
 
@@ -204,7 +208,7 @@ class LLMClient:
         response = await client.generate("Write a story about...")
     """
 
-    def __init__(self, max_retries: int = 2):
+    def __init__(self, max_retries: int = LLM_MAX_RETRIES):
         self.max_retries = max_retries
         self._active_providers = self._build_provider_chain()
         if not self._active_providers:
@@ -328,7 +332,7 @@ class LLMClient:
                     )
                     last_exc = exc
 
-                # Backoff before retry within the same provider
+                # Exponential backoff before retry within the same provider
                 if attempt < self.max_retries - 1:
                     await asyncio.sleep(2 ** attempt)
 
@@ -369,7 +373,7 @@ class LLMClient:
 async def generate(
     prompt: str,
     system_prompt: str = "",
-    max_tokens: int = 4096,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
 ) -> str:
     """Quick generation helper with automatic provider fallback."""
     client = LLMClient()
