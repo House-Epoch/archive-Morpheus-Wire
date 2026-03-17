@@ -127,16 +127,16 @@ export default function ChatSidebar({ sourceId, projectType, scopePath }: ChatSi
   return (
     <div className="flex-1 flex flex-col h-full min-h-0">
       {/* Header */}
-      <div className="px-3 py-2 border-b border-[#1a1a1a] shrink-0">
+      <div className="px-3 py-2.5 border-b border-[#1a1a1a] shrink-0">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <Sparkles className="w-3 h-3 text-green-400" />
-            <span className="text-[11px] font-medium text-white">Chat</span>
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-green-400" />
+            <span className="text-xs font-medium text-white">Chat</span>
           </div>
           {messages.length > 0 && (
             <button
               onClick={clearChat}
-              className="text-[9px] text-gray-600 hover:text-gray-400 transition-colors"
+              className="text-[10px] text-gray-600 hover:text-gray-400 transition-colors"
             >
               Clear
             </button>
@@ -145,22 +145,23 @@ export default function ChatSidebar({ sourceId, projectType, scopePath }: ChatSi
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-2 min-h-0">
+      <div className="flex-1 overflow-y-auto p-3 space-y-3 min-h-0">
         {messages.length === 0 ? (
-          <div className="text-center py-4">
-            <p className="text-[10px] text-gray-500 mb-0.5">Ask about your story</p>
-            <p className="text-[9px] text-gray-600">
-              Characters, plot, context aware
+          <div className="text-center py-8">
+            <Sparkles className="w-8 h-8 text-gray-700 mx-auto mb-3" />
+            <p className="text-xs text-gray-500 mb-1">Ask about your story</p>
+            <p className="text-[10px] text-gray-600">
+              Characters, plot threads, and context aware
             </p>
-            <div className="mt-2 space-y-0.5">
-              {['Plot twist idea?', 'What would Elara do?', 'Summarize scene'].map(
+            <div className="mt-4 space-y-1">
+              {['Suggest a plot twist', 'What would Elara do here?', 'Summarize this scene'].map(
                 (suggestion) => (
                   <button
                     key={suggestion}
                     onClick={() => {
                       setInput(suggestion)
                     }}
-                    className="block w-full text-left px-2 py-1 text-[9px] text-gray-500 hover:text-gray-300 hover:bg-[#1a1a1a] rounded transition-colors"
+                    className="block w-full text-left px-3 py-1.5 text-[10px] text-gray-500 hover:text-gray-300 hover:bg-[#1a1a1a] rounded transition-colors"
                   >
                     "{suggestion}"
                   </button>
@@ -175,7 +176,7 @@ export default function ChatSidebar({ sourceId, projectType, scopePath }: ChatSi
               className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               <div
-                className={`max-w-[95%] rounded px-2 py-1 text-[10px] leading-relaxed ${
+                className={`max-w-[90%] rounded-lg px-3 py-2 text-xs leading-relaxed ${
                   msg.role === 'user'
                     ? 'bg-green-600/20 text-green-100 border border-green-600/30'
                     : 'bg-[#1a1a1a] text-gray-300 border border-[#2a2a2a]'
@@ -189,18 +190,18 @@ export default function ChatSidebar({ sourceId, projectType, scopePath }: ChatSi
 
         {isLoading && (
           <div className="flex justify-start">
-            <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded px-2 py-1 flex items-center gap-1.5">
-              <Loader2 className="w-2.5 h-2.5 text-green-400 animate-spin" />
-              <span className="text-[9px] text-gray-500">Thinking...</span>
+            <div className="bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-3 py-2 flex items-center gap-2">
+              <Loader2 className="w-3 h-3 text-green-400 animate-spin" />
+              <span className="text-[10px] text-gray-500">Thinking...</span>
             </div>
           </div>
         )}
 
         {error && (
           <div className="flex justify-center">
-            <div className="bg-red-600/10 border border-red-600/30 rounded px-2 py-1 flex items-center gap-1">
-              <AlertCircle className="w-2.5 h-2.5 text-red-400" />
-              <span className="text-[9px] text-red-400">{error}</span>
+            <div className="bg-red-600/10 border border-red-600/30 rounded-lg px-3 py-2 flex items-center gap-2">
+              <AlertCircle className="w-3 h-3 text-red-400" />
+              <span className="text-[10px] text-red-400">{error}</span>
             </div>
           </div>
         )}
@@ -209,26 +210,26 @@ export default function ChatSidebar({ sourceId, projectType, scopePath }: ChatSi
       </div>
 
       {/* Input */}
-      <div className="p-2 border-t border-[#1a1a1a] shrink-0">
-        <div className="flex items-end gap-1.5">
+      <div className="p-3 border-t border-[#1a1a1a] shrink-0">
+        <div className="flex items-end gap-2">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask..."
-            rows={1}
-            className="flex-1 bg-[#111] border border-[#2a2a2a] rounded px-2 py-1.5 text-[11px] text-white placeholder-gray-600 focus:outline-none focus:border-green-500/50 resize-none"
+            placeholder="Ask about your story..."
+            rows={2}
+            className="flex-1 bg-[#111] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs text-white placeholder-gray-600 focus:outline-none focus:border-green-500/50 resize-none"
             disabled={isLoading}
           />
           <button
             onClick={handleSend}
             disabled={!input.trim() || isLoading}
-            className="w-7 h-7 bg-green-600 hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed rounded flex items-center justify-center transition-colors shrink-0"
+            className="w-8 h-8 bg-green-600 hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg flex items-center justify-center transition-colors shrink-0"
           >
             {isLoading ? (
-              <Loader2 className="w-3 h-3 text-white animate-spin" />
+              <Loader2 className="w-4 h-4 text-white animate-spin" />
             ) : (
-              <Send className="w-3 h-3 text-white" />
+              <Send className="w-4 h-4 text-white" />
             )}
           </button>
         </div>
