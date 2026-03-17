@@ -62,8 +62,8 @@ export const REFERENCE_MODELS: Record<string, ReferenceModelConfig> = {
     promptStyle: 'natural',
   },
   nano_banana_2: {
-    name: 'Nano Banana 2',
-    url: 'https://api.replicate.com/v1/models/google/nano-banana-2/predictions',
+    name: 'Nano Banana Pro',
+    url: 'https://api.replicate.com/v1/models/google/nano-banana-pro/predictions',
     buildInput: (prompt, _w, _h) => ({
       prompt,
       aspect_ratio: '2:3',
@@ -153,10 +153,10 @@ export async function callReferenceModel(
 // SCENE MODEL — Nano Banana 2 (fixed, glyph-based)
 // ═══════════════════════════════════════════════════════════════════════
 
-const NANO_BANANA_URL = 'https://api.replicate.com/v1/models/google/nano-banana-2/predictions';
+const NANO_BANANA_URL = 'https://api.replicate.com/v1/models/google/nano-banana-pro/predictions';
 
 /**
- * Call Nano Banana 2 for scene frames (glyph prompts + legend image).
+ * Call Nano Banana Pro for scene frames (glyph prompts + legend image).
  * This is NOT swappable — scene generation always uses this model.
  */
 export async function callNanoBanana2(

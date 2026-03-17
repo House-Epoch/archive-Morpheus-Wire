@@ -16,6 +16,8 @@ interface LucidboardProps {
   initialCards?: import('../../lib/lucidboard-types').TimelineCard[];
   /** Called when a card is clicked — used for cross-navigation from Workspace. */
   onCardClick?: (card: import('../../lib/lucidboard-types').TimelineCard) => void;
+  /** Called when multi-selection changes — exposes selected point IDs to parent. */
+  onSelectionChange?: (selectedIds: string[]) => void;
 }
 
 /**
@@ -26,7 +28,7 @@ interface LucidboardProps {
  * Wrap in <LucidboardProvider> to supply store context.
  * Use <LucidboardRoot> for the pre-wrapped version.
  */
-function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClick }: LucidboardProps) {
+function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClick, onSelectionChange }: LucidboardProps) {
   const config = FORMAT_CONFIGS[format] || FORMAT_CONFIGS.storyboard;
   const [previewOpen, setPreviewOpen] = useState(false);
   const [showShortcutSheet, setShowShortcutSheet] = useState(false);
@@ -34,7 +36,9 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
   const {
     selectNextCard,
     selectPrevCard,
+    selectAll,
     lucidboardSelectedId,
+    lucidboardSelectedIds,
     lucidboardCards,
     deleteCardById,
     setPlaybackSpeed,
@@ -48,6 +52,7 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
     setTimelineZoom,
     setLucidboardCards,
     setOnCardClick,
+    setOnSelectionChange,
   } = useLucidboard();
 
   // Seed store with initialCards when they arrive from parent (Workspace)
@@ -62,6 +67,16 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
     setOnCardClick(onCardClick ?? null);
     return () => setOnCardClick(null);
   }, [onCardClick, setOnCardClick]);
+
+  // Register onSelectionChange and notify parent when selection changes
+  useEffect(() => {
+    setOnSelectionChange(onSelectionChange ?? null);
+    return () => setOnSelectionChange(null);
+  }, [onSelectionChange, setOnSelectionChange]);
+
+  useEffect(() => {
+    onSelectionChange?.(lucidboardSelectedIds);
+  }, [lucidboardSelectedIds, onSelectionChange]);
 
   const deleteSelected = useCallback(async () => {
     const card = lucidboardCards.find((c) => c.id === lucidboardSelectedId);
@@ -105,6 +120,13 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
         tag === 'TEXTAREA' ||
         (e.target as HTMLElement).isContentEditable;
       if (isInput) return;
+
+      // Ctrl+A — select all
+      if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        selectAll();
+        return;
+      }
 
       // Arrow navigation
       if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
@@ -191,6 +213,7 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
   }, [
     selectNextCard,
     selectPrevCard,
+    selectAll,
     isPlaying,
     playbackSpeed,
     setIsPlaying,
@@ -221,7 +244,7 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
 
       {/* BOTTOM: Timeline strip */}
       <div className="h-[168px] shrink-0 border-t border-zinc-800">
-        <Timeline config={config} projectId={projectId} />
+        <Timeline config={config} projectId={projectId} sourceId={sourceId} />
       </div>
 
       {previewOpen && (
@@ -271,7 +294,7 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
  * a child component, or lift state by wrapping a parent in LucidboardProvider
  * and passing the shared store down.
  */
-export function LucidboardRoot({ projectId, format, sourceId, initialCards, onCardClick }: LucidboardProps) {
+export function LucidboardRoot({ projectId, format, sourceId, initialCards, onCardClick, onSelectionChange }: LucidboardProps) {
   return (
     <LucidboardProvider>
       <LucidboardInner
@@ -280,6 +303,7 @@ export function LucidboardRoot({ projectId, format, sourceId, initialCards, onCa
         sourceId={sourceId}
         initialCards={initialCards}
         onCardClick={onCardClick}
+        onSelectionChange={onSelectionChange}
       />
     </LucidboardProvider>
   );

@@ -79,13 +79,18 @@ export const TimelineClip = memo(function TimelineClip({
 }: TimelineClipProps) {
   const {
     lucidboardSelectedId,
+    lucidboardSelectedIds,
     setLucidboardSelectedId,
+    multiSelect,
     lucidboardGenStatus,
     deleteCardById,
     updateCardField,
+    boardMode,
   } = useLucidboard();
 
+  const isDraft = boardMode === 'draft';
   const isSelected = lucidboardSelectedId === card.id;
+  const isMultiSelected = lucidboardSelectedIds.includes(card.id);
   const genStatus = lucidboardGenStatus[card.id];
   const isGenerating = genStatus?.state === 'generating';
   const isError = genStatus?.state === 'error';
@@ -201,17 +206,38 @@ export const TimelineClip = memo(function TimelineClip({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <button
-        onClick={() => setLucidboardSelectedId(card.id)}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={(e) => {
+          if (e.ctrlKey || e.metaKey) {
+            multiSelect(card.id, 'toggle');
+          } else if (e.shiftKey) {
+            multiSelect(card.id, 'range');
+          } else {
+            setLucidboardSelectedId(card.id);
+          }
+        }}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setLucidboardSelectedId(card.id); } }}
         className={cn(
-          'relative w-full overflow-hidden border-2 transition-all rounded-sm focus-visible:outline-none',
-          'hover:border-primary/40',
+          'relative w-full overflow-hidden border-2 transition-all rounded-sm focus-visible:outline-none cursor-pointer',
+          isDraft ? 'hover:border-amber-400/40' : 'hover:border-primary/40',
           isSelected
-            ? 'border-[#39FF14] shadow-[0_0_10px_rgba(57,255,20,0.35)]'
+            ? isDraft
+              ? 'border-amber-400 shadow-[0_0_10px_rgba(245,158,11,0.35)]'
+              : 'border-[#39FF14] shadow-[0_0_10px_rgba(57,255,20,0.35)]'
+            : isMultiSelected
+            ? isDraft
+              ? 'border-amber-400/70 shadow-[0_0_6px_rgba(245,158,11,0.2)]'
+              : 'border-[#39FF14]/70 shadow-[0_0_6px_rgba(57,255,20,0.2)]'
             : isGenerating
-            ? 'border-[#39FF14] animate-pulse shadow-[0_0_8px_rgba(57,255,20,0.25)]'
+            ? isDraft
+              ? 'border-amber-400 animate-pulse shadow-[0_0_8px_rgba(245,158,11,0.25)]'
+              : 'border-[#39FF14] animate-pulse shadow-[0_0_8px_rgba(57,255,20,0.25)]'
             : justCompleted
-            ? 'border-[#39FF14] shadow-[0_0_14px_rgba(57,255,20,0.5)] transition-shadow duration-500'
+            ? isDraft
+              ? 'border-amber-400 shadow-[0_0_14px_rgba(245,158,11,0.5)] transition-shadow duration-500'
+              : 'border-[#39FF14] shadow-[0_0_14px_rgba(57,255,20,0.5)] transition-shadow duration-500'
             : 'border-zinc-700/60'
         )}
         style={{ height: CLIP_HEIGHT }}
@@ -297,7 +323,7 @@ export const TimelineClip = memo(function TimelineClip({
             <Trash2 className="h-2.5 w-2.5 text-white" />
           </button>
         )}
-      </button>
+      </div>
 
       {/* Trim handles */}
       {hovered && !isGenerating && (

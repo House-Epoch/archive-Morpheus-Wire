@@ -1,9 +1,9 @@
 import { useRef, useEffect, useMemo, useState, useCallback } from 'react';
-import { useLucidboard, cn } from '../../lib/lucidboard-store';
+import { useLucidboard, cn, beatShotRequest } from '../../lib/lucidboard-store';
 import type { FormatConfig, TimelineCard } from '../../lib/lucidboard-types';
 import { TimelineClip, parseDurationSeconds, PX_PER_SECOND, MIN_CLIP_WIDTH } from './timeline-card';
 import { Playhead } from './playhead';
-import { ZoomIn, ZoomOut } from 'lucide-react';
+import { ZoomIn, ZoomOut, Plus, Camera, Search, Type } from 'lucide-react';
 
 /* ── MiniMap ─────────────────────────────────────────────────────────── */
 
@@ -191,14 +191,131 @@ function MiniMap({
   );
 }
 
+/* ── Insert Zone — "+" hover between clips in draft mode ───────────── */
+
+interface InsertZoneProps {
+  afterCardId: string;
+  sourceId?: string;
+  onGenerated: (afterCardId: string, imageUrl: string, prompt: string) => void;
+}
+
+function InsertZone({ afterCardId, sourceId, onGenerated }: InsertZoneProps) {
+  const [open, setOpen] = useState(false);
+  const [customPrompt, setCustomPrompt] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  // Close when clicking outside
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, [open]);
+
+  const generate = useCallback(async (type: 'angle' | 'closeup' | 'custom') => {
+    if (!sourceId || generating) return;
+    setGenerating(true);
+    try {
+      const body: Record<string, unknown> = { afterCardId, type };
+      if (type === 'custom' && customPrompt.trim()) body.customPrompt = customPrompt.trim();
+
+      const result = await beatShotRequest<{
+        success: boolean;
+        imageUrl?: string;
+        prompt?: string;
+        error?: string;
+      }>(`/sources/${sourceId}/generate-insert`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+
+      if (result.success && result.imageUrl) {
+        onGenerated(afterCardId, result.imageUrl, result.prompt ?? '');
+        setOpen(false);
+        setCustomPrompt('');
+      }
+    } catch (err) {
+      console.error('Insert generation failed:', err);
+    } finally {
+      setGenerating(false);
+    }
+  }, [afterCardId, sourceId, generating, customPrompt, onGenerated]);
+
+  return (
+    <div
+      ref={ref}
+      className="relative flex-shrink-0 w-5 h-full flex items-center justify-center group"
+    >
+      {/* Hover trigger — the "+" pill */}
+      {!open && (
+        <button
+          onClick={() => setOpen(true)}
+          className="opacity-0 group-hover:opacity-100 transition-opacity w-5 h-5 rounded-full bg-amber-500/80 hover:bg-amber-500 flex items-center justify-center shadow-lg"
+          title="Insert frame"
+        >
+          <Plus className="h-3 w-3 text-black" />
+        </button>
+      )}
+
+      {/* Expanded vertical toolbar */}
+      {open && (
+        <div className="absolute top-1/2 -translate-y-1/2 z-30 flex flex-col gap-1 bg-zinc-900 border border-amber-500/40 rounded-lg p-1.5 shadow-xl min-w-[120px]">
+          <button
+            onClick={() => generate('angle')}
+            disabled={generating}
+            className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-medium text-amber-300 hover:bg-amber-500/15 rounded transition-colors disabled:opacity-50 whitespace-nowrap"
+          >
+            <Camera className="h-3 w-3" />
+            New Angle
+          </button>
+          <button
+            onClick={() => generate('closeup')}
+            disabled={generating}
+            className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-medium text-amber-300 hover:bg-amber-500/15 rounded transition-colors disabled:opacity-50 whitespace-nowrap"
+          >
+            <Search className="h-3 w-3" />
+            Close-Up
+          </button>
+          <div className="flex items-center gap-1">
+            <input
+              type="text"
+              value={customPrompt}
+              onChange={(e) => setCustomPrompt(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') generate('custom'); }}
+              placeholder="Describe..."
+              className="flex-1 min-w-0 px-1.5 py-0.5 text-[10px] bg-zinc-800 border border-zinc-700 rounded text-zinc-300 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500/50"
+            />
+            <button
+              onClick={() => generate('custom')}
+              disabled={generating || !customPrompt.trim()}
+              className="p-0.5 text-amber-300 hover:bg-amber-500/15 rounded disabled:opacity-30"
+            >
+              <Type className="h-3 w-3" />
+            </button>
+          </div>
+          {generating && (
+            <div className="text-[9px] text-amber-400/60 text-center animate-pulse">
+              Generating...
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ── Timeline ─────────────────────────────────────────────────────────── */
 
 interface TimelineProps {
   config: FormatConfig;
   projectId: string;
+  sourceId?: string;
 }
 
-export function Timeline({ config, projectId }: TimelineProps) {
+export function Timeline({ config, projectId, sourceId }: TimelineProps) {
   const {
     lucidboardCards,
     lucidboardSelectedId,
@@ -209,6 +326,8 @@ export function Timeline({ config, projectId }: TimelineProps) {
     setTimelineZoom,
     timelineScrollRef,
     setTimelineScrollRef,
+    boardMode,
+    insertCardAfter,
   } = useLucidboard();
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -348,7 +467,7 @@ export function Timeline({ config, projectId }: TimelineProps) {
               {/* Scene divider between groups */}
               {gi > 0 && <div className="w-px h-12 bg-zinc-700 mx-2 flex-shrink-0" />}
 
-              {group.cards.map((card) => (
+              {group.cards.map((card, ci) => (
                 <div
                   key={card.id}
                   ref={card.id === lucidboardSelectedId ? selectedRef : undefined}
@@ -360,8 +479,32 @@ export function Timeline({ config, projectId }: TimelineProps) {
                     projectId={projectId}
                     zoom={timelineZoom}
                   />
-                  {/* Simple gap between clips */}
-                  <div className="w-2 flex-shrink-0" />
+                  {/* Insert zone between clips — only in draft mode */}
+                  {boardMode === 'draft' ? (
+                    <InsertZone
+                      afterCardId={card.id}
+                      sourceId={sourceId}
+                      onGenerated={(afterId, imageUrl, prompt) => {
+                        const newCard: TimelineCard = {
+                          id: `insert-${Date.now()}-${ci}`,
+                          pointId: card.pointId,
+                          label: `${card.label} alt`,
+                          groupLabel: card.groupLabel,
+                          groupNumber: card.groupNumber,
+                          imagePrompt: prompt,
+                          imageUrl,
+                          generatedAt: new Date().toISOString(),
+                          aspectRatio: config.aspectRatio as '16:9' | '3:4',
+                          characters: card.characters,
+                          location: card.location,
+                          duration: card.duration ?? '3s',
+                        };
+                        insertCardAfter(afterId, newCard);
+                      }}
+                    />
+                  ) : (
+                    <div className="w-2 flex-shrink-0" />
+                  )}
                 </div>
               ))}
             </div>

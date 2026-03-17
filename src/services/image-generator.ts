@@ -10,13 +10,15 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname as _dirname, join as _join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, inArray, desc } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
   entities,
   entityFields,
+  entityImages,
   points,
   pointCharacters,
+  pointEntityPresence,
   frameComponents,
   worldContext,
   projects,
@@ -24,14 +26,10 @@ import {
 } from '../db/schema.js';
 import { PROMPT_SUFFIX } from '../context_engine/glyphs/library.js';
 import {
-  buildFramePrompt,
-  buildFramePromptFromDB,
-  enhancePromptWeights,
   set_media_type,
   type EntityFields,
-  type SceneFrame,
 } from '../context_engine/glyphs/auto-prompter.js';
-import { callNanoBanana2, callReferenceModel, get_reference_model } from './replicate.js';
+import { callNanoBanana2, callReferenceModel, get_reference_model, type ReplicateResult } from './replicate.js';
 
 import { uploadEntityImage, uploadProjectCover, uploadReferenceImage } from './image-storage.js';
 import { entityImages, referenceImages } from '../db/schema.js';
@@ -254,6 +252,7 @@ export async function generateSceneFrame(
   sourceId: string,
   pointId: string,
   _sceneIndex: number,
+  mode: 'draft' | 'build' = 'draft',
 ): Promise<GenerateResult> {
   // Load point data
   const [point] = await db
@@ -318,57 +317,155 @@ export async function generateSceneFrame(
     };
   }
 
-  // Parse scene heading info from point data
-  const heading = point.title ?? '';
-  const intExt = heading.startsWith('INT') ? 'INT' : 'EXT';
-  const location = heading.replace(/^(INT|EXT|INT\/EXT)\s*[-.]?\s*/i, '').split('-')[0]?.trim() ?? 'unknown';
-  const timeOfDay = heading.toLowerCase().includes('night') ? 'night'
-    : heading.toLowerCase().includes('dawn') ? 'dawn'
-    : heading.toLowerCase().includes('dusk') ? 'dusk'
-    : 'day';
+  // Parse scene heading — beats often lack INT/EXT, so walk up to parent scene
+  let heading = point.title ?? '';
+  const hasSceneHeading = /^(INT|EXT|INT\/EXT)\b/i.test(heading);
 
-  // Build scene frame for the auto-prompter
-  const scene: SceneFrame = {
-    sceneNumber: point.ordinal ?? 1,
-    sceneHeading: heading,
-    intExt,
-    location,
-    timeOfDay,
-    actionDescription: actionParts.join(' '),
-    charactersPresent: chars.map(c => c.characterName ?? '').filter(Boolean),
-    dialogueLines,
-    moodKeywords: ['dramatic'], // Default; could be inferred from point data
-  };
-
-  // Build glyph prompt — try DB path first, fall back to in-memory build
-  let frameResult: Awaited<ReturnType<typeof buildFramePromptFromDB>>;
-  try {
-    const entityIdList = chars.map(c => c.entityId);
-    const dbResult = await buildFramePromptFromDB(pointId, entityIdList, db, 0, mediaStyle ?? undefined);
-    const enhancedPrompt = enhancePromptWeights(dbResult.prompt, scene);
-    frameResult = { ...dbResult, prompt: enhancedPrompt };
-  } catch {
-    frameResult = buildFramePrompt(scene, entityFieldsMap, 0, mediaStyle ?? undefined);
-  }
-
-  // Build image_input stack: legend + character refs + location ref
-  const legendUri = await loadLegendDataUri();
-  const imageInputs: string[] = [legendUri];
-
-  // Load character reference images if they have generated portraits
-  for (const char of chars.slice(0, 2)) {
-    const charFields = await loadEntityFieldMap(char.entityId);
-    if (charFields.portraitUrl) {
-      try {
-        const charUri = await loadImageAsDataUri(charFields.portraitUrl);
-        imageInputs.push(charUri);
-      } catch {
-        // Skip if reference image can't be loaded
-      }
+  if (!hasSceneHeading && point.parentId) {
+    const [parent] = await db
+      .select({ title: points.title })
+      .from(points)
+      .where(eq(points.id, point.parentId))
+      .limit(1);
+    if (parent?.title && /^(INT|EXT|INT\/EXT)\b/i.test(parent.title)) {
+      heading = parent.title;
     }
   }
 
-  const result = await callNanoBanana2(frameResult.prompt, imageInputs, '16:9');
+  const intExt = /^INT\b/i.test(heading) ? 'INT' : 'EXT';
+  const location = heading.replace(/^(INT|EXT|INT\/EXT)\s*[-./]?\s*/i, '').split(/\s*-\s*/)[0]?.trim() || 'unknown';
+  const headingLower = heading.toLowerCase();
+  const timeOfDay = headingLower.includes('night') ? 'night'
+    : headingLower.includes('dawn') ? 'dawn'
+    : headingLower.includes('dusk') ? 'dusk'
+    : headingLower.includes('sunset') ? 'dusk'
+    : headingLower.includes('morning') ? 'morning'
+    : 'day';
+
+  // Use beat prose/summary as action text when frame components are empty
+  const actionText = actionParts.join(' ').trim()
+    || point.prose?.slice(0, 600)
+    || point.summary?.slice(0, 400)
+    || '';
+
+  // Infer mood from beat text instead of hardcoding
+  const beatText = (actionText + ' ' + dialogueLines.map(dl => dl.text).join(' ')).toLowerCase();
+  const MOOD_KEYWORDS: Array<[string, string]> = [
+    ['joyful', 'joyful'], ['happy', 'joyful'], ['laugh', 'joyful'], ['cheerful', 'joyful'],
+    ['bustling', 'joyful'], ['lively', 'joyful'], ['fun', 'joyful'], ['celebrate', 'joyful'],
+    ['tense', 'tense'], ['nervous', 'tense'], ['anxious', 'tense'],
+    ['grim', 'grim'], ['dark', 'grim'], ['bleak', 'grim'],
+    ['calm', 'calm'], ['quiet', 'calm'], ['peaceful', 'calm'], ['serene', 'calm'],
+    ['mysterious', 'mysterious'], ['eerie', 'mysterious'], ['strange', 'mysterious'],
+    ['melancholic', 'melancholic'], ['sad', 'melancholic'], ['grief', 'melancholic'],
+    ['epic', 'epic'], ['grand', 'epic'], ['monumental', 'epic'],
+  ];
+  let inferredMood = 'dramatic';
+  for (const [keyword, mood] of MOOD_KEYWORDS) {
+    if (beatText.includes(keyword)) { inferredMood = mood; break; }
+  }
+
+  const charactersPresent = chars.map(c => c.characterName ?? '').filter(Boolean);
+
+  // ── Build natural language prompt from beat's full context graph ──
+  const mediaPrefix = set_media_type(mediaStyle);
+  const nlParts: string[] = [mediaPrefix];
+
+  // Scene setting
+  nlParts.push(`cinematic ${intExt === 'INT' ? 'interior' : 'exterior'} scene`);
+  if (location !== 'unknown') nlParts.push(location);
+  nlParts.push(`${timeOfDay} lighting`);
+  nlParts.push(`${inferredMood} mood`);
+
+  // Beat action / prose — the core visual description
+  if (actionText) {
+    nlParts.push(actionText.slice(0, 500));
+  }
+  // Add summary if different from action (covers cases where prose is the action)
+  if (point.summary && point.summary !== actionText?.slice(0, point.summary.length)) {
+    nlParts.push(point.summary.slice(0, 200));
+  }
+
+  // Character descriptions pulled from entity fields
+  for (const char of chars.slice(0, 3)) {
+    const name = char.characterName ?? '';
+    const ef = entityFieldsMap[name];
+    if (!ef) continue;
+    const charDesc: string[] = [name];
+    if (ef.hairColor) charDesc.push(`${ef.hairColor} hair`);
+    if (ef.hairLength) charDesc.push(ef.hairLength);
+    if (ef.hairStyle) charDesc.push(`${ef.hairStyle} style`);
+    if (ef.build) charDesc.push(`${ef.build} build`);
+    if (ef.skin) charDesc.push(`${ef.skin} skin`);
+    if (ef.clothing.length > 0) charDesc.push(`wearing ${ef.clothing.slice(0, 3).join(', ')}`);
+    if (ef.rawDescription) charDesc.push(ef.rawDescription.slice(0, 150));
+    nlParts.push(charDesc.join(', '));
+  }
+
+  // Shot type heuristic
+  const numChars = charactersPresent.length;
+  const hasDialogue = dialogueLines.length > 0;
+  if (numChars === 0) nlParts.push('wide establishing shot');
+  else if (hasDialogue && numChars <= 2) nlParts.push('medium close-up shot');
+  else if (numChars > 3) nlParts.push('wide shot showing group');
+  else nlParts.push('medium shot');
+
+  nlParts.push('no text, no watermark, no words visible in image');
+
+  const prompt = nlParts.filter(Boolean).join(', ');
+
+  let result: ReplicateResult;
+
+  if (mode === 'build') {
+    // ── Build mode: load entity reference images + nano banana ──
+    const presenceRows = await db
+      .select({ entityId: pointEntityPresence.entityId })
+      .from(pointEntityPresence)
+      .where(eq(pointEntityPresence.pointId, pointId));
+
+    const allEntityIds = [
+      ...new Set([
+        ...presenceRows.map(r => r.entityId),
+        ...chars.map(c => c.entityId),
+      ]),
+    ];
+
+    const imageInputs: string[] = [];
+    if (allEntityIds.length > 0) {
+      const imgRows = await db
+        .select({ entityId: entityImages.entityId, imageUrl: entityImages.imageUrl })
+        .from(entityImages)
+        .where(inArray(entityImages.entityId, allEntityIds))
+        .orderBy(desc(entityImages.createdAt));
+
+      const seenEntities = new Set<string>();
+      const entityImgUrls: string[] = [];
+      for (const row of imgRows) {
+        if (!seenEntities.has(row.entityId) && entityImgUrls.length < 5) {
+          seenEntities.add(row.entityId);
+          entityImgUrls.push(row.imageUrl);
+        }
+      }
+
+      for (const url of entityImgUrls) {
+        try {
+          const uri = await loadImageAsDataUri(url);
+          imageInputs.push(uri);
+        } catch {
+          // Skip unreachable images
+        }
+      }
+    }
+
+    if (imageInputs.length > 0) {
+      result = await callNanoBanana2(prompt, imageInputs, '16:9');
+    } else {
+      result = await callReferenceModel(prompt, 768, 1280);
+    }
+  } else {
+    // ── Draft mode: PImage only, fast NL generation ──
+    result = await callReferenceModel(prompt, 768, 1280);
+  }
 
   if (!result.success || !result.outputUrl) {
     throw new Error(`Scene frame generation failed: ${result.error}`);
@@ -376,8 +473,8 @@ export async function generateSceneFrame(
 
   return {
     imageUrl: result.outputUrl,
-    prompt: frameResult.prompt,
-    glyphCount: frameResult.glyphCount,
+    prompt,
+    glyphCount: 0,
   };
 }
 
@@ -431,9 +528,11 @@ export async function generateProjectCover(
     ? worldParts.join(', ')
     : project.description ?? project.name;
 
-  // Natural-language cinematic title cover prompt
+  // Natural-language cinematic title cover prompt — prefixed with media style
+  const mediaPrefix = set_media_type(project.mediaStyle);
   const prompt =
-    `Create a cinematic movie title cover shot with title text centered on the lower third saying "${project.name}", ` +
+    `${mediaPrefix}, ` +
+    `cinematic movie title cover shot with title text centered on the lower third saying "${project.name}", ` +
     `make the image inspired, the show is about "${worldSummary}", ` +
     `dramatic lighting, film poster composition, no watermark`;
 

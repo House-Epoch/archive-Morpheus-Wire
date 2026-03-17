@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useLucidboard, beatShotRequest } from '../../lib/lucidboard-store';
 import type { FormatConfig, BeatShotGenerateResponse } from '../../lib/lucidboard-types';
-import { Sparkles, Square, ImageIcon, CheckCircle2, Play } from 'lucide-react';
+import { Sparkles, Square, ImageIcon, CheckCircle2, Play, Pencil, Hammer } from 'lucide-react';
 
 interface ToolbarProps {
   projectId: string;
@@ -19,10 +19,13 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
     setCardGenStatus,
     updateCardImageUrl,
     setLucidboardSelectedId,
+    boardMode,
+    setBoardMode,
   } = useLucidboard();
 
   const generatedCount = lucidboardCards.filter((c) => c.imageUrl).length;
   const totalCount = lucidboardCards.length;
+  const isDraft = boardMode === 'draft';
 
   /**
    * Generate all beat shots that don't have images yet.
@@ -117,10 +120,44 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
   const handleCancel = () => setLucidboardGeneratingAll(false);
 
   return (
-    <div className="flex items-center justify-between px-4 py-2 border-b border-border bg-background">
-      {/* Left: format badge + counts */}
+    <div
+      className={`flex items-center justify-between px-4 py-2 border-b bg-background transition-colors ${
+        isDraft ? 'border-amber-500/40' : 'border-border'
+      }`}
+    >
+      {/* Left: mode toggle + format badge + counts */}
       <div className="flex items-center gap-3">
-        <span className="text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-primary/15 text-primary">
+        {/* Draft / Build toggle */}
+        <div className="flex items-center rounded-lg overflow-hidden border border-zinc-700">
+          <button
+            onClick={() => setBoardMode('draft')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition-colors ${
+              isDraft
+                ? 'bg-amber-500/20 text-amber-400 border-r border-amber-500/30'
+                : 'bg-transparent text-zinc-500 hover:text-zinc-300 border-r border-zinc-700'
+            }`}
+          >
+            <Pencil className="h-3 w-3" />
+            Draft
+          </button>
+          <button
+            onClick={() => setBoardMode('build')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition-colors ${
+              !isDraft
+                ? 'bg-primary/20 text-primary'
+                : 'bg-transparent text-zinc-500 hover:text-zinc-300'
+            }`}
+          >
+            <Hammer className="h-3 w-3" />
+            Build
+          </button>
+        </div>
+
+        <span
+          className={`text-xs font-semibold uppercase tracking-wider px-2 py-0.5 rounded ${
+            isDraft ? 'bg-amber-500/15 text-amber-400' : 'bg-primary/15 text-primary'
+          }`}
+        >
           {config.format}
         </span>
 
@@ -176,10 +213,14 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
           <button
             onClick={handleGenerateAll}
             disabled={totalCount === 0 || generatedCount === totalCount}
-            className="inline-flex items-center gap-2 px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-xs font-medium disabled:opacity-50 disabled:pointer-events-none"
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg transition-colors text-xs font-medium disabled:opacity-50 disabled:pointer-events-none ${
+              isDraft
+                ? 'bg-amber-500 text-black hover:bg-amber-400'
+                : 'bg-primary text-primary-foreground hover:bg-primary/90'
+            }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            Generate All ({totalCount - generatedCount})
+            {isDraft ? 'Draft' : 'Build'} All ({totalCount - generatedCount})
           </button>
         )}
       </div>

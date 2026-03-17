@@ -20,6 +20,7 @@ import {
   Trash2,
   Check,
   X,
+  Sparkles,
 } from 'lucide-react'
 import {
   getSources,
@@ -39,11 +40,14 @@ import {
   getProject,
   updateProjectType,
   updateProjectMediaStyle,
+  regenerateProjectPortraits,
   getScopeLabels,
   updateSource,
   updatePoint,
   createPoint,
   deletePoint,
+  summarizeScope,
+  generateFrames,
   getSourceVersions,
   revertSource,
   confirmEntities,
@@ -67,6 +71,9 @@ import {
   type ExtractedEntity,
   type EntityImage,
   uploadEntityImage,
+  generateEntityPortrait,
+  enrichEntity,
+  type GenerateImageResult,
 } from '../lib/api'
 import {
   BarChart,
@@ -85,6 +92,13 @@ import MorpheusModal from '../components/MorpheusModal'
 import EntityProfileModal from '../components/EntityProfileModal'
 import SystemMessenger from '../components/SystemMessenger'
 import { getUnseenChanges } from '../lib/changelog'
+
+const ENTITY_TAG_COLORS: Record<string, string> = {
+  character: 'border-green-500 text-green-500',
+  prop: 'border-yellow-500 text-yellow-500',
+  location: 'border-orange-500 text-orange-500',
+  faction: 'border-purple-500 text-purple-500',
+}
 
 type SidebarView = 'world' | 'writer' | 'boards'
 type CenterTab = 'scripts' | 'chronograph' | 'table-read' | 'swimlanes' | 'board'
@@ -171,7 +185,7 @@ export default function Workspace() {
   })
 
   // Scope state
-  const [scope, setScope] = useState<ScopeState>({ level: 'cp3' })
+  const [scope, setScope] = useState<ScopeState>({ level: 'cp2' })
   const [scopePoints, setScopePoints] = useState<ScopePoint[]>([])
   const [loadingScopePoints, setLoadingScopePoints] = useState(false)
   const [cp3Point, setCp3Point] = useState<ScopePoint | null>(null)
@@ -189,6 +203,9 @@ export default function Workspace() {
   const [cp2Containers, setCp2Containers] = useState<CP2Container[]>([])
   const [job, setJob] = useState<Job | null>(null)
   const [bootstrapping, setBootstrapping] = useState(false)
+  const [summarizing, setSummarizing] = useState(false)
+  const [generatingFrames, setGeneratingFrames] = useState(false)
+  const [selectedBeatIds, setSelectedBeatIds] = useState<string[]>([])
 
   // Entity profile modal state
   const [extractedEntities, setExtractedEntities] = useState<ExtractedEntity[]>([])
@@ -286,7 +303,9 @@ export default function Workspace() {
       setSelectedEntityDetail(null)
       return
     }
-    getEntity(selectedEntityId).then(setSelectedEntityDetail).catch(() => {})
+    getEntity(selectedEntityId).then(setSelectedEntityDetail).catch((err) => {
+      console.error('Failed to fetch entity detail:', err)
+    })
   }, [selectedEntityId])
 
   useEffect(() => {
@@ -369,14 +388,37 @@ export default function Workspace() {
 
   async function handleChangeMediaStyle(style: string) {
     if (!id) return
+    const prev = project?.mediaStyle
     if (project) setProject({ ...project, mediaStyle: style }) // optimistic
     try {
       const updated = await updateProjectMediaStyle(id, style)
       setProject(updated)
+      // Track that style changed — WorldSettingsPanel shows regen button
+      if (prev && prev !== style) setStyleJustChanged(true)
     } catch {
       if (project) setProject(project) // revert
     }
   }
+
+  const [styleJustChanged, setStyleJustChanged] = useState(false)
+
+  async function handleRegeneratePortraits() {
+    if (!id) return
+    setRegeneratingPortraits(true)
+    try {
+      const result = await regenerateProjectPortraits(id)
+      console.log('Portrait regeneration:', result)
+      setStyleJustChanged(false)
+      // Reload entities so new portraits appear in list and detail views
+      if (sources[0]?.id) await loadEntities(sources[0].id)
+    } catch (err) {
+      console.error('Portrait regeneration failed:', err)
+    } finally {
+      setRegeneratingPortraits(false)
+    }
+  }
+
+  const [regeneratingPortraits, setRegeneratingPortraits] = useState(false)
 
   function drillIntoScenes() {
     setScope({ level: 'cp2' })
@@ -399,7 +441,7 @@ export default function Workspace() {
   }
 
   function backToCP3() {
-    setScope({ level: 'cp3' })
+    setScope({ level: 'cp2' })
   }
 
   function backToCP2() {
@@ -583,6 +625,45 @@ export default function Workspace() {
     }
   }
 
+  async function handleSummarize() {
+    if (!sources.length || !scopePoints.length) return
+    setSummarizing(true)
+    try {
+      const pointIds = scopePoints.map((p) => p.id)
+      const res = await summarizeScope(sources[0].id, pointIds)
+      setScopePoints((prev) =>
+        prev.map((p) => {
+          const match = res.summaries.find((s) => s.id === p.id)
+          return match ? { ...p, summary: match.summary } : p
+        }),
+      )
+    } catch (err) {
+      console.error('[Summarize] failed:', err)
+    } finally {
+      setSummarizing(false)
+    }
+  }
+
+  async function handleGenerateFrames() {
+    if (!sources.length) return
+    setGeneratingFrames(true)
+    try {
+      // Use selected beats, or fall back to all ungenerated
+      const beatIds = selectedBeatIds.length > 0
+        ? [...new Set(boardCards.filter((c) => selectedBeatIds.includes(c.id)).map((c) => c.pointId))]
+        : boardCards.filter((c) => !c.imageUrl).map((c) => c.pointId)
+      if (beatIds.length === 0) return
+      const res = await generateFrames(sources[0].id, beatIds, 'draft')
+      if (res.generated > 0) {
+        await loadBoardCards(sources[0].id)
+      }
+    } catch (err) {
+      console.error('[GenerateFrames] failed:', err)
+    } finally {
+      setGeneratingFrames(false)
+    }
+  }
+
   // Group entities by type
   const entityGroups = entities.reduce<Record<string, Entity[]>>((acc, e) => {
     ;(acc[e.entityType] = acc[e.entityType] || []).push(e)
@@ -647,12 +728,7 @@ export default function Workspace() {
     { key: 'clocks', label: 'Clocks' },
   ]
 
-  const entityTagColors: Record<string, string> = {
-    character: 'border-green-500 text-green-500',
-    prop: 'border-yellow-500 text-yellow-500',
-    location: 'border-orange-500 text-orange-500',
-    faction: 'border-purple-500 text-purple-500',
-  }
+  const entityTagColors = ENTITY_TAG_COLORS
 
   return (
     <div className="h-screen flex flex-col bg-[#0a0a0a] overflow-hidden">
@@ -879,6 +955,9 @@ export default function Workspace() {
               sourceId={sources[0]?.id ?? null}
               onProjectTypeChange={handleChangeProjectType}
               onMediaStyleChange={handleChangeMediaStyle}
+              styleJustChanged={styleJustChanged}
+              regeneratingPortraits={regeneratingPortraits}
+              onRegeneratePortraits={handleRegeneratePortraits}
             />
           ) : (
             <>
@@ -901,10 +980,45 @@ export default function Workspace() {
                     </div>
                   ))}
                 </div>
-                <button className="flex items-center gap-2 px-5 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-medium text-white transition-colors">
-                  <Plus className="w-4 h-4" />
-                  Add Segment
-                </button>
+                <div className="flex items-center gap-2">
+                  <button className="flex items-center gap-2 px-5 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-medium text-white transition-colors">
+                    <Plus className="w-4 h-4" />
+                    Add Segment
+                  </button>
+                  {centerTab === 'board' ? (
+                    <button
+                      onClick={handleGenerateFrames}
+                      disabled={generatingFrames || !boardCards.length}
+                      className="flex items-center gap-2 px-5 py-2 bg-orange-600 hover:bg-orange-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-white transition-colors"
+                    >
+                      {generatingFrames ? (
+                        <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" className="opacity-25" /><path d="M4 12a8 8 0 018-8" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="opacity-75" /></svg>
+                      ) : (
+                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></svg>
+                      )}
+                      {generatingFrames
+                        ? 'Generating…'
+                        : selectedBeatIds.length > 1
+                        ? `Generate (${selectedBeatIds.length})`
+                        : selectedBeatIds.length === 1
+                        ? 'Generate'
+                        : `Generate All (${boardCards.filter((c) => !c.imageUrl).length})`}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={handleSummarize}
+                      disabled={summarizing || !scopePoints.length}
+                      className="flex items-center gap-2 px-5 py-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-white transition-colors"
+                    >
+                      {summarizing ? (
+                        <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" className="opacity-25" /><path d="M4 12a8 8 0 018-8" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="opacity-75" /></svg>
+                      ) : (
+                        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M4 12h10M4 18h14" strokeLinecap="round" /></svg>
+                      )}
+                      {summarizing ? 'Summarizing…' : 'Summarize'}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Scope breadcrumb — hidden on board tab */}
@@ -981,6 +1095,7 @@ export default function Workspace() {
                           },
                         }))
                       }}
+                      onSelectionChange={setSelectedBeatIds}
                     />
                   )}
                 </div>
@@ -1214,7 +1329,7 @@ export default function Workspace() {
                   const allThreads = baseThreads
                   const mainPlot = allThreads.filter((t) => t.isMainPlot)
                   const storyNarratives = allThreads.filter((t) => !t.isMainPlot && t.narrativeType === 'story_narrative')
-                  const characterArcs = allThreads.filter((t) => !t.isMainPlot && t.narrativeType === 'character_arc')
+                  const characterArcs = allThreads.filter((t) => !t.isMainPlot && (t.narrativeType === 'character_arc' || !t.narrativeType))
 
                   const renderThread = (t: typeof allThreads[0]) => {
                     const isActive = activeThread === t.name
@@ -1434,16 +1549,51 @@ export default function Workspace() {
               {/* Entities */}
               <div>
                 <h4 className="text-sm font-medium text-gray-400 mb-3">Entities</h4>
-                <div className="space-y-2">
-                  {(['character', 'prop', 'location', 'faction'] as const).map((type) => (
-                    <div
-                      key={type}
-                      className={`px-3 py-2 rounded-full border text-xs font-medium text-center capitalize ${entityTagColors[type]}`}
-                    >
-                      {type} tag
+                {(() => {
+                  // Aggregate unique entities from visible scope points
+                  const seen = new Map<string, { entityId: string; name: string; entityType: string }>()
+                  for (const pt of scopePoints) {
+                    for (const ep of pt.entityPresence ?? []) {
+                      if (!seen.has(ep.entityId)) {
+                        seen.set(ep.entityId, ep)
+                      }
+                    }
+                  }
+                  const grouped = new Map<string, Array<{ entityId: string; name: string; entityType: string }>>()
+                  for (const ep of seen.values()) {
+                    const arr = grouped.get(ep.entityType) ?? []
+                    arr.push(ep)
+                    grouped.set(ep.entityType, arr)
+                  }
+                  if (seen.size === 0) {
+                    return (
+                      <p className="text-[10px] text-gray-600">No entities tagged at this level</p>
+                    )
+                  }
+                  return (
+                    <div className="space-y-3">
+                      {(['character', 'location', 'faction', 'prop'] as const).map((type) => {
+                        const items = grouped.get(type)
+                        if (!items?.length) return null
+                        return (
+                          <div key={type}>
+                            <p className={`text-[10px] font-medium mb-1 capitalize ${entityTagColors[type]?.split(' ')[1] || 'text-gray-500'}`}>{type}s</p>
+                            <div className="flex flex-wrap gap-1">
+                              {items.map((ep) => (
+                                <span
+                                  key={ep.entityId}
+                                  className={`px-2 py-1 rounded-full border text-[10px] font-medium ${entityTagColors[type]}`}
+                                >
+                                  {ep.name}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )
+                      })}
                     </div>
-                  ))}
-                </div>
+                  )
+                })()}
               </div>
             </>
           )}
@@ -1487,9 +1637,8 @@ function buildScopePath(
   labels: { cp2: string; cp1: string; gp1: string; gp2: string },
   projectName: string,
 ): string {
-  if (scope.level === 'cp3') return projectName
+  if (scope.level === 'cp3' || scope.level === 'cp2') return projectName
   const cp2Label = scope.cp2Point?.title ?? labels.cp2
-  if (scope.level === 'cp2') return `${projectName} > ${labels.cp2}`
   const cp1Label = scope.cp1Point?.title ?? labels.cp1
   if (scope.level === 'cp1') return `${projectName} > ${cp2Label} > ${labels.cp1}`
   if (scope.level === 'scenes') return `${projectName} > ${cp2Label} > ${cp1Label} > ${labels.gp1}`
@@ -1529,7 +1678,7 @@ function ScopeBreadcrumb({
   const beatLabel = scope.beatPoint
     ? (scope.beatPoint.title ?? `${labels.gp2} ${scope.beatPoint.ordinal ?? ''}`)
     : null
-  const atRoot = scope.level === 'cp3'
+  const atRoot = scope.level === 'cp3' || scope.level === 'cp2'
 
   return (
     <div className="flex items-center gap-1 text-sm font-bold flex-wrap font-mono">
@@ -1542,17 +1691,13 @@ function ScopeBreadcrumb({
         </button>
       )}
 
-      {/* CP2 segment */}
-      {(['cp2', 'cp1', 'scenes', 'beats', 'prose'] as ScopeLevel[]).includes(scope.level) && (
+      {/* CP2 segment — only show when deeper than cp2 (cp2 is the new root) */}
+      {(['cp1', 'scenes', 'beats', 'prose'] as ScopeLevel[]).includes(scope.level) && (
         <>
           <span className="text-green-600">{'>'}</span>
-          {scope.level === 'cp2' ? (
-            <span className="text-green-400">{labels.cp2}</span>
-          ) : (
-            <button onClick={onBackToCP2} className="text-green-400 hover:text-green-300 transition-colors">
-              {cp2Label}
-            </button>
-          )}
+          <button onClick={onBackToCP2} className="text-green-400 hover:text-green-300 transition-colors">
+            {cp2Label}
+          </button>
         </>
       )}
 
@@ -2107,6 +2252,21 @@ function ScopeGridView({
                 {pt.summary && (
                   <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">{pt.summary}</p>
                 )}
+                {pt.entityPresence && pt.entityPresence.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {pt.entityPresence.slice(0, 4).map((ep) => (
+                      <span
+                        key={ep.entityId}
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium border ${ENTITY_TAG_COLORS[ep.entityType] || 'border-gray-600 text-gray-400'}`}
+                      >
+                        {ep.name}
+                      </span>
+                    ))}
+                    {pt.entityPresence.length > 4 && (
+                      <span className="text-[10px] text-gray-600">+{pt.entityPresence.length - 4}</span>
+                    )}
+                  </div>
+                )}
               </button>
             </div>
           )
@@ -2238,6 +2398,21 @@ function SceneGridLevel({
               </h4>
               {pt.summary && (
                 <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">{pt.summary}</p>
+              )}
+              {pt.entityPresence && pt.entityPresence.length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-2">
+                  {pt.entityPresence.slice(0, 4).map((ep) => (
+                    <span
+                      key={ep.entityId}
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-medium border ${ENTITY_TAG_COLORS[ep.entityType] || 'border-gray-600 text-gray-400'}`}
+                    >
+                      {ep.name}
+                    </span>
+                  ))}
+                  {pt.entityPresence.length > 4 && (
+                    <span className="text-[10px] text-gray-600">+{pt.entityPresence.length - 4}</span>
+                  )}
+                </div>
               )}
             </button>
           ))}
@@ -2779,6 +2954,9 @@ function WorldView({
   sourceId,
   onProjectTypeChange,
   onMediaStyleChange,
+  styleJustChanged,
+  regeneratingPortraits,
+  onRegeneratePortraits,
 }: {
   entities: Entity[]
   entityGroups: Record<string, Entity[]>
@@ -2797,6 +2975,9 @@ function WorldView({
   sourceId: string | null
   onProjectTypeChange: (type: ProjectType) => void
   onMediaStyleChange: (style: string) => void
+  styleJustChanged: boolean
+  regeneratingPortraits: boolean
+  onRegeneratePortraits: () => void
 }) {
   const isEntityTab = ENTITY_TABS.includes(worldSubTab)
   // entity type key = tab name without trailing 's' (characters→character, etc.)
@@ -2889,6 +3070,9 @@ function WorldView({
             project={project}
             onProjectTypeChange={onProjectTypeChange}
             onMediaStyleChange={onMediaStyleChange}
+            styleJustChanged={styleJustChanged}
+            regeneratingPortraits={regeneratingPortraits}
+            onRegeneratePortraits={onRegeneratePortraits}
           />
         )}
 
@@ -2901,7 +3085,15 @@ function WorldView({
         {/* Entity tabs */}
         {isEntityTab && (
           selectedEntity ? (
-            <EntityDetail entity={selectedEntity} threads={threads} sourceId={sourceId} />
+            <EntityDetail
+              entity={selectedEntity}
+              threads={threads}
+              onRefresh={() => getEntity(selectedEntity.id).then((fresh) => {
+                setSelectedEntityDetail(fresh)
+                // Also update in the entities list so thumbnails/cards stay current
+                setEntities((prev) => prev.map((e) => e.id === fresh.id ? { ...e, images: fresh.images } : e))
+              }).catch(() => {})}
+            />
           ) : entities.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <p className="text-gray-500 mb-2">No entities extracted yet</p>
@@ -3264,9 +3456,11 @@ function EntityMiniChronograph({
 function EntityDetail({
   entity,
   threads,
+  onRefresh,
 }: {
   entity: Entity
   threads: ChronoThread[]
+  onRefresh?: () => void
 }) {
   const fields = entity.fieldsRecord || entity.fields || {}
   const isCharacter = entity.entityType === 'character'
@@ -3274,6 +3468,8 @@ function EntityDetail({
   const referenceImgs = entity.images?.filter((img) => img.imageType === 'reference') || []
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+  const [generating, setGenerating] = useState(false)
+  const [enriching, setEnriching] = useState(false)
 
   // States system — snapshots of entity at different narrative points
   const [states, setStates] = useState<EntityState[]>([])
@@ -3337,11 +3533,36 @@ function EntityDetail({
     setUploading(true)
     try {
       await uploadEntityImage(entity.id, file, 'reference')
+      onRefresh?.()
     } catch (err) {
       console.error('Image upload failed:', err)
     } finally {
       setUploading(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  async function handleGeneratePortrait() {
+    setGenerating(true)
+    try {
+      await generateEntityPortrait(entity.id)
+      onRefresh?.()
+    } catch (err) {
+      console.error('Portrait generation failed:', err)
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  async function handleEnrichEntity() {
+    setEnriching(true)
+    try {
+      await enrichEntity(entity.id)
+      onRefresh?.()
+    } catch (err) {
+      console.error('Entity enrichment failed:', err)
+    } finally {
+      setEnriching(false)
     }
   }
 
@@ -3432,8 +3653,16 @@ function EntityDetail({
         />
 
         {/* Generate Portrait */}
-        <button className="w-full py-2 rounded-lg border border-[#2a2a2a] text-xs text-gray-500 hover:text-white hover:border-gray-500 transition-colors">
-          Generate Portrait
+        <button
+          onClick={handleGeneratePortrait}
+          disabled={generating}
+          className="w-full py-2 rounded-lg border border-[#2a2a2a] text-xs text-gray-500 hover:text-white hover:border-gray-500 transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {generating ? (
+            <><Loader2 className="w-3 h-3 animate-spin" /> Generating...</>
+          ) : (
+            <><Sparkles className="w-3 h-3" /> Generate Portrait</>
+          )}
         </button>
 
         {/* ── Entity States + Mini Chronograph ── */}
@@ -3578,8 +3807,16 @@ function EntityDetail({
       {/* ═══ RIGHT COLUMN — Actions, Narratives, Settings ═══ */}
       <div className="w-[240px] shrink-0 flex flex-col gap-4 overflow-y-auto pl-1">
         {/* Re-extract Fields (top action) */}
-        <button className="w-full py-2.5 rounded-lg border border-[#2a2a2a] text-xs text-gray-500 hover:text-white hover:border-gray-500 transition-colors shrink-0">
-          Re-extract Fields
+        <button
+          onClick={handleEnrichEntity}
+          disabled={enriching}
+          className="w-full py-2.5 rounded-lg border border-[#2a2a2a] text-xs text-gray-500 hover:text-white hover:border-gray-500 transition-colors shrink-0 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {enriching ? (
+            <><Loader2 className="w-3 h-3 animate-spin" /> Enriching...</>
+          ) : (
+            <><RefreshCw className="w-3 h-3" /> Re-extract Fields</>
+          )}
         </button>
 
         {/* Narratives panel */}
@@ -3662,12 +3899,18 @@ function WorldEntityView({
   project,
   onProjectTypeChange,
   onMediaStyleChange,
+  styleJustChanged,
+  regeneratingPortraits,
+  onRegeneratePortraits,
 }: {
   worldContext: WorldContext | null
   projectName: string
   project: Project | null
   onProjectTypeChange: (type: ProjectType) => void
   onMediaStyleChange: (style: string) => void
+  styleJustChanged: boolean
+  regeneratingPortraits: boolean
+  onRegeneratePortraits: () => void
 }) {
   const hasData = !!(worldContext?.era || worldContext?.culture || worldContext?.mood)
 
@@ -3756,6 +3999,9 @@ function WorldEntityView({
         project={project}
         onProjectTypeChange={onProjectTypeChange}
         onMediaStyleChange={onMediaStyleChange}
+        styleJustChanged={styleJustChanged}
+        regeneratingPortraits={regeneratingPortraits}
+        onRegeneratePortraits={onRegeneratePortraits}
       />
     </div>
   )
@@ -3800,10 +4046,16 @@ function WorldSettingsPanel({
   project,
   onProjectTypeChange,
   onMediaStyleChange,
+  styleJustChanged,
+  regeneratingPortraits,
+  onRegeneratePortraits,
 }: {
   project: Project | null
   onProjectTypeChange: (type: ProjectType) => void
   onMediaStyleChange: (style: string) => void
+  styleJustChanged: boolean
+  regeneratingPortraits: boolean
+  onRegeneratePortraits: () => void
 }) {
   const currentType = project?.projectType ?? 'series'
   const currentStyle = project?.mediaStyle ?? 'live_action'
@@ -3899,6 +4151,21 @@ function WorldSettingsPanel({
             )
           })}
         </div>
+
+        {/* Regenerate portraits after style change */}
+        {styleJustChanged && (
+          <button
+            onClick={onRegeneratePortraits}
+            disabled={regeneratingPortraits}
+            className="w-full mt-3 py-1.5 rounded-lg border border-amber-600/40 text-[11px] text-amber-400 hover:bg-amber-600/10 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {regeneratingPortraits ? (
+              <><Loader2 className="w-3 h-3 animate-spin" /> Regenerating...</>
+            ) : (
+              'Regenerate All Portraits'
+            )}
+          </button>
+        )}
       </div>
     </div>
   )

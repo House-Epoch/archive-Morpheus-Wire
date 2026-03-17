@@ -27,10 +27,13 @@ export function cn(...classes: (string | undefined | null | false)[]): string {
 // ── State ──────────────────────────────────────────────────────────────────
 
 export type LoopMode = 'none' | 'clip' | 'all';
+export type BoardMode = 'draft' | 'build';
 
 export interface LucidboardState {
   lucidboardCards: TimelineCard[];
   lucidboardSelectedId: string | null;
+  /** Multi-select — Ctrl+click toggle, Shift+click range, Ctrl+A select all */
+  lucidboardSelectedIds: string[];
   lucidboardGenStatus: Record<string, CardGenStatus>;
   lucidboardGeneratingAll: boolean;
   isPlaying: boolean;
@@ -39,12 +42,15 @@ export interface LucidboardState {
   loopMode: LoopMode;
   playheadPosition: number;
   timelineZoom: number;
+  /** Draft = PImage fast NL, Build = nano banana + entity refs */
+  boardMode: BoardMode;
   // Scroll ref is held as a plain ref — not in reducer state
 }
 
 const initialState: LucidboardState = {
   lucidboardCards: [],
   lucidboardSelectedId: null,
+  lucidboardSelectedIds: [],
   lucidboardGenStatus: {},
   lucidboardGeneratingAll: false,
   isPlaying: false,
@@ -53,6 +59,7 @@ const initialState: LucidboardState = {
   loopMode: 'none',
   playheadPosition: 0,
   timelineZoom: 1.0,
+  boardMode: 'draft' as BoardMode,
 };
 
 // ── Actions ────────────────────────────────────────────────────────────────
@@ -63,6 +70,8 @@ type Action =
   | { type: 'UPDATE_CARD_PROMPT'; cardId: string; prompt: string }
   | { type: 'UPDATE_CARD_FIELD'; cardId: string; field: keyof TimelineCard; value: unknown }
   | { type: 'SET_SELECTED_ID'; id: string | null }
+  | { type: 'MULTI_SELECT'; id: string; mode: 'toggle' | 'range' }
+  | { type: 'SELECT_ALL' }
   | { type: 'SELECT_NEXT' }
   | { type: 'SELECT_PREV' }
   | { type: 'DELETE_CARD'; cardId: string }
@@ -75,7 +84,8 @@ type Action =
   | { type: 'SET_PLAYBACK_SPEED'; speed: number }
   | { type: 'CYCLE_LOOP_MODE' }
   | { type: 'SET_PLAYHEAD_POSITION'; pos: number }
-  | { type: 'SET_TIMELINE_ZOOM'; zoom: number };
+  | { type: 'SET_TIMELINE_ZOOM'; zoom: number }
+  | { type: 'SET_BOARD_MODE'; mode: BoardMode };
 
 // ── Reducer ────────────────────────────────────────────────────────────────
 
@@ -111,7 +121,37 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
       };
 
     case 'SET_SELECTED_ID':
-      return { ...state, lucidboardSelectedId: action.id };
+      return { ...state, lucidboardSelectedId: action.id, lucidboardSelectedIds: action.id ? [action.id] : [] };
+
+    case 'MULTI_SELECT': {
+      const { id, mode } = action;
+      const { lucidboardCards, lucidboardSelectedIds, lucidboardSelectedId } = state;
+      if (mode === 'toggle') {
+        const has = lucidboardSelectedIds.includes(id);
+        const next = has
+          ? lucidboardSelectedIds.filter((i) => i !== id)
+          : [...lucidboardSelectedIds, id];
+        return { ...state, lucidboardSelectedId: id, lucidboardSelectedIds: next };
+      }
+      // range — select from anchor (lucidboardSelectedId) to id
+      if (!lucidboardSelectedId) {
+        return { ...state, lucidboardSelectedId: id, lucidboardSelectedIds: [id] };
+      }
+      const startIdx = lucidboardCards.findIndex((c) => c.id === lucidboardSelectedId);
+      const endIdx = lucidboardCards.findIndex((c) => c.id === id);
+      if (startIdx === -1 || endIdx === -1) return state;
+      const lo = Math.min(startIdx, endIdx);
+      const hi = Math.max(startIdx, endIdx);
+      const rangeIds = lucidboardCards.slice(lo, hi + 1).map((c) => c.id);
+      return { ...state, lucidboardSelectedId: id, lucidboardSelectedIds: rangeIds };
+    }
+
+    case 'SELECT_ALL':
+      return {
+        ...state,
+        lucidboardSelectedIds: state.lucidboardCards.map((c) => c.id),
+        lucidboardSelectedId: state.lucidboardCards[0]?.id ?? null,
+      };
 
     case 'SELECT_NEXT': {
       const { lucidboardCards, lucidboardSelectedId } = state;
@@ -183,6 +223,9 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
     case 'SET_TIMELINE_ZOOM':
       return { ...state, timelineZoom: Math.min(4.0, Math.max(0.25, action.zoom)) };
 
+    case 'SET_BOARD_MODE':
+      return { ...state, boardMode: action.mode };
+
     default:
       return state;
   }
@@ -203,6 +246,7 @@ interface LucidboardContextValue {
    * "Go to Beat" on the selected card in the DetailPanel.
    */
   onCardClickRef: React.MutableRefObject<((card: TimelineCard) => void) | null>;
+  onSelectionChangeRef: React.MutableRefObject<((selectedIds: string[]) => void) | null>;
 }
 
 const LucidboardContext = createContext<LucidboardContextValue | null>(null);
@@ -214,11 +258,12 @@ export function LucidboardProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef<LucidboardState>(state);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const onCardClickRef = useRef<((card: TimelineCard) => void) | null>(null);
+  const onSelectionChangeRef = useRef<((selectedIds: string[]) => void) | null>(null);
 
   // Keep stateRef in sync — runs synchronously after every render
   stateRef.current = state;
 
-  const value: LucidboardContextValue = { state, dispatch, stateRef, timelineScrollRef, onCardClickRef };
+  const value: LucidboardContextValue = { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef };
 
   return React.createElement(LucidboardContext.Provider, { value }, children);
 }
@@ -232,7 +277,7 @@ export function LucidboardProvider({ children }: { children: ReactNode }) {
 export function useLucidboard() {
   const ctx = useContext(LucidboardContext);
   if (!ctx) throw new Error('useLucidboard must be used within <LucidboardProvider>');
-  const { state, dispatch, stateRef, timelineScrollRef, onCardClickRef } = ctx;
+  const { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef } = ctx;
 
   // ── Stable action creators ─────────────────────────────────────────────
 
@@ -258,6 +303,11 @@ export function useLucidboard() {
     (id: string | null) => dispatch({ type: 'SET_SELECTED_ID', id }),
     [dispatch]
   );
+  const multiSelect = useCallback(
+    (id: string, mode: 'toggle' | 'range') => dispatch({ type: 'MULTI_SELECT', id, mode }),
+    [dispatch]
+  );
+  const selectAll = useCallback(() => dispatch({ type: 'SELECT_ALL' }), [dispatch]);
   const selectNextCard = useCallback(() => dispatch({ type: 'SELECT_NEXT' }), [dispatch]);
   const selectPrevCard = useCallback(() => dispatch({ type: 'SELECT_PREV' }), [dispatch]);
   const deleteCardById = useCallback(
@@ -303,6 +353,10 @@ export function useLucidboard() {
     (zoom: number) => dispatch({ type: 'SET_TIMELINE_ZOOM', zoom }),
     [dispatch]
   );
+  const setBoardMode = useCallback(
+    (mode: BoardMode) => dispatch({ type: 'SET_BOARD_MODE', mode }),
+    [dispatch]
+  );
   const setTimelineScrollRef = useCallback(
     (ref: RefObject<HTMLDivElement | null>) => {
       // Assign the external ref's current into our internal ref
@@ -318,6 +372,13 @@ export function useLucidboard() {
     [onCardClickRef]
   );
 
+  const setOnSelectionChange = useCallback(
+    (fn: ((selectedIds: string[]) => void) | null) => {
+      onSelectionChangeRef.current = fn;
+    },
+    [onSelectionChangeRef]
+  );
+
   return {
     // State
     ...state,
@@ -330,6 +391,8 @@ export function useLucidboard() {
     updateCardPrompt,
     updateCardField,
     setLucidboardSelectedId,
+    multiSelect,
+    selectAll,
     selectNextCard,
     selectPrevCard,
     deleteCardById,
@@ -343,9 +406,12 @@ export function useLucidboard() {
     cycleLoopMode,
     setPlayheadPosition,
     setTimelineZoom,
+    setBoardMode,
     setTimelineScrollRef,
     setOnCardClick,
     onCardClickRef,
+    setOnSelectionChange,
+    onSelectionChangeRef,
     dispatch,
   };
 }

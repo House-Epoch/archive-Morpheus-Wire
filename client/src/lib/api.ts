@@ -84,6 +84,20 @@ export function updateProjectMediaStyle(projectId: string, mediaStyle: string) {
   })
 }
 
+export interface RegeneratePortraitsResult {
+  mediaStyle: string
+  total: number
+  regenerated: number
+  failed: number
+  errors?: string[]
+}
+
+export function regenerateProjectPortraits(projectId: string) {
+  return request<RegeneratePortraitsResult>(`/projects/${projectId}/regenerate-portraits`, {
+    method: 'POST',
+  })
+}
+
 // Sources — backend routes: GET/POST /projects/:id/sources
 export function getSources(projectId: string) {
   return request<Source[]>(`/projects/${projectId}/sources`)
@@ -407,6 +421,7 @@ export interface ScopePoint {
   pointClass: 'coarse' | 'grain'
   pointType: string | null
   breadcrumb: string | null
+  entityPresence?: Array<{ entityId: string; name: string; entityType: string; role: string | null }>
 }
 
 export interface WorldContext {
@@ -544,6 +559,19 @@ export async function getDebugPipelineLogs(): Promise<PipelineLogEntry[]> {
   return (body.data ?? []) as PipelineLogEntry[]
 }
 
+// Entity Enrichment
+export interface EnrichEntityResult {
+  entityId: string
+  fieldCount: number
+  fields: Record<string, string>
+}
+
+export function enrichEntity(entityId: string) {
+  return request<EnrichEntityResult>(`/entities/${entityId}/enrich`, {
+    method: 'POST',
+  })
+}
+
 // Image Generation
 export interface GenerateImageResult {
   imageUrl: string
@@ -648,4 +676,25 @@ export function createPoint(sourceId: string, opts: {
 // Delete a point (◈OUI-34 block editor)
 export function deletePoint(pointId: string) {
   return request<{ deleted: string }>(`/points/${pointId}`, { method: 'DELETE' })
+}
+
+// Summarize scope — parallel Grok summarization for visible points
+export function summarizeScope(sourceId: string, pointIds: string[]) {
+  return request<{ summarized: number; summaries: Array<{ id: string; summary: string }> }>(
+    `/sources/${sourceId}/summarize-scope`,
+    { method: 'POST', body: JSON.stringify({ pointIds }) },
+  )
+}
+
+// Generate frames — draft (PImage fast NL) or build (nano banana + entity refs)
+export function generateFrames(sourceId: string, pointIds: string[], mode: 'draft' | 'build' = 'draft') {
+  return request<{
+    generated: number
+    total: number
+    results: Array<{ pointId: string; imageUrl: string; prompt: string; status: string }>
+    errors?: string[]
+  }>(
+    `/sources/${sourceId}/generate-frames`,
+    { method: 'POST', body: JSON.stringify({ pointIds, mode }) },
+  )
 }
