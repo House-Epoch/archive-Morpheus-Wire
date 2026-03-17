@@ -1,7 +1,11 @@
-import { useCallback } from 'react';
-import { useLucidboard, beatShotRequest } from '../../lib/lucidboard-store';
-import type { FormatConfig, BeatShotGenerateResponse } from '../../lib/lucidboard-types';
-import { Sparkles, Square, ImageIcon, CheckCircle2, Play, Pencil, Hammer } from 'lucide-react';
+import { useCallback, useRef, useEffect, useState } from 'react';
+import { useLucidboard } from '../../lib/lucidboard-store';
+import { generateFrames } from '../../lib/api';
+import type { FormatConfig } from '../../lib/lucidboard-types';
+import {
+  Sparkles, Square, ImageIcon, CheckCircle2, Play, Pencil, Hammer, ScanEye,
+} from 'lucide-react';
+import { ContinuityPanel } from './continuity-panel';
 
 interface ToolbarProps {
   projectId: string;
@@ -19,20 +23,35 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
     setCardGenStatus,
     updateCardImageUrl,
     setLucidboardSelectedId,
+    lucidboardSelectedIds,
     boardMode,
     setBoardMode,
   } = useLucidboard();
 
+  // Use refs for values needed inside async callback to avoid stale closures
+  const sourceIdRef = useRef(sourceId);
+  const boardModeRef = useRef(boardMode);
+  const generatingAllRef = useRef(false);
+  useEffect(() => { sourceIdRef.current = sourceId; }, [sourceId]);
+  useEffect(() => { boardModeRef.current = boardMode; }, [boardMode]);
+
+  const [continuityOpen, setContinuityOpen] = useState(false);
+
   const generatedCount = lucidboardCards.filter((c) => c.imageUrl).length;
   const totalCount = lucidboardCards.length;
   const isDraft = boardMode === 'draft';
+  const multiSelected = lucidboardSelectedIds.length > 1;
+  const selectedCount = lucidboardSelectedIds.length;
 
   /**
    * Generate all beat shots that don't have images yet.
-   * Sequential — one at a time, selecting each card as it generates.
+   * Sequential — one at a time via generate-frames endpoint, selecting each card as it generates.
    */
   const handleGenerateAll = useCallback(async () => {
-    if (lucidboardGeneratingAll) return;
+    const sid = sourceIdRef.current;
+    const mode = boardModeRef.current;
+    if (generatingAllRef.current || !sid) return;
+    generatingAllRef.current = true;
     setLucidboardGeneratingAll(true);
 
     // Flush any pending prompt edit
@@ -43,58 +62,33 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
     const cardsToGenerate = lucidboardCards.filter((c) => !c.imageUrl);
 
     for (const card of cardsToGenerate) {
-      // Check for cancellation
-      if (!lucidboardGeneratingAll) break;
+      if (!generatingAllRef.current) break;
 
       setLucidboardSelectedId(card.id);
+      setCardGenStatus(card.id, { state: 'generating' });
 
       try {
-        setCardGenStatus(card.id, { state: 'generating' });
+        const t0 = Date.now();
+        const res = await generateFrames(sid, [card.pointId], mode);
 
-        // Use the correct endpoint: POST /sources/:sourceId/beats/:beatId/generate-shot
-        // Falls back to the legacy /beat-shots/generate if sourceId is not available
-        const endpoint = sourceId
-          ? `/sources/${sourceId}/beats/${card.pointId}/generate-shot`
-          : '/beat-shots/generate';
-        const body = sourceId
-          ? JSON.stringify({ prompt: card.imagePrompt })
-          : JSON.stringify({
-              point_id: card.pointId,
-              prompt: card.imagePrompt,
-              project_id: projectId,
-              aspect_ratio: config.aspectRatio,
-            });
-
-        const result = await beatShotRequest<BeatShotGenerateResponse>(
-          endpoint,
-          { method: 'POST', body }
-        );
-
-        // Normalise — the real endpoint returns { success, data: BeatShot }
-        // which beatShotRequest unwraps to BeatShot; map to BeatShotGenerateResponse shape
-        const normResult: BeatShotGenerateResponse = result.success !== undefined
-          ? result
-          : {
-              success: true,
-              image_url: (result as unknown as { imageUrl?: string }).imageUrl ?? undefined,
-            };
-
-        if (normResult.success && normResult.image_url) {
+        const frameResult = res.results?.[0];
+        if (frameResult?.status === 'complete' && frameResult.imageUrl) {
+          // Preload image
           await new Promise<void>((resolve) => {
             const img = new window.Image();
             img.onload = () => resolve();
             img.onerror = () => resolve();
-            img.src = normResult.image_url!;
+            img.src = frameResult.imageUrl;
           });
-          updateCardImageUrl(card.id, normResult.image_url);
+          updateCardImageUrl(card.id, frameResult.imageUrl);
           setCardGenStatus(card.id, {
             state: 'complete',
-            generationTimeMs: normResult.generation_time_ms || 0,
+            generationTimeMs: Date.now() - t0,
           });
         } else {
           setCardGenStatus(card.id, {
             state: 'error',
-            error: normResult.error || 'Generation failed',
+            error: res.errors?.[0] || 'Generation failed',
           });
         }
       } catch (err) {
@@ -105,19 +99,20 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
       }
     }
 
+    generatingAllRef.current = false;
     setLucidboardGeneratingAll(false);
   }, [
     lucidboardCards,
-    lucidboardGeneratingAll,
     setLucidboardGeneratingAll,
     setCardGenStatus,
     updateCardImageUrl,
     setLucidboardSelectedId,
-    projectId,
-    config.aspectRatio,
   ]);
 
-  const handleCancel = () => setLucidboardGeneratingAll(false);
+  const handleCancel = () => {
+    generatingAllRef.current = false;
+    setLucidboardGeneratingAll(false);
+  };
 
   return (
     <div
@@ -138,7 +133,7 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
             }`}
           >
             <Pencil className="h-3 w-3" />
-            Draft
+            Draft{multiSelected && isDraft ? ` (${selectedCount})` : ''}
           </button>
           <button
             onClick={() => setBoardMode('build')}
@@ -188,8 +183,19 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
         </div>
       </div>
 
-      {/* Right: Preview + Generate All */}
+      {/* Right: Continuity + Preview + Generate All */}
       <div className="flex items-center gap-2">
+        {sourceId && generatedCount > 1 && (
+          <button
+            onClick={() => setContinuityOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-500/10 text-cyan-400 rounded-lg hover:bg-cyan-500/20 transition-colors text-xs font-medium border border-cyan-500/20"
+            title="Run continuity sweep (Isaac 0.1)"
+          >
+            <ScanEye className="h-3.5 w-3.5" />
+            Continuity
+          </button>
+        )}
+
         {onPreview && generatedCount > 0 && (
           <button
             onClick={onPreview}
@@ -220,10 +226,14 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {isDraft ? 'Draft' : 'Build'} All ({totalCount - generatedCount})
+            {isDraft ? 'Draft' : 'Build'}{multiSelected ? ` (${selectedCount})` : ` All (${totalCount - generatedCount})`}
           </button>
         )}
       </div>
+
+      {continuityOpen && sourceId && (
+        <ContinuityPanel sourceId={sourceId} onClose={() => setContinuityOpen(false)} />
+      )}
     </div>
   );
 }

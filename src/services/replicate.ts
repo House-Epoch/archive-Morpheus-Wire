@@ -150,6 +150,36 @@ export async function callReferenceModel(
 }
 
 // ═══════════════════════════════════════════════════════════════════════
+// P-IMAGE EDIT — image editing via prunaai/p-image-edit
+// ═══════════════════════════════════════════════════════════════════════
+
+const PIMAGE_EDIT_URL = 'https://api.replicate.com/v1/models/prunaai/p-image-edit/predictions';
+
+export interface PImageEditInput {
+  /** Text prompt describing the desired edits */
+  prompt: string;
+  /** 1-5 image URLs (source image + optional entity reference images) */
+  images: string[];
+  /** Output aspect ratio */
+  aspect_ratio?: string;
+  /** Reproducibility seed */
+  seed?: number;
+}
+
+/**
+ * Call PImage-Edit on Replicate for image editing.
+ * Accepts 1-5 images: first is the source frame, rest are entity references.
+ */
+export async function callPImageEdit(input: PImageEditInput): Promise<ReplicateResult> {
+  return callReplicateModel(PIMAGE_EDIT_URL, {
+    prompt: input.prompt,
+    images: input.images,
+    ...(input.aspect_ratio && { aspect_ratio: input.aspect_ratio }),
+    ...(input.seed !== undefined && { seed: input.seed }),
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
 // SCENE MODEL — Nano Banana 2 (fixed, glyph-based)
 // ═══════════════════════════════════════════════════════════════════════
 

@@ -71,7 +71,9 @@ export async function uploadGeneratedImage(
   return getImageUrl('generated', path);
 }
 
-/** Upload a reference image (entity portrait, scene frame, or standalone). Returns public URL. */
+/** Upload a reference image (entity portrait, scene frame, or standalone). Returns public URL.
+ *  contextKey becomes the filename — e.g. "draft_rough_S1_Sc3_B2" → references/{sourceId}/draft_rough_S1_Sc3_B2.jpg
+ *  Uses upsert so re-generations overwrite the same path (no duplicate clutter). */
 export async function uploadReferenceImage(
   sourceId: string,
   contextKey: string,
@@ -79,10 +81,10 @@ export async function uploadReferenceImage(
   mimeType: string,
 ): Promise<string> {
   const ext = extFromMime(mimeType);
-  const path = `references/${sourceId}/${contextKey}/${uuidv4()}${ext}`;
+  const path = `references/${sourceId}/${contextKey}${ext}`;
   const { error } = await supabase.storage
     .from('generated')
-    .upload(path, file, { contentType: mimeType, upsert: false });
+    .upload(path, file, { contentType: mimeType, upsert: true });
   if (error) throw new Error(`Reference image upload failed: ${error.message}`);
   return getImageUrl('generated', path);
 }

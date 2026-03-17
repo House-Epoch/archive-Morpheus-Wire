@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLucidboard } from '../../lib/lucidboard-store';
 import { LucidboardProvider } from '../../lib/lucidboard-store';
 import { FORMAT_CONFIGS } from '../../lib/lucidboard-types';
@@ -227,6 +227,51 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
     setTimelineZoom,
   ]);
 
+  // Resizable split between DetailPanel and Timeline
+  const boardRef = useRef<HTMLDivElement>(null);
+  const splitRef = useRef<HTMLDivElement>(null);
+  const [timelineHeight, setTimelineHeight] = useState(() =>
+    Math.round(Math.max(120, Math.min(300, window.innerHeight * 0.25)))
+  );
+  const isDraggingSplit = useRef(false);
+  const dragStartY = useRef(0);
+  const dragStartH = useRef(0);
+
+  // Constrain timeline height to window proportions on resize
+  useEffect(() => {
+    const onResize = () => {
+      setTimelineHeight((h) => {
+        const maxH = Math.round(window.innerHeight * 0.55);
+        const minH = 80;
+        return Math.max(minH, Math.min(maxH, h));
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      if (!isDraggingSplit.current) return;
+      const delta = dragStartY.current - e.clientY;
+      const maxH = Math.round(window.innerHeight * 0.55);
+      const next = Math.max(80, Math.min(maxH, dragStartH.current + delta));
+      setTimelineHeight(next);
+    };
+    const onUp = () => { isDraggingSplit.current = false; document.body.style.cursor = ''; };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); };
+  }, []);
+
+  const handleSplitDown = useCallback((e: React.PointerEvent) => {
+    e.preventDefault();
+    isDraggingSplit.current = true;
+    dragStartY.current = e.clientY;
+    dragStartH.current = timelineHeight;
+    document.body.style.cursor = 'row-resize';
+  }, [timelineHeight]);
+
   return (
     <div className="h-full flex flex-col overflow-hidden">
       {/* TOP: Toolbar */}
@@ -242,8 +287,17 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
         <DetailPanel projectId={projectId} config={config} onCardClick={onCardClick} />
       </div>
 
-      {/* BOTTOM: Timeline strip */}
-      <div className="h-[168px] shrink-0 border-t border-zinc-800">
+      {/* Grab bar divider */}
+      <div
+        ref={splitRef}
+        onPointerDown={handleSplitDown}
+        className="shrink-0 h-2 flex items-center justify-center cursor-row-resize group hover:bg-zinc-700/40 transition-colors border-t border-b border-zinc-800"
+      >
+        <div className="w-10 h-[3px] rounded-full bg-zinc-700 group-hover:bg-zinc-500 transition-colors" />
+      </div>
+
+      {/* BOTTOM: Timeline strip — resizable */}
+      <div className="shrink-0 overflow-hidden" style={{ height: timelineHeight }}>
         <Timeline config={config} projectId={projectId} sourceId={sourceId} />
       </div>
 

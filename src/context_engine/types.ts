@@ -119,13 +119,16 @@ export interface GraphEdge {
   source: string;
   target: string;
   weight: number;
-  edgeType: 'co-occurrence' | 'dialogue' | 'transition';
+  edgeType: 'co-occurrence' | 'dialogue' | 'transition' | 'possession' | 'containment' | 'authority' | 'conflict' | 'kinship' | 'alliance' | 'aversion';
+  evidence?: string[];
+  aversion_hypothesis?: 'alias' | 'separation' | 'unknown';
 }
 
 export interface EntityGraph {
   nodes: Record<string, GraphNode>;
   edges: GraphEdge[];
   sceneTransitions: Array<[number, number]>;
+  edgesByType: Record<string, GraphEdge[]>;
 }
 
 // ─── Composition Engine Types ─────────────────────────────────────────────────
@@ -305,4 +308,38 @@ export interface BehaviorEdge {
   edgeType: 'possession' | 'contains' | 'action' | 'dialogue' | 'co-occurrence';
   weight: number;
   evidence: string[];
+}
+
+// ─── Temporal and Narrative Analysis Types ─────────────────────────────────
+
+export interface TemporalPhase {
+  sceneRange: [number, number];  // start/end scene indices
+  edgeType: string;              // co-occurrence, dialogue, conflict, etc.
+  intensity: number;             // edge weight in this phase
+}
+
+export interface TemporalArc {
+  entityA: string;
+  entityB: string;
+  phases: TemporalPhase[];
+  trajectory: 'stable' | 'growing' | 'declining' | 'volatile' | 'one-shot';
+  peakScene: number;
+}
+
+export interface NarrativeRole {
+  role: 'protagonist' | 'antagonist' | 'mentor' | 'ally' | 'catalyst' | 'background';
+  confidence: number;
+  signals: string[];
+}
+
+export interface GraphMetrics {
+  totalNodes: number;
+  totalEdges: number;
+  density: number;            // edges / max_possible_edges
+  avgDegree: number;
+  avgClusteringCoeff: number; // local clustering coefficient averaged
+  diameter: number;           // longest shortest path
+  components: number;         // connected components count
+  isolatedNodes: string[];    // entities with zero edges
+  bridgeEdges: Array<{ source: string; target: string }>; // edges whose removal disconnects
 }

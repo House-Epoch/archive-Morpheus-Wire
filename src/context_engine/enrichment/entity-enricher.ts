@@ -526,10 +526,13 @@ export class EntityEnricher {
           } else if (profile.entityType === 'character') {
             const dialogueLines = charDialogue[name.toUpperCase()]?.slice(0, 5) || [];
             result = await this.synthesizeCharacterFields(name, profile, evidenceStr, evidenceBlock, worldXml, dialogueLines);
-          } else if (profile.entityType === 'location') {
+          } else if (profile.entityType === 'location' || (profile.entityType as string) === 'world') {
             result = await this.synthesizeLocationFields(name, profile, evidenceStr, evidenceBlock, worldXml);
           } else if (profile.entityType === 'faction') {
             result = await this.synthesizeFactionFields(name, profile, evidenceStr, evidenceBlock, worldXml);
+          } else {
+            // Unknown entity type — fall back to location-style enrichment
+            result = await this.synthesizeLocationFields(name, profile, evidenceStr, evidenceBlock, worldXml);
           }
           return [name, result] as const;
         }),
@@ -1169,4 +1172,590 @@ export class EntityEnricher {
 
     return result;
   }
+
+  // ═══════════════════════════════════════════════════════════════════════════════
+  // WAVE-BASED ENRICHMENT (ported from Glyph Breadcrumb RAG profiler.ts)
+  // ═══════════════════════════════════════════════════════════════════════════════
+  //
+  // Two-wave enrichment pattern:
+  //   Wave 1 — foundational fields (role, race, age, personality, skills, speech_pattern)
+  //   Wave 2 — derived fields (appearance, arc_start, arc_end) enriched by Wave 1 results
+  //
+  // Faction inheritance: characters with no explicit clothing/equipment who belong
+  // to a faction inherit that faction's theme/visual identity.
+
+  // ─── FieldPromptContext ────────────────────────────────────────────────────
+
+  /**
+   * Full context structure for wave-based field prompt generation.
+   * Provides everything the LLM needs to generate a single profile field.
+   */
+  static buildFieldPromptContext(opts: {
+    entityName: string;
+    entityType: 'character' | 'location' | 'faction' | 'prop';
+    fieldName: string;
+    evidenceBlock: string;
+    worldSummary: string;
+    graphSignals: {
+      pagerank?: number;
+      community?: string;
+      importance?: number;
+      betweenness?: number;
+    };
+    temporal: {
+      firstSegment?: string;
+      presenceRatio?: number;
+    };
+    existingFields: Record<string, string>;
+    relationships: Array<{ target: string; type: string; description?: string }>;
+    aliases: string[];
+  }): FieldPromptContext {
+    return { ...opts };
+  }
+
+  // ─── Wave Field Definitions ───────────────────────────────────────────────
+
+  private static readonly WAVE_FIELDS: Record<string, WaveFieldDef[]> = {
+    character: [
+      // Wave 1: Foundational
+      { name: 'role', prompt: 'Narrative role?', rubric: '1-3 words. e.g., Protagonist, Antagonist, Mentor', wave: 1, maxTokens: 64 },
+      { name: 'race', prompt: 'Race or ethnicity? Infer from context clues, setting, names, world.', rubric: 'Short phrase. e.g., "Caucasian", "East Asian", "Lyran alien".', wave: 1, maxTokens: 64 },
+      { name: 'age', prompt: 'Age or life stage? Infer from role, relationships, dialogue style.', rubric: 'Short phrase. e.g., "late 20s", "elderly", "teen".', wave: 1, maxTokens: 64 },
+      { name: 'personality', prompt: 'Core personality traits? Infer from dialogue, actions, relationships.', rubric: 'Comma-separated traits with brief context.', wave: 1, maxTokens: 128 },
+      { name: 'skills', prompt: 'Demonstrated or implied abilities?', rubric: 'Comma-separated skills.', wave: 1, maxTokens: 128 },
+      { name: 'speech_pattern', prompt: 'How do they talk? Infer from dialogue style, role, personality.', rubric: 'Description of speech style and register.', wave: 1, maxTokens: 128 },
+      // Wave 2: Derived (enriched by Wave 1)
+      { name: 'appearance', prompt: 'Key visual details? Infer from race, age, build, role, world setting.', rubric: 'Visual description informed by profiled traits.', wave: 2, maxTokens: 128 },
+      { name: 'arc_start', prompt: 'Character state at story beginning? Infer from intro scenes, relationships.', rubric: 'Starting state description.', wave: 2, maxTokens: 128 },
+      { name: 'arc_end', prompt: 'Character state at story end? Infer from climax, resolution, final scenes.', rubric: 'Ending state description.', wave: 2, maxTokens: 128 },
+    ],
+    location: [
+      { name: 'type', prompt: 'Location type?', rubric: '1-3 words. e.g., City, Mansion, Cave', wave: 1, maxTokens: 64 },
+      { name: 'visual', prompt: 'Key visual details?', rubric: 'Visual description of the space.', wave: 1, maxTokens: 128 },
+      { name: 'atmosphere', prompt: 'Mood and atmosphere?', rubric: 'Atmosphere description.', wave: 1, maxTokens: 128 },
+      { name: 'significance', prompt: 'Narrative function?', rubric: 'Narrative significance.', wave: 1, maxTokens: 128 },
+    ],
+    faction: [
+      { name: 'type', prompt: 'Organization type?', rubric: '1-3 words. e.g., Criminal syndicate, Military order', wave: 1, maxTokens: 64 },
+      { name: 'goals_public', prompt: 'Public-facing goal?', rubric: 'Public goals with context.', wave: 1, maxTokens: 128 },
+      { name: 'goals_hidden', prompt: 'Hidden agenda or true motive?', rubric: 'Hidden motives.', wave: 1, maxTokens: 128 },
+      { name: 'structure', prompt: 'How is it organized?', rubric: 'Organizational structure.', wave: 1, maxTokens: 128 },
+    ],
+    prop: [
+      { name: 'type', prompt: 'Object type?', rubric: '1-3 words. e.g., Vehicle, Weapon, Suit', wave: 1, maxTokens: 64 },
+      { name: 'description', prompt: 'Key features?', rubric: 'Description with detail.', wave: 1, maxTokens: 128 },
+      { name: 'significance', prompt: 'Story function?', rubric: 'Narrative significance.', wave: 1, maxTokens: 128 },
+    ],
+  };
+
+  // ─── Wave Prompt Builders ─────────────────────────────────────────────────
+
+  private buildWaveSystemPrompt(
+    context: FieldPromptContext,
+    field: WaveFieldDef,
+  ): string {
+    const typeLabel: Record<string, string> = {
+      character: 'a character',
+      location: 'a location',
+      faction: 'a faction/organization',
+      prop: 'an object/prop',
+    };
+
+    return `You are a creative story analyst writing character profiles for a screenplay bible.
+
+TASK: You are given structured evidence about ${typeLabel[context.entityType] ?? 'an entity'} — story excerpts, world details, graph analysis, and relationships. Synthesize it into prose that reads like a writer's character sheet.
+
+RULES:
+- Output ONLY the profile description. No labels, no preamble, no reasoning.
+- Write in natural prose — concise but vivid.
+- NEVER output "unknown", "not evident", "none", or "n/a". Always produce a value.
+- If evidence is thin, INFER creatively from the world, genre, role, tone, and narrative logic.
+- Do NOT reference graph scores, pagerank, community IDs, or technical metadata.
+
+STYLE: ${field.rubric}`;
+  }
+
+  private buildWaveUserPrompt(
+    context: FieldPromptContext,
+    field: WaveFieldDef,
+  ): string {
+    const sections: string[] = [];
+
+    // Entity identity
+    sections.push('=== ENTITY ===');
+    sections.push(`Name: ${context.entityName}`);
+    sections.push(`Type: ${context.entityType}`);
+    if (context.aliases.length > 0) {
+      sections.push(`Aliases: ${context.aliases.join(', ')}`);
+    }
+
+    // World setting
+    if (context.worldSummary && context.worldSummary.length > 0) {
+      sections.push('\n=== WORLD SETTING ===');
+      sections.push(context.worldSummary);
+    }
+
+    // Graph analysis
+    const hasGraph = context.graphSignals.importance !== undefined;
+    const hasTemporal = !!context.temporal.firstSegment;
+    if (hasGraph || hasTemporal) {
+      sections.push('\n=== GRAPH ANALYSIS ===');
+      if (hasGraph) {
+        const gParts: string[] = [];
+        gParts.push(`Narrative importance: ${context.graphSignals.importance!.toFixed(2)}/1.00`);
+        if (context.graphSignals.community) gParts.push(`Community cluster: ${context.graphSignals.community}`);
+        if (context.graphSignals.betweenness && context.graphSignals.betweenness > 0.01) {
+          gParts.push(`Bridge score: ${context.graphSignals.betweenness.toFixed(3)}`);
+        }
+        sections.push(gParts.join(' | '));
+      }
+      if (hasTemporal) {
+        sections.push(`Timeline: first appears in ${context.temporal.firstSegment}, present for ${((context.temporal.presenceRatio ?? 0) * 100).toFixed(0)}% of story`);
+      }
+    }
+
+    // Already profiled fields (wave 2 gets wave 1 results)
+    const seeds = Object.entries(context.existingFields)
+      .filter(([, v]) => v && v.length > 0 && v !== 'unknown')
+      .slice(0, 7);
+    if (seeds.length > 0) {
+      sections.push('\n=== ALREADY PROFILED ===');
+      for (const [k, v] of seeds) {
+        sections.push(`${k}: ${v.slice(0, 80)}`);
+      }
+    }
+
+    // Relationships
+    if (context.relationships.length > 0) {
+      sections.push('\n=== RELATIONSHIPS ===');
+      for (const r of context.relationships.slice(0, 5)) {
+        const desc = r.description ? ` — ${r.description.slice(0, 40)}` : '';
+        sections.push(`- ${r.target} (${r.type}${desc})`);
+      }
+    }
+
+    // Story evidence
+    if (context.evidenceBlock && context.evidenceBlock.length > 0) {
+      sections.push('\n=== STORY EVIDENCE ===');
+      const trunc = context.evidenceBlock.length > 1200
+        ? context.evidenceBlock.slice(0, 1200) + '\n[...]'
+        : context.evidenceBlock;
+      sections.push(trunc);
+    }
+
+    // The question
+    sections.push('\n=== QUESTION ===');
+    sections.push(`For ${context.entityName}: ${field.prompt}`);
+
+    return sections.join('\n');
+  }
+
+  private cleanWaveFieldOutput(raw: string): string {
+    let text = raw.trim();
+
+    // Strip preamble patterns
+    text = text.replace(/^(Based on (the )?evidence[,:]?\s*)/i, '');
+    text = text.replace(/^(According to[^,]*[,:]?\s*)/i, '');
+    text = text.replace(/^(The (character|location|faction|object|entity)\s+(is|has|appears)\s+)/i, '');
+    text = text.replace(/^(Here (is|are)[^:]*:\s*)/i, '');
+    text = text.replace(/^(Answer:\s*)/i, '');
+
+    // Strip quotes
+    if (text.startsWith('"') && text.endsWith('"')) text = text.slice(1, -1);
+    if (text.startsWith("'") && text.endsWith("'")) text = text.slice(1, -1);
+
+    // Strip markdown
+    text = text.replace(/\*\*/g, '').replace(/\*/g, '');
+    text = text.replace(/^#+\s*/, '');
+
+    // First line only
+    text = text.split('\n')[0].trim();
+
+    // Remove trailing punctuation artifacts
+    text = text.replace(/[,;:\s]+$/, '');
+
+    // Replace "unknown" with empty
+    if (/^(unknown|not evident|not described|none|n\/a)$/i.test(text)) {
+      text = '';
+    }
+
+    return text;
+  }
+
+  // ─── Concurrency Pool ─────────────────────────────────────────────────────
+
+  private async pool<T>(
+    items: T[],
+    fn: (item: T) => Promise<void>,
+    concurrency: number,
+  ): Promise<void> {
+    let idx = 0;
+    const workers = Array.from(
+      { length: Math.min(concurrency, items.length) },
+      async () => {
+        while (idx < items.length) {
+          const i = idx++;
+          if (i < items.length) {
+            await fn(items[i]);
+          }
+        }
+      },
+    );
+    await Promise.all(workers);
+  }
+
+  // ─── enrichWaves() — Wave-Based Enrichment ───────────────────────────────
+
+  /**
+   * Wave-based enrichment pipeline (ported from Glyph Breadcrumb RAG).
+   *
+   * Wave 1: Foundational fields (role, race, age, personality, skills, speech_pattern)
+   *         All fire concurrently for maximum speed.
+   * Wave 2: Derived fields (appearance, arc_start, arc_end)
+   *         Enriched by Wave 1 results injected into context.
+   *
+   * Faction inheritance: if a character has no explicit clothing/equipment
+   * AND belongs to a faction, inherit the faction's theme/visual identity.
+   *
+   * @param scriptText - Raw script/source text
+   * @param scenes - Pre-parsed scene frames
+   * @param options - Configuration overrides
+   * @returns Enriched entities with wave-generated fields
+   */
+  async enrichWaves(
+    scriptText: string,
+    scenes: SceneFrame[],
+    options: WaveEnrichOptions = {},
+  ): Promise<WaveEnrichResult> {
+    const {
+      temperature = 0.2,
+      concurrency = 30,
+      entityFilter,
+      typeFilter,
+    } = options;
+
+    const startTime = Date.now();
+    const client = this.getGrokClient();
+
+    console.log(`\n${'='.repeat(60)}`);
+    console.log('WAVE-BASED ENRICHMENT PIPELINE');
+    console.log(`${'='.repeat(60)}\n`);
+
+    // Stage 1: Extract entities + evidence (reuse existing method)
+    const entityProfiles = this.extractEntities(scriptText, scenes);
+    console.log(`[EXTRACT] ${Object.keys(entityProfiles).length} entities found`);
+
+    // Build world context for prompt seeding
+    const worldContext = await this.buildWorldContext(scriptText);
+    const worldSummary = this.buildCompactWorldSummary(worldContext);
+
+    // Filter entities if requested
+    let entityEntries = Object.entries(entityProfiles);
+    if (typeFilter && typeFilter.length > 0) {
+      entityEntries = entityEntries.filter(([, p]) => typeFilter.includes(p.entityType as any));
+    }
+    if (entityFilter && entityFilter.length > 0) {
+      const filterLower = entityFilter.map(n => n.toLowerCase());
+      entityEntries = entityEntries.filter(([n]) => filterLower.includes(n.toLowerCase()));
+    }
+
+    // Sort by mention count descending (most important first)
+    entityEntries.sort((a, b) => b[1].mentions.length - a[1].mentions.length);
+
+    // Build faction lookup for inheritance
+    const factionFields: Record<string, Record<string, string>> = {};
+
+    // ─── Build work items split by wave ────────────────────────────────────
+
+    interface WaveWorkItem {
+      entityName: string;
+      entityType: 'character' | 'location' | 'faction' | 'prop';
+      field: WaveFieldDef;
+      context: FieldPromptContext;
+    }
+
+    const wave1Items: WaveWorkItem[] = [];
+    const wave2Items: WaveWorkItem[] = [];
+
+    for (const [name, profile] of entityEntries) {
+      const fields = EntityEnricher.WAVE_FIELDS[profile.entityType] ?? [];
+      if (fields.length === 0) continue;
+
+      const entityCtx = grabEntityContext(scriptText, name, profile.ageVariants || []);
+      const evidenceBlock = entityCtx.evidenceBlock;
+
+      const relationships: Array<{ target: string; type: string; description?: string }> = [];
+      for (const [coName, count] of Object.entries(profile.relations)) {
+        relationships.push({ target: coName, type: 'co-occurrence', description: `${count} shared scenes` });
+      }
+
+      for (const field of fields) {
+        const context: FieldPromptContext = {
+          entityName: name,
+          entityType: profile.entityType as 'character' | 'location' | 'faction' | 'prop',
+          fieldName: field.name,
+          evidenceBlock,
+          worldSummary,
+          graphSignals: {},
+          temporal: {},
+          existingFields: {},
+          relationships: relationships.slice(0, 5),
+          aliases: profile.ageVariants || [],
+        };
+
+        const target = field.wave === 2 ? wave2Items : wave1Items;
+        target.push({ entityName: name, entityType: profile.entityType as any, field, context });
+      }
+    }
+
+    console.log(`  Wave 1: ${wave1Items.length} foundational fields`);
+    console.log(`  Wave 2: ${wave2Items.length} derived fields`);
+    console.log(`  Concurrency: ${concurrency}\n`);
+
+    // ─── Result tracking ───────────────────────────────────────────────────
+
+    const result: WaveEnrichResult = {
+      entities: {},
+      fieldsGenerated: 0,
+      totalTokens: 0,
+      errors: [],
+      durationMs: 0,
+    };
+
+    const entityFieldResults = new Map<string, Record<string, string>>();
+
+    // ─── Execute single field via Grok API ─────────────────────────────────
+
+    const executeField = async (item: WaveWorkItem): Promise<string> => {
+      const systemPrompt = this.buildWaveSystemPrompt(item.context, item.field);
+      const userPrompt = this.buildWaveUserPrompt(item.context, item.field);
+
+      const response = await client.chat.completions.create({
+        model: 'grok-4-1-fast',
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature,
+        max_tokens: item.field.maxTokens,
+      });
+
+      const raw = response.choices[0]?.message?.content ?? '';
+      result.totalTokens += (response.usage?.total_tokens ?? 0);
+
+      let value = this.cleanWaveFieldOutput(raw);
+      if (!value || value.length === 0) value = 'inferred: not determined';
+
+      return value;
+    };
+
+    // ─── Wave 1: Foundational fields ──────────────────────────────────────
+
+    if (wave1Items.length > 0) {
+      console.log(`[Wave 1] ${wave1Items.length} fields (${concurrency} concurrent)...`);
+      let w1done = 0;
+
+      await this.pool(wave1Items, async (item) => {
+        try {
+          const value = await executeField(item);
+
+          // Store result
+          if (!entityFieldResults.has(item.entityName)) {
+            entityFieldResults.set(item.entityName, {});
+          }
+          entityFieldResults.get(item.entityName)![item.field.name] = value;
+
+          // Track faction fields for inheritance
+          if (item.entityType === 'faction') {
+            if (!factionFields[item.entityName]) factionFields[item.entityName] = {};
+            factionFields[item.entityName][item.field.name] = value;
+          }
+
+          result.fieldsGenerated++;
+        } catch (error) {
+          const errMsg = error instanceof Error ? error.message : String(error);
+          result.errors.push({ entity: item.entityName, field: item.field.name, error: errMsg });
+        }
+
+        w1done++;
+        if (w1done % 20 === 0 || w1done === wave1Items.length) {
+          console.log(`    ${w1done}/${wave1Items.length} done`);
+        }
+      }, concurrency);
+
+      // Enrich wave 2 contexts with wave 1 results
+      for (const item of wave2Items) {
+        const w1 = entityFieldResults.get(item.entityName);
+        if (w1) {
+          for (const [k, v] of Object.entries(w1)) {
+            item.context.existingFields[k] = v;
+          }
+        }
+      }
+    }
+
+    // ─── Wave 2: Derived fields ───────────────────────────────────────────
+
+    if (wave2Items.length > 0) {
+      console.log(`\n[Wave 2] ${wave2Items.length} derived fields (enriched by wave 1)...`);
+      let w2done = 0;
+
+      await this.pool(wave2Items, async (item) => {
+        try {
+          const value = await executeField(item);
+
+          if (!entityFieldResults.has(item.entityName)) {
+            entityFieldResults.set(item.entityName, {});
+          }
+          entityFieldResults.get(item.entityName)![item.field.name] = value;
+
+          result.fieldsGenerated++;
+        } catch (error) {
+          const errMsg = error instanceof Error ? error.message : String(error);
+          result.errors.push({ entity: item.entityName, field: item.field.name, error: errMsg });
+        }
+
+        w2done++;
+        if (w2done % 10 === 0 || w2done === wave2Items.length) {
+          console.log(`    ${w2done}/${wave2Items.length} done`);
+        }
+      }, concurrency);
+    }
+
+    // ─── Faction Inheritance ──────────────────────────────────────────────
+    // Characters with no explicit clothing/equipment who belong to a faction
+    // inherit the faction's theme/visual identity.
+
+    for (const [name, profile] of entityEntries) {
+      if (profile.entityType !== 'character') continue;
+
+      const fields = entityFieldResults.get(name) ?? {};
+      const hasClothing = fields.appearance && !fields.appearance.includes('not determined');
+
+      if (!hasClothing) {
+        // Check if character has a faction_affiliation from synthesized fields
+        const factionName = fields.faction_affiliation;
+        if (factionName && factionName !== 'none' && factionFields[factionName]) {
+          const fFields = factionFields[factionName];
+          // Inherit faction visual identity into appearance
+          const inheritedParts: string[] = [];
+          if (fFields.type) inheritedParts.push(`Member of ${factionName} (${fFields.type})`);
+          if (fFields.goals_public) inheritedParts.push(`aligned with: ${fFields.goals_public}`);
+
+          if (inheritedParts.length > 0) {
+            const inheritedNote = inheritedParts.join('. ');
+            fields.appearance = fields.appearance
+              ? `${fields.appearance}. ${inheritedNote}`
+              : inheritedNote;
+            entityFieldResults.set(name, fields);
+          }
+        }
+      }
+    }
+
+    // ─── Assemble final enriched entities ────────────────────────────────
+
+    for (const [name, profile] of entityEntries) {
+      const fields = entityFieldResults.get(name) ?? {};
+      const glyphChains = this.mapFieldsToGlyphs({ [name]: fields });
+      const chain = glyphChains[name] || [];
+
+      result.entities[name] = {
+        name,
+        entityType: profile.entityType,
+        rawEvidence: profile.mentions.map(m => m.text),
+        structuredFields: fields,
+        glyphChain: chain,
+        glyphPromptFragment: chain.join(' \u2227 '),
+        lowConfidence: profile.lowConfidence,
+      };
+    }
+
+    // ─── Summary ─────────────────────────────────────────────────────────
+
+    result.durationMs = Date.now() - startTime;
+
+    console.log(`\n${'='.repeat(60)}`);
+    console.log('WAVE ENRICHMENT COMPLETE');
+    console.log(`  Entities: ${Object.keys(result.entities).length}`);
+    console.log(`  Fields generated: ${result.fieldsGenerated}`);
+    console.log(`  Tokens: ${result.totalTokens}`);
+    console.log(`  Duration: ${(result.durationMs / 1000).toFixed(1)}s`);
+    if (result.errors.length > 0) {
+      console.log(`  Errors: ${result.errors.length}`);
+      for (const e of result.errors.slice(0, 5)) {
+        console.log(`    ${e.entity}.${e.field}: ${e.error}`);
+      }
+    }
+    console.log(`${'='.repeat(60)}\n`);
+
+    return result;
+  }
+
+  // ─── Helper: compact world summary for prompt seeding ─────────────────
+
+  private buildCompactWorldSummary(wc: WorldContext): string {
+    const parts: string[] = [];
+    if (wc.era && wc.era !== 'unknown') parts.push(`era: ${wc.era}`);
+    if (wc.culture && wc.culture !== 'unknown') parts.push(`culture: ${wc.culture}`);
+    if (wc.mood && wc.mood !== 'unknown') parts.push(`mood: ${wc.mood}`);
+    if (wc.technology_level && wc.technology_level !== 'unknown') parts.push(`tech: ${wc.technology_level}`);
+    if (wc.climate && wc.climate !== 'unknown') parts.push(`climate: ${wc.climate}`);
+
+    let summary = parts.join(' | ');
+    if (summary.length > 200) {
+      summary = summary.slice(0, 200);
+      const lastPipe = summary.lastIndexOf(' | ');
+      if (lastPipe > 100) summary = summary.slice(0, lastPipe);
+    }
+    return summary;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Wave Enrichment Types
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export interface FieldPromptContext {
+  entityName: string;
+  entityType: 'character' | 'location' | 'faction' | 'prop';
+  fieldName: string;
+  evidenceBlock: string;
+  worldSummary: string;
+  graphSignals: {
+    pagerank?: number;
+    community?: string;
+    importance?: number;
+    betweenness?: number;
+  };
+  temporal: {
+    firstSegment?: string;
+    presenceRatio?: number;
+  };
+  existingFields: Record<string, string>;
+  relationships: Array<{ target: string; type: string; description?: string }>;
+  aliases: string[];
+}
+
+export interface WaveFieldDef {
+  name: string;
+  prompt: string;
+  rubric: string;
+  wave: number;
+  maxTokens: number;
+}
+
+export interface WaveEnrichOptions {
+  temperature?: number;
+  concurrency?: number;
+  entityFilter?: string[];
+  typeFilter?: ('character' | 'location' | 'faction' | 'prop')[];
+}
+
+export interface WaveEnrichResult {
+  entities: Record<string, EnrichedEntity>;
+  fieldsGenerated: number;
+  totalTokens: number;
+  errors: Array<{ entity: string; field: string; error: string }>;
+  durationMs: number;
 }

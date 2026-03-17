@@ -99,7 +99,7 @@ import {
   LIGHTING_KEYWORD_MAP,
   resolveCharacterFactionGlyphs,
 } from '../context_engine/index.js';
-import type { SceneFrame, ScriptFormat } from '../context_engine/index.js';
+import type { SceneFrame, ScriptFormat, EntityProfile } from '../context_engine/index.js';
 import { fastExtractEntities } from '../context_engine/extraction/fast-extract.js';
 import { generateEntityPortrait, generateProjectCover } from '../services/image-generator.js';
 import { fullSync } from '../services/enrichment-sync.js';
@@ -1247,12 +1247,49 @@ async function stageWorldContext(
   // Step 1: Extract entity profiles (pure TS, no LLM call)
   const allProfiles = enricher.extractEntities(rawText, scenes);
 
-  // Filter to only confirmed entities — skip enriching noise/removed entities
-  const confirmedNames = new Set(entityRecords.map((e) => e.name));
+  // Filter to only confirmed entities — skip enriching noise/removed entities.
+  // Case-insensitive + partial word match to handle name format differences
+  // between the text extractor (ALL-CAPS or partial) and DB entity names (proper-case full).
+  const confirmedNamesLower = new Map<string, string>(); // lowercase → DB name
+  for (const e of entityRecords) {
+    confirmedNamesLower.set(e.name.toLowerCase(), e.name);
+    for (const word of e.name.split(/\s+/)) {
+      if (word.length >= 2 && !confirmedNamesLower.has(word.toLowerCase())) {
+        confirmedNamesLower.set(word.toLowerCase(), e.name);
+      }
+    }
+  }
+  // Build a quick lookup: DB name → DB entity record
+  const entityRecordByName = new Map<string, EntityDbRecord>();
+  for (const e of entityRecords) entityRecordByName.set(e.name, e);
+
   const entityProfiles: Record<string, typeof allProfiles[string]> = {};
   for (const [name, profile] of Object.entries(allProfiles)) {
-    if (confirmedNames.has(name)) {
-      entityProfiles[name] = profile;
+    // Exact match first, then case-insensitive, then word match
+    if (confirmedNamesLower.has(name.toLowerCase())) {
+      const canonicalName = confirmedNamesLower.get(name.toLowerCase())!;
+      // Override entityType from DB — text extractor guesses may be wrong
+      const dbRec = entityRecordByName.get(canonicalName);
+      if (dbRec) {
+        profile.entityType = dbRec.entityType as EntityProfile['entityType'];
+      }
+      entityProfiles[canonicalName] = profile;
+    }
+  }
+  // Ensure ALL confirmed entities have a profile entry (even if text extractor missed them).
+  // Must include entityType so synthesizeFields() routes to the correct branch.
+  for (const e of entityRecords) {
+    if (!entityProfiles[e.name]) {
+      entityProfiles[e.name] = {
+        name: e.name,
+        entityType: e.entityType as EntityProfile['entityType'],
+        mentions: [],
+        relations: {},
+        sceneIds: [],
+        actorHint: '',
+        ageVariants: [],
+        lowConfidence: true,
+      } as EntityProfile;
     }
   }
   logger.debug('world_context', 'Entity profiles extracted', {
@@ -1424,39 +1461,17 @@ async function stageWorldContext(
  */
 export async function stageThreading(
   sourceId: string,
-  scenes: SceneFrame[],
+  scenes: SceneFrame[] | null,
   entityRecords: EntityDbRecord[],
   pointRecords: PointDbRecord[],
   logger: PipelineLogger,
 ): Promise<void> {
   logger.info('threading', 'Building narrative threads', {
-    sceneCount: scenes.length,
     entityCount: entityRecords.length,
+    pointCount: pointRecords.length,
+    mode: scenes ? 'scene-parser' : 'db-presence',
   });
   logger.startTimer('threading');
-
-  const charSceneCounts: Record<string, number> = {};
-  for (const scene of scenes) {
-    for (const c of scene.characters_present) {
-      charSceneCounts[c] = (charSceneCounts[c] || 0) + 1;
-    }
-  }
-
-  const sortedChars = Object.entries(charSceneCounts)
-    .filter(([name]) => entityRecords.some((e) => e.name === name && e.entityType === 'character'))
-    .sort((a, b) => b[1] - a[1]);
-
-  const mainChars = sortedChars.slice(0, Math.min(sortedChars.length, 8));
-  logger.debug('threading', 'Main characters selected', {
-    mainChars: mainChars.map(([name, count]) => ({ name, sceneCount: count })),
-  });
-
-  const threadColors = [
-    '#E63946', '#457B9D', '#2A9D8F', '#E9C46A',
-    '#F4A261', '#264653', '#A8DADC', '#6D6875',
-  ];
-
-  const entityNameToId = await buildEntityNameMap(entityRecords);
 
   const scenePoints = pointRecords.filter((p) => p.pointType === 'scene');
   const beatPoints = pointRecords.filter((p) => p.pointType === 'beat' && p.grainLevel === 2);
@@ -1469,10 +1484,108 @@ export async function stageThreading(
     beatsBySceneId.get(beat.parentId)!.push(beat);
   }
 
+  // ── Determine character → scene presence from DB (locked entities + points) ──
+  // Primary: pointEntityPresence links entities directly to points.
+  // Fallback: pointCharacters (older pipeline runs).
+  // This avoids re-parsing source text and honours user-curated entity state.
+  const charEntities = entityRecords.filter((e) => e.entityType === 'character');
+  const scenePointIds = scenePoints.map((p) => p.id);
+
+  // Query presence: which characters appear at which scene points
+  const charScenePresence = new Map<string, Set<string>>(); // entityName → Set<scenePointId>
+
+  if (scenePointIds.length > 0) {
+    // Try pointEntityPresence first
+    const presenceRows = await db
+      .select({
+        pointId: pointEntityPresence.pointId,
+        entityId: pointEntityPresence.entityId,
+      })
+      .from(pointEntityPresence)
+      .where(inArray(pointEntityPresence.pointId, scenePointIds));
+
+    if (presenceRows.length > 0) {
+      const entityIdToName = new Map(charEntities.map((e) => [e.id, e.name]));
+      for (const row of presenceRows) {
+        const name = entityIdToName.get(row.entityId);
+        if (!name) continue;
+        if (!charScenePresence.has(name)) charScenePresence.set(name, new Set());
+        charScenePresence.get(name)!.add(row.pointId);
+      }
+      logger.info('threading', `Loaded ${presenceRows.length} entity-point links from pointEntityPresence`);
+    } else {
+      // Fallback to pointCharacters
+      const charRows = await db
+        .select({
+          pointId: pointCharacters.pointId,
+          entityId: pointCharacters.entityId,
+        })
+        .from(pointCharacters)
+        .where(inArray(pointCharacters.pointId, scenePointIds));
+
+      const entityIdToName = new Map(charEntities.map((e) => [e.id, e.name]));
+      for (const row of charRows) {
+        const name = entityIdToName.get(row.entityId);
+        if (!name) continue;
+        if (!charScenePresence.has(name)) charScenePresence.set(name, new Set());
+        charScenePresence.get(name)!.add(row.pointId);
+      }
+      logger.info('threading', `Loaded ${charRows.length} entity-point links from pointCharacters (fallback)`);
+    }
+  }
+
+  // If DB presence tables are empty, fall back to scene parser characters_present
+  if (charScenePresence.size === 0 && scenes && scenes.length > 0) {
+    logger.info('threading', 'No DB presence data — falling back to scene parser characters_present');
+    const entityNameLowerMap = new Map<string, string>();
+    for (const e of charEntities) {
+      entityNameLowerMap.set(e.name.toLowerCase(), e.name);
+      for (const word of e.name.split(/\s+/)) {
+        if (word.length >= 2 && !entityNameLowerMap.has(word.toLowerCase())) {
+          entityNameLowerMap.set(word.toLowerCase(), e.name);
+        }
+      }
+    }
+    for (let si = 0; si < scenes.length; si++) {
+      const scenePoint = scenePoints[si];
+      if (!scenePoint) continue;
+      for (const c of scenes[si].characters_present) {
+        const canonical = entityNameLowerMap.get(c.toLowerCase());
+        if (!canonical) continue;
+        if (!charScenePresence.has(canonical)) charScenePresence.set(canonical, new Set());
+        charScenePresence.get(canonical)!.add(scenePoint.id);
+      }
+    }
+  }
+
+  // Sort characters by scene count (most present first), take top 8
+  const sortedChars = Array.from(charScenePresence.entries())
+    .map(([name, sceneIds]) => [name, sceneIds.size] as [string, number])
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 8);
+
+  logger.debug('threading', 'Main characters selected', {
+    mainChars: sortedChars.map(([name, count]) => ({ name, sceneCount: count })),
+  });
+
+  if (sortedChars.length === 0) {
+    logger.warn('threading', 'No characters matched any scene points — 0 threads created');
+    logger.endTimer('threading');
+    return;
+  }
+
+  const threadColors = [
+    '#E63946', '#457B9D', '#2A9D8F', '#E9C46A',
+    '#F4A261', '#264653', '#A8DADC', '#6D6875',
+  ];
+
+  // Build scenePoint.id → index map for position assignment
+  const scenePointIdToIdx = new Map(scenePoints.map((p, i) => [p.id, i]));
+
   let totalThreadPoints = 0;
 
-  for (let ti = 0; ti < mainChars.length; ti++) {
-    const [charName, totalAppearances] = mainChars[ti];
+  for (let ti = 0; ti < sortedChars.length; ti++) {
+    const [charName, totalAppearances] = sortedChars[ti];
 
     const [thread] = await db
       .insert(narrativeThreads)
@@ -1486,28 +1599,28 @@ export async function stageThreading(
       .returning();
 
     const charNameLower = charName.toLowerCase();
+    const presentSceneIds = charScenePresence.get(charName) ?? new Set();
 
-    for (let si = 0; si < scenes.length; si++) {
-      const scene = scenes[si];
-      if (!scene.characters_present.includes(charName)) continue;
+    for (const scenePoint of scenePoints) {
+      if (!presentSceneIds.has(scenePoint.id)) continue;
 
-      const scenePoint = scenePoints[si];
-      if (!scenePoint) continue;
+      const si = scenePointIdToIdx.get(scenePoint.id) ?? 0;
 
-      const totalLines = scene.dialogue_lines.length || 1;
-      const charLines = scene.dialogue_lines.filter(
-        (dl) => dl.character.toUpperCase() === charName.toUpperCase(),
-      ).length;
-      const dialogueRatio = charLines / totalLines;
-
-      // Presence boost: character mentioned in action/description text
-      const actionText = (scene.action_description ?? '').toLowerCase();
-      const presenceBoost = actionText.includes(charNameLower) ? 0.2 : 0;
-
-      // Importance boost: first or last scene in the story
-      const importanceBoost = si === 0 || si === scenes.length - 1 ? 0.1 : 0;
-
-      const intensity = Math.min(1.0, Math.max(0.15, dialogueRatio + presenceBoost + importanceBoost));
+      // Base intensity from presence (DB-driven — no dialogue parsing needed for re-graph)
+      // If scene parser data is available, compute richer intensity from dialogue ratio
+      let intensity = 0.5; // default presence intensity
+      if (scenes && scenes[si]) {
+        const scene = scenes[si];
+        const totalLines = scene.dialogue_lines.length || 1;
+        const charLines = scene.dialogue_lines.filter(
+          (dl) => dl.character.toUpperCase() === charName.toUpperCase(),
+        ).length;
+        const dialogueRatio = charLines / totalLines;
+        const actionText = (scene.action_description ?? '').toLowerCase();
+        const presenceBoost = actionText.includes(charNameLower) ? 0.2 : 0;
+        const importanceBoost = si === 0 || si === scenePoints.length - 1 ? 0.1 : 0;
+        intensity = Math.min(1.0, Math.max(0.15, dialogueRatio + presenceBoost + importanceBoost));
+      }
 
       // Scene-level thread point (G1 macro resolution)
       await db.insert(threadPoints).values({
@@ -1526,12 +1639,9 @@ export async function stageThreading(
         const prose = beat.prose ?? '';
         if (!prose.toLowerCase().includes(charNameLower)) continue;
 
-        // Intensity: name mention density, scaled to [0.15, 1.0]
         const words = prose.split(/\s+/).length || 1;
         const mentions = (prose.toLowerCase().match(new RegExp(charNameLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) ?? []).length;
         const beatIntensity = Math.min(1.0, Math.max(0.15, (mentions / words) * 50));
-
-        // Decimal position: sceneIndex + fractional beat offset (interleaves within scene)
         const beatPosition = si + (bi + 1) / (totalBeats + 1);
 
         await db.insert(threadPoints).values({
@@ -1547,7 +1657,7 @@ export async function stageThreading(
 
   const durationMs = logger.endTimer('threading');
   logger.info('threading', 'Narrative threads created', {
-    threadCount: mainChars.length,
+    threadCount: sortedChars.length,
     totalThreadPoints,
     durationMs,
   });
@@ -2015,27 +2125,13 @@ async function stageImageGeneration(
 
   const results: { name: string; status: 'success' | 'failed'; imageUrl?: string; error?: string }[] = [];
 
-  // Only generate portraits for entities whose fields are populated
-  // (enrichment must have completed and saved fields to DB)
-  const entitiesWithFields: EntityDbRecord[] = [];
-  for (const entity of entityRecords) {
-    const fieldRows = await db
-      .select({ fieldName: entityFields.fieldName })
-      .from(entityFields)
-      .where(eq(entityFields.entityId, entity.id))
-      .limit(1);
-    if (fieldRows.length > 0) {
-      entitiesWithFields.push(entity);
-    } else {
-      logger.info('image_generation', `Skipping ${entity.name} — no enriched fields yet`);
-    }
-  }
-
-  const totalItems = entitiesWithFields.length + 1; // entities with fields + 1 cover
+  // Generate portraits for ALL entities — enriched fields enhance prompts but are not required.
+  // Entities without fields still get a basic portrait from their name + type.
+  const totalItems = entityRecords.length + 1; // all entities + 1 cover
 
   // Generate entity portraits sequentially (Replicate rate limits)
-  for (let i = 0; i < entitiesWithFields.length; i++) {
-    const entity = entitiesWithFields[i];
+  for (let i = 0; i < entityRecords.length; i++) {
+    const entity = entityRecords[i];
     const progressPct = Math.round((i / totalItems) * 100);
 
     await updateJobProgress(jobId, progressPct, 'image_generation');
@@ -2057,7 +2153,7 @@ async function stageImageGeneration(
   }
 
   // Generate project cover
-  const coverProgress = Math.round((entitiesWithFields.length / totalItems) * 100);
+  const coverProgress = Math.round((entityRecords.length / totalItems) * 100);
   await updateJobProgress(jobId, coverProgress, 'image_generation');
 
   try {
@@ -2549,7 +2645,7 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
     .where(eq(jobs.id, jobId));
 
   const stageList: RerunStage[] = runAll
-    ? ['extract', 'enrich', 'points', 'world', 'threads', 'glyphs', 'images']
+    ? ['extract', 'enrich', 'points', 'world', 'threads', 'glyphs', 'images', 'summarize']
     : stages;
 
   const totalStages = stageList.length;
@@ -2721,10 +2817,11 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
             if (deletedThreads.length > 0) {
               logger.info('threading', `Wiped ${deletedThreads.length} existing narrative threads (thread_points cascade-deleted)`);
             }
-            const { scenes: s } = await ensureIngest();
+            // DB-driven: uses locked entities + existing points + pointEntityPresence/pointCharacters.
+            // No source re-ingest — entities and points are treated as committed truth.
             const entityRecords = await loadEntitiesForSource(sourceId);
             const pointRecords = await loadPointsForSource(sourceId);
-            await stageThreading(sourceId, s, entityRecords, pointRecords, logger);
+            await stageThreading(sourceId, null, entityRecords, pointRecords, logger);
             break;
           }
           case 'glyphs': {

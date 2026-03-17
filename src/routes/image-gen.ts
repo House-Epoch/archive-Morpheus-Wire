@@ -7,9 +7,9 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import { eq, and, inArray, asc } from 'drizzle-orm';
+import { eq, and, inArray, asc, desc } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { entities, points, projects, sources, beatShots } from '../db/schema.js';
+import { entities, points, projects, sources, beatShots, pointEntityPresence, entityImages } from '../db/schema.js';
 import { uploadReferenceImage } from '../services/image-storage.js';
 import { authenticate } from '../middleware/auth.js';
 import {
@@ -21,7 +21,11 @@ import {
   set_reference_model,
   get_reference_model,
   REFERENCE_MODELS,
+  callPImageEdit,
 } from '../services/replicate.js';
+import { runContinuitySweep } from '../services/continuity-manager.js';
+import type { ContinuityIssue } from '../services/continuity-manager.js';
+import { chatJSON } from '../api/grok.js';
 
 export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authenticate);
@@ -330,9 +334,9 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
         return reply.status(403).send({ success: false, error: 'Access denied' });
       }
 
-      // Verify all points belong to this source
+      // Verify all points belong to this source (include breadcrumb for file naming)
       const targetPoints = await db
-        .select({ id: points.id, title: points.title, ordinal: points.ordinal })
+        .select({ id: points.id, title: points.title, ordinal: points.ordinal, breadcrumb: points.breadcrumb })
         .from(points)
         .where(and(eq(points.sourceId, sourceId), inArray(points.id, pointIds)))
         .orderBy(asc(points.ordinal));
@@ -349,12 +353,15 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
         try {
           const result = await generateSceneFrame(sourceId, tp.id, tp.ordinal ?? 0, mode);
 
-          // Download and upload to Supabase for permanent storage
+          // Download and upload to Supabase with breadcrumb-based naming
           const imgResp = await fetch(result.imageUrl, { signal: AbortSignal.timeout(60_000) });
           if (!imgResp.ok) throw new Error(`Failed to download: HTTP ${imgResp.status}`);
           const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
           const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
-          const supabaseUrl = await uploadReferenceImage(sourceId, tp.id, imgBuffer, mimeType);
+          // File naming: draft_rough_<breadcrumb> — sanitize for URL/filesystem safety
+          const sanitized = (tp.breadcrumb ?? tp.id).replace(/[^a-zA-Z0-9_.-]/g, '_').replace(/_+/g, '_');
+          const fileKey = `draft_rough_${sanitized}`;
+          const supabaseUrl = await uploadReferenceImage(sourceId, fileKey, imgBuffer, mimeType);
 
           // Save to beatShots table
           await db.insert(beatShots).values({
@@ -456,7 +463,7 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
         if (!imgResp.ok) throw new Error(`Download failed: HTTP ${imgResp.status}`);
         const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
         const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
-        const supabaseUrl = await uploadReferenceImage(sourceId, `insert-${Date.now()}`, imgBuffer, mimeType);
+        const supabaseUrl = await uploadReferenceImage(sourceId, `draft_rough_insert_${type}_${Date.now()}`, imgBuffer, mimeType);
 
         return reply.send({
           success: true,
@@ -467,6 +474,276 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
         return reply.send({
           success: false,
           error: err instanceof Error ? err.message : 'Generation failed',
+        });
+      }
+    },
+  );
+
+  // ── POST /sources/:id/continuity-sweep — Isaac 0.1 vision continuity analysis ──
+  app.post<{ Params: { id: string }; Body: { limit?: number } }>(
+    '/sources/:id/continuity-sweep',
+    async (request, reply) => {
+      const sourceId = request.params.id;
+      const { limit } = request.body ?? {};
+
+      // Verify ownership
+      const [source] = await db
+        .select({ id: sources.id, projectId: sources.projectId })
+        .from(sources)
+        .where(eq(sources.id, sourceId))
+        .limit(1);
+
+      if (!source) {
+        return reply.status(404).send({ success: false, error: 'Source not found' });
+      }
+
+      const [project] = await db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, source.projectId), eq(projects.userId, request.jwtUser.id)))
+        .limit(1);
+
+      if (!project) {
+        return reply.status(403).send({ success: false, error: 'Access denied' });
+      }
+
+      try {
+        const result = await runContinuitySweep(sourceId, { limit: limit ?? undefined });
+        return reply.send({ success: true, data: result });
+      } catch (err) {
+        request.log.error(err, 'Continuity sweep failed');
+        return reply.status(500).send({
+          success: false,
+          error: err instanceof Error ? err.message : 'Continuity sweep failed',
+        });
+      }
+    },
+  );
+
+  // ── POST /beat-shots/:id/edit-frame — 3-part image edit via PImage-Edit ──
+  // Constructs a structured edit request:
+  //   Part 1: Master instructions ("edit image" + user input)
+  //   Part 2: Prompt instructions (element replacement + entity reference images)
+  //   Part 3: Edit list (continuity issues → Grok-refined edit directives)
+  app.post<{
+    Params: { id: string };
+    Body: {
+      /** Optional user instructions layered on top */
+      userInput?: string;
+      /** Continuity issues to turn into edits (if not provided, runs a mini sweep) */
+      editList?: ContinuityIssue[];
+      /** Skip Grok refinement — use raw issues as-is */
+      skipRefinement?: boolean;
+    };
+  }>(
+    '/beat-shots/:id/edit-frame',
+    async (request, reply) => {
+      const beatShotId = request.params.id;
+      const { userInput, editList: providedEditList, skipRefinement } = request.body ?? {};
+
+      // Load the beat shot
+      const [shot] = await db
+        .select()
+        .from(beatShots)
+        .where(eq(beatShots.id, beatShotId))
+        .limit(1);
+
+      if (!shot) {
+        return reply.status(404).send({ success: false, error: 'Beat shot not found' });
+      }
+
+      if (!shot.imageUrl) {
+        return reply.status(400).send({ success: false, error: 'Beat shot has no image to edit' });
+      }
+
+      // Verify ownership via source → project
+      const [source] = await db
+        .select({ id: sources.id, projectId: sources.projectId })
+        .from(sources)
+        .where(eq(sources.id, shot.sourceId))
+        .limit(1);
+
+      if (!source) {
+        return reply.status(404).send({ success: false, error: 'Source not found' });
+      }
+
+      const [project] = await db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, source.projectId), eq(projects.userId, request.jwtUser.id)))
+        .limit(1);
+
+      if (!project) {
+        return reply.status(403).send({ success: false, error: 'Access denied' });
+      }
+
+      try {
+        // ── Gather edit list ──
+        let rawEditList: ContinuityIssue[] = providedEditList ?? [];
+
+        // If no edit list provided, check if there's a continuity report for this shot
+        if (rawEditList.length === 0) {
+          request.log.info('No edit list provided — running mini continuity sweep');
+          const sweepResult = await runContinuitySweep(shot.sourceId, { limit: 1 });
+          const matchingReport = sweepResult.reports.find(r => r.beatShotId === beatShotId);
+          if (matchingReport) {
+            rawEditList = matchingReport.issues;
+          }
+        }
+
+        // ── Part 3: Grok refinement of edit list ──
+        let refinedEditPrompt = '';
+        if (rawEditList.length > 0 && !skipRefinement) {
+          const issuesSummary = rawEditList.map(issue =>
+            `[${issue.type}/${issue.severity}] ${issue.description}${issue.entity ? ` (entity: ${issue.entity})` : ''}`
+          ).join('\n');
+
+          const grokResult = await chatJSON<{ editPrompt: string; edits: string[] }>(
+            `You are an image editing prompt engineer. You receive continuity issues found by a vision model comparing a generated storyboard frame against its script beat.
+Your job: convert these issues into a single, precise image-editing prompt that a diffusion model (PImage-Edit) can execute.
+Rules:
+- Be specific about what to change, add, or remove
+- Reference visual elements, not narrative concepts
+- Keep the prompt under 200 words
+- Output JSON: { "editPrompt": "...", "edits": ["edit1", "edit2", ...] }`,
+            `Original generation prompt: ${shot.prompt ?? '(none)'}\n\nContinuity issues:\n${issuesSummary}`,
+            { temperature: 0.2, maxTokens: 1024 },
+          );
+
+          refinedEditPrompt = grokResult.data.editPrompt;
+          request.log.info({ edits: grokResult.data.edits }, 'Grok refined edit list');
+        } else if (rawEditList.length > 0) {
+          // Skip refinement — use raw issues directly
+          refinedEditPrompt = rawEditList
+            .map(i => {
+              if (i.type === 'remove') return `Remove: ${i.description}`;
+              if (i.type === 'missing') return `Add: ${i.description}`;
+              if (i.type === 'alter') return `Change: ${i.description}`;
+              return i.description;
+            })
+            .join('. ');
+        }
+
+        // ── Part 2: Entity reference images ──
+        // Load entities present in this beat's point
+        const entityRefUrls: string[] = [];
+        if (shot.pointId) {
+          const presenceRows = await db
+            .select({ entityId: pointEntityPresence.entityId })
+            .from(pointEntityPresence)
+            .where(eq(pointEntityPresence.pointId, shot.pointId));
+
+          if (presenceRows.length > 0) {
+            const eIds = presenceRows.map(r => r.entityId);
+            const imgRows = await db
+              .select({ entityId: entityImages.entityId, imageUrl: entityImages.imageUrl })
+              .from(entityImages)
+              .where(inArray(entityImages.entityId, eIds))
+              .orderBy(desc(entityImages.createdAt));
+
+            const seen = new Set<string>();
+            for (const row of imgRows) {
+              if (!seen.has(row.entityId) && entityRefUrls.length < 4) {
+                seen.add(row.entityId);
+                entityRefUrls.push(row.imageUrl);
+              }
+            }
+          }
+        }
+
+        // ── Part 1: Master instructions ──
+        const masterParts: string[] = ['Edit this storyboard frame'];
+        if (userInput?.trim()) {
+          masterParts.push(userInput.trim());
+        }
+
+        // ── Assemble the 3-part prompt ──
+        const promptParts: string[] = [];
+
+        // Part 1: Master
+        promptParts.push(masterParts.join('. '));
+
+        // Part 2: Element replacement context (from original gen prompt)
+        if (shot.prompt) {
+          promptParts.push(`Scene context: ${shot.prompt.slice(0, 400)}`);
+        }
+
+        // Part 3: Grok-refined edit directives
+        if (refinedEditPrompt) {
+          promptParts.push(`Edits: ${refinedEditPrompt}`);
+        }
+
+        promptParts.push('Maintain cinematic quality, no text, no watermark');
+
+        const finalPrompt = promptParts.join('. ');
+
+        // ── Call PImage-Edit ──
+        // images[0] = source frame, images[1..N] = entity reference portraits
+        const images = [shot.imageUrl, ...entityRefUrls].slice(0, 5);
+
+        request.log.info({
+          prompt: finalPrompt,
+          imageCount: images.length,
+          hasEditList: rawEditList.length > 0,
+          hasUserInput: !!userInput,
+        }, 'Calling PImage-Edit');
+
+        const result = await callPImageEdit({
+          prompt: finalPrompt,
+          images,
+          aspect_ratio: '16:9',
+        });
+
+        if (!result.success || !result.outputUrl) {
+          return reply.send({
+            success: false,
+            error: result.error ?? 'PImage-Edit generation failed',
+            debug: {
+              prompt: finalPrompt,
+              imageCount: images.length,
+              rawResponse: result.rawResponse,
+            },
+          });
+        }
+
+        // Download and upload to Supabase
+        const imgResp = await fetch(result.outputUrl, { signal: AbortSignal.timeout(60_000) });
+        if (!imgResp.ok) throw new Error(`Download failed: HTTP ${imgResp.status}`);
+        const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
+        const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
+        const supabaseUrl = await uploadReferenceImage(
+          shot.sourceId,
+          `edit_${beatShotId}_${Date.now()}`,
+          imgBuffer,
+          mimeType,
+        );
+
+        // Save the edited version as a new beat shot
+        const [newShot] = await db.insert(beatShots).values({
+          pointId: shot.pointId,
+          sourceId: shot.sourceId,
+          prompt: finalPrompt,
+          modelId: 'pimage_edit',
+          status: 'complete',
+          imageUrl: supabaseUrl,
+        }).returning();
+
+        return reply.send({
+          success: true,
+          data: {
+            editedImageUrl: supabaseUrl,
+            newBeatShotId: newShot.id,
+            prompt: finalPrompt,
+            editList: rawEditList,
+            entityRefsUsed: entityRefUrls.length,
+            refinedByGrok: !skipRefinement && rawEditList.length > 0,
+          },
+        });
+      } catch (err) {
+        request.log.error(err, 'Frame edit failed');
+        return reply.status(500).send({
+          success: false,
+          error: err instanceof Error ? err.message : 'Frame edit failed',
         });
       }
     },

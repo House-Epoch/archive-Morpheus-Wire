@@ -835,200 +835,103 @@ export default function Chronograph({
         )
       ) : (
         <>
-          {/* ── CP2 section rendering ── */}
-          {cp2Containers && cp2Containers.length > 0 ? (
-            <div className="space-y-4">
-              {cp2Containers.map((container) => {
-                const containerPositions = scopedPositions.filter(
-                  (p) => p >= container.startPosition && p <= container.endPosition,
-                )
-                const containerData = containerPositions.map((pos) => {
-                  const row: Record<string, any> = { position: pos }
-                  threads.forEach((t) => {
-                    const point = threadMaps.get(t.name)?.get(pos)
-                    if (point?.label) row[`${t.name}_label`] = point.label
-                  })
-                  return row
-                })
-                const containerIntTicks = containerPositions.filter((p) => Number.isInteger(p))
+          {/* Single unified chart — all threads on one graph */}
+          <div className="chrono-bg rounded-xl p-4 relative">
+            {/* Warm-to-cool gradient bar on left edge */}
+            <div className="absolute left-0 top-0 bottom-0 w-2 rounded-l-xl bg-gradient-to-b from-orange-500 via-yellow-500 to-teal-500" />
 
-                return (
-                  <div key={container.id}>
-                    {/* CP2 section header */}
-                    <div className="flex items-center gap-3 mb-2">
-                      <span
-                        className="text-xs font-semibold tracking-widest uppercase px-2.5 py-1 rounded-md"
-                        style={{
-                          color: '#86efac',
-                          background: 'rgba(134,239,172,0.08)',
-                          border: '1px solid rgba(134,239,172,0.18)',
-                          letterSpacing: '0.12em',
-                        }}
-                      >
-                        {container.label}
-                      </span>
-                      <div className="flex-1 h-px bg-gradient-to-r from-[rgba(134,239,172,0.15)] to-transparent" />
-                    </div>
-
-                    {/* Chart area for this container */}
-                    <div className="chrono-bg rounded-xl p-4 relative">
-                      <div className="absolute left-0 top-0 bottom-0 w-2 rounded-l-xl bg-gradient-to-b from-orange-500 via-yellow-500 to-teal-500" />
-                      <div className="w-full h-[280px] pl-2">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <LineChart
-                            data={containerData}
-                            margin={{ top: 20, right: 20, left: 4, bottom: 10 }}
-                            onClick={(e: any) => {
-                              if (e?.activeLabel != null) {
-                                const pos = Number(e.activeLabel)
-                                onPlayheadChange(pos)
-                                onDrillDown?.(pos)
-                              }
-                            }}
-                            onMouseMove={(e: any) => {
-                              if (e?.activeLabel != null) onPointHover?.(Number(e.activeLabel))
-                            }}
-                            onMouseLeave={() => onPointHover?.(null)}
-                          >
-                            <XAxis
-                              dataKey="position"
-                              stroke="#444"
-                              tick={{ fill: '#666', fontSize: 12 }}
-                              ticks={containerIntTicks}
-                              domain={[container.startPosition, container.endPosition]}
-                              tickFormatter={(v) => String(v)}
-                              axisLine={{ stroke: '#333' }}
-                              tickLine={{ stroke: '#333' }}
-                            />
-                            <YAxis
-                              domain={[0.1, 1.5]}
-                              ticks={[0.25, 0.5, 0.75, 1.0]}
-                              stroke="#333"
-                              tick={{ fill: '#555', fontSize: 11 }}
-                              axisLine={{ stroke: '#333' }}
-                              tickLine={{ stroke: '#333' }}
-                              tickFormatter={(v) => v.toFixed(2)}
-                              width={40}
-                            />
-                            <Tooltip content={<CustomTooltip />} />
-                            {playhead >= container.startPosition && playhead <= container.endPosition && (
-                              <ReferenceLine
-                                x={playhead}
-                                stroke="#ffffff"
-                                strokeWidth={2}
-                                strokeOpacity={0.55}
-                              />
-                            )}
-                            {threads.map((thread) => {
-                              const tMap = threadMaps.get(thread.name)!
-                              const isFaded = activeThread !== null && activeThread !== thread.name
-                              return (
-                                <Line
-                                  key={thread.name}
-                                  type="monotone"
-                                  dataKey={(d: any) => {
-                                    const pt = tMap.get(d.position)
-                                    return pt ? pt.intensity : null
-                                  }}
-                                  name={thread.name}
-                                  stroke={thread.color}
-                                  strokeWidth={isFaded ? 0.5 : activeThread !== null ? 3 : 2.5}
-                                  strokeOpacity={isFaded ? 0.04 : activeThread !== null ? 1 : 0.7}
-                                  connectNulls
-                                  dot={makeDotRenderer(thread, activeThread, playhead)}
-                                  activeDot={makeActiveDotRenderer(thread, activeThread)}
-                                  isAnimationActive={false}
-                                />
-                              )
-                            })}
-                          </LineChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            /* Flat chart — no CP2 containers */
-            <div className="chrono-bg rounded-xl p-4 relative">
-              {/* Warm-to-cool gradient bar on left edge */}
-              <div className="absolute left-0 top-0 bottom-0 w-2 rounded-l-xl bg-gradient-to-b from-orange-500 via-yellow-500 to-teal-500" />
-
-              <div className="w-full h-[360px] pl-2">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={chartData}
-                    margin={{ top: 20, right: 20, left: 4, bottom: 10 }}
-                    onClick={(e: any) => {
-                      if (e?.activeLabel != null) {
-                        const pos = Number(e.activeLabel)
-                        onPlayheadChange(pos)
-                        onDrillDown?.(pos)
-                      }
-                    }}
-                    onMouseMove={(e: any) => {
-                      if (e?.activeLabel != null) onPointHover?.(Number(e.activeLabel))
-                    }}
-                    onMouseLeave={() => onPointHover?.(null)}
-                  >
-                    <XAxis
-                      dataKey="position"
-                      stroke="#444"
-                      tick={{ fill: '#666', fontSize: 12 }}
-                      ticks={xAxisTicks}
-                      tickFormatter={(v) => Number.isInteger(Number(v)) ? String(v) : Number(v).toFixed(1)}
-                      axisLine={{ stroke: '#333' }}
-                      tickLine={{ stroke: '#333' }}
-                    />
-                    <YAxis
-                      domain={[0.1, 1.5]}
-                      ticks={[0.25, 0.5, 0.75, 1.0]}
-                      stroke="#333"
-                      tick={{ fill: '#555', fontSize: 11 }}
-                      axisLine={{ stroke: '#333' }}
-                      tickLine={{ stroke: '#333' }}
-                      tickFormatter={(v) => v.toFixed(2)}
-                      width={40}
-                    />
-                    <Tooltip content={<CustomTooltip />} />
-                    {/* White playhead */}
+            <div className="w-full h-[360px] pl-2">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart
+                  data={chartData}
+                  margin={{ top: 20, right: 20, left: 4, bottom: 10 }}
+                  onClick={(e: any) => {
+                    if (e?.activeLabel != null) {
+                      const pos = Number(e.activeLabel)
+                      onPlayheadChange(pos)
+                      onDrillDown?.(pos)
+                    }
+                  }}
+                  onMouseMove={(e: any) => {
+                    if (e?.activeLabel != null) onPointHover?.(Number(e.activeLabel))
+                  }}
+                  onMouseLeave={() => onPointHover?.(null)}
+                >
+                  <XAxis
+                    dataKey="position"
+                    stroke="#444"
+                    tick={{ fill: '#666', fontSize: 12 }}
+                    ticks={xAxisTicks}
+                    tickFormatter={(v) => Number.isInteger(Number(v)) ? String(v) : Number(v).toFixed(1)}
+                    axisLine={{ stroke: '#333' }}
+                    tickLine={{ stroke: '#333' }}
+                  />
+                  <YAxis
+                    domain={[0.1, 1.5]}
+                    ticks={[0.25, 0.5, 0.75, 1.0]}
+                    stroke="#333"
+                    tick={{ fill: '#555', fontSize: 11 }}
+                    axisLine={{ stroke: '#333' }}
+                    tickLine={{ stroke: '#333' }}
+                    tickFormatter={(v) => v.toFixed(2)}
+                    width={40}
+                  />
+                  <Tooltip content={<CustomTooltip />} />
+                  {/* White playhead */}
+                  <ReferenceLine
+                    x={playhead}
+                    stroke="#ffffff"
+                    strokeWidth={2}
+                    strokeOpacity={0.55}
+                  />
+                  {/* CP2 container boundary markers (Seasons/Acts/Issues) */}
+                  {cp2Containers?.map((container) => (
                     <ReferenceLine
-                      x={playhead}
-                      stroke="#ffffff"
-                      strokeWidth={2}
-                      strokeOpacity={0.55}
+                      key={`cp2-${container.id}`}
+                      x={container.startPosition}
+                      stroke="#86efac"
+                      strokeWidth={1}
+                      strokeOpacity={0.25}
+                      strokeDasharray="4 4"
+                      label={{
+                        value: container.label,
+                        position: 'top',
+                        fill: '#86efac',
+                        fontSize: 10,
+                        fontWeight: 600,
+                        opacity: 0.6,
+                      }}
                     />
-                    {threads.map((thread) => {
-                      const tMap = threadMaps.get(thread.name)!
-                      const isFaded =
-                        activeThread !== null && activeThread !== thread.name
+                  ))}
+                  {threads.map((thread) => {
+                    const tMap = threadMaps.get(thread.name)!
+                    const isFaded =
+                      activeThread !== null && activeThread !== thread.name
 
-                      return (
-                        <Line
-                          key={thread.name}
-                          type="monotone"
-                          // Each thread independently looks up its own data — no null gaps
-                          dataKey={(d: any) => {
-                            const pt = tMap.get(d.position)
-                            return pt ? pt.intensity : null
-                          }}
-                          name={thread.name}
-                          stroke={thread.color}
-                          strokeWidth={isFaded ? 0.5 : activeThread !== null ? 3 : 2.5}
-                          strokeOpacity={isFaded ? 0.04 : activeThread !== null ? 1 : 0.7}
-                          connectNulls
-                          dot={makeDotRenderer(thread, activeThread, playhead)}
-                          activeDot={makeActiveDotRenderer(thread, activeThread)}
-                          isAnimationActive={false}
-                        />
-                      )
-                    })}
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
+                    return (
+                      <Line
+                        key={thread.name}
+                        type="monotone"
+                        // Each thread independently looks up its own data — no null gaps
+                        dataKey={(d: any) => {
+                          const pt = tMap.get(d.position)
+                          return pt ? pt.intensity : null
+                        }}
+                        name={thread.name}
+                        stroke={thread.color}
+                        strokeWidth={isFaded ? 0.5 : activeThread !== null ? 3 : 2.5}
+                        strokeOpacity={isFaded ? 0.04 : activeThread !== null ? 1 : 0.7}
+                        connectNulls
+                        dot={makeDotRenderer(thread, activeThread, playhead)}
+                        activeDot={makeActiveDotRenderer(thread, activeThread)}
+                        isAnimationActive={false}
+                      />
+                    )
+                  })}
+                </LineChart>
+              </ResponsiveContainer>
             </div>
-          )}
+          </div>
 
           {/* Drag handle */}
           <div className="flex justify-center py-2">

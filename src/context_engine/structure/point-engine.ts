@@ -23,6 +23,13 @@ import {
   NARRATIVE_BEAT_MAP,
 } from '../glyphs/auto-prompter.js';
 import { MEDIA_PRESET, PROMPT_SUFFIX } from '../glyphs/library.js';
+import {
+  getAncestorChain,
+  getPointGlyphChainMerged,
+  rebuildAllBreadcrumbs,
+  getLeafAncestorChains,
+  type AncestorChain,
+} from './ancestor-chains.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // VALID TYPES
@@ -601,6 +608,87 @@ export class PointEngine {
     }
 
     return null; // No match — store character_name as text fallback
+  }
+
+  // ─── 6. ANCESTOR CHAIN INTEGRATION ─────────────────────────────────────────
+
+  /**
+   * Get the full ancestor chain for a point, including inherited context.
+   * Wraps ancestor-chains.ts getAncestorChain with the engine's DB.
+   */
+  getAncestorChain(pointId: number): AncestorChain {
+    return getAncestorChain(pointId, this.db);
+  }
+
+  /**
+   * Get inherited glyphs for a point via ancestor chain merge.
+   * Child glyph values override parent values for the same domain.
+   * Use this when building frame prompts for full context inheritance.
+   */
+  getInheritedGlyphs(pointId: number): Record<string, string> {
+    return getPointGlyphChainMerged(pointId, this.db, true);
+  }
+
+  /**
+   * Rebuild breadcrumbs for all points in a source after tree construction.
+   * Should be called once after all points are built to ensure breadcrumb
+   * strings reflect the full hierarchy.
+   */
+  rebuildBreadcrumbs(sourceId: number): number {
+    return rebuildAllBreadcrumbs(sourceId, this.db);
+  }
+
+  /**
+   * Get ancestor chains for all frame (GP3) points in a source.
+   * Useful for batch prompt assembly with inherited context.
+   */
+  getFrameAncestorChains(sourceId: number): Map<number, AncestorChain> {
+    return getLeafAncestorChains(sourceId, this.db);
+  }
+
+  /**
+   * Enhanced frame prompt using ancestor chain inheritance.
+   * Merges inherited glyphs (child overrides parent) instead of flat glyph list.
+   * Includes ancestor breadcrumb as narrative position context.
+   */
+  getFramePromptWithInheritance(pointId: number): string {
+    const chain = getAncestorChain(pointId, this.db);
+    const inheritedGlyphs = getPointGlyphChainMerged(pointId, this.db, true);
+    const glyphValues = Object.values(inheritedGlyphs);
+
+    if (glyphValues.length === 0) {
+      return `${MEDIA_PRESET}\n\u25C9 frame:: [no glyphs mapped]`;
+    }
+
+    // Deduplicate preserving order
+    const seen = new Set<string>();
+    const unique: string[] = [];
+    for (const g of glyphValues) {
+      if (!seen.has(g)) {
+        unique.push(g);
+        seen.add(g);
+      }
+    }
+
+    const parts: string[] = [];
+
+    // Add breadcrumb context if available
+    if (chain.breadcrumb) {
+      parts.push(`[${chain.breadcrumb}]`);
+    }
+
+    // Add inherited mood/location if available
+    if (chain.inheritedMood) {
+      parts.push(`mood:${chain.inheritedMood}`);
+    }
+    if (chain.inheritedLocation) {
+      parts.push(`loc:${chain.inheritedLocation}`);
+    }
+
+    const glyphString = unique.join(' \u2227 ');
+    const contextPrefix = parts.length > 0 ? parts.join(' | ') + '\n' : '';
+
+    return `${MEDIA_PRESET}\n${contextPrefix}\u25C9 frame:: ${glyphString} \u21D2 \u25C8Pi` + PROMPT_SUFFIX;
   }
 
   // ─── HIERARCHY VISUALIZATION ─────────────────────────────────────────────

@@ -17,8 +17,12 @@ import {
   points,
   sources,
   projects,
+  worldContext,
+  entityFactions,
 } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
+import { EntityEnricher } from '../context_engine/index.js';
+import type { WorldContext as WCType } from '../context_engine/index.js';
 
 const createEntitySchema = z.object({
   name: z.string().min(1).max(255),
@@ -291,5 +295,265 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
     await db.delete(entities).where(eq(entities.id, id));
 
     return reply.send({ success: true, data: { deleted: id } });
+  });
+
+  // POST /entities/:id/enrich — re-enrich a single entity using current DB state
+  // Evidence = current script + existing fields + point summaries + narrative threads
+  app.post<{ Params: { id: string } }>('/entities/:id/enrich', async (request, reply) => {
+    const { id } = request.params;
+
+    const [entity] = await db.select().from(entities).where(eq(entities.id, id)).limit(1);
+    if (!entity) return reply.status(404).send({ success: false, error: 'Entity not found' });
+    if (!(await verifySourceAccess(entity.sourceId, request.jwtUser.id))) {
+      return reply.status(404).send({ success: false, error: 'Entity not found' });
+    }
+
+    const apiKey = process.env.XAI_API_KEY;
+    if (!apiKey) {
+      return reply.status(500).send({ success: false, error: 'XAI_API_KEY not configured' });
+    }
+
+    try {
+      // ── Gather all DB evidence for this entity ──
+
+      // 1. Current script text
+      const [source] = await db
+        .select({ currentText: sources.currentText, rawText: sources.rawText })
+        .from(sources)
+        .where(eq(sources.id, entity.sourceId))
+        .limit(1);
+      const scriptText = source?.currentText || source?.rawText || '';
+
+      // 2. Existing entity fields
+      const existingFields = await db
+        .select({ fieldName: entityFields.fieldName, fieldValue: entityFields.fieldValue })
+        .from(entityFields)
+        .where(eq(entityFields.entityId, id));
+      const currentFieldsMap: Record<string, string> = {};
+      for (const f of existingFields) {
+        if (f.fieldName && f.fieldValue) currentFieldsMap[f.fieldName] = f.fieldValue;
+      }
+
+      // 3. Point summaries where this entity appears (via both presence systems)
+      const [presenceRows, charRows] = await Promise.all([
+        db.select({ pointId: pointEntityPresence.pointId })
+          .from(pointEntityPresence)
+          .where(eq(pointEntityPresence.entityId, id)),
+        db.select({ pointId: pointCharacters.pointId })
+          .from(pointCharacters)
+          .where(eq(pointCharacters.entityId, id)),
+      ]);
+      const pointIds = [...new Set([
+        ...presenceRows.map(r => r.pointId),
+        ...charRows.map(r => r.pointId),
+      ])];
+
+      let pointSummaries: { title: string | null; summary: string | null; prose: string | null }[] = [];
+      if (pointIds.length > 0) {
+        pointSummaries = await db
+          .select({ title: points.title, summary: points.summary, prose: points.prose })
+          .from(points)
+          .where(inArray(points.id, pointIds));
+      }
+
+      // 4. Narrative threads this entity participates in
+      let threadDescs: { name: string; description: string | null; narrativeType: string | null }[] = [];
+      if (pointIds.length > 0) {
+        threadDescs = await db
+          .selectDistinct({
+            name: narrativeThreads.name,
+            description: narrativeThreads.description,
+            narrativeType: narrativeThreads.narrativeType,
+          })
+          .from(threadPoints)
+          .innerJoin(narrativeThreads, eq(threadPoints.threadId, narrativeThreads.id))
+          .where(inArray(threadPoints.pointId, pointIds));
+      }
+
+      // 5. World context
+      const [wc] = await db
+        .select({ rawJson: worldContext.rawJson })
+        .from(worldContext)
+        .where(eq(worldContext.sourceId, entity.sourceId))
+        .limit(1);
+
+      // ── Build enrichment prompt from DB state ──
+
+      const enricher = new EntityEnricher(apiKey);
+      const worldCtx: WCType = wc?.rawJson
+        ? (wc.rawJson as unknown as WCType)
+        : await enricher.buildWorldContext(scriptText);
+
+      const worldXml = [
+        '<world_context>',
+        worldCtx.era ? `  <era>${worldCtx.era}</era>` : '',
+        worldCtx.culture ? `  <culture>${worldCtx.culture}</culture>` : '',
+        worldCtx.clothing_norms ? `  <clothing_norms>${worldCtx.clothing_norms}</clothing_norms>` : '',
+        worldCtx.mood ? `  <mood>${worldCtx.mood}</mood>` : '',
+        worldCtx.biome ? `  <biome>${worldCtx.biome}</biome>` : '',
+        worldCtx.architecture_style ? `  <architecture>${worldCtx.architecture_style}</architecture>` : '',
+        worldCtx.color_palette ? `  <palette>${worldCtx.color_palette}</palette>` : '',
+        worldCtx.lighting_style ? `  <lighting>${worldCtx.lighting_style}</lighting>` : '',
+        worldCtx.technology_level ? `  <tech>${worldCtx.technology_level}</tech>` : '',
+        '</world_context>',
+      ].filter(Boolean).join('\n');
+
+      // Existing fields as context for refinement
+      const existingFieldsBlock = Object.entries(currentFieldsMap).length > 0
+        ? 'EXISTING FIELDS (refine and improve, do not regress):\n' +
+          Object.entries(currentFieldsMap).map(([k, v]) => `  ${k}: ${v}`).join('\n')
+        : '';
+
+      // Scene/point evidence from DB
+      const sceneEvidence = pointSummaries
+        .filter(p => p.title || p.summary || p.prose)
+        .slice(0, 20)
+        .map(p => [p.title, p.summary, p.prose].filter(Boolean).join(' — '))
+        .join('\n');
+
+      // Narrative thread context
+      const narrativeContext = threadDescs.length > 0
+        ? 'NARRATIVE THREADS:\n' + threadDescs
+            .map(t => `  - ${t.name}${t.narrativeType ? ` (${t.narrativeType})` : ''}${t.description ? `: ${t.description}` : ''}`)
+            .join('\n')
+        : '';
+
+      // Script grep — pull lines around entity name from current script
+      let scriptContext = '';
+      if (scriptText) {
+        const nameLower = entity.name.toLowerCase();
+        const lines = scriptText.split('\n');
+        const matchedLines: string[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i].toLowerCase().includes(nameLower)) {
+            const start = Math.max(0, i - 1);
+            const end = Math.min(lines.length, i + 2);
+            matchedLines.push(lines.slice(start, end).join('\n'));
+            if (matchedLines.length >= 15) break;
+          }
+        }
+        if (matchedLines.length > 0) {
+          scriptContext = 'SCRIPT REFERENCES:\n' + matchedLines.join('\n---\n');
+        }
+      }
+
+      // ── Build the type-specific prompt ──
+
+      const entityType = entity.entityType as string;
+      let fieldSpec: string;
+      if (entityType === 'character') {
+        fieldSpec =
+          `Generate these EXACT fields as JSON (no markdown fences):\n` +
+          `- "body": ethnicity, age, gender, build, height, skin tone, distinguishing physical traits. MUST match world context. (30-50 words)\n` +
+          `- "head_face": face shape, eye details, nose, lips, jaw, hair color/length/style, facial hair, scars/marks. (30-50 words)\n` +
+          `- "clothing": garment types, silhouettes, fabrics, colors, patterns, accessories. MUST match world era. (30-50 words)\n` +
+          `- "posture": stance, movement style, body language, energy. (20-30 words)\n` +
+          `- "faction_affiliation": faction/organization name, or "none". Just the name.\n` +
+          `- "summary": 1-2 sentence overview — who they are and their role. (20-40 words)\n` +
+          `- "appearance": prose paragraph combining hair, build, skin, clothing. (40-60 words)\n` +
+          `- "psychology": personality traits, motivations, inner conflicts. (30-50 words)\n` +
+          `- "tendencies": behavioral patterns from scene dynamics, recurring props, spatial habits. (30-50 words)\n` +
+          `- "language": speech patterns, formality, rhythm, register. (30-50 words)\n\n` +
+          `Return ONLY valid JSON with these 10 keys.`;
+      } else if (entityType === 'location' || entityType === 'world') {
+        fieldSpec =
+          `Generate these EXACT fields as JSON (no markdown fences):\n` +
+          `- "atmosphere": overall mood, ambiance, sensory experience. (30-50 words)\n` +
+          `- "architecture": building style, materials, structural features. (30-50 words)\n` +
+          `- "props": objects, furnishings, notable items present. (20-40 words)\n` +
+          `- "lighting": natural/artificial light, time-of-day character. (20-30 words)\n` +
+          `- "summary": 1-2 sentence overview of this location and its narrative role. (20-40 words)\n` +
+          `- "appearance": prose paragraph combining all visual elements. (40-60 words)\n\n` +
+          `Return ONLY valid JSON with these 6 keys.`;
+      } else if (entityType === 'faction') {
+        fieldSpec =
+          `Generate these EXACT fields as JSON (no markdown fences):\n` +
+          `- "ideology": core beliefs, goals, driving philosophy. (30-50 words)\n` +
+          `- "structure": leadership, hierarchy, organization. (20-40 words)\n` +
+          `- "visual_identity": uniforms, symbols, colors, insignia. (20-40 words)\n` +
+          `- "summary": 1-2 sentence overview of the faction. (20-40 words)\n` +
+          `- "appearance": prose describing how members/territory look. (40-60 words)\n\n` +
+          `Return ONLY valid JSON with these 5 keys.`;
+      } else {
+        fieldSpec =
+          `Generate these EXACT fields as JSON (no markdown fences):\n` +
+          `- "appearance": full visual description. (30-50 words)\n` +
+          `- "material": materials, texture, construction. (20-30 words)\n` +
+          `- "function": purpose and usage. (20-30 words)\n` +
+          `- "summary": 1-2 sentence overview. (20-40 words)\n\n` +
+          `Return ONLY valid JSON with these 4 keys.`;
+      }
+
+      const prompt =
+        `You are a world-builder for cinematic pre-production.\n\n` +
+        `${worldXml}\n\n` +
+        `ENTITY: ${entity.name} (${entityType})\n\n` +
+        (existingFieldsBlock ? `${existingFieldsBlock}\n\n` : '') +
+        (sceneEvidence ? `SCENE APPEARANCES:\n${sceneEvidence}\n\n` : '') +
+        (narrativeContext ? `${narrativeContext}\n\n` : '') +
+        (scriptContext ? `${scriptContext}\n\n` : '') +
+        `CRITICAL: If direct description is limited, INFER from the world context, narratives, and scene evidence. ` +
+        `Every field MUST have a complete, specific answer. Do NOT say "insufficient evidence".\n\n` +
+        fieldSpec;
+
+      // ── Call Grok ──
+      const client = enricher['getGrokClient']();
+      const response = await client.chat.completions.create({
+        model: 'grok-4-1-fast',
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 800,
+      });
+
+      let raw = response.choices[0]?.message?.content?.trim() ?? '{}';
+      request.log.info({ entityName: entity.name, grokRawLength: raw.length, grokRaw: raw.slice(0, 500) }, 'Grok enrich response');
+
+      if (raw.startsWith('```')) {
+        raw = raw.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
+      }
+
+      let fields: Record<string, string>;
+      try {
+        fields = JSON.parse(raw);
+      } catch (parseErr) {
+        request.log.error({ raw: raw.slice(0, 500), parseErr }, 'Grok returned invalid JSON');
+        return reply.status(500).send({ success: false, error: 'Grok returned invalid JSON', raw: raw.slice(0, 300) });
+      }
+
+      request.log.info({ entityName: entity.name, fieldKeys: Object.keys(fields), fieldCount: Object.keys(fields).length }, 'Parsed enrichment fields');
+
+      // ── Wipe + write fields ──
+      await db.delete(entityFields).where(eq(entityFields.entityId, id));
+      await db.delete(entityFactions).where(eq(entityFactions.entityId, id));
+
+      let fieldCount = 0;
+      for (const [fieldName, fieldValue] of Object.entries(fields)) {
+        if (fieldValue) {
+          await db.insert(entityFields).values({
+            entityId: id,
+            fieldName,
+            fieldValue: String(fieldValue).slice(0, 600),
+          });
+          fieldCount++;
+        }
+      }
+
+      request.log.info({ entityId: id, fieldCount }, 'Entity fields written to DB');
+
+      const fieldsRecord: Record<string, string> = {};
+      for (const [k, v] of Object.entries(fields)) {
+        if (v) fieldsRecord[k] = String(v).slice(0, 600);
+      }
+
+      return reply.send({
+        success: true,
+        data: { entityId: id, fieldCount, fields: fieldsRecord },
+      });
+    } catch (err) {
+      request.log.error(err, 'Entity enrichment failed');
+      return reply.status(500).send({
+        success: false,
+        error: err instanceof Error ? err.message : 'Enrichment failed',
+      });
+    }
   });
 }

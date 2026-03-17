@@ -69,6 +69,7 @@ interface TimelineClipProps {
   config: FormatConfig;
   projectId: string;
   zoom?: number;
+  clipHeight?: number;
 }
 
 export const TimelineClip = memo(function TimelineClip({
@@ -76,12 +77,14 @@ export const TimelineClip = memo(function TimelineClip({
   config,
   projectId,
   zoom = 1,
+  clipHeight,
 }: TimelineClipProps) {
   const {
     lucidboardSelectedId,
     lucidboardSelectedIds,
     setLucidboardSelectedId,
     multiSelect,
+    multiSelectMode,
     lucidboardGenStatus,
     deleteCardById,
     updateCardField,
@@ -210,10 +213,14 @@ export const TimelineClip = memo(function TimelineClip({
         role="button"
         tabIndex={0}
         onClick={(e) => {
-          if (e.ctrlKey || e.metaKey) {
-            multiSelect(card.id, 'toggle');
-          } else if (e.shiftKey) {
+          if (e.shiftKey) {
             multiSelect(card.id, 'range');
+          } else if (e.ctrlKey || e.metaKey || multiSelectMode) {
+            // Don't toggle off the last remaining selection
+            const isOnlySelected = lucidboardSelectedIds.length === 1 && lucidboardSelectedIds.includes(card.id);
+            if (!isOnlySelected) {
+              multiSelect(card.id, 'toggle');
+            }
           } else {
             setLucidboardSelectedId(card.id);
           }
@@ -240,7 +247,7 @@ export const TimelineClip = memo(function TimelineClip({
               : 'border-[#39FF14] shadow-[0_0_14px_rgba(57,255,20,0.5)] transition-shadow duration-500'
             : 'border-zinc-700/60'
         )}
-        style={{ height: CLIP_HEIGHT }}
+        style={{ height: clipHeight ?? CLIP_HEIGHT }}
       >
         {/* Thumbnail */}
         {card.imageUrl ? (

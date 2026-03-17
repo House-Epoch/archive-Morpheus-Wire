@@ -1,0 +1,237 @@
+import { useState, useMemo } from 'react';
+import {
+  useLucidboard,
+  type ContinuityIssue, type BeatContinuityReport,
+} from '../../lib/lucidboard-store';
+import type { TimelineCard } from '../../lib/lucidboard-types';
+import {
+  AlertTriangle, Minus, Plus, Type, Eye, ScanEye,
+} from 'lucide-react';
+
+// ── Edit check type styling (entity-selection-style pills) ──
+
+type CheckType = 'remove' | 'alter' | 'missing' | 'extra' | 'spelling';
+
+const CHECK_TYPE_CONFIG: Record<CheckType, {
+  icon: typeof AlertTriangle;
+  bg: string;
+  border: string;
+  text: string;
+  activeBg: string;
+  label: string;
+}> = {
+  remove:   { icon: Minus,         bg: 'bg-red-500/10',    border: 'border-red-500/40',    text: 'text-red-400',    activeBg: 'bg-red-500/20',    label: 'Remove' },
+  alter:    { icon: AlertTriangle, bg: 'bg-amber-500/10',  border: 'border-amber-500/40',  text: 'text-amber-400',  activeBg: 'bg-amber-500/20',  label: 'Alter' },
+  missing:  { icon: Eye,           bg: 'bg-blue-500/10',   border: 'border-blue-500/40',   text: 'text-blue-400',   activeBg: 'bg-blue-500/20',   label: 'Missing' },
+  extra:    { icon: Plus,          bg: 'bg-purple-500/10', border: 'border-purple-500/40', text: 'text-purple-400', activeBg: 'bg-purple-500/20', label: 'Extra' },
+  spelling: { icon: Type,          bg: 'bg-orange-500/10', border: 'border-orange-500/40', text: 'text-orange-400', activeBg: 'bg-orange-500/20', label: 'Spelling' },
+};
+
+const ALL_CHECK_TYPES: CheckType[] = ['remove', 'alter', 'missing', 'extra', 'spelling'];
+
+const SEVERITY_DOTS: Record<string, string> = {
+  high: 'bg-red-500',
+  medium: 'bg-amber-500',
+  low: 'bg-zinc-500',
+};
+
+interface ContinuityTableProps {
+  card: TimelineCard;
+}
+
+export function ContinuityTable({ card }: ContinuityTableProps) {
+  const { getContinuityResult } = useLucidboard();
+  const [activeTypes, setActiveTypes] = useState<Set<CheckType>>(new Set(ALL_CHECK_TYPES));
+
+  const result = getContinuityResult();
+
+  // Find report for this beat
+  const report: BeatContinuityReport | undefined = useMemo(() => {
+    if (!result) return undefined;
+    return result.reports.find(r => r.pointId === card.pointId);
+  }, [result, card.pointId]);
+
+  const toggleType = (type: CheckType) => {
+    setActiveTypes(prev => {
+      const next = new Set(prev);
+      if (next.has(type)) {
+        next.delete(type);
+      } else {
+        next.add(type);
+      }
+      return next;
+    });
+  };
+
+  // Filter issues by active types
+  const filteredIssues: ContinuityIssue[] = useMemo(() => {
+    if (!report) return [];
+    return report.issues.filter(i => activeTypes.has(i.type));
+  }, [report, activeTypes]);
+
+  return (
+    <div className="p-3 space-y-3 h-full flex flex-col">
+      {/* Header */}
+      <div className="flex items-center gap-2">
+        <ScanEye className="h-3.5 w-3.5 text-cyan-400" />
+        <h3 className="text-sm font-semibold text-zinc-200">{card.label}</h3>
+        {report && (
+          <span className={`text-[10px] font-mono ml-auto ${
+            report.score >= 8 ? 'text-green-400' :
+            report.score >= 5 ? 'text-amber-400' : 'text-red-400'
+          }`}>
+            Score: {report.score}/10
+          </span>
+        )}
+      </div>
+
+      {/* Beat metadata pills */}
+      <div className="flex flex-wrap gap-1.5">
+        {card.camera && (
+          <span className="px-2 py-0.5 rounded-full bg-secondary text-[10px] text-muted-foreground">
+            {card.camera}
+          </span>
+        )}
+        {card.location && (
+          <span className="px-2 py-0.5 rounded-full bg-secondary text-[10px] text-muted-foreground">
+            {card.location}
+          </span>
+        )}
+        {card.characters.length > 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-secondary text-[10px] text-muted-foreground">
+            {card.characters.join(', ')}
+          </span>
+        )}
+      </div>
+
+      {/* Edit check type toggles — entity-selection style */}
+      <div className="space-y-1">
+        <span className="text-[9px] font-semibold text-zinc-500 uppercase tracking-wider">
+          Edit Check Types
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {ALL_CHECK_TYPES.map(type => {
+            const cfg = CHECK_TYPE_CONFIG[type];
+            const isActive = activeTypes.has(type);
+            const issueCount = report?.issues.filter(i => i.type === type).length ?? 0;
+            const Icon = cfg.icon;
+            return (
+              <button
+                key={type}
+                onClick={() => toggleType(type)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-all ${
+                  isActive
+                    ? `${cfg.activeBg} ${cfg.border} ${cfg.text}`
+                    : 'bg-[#1a1a1a] border-zinc-700/50 text-zinc-600 hover:text-zinc-400'
+                }`}
+              >
+                <Icon className="h-3 w-3" />
+                {cfg.label}
+                {issueCount > 0 && (
+                  <span className={`ml-0.5 px-1.5 py-0 rounded-full text-[9px] font-bold ${
+                    isActive ? cfg.activeBg : 'bg-zinc-800'
+                  }`}>
+                    {issueCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* No continuity data state */}
+      {!report && (
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center space-y-2">
+            <ScanEye className="h-8 w-8 mx-auto text-zinc-700" />
+            <p className="text-xs text-zinc-500">
+              No continuity data for this beat.
+            </p>
+            <p className="text-[10px] text-zinc-600">
+              Run a continuity sweep from the toolbar to analyze frames.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Report content */}
+      {report && (
+        <div className="flex-1 overflow-y-auto space-y-3">
+          {/* Match ratio bar */}
+          <div className="flex items-center gap-2">
+            <span className="text-[9px] text-zinc-600 w-10 shrink-0">Match</span>
+            <div className="flex-1 h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  report.matchRatio >= 0.7 ? 'bg-green-500' :
+                  report.matchRatio >= 0.4 ? 'bg-amber-500' : 'bg-red-500'
+                }`}
+                style={{ width: `${report.matchRatio * 100}%` }}
+              />
+            </div>
+            <span className="text-[9px] font-mono text-zinc-500 w-8 text-right">
+              {(report.matchRatio * 100).toFixed(0)}%
+            </span>
+          </div>
+
+          {/* Isaac vs Beat comparison */}
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-lg bg-zinc-800/50 p-2">
+              <span className="text-[9px] font-semibold text-cyan-500 uppercase tracking-wider">Isaac Sees</span>
+              <p className="text-[10px] text-zinc-400 mt-1 line-clamp-4">{report.isaacDescription}</p>
+            </div>
+            <div className="rounded-lg bg-zinc-800/50 p-2">
+              <span className="text-[9px] font-semibold text-amber-500 uppercase tracking-wider">Beat Expects</span>
+              <p className="text-[10px] text-zinc-400 mt-1 line-clamp-4">{report.beatText}</p>
+            </div>
+          </div>
+
+          {/* Issues table */}
+          {filteredIssues.length === 0 ? (
+            <div className="py-4 text-center text-[11px] text-zinc-600">
+              {report.issues.length === 0
+                ? 'No issues detected — frame passes continuity.'
+                : 'No issues match active filters.'}
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {filteredIssues.map((issue, idx) => {
+                const cfg = CHECK_TYPE_CONFIG[issue.type];
+                const Icon = cfg.icon;
+                return (
+                  <div
+                    key={idx}
+                    className={`flex items-start gap-2 px-3 py-2 rounded-lg ${cfg.bg} border ${cfg.border}`}
+                  >
+                    <Icon className={`h-3 w-3 mt-0.5 shrink-0 ${cfg.text}`} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className={`text-[10px] font-semibold uppercase ${cfg.text}`}>
+                          {cfg.label}
+                        </span>
+                        <span className={`w-1.5 h-1.5 rounded-full ${SEVERITY_DOTS[issue.severity]}`} />
+                        <span className="text-[9px] text-zinc-600">{issue.severity}</span>
+                        {issue.entity && (
+                          <span className="text-[10px] text-zinc-400 font-mono">
+                            {issue.entity}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-300 mt-0.5">{issue.description}</p>
+                      {issue.linkedFrames.length > 0 && (
+                        <p className="text-[9px] text-zinc-600 mt-0.5">
+                          Linked: {issue.linkedFrames.length} adjacent frame(s)
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

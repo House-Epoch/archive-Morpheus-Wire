@@ -8,6 +8,13 @@
  */
 
 import type { DialogueLine, SceneFrame, CompositionResult } from '../types.js';
+import {
+  getImportanceTier,
+  getCompositionCategories,
+  COMPOSITION_CATEGORIES,
+  type CompositionCategory,
+  type ImportanceTier,
+} from '../enrichment/importance-rubrics.js';
 
 export function createCompositionResult(): CompositionResult {
   return {
@@ -385,10 +392,68 @@ export class CompositionEngine {
   }
 
   /**
+   * Tier-aware composition inference.
+   * Uses the highest mention count among characters present in the scene
+   * to determine how many composition categories to compute.
+   *
+   * - Protagonist scenes (50+ mentions): full 10-category composition
+   * - Major scenes (20+): 8 categories (shot through transition)
+   * - Supporting scenes (10+): 6 categories (shot through movement)
+   * - Minor scenes (5+): 4 categories (shot through grouping)
+   * - Background-only scenes (0+): 2 categories (shot + angle only)
+   *
+   * @param scene - Current scene frame
+   * @param scenes - All scene frames
+   * @param sceneIndex - Index of current scene
+   * @param entityMentionCounts - Map of entity name -> mention count
+   * @returns CompositionResult with only the categories that the tier permits
+   */
+  inferTieredComposition(
+    scene: SceneFrame,
+    scenes: SceneFrame[],
+    sceneIndex: number,
+    entityMentionCounts: Record<string, number>,
+  ): CompositionResult {
+    // Find the highest mention count among characters present in this scene
+    let maxMentions = 0;
+    for (const char of scene.characters_present) {
+      const count = entityMentionCounts[char] ?? 0;
+      if (count > maxMentions) maxMentions = count;
+    }
+
+    // Get the full composition, then mask categories beyond the tier's depth
+    const full = this.inferComposition(scene, scenes, sceneIndex);
+    const allowedCategories = new Set<string>(getCompositionCategories(maxMentions));
+
+    const result = createCompositionResult();
+    for (const cat of COMPOSITION_CATEGORIES) {
+      if (allowedCategories.has(cat)) {
+        result[cat] = full[cat];
+      }
+      // Categories beyond the tier's depth stay as empty string (default)
+    }
+
+    return result;
+  }
+
+  /**
    * Convenience: infer and return joined glyph string.
    */
   getGlyphChain(scene: SceneFrame, scenes: SceneFrame[], sceneIndex: number): string {
     const result = this.inferComposition(scene, scenes, sceneIndex);
+    return getGlyphChainFromResult(result);
+  }
+
+  /**
+   * Tier-aware convenience: infer tiered composition and return joined glyph string.
+   */
+  getTieredGlyphChain(
+    scene: SceneFrame,
+    scenes: SceneFrame[],
+    sceneIndex: number,
+    entityMentionCounts: Record<string, number>,
+  ): string {
+    const result = this.inferTieredComposition(scene, scenes, sceneIndex, entityMentionCounts);
     return getGlyphChainFromResult(result);
   }
 }

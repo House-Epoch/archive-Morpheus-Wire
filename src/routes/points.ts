@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { eq, and, asc, isNull, inArray } from 'drizzle-orm';
+import { eq, and, asc, isNull, isNotNull, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
 import {
@@ -16,6 +16,7 @@ import {
 } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
 import { SCOPE_LABELS, type ProjectType } from '../types/scope-labels.js';
+import { chat } from '../api/grok.js';
 
 type PointEntityPresence = {
   id: string;
@@ -104,7 +105,64 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       .where(and(...conditions))
       .orderBy(asc(points.ordinal));
 
-    return reply.send({ success: true, data: sourcePoints });
+    // Batch-fetch entity presence for all returned points (prefer pointEntityPresence, fallback to pointCharacters)
+    const pointIds = sourcePoints.map((p) => p.id);
+
+    let presenceRows: Array<{ pointId: string; entityId: string; name: string; entityType: string; role: string | null }> = [];
+    if (pointIds.length > 0) {
+      presenceRows = await db
+        .select({
+          pointId: pointEntityPresence.pointId,
+          entityId: pointEntityPresence.entityId,
+          name: entities.name,
+          entityType: pointEntityPresence.entityType,
+          role: pointEntityPresence.role,
+        })
+        .from(pointEntityPresence)
+        .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
+        .where(inArray(pointEntityPresence.pointId, pointIds));
+
+      // Fallback to pointCharacters if no presence rows
+      if (presenceRows.length === 0) {
+        const charRows = await db
+          .select({
+            pointId: pointCharacters.pointId,
+            entityId: pointCharacters.entityId,
+            name: entities.name,
+            entityType: entities.entityType,
+            role: pointCharacters.role,
+          })
+          .from(pointCharacters)
+          .innerJoin(entities, eq(pointCharacters.entityId, entities.id))
+          .where(inArray(pointCharacters.pointId, pointIds));
+        presenceRows = charRows as typeof presenceRows;
+      }
+    }
+
+    // Deduplicate by (pointId, entityId) and group by point
+    const presenceByPoint = new Map<string, Map<string, typeof presenceRows[0]>>();
+    for (const row of presenceRows) {
+      let entityMap = presenceByPoint.get(row.pointId);
+      if (!entityMap) {
+        entityMap = new Map();
+        presenceByPoint.set(row.pointId, entityMap);
+      }
+      if (!entityMap.has(row.entityId)) {
+        entityMap.set(row.entityId, row);
+      }
+    }
+
+    const data = sourcePoints.map((pt) => ({
+      ...pt,
+      entityPresence: [...(presenceByPoint.get(pt.id)?.values() ?? [])].map((r) => ({
+        entityId: r.entityId,
+        name: r.name,
+        entityType: r.entityType,
+        role: r.role,
+      })),
+    }));
+
+    return reply.send({ success: true, data });
   });
 
   // GET /sources/:id/points/scene-beats — GP1 scenes with nested GP2 beats in a single query (fixes N+1)
@@ -129,17 +187,70 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       )).orderBy(asc(points.ordinal)),
     ]);
 
+    // Batch-fetch entity presence for all scenes + beats (prefer pointEntityPresence, fallback to pointCharacters)
+    const allIds = [...scenes.map((s) => s.id), ...beats.map((b) => b.id)];
+    let presenceRows: Array<{ pointId: string; entityId: string; name: string; entityType: string; role: string | null }> = [];
+    if (allIds.length > 0) {
+      presenceRows = await db
+        .select({
+          pointId: pointEntityPresence.pointId,
+          entityId: pointEntityPresence.entityId,
+          name: entities.name,
+          entityType: pointEntityPresence.entityType,
+          role: pointEntityPresence.role,
+        })
+        .from(pointEntityPresence)
+        .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
+        .where(inArray(pointEntityPresence.pointId, allIds));
+
+      if (presenceRows.length === 0) {
+        const charRows = await db
+          .select({
+            pointId: pointCharacters.pointId,
+            entityId: pointCharacters.entityId,
+            name: entities.name,
+            entityType: entities.entityType,
+            role: pointCharacters.role,
+          })
+          .from(pointCharacters)
+          .innerJoin(entities, eq(pointCharacters.entityId, entities.id))
+          .where(inArray(pointCharacters.pointId, allIds));
+        presenceRows = charRows as typeof presenceRows;
+      }
+    }
+
+    // Deduplicate by (pointId, entityId)
+    const presenceByPoint = new Map<string, Map<string, typeof presenceRows[0]>>();
+    for (const row of presenceRows) {
+      let entityMap = presenceByPoint.get(row.pointId);
+      if (!entityMap) {
+        entityMap = new Map();
+        presenceByPoint.set(row.pointId, entityMap);
+      }
+      if (!entityMap.has(row.entityId)) {
+        entityMap.set(row.entityId, row);
+      }
+    }
+
+    const toPresence = (id: string) =>
+      [...(presenceByPoint.get(id)?.values() ?? [])].map((r) => ({
+        entityId: r.entityId,
+        name: r.name,
+        entityType: r.entityType,
+        role: r.role,
+      }));
+
     // Group beats by parentId (GP1 scene id)
-    const beatsByScene = new Map<string, typeof beats>();
+    const beatsByScene = new Map<string, (typeof beats[0] & { entityPresence: ReturnType<typeof toPresence> })[]>();
     for (const beat of beats) {
       if (!beat.parentId) continue;
       const arr = beatsByScene.get(beat.parentId) ?? [];
-      arr.push(beat);
+      arr.push({ ...beat, entityPresence: toPresence(beat.id) });
       beatsByScene.set(beat.parentId, arr);
     }
 
     const result = scenes.map((scene) => ({
-      scene,
+      scene: { ...scene, entityPresence: toPresence(scene.id) },
       beats: beatsByScene.get(scene.id) ?? [],
     }));
 
@@ -672,4 +783,114 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       return reply.send({ success: true, data: enriched });
     }
   );
+
+  // POST /sources/:id/summarize-scope — parallel Grok summarization for a set of points
+  app.post<{
+    Params: { id: string }
+    Body: { pointIds: string[] }
+  }>('/sources/:id/summarize-scope', async (request, reply) => {
+    const sourceId = request.params.id;
+    const { pointIds } = request.body ?? {};
+
+    if (!Array.isArray(pointIds) || pointIds.length === 0) {
+      return reply.status(400).send({ success: false, error: 'pointIds array required' });
+    }
+
+    if (!(await verifySourceAccess(sourceId, request.jwtUser.id))) {
+      return reply.status(404).send({ success: false, error: 'Source not found' });
+    }
+
+    // Fetch the target points
+    const targetPoints = await db
+      .select({
+        id: points.id,
+        title: points.title,
+        breadcrumb: points.breadcrumb,
+        pointClass: points.pointClass,
+        coarseLevel: points.coarseLevel,
+        grainLevel: points.grainLevel,
+      })
+      .from(points)
+      .where(and(eq(points.sourceId, sourceId), inArray(points.id, pointIds)));
+
+    if (targetPoints.length === 0) {
+      return reply.send({ success: true, data: { summarized: 0 } });
+    }
+
+    // Recursive descendant fetch — builds full story graph for each target point
+    type PointNode = { id: string; title: string | null; summary: string | null; prose: string | null; ordinal: number | null; breadcrumb: string | null; children: PointNode[] };
+
+    async function fetchDescendants(parentId: string): Promise<PointNode[]> {
+      const rows = await db
+        .select({
+          id: points.id,
+          title: points.title,
+          summary: points.summary,
+          prose: points.prose,
+          ordinal: points.ordinal,
+          breadcrumb: points.breadcrumb,
+        })
+        .from(points)
+        .where(eq(points.parentId, parentId))
+        .orderBy(asc(points.ordinal));
+
+      return Promise.all(
+        rows.map(async (r) => ({
+          ...r,
+          children: await fetchDescendants(r.id),
+        })),
+      );
+    }
+
+    function renderTree(nodes: PointNode[], depth = 0): string {
+      const indent = '  '.repeat(depth);
+      return nodes.map((n, i) => {
+        const label = n.title ?? `Point ${i + 1}`;
+        const content = n.summary || n.prose?.slice(0, 400) || '';
+        const line = content ? `${indent}- ${label}: ${content}` : `${indent}- ${label}`;
+        if (n.children.length > 0) {
+          return `${line}\n${renderTree(n.children, depth + 1)}`;
+        }
+        return line;
+      }).join('\n');
+    }
+
+    const SYSTEM_PROMPT = `You are a narrative summarizer. Given the full descendant story graph of a story unit (acts contain scenes, scenes contain beats, etc.), write a concise 2-3 sentence summary that captures the key dramatic action, character dynamics, and story progression. Write in present tense. Be specific — name characters and actions. Do not include labels or prefixes.`;
+
+    const summarizeOne = async (tp: typeof targetPoints[0]): Promise<{ id: string; summary: string } | null> => {
+      const descendants = await fetchDescendants(tp.id);
+      if (descendants.length === 0) return null;
+
+      const tree = renderTree(descendants);
+      const userPrompt = `Summarize "${tp.title ?? 'Untitled'}" (${tp.breadcrumb ?? ''}) from its full story graph:\n\n${tree}`;
+
+      try {
+        const response = await chat(
+          [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: userPrompt },
+          ],
+          { temperature: 0.2, maxTokens: 200 },
+        );
+
+        const summary = response.content.trim();
+        if (summary) {
+          await db.update(points).set({ summary }).where(eq(points.id, tp.id));
+          return { id: tp.id, summary };
+        }
+      } catch (err) {
+        console.error(`Summarize failed for "${tp.title}": ${(err as Error).message}`);
+      }
+      return null;
+    };
+
+    // Fire all summarizations in parallel
+    const results = await Promise.allSettled(targetPoints.map(summarizeOne));
+    const summaries = results
+      .filter((r): r is PromiseFulfilledResult<{ id: string; summary: string } | null> => r.status === 'fulfilled')
+      .map(r => r.value)
+      .filter(Boolean) as Array<{ id: string; summary: string }>;
+
+    return reply.send({ success: true, data: { summarized: summaries.length, summaries } });
+  });
 }

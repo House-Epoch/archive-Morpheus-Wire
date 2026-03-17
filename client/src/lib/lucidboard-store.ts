@@ -17,6 +17,46 @@ import React, {
 } from 'react';
 import type { TimelineCard, CardGenStatus } from './lucidboard-types';
 
+// ── Continuity sweep types (mirrors backend) ────────────────────────────────
+
+export interface ContinuityIssue {
+  type: 'remove' | 'alter' | 'missing' | 'extra' | 'spelling';
+  description: string;
+  severity: 'low' | 'medium' | 'high';
+  entity?: string;
+  linkedFrames: string[];
+}
+
+export interface BeatContinuityReport {
+  beatShotId: string;
+  pointId: string;
+  breadcrumb: string;
+  label: string;
+  imageUrl: string;
+  isaacDescription: string;
+  beatText: string;
+  issues: ContinuityIssue[];
+  score: number;
+  matchRatio: number;
+}
+
+export interface ContinuitySweepResult {
+  sourceId: string;
+  totalFrames: number;
+  analyzedFrames: number;
+  issues: ContinuityIssue[];
+  reports: BeatContinuityReport[];
+  summary: {
+    removes: number;
+    alters: number;
+    missing: number;
+    extra: number;
+    spelling: number;
+    avgScore: number;
+    avgMatchRatio: number;
+  };
+}
+
 // ── Utility ────────────────────────────────────────────────────────────────
 
 /** Tailwind class concatenation utility. */
@@ -44,6 +84,8 @@ export interface LucidboardState {
   timelineZoom: number;
   /** Draft = PImage fast NL, Build = nano banana + entity refs */
   boardMode: BoardMode;
+  /** When true, plain clicks on timeline clips toggle multi-select */
+  multiSelectMode: boolean;
   // Scroll ref is held as a plain ref — not in reducer state
 }
 
@@ -60,6 +102,7 @@ const initialState: LucidboardState = {
   playheadPosition: 0,
   timelineZoom: 1.0,
   boardMode: 'draft' as BoardMode,
+  multiSelectMode: false,
 };
 
 // ── Actions ────────────────────────────────────────────────────────────────
@@ -85,7 +128,8 @@ type Action =
   | { type: 'CYCLE_LOOP_MODE' }
   | { type: 'SET_PLAYHEAD_POSITION'; pos: number }
   | { type: 'SET_TIMELINE_ZOOM'; zoom: number }
-  | { type: 'SET_BOARD_MODE'; mode: BoardMode };
+  | { type: 'SET_BOARD_MODE'; mode: BoardMode }
+  | { type: 'SET_MULTI_SELECT_MODE'; enabled: boolean };
 
 // ── Reducer ────────────────────────────────────────────────────────────────
 
@@ -226,6 +270,9 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
     case 'SET_BOARD_MODE':
       return { ...state, boardMode: action.mode };
 
+    case 'SET_MULTI_SELECT_MODE':
+      return { ...state, multiSelectMode: action.enabled };
+
     default:
       return state;
   }
@@ -247,6 +294,8 @@ interface LucidboardContextValue {
    */
   onCardClickRef: React.MutableRefObject<((card: TimelineCard) => void) | null>;
   onSelectionChangeRef: React.MutableRefObject<((selectedIds: string[]) => void) | null>;
+  /** Persisted continuity sweep result — survives panel open/close. */
+  continuityResultRef: React.MutableRefObject<ContinuitySweepResult | null>;
 }
 
 const LucidboardContext = createContext<LucidboardContextValue | null>(null);
@@ -259,11 +308,12 @@ export function LucidboardProvider({ children }: { children: ReactNode }) {
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const onCardClickRef = useRef<((card: TimelineCard) => void) | null>(null);
   const onSelectionChangeRef = useRef<((selectedIds: string[]) => void) | null>(null);
+  const continuityResultRef = useRef<ContinuitySweepResult | null>(null);
 
   // Keep stateRef in sync — runs synchronously after every render
   stateRef.current = state;
 
-  const value: LucidboardContextValue = { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef };
+  const value: LucidboardContextValue = { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef, continuityResultRef };
 
   return React.createElement(LucidboardContext.Provider, { value }, children);
 }
@@ -277,7 +327,7 @@ export function LucidboardProvider({ children }: { children: ReactNode }) {
 export function useLucidboard() {
   const ctx = useContext(LucidboardContext);
   if (!ctx) throw new Error('useLucidboard must be used within <LucidboardProvider>');
-  const { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef } = ctx;
+  const { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef, continuityResultRef } = ctx;
 
   // ── Stable action creators ─────────────────────────────────────────────
 
@@ -357,6 +407,10 @@ export function useLucidboard() {
     (mode: BoardMode) => dispatch({ type: 'SET_BOARD_MODE', mode }),
     [dispatch]
   );
+  const setMultiSelectMode = useCallback(
+    (enabled: boolean) => dispatch({ type: 'SET_MULTI_SELECT_MODE', enabled }),
+    [dispatch]
+  );
   const setTimelineScrollRef = useCallback(
     (ref: RefObject<HTMLDivElement | null>) => {
       // Assign the external ref's current into our internal ref
@@ -377,6 +431,18 @@ export function useLucidboard() {
       onSelectionChangeRef.current = fn;
     },
     [onSelectionChangeRef]
+  );
+
+  const setContinuityResult = useCallback(
+    (result: ContinuitySweepResult | null) => {
+      continuityResultRef.current = result;
+    },
+    [continuityResultRef]
+  );
+
+  const getContinuityResult = useCallback(
+    (): ContinuitySweepResult | null => continuityResultRef.current,
+    [continuityResultRef]
   );
 
   return {
@@ -407,11 +473,14 @@ export function useLucidboard() {
     setPlayheadPosition,
     setTimelineZoom,
     setBoardMode,
+    setMultiSelectMode,
     setTimelineScrollRef,
     setOnCardClick,
     onCardClickRef,
     setOnSelectionChange,
     onSelectionChangeRef,
+    setContinuityResult,
+    getContinuityResult,
     dispatch,
   };
 }

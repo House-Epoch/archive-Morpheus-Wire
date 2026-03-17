@@ -1,10 +1,20 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { useLucidboard } from '../../lib/lucidboard-store';
 import type { FormatConfig, TimelineCard } from '../../lib/lucidboard-types';
-import { PromptEditor } from './prompt-editor';
+import { ContinuityTable } from './continuity-table';
 import { ImageViewer } from './image-viewer';
 import { PlaybackControls } from './playback-controls';
-import { MousePointerClick, GripVertical, ExternalLink } from 'lucide-react';
+import {
+  MousePointerClick, GripVertical, ExternalLink, ImageIcon,
+  MapPin, Users, Package, Clapperboard,
+} from 'lucide-react';
+
+// Entity type colors — matches ProjectInit pattern
+const ENTITY_TYPE_COLORS: Record<string, { bg: string; border: string; text: string }> = {
+  character: { bg: 'bg-green-500/10', border: 'border-green-500/40', text: 'text-green-400' },
+  location:  { bg: 'bg-orange-500/10', border: 'border-orange-500/40', text: 'text-orange-400' },
+  prop:      { bg: 'bg-yellow-500/10', border: 'border-yellow-500/40', text: 'text-yellow-400' },
+};
 
 interface DetailPanelProps {
   projectId: string;
@@ -14,7 +24,12 @@ interface DetailPanelProps {
 }
 
 export function DetailPanel({ projectId, config, onCardClick }: DetailPanelProps) {
-  const { lucidboardCards, lucidboardSelectedId } = useLucidboard();
+  const {
+    lucidboardCards,
+    lucidboardSelectedId,
+    lucidboardSelectedIds,
+    setLucidboardSelectedId,
+  } = useLucidboard();
   const containerRef = useRef<HTMLDivElement>(null);
   const [leftPercent, setLeftPercent] = useState(50);
   const isDragging = useRef(false);
@@ -45,7 +60,15 @@ export function DetailPanel({ projectId, config, onCardClick }: DetailPanelProps
   }, []);
 
   const selectedCard = lucidboardCards.find((c) => c.id === lucidboardSelectedId);
+  const multiSelected = lucidboardSelectedIds.length > 1;
 
+  // Get all selected cards for grid view
+  const selectedCards = useMemo(() => {
+    if (!multiSelected) return [];
+    return lucidboardCards.filter((c) => lucidboardSelectedIds.includes(c.id));
+  }, [lucidboardCards, lucidboardSelectedIds, multiSelected]);
+
+  // No selection
   if (!selectedCard) {
     return (
       <div className="h-full relative flex items-center justify-center text-muted-foreground">
@@ -60,6 +83,82 @@ export function DetailPanel({ projectId, config, onCardClick }: DetailPanelProps
     );
   }
 
+  // ── Multi-select: Grid view ──────────────────────────────────────────
+  if (multiSelected) {
+    return (
+      <div className="h-full flex flex-col overflow-hidden">
+        {/* Grid header */}
+        <div className="shrink-0 flex items-center gap-2 px-4 py-2 border-b border-zinc-800">
+          <Clapperboard className="h-3.5 w-3.5 text-cyan-400" />
+          <span className="text-xs font-medium text-zinc-200">
+            {selectedCards.length} frames selected
+          </span>
+        </div>
+
+        {/* Grid */}
+        <div className="flex-1 overflow-y-auto p-3">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2">
+            {selectedCards.map((card) => (
+              <button
+                key={card.id}
+                onClick={() => setLucidboardSelectedId(card.id)}
+                className={`group relative rounded-lg overflow-hidden border-2 transition-all ${
+                  card.id === lucidboardSelectedId
+                    ? 'border-[#39FF14] shadow-[0_0_8px_rgba(57,255,20,0.2)]'
+                    : 'border-zinc-700/50 hover:border-zinc-500'
+                }`}
+              >
+                {card.imageUrl ? (
+                  <img
+                    src={card.imageUrl}
+                    alt={card.label}
+                    className="w-full aspect-video object-cover"
+                  />
+                ) : (
+                  <div className="w-full aspect-video bg-zinc-900 flex items-center justify-center">
+                    <ImageIcon className="h-6 w-6 text-zinc-700" />
+                  </div>
+                )}
+                {/* Label overlay */}
+                <div className="absolute bottom-0 left-0 right-0 px-2 py-1 bg-gradient-to-t from-black/80 to-transparent">
+                  <span className="text-[10px] text-zinc-300 font-medium truncate block">
+                    {card.label}
+                  </span>
+                  {card.location && (
+                    <span className="text-[9px] text-zinc-500 truncate block">
+                      {card.location}
+                    </span>
+                  )}
+                </div>
+                {/* Entity dots */}
+                {card.characters.length > 0 && (
+                  <div className="absolute top-1 right-1 flex gap-0.5">
+                    {card.characters.slice(0, 3).map((ch, i) => (
+                      <span
+                        key={i}
+                        className="w-2 h-2 rounded-full bg-green-500/60"
+                        title={ch}
+                      />
+                    ))}
+                    {card.characters.length > 3 && (
+                      <span className="text-[8px] text-green-400">+{card.characters.length - 3}</span>
+                    )}
+                  </div>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Playback controls */}
+        <div className="shrink-0 flex items-center gap-2 px-3 py-1.5 bg-black/60 backdrop-blur-sm border-t border-zinc-800">
+          <PlaybackControls />
+        </div>
+      </div>
+    );
+  }
+
+  // ── Single selection: continuity + image viewer ────────────────────────
   return (
     <div
       ref={containerRef}
@@ -67,12 +166,72 @@ export function DetailPanel({ projectId, config, onCardClick }: DetailPanelProps
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
-      {/* Left: Prompt Editor */}
+      {/* Left: Continuity Table + Media Manager */}
       <div
-        className="min-w-[200px] border-r border-border overflow-y-auto"
+        className="min-w-[200px] border-r border-border overflow-y-auto flex flex-col"
         style={{ width: `${leftPercent}%` }}
       >
-        <PromptEditor card={selectedCard} projectId={projectId} config={config} />
+        <ContinuityTable card={selectedCard} />
+
+        {/* Media Manager — entity presence */}
+        <div className="border-t border-zinc-800 p-3 space-y-2">
+          <span className="text-[9px] font-semibold text-zinc-500 uppercase tracking-wider">
+            Present Entities
+          </span>
+
+          {/* Location — every beat must have one */}
+          <div className="flex items-center gap-1.5">
+            <MapPin className={`h-3 w-3 ${ENTITY_TYPE_COLORS.location.text}`} />
+            <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${ENTITY_TYPE_COLORS.location.bg} ${ENTITY_TYPE_COLORS.location.border} ${ENTITY_TYPE_COLORS.location.text}`}>
+              {selectedCard.location || selectedCard.groupLabel || 'Unknown Location'}
+            </span>
+          </div>
+
+          {/* Characters */}
+          {selectedCard.characters.length > 0 && (
+            <div className="space-y-1">
+              <div className="flex items-center gap-1">
+                <Users className={`h-3 w-3 ${ENTITY_TYPE_COLORS.character.text}`} />
+                <span className="text-[9px] text-zinc-500">Characters</span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {selectedCard.characters.map((ch, i) => (
+                  <span
+                    key={i}
+                    className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${ENTITY_TYPE_COLORS.character.bg} ${ENTITY_TYPE_COLORS.character.border} ${ENTITY_TYPE_COLORS.character.text}`}
+                  >
+                    {ch}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Props */}
+          {selectedCard.props && selectedCard.props.length > 0 && (
+            <div className="space-y-1">
+              <div className="flex items-center gap-1">
+                <Package className={`h-3 w-3 ${ENTITY_TYPE_COLORS.prop.text}`} />
+                <span className="text-[9px] text-zinc-500">Props</span>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {selectedCard.props.map((p, i) => (
+                  <span
+                    key={i}
+                    className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${ENTITY_TYPE_COLORS.prop.bg} ${ENTITY_TYPE_COLORS.prop.border} ${ENTITY_TYPE_COLORS.prop.text}`}
+                  >
+                    {p}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* No entities */}
+          {selectedCard.characters.length === 0 && (!selectedCard.props || selectedCard.props.length === 0) && (
+            <p className="text-[10px] text-zinc-600 italic">No characters or props tagged</p>
+          )}
+        </div>
       </div>
 
       {/* Drag handle */}

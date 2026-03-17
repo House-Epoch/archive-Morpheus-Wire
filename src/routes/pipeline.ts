@@ -60,7 +60,7 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
 
   // POST /sources/:id/rerun — selective stage re-run
   const rerunSchema = z.object({
-    stages: z.array(z.enum(['extract', 'enrich', 'points', 'world', 'threads', 'glyphs', 'images', 'all'])).min(1),
+    stages: z.array(z.enum(['extract', 'enrich', 'points', 'world', 'threads', 'glyphs', 'images', 'summarize', 'all'])).min(1),
     force: z.boolean().optional(),
   });
 
