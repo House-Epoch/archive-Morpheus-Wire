@@ -1,0 +1,1 @@
+ALTER TABLE "point_entity_presence" ADD COLUMN "origin" varchar(50) DEFAULT 'pipeline' NOT NULL;

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
 import {
@@ -10,6 +10,11 @@ import {
   entityGlyphs,
   entityRelationships,
   entityImages,
+  pointEntityPresence,
+  pointCharacters,
+  narrativeThreads,
+  threadPoints,
+  points,
   sources,
   projects,
 } from '../db/schema.js';
@@ -170,6 +175,99 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       .returning();
 
     return reply.send({ success: true, data: updated });
+  });
+
+  // GET /entities/:id/points — all points where this entity has presence tags
+  app.get<{ Params: { id: string } }>('/entities/:id/points', async (request, reply) => {
+    const { id } = request.params;
+
+    const [entity] = await db.select().from(entities).where(eq(entities.id, id)).limit(1);
+    if (!entity) return reply.status(404).send({ success: false, error: 'Entity not found' });
+    if (!(await verifySourceAccess(entity.sourceId, request.jwtUser.id))) {
+      return reply.status(404).send({ success: false, error: 'Entity not found' });
+    }
+
+    const rows = await db
+      .select({
+        presenceId: pointEntityPresence.id,
+        role: pointEntityPresence.role,
+        entityType: pointEntityPresence.entityType,
+        point: points,
+      })
+      .from(pointEntityPresence)
+      .innerJoin(points, eq(pointEntityPresence.pointId, points.id))
+      .where(eq(pointEntityPresence.entityId, id));
+
+    return reply.send({ success: true, data: rows });
+  });
+
+  // GET /entities/:id/context — narrative context for a selected entity
+  app.get<{ Params: { id: string } }>('/entities/:id/context', async (request, reply) => {
+    const { id } = request.params;
+
+    const [entity] = await db.select().from(entities).where(eq(entities.id, id)).limit(1);
+    if (!entity) return reply.status(404).send({ success: false, error: 'Entity not found' });
+    if (!(await verifySourceAccess(entity.sourceId, request.jwtUser.id))) {
+      return reply.status(404).send({ success: false, error: 'Entity not found' });
+    }
+
+    // Build fields record
+    const fields = await db.select().from(entityFields).where(eq(entityFields.entityId, id));
+    const fieldsRecord: Record<string, string> = {};
+    for (const f of fields) {
+      if (f.fieldName && f.fieldValue) fieldsRecord[f.fieldName] = f.fieldValue;
+    }
+
+    // Gather point IDs from both presence systems
+    const [presencePoints, charPoints] = await Promise.all([
+      db
+        .select({ pointId: pointEntityPresence.pointId })
+        .from(pointEntityPresence)
+        .where(eq(pointEntityPresence.entityId, id)),
+      db
+        .select({ pointId: pointCharacters.pointId })
+        .from(pointCharacters)
+        .where(eq(pointCharacters.entityId, id)),
+    ]);
+
+    const allPointIds = [
+      ...new Set([...presencePoints.map((r) => r.pointId), ...charPoints.map((r) => r.pointId)]),
+    ];
+
+    // Distinct narrative threads that include any of those points
+    let threadRows: {
+      id: string;
+      name: string;
+      color: string | null;
+      narrativeType: string | null;
+      isMainPlot: boolean | null;
+    }[] = [];
+    if (allPointIds.length > 0) {
+      threadRows = await db
+        .selectDistinct({
+          id: narrativeThreads.id,
+          name: narrativeThreads.name,
+          color: narrativeThreads.color,
+          narrativeType: narrativeThreads.narrativeType,
+          isMainPlot: narrativeThreads.isMainPlot,
+        })
+        .from(threadPoints)
+        .innerJoin(narrativeThreads, eq(threadPoints.threadId, narrativeThreads.id))
+        .where(inArray(threadPoints.pointId, allPointIds));
+    }
+
+    return reply.send({
+      success: true,
+      data: {
+        entity: {
+          id: entity.id,
+          name: entity.name,
+          entityType: entity.entityType,
+          fields: fieldsRecord,
+        },
+        threads: threadRows,
+      },
+    });
   });
 
   // DELETE /entities/:id

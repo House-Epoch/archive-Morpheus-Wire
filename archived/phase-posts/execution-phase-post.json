@@ -1,0 +1,12 @@
+{
+  "phaseId": "execute",
+  "status": "pending",
+  "agent": null,
+  "supportingAgents": [],
+  "tasks": [],
+  "buildStatus": null,
+  "testResults": null,
+  "playwrightDemo": null,
+  "userDecisions": [],
+  "gate": null
+}

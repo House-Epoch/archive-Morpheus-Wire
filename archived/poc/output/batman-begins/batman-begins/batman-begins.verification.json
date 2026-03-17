@@ -1,0 +1,367 @@
+{
+  "mergeList": [
+    {
+      "from": "Young\nBruce",
+      "to": "Young Bruce",
+      "confidence": 1
+    },
+    {
+      "from": "The\nEnormous Man",
+      "to": "The Enormous Man",
+      "confidence": 1
+    },
+    {
+      "from": "Leagues of Shadows",
+      "to": "League of Shadows",
+      "confidence": 0.95
+    },
+    {
+      "from": "League\nof Shadows",
+      "to": "League of Shadows",
+      "confidence": 1
+    },
+    {
+      "from": "But Master Wayne",
+      "to": "Master Wayne",
+      "confidence": 1
+    },
+    {
+      "from": "As Gotham",
+      "to": "Gotham",
+      "confidence": 1
+    },
+    {
+      "from": "Starring",
+      "to": "Staring",
+      "confidence": 0.95
+    },
+    {
+      "from": "The Ninja",
+      "to": "The Ninjas",
+      "confidence": 1
+    },
+    {
+      "from": "The\nNinja",
+      "to": "The Ninjas",
+      "confidence": 0.95
+    },
+    {
+      "from": "The\nBusinessman",
+      "to": "The Businessman",
+      "confidence": 1
+    },
+    {
+      "from": "Judge\nPhelan",
+      "to": "Judge Phelan",
+      "confidence": 1
+    },
+    {
+      "from": "The\nDriver",
+      "to": "The Driver",
+      "confidence": 1
+    },
+    {
+      "from": "Batmen",
+      "to": "Batman",
+      "confidence": 0.95
+    },
+    {
+      "from": "Jumpy\nThug",
+      "to": "Jumpy Thug",
+      "confidence": 1
+    },
+    {
+      "from": "Commissioner\nLoeb",
+      "to": "Commissioner Loeb",
+      "confidence": 1
+    },
+    {
+      "from": "Is Sergeant Gordon",
+      "to": "Sergeant Gordon",
+      "confidence": 1
+    },
+    {
+      "from": "Get Crane",
+      "to": "Crane",
+      "confidence": 1
+    },
+    {
+      "from": "Rachel\nand Gordon",
+      "to": "Rachel and Gordon",
+      "confidence": 1
+    },
+    {
+      "from": "The\nBatmobile",
+      "to": "The Batmobile",
+      "confidence": 1
+    },
+    {
+      "from": "Two Cop Cars",
+      "to": "Cop Cars",
+      "confidence": 0.95
+    },
+    {
+      "from": "Cop\nCars",
+      "to": "Cop Cars",
+      "confidence": 1
+    },
+    {
+      "from": "In the Asian Man",
+      "to": "The Asian Man",
+      "confidence": 0.95
+    }
+  ],
+  "blockList": [
+    {
+      "termA": "The Man",
+      "termB": "The\nMan",
+      "reason": "The contexts for TERM A include two distinct scenes: one featuring 'The Man' as Henri Ducard (powerfully-built, in a suit, in a prison cell) and others as the mugger in the alley killing the Waynes. TERM B contexts match only the mugger scene. These are different characters in different scenes, both temporarily labeled 'The Man'."
+    },
+    {
+      "termA": "The Man",
+      "termB": "The Men",
+      "reason": "'The Man' (singular) refers to distinct individuals like Ducard/Ra's in prison or the alley mugger, while 'The Men' (plural) refers to Ra's Al Ghul's followers setting fire to drapes in a separate scene."
+    },
+    {
+      "termA": "The Child",
+      "termB": "The Third",
+      "reason": "'The Child' refers to young children encountered by Bruce Wayne in the Himalayas and Africa, while 'The Third' (or 'the Third Thug') refers to one of the thugs at the docks and Arkham Asylum; entirely distinct characters in separate scenes."
+    },
+    {
+      "termA": "The Thugs",
+      "termB": "Other Thugs",
+      "reason": "'The Thugs' refers to a specific group of thugs in various scenes (e.g., unloading at docks, with Crane), while 'Other Thugs' explicitly distinguishes additional thugs reacting to a scream in the docks chase, indicating separate subgroups."
+    },
+    {
+      "termA": "Two Cop Cars",
+      "termB": "The Cop Car",
+      "reason": "'Two Cop Cars' refers to two police cars joining a street/freeway pursuit, hitting spike strips, and one spinning out from jet wash. 'The Cop Car' refers to a single cop car blocking an alley earlier, which the Batmobile smashes over and crushes. These are distinct vehicles in separate chase segments."
+    },
+    {
+      "termA": "Breath",
+      "termB": "Breathe",
+      "reason": "'Breath' is used as a noun (e.g., 'catching his breath'), while 'Breathe' is used as a verb or verb form (e.g., 'Breathes', 'breathed', 'breathe'). These are grammatically and semantically distinct English words, not misspellings or variants of the same entity."
+    }
+  ],
+  "reviewList": [],
+  "verified": [
+    {
+      "termA": "Young Bruce",
+      "termB": "Young\nBruce",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both 'Young Bruce' terms refer to the same child character, Bruce Wayne aged 8, in overlapping scenes (e.g., with Gordon, Loeb, parents, funeral) from the same screenplay.",
+      "canonicalForm": "Young Bruce"
+    },
+    {
+      "termA": "The\nEnormous Man",
+      "termB": "The Enormous Man",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms refer to the identical character in the same continuous scene: the enormous prisoner introduced as 'an ENORMOUS MAN' who smashes Wayne's plate, speaks with broken English, punches him, and swings again. Contexts overlap exactly.",
+      "canonicalForm": "The Enormous Man"
+    },
+    {
+      "termA": "The Man",
+      "termB": "The\nMan",
+      "verdict": "different-entity",
+      "confidence": 1,
+      "reasoning": "The contexts for TERM A include two distinct scenes: one featuring 'The Man' as Henri Ducard (powerfully-built, in a suit, in a prison cell) and others as the mugger in the alley killing the Waynes. TERM B contexts match only the mugger scene. These are different characters in different scenes, both temporarily labeled 'The Man'."
+    },
+    {
+      "termA": "The Man",
+      "termB": "The Men",
+      "verdict": "different-entity",
+      "confidence": 1,
+      "reasoning": "'The Man' (singular) refers to distinct individuals like Ducard/Ra's in prison or the alley mugger, while 'The Men' (plural) refers to Ra's Al Ghul's followers setting fire to drapes in a separate scene."
+    },
+    {
+      "termA": "League of Shadows",
+      "termB": "Leagues of Shadows",
+      "verdict": "same-entity",
+      "confidence": 0.95,
+      "reasoning": "Both terms refer to the same organization led by Ra's Al Ghul in the Batman Begins screenplay; 'Leagues' is a likely pluralization error or variant of the standard singular 'League of Shadows', which appears consistently elsewhere.",
+      "canonicalForm": "League of Shadows"
+    },
+    {
+      "termA": "League of Shadows",
+      "termB": "League\nof Shadows",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms refer to the identical organization led by Ra's Al Ghul in the Batman Begins screenplay; the line break in TERM B is a formatting artifact from PDF/text extraction, not a substantive difference.",
+      "canonicalForm": "League of Shadows"
+    },
+    {
+      "termA": "Master Wayne",
+      "termB": "But Master Wayne",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms refer to the identical dialogue instance where Alfred addresses Bruce Wayne as 'Master Wayne' ('But Master Wayne, the guests will be arriving'). 'But Master Wayne' is simply the full excerpt including the sentence-starting 'But'; the core entity 'Master Wayne' is the same form of address.",
+      "canonicalForm": "Master Wayne"
+    },
+    {
+      "termA": "The Child",
+      "termB": "The Third",
+      "verdict": "different-entity",
+      "confidence": 1,
+      "reasoning": "'The Child' refers to young children encountered by Bruce Wayne in the Himalayas and Africa, while 'The Third' (or 'the Third Thug') refers to one of the thugs at the docks and Arkham Asylum; entirely distinct characters in separate scenes."
+    },
+    {
+      "termA": "As Gotham",
+      "termB": "Can Gotham",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both 'As Gotham' and 'Can Gotham' are partial phrases directly referring to the same city, Gotham, in the Batman Begins screenplay contexts, describing its favored son, starvation, and potential salvation.",
+      "canonicalForm": "Gotham"
+    },
+    {
+      "termA": "Staring",
+      "termB": "Starring",
+      "verdict": "same-entity",
+      "confidence": 0.95,
+      "reasoning": "Both terms describe characters looking intently ('staring' at someone or something). 'Starring' in TERM B context ('Starring across: FOG HANGS') is a clear misspelling of 'staring', as 'starring' (featuring actors) makes no narrative sense in a screenplay action line.",
+      "canonicalForm": "Staring"
+    },
+    {
+      "termA": "The Ninjas",
+      "termB": "The Ninja",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "The contexts are identical except for minor formatting splits like 'The Ninja s' vs 'The Ninjas', clearly referring to the same plural group of ninjas moving in unison, with slashed sleeves, and later hoisting an emitter. Difference is artifactual.",
+      "canonicalForm": "The Ninjas"
+    },
+    {
+      "termA": "The Ninjas",
+      "termB": "The\nNinja",
+      "verdict": "same-entity",
+      "confidence": 0.95,
+      "reasoning": "Both terms refer to the same group of League of Shadows ninja warriors; contexts overlap on training hall scenes (identical ninjas, Ducard disguised) and Arkham emitter transport (Ninjas/Ninja-SWATs hoisting/moving emitter). 'The Ninja' singular used philosophically and for the disguised group, but denotes the same entities as plural 'The Ninjas'.",
+      "canonicalForm": "The Ninjas"
+    },
+    {
+      "termA": "The\nBusinessman",
+      "termB": "The Businessman",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms refer to the identical unnamed character in the same continuous scene involving a collision, wallet theft, and return, with identical actions and descriptions across overlapping contexts.",
+      "canonicalForm": "The Businessman"
+    },
+    {
+      "termA": "Judge Phelan",
+      "termB": "Judge\nPhelan",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms are identical ('Judge Phelan') and contexts describe the same corrupt judge associated with Falcone, Wayne Industries board, and city officials.",
+      "canonicalForm": "Judge Phelan"
+    },
+    {
+      "termA": "The Driver",
+      "termB": "The\nDriver",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms 'The Driver' (capitalized) consistently refer to the same character: the chauffeur/driver of Judge Phelan's limo across the provided contexts [1] and [2] in TERM A and the identical scene in TERM B. The lowercase 'the driver side' in TERM A [3] describes a car side, not the person, and does not match the capitalized term.",
+      "canonicalForm": "The Driver"
+    },
+    {
+      "termA": "Batman",
+      "termB": "Batmen",
+      "verdict": "same-entity",
+      "confidence": 0.95,
+      "reasoning": "'Batmen' appears in a scene describing the singular Batman hallucinating and reeling from toxin, matching prior 'Batman' actions; likely a transcription/OCR misspelling of the plural form for the same character.",
+      "canonicalForm": "Batman"
+    },
+    {
+      "termA": "The Thugs",
+      "termB": "Other Thugs",
+      "verdict": "different-entity",
+      "confidence": 0.95,
+      "reasoning": "'The Thugs' refers to a specific group of thugs in various scenes (e.g., unloading at docks, with Crane), while 'Other Thugs' explicitly distinguishes additional thugs reacting to a scream in the docks chase, indicating separate subgroups."
+    },
+    {
+      "termA": "Jumpy Thug",
+      "termB": "Jumpy\nThug",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms refer to the identical thug character in the screenplay who sees another thug disappear, fires blindly at shadows, yells 'WHERE ARE YOU?!', and screams as Batman engulfs him. Contexts overlap and describe the same sequence of actions.",
+      "canonicalForm": "Jumpy Thug"
+    },
+    {
+      "termA": "Commissioner Loeb",
+      "termB": "Commissioner\nLoeb",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms are identical ('Commissioner Loeb') and used in the same screenplay context to refer to the same character, as evidenced by Gordon mentioning Loeb's actions regarding a task force and promotion.",
+      "canonicalForm": "Commissioner Loeb"
+    },
+    {
+      "termA": "Sergeant Gordon",
+      "termB": "Is Sergeant Gordon",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms refer to the same character, Sergeant Gordon (James Gordon), in identical contexts: one as a direct address ('Sergeant Gordon?') and the other in the question 'Is Sergeant Gordon your friend?'. The 'Is' in TERM B is the interrogative verb, not part of the entity name; the core referent is identical.",
+      "canonicalForm": "Sergeant Gordon"
+    },
+    {
+      "termA": "Get Crane",
+      "termB": "But Crane",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both 'Get Crane' (Rachel's instruction to summon Dr. Jonathan Crane) and 'But Crane' (action line describing Dr. Jonathan Crane during interrogation) refer to the same character, Dr. Jonathan Crane, the head psychiatrist at Arkham Asylum.",
+      "canonicalForm": "Crane"
+    },
+    {
+      "termA": "Rachel\nand Gordon",
+      "termB": "Rachel and Gordon",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms refer to the identical pair of characters, Rachel and Gordon, appearing together in proximate scenes of the screenplay (Batman attic shadow and Crane horse chase). The line break in TERM A is screenplay formatting, not a substantive difference.",
+      "canonicalForm": "Rachel and Gordon"
+    },
+    {
+      "termA": "The Batmobile",
+      "termB": "The\nBatmobile",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms are spelled identically ('The Batmobile') and refer to the exact same vehicle in continuous scenes from the same screenplay, with matching actions, descriptions (matte-black stealth car), and context (Batman driving during chase).",
+      "canonicalForm": "The Batmobile"
+    },
+    {
+      "termA": "Two Cop Cars",
+      "termB": "The Cop Cars",
+      "verdict": "same-entity",
+      "confidence": 0.95,
+      "reasoning": "Both terms refer to the same two police cars pursuing the Batmobile in the continuous chase sequence across surface streets and freeway; 'The Cop Cars' is an anaphoric reference to the previously introduced 'Two Cop Cars', which continue despite damage.",
+      "canonicalForm": "Cop Cars"
+    },
+    {
+      "termA": "Two Cop Cars",
+      "termB": "The Cop Car",
+      "verdict": "different-entity",
+      "confidence": 1,
+      "reasoning": "'Two Cop Cars' refers to two police cars joining a street/freeway pursuit, hitting spike strips, and one spinning out from jet wash. 'The Cop Car' refers to a single cop car blocking an alley earlier, which the Batmobile smashes over and crushes. These are distinct vehicles in separate chase segments."
+    },
+    {
+      "termA": "Cop Cars",
+      "termB": "Cop\nCars",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms are identical ('Cop Cars') and used interchangeably in overlapping contexts from the same screenplay scene to refer to the police cars pursuing the Batmobile.",
+      "canonicalForm": "Cop Cars"
+    },
+    {
+      "termA": "Breath",
+      "termB": "Breathe",
+      "verdict": "different-entity",
+      "confidence": 1,
+      "reasoning": "'Breath' is used as a noun (e.g., 'catching his breath'), while 'Breathe' is used as a verb or verb form (e.g., 'Breathes', 'breathed', 'breathe'). These are grammatically and semantically distinct English words, not misspellings or variants of the same entity."
+    },
+    {
+      "termA": "In the Asian Man",
+      "termB": "The Asian Man",
+      "verdict": "same-entity",
+      "confidence": 0.95,
+      "reasoning": "Both terms appear in the identical scene describing the same character: an Asian man in his fifties with a blue poppy in his buttonhole, introduced as Mr. Al Ghul, who nods. 'In the Asian Man' is a likely transcription error or variant for 'In the Asian Man's,' referring to the same entity as 'The Asian Man.'",
+      "canonicalForm": "The Asian Man"
+    }
+  ]
+}

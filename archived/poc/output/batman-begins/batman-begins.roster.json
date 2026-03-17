@@ -1,0 +1,1494 @@
+{
+  "roster": [
+    {
+      "name": "Wayne",
+      "mentionCount": 332,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "332 mentions, 1 form(s)"
+    },
+    {
+      "name": "Batman",
+      "mentionCount": 158,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "158 mentions, 1 form(s)"
+    },
+    {
+      "name": "Rachel",
+      "mentionCount": 151,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "151 mentions, 1 form(s)"
+    },
+    {
+      "name": "Bruce",
+      "mentionCount": 130,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "130 mentions, 1 form(s)"
+    },
+    {
+      "name": "Gordon",
+      "mentionCount": 104,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "104 mentions, 1 form(s)"
+    },
+    {
+      "name": "Ducard",
+      "mentionCount": 89,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "89 mentions, 1 form(s)"
+    },
+    {
+      "name": "Alfred",
+      "mentionCount": 87,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "87 mentions, 1 form(s)"
+    },
+    {
+      "name": "Crane",
+      "mentionCount": 76,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "76 mentions, 1 form(s)"
+    },
+    {
+      "name": "Ra",
+      "mentionCount": 69,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "69 mentions, 1 form(s)"
+    },
+    {
+      "name": "Falcone",
+      "mentionCount": 60,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "60 mentions, 1 form(s)"
+    },
+    {
+      "name": "Young Bruce",
+      "mentionCount": 58,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "58 mentions, 1 form(s)"
+    },
+    {
+      "name": "Fox",
+      "mentionCount": 41,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "41 mentions, 1 form(s)"
+    },
+    {
+      "name": "Gotham",
+      "mentionCount": 37,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "37 mentions, 1 form(s)"
+    },
+    {
+      "name": "Earle",
+      "mentionCount": 35,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "35 mentions, 1 form(s)"
+    },
+    {
+      "name": "Flass",
+      "mentionCount": 34,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "34 mentions, 1 form(s)"
+    },
+    {
+      "name": "Al Ghul",
+      "mentionCount": 29,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "29 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Batmobile",
+      "mentionCount": 29,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "29 mentions, 1 form(s)"
+    },
+    {
+      "name": "Thomas",
+      "mentionCount": 26,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "26 mentions, 1 form(s)"
+    },
+    {
+      "name": "Mr",
+      "mentionCount": 24,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "24 mentions, 1 form(s)"
+    },
+    {
+      "name": "Looks",
+      "mentionCount": 20,
+      "confidence": 0.9999999999999999,
+      "type": "character",
+      "evidence": "20 mentions, 1 form(s)"
+    },
+    {
+      "name": "Chill",
+      "mentionCount": 19,
+      "confidence": 0.9799999999999999,
+      "type": "character",
+      "evidence": "19 mentions, 1 form(s)"
+    },
+    {
+      "name": "Ninja",
+      "mentionCount": 18,
+      "confidence": 0.9599999999999999,
+      "type": "character",
+      "evidence": "18 mentions, 1 form(s)"
+    },
+    {
+      "name": "Batmobile",
+      "mentionCount": 17,
+      "confidence": 0.9400000000000001,
+      "type": "character",
+      "evidence": "17 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Man",
+      "mentionCount": 11,
+      "confidence": 0.82,
+      "type": "character",
+      "evidence": "11 mentions, 1 form(s)"
+    },
+    {
+      "name": "Turns",
+      "mentionCount": 10,
+      "confidence": 0.7999999999999999,
+      "type": "character",
+      "evidence": "10 mentions, 1 form(s)"
+    },
+    {
+      "name": "Ninjas",
+      "mentionCount": 10,
+      "confidence": 0.7999999999999999,
+      "type": "character",
+      "evidence": "10 mentions, 1 form(s)"
+    },
+    {
+      "name": "Judge Phelan",
+      "mentionCount": 10,
+      "confidence": 0.7999999999999999,
+      "type": "character",
+      "evidence": "10 mentions, 1 form(s)"
+    },
+    {
+      "name": "Narrows",
+      "mentionCount": 10,
+      "confidence": 0.7999999999999999,
+      "type": "character",
+      "evidence": "10 mentions, 1 form(s)"
+    },
+    {
+      "name": "Thug",
+      "mentionCount": 9,
+      "confidence": 0.7799999999999999,
+      "type": "character",
+      "evidence": "9 mentions, 1 form(s)"
+    },
+    {
+      "name": "Yes",
+      "mentionCount": 9,
+      "confidence": 0.7799999999999999,
+      "type": "character",
+      "evidence": "9 mentions, 1 form(s)"
+    },
+    {
+      "name": "Master Wayne",
+      "mentionCount": 8,
+      "confidence": 0.7599999999999999,
+      "type": "character",
+      "evidence": "8 mentions, 1 form(s)"
+    },
+    {
+      "name": "Wayne Tower",
+      "mentionCount": 8,
+      "confidence": 0.7599999999999999,
+      "type": "character",
+      "evidence": "8 mentions, 1 form(s)"
+    },
+    {
+      "name": "Come",
+      "mentionCount": 8,
+      "confidence": 0.7599999999999999,
+      "type": "character",
+      "evidence": "8 mentions, 1 form(s)"
+    },
+    {
+      "name": "Phelan",
+      "mentionCount": 8,
+      "confidence": 0.7599999999999999,
+      "type": "character",
+      "evidence": "8 mentions, 1 form(s)"
+    },
+    {
+      "name": "Are",
+      "mentionCount": 7,
+      "confidence": 0.74,
+      "type": "character",
+      "evidence": "7 mentions, 1 form(s)"
+    },
+    {
+      "name": "Nothing",
+      "mentionCount": 7,
+      "confidence": 0.74,
+      "type": "character",
+      "evidence": "7 mentions, 1 form(s)"
+    },
+    {
+      "name": "Martha",
+      "mentionCount": 7,
+      "confidence": 0.74,
+      "type": "character",
+      "evidence": "7 mentions, 1 form(s)"
+    },
+    {
+      "name": "Cops",
+      "mentionCount": 7,
+      "confidence": 0.74,
+      "type": "character",
+      "evidence": "7 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Thugs",
+      "mentionCount": 7,
+      "confidence": 0.74,
+      "type": "character",
+      "evidence": "7 mentions, 1 form(s)"
+    },
+    {
+      "name": "Cop Cars",
+      "mentionCount": 7,
+      "confidence": 0.74,
+      "type": "character",
+      "evidence": "7 mentions, 1 form(s)"
+    },
+    {
+      "name": "Bruce Wayne",
+      "mentionCount": 6,
+      "confidence": 0.72,
+      "type": "character",
+      "evidence": "6 mentions, 1 form(s)"
+    },
+    {
+      "name": "Pulls",
+      "mentionCount": 6,
+      "confidence": 0.72,
+      "type": "character",
+      "evidence": "6 mentions, 1 form(s)"
+    },
+    {
+      "name": "Is",
+      "mentionCount": 6,
+      "confidence": 0.72,
+      "type": "character",
+      "evidence": "6 mentions, 1 form(s)"
+    },
+    {
+      "name": "Loeb",
+      "mentionCount": 6,
+      "confidence": 0.72,
+      "type": "character",
+      "evidence": "6 mentions, 1 form(s)"
+    },
+    {
+      "name": "Don",
+      "mentionCount": 6,
+      "confidence": 0.72,
+      "type": "character",
+      "evidence": "6 mentions, 1 form(s)"
+    },
+    {
+      "name": "Wayne Industries",
+      "mentionCount": 6,
+      "confidence": 0.72,
+      "type": "faction",
+      "evidence": "6 mentions, 1 form(s)"
+    },
+    {
+      "name": "Finch",
+      "mentionCount": 6,
+      "confidence": 0.72,
+      "type": "character",
+      "evidence": "6 mentions, 1 form(s)"
+    },
+    {
+      "name": "Master Bruce",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Tell",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dad",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Someone",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Look",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Get",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Second Thug",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Thinking",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Homeless Man",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Close",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Bats",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Thugs",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Blondes",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Cops",
+      "mentionCount": 5,
+      "confidence": 0.7000000000000001,
+      "type": "character",
+      "evidence": "5 mentions, 1 form(s)"
+    },
+    {
+      "name": "Can",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "League of Shadows",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "faction",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Will",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Leans",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Man",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Smiles",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Opens",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Bouncer",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Homeless Man",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Mandarin",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Cop",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Sir",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Jessica",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Jumpy Thug",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "God",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Take",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Nods",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dr",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Arkham",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Tables",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Scarecrow",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Chopper",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Emitter",
+      "mentionCount": 4,
+      "confidence": 0.68,
+      "type": "character",
+      "evidence": "4 mentions, 1 form(s)"
+    },
+    {
+      "name": "Have",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Hands",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Tears",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Wayne and Ducard",
+      "mentionCount": 3,
+      "confidence": 0.45999999999999996,
+      "type": "unknown",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Starts",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Face",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Staring",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Takes",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "The First Thug",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "The\nBusinessman",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Businessman",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Boss",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Make",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Draws",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Assistant",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Sorry",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Keep",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Moving",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Precisely",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Applied Sciences",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Driver",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Gets",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Tumbler",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Judge",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Driver",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Third Thug",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Maybe",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Open",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Father",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Happy Birthday",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Backup",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Inmates",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Stay",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Guests",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Technician",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Sunlight",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Wayne Manor",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Light",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Old Man",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The\nEnormous Man",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "English",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dust",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "European",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Knocks",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Picks",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Child",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "location",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Wait",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Holds",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Urdu",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Death",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Mefistofle",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Hey",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Good",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Theatricality",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Eyes",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Wayne",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Young",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Considering",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Gently",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Watching",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Night",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Stares",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Everyone",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Officer",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Puts",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Motions",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Drink",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Ninjas",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Ninja",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Strong",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "As Gotham",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Old Man",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Everything",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Something",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Rolls",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Wayne Station",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "location",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dumbstruck",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Miss Dodson",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Shall",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Sure",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Yeah",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Leverage",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Rachel Dodson",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Ladies",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Great",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Street Person",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Singapore",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Base",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "location",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Nope",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Guess",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Damn",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Approaches",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Nice",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Thanks",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Second Thug",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Cut",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Prison Official",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Bugati",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "People",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Gestures",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Commissioner Loeb",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Dock Employee",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Rain",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Councilor",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Sergeant",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lehmann",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Stops",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Shrugs",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Shadow",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "First Thug",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Rachel\nand Gordon",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Asylum",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Breath",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Trust",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Cop",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Hits",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Cloak",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Rest",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lucius Fox",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Didn",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Standing",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Swat",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Technician",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Rioters",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lunatics",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "The Train",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Points",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    }
+  ],
+  "blockList": [],
+  "mergeList": [],
+  "stats": {
+    "totalCandidates": 211,
+    "byType": {
+      "character": 205,
+      "faction": 2,
+      "unknown": 1,
+      "location": 3
+    },
+    "totalTokens": 0,
+    "estimatedCost": 0
+  }
+}

@@ -1,0 +1,755 @@
+{
+  "audit": {
+    "confirmed": [
+      {
+        "name": "Lyron",
+        "mentionCount": 31,
+        "type": "character",
+        "confidence": 0.95,
+        "reasoning": "Has dialogue (5) + action verbs (3)"
+      },
+      {
+        "name": "Ssiwo",
+        "mentionCount": 19,
+        "type": "character",
+        "confidence": 0.95,
+        "reasoning": "Has dialogue (5) + action verbs (3)"
+      },
+      {
+        "name": "Slowly",
+        "mentionCount": 3,
+        "type": "character",
+        "confidence": 0.95,
+        "reasoning": "Has dialogue (3) + action verbs (3)"
+      },
+      {
+        "name": "Magla Coalition",
+        "mentionCount": 7,
+        "type": "faction",
+        "confidence": 0.9,
+        "reasoning": "Name contains organization keyword"
+      },
+      {
+        "name": "Saber Industries",
+        "mentionCount": 6,
+        "type": "faction",
+        "confidence": 0.9,
+        "reasoning": "Name contains organization keyword"
+      },
+      {
+        "name": "Hitoshi Industries",
+        "mentionCount": 3,
+        "type": "faction",
+        "confidence": 0.9,
+        "reasoning": "Name contains organization keyword"
+      },
+      {
+        "name": "Dr. Wanatabe of Saber Industries",
+        "mentionCount": 2,
+        "type": "faction",
+        "confidence": 0.9,
+        "reasoning": "Name contains organization keyword"
+      },
+      {
+        "name": "The Fleet",
+        "mentionCount": 2,
+        "type": "faction",
+        "confidence": 0.9,
+        "reasoning": "Name contains organization keyword"
+      },
+      {
+        "name": "Lyra",
+        "mentionCount": 258,
+        "type": "character",
+        "confidence": 0.85,
+        "reasoning": "Has significant dialogue presence"
+      },
+      {
+        "name": "Petey",
+        "mentionCount": 143,
+        "type": "character",
+        "confidence": 0.85,
+        "reasoning": "Has significant dialogue presence"
+      },
+      {
+        "name": "Inter",
+        "mentionCount": 78,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (3), no dialogue"
+      },
+      {
+        "name": "Earth",
+        "mentionCount": 67,
+        "type": "character",
+        "confidence": 0.85,
+        "reasoning": "Has significant dialogue presence"
+      },
+      {
+        "name": "Lucy",
+        "mentionCount": 53,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (3), no dialogue"
+      },
+      {
+        "name": "Masles",
+        "mentionCount": 26,
+        "type": "character",
+        "confidence": 0.85,
+        "reasoning": "Has significant dialogue presence"
+      },
+      {
+        "name": "Suzu",
+        "mentionCount": 23,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (3), no dialogue"
+      },
+      {
+        "name": "Hitoshi",
+        "mentionCount": 14,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (4), no dialogue"
+      },
+      {
+        "name": "Saber",
+        "mentionCount": 10,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (4), no dialogue"
+      },
+      {
+        "name": "Is",
+        "mentionCount": 5,
+        "type": "character",
+        "confidence": 0.85,
+        "reasoning": "Has significant dialogue presence"
+      },
+      {
+        "name": "Niagara Falls",
+        "mentionCount": 4,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (3), no dialogue"
+      },
+      {
+        "name": "Hitoshi Saber",
+        "mentionCount": 4,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (3), no dialogue"
+      },
+      {
+        "name": "Hokkaid",
+        "mentionCount": 4,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (4), no dialogue"
+      },
+      {
+        "name": "Magla",
+        "mentionCount": 4,
+        "type": "character",
+        "confidence": 0.85,
+        "reasoning": "Has significant dialogue presence"
+      },
+      {
+        "name": "Japan",
+        "mentionCount": 3,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (4), no dialogue"
+      },
+      {
+        "name": "Tokyo",
+        "mentionCount": 3,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (4), no dialogue"
+      },
+      {
+        "name": "The Magla",
+        "mentionCount": 3,
+        "type": "character",
+        "confidence": 0.85,
+        "reasoning": "Has significant dialogue presence"
+      },
+      {
+        "name": "Sabre and Lucy",
+        "mentionCount": 3,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (4), no dialogue"
+      },
+      {
+        "name": "Dr. Wanatabe",
+        "mentionCount": 2,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (4), no dialogue"
+      },
+      {
+        "name": "Thirty",
+        "mentionCount": 2,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (4), no dialogue"
+      },
+      {
+        "name": "Someone",
+        "mentionCount": 2,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (3), no dialogue"
+      },
+      {
+        "name": "Space",
+        "mentionCount": 2,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (3), no dialogue"
+      },
+      {
+        "name": "Chosen",
+        "mentionCount": 2,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (3), no dialogue"
+      },
+      {
+        "name": "Episode",
+        "mentionCount": 43,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Dr. Watanabe",
+        "mentionCount": 13,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Has title prefix indicating a person"
+      },
+      {
+        "name": "Thank",
+        "mentionCount": 8,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Come",
+        "mentionCount": 4,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Lyron Alsire",
+        "mentionCount": 4,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Watanabe",
+        "mentionCount": 3,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Nothing",
+        "mentionCount": 3,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Fish",
+        "mentionCount": 3,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Great",
+        "mentionCount": 3,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Repair",
+        "mentionCount": 3,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Captain Lyron",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Has title prefix indicating a person"
+      },
+      {
+        "name": "Next",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Together",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Dr. Watanabe Watanabe",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Has title prefix indicating a person"
+      },
+      {
+        "name": "Tonight",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Aliens",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Commander Lyron Alsire",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Look",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Better",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Though",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Hello",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Something",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Children",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Dress",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Officer of Security Masles",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Has title prefix indicating a person"
+      },
+      {
+        "name": "Police",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Lore",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Female Lyran",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Surface",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Core",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Ears",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Hands",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Attention",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Work",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Post",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      },
+      {
+        "name": "Tone",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      }
+    ],
+    "noise": 0,
+    "partials": 16,
+    "confirmedAliases": [
+      {
+        "canonical": "Lyra",
+        "aliases": [
+          "With Lyra"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: lyra"
+          }
+        ]
+      },
+      {
+        "canonical": "Petey",
+        "aliases": [
+          "As Petey"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: petey"
+          }
+        ]
+      },
+      {
+        "canonical": "Inter",
+        "aliases": [
+          "Outline\r\nInter"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: inter"
+          }
+        ]
+      },
+      {
+        "canonical": "Lucy",
+        "aliases": [
+          "Sabre and Lucy"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: lucy"
+          }
+        ]
+      },
+      {
+        "canonical": "Outline",
+        "aliases": [
+          "Outline\r\n\r\nStrengths"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: outline"
+          }
+        ]
+      },
+      {
+        "canonical": "Lyron",
+        "aliases": [
+          "Lyron Alsire",
+          "Captain Lyron",
+          "Commander Lyron Alsire"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: lyron"
+          },
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: lyron"
+          },
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: lyron"
+          }
+        ]
+      },
+      {
+        "canonical": "Masles",
+        "aliases": [
+          "Officer of Security Masles"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: masles"
+          }
+        ]
+      },
+      {
+        "canonical": "Suzu",
+        "aliases": [
+          "Suzu Li Huan"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: suzu"
+          }
+        ]
+      },
+      {
+        "canonical": "Lyran",
+        "aliases": [
+          "Female Lyran"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: lyran"
+          }
+        ]
+      },
+      {
+        "canonical": "Hitoshi",
+        "aliases": [
+          "Hitoshi Saber",
+          "Hitoshi Industries"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: hitoshi"
+          },
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: hitoshi"
+          }
+        ]
+      },
+      {
+        "canonical": "Dr. Watanabe",
+        "aliases": [
+          "Dr. Watanabe Watanabe"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: dr., watanabe"
+          }
+        ]
+      },
+      {
+        "canonical": "Guillian",
+        "aliases": [
+          "Guillian Wanismo",
+          "With Guillian"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: guillian"
+          },
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: guillian"
+          }
+        ]
+      },
+      {
+        "canonical": "Saber",
+        "aliases": [
+          "Saber Industries",
+          "Dr. Wanatabe of Saber Industries"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: saber"
+          },
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: saber"
+          }
+        ]
+      },
+      {
+        "canonical": "Wanatabe",
+        "aliases": [
+          "Dr. Wanatabe"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: wanatabe"
+          }
+        ]
+      },
+      {
+        "canonical": "Magla",
+        "aliases": [
+          "The Magla"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: magla"
+          }
+        ]
+      },
+      {
+        "canonical": "Great",
+        "aliases": [
+          "Great Lyre",
+          "Great Birth"
+        ],
+        "confidence": 0.7,
+        "signals": [
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: great"
+          },
+          {
+            "type": "name-component",
+            "strength": 0.7,
+            "detail": "Shared components: great"
+          }
+        ]
+      }
+    ],
+    "scenes": {
+      "totalScenes": 4,
+      "avgEntitiesPerScene": 70,
+      "avgSceneLength": 36919
+    }
+  },
+  "polish": null,
+  "stats": {
+    "totalCandidates": 154,
+    "confirmedEntities": 67,
+    "noiseRemoved": 0,
+    "aliasesMerged": 16,
+    "typeCorrections": 0,
+    "scenes": 4,
+    "totalTokens": 0,
+    "estimatedCost": 0
+  }
+}

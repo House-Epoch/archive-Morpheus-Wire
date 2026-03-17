@@ -1,0 +1,150 @@
+{
+  "mergeList": [
+    {
+      "from": "Magna Coalition",
+      "to": "Magla Coalition",
+      "confidence": 1
+    },
+    {
+      "from": "Dr. Wanatabe",
+      "to": "Dr. Watanabe",
+      "confidence": 0.95
+    },
+    {
+      "from": "Hitoshi Sabre",
+      "to": "Hitoshi Saber",
+      "confidence": 1
+    },
+    {
+      "from": "Epidsode",
+      "to": "Episode",
+      "confidence": 1
+    },
+    {
+      "from": "Hokkaid",
+      "to": "Hokkaido",
+      "confidence": 1
+    },
+    {
+      "from": "This Petey",
+      "to": "Petey",
+      "confidence": 1
+    },
+    {
+      "from": "Hitoshi Industies",
+      "to": "Hitoshi Industries",
+      "confidence": 1
+    }
+  ],
+  "blockList": [
+    {
+      "termA": "The Magla Coalition",
+      "termB": "Joined Magla Coalition",
+      "reason": "\"The Magla Coalition\" refers to the interstellar alliance itself. \"Joined Magla Coalition\" is a bullet-point phrase describing the event of Earth joining the coalition, not a name for the same entity."
+    },
+    {
+      "termA": "Lyrons",
+      "termB": "Lyrans",
+      "reason": "'Lyrons' is used possessively ('Lyrons daughter', 'lyrons blood') referring to the character Lyron Alsire (a Lyran). 'Lyrans' explicitly denotes the species (hybrids of Magla and Lyre, plural of 'Lyran'). Different referents despite similar spelling."
+    },
+    {
+      "termA": "Major Factions",
+      "termB": "Major Locations",
+      "reason": "These are distinct section headers in a lore bible document: 'Major Factions' covers political entities like the Magla Coalition, while 'Major Locations' lists geographical places like Japan and Niagara Falls."
+    },
+    {
+      "termA": "Female Lyran",
+      "termB": "Male Lyrans",
+      "reason": "'Female Lyran' refers to specific female individuals of the Lyran species (e.g., Masles, Lyra), while 'Male Lyrans' is a general descriptor for male members of the same species, distinguished by gender and plurality."
+    }
+  ],
+  "reviewList": [],
+  "verified": [
+    {
+      "termA": "Magla Coalition",
+      "termB": "Magna Coalition",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms refer to the identical interstellar coalition that Earth joins after first contact, with matching plot details: negotiations, fleet/armada building jump relays, advance representative (Captain Lyron/Lyron) and daughter Lyra arriving. 'Magna' is a misspelling/variant of 'Magla', confirmed by lore tying it to the Magla species.",
+      "canonicalForm": "Magla Coalition"
+    },
+    {
+      "termA": "Dr. Watanabe",
+      "termB": "Dr. Wanatabe",
+      "verdict": "same-entity",
+      "confidence": 0.95,
+      "reasoning": "Both terms refer to the scientist involved in Earth's first off-world communication/first contact at a Japanese observatory/Saber Industries, with matching story elements (e.g., Lyron/Lyra, signals, negotiations). 'Wanatabe' is a clear misspelling of the standard Japanese name 'Watanabe'.",
+      "canonicalForm": "Dr. Watanabe"
+    },
+    {
+      "termA": "Hitoshi Saber",
+      "termB": "Hitoshi Sabre",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms refer to the head of Saber Industries, involved with Lyra's arrival and press conference; contexts match exactly (e.g., Wanatabe/Watanabe arrangement, Petey tailor, daughter Lucy). 'Sabre' is a spelling variant/misspelling of 'Saber', consistent with company name 'Saber Industries'.",
+      "canonicalForm": "Hitoshi Saber"
+    },
+    {
+      "termA": "Episode",
+      "termB": "Epidsode",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "\"Epidsode\" is a clear misspelling of \"Episode\", used identically as episode markers (e.g., Episode 1, Epidsode 2) in the series outline.",
+      "canonicalForm": "Episode"
+    },
+    {
+      "termA": "Hokkaid",
+      "termB": "Hokkaido",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both terms refer to the same Japanese island/region (Hokkaidō/Hokkaido), location of Mikasa Radio Observatory, hotel, and Saber Industries, in the same narrative with Dr. Watanabe and Lyra; 'Hokkaid' is part of 'Hokkaidō' (with ō), a variant spelling of 'Hokkaido'.",
+      "canonicalForm": "Hokkaido"
+    },
+    {
+      "termA": "This Petey",
+      "termB": "Then Petey",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Both 'This Petey' and 'Then Petey' refer to the same character, the tailor Lyra is seeking; the first context shows her searching for Petey, and the second depicts Petey in conversation with her, indicating narrative continuity.",
+      "canonicalForm": "Petey"
+    },
+    {
+      "termA": "The Magla Coalition",
+      "termB": "Joined Magla Coalition",
+      "verdict": "different-entity",
+      "confidence": 1,
+      "reasoning": "\"The Magla Coalition\" refers to the interstellar alliance itself. \"Joined Magla Coalition\" is a bullet-point phrase describing the event of Earth joining the coalition, not a name for the same entity."
+    },
+    {
+      "termA": "Hitoshi Industries",
+      "termB": "Hitoshi Industies",
+      "verdict": "same-entity",
+      "confidence": 1,
+      "reasoning": "Identical contexts describe the same HQ location (Hitoshi [Industries/Industies] (H.I Tech)) where Petey meets Himawri; 'Industies' is a clear misspelling of 'Industries' missing the 'r'.",
+      "canonicalForm": "Hitoshi Industries"
+    },
+    {
+      "termA": "Lyrons",
+      "termB": "Lyrans",
+      "verdict": "different-entity",
+      "confidence": 0.95,
+      "reasoning": "'Lyrons' is used possessively ('Lyrons daughter', 'lyrons blood') referring to the character Lyron Alsire (a Lyran). 'Lyrans' explicitly denotes the species (hybrids of Magla and Lyre, plural of 'Lyran'). Different referents despite similar spelling."
+    },
+    {
+      "termA": "Major Factions",
+      "termB": "Major Locations",
+      "verdict": "different-entity",
+      "confidence": 1,
+      "reasoning": "These are distinct section headers in a lore bible document: 'Major Factions' covers political entities like the Magla Coalition, while 'Major Locations' lists geographical places like Japan and Niagara Falls."
+    },
+    {
+      "termA": "Female Lyran",
+      "termB": "Male Lyrans",
+      "verdict": "different-entity",
+      "confidence": 1,
+      "reasoning": "'Female Lyran' refers to specific female individuals of the Lyran species (e.g., Masles, Lyra), while 'Male Lyrans' is a general descriptor for male members of the same species, distinguished by gender and plurality."
+    }
+  ],
+  "totalTokens": 17516,
+  "estimatedCost": 0.004554160000000001
+}

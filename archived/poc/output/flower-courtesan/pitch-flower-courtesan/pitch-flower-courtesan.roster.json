@@ -1,0 +1,56 @@
+{
+  "roster": [
+    {
+      "name": "Mei",
+      "mentionCount": 14,
+      "confidence": 0.88,
+      "type": "character",
+      "evidence": "14 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lin",
+      "mentionCount": 8,
+      "confidence": 0.7599999999999999,
+      "type": "character",
+      "evidence": "8 mentions, 1 form(s)"
+    },
+    {
+      "name": "Lu Xian",
+      "mentionCount": 3,
+      "confidence": 0.66,
+      "type": "character",
+      "evidence": "3 mentions, 1 form(s)"
+    },
+    {
+      "name": "Madame Chou",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Min Zhu",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    },
+    {
+      "name": "Grand Merchant",
+      "mentionCount": 2,
+      "confidence": 0.64,
+      "type": "character",
+      "evidence": "2 mentions, 1 form(s)"
+    }
+  ],
+  "blockList": [],
+  "mergeList": [],
+  "stats": {
+    "totalCandidates": 6,
+    "byType": {
+      "character": 6
+    },
+    "totalTokens": 0,
+    "estimatedCost": 0
+  }
+}

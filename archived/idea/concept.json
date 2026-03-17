@@ -1,0 +1,27 @@
+{
+  "projectId": "Lucid Lines AI",
+  "version": 1,
+  "status": "draft",
+  "productName": "",
+  "productDescription": "",
+  "problemStatement": "",
+  "solution": "",
+  "targetAudience": {
+    "core": "",
+    "reachableExtensions": []
+  },
+  "businessModel": "",
+  "deliveryMethods": [],
+  "keyFeatures": [],
+  "toolsRequired": [],
+  "hardwareRequirements": "",
+  "signOffs": {
+    "muse": false,
+    "forge": false,
+    "lex": false,
+    "user": false
+  },
+  "createdAt": "2026-03-12T18:46:27.560Z",
+  "updatedAt": "2026-03-12T18:46:27.560Z",
+  "approvedAt": null
+}

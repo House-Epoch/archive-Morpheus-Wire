@@ -1,0 +1,10 @@
+{
+  "fieldsPopulated": 25,
+  "fieldsSkipped": 0,
+  "totalFields": 25,
+  "totalTokens": 36171,
+  "promptTokens": 17265,
+  "completionTokens": 949,
+  "totalDurationMs": 15150,
+  "errors": []
+}

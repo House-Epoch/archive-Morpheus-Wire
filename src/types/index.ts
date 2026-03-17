@@ -107,6 +107,8 @@ export interface ThreadTrack {
   threadName: string;
   color: string;
   dataPoints: ChronographDataPoint[];
+  narrativeType?: 'character_arc' | 'story_narrative' | 'main_plot';
+  isMainPlot?: boolean;
 }
 
 export interface ChronographDataPoint {
@@ -116,7 +118,17 @@ export interface ChronographDataPoint {
   title: string;
 }
 
+export interface CP2Container {
+  id: string;
+  label: string;
+  ordinal: number;
+  mediumLabel: string;
+  startPosition: number;
+  endPosition: number;
+}
+
 export interface ChronographResponse {
   threadTracks: ThreadTrack[];
   pointCount: number;
+  cp2Containers?: CP2Container[];
 }

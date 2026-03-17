@@ -1,0 +1,1 @@
+ALTER TABLE "beat_shots" ADD COLUMN "qa_result" jsonb;

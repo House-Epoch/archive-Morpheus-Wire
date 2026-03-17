@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -17,6 +17,9 @@ import {
   ChevronDown,
   ChevronRight,
   RefreshCw,
+  Trash2,
+  Check,
+  X,
 } from 'lucide-react'
 import {
   getSources,
@@ -31,18 +34,29 @@ import {
   getWorldContext,
   getPointsByScope,
   getPointDetail,
+  getPointContext,
+  getEntityContext,
   getProject,
   updateProjectType,
   updateProjectMediaStyle,
   getScopeLabels,
   updateSource,
+  updatePoint,
+  createPoint,
+  deletePoint,
   getSourceVersions,
   revertSource,
   confirmEntities,
   getJobEntities,
+  getBeatShots,
+  getSceneBeats,
+  getTableRead,
+  type TableReadLine,
+  type BeatShot,
   type Source,
   type Entity,
   type ChronoThread,
+  type CP2Container,
   type Job,
   type SourceVersion,
   type WorldContext,
@@ -51,6 +65,8 @@ import {
   type ProjectType,
   type PointDetail,
   type ExtractedEntity,
+  type EntityImage,
+  uploadEntityImage,
 } from '../lib/api'
 import {
   BarChart,
@@ -62,20 +78,25 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import Chronograph from '../components/Chronograph'
+import { LucidboardRoot } from '../components/lucidboard/lucidboard'
+import { FORMAT_CONFIGS } from '../lib/lucidboard-types'
+import type { TimelineCard } from '../lib/lucidboard-types'
 import MorpheusModal from '../components/MorpheusModal'
 import EntityProfileModal from '../components/EntityProfileModal'
 import SystemMessenger from '../components/SystemMessenger'
 import { getUnseenChanges } from '../lib/changelog'
 
 type SidebarView = 'world' | 'writer' | 'boards'
-type CenterTab = 'scripts' | 'chronograph' | 'prompts'
+type CenterTab = 'scripts' | 'chronograph' | 'table-read' | 'swimlanes' | 'board'
 type WorldSubTab = 'world' | 'characters' | 'locations' | 'factions' | 'props' | 'technology' | 'events' | 'flora' | 'clocks'
-type ScopeLevel = 'cp3' | 'scenes' | 'beats' | 'prose'
+type ScopeLevel = 'cp3' | 'cp2' | 'cp1' | 'scenes' | 'beats' | 'prose'
 
 interface ScopeState {
   level: ScopeLevel
-  scenePoint?: ScopePoint  // selected G1 scene
-  beatPoint?: ScopePoint   // selected G2 beat
+  cp2Point?: ScopePoint    // selected CP2 container
+  cp1Point?: ScopePoint    // selected CP1 unit
+  scenePoint?: ScopePoint  // selected GP1 scene
+  beatPoint?: ScopePoint   // selected GP2 beat
 }
 
 // Placeholder threads for demo
@@ -142,6 +163,12 @@ export default function Workspace() {
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null)
   const [selectedEntityDetail, setSelectedEntityDetail] = useState<Entity | null>(null)
   const [showTypeMenu, setShowTypeMenu] = useState(false)
+  const [showRerunMenu, setShowRerunMenu] = useState(false)
+  const [showJobError, setShowJobError] = useState(false)
+  const [rerunChecked, setRerunChecked] = useState<Record<RerunStage, boolean>>({
+    extract: false, enrich: false, points: false, world: false,
+    threads: false, glyphs: false, images: false, summarize: false, all: false,
+  })
 
   // Scope state
   const [scope, setScope] = useState<ScopeState>({ level: 'cp3' })
@@ -159,6 +186,7 @@ export default function Workspace() {
   const [uploading, setUploading] = useState(false)
   const [entities, setEntities] = useState<Entity[]>([])
   const [threads, setThreads] = useState<ChronoThread[]>([])
+  const [cp2Containers, setCp2Containers] = useState<CP2Container[]>([])
   const [job, setJob] = useState<Job | null>(null)
   const [bootstrapping, setBootstrapping] = useState(false)
 
@@ -183,8 +211,22 @@ export default function Workspace() {
   const [hoveredPosition, setHoveredPosition] = useState<number | null>(null)
   const [chronoPointSummary, setChronoPointSummary] = useState<{ title: string; summary: string } | null>(null)
 
+  // Unified selection state — shared between Chronograph and right-sidebar panels
+  const [activeSelection, setActiveSelection] = useState<
+    | { type: 'point'; pointId: string; position?: number }
+    | { type: 'entity'; entityId: string }
+    | null
+  >(null)
+  const [activePointContext, setActivePointContext] = useState<{ entities: Entity[]; threads: ChronoThread[] } | null>(null)
+  const [activeEntityContext, setActiveEntityContext] = useState<{ entity: Entity; threads: ChronoThread[] } | null>(null)
+
   // Morpheus sidebar chat
   const [morpheusInput, setMorpheusInput] = useState('')
+
+  // Board tab state — beat shots loaded as TimelineCards
+  const [boardCards, setBoardCards] = useState<TimelineCard[]>([])
+  const [boardLoading, setBoardLoading] = useState(false)
+  const [boardError, setBoardError] = useState<string | null>(null)
 
   const projectType: ProjectType = project?.projectType ?? 'series'
   const labels = getScopeLabels(projectType)
@@ -204,10 +246,14 @@ export default function Workspace() {
       getPointsByScope(sourceId, 'coarse', 3)
         .then((pts) => setCp3Point(pts[0] ?? null))
         .catch(() => setCp3Point(null))
+    } else if (scope.level === 'cp2') {
+      loadCoarsePoints(sourceId, 2, undefined)              // CP2 containers
+    } else if (scope.level === 'cp1' && scope.cp2Point) {
+      loadCoarsePoints(sourceId, 1, scope.cp2Point.id)      // CP1 units within CP2
     } else if (scope.level === 'scenes') {
-      loadScopeGridPoints(sourceId, 1, undefined)          // G1 scenes
+      loadScopeGridPoints(sourceId, 1, scope.cp1Point?.id)  // GP1 scenes within CP1
     } else if (scope.level === 'beats' && scope.scenePoint) {
-      loadScopeGridPoints(sourceId, 2, scope.scenePoint.id) // G2 beats for selected scene
+      loadScopeGridPoints(sourceId, 2, scope.scenePoint.id) // GP2 beats for selected scene
     }
   }, [scope, sources])
 
@@ -219,6 +265,20 @@ export default function Workspace() {
       loadScenePoints(sources[0].id)
     }
   }, [sidebarView, sources])
+
+  // Auto-switch to Board tab when Boards sidebar nav is selected
+  useEffect(() => {
+    if (sidebarView === 'boards') {
+      setCenterTab('board')
+    }
+  }, [sidebarView])
+
+  // Load board cards when board tab becomes active
+  useEffect(() => {
+    if (centerTab === 'board' && sources.length > 0) {
+      loadBoardCards(sources[0].id)
+    }
+  }, [centerTab, sources])
 
   // Fetch full entity (with enriched fields) when one is selected
   useEffect(() => {
@@ -235,13 +295,18 @@ export default function Workspace() {
       try {
         const updated = await getJobStatus(job.id)
         setJob(updated)
+        if (updated.status === 'failed') {
+          console.error('[Pipeline] job failed — id:', updated.id, '| error:', updated.error ?? '(no error field)')
+        }
         if (updated.status === 'awaiting_confirmation') {
           // Phase 1 done — load extracted entities and show profile modal
           try {
             const ents = await getJobEntities(updated.id)
             setExtractedEntities(ents)
             setShowEntityProfileModal(true)
-          } catch { /* ignore */ }
+          } catch (err) {
+            console.error('[Pipeline] getJobEntities failed:', err)
+          }
         }
         if (updated.status === 'completed') {
           const sourceId = sources[0]?.id
@@ -250,8 +315,8 @@ export default function Workspace() {
             loadChronograph(sourceId)
           }
         }
-      } catch {
-        /* ignore */
+      } catch (err) {
+        console.error('[Pipeline] getJobStatus poll error:', err)
       }
     }, 2000)
     return () => clearInterval(interval)
@@ -270,6 +335,18 @@ export default function Workspace() {
     setLoadingScopePoints(true)
     try {
       const pts = await getPointsByScope(sourceId, 'grain', grainLevel, parentId)
+      setScopePoints(pts.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0)))
+    } catch {
+      setScopePoints([])
+    } finally {
+      setLoadingScopePoints(false)
+    }
+  }
+
+  async function loadCoarsePoints(sourceId: string, coarseLevel: number, parentId?: string) {
+    setLoadingScopePoints(true)
+    try {
+      const pts = await getPointsByScope(sourceId, 'coarse', coarseLevel, parentId)
       setScopePoints(pts.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0)))
     } catch {
       setScopePoints([])
@@ -302,27 +379,43 @@ export default function Workspace() {
   }
 
   function drillIntoScenes() {
-    setScope({ level: 'scenes' })
+    setScope({ level: 'cp2' })
+  }
+
+  function drillIntoCP1(point: ScopePoint) {
+    setScope({ level: 'cp1', cp2Point: point })
+  }
+
+  function drillIntoScenesFromCP1(point: ScopePoint) {
+    setScope((prev) => ({ level: 'scenes', cp2Point: prev.cp2Point, cp1Point: point }))
   }
 
   function drillIntoBeats(point: ScopePoint) {
-    setScope({ level: 'beats', scenePoint: point })
+    setScope((prev) => ({ level: 'beats', cp2Point: prev.cp2Point, cp1Point: prev.cp1Point, scenePoint: point }))
   }
 
   function drillIntoProse(point: ScopePoint) {
-    setScope((prev) => ({ level: 'prose', scenePoint: prev.scenePoint, beatPoint: point }))
+    setScope((prev) => ({ level: 'prose', cp2Point: prev.cp2Point, cp1Point: prev.cp1Point, scenePoint: prev.scenePoint, beatPoint: point }))
   }
 
   function backToCP3() {
     setScope({ level: 'cp3' })
   }
 
+  function backToCP2() {
+    setScope({ level: 'cp2' })
+  }
+
+  function backToCP1() {
+    setScope((prev) => ({ level: 'cp1', cp2Point: prev.cp2Point }))
+  }
+
   function backToScenes() {
-    setScope({ level: 'scenes' })
+    setScope((prev) => ({ level: 'scenes', cp2Point: prev.cp2Point, cp1Point: prev.cp1Point }))
   }
 
   function backToBeats() {
-    setScope((prev) => ({ level: 'beats', scenePoint: prev.scenePoint }))
+    setScope((prev) => ({ level: 'beats', cp2Point: prev.cp2Point, cp1Point: prev.cp1Point, scenePoint: prev.scenePoint }))
   }
 
   async function loadSources() {
@@ -361,13 +454,89 @@ export default function Workspace() {
     } catch { /* no points */ }
   }
 
+  async function loadBoardCards(sourceId: string) {
+    setBoardLoading(true)
+    setBoardError(null)
+    try {
+      const formatKey = ['comic_book'].includes(project?.projectType ?? '')
+        ? 'comic'
+        : 'storyboard'
+      const config = FORMAT_CONFIGS[formatKey]
+      const scenesWithBeats = await getSceneBeats(sourceId)
+      const cards: TimelineCard[] = []
+
+      await Promise.all(
+        scenesWithBeats.map(async ({ scene, beats }, sceneIdx) => {
+          const sceneGroupLabel = `${config.groupLabel} ${scene.ordinal ?? sceneIdx + 1}`
+          const groupNumber = scene.ordinal ?? sceneIdx + 1
+
+          await Promise.all(
+            beats.map(async (beat, beatIdx) => {
+              let shots: BeatShot[] = []
+              try {
+                shots = await getBeatShots(beat.id)
+              } catch {
+                /* no shots yet — card will be empty */
+              }
+              if (shots.length === 0) {
+                // Create an empty placeholder card so the beat appears on the board
+                cards.push({
+                  id: `placeholder-${beat.id}`,
+                  pointId: beat.id,
+                  label: `${config.cardLabel} ${beat.ordinal ?? beatIdx + 1}`,
+                  groupLabel: sceneGroupLabel,
+                  groupNumber,
+                  imagePrompt: beat.summary ?? beat.title ?? '',
+                  imageUrl: null,
+                  generatedAt: null,
+                  aspectRatio: config.aspectRatio,
+                  characters: [],
+                  beat: beat.prose ?? beat.summary ?? undefined,
+                })
+              } else {
+                for (const shot of shots) {
+                  cards.push({
+                    id: shot.id,
+                    pointId: beat.id,
+                    label: `${config.cardLabel} ${beat.ordinal ?? beatIdx + 1}`,
+                    groupLabel: sceneGroupLabel,
+                    groupNumber,
+                    imagePrompt: shot.prompt,
+                    imageUrl: shot.imageUrl,
+                    generatedAt: shot.createdAt ?? null,
+                    aspectRatio: config.aspectRatio,
+                    characters: [],
+                    beat: beat.prose ?? beat.summary ?? undefined,
+                  })
+                }
+              }
+            }),
+          )
+        }),
+      )
+
+      // Sort by scene then beat ordinal
+      cards.sort((a, b) => {
+        if (a.groupNumber !== b.groupNumber) return a.groupNumber - b.groupNumber
+        return a.label.localeCompare(b.label)
+      })
+      setBoardCards(cards)
+    } catch (err) {
+      setBoardError(err instanceof Error ? err.message : 'Failed to load board')
+    } finally {
+      setBoardLoading(false)
+    }
+  }
+
   async function loadChronograph(sourceId: string) {
     try {
-      const t = await getChronograph(sourceId)
+      const { threads: t, cp2Containers: containers } = await getChronograph(sourceId)
       const loaded = t.length > 0 ? t : placeholderThreads
       setThreads(loaded)
+      setCp2Containers(containers)
     } catch {
       setThreads(placeholderThreads)
+      setCp2Containers([])
     }
   }
 
@@ -392,8 +561,9 @@ export default function Workspace() {
     try {
       const res = await bootstrapSource(sources[0].id)
       setJob({ id: res.id, status: 'pending', progress: 0 })
-    } catch {
-      /* error */
+    } catch (err) {
+      console.error('[Pipeline] bootstrapSource failed:', err)
+      setJob({ id: 'local-err', status: 'failed', progress: 0, error: err instanceof Error ? err.message : String(err) })
     } finally {
       setBootstrapping(false)
     }
@@ -405,8 +575,9 @@ export default function Workspace() {
     try {
       const res = await rerunStages(sources[0].id, stages, force)
       setJob({ id: res.id, status: 'pending', progress: 0 })
-    } catch {
-      /* error */
+    } catch (err) {
+      console.error('[Update Project] rerunStages failed:', err)
+      setJob({ id: 'local-err', status: 'failed', progress: 0, error: err instanceof Error ? err.message : String(err) })
     } finally {
       setBootstrapping(false)
     }
@@ -419,6 +590,20 @@ export default function Workspace() {
   }, {})
 
   const selectedEntity = selectedEntityDetail ?? entities.find((e) => e.id === selectedEntityId)
+
+  function handleEntitySelect(id: string | null) {
+    setSelectedEntityId(id)
+    if (!id) {
+      setActiveSelection(null)
+      setActiveEntityContext(null)
+      return
+    }
+    setActiveSelection({ type: 'entity', entityId: id })
+    setActivePointContext(null)
+    getEntityContext(id)
+      .then(setActiveEntityContext)
+      .catch(() => setActiveEntityContext(null))
+  }
 
   async function handleEntityConfirm() {
     if (!job) return
@@ -436,6 +621,7 @@ export default function Workspace() {
 
   const scopePath = buildScopePath(scope, labels, projectName)
 
+
   const sidebarButtons: { key: SidebarView; label: string }[] = [
     { key: 'world', label: 'World' },
     { key: 'writer', label: 'Writer' },
@@ -445,7 +631,9 @@ export default function Workspace() {
   const centerTabs: { key: CenterTab; label: string }[] = [
     { key: 'scripts', label: 'Scripts' },
     { key: 'chronograph', label: 'Chronograph' },
-    { key: 'prompts', label: 'Prompts' },
+    { key: 'table-read', label: 'Table Read' },
+    { key: 'swimlanes', label: 'Swimlanes' },
+    { key: 'board', label: 'Board' },
   ]
 
   const worldSubTabs: { key: WorldSubTab; label: string }[] = [
@@ -510,6 +698,106 @@ export default function Workspace() {
               </div>
             )}
           </div>
+          {/* Update Project — always-visible button + inline status pill */}
+          <div className="relative flex items-center gap-2">
+            {/* Inline status pill — running */}
+            {job && (job.status === 'pending' || job.status === 'running') && (
+              <div className="flex items-center gap-1.5 px-2 py-1 bg-[#1a1a1a] border border-green-600/40 rounded text-xs text-green-400">
+                <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                <span>{job.stage ? job.stage.replace(/_/g, ' ') : 'updating…'}{job.progress > 0 ? ` ${job.progress}%` : ''}</span>
+              </div>
+            )}
+            {/* Inline status pill — completed / failed */}
+            {job && (job.status === 'completed' || job.status === 'failed') && (
+              <div className="relative">
+                <div className="flex items-center gap-1.5 px-2 py-1 bg-[#1a1a1a] border border-[#2a2a2a] rounded text-xs">
+                  {job.status === 'completed'
+                    ? <CheckCircle2 className="w-3 h-3 text-green-400 shrink-0" />
+                    : <XCircle className="w-3 h-3 text-red-400 shrink-0" />}
+                  <span className={job.status === 'completed' ? 'text-green-400' : 'text-red-400'}>
+                    {job.status === 'completed' ? 'updated' : 'failed'}
+                  </span>
+                  {job.status === 'failed' && job.error && (
+                    <button
+                      onClick={() => setShowJobError((v) => !v)}
+                      className="text-xs text-gray-500 hover:text-red-400 underline decoration-dotted ml-0.5 shrink-0 transition-colors"
+                    >
+                      details
+                    </button>
+                  )}
+                  <button
+                    onClick={() => { setJob(null); setShowJobError(false) }}
+                    className="text-[11px] text-gray-600 hover:text-gray-400 ml-0.5 shrink-0"
+                  >
+                    ✕
+                  </button>
+                </div>
+                {showJobError && job.error && (
+                  <div className="absolute right-0 top-full mt-1 z-50 w-80 p-3 bg-[#111] border border-red-900/50 rounded-lg shadow-xl">
+                    <p className="text-[11px] text-gray-400 font-medium mb-1">Update Project Error</p>
+                    <pre className="text-[11px] text-red-300 whitespace-pre-wrap break-all font-mono leading-relaxed">{job.error}</pre>
+                    <button
+                      onClick={() => setShowJobError(false)}
+                      className="mt-2 text-[10px] text-gray-600 hover:text-gray-400"
+                    >
+                      close
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            {/* Always-visible Update Project button */}
+            <button
+              onClick={() => setShowRerunMenu((v) => !v)}
+              disabled={bootstrapping || !!(job && (job.status === 'pending' || job.status === 'running'))}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg text-xs text-gray-400 hover:text-white hover:border-gray-600 disabled:opacity-50 transition-colors"
+              title="Update Project"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Update Project</span>
+            </button>
+            {showRerunMenu && (
+              <div className="absolute right-0 top-full mt-1 w-52 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg shadow-xl z-50 p-3 space-y-1">
+                <p className="text-xs text-gray-500 font-medium mb-2">Select stages to rerun</p>
+                {([
+                  ['extract', 'Entity Extraction'],
+                  ['enrich', 'Enrichment'],
+                  ['points', 'Points'],
+                  ['world', 'World Context'],
+                  ['threads', 'Threading'],
+                  ['glyphs', 'Glyphs'],
+                  ['images', 'Image Generation'],
+                  ['summarize', 'AI Summaries'],
+                ] as [RerunStage, string][]).map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 text-xs text-gray-300 hover:text-white cursor-pointer py-0.5">
+                    <input
+                      type="checkbox"
+                      checked={rerunChecked[key]}
+                      onChange={() => setRerunChecked((prev) => ({ ...prev, [key]: !prev[key] }))}
+                      className="rounded border-gray-600 bg-transparent accent-green-500"
+                    />
+                    {label}
+                  </label>
+                ))}
+                <div className="pt-2 border-t border-[#2a2a2a] mt-2">
+                  <button
+                    onClick={() => {
+                      const selected = (Object.entries(rerunChecked) as [RerunStage, boolean][])
+                        .filter(([, v]) => v)
+                        .map(([k]) => k)
+                      if (selected.length === 0) return
+                      setShowRerunMenu(false)
+                      handleRerun(selected)
+                    }}
+                    disabled={!Object.values(rerunChecked).some(Boolean)}
+                    className="w-full px-3 py-1.5 bg-green-600 hover:bg-green-500 disabled:opacity-30 rounded text-xs font-medium text-white transition-colors"
+                  >
+                    Apply Updates
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           <div className="w-9 h-9 rounded-full bg-gray-700 border-2 border-green-500" />
         </div>
       </header>
@@ -517,7 +805,7 @@ export default function Workspace() {
       {/* ═══ Main 3-Panel Layout ═══ */}
       <div className="flex flex-1 overflow-hidden">
         {/* ─── Left Sidebar ─── */}
-        <aside className="w-[190px] border-r border-[#1a1a1a] flex flex-col shrink-0">
+        <aside className="w-[226px] border-r border-[#1a1a1a] flex flex-col shrink-0">
           {/* Navigation buttons */}
           <div className="p-3 space-y-1 border-b border-[#1a1a1a]">
             {sidebarButtons.map((btn) => (
@@ -581,12 +869,14 @@ export default function Workspace() {
               worldSubTabs={worldSubTabs}
               selectedEntity={selectedEntity}
               selectedEntityId={selectedEntityId}
-              setSelectedEntityId={setSelectedEntityId}
+              setSelectedEntityId={handleEntitySelect}
               entityTagColors={entityTagColors}
               worldContext={worldContext}
               scenePoints={scenePoints}
               projectName={projectName}
               project={project}
+              threads={threads}
+              sourceId={sources[0]?.id ?? null}
               onProjectTypeChange={handleChangeProjectType}
               onMediaStyleChange={handleChangeMediaStyle}
             />
@@ -617,16 +907,19 @@ export default function Workspace() {
                 </button>
               </div>
 
-              {/* Scope breadcrumb */}
-              <div className="px-6 py-2 border-b border-[#1a1a1a] shrink-0">
+              {/* Scope breadcrumb — hidden on board tab */}
+              {centerTab !== 'board' && <div className="px-6 py-2 border-b border-[#1a1a1a] shrink-0">
                 <ScopeBreadcrumb
                   scope={scope}
                   projectName={projectName}
+                  labels={labels}
                   onBackToCP3={backToCP3}
+                  onBackToCP2={backToCP2}
+                  onBackToCP1={backToCP1}
                   onBackToScenes={backToScenes}
                   onBackToBeats={backToBeats}
                 />
-              </div>
+              </div>}
 
               {/* System messenger */}
               {id && unseenChanges.length > 0 && (
@@ -637,8 +930,64 @@ export default function Workspace() {
                 />
               )}
 
-              {/* Tab content */}
-              <div className="flex-1 overflow-y-auto p-6">
+              {/* Board tab — full-height, no padding wrapper */}
+              {centerTab === 'board' && (
+                <div className="flex-1 min-h-0 overflow-hidden">
+                  {sources.length === 0 ? (
+                    <div className="flex items-center justify-center h-full text-gray-500 text-sm">
+                      Upload a source to use the storyboard.
+                    </div>
+                  ) : boardLoading ? (
+                    <div className="flex items-center justify-center h-full gap-3">
+                      <Loader2 className="w-5 h-5 text-green-400 animate-spin" />
+                      <span className="text-gray-500 text-sm">Loading board...</span>
+                    </div>
+                  ) : boardError ? (
+                    <div className="flex flex-col items-center justify-center h-full gap-3">
+                      <p className="text-red-400 text-sm">{boardError}</p>
+                      <button
+                        onClick={() => loadBoardCards(sources[0].id)}
+                        className="px-4 py-2 bg-[#1a1a1a] border border-[#2a2a2a] rounded text-xs text-gray-400 hover:text-white transition-colors"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  ) : (
+                    <LucidboardRoot
+                      projectId={id ?? ''}
+                      sourceId={sources[0]?.id}
+                      format={['comic_book'].includes(project?.projectType ?? '') ? 'comic' : 'storyboard'}
+                      initialCards={boardCards}
+                      onCardClick={(card) => {
+                        // Navigate to the beat in Script View
+                        setCenterTab('scripts')
+                        setSidebarView('writer')
+                        // Drill down to prose level for this beat
+                        setScope((prev) => ({
+                          ...prev,
+                          level: 'prose',
+                          beatPoint: {
+                            id: card.pointId,
+                            title: card.label,
+                            summary: null,
+                            prose: card.beat ?? null,
+                            ordinal: null,
+                            coarseLevel: null,
+                            grainLevel: 2,
+                            parentId: null,
+                            pointClass: 'grain',
+                            pointType: 'beat',
+                            breadcrumb: null,
+                          },
+                        }))
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* Tab content — scrollable, for non-board tabs */}
+              <div className={`flex-1 overflow-y-auto p-6 ${centerTab === 'board' ? 'hidden' : ''}`}>
                 {/* Upload form when no source yet */}
                 {centerTab === 'scripts' && sources.length === 0 && (
                   <SourceUploadForm
@@ -657,11 +1006,48 @@ export default function Workspace() {
                     projectName={projectName}
                     source={sources[0]}
                     cp3Point={cp3Point}
+                    entryLabel={labels.cp2}
                     onEnterProject={drillIntoScenes}
                   />
                 )}
 
-                {/* Level scenes — G1 scene grid */}
+                {/* Level cp2 — CP2 containers */}
+                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp2' && (
+                  <ScopeGridView
+                    points={scopePoints}
+                    loading={loadingScopePoints}
+                    cardLabel={labels.cp2}
+                    emptyLabel={`No ${labels.cp2.toLowerCase()}s yet`}
+                    onDrillDown={drillIntoCP1}
+                    onViewScript={() => {}}
+                    sourceId={sources[0]?.id}
+                    parentPointId={null}
+                    pointType={labels.cp2.toLowerCase()}
+                    pointClass="coarse"
+                    coarseLevel={2}
+                    onPointsChange={setScopePoints}
+                  />
+                )}
+
+                {/* Level cp1 — CP1 units within a CP2 */}
+                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp1' && (
+                  <ScopeGridView
+                    points={scopePoints}
+                    loading={loadingScopePoints}
+                    cardLabel={labels.cp1}
+                    emptyLabel={`No ${labels.cp1.toLowerCase()}s yet`}
+                    onDrillDown={drillIntoScenesFromCP1}
+                    onViewScript={() => {}}
+                    sourceId={sources[0]?.id}
+                    parentPointId={scope.cp2Point?.id ?? null}
+                    pointType={labels.cp1.toLowerCase()}
+                    pointClass="coarse"
+                    coarseLevel={1}
+                    onPointsChange={setScopePoints}
+                  />
+                )}
+
+                {/* Level scenes — GP1 scene grid */}
                 {centerTab === 'scripts' && sources.length > 0 && scope.level === 'scenes' && (
                   <SceneGridLevel
                     points={scopePoints}
@@ -670,21 +1056,27 @@ export default function Workspace() {
                     job={job}
                     setJob={setJob}
                     handleBootstrap={handleBootstrap}
-                    handleRerun={handleRerun}
                     bootstrapping={bootstrapping}
+                    label={labels.gp1}
                     onDrillDown={drillIntoBeats}
                   />
                 )}
 
-                {/* Level beats — G2 beat grid for selected scene */}
+                {/* Level beats — GP2 beat grid for selected scene */}
                 {centerTab === 'scripts' && sources.length > 0 && scope.level === 'beats' && (
                   <ScopeGridView
                     points={scopePoints}
                     loading={loadingScopePoints}
-                    cardLabel="Beat"
-                    emptyLabel="No beats yet"
+                    cardLabel={labels.gp2}
+                    emptyLabel={`No ${labels.gp2.toLowerCase()}s yet`}
                     onDrillDown={drillIntoProse}
                     onViewScript={() => drillIntoProse({ id: '__full__', title: null, summary: null, ordinal: null, coarseLevel: null, grainLevel: 2, parentId: scope.scenePoint?.id ?? null, pointClass: 'grain', pointType: 'beat', breadcrumb: null })}
+                    sourceId={sources[0]?.id}
+                    parentPointId={scope.scenePoint?.id ?? null}
+                    pointType="beat"
+                    pointClass="grain"
+                    grainLevel={2}
+                    onPointsChange={setScopePoints}
                   />
                 )}
 
@@ -699,12 +1091,16 @@ export default function Workspace() {
                     handleBootstrap={handleBootstrap}
                     handleRerun={handleRerun}
                     bootstrapping={bootstrapping}
-                    onSourceUpdate={(updated) => setSources((prev) => prev.map((s) => s.id === updated.id ? { ...s, ...updated } : s))}
+                    onSourceUpdate={(updated) => {
+                      setSources((prev) => prev.map((s) => s.id === updated.id ? { ...s, ...updated } : s))
+                      loadChronograph(updated.id)
+                    }}
                   />
                 )}
                 {centerTab === 'chronograph' && (
                   <Chronograph
                     threads={threads}
+                    cp2Containers={cp2Containers}
                     scopePath={scopePath}
                     scopeLevel="beat"
                     activeThread={activeThread}
@@ -714,17 +1110,48 @@ export default function Workspace() {
                     onPointHover={setHoveredPosition}
                     pointSummary={chronoPointSummary}
                     sourceId={sources[0]?.id}
+                    projectType={projectType}
+                    labels={labels}
                     onDrillDown={(pos) => {
-                      // Find the grain point at this position and fetch its detail
+                      // Find the point at this position across all threads by pointId
+                      let resolvedPointId: string | undefined
+                      for (const thread of threads) {
+                        const match = thread.data.find((p) => p.position === pos)
+                        if (match?.pointId) { resolvedPointId = match.pointId; break }
+                      }
+                      if (resolvedPointId) {
+                        const pid = resolvedPointId
+                        getPointDetail(pid)
+                          .then((pt) => {
+                            setChronoPointSummary({
+                              title: pt.title ?? `Point ${pos}`,
+                              summary: pt.summary ?? '',
+                            })
+                          })
+                          .catch(() => setChronoPointSummary(null))
+                        setActiveSelection({ type: 'point', pointId: pid, position: pos })
+                        setActiveEntityContext(null)
+                        getPointContext(pid)
+                          .then(setActivePointContext)
+                          .catch(() => setActivePointContext(null))
+                        return
+                      }
+                      // Fallback: fetch by grain level inferred from position type
                       const sourceId = sources[0]?.id
                       if (!sourceId) return
-                      getPointsByScope(sourceId, 'grain', 1).then((pts) => {
+                      const grainLevel = Number.isInteger(pos) ? 1 : 2
+                      getPointsByScope(sourceId, 'grain', grainLevel).then((pts) => {
                         const match = pts.find((p) => p.ordinal === pos)
                         if (match) {
                           setChronoPointSummary({
-                            title: match.title ?? `Scene ${pos}`,
+                            title: match.title ?? `Point ${pos}`,
                             summary: match.summary ?? '',
                           })
+                          setActiveSelection({ type: 'point', pointId: match.id, position: pos })
+                          setActiveEntityContext(null)
+                          getPointContext(match.id)
+                            .then(setActivePointContext)
+                            .catch(() => setActivePointContext(null))
                         } else {
                           setChronoPointSummary(null)
                         }
@@ -732,25 +1159,64 @@ export default function Workspace() {
                     }}
                   />
                 )}
-                {centerTab === 'prompts' && (
-                  <div className="text-gray-500 text-sm py-12 text-center">
-                    Prompts view coming soon...
-                  </div>
+                {centerTab === 'table-read' && (
+                  <TableReadView sourceId={sources[0]?.id ?? null} />
+                )}
+                {centerTab === 'swimlanes' && (
+                  <SwimlaneView
+                    threads={threads}
+                    cp2Containers={cp2Containers}
+                    sourceId={sources[0]?.id ?? null}
+                  />
                 )}
               </div>
             </>
           )}
         </main>
 
-        {/* ─── Right Sidebar ─── */}
+        {/* ─── Right Sidebar (writer only) ─── */}
+        {sidebarView === 'writer' && (
         <aside className="w-[220px] border-l border-[#1a1a1a] p-4 space-y-6 shrink-0 overflow-y-auto">
-          {centerTab === 'chronograph' && sidebarView !== 'world' ? (
+          {centerTab === 'chronograph' ? (
             <>
+              {/* Selection indicator badge */}
+              {activeSelection && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#111] border border-[#2a2a2a] text-xs">
+                  <span className="text-gray-500 shrink-0">Viewing:</span>
+                  <span className="text-white font-medium truncate flex-1">
+                    {activeSelection.type === 'point'
+                      ? (chronoPointSummary?.title ?? `Point ${activeSelection.position ?? activeSelection.pointId}`)
+                      : (activeEntityContext?.entity.name ?? activeSelection.entityId)}
+                  </span>
+                  <button
+                    onClick={() => {
+                      setActiveSelection(null)
+                      setActivePointContext(null)
+                      setActiveEntityContext(null)
+                    }}
+                    className="text-gray-600 hover:text-gray-300 shrink-0 transition-colors"
+                    aria-label="Clear selection"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
+
               {/* Narratives — click to set active thread (highlights in chronograph) */}
               <div>
                 <h4 className="text-sm font-medium text-gray-400 mb-3">Narratives</h4>
-                <div className="space-y-2">
-                  {(threads.length > 0 ? threads : placeholderThreads).map((t) => {
+                {(() => {
+                  const baseThreads = activePointContext
+                    ? activePointContext.threads
+                    : activeEntityContext
+                    ? activeEntityContext.threads
+                    : threads.length > 0 ? threads : placeholderThreads
+                  const allThreads = baseThreads
+                  const mainPlot = allThreads.filter((t) => t.isMainPlot)
+                  const storyNarratives = allThreads.filter((t) => !t.isMainPlot && t.narrativeType === 'story_narrative')
+                  const characterArcs = allThreads.filter((t) => !t.isMainPlot && t.narrativeType === 'character_arc')
+
+                  const renderThread = (t: typeof allThreads[0]) => {
                     const isActive = activeThread === t.name
                     return (
                       <button
@@ -774,8 +1240,55 @@ export default function Workspace() {
                         <span className="truncate text-left">{t.name}</span>
                       </button>
                     )
-                  })}
-                </div>
+                  }
+
+                  return (
+                    <div className="space-y-4">
+                      {mainPlot.length > 0 && (
+                        <div className="space-y-2">
+                          {mainPlot.map((t) => {
+                            const isActive = activeThread === t.name
+                            return (
+                              <button
+                                key={t.name}
+                                onClick={() => setActiveThread(isActive ? null : t.name)}
+                                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-semibold transition-all"
+                                style={{
+                                  borderColor: t.color,
+                                  color: t.color,
+                                  backgroundColor: isActive ? `${t.color}20` : `${t.color}08`,
+                                  boxShadow: isActive ? `0 0 8px ${t.color}40` : `inset 0 0 0 1px ${t.color}30`,
+                                }}
+                              >
+                                <span className="shrink-0 text-[11px]">★</span>
+                                <div
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{
+                                    background: t.color,
+                                    boxShadow: isActive ? `0 0 5px ${t.color}` : 'none',
+                                  }}
+                                />
+                                <span className="truncate text-left">{t.name}</span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
+                      {storyNarratives.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-[10px] uppercase tracking-wider text-gray-600 px-1">Story Narratives</p>
+                          {storyNarratives.map(renderThread)}
+                        </div>
+                      )}
+                      {characterArcs.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-[10px] uppercase tracking-wider text-gray-600 px-1">Character Arcs</p>
+                          {characterArcs.map(renderThread)}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
               </div>
 
               {/* Narrative Detail Card — shown when a thread is active */}
@@ -834,33 +1347,86 @@ export default function Workspace() {
                 )
               })()}
 
-              {/* Characters — context-aware for hovered/selected position */}
+              {/* Characters — context-aware for active selection */}
               <div>
                 <h4 className="text-sm font-medium text-gray-400 mb-1">Characters</h4>
-                {hoveredPosition != null && (
-                  <p className="text-[10px] text-gray-600 mb-2">
-                    at {hoveredPosition === playhead ? 'selected' : 'hovered'} point {hoveredPosition ?? playhead}
-                  </p>
-                )}
-                <div className="space-y-2">
-                  {(entityGroups['character'] || []).slice(0, 6).map((e) => (
-                    <div
-                      key={e.id}
-                      className="px-3 py-2 rounded-lg border border-green-700/50 text-xs font-medium text-green-400 text-center"
-                    >
-                      {e.name}
-                    </div>
-                  ))}
-                  {(!entityGroups['character'] || entityGroups['character'].length === 0) &&
-                    Array.from({ length: 4 }).map((_, i) => (
-                      <div
-                        key={i}
-                        className="px-3 py-2 rounded-lg border border-gray-700 text-xs font-medium text-gray-600 text-center"
-                      >
-                        Entity Tag
+                {(() => {
+                  if (activePointContext) {
+                    const ctxChars = activePointContext.entities.filter((e) => e.entityType === 'character')
+                    if (ctxChars.length === 0) {
+                      return <p className="text-[10px] text-gray-600">No characters at this point</p>
+                    }
+                    return (
+                      <div className="space-y-2">
+                        {ctxChars.map((e) => (
+                          <div
+                            key={e.id}
+                            className="px-3 py-2 rounded-lg border border-green-700/50 text-xs font-medium text-green-400 text-center"
+                          >
+                            {e.name}
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                </div>
+                    )
+                  }
+                  if (activeEntityContext) {
+                    const ent = activeEntityContext.entity
+                    return (
+                      <div className="space-y-2">
+                        <div
+                          className="px-3 py-2 rounded-lg border border-blue-600/60 text-xs font-medium text-blue-400 text-center"
+                        >
+                          {ent.name}
+                        </div>
+                        {(entityGroups['character'] || []).filter((e) => e.id !== ent.id).slice(0, 5).map((e) => (
+                          <div
+                            key={e.id}
+                            className="px-3 py-2 rounded-lg border border-green-700/50 text-xs font-medium text-green-400 text-center opacity-50"
+                          >
+                            {e.name}
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  }
+                  const chars = entityGroups['character'] || []
+                  if (chars.length === 0) {
+                    return (
+                      <div className="space-y-2">
+                        {hoveredPosition != null && (
+                          <p className="text-[10px] text-gray-600 mb-2">
+                            at {hoveredPosition === playhead ? 'selected' : 'hovered'} point {hoveredPosition ?? playhead}
+                          </p>
+                        )}
+                        {Array.from({ length: 4 }).map((_, i) => (
+                          <div
+                            key={i}
+                            className="px-3 py-2 rounded-lg border border-gray-700 text-xs font-medium text-gray-600 text-center"
+                          >
+                            Entity Tag
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  }
+                  return (
+                    <div className="space-y-2">
+                      {hoveredPosition != null && (
+                        <p className="text-[10px] text-gray-600 mb-2">
+                          at {hoveredPosition === playhead ? 'selected' : 'hovered'} point {hoveredPosition ?? playhead}
+                        </p>
+                      )}
+                      {chars.slice(0, 6).map((e) => (
+                        <div
+                          key={e.id}
+                          className="px-3 py-2 rounded-lg border border-green-700/50 text-xs font-medium text-green-400 text-center"
+                        >
+                          {e.name}
+                        </div>
+                      ))}
+                    </div>
+                  )
+                })()}
               </div>
             </>
           ) : (
@@ -879,22 +1445,10 @@ export default function Workspace() {
                   ))}
                 </div>
               </div>
-
-              {/* Morpheus Agent Chat */}
-              <div>
-                <h4 className="text-sm font-medium text-gray-400 mb-3">
-                  Morpheus Agent Chat
-                </h4>
-                <button
-                  onClick={() => setShowMorpheus(true)}
-                  className="w-full py-3 rounded-lg border border-[#2a2a2a] text-sm text-gray-500 hover:text-white hover:border-gray-500 transition-colors"
-                >
-                  Open Chat...
-                </button>
-              </div>
             </>
           )}
         </aside>
+        )}
       </div>
 
       {/* ═══ Entity Profile Modal ═══ */}
@@ -917,6 +1471,10 @@ export default function Workspace() {
       {showTypeMenu && (
         <div className="fixed inset-0 z-40" onClick={() => setShowTypeMenu(false)} />
       )}
+      {/* Close rerun menu on outside click */}
+      {showRerunMenu && (
+        <div className="fixed inset-0 z-40" onClick={() => setShowRerunMenu(false)} />
+      )}
     </div>
   )
 }
@@ -926,15 +1484,19 @@ export default function Workspace() {
    ════════════════════════════════════ */
 function buildScopePath(
   scope: ScopeState,
-  labels: { cp3: string; cp2: string; cp1: string },
+  labels: { cp2: string; cp1: string; gp1: string; gp2: string },
   projectName: string,
 ): string {
   if (scope.level === 'cp3') return projectName
-  if (scope.level === 'scenes') return `${projectName} > Scenes`
-  const sceneLabel = scope.scenePoint?.title ?? 'Scene'
-  if (scope.level === 'beats') return `${projectName} > ${sceneLabel} > Beats`
-  const beatLabel = scope.beatPoint?.title ?? 'Beat'
-  return `${projectName} > ${sceneLabel} > ${beatLabel} > Script`
+  const cp2Label = scope.cp2Point?.title ?? labels.cp2
+  if (scope.level === 'cp2') return `${projectName} > ${labels.cp2}`
+  const cp1Label = scope.cp1Point?.title ?? labels.cp1
+  if (scope.level === 'cp1') return `${projectName} > ${cp2Label} > ${labels.cp1}`
+  if (scope.level === 'scenes') return `${projectName} > ${cp2Label} > ${cp1Label} > ${labels.gp1}`
+  const sceneLabel = scope.scenePoint?.title ?? labels.gp1
+  if (scope.level === 'beats') return `${projectName} > ${cp2Label} > ${cp1Label} > ${sceneLabel} > ${labels.gp2}`
+  const beatLabel = scope.beatPoint?.title ?? labels.gp2
+  return `${projectName} > ${cp2Label} > ${cp1Label} > ${sceneLabel} > ${beatLabel} > Script`
 }
 
 /* ════════════════════════════════════
@@ -943,21 +1505,29 @@ function buildScopePath(
 function ScopeBreadcrumb({
   scope,
   projectName,
+  labels,
   onBackToCP3,
+  onBackToCP2,
+  onBackToCP1,
   onBackToScenes,
   onBackToBeats,
 }: {
   scope: ScopeState
   projectName: string
+  labels: { cp2: string; cp1: string; gp1: string; gp2: string }
   onBackToCP3: () => void
+  onBackToCP2: () => void
+  onBackToCP1: () => void
   onBackToScenes: () => void
   onBackToBeats: () => void
 }) {
+  const cp2Label = scope.cp2Point?.title ?? labels.cp2
+  const cp1Label = scope.cp1Point?.title ?? labels.cp1
   const sceneLabel = scope.scenePoint
-    ? (scope.scenePoint.title ?? `Scene ${scope.scenePoint.ordinal ?? ''}`)
+    ? (scope.scenePoint.title ?? `${labels.gp1} ${scope.scenePoint.ordinal ?? ''}`)
     : null
   const beatLabel = scope.beatPoint
-    ? (scope.beatPoint.title ?? `Beat ${scope.beatPoint.ordinal ?? ''}`)
+    ? (scope.beatPoint.title ?? `${labels.gp2} ${scope.beatPoint.ordinal ?? ''}`)
     : null
   const atRoot = scope.level === 'cp3'
 
@@ -972,22 +1542,50 @@ function ScopeBreadcrumb({
         </button>
       )}
 
-      {/* Scenes level */}
-      {(scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose') && (
+      {/* CP2 segment */}
+      {(['cp2', 'cp1', 'scenes', 'beats', 'prose'] as ScopeLevel[]).includes(scope.level) && (
+        <>
+          <span className="text-green-600">{'>'}</span>
+          {scope.level === 'cp2' ? (
+            <span className="text-green-400">{labels.cp2}</span>
+          ) : (
+            <button onClick={onBackToCP2} className="text-green-400 hover:text-green-300 transition-colors">
+              {cp2Label}
+            </button>
+          )}
+        </>
+      )}
+
+      {/* CP1 segment */}
+      {(['cp1', 'scenes', 'beats', 'prose'] as ScopeLevel[]).includes(scope.level) && (
+        <>
+          <span className="text-green-600">{'>'}</span>
+          {scope.level === 'cp1' ? (
+            <span className="text-green-400">{labels.cp1}</span>
+          ) : (
+            <button onClick={onBackToCP1} className="text-green-400 hover:text-green-300 transition-colors">
+              {cp1Label}
+            </button>
+          )}
+        </>
+      )}
+
+      {/* GP1 scenes segment */}
+      {(['scenes', 'beats', 'prose'] as ScopeLevel[]).includes(scope.level) && (
         <>
           <span className="text-green-600">{'>'}</span>
           {scope.level === 'scenes' ? (
-            <span className="text-green-400">Scenes</span>
+            <span className="text-green-400">{labels.gp1}</span>
           ) : (
             <button onClick={onBackToScenes} className="text-green-400 hover:text-green-300 transition-colors">
-              Scenes
+              {labels.gp1}
             </button>
           )}
         </>
       )}
 
       {/* Scene title (beats / prose) */}
-      {(scope.level === 'beats' || scope.level === 'prose') && sceneLabel && (
+      {(['beats', 'prose'] as ScopeLevel[]).includes(scope.level) && sceneLabel && (
         <>
           <span className="text-green-600">{'>'}</span>
           {scope.level === 'beats' ? (
@@ -1018,11 +1616,13 @@ function ProjectOverviewCard({
   projectName,
   source,
   cp3Point,
+  entryLabel,
   onEnterProject,
 }: {
   projectName: string
   source: Source
   cp3Point: ScopePoint | null
+  entryLabel: string
   onEnterProject: () => void
 }) {
   return (
@@ -1048,7 +1648,7 @@ function ProjectOverviewCard({
           onClick={onEnterProject}
           className="flex items-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-medium text-white transition-colors"
         >
-          View Scenes
+          View {entryLabel}s
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
@@ -1057,23 +1657,161 @@ function ProjectOverviewCard({
 }
 
 /* ════════════════════════════════════
-   Scope Grid View — Level 2 beat cards
+   Swimlane View — ◈SWL
+   Narrative threads as horizontal timelines.
+   Each thread is a lane; plot points are nodes placed by position.
+   CP2 container spans shown as section backgrounds.
    ════════════════════════════════════ */
-function ScopeGridView({
-  points,
-  loading,
-  cardLabel,
-  emptyLabel,
-  onDrillDown,
-  onViewScript,
+function SwimlaneView({
+  threads,
+  cp2Containers,
+  sourceId,
 }: {
-  points: ScopePoint[]
-  loading: boolean
-  cardLabel: string
-  emptyLabel: string
-  onDrillDown: (point: ScopePoint) => void
-  onViewScript: () => void
+  threads: ChronoThread[]
+  cp2Containers: CP2Container[]
+  sourceId: string | null
 }) {
+  const [hoveredPoint, setHoveredPoint] = React.useState<{ threadName: string; label: string; intensity: number; position: number } | null>(null)
+
+  const activeThreads = threads.filter((t) => t.data.length > 0)
+
+  if (!sourceId || activeThreads.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-center">
+        <p className="text-gray-500 text-sm">No narrative threads yet.</p>
+        <p className="text-gray-700 text-xs mt-1">Run the pipeline to extract story structure.</p>
+      </div>
+    )
+  }
+
+  const allPositions = activeThreads.flatMap((t) => t.data.map((d) => d.position))
+  const minPos = Math.min(...allPositions, 0)
+  const maxPos = Math.max(...allPositions, 1)
+  const range = maxPos - minPos || 1
+
+  function posToPercent(pos: number) {
+    return ((pos - minPos) / range) * 100
+  }
+
+  return (
+    <div className="w-full overflow-x-auto">
+      {/* Section header: CP2 containers as column spans */}
+      {cp2Containers.length > 0 && (
+        <div className="relative h-7 mb-1 ml-[160px]">
+          {cp2Containers.map((c) => {
+            const left = posToPercent(c.startPosition)
+            const width = posToPercent(c.endPosition) - left
+            return (
+              <div
+                key={c.id}
+                className="absolute top-0 h-full flex items-center justify-center text-[10px] text-gray-600 border-l border-[#2a2a2a] overflow-hidden"
+                style={{ left: `${left}%`, width: `${width}%` }}
+                title={c.label}
+              >
+                <span className="truncate px-1">{c.label}</span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Swimlanes */}
+      <div className="space-y-px">
+        {activeThreads.map((thread) => (
+          <div key={thread.threadId ?? thread.name} className="flex items-center group">
+            {/* Lane label */}
+            <div
+              className="w-[160px] shrink-0 pr-3 text-right text-[11px] text-gray-500 group-hover:text-gray-300 transition-colors truncate"
+              style={{ color: thread.color }}
+              title={thread.name}
+            >
+              {thread.name}
+            </div>
+
+            {/* Lane track */}
+            <div className="flex-1 relative h-10 bg-[#0d0d0d] border-b border-[#1a1a1a]">
+              {/* Track baseline */}
+              <div className="absolute top-1/2 left-0 right-0 h-px" style={{ backgroundColor: thread.color + '22' }} />
+
+              {/* Plot points */}
+              {thread.data.map((dp, idx) => {
+                const left = posToPercent(dp.position)
+                const radius = 4 + (dp.intensity / 100) * 6
+                const opacity = 0.4 + (dp.intensity / 100) * 0.6
+
+                return (
+                  <div
+                    key={dp.pointId ?? idx}
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full cursor-pointer transition-all hover:scale-150 hover:z-10"
+                    style={{
+                      left: `${left}%`,
+                      width: radius * 2,
+                      height: radius * 2,
+                      backgroundColor: thread.color,
+                      opacity,
+                    }}
+                    onMouseEnter={() => setHoveredPoint({
+                      threadName: thread.name,
+                      label: dp.label ?? `Point ${dp.position}`,
+                      intensity: dp.intensity,
+                      position: dp.position,
+                    })}
+                    onMouseLeave={() => setHoveredPoint(null)}
+                  />
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Hover tooltip */}
+      {hoveredPoint && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-2 text-xs text-gray-300 pointer-events-none z-50 shadow-lg">
+          <span className="text-gray-500">{hoveredPoint.threadName} · </span>
+          <span className="text-white font-medium">{hoveredPoint.label}</span>
+          <span className="text-gray-600 ml-2">intensity {Math.round(hoveredPoint.intensity)}</span>
+        </div>
+      )}
+
+      {/* Legend */}
+      <div className="mt-6 flex flex-wrap gap-3">
+        {activeThreads.map((t) => (
+          <div key={t.threadId ?? t.name} className="flex items-center gap-1.5 text-xs text-gray-500">
+            <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: t.color }} />
+            <span>{t.name}</span>
+            {t.isMainPlot && <span className="text-[10px] text-gray-700">(main)</span>}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/* ════════════════════════════════════
+   Table Read View — ◈OUI-13
+   Shows all dialogue/action lines attributed to speakers across the entire source.
+   Groups by scene, renders character names + lines in script-read style.
+   ════════════════════════════════════ */
+function TableReadView({ sourceId }: { sourceId: string | null }) {
+  const [lines, setLines] = React.useState<TableReadLine[]>([])
+  const [loading, setLoading] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+
+  React.useEffect(() => {
+    if (!sourceId) return
+    setLoading(true)
+    setError(null)
+    getTableRead(sourceId)
+      .then(setLines)
+      .catch((e) => setError(e.message ?? 'Failed to load table read'))
+      .finally(() => setLoading(false))
+  }, [sourceId])
+
+  if (!sourceId) {
+    return <div className="text-gray-600 text-sm py-12 text-center">No source uploaded yet.</div>
+  }
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -1082,7 +1820,194 @@ function ScopeGridView({
     )
   }
 
-  if (points.length === 0) {
+  if (error) {
+    return <div className="text-red-500 text-sm py-12 text-center">{error}</div>
+  }
+
+  const dialogueLines = lines.filter(l => l.componentType === 'dialogue' || l.componentType === 'action')
+  if (dialogueLines.length === 0) {
+    return (
+      <div className="text-center py-20">
+        <p className="text-gray-500 text-sm">No dialogue found.</p>
+        <p className="text-gray-700 text-xs mt-1">Run the pipeline to extract script components.</p>
+      </div>
+    )
+  }
+
+  // Group lines by scene
+  const scenes = new Map<string, { sceneId: string; sceneTitle: string | null; sceneOrdinal: number | null; lines: TableReadLine[] }>()
+  const UNASSIGNED = '__unassigned__'
+  for (const line of dialogueLines) {
+    const key = line.sceneId ?? UNASSIGNED
+    if (!scenes.has(key)) {
+      scenes.set(key, {
+        sceneId: key,
+        sceneTitle: line.sceneTitle,
+        sceneOrdinal: line.sceneOrdinal,
+        lines: [],
+      })
+    }
+    scenes.get(key)!.lines.push(line)
+  }
+  const sortedScenes = [...scenes.values()].sort((a, b) => (a.sceneOrdinal ?? 999) - (b.sceneOrdinal ?? 999))
+
+  return (
+    <div className="max-w-2xl mx-auto w-full font-mono">
+      {sortedScenes.map((scene) => (
+        <div key={scene.sceneId} className="mb-10">
+          {/* Scene heading */}
+          <div className="flex items-center gap-4 mb-4">
+            <div className="flex-1 h-px bg-[#2a2a2a]" />
+            <span className="text-xs text-gray-600 tracking-widest shrink-0">
+              {'SCN '}{scene.sceneOrdinal ?? '?'}{scene.sceneTitle ? ` — ${scene.sceneTitle.toUpperCase()}` : ''}
+            </span>
+            <div className="flex-1 h-px bg-[#2a2a2a]" />
+          </div>
+
+          {/* Lines */}
+          <div className="space-y-3">
+            {scene.lines.map((line) => (
+              <div key={line.id}>
+                {line.componentType === 'dialogue' ? (
+                  <div className="pl-12">
+                    {/* Character name */}
+                    <p className="text-[11px] text-green-400 tracking-[0.15em] uppercase mb-0.5">
+                      {line.speakerEntity?.name ?? line.speaker ?? 'UNKNOWN'}
+                    </p>
+                    {/* Dialogue line */}
+                    <p className="text-[13px] text-gray-200 leading-relaxed">{line.content}</p>
+                  </div>
+                ) : (
+                  /* Action line */
+                  <p className="text-[12px] text-gray-500 italic leading-relaxed px-2">{line.content}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/* ════════════════════════════════════
+   Scope Grid View — Editable outline cards (◈OUI-34)
+   CP2/CP1/beat level — each card is an editable block with inline title + summary.
+   Supports add, delete, drill-down.
+   ════════════════════════════════════ */
+function ScopeGridView({
+  points: initialPoints,
+  loading,
+  cardLabel,
+  emptyLabel,
+  onDrillDown,
+  onViewScript,
+  sourceId,
+  parentPointId,
+  pointType,
+  pointClass,
+  coarseLevel,
+  grainLevel,
+  onPointsChange,
+}: {
+  points: ScopePoint[]
+  loading: boolean
+  cardLabel: string
+  emptyLabel: string
+  onDrillDown: (point: ScopePoint) => void
+  onViewScript: () => void
+  sourceId?: string
+  parentPointId?: string | null
+  pointType?: string
+  pointClass?: 'coarse' | 'grain'
+  coarseLevel?: number
+  grainLevel?: number
+  onPointsChange?: (pts: ScopePoint[]) => void
+}) {
+  const [localPoints, setLocalPoints] = React.useState<ScopePoint[]>(initialPoints)
+  const [editingId, setEditingId] = React.useState<string | null>(null)
+  const [editTitle, setEditTitle] = React.useState('')
+  const [editSummary, setEditSummary] = React.useState('')
+  const [savingId, setSavingId] = React.useState<string | null>(null)
+  const [deletingId, setDeletingId] = React.useState<string | null>(null)
+  const [adding, setAdding] = React.useState(false)
+
+  React.useEffect(() => {
+    setLocalPoints(initialPoints)
+  }, [initialPoints])
+
+  function startEdit(pt: ScopePoint) {
+    setEditingId(pt.id)
+    setEditTitle(pt.title ?? '')
+    setEditSummary(pt.summary ?? '')
+  }
+
+  async function saveEdit(pt: ScopePoint) {
+    setSavingId(pt.id)
+    try {
+      const updated = await updatePoint(pt.id, { title: editTitle, summary: editSummary })
+      const next = localPoints.map((p) => p.id === pt.id ? { ...p, title: updated.title, summary: updated.summary } : p)
+      setLocalPoints(next)
+      onPointsChange?.(next)
+    } catch {
+      /* keep editing on error */
+    } finally {
+      setSavingId(null)
+      setEditingId(null)
+    }
+  }
+
+  async function handleDelete(pt: ScopePoint) {
+    if (!confirm(`Delete "${pt.title ?? cardLabel}"? This cannot be undone.`)) return
+    setDeletingId(pt.id)
+    try {
+      await deletePoint(pt.id)
+      const next = localPoints.filter((p) => p.id !== pt.id)
+      setLocalPoints(next)
+      onPointsChange?.(next)
+    } catch {
+      /* ignore */
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  async function handleAdd() {
+    if (!sourceId) return
+    setAdding(true)
+    try {
+      const next = localPoints.length > 0
+        ? (Math.max(...localPoints.map((p) => p.ordinal ?? 0)) + 1)
+        : 1
+      const created = await createPoint(sourceId, {
+        pointClass: pointClass ?? 'coarse',
+        coarseLevel,
+        grainLevel,
+        pointType: pointType ?? cardLabel.toLowerCase(),
+        parentId: parentPointId ?? undefined,
+        title: `New ${cardLabel}`,
+        ordinal: next,
+      })
+      const updated = [...localPoints, created]
+      setLocalPoints(updated)
+      onPointsChange?.(updated)
+      startEdit(created)
+    } catch {
+      /* ignore */
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="w-5 h-5 text-green-400 animate-spin" />
+      </div>
+    )
+  }
+
+  if (localPoints.length === 0 && !sourceId) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
         <p className="text-gray-500 mb-1">{emptyLabel}</p>
@@ -1100,24 +2025,106 @@ function ScopeGridView({
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {points.map((pt, i) => (
+        {localPoints.map((pt, i) => {
+          const isEditing = editingId === pt.id
+          const isSaving = savingId === pt.id
+          const isDeleting = deletingId === pt.id
+
+          if (isEditing) {
+            return (
+              <div key={pt.id} className="bg-[#111] border border-green-600/50 rounded-lg p-4 flex flex-col gap-2">
+                <p className="text-xs text-gray-600 font-mono">{cardLabel} {pt.ordinal ?? i + 1}</p>
+                <input
+                  autoFocus
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="bg-[#1a1a1a] border border-[#2a2a2a] rounded px-2 py-1 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-green-600"
+                  placeholder={`${cardLabel} title`}
+                  onKeyDown={(e) => { if (e.key === 'Enter') saveEdit(pt); if (e.key === 'Escape') setEditingId(null) }}
+                />
+                <textarea
+                  value={editSummary}
+                  onChange={(e) => setEditSummary(e.target.value)}
+                  className="bg-[#1a1a1a] border border-[#2a2a2a] rounded px-2 py-1 text-xs text-gray-300 placeholder-gray-600 focus:outline-none focus:border-green-600 resize-none"
+                  placeholder="Summary / notes..."
+                  rows={3}
+                />
+                <div className="flex items-center gap-2 justify-end">
+                  <button
+                    onClick={() => setEditingId(null)}
+                    className="p-1 text-gray-500 hover:text-white transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => saveEdit(pt)}
+                    disabled={isSaving}
+                    className="flex items-center gap-1 px-2 py-1 bg-green-600 hover:bg-green-500 rounded text-xs text-white transition-colors disabled:opacity-50"
+                  >
+                    {isSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                    Save
+                  </button>
+                </div>
+              </div>
+            )
+          }
+
+          return (
+            <div
+              key={pt.id}
+              className={`bg-[#111] border border-[#2a2a2a] rounded-lg p-4 group relative transition-all ${isDeleting ? 'opacity-40' : 'hover:border-[#3a3a3a]'}`}
+            >
+              {/* Edit / Delete controls */}
+              <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <button
+                  onClick={(e) => { e.stopPropagation(); startEdit(pt) }}
+                  className="p-1 text-gray-600 hover:text-gray-300 transition-colors"
+                  title="Edit"
+                >
+                  <Edit3 className="w-3 h-3" />
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); handleDelete(pt) }}
+                  className="p-1 text-gray-600 hover:text-red-400 transition-colors"
+                  title="Delete"
+                  disabled={isDeleting}
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+
+              {/* Drill-down click area */}
+              <button
+                onClick={() => onDrillDown(pt)}
+                className="w-full text-left"
+              >
+                <p className="text-xs text-gray-600 mb-1 font-mono pr-12">
+                  {cardLabel} {pt.ordinal ?? i + 1}
+                </p>
+                <h4 className="font-medium text-white mb-2 text-sm leading-snug hover:text-green-400 transition-colors pr-12">
+                  {pt.title ?? `Untitled ${cardLabel}`}
+                </h4>
+                {pt.summary && (
+                  <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">{pt.summary}</p>
+                )}
+              </button>
+            </div>
+          )
+        })}
+
+        {/* Add new card */}
+        {sourceId && (
           <button
-            key={pt.id}
-            onClick={() => onDrillDown(pt)}
-            className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4 text-left hover:border-green-600/50 hover:bg-[#141414] transition-colors group"
+            onClick={handleAdd}
+            disabled={adding}
+            className="bg-[#0d0d0d] border border-dashed border-[#2a2a2a] rounded-lg p-4 flex flex-col items-center justify-center gap-2 hover:border-green-700/50 hover:bg-[#111] transition-colors min-h-[100px] disabled:opacity-50"
           >
-            <p className="text-xs text-gray-600 mb-1 font-mono">
-              {cardLabel} {pt.ordinal ?? i + 1}
-            </p>
-            <h4 className="font-medium text-white mb-2 group-hover:text-green-400 transition-colors text-sm leading-snug">
-              {pt.title ?? `Untitled ${cardLabel}`}
-            </h4>
-            {pt.summary && (
-              <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">{pt.summary}</p>
-            )}
+            {adding ? <Loader2 className="w-4 h-4 text-green-400 animate-spin" /> : <Plus className="w-4 h-4 text-gray-600" />}
+            <span className="text-xs text-gray-600">Add {cardLabel}</span>
           </button>
-        ))}
+        )}
       </div>
+
       <div className="flex justify-center pt-2">
         <button
           onClick={onViewScript}
@@ -1140,8 +2147,8 @@ function SceneGridLevel({
   job,
   setJob,
   handleBootstrap,
-  handleRerun,
   bootstrapping,
+  label,
   onDrillDown,
 }: {
   points: ScopePoint[]
@@ -1150,16 +2157,10 @@ function SceneGridLevel({
   job: Job | null
   setJob: (j: Job | null) => void
   handleBootstrap: () => void
-  handleRerun: (stages: RerunStage[], force?: boolean) => void
   bootstrapping: boolean
+  label: string
   onDrillDown: (point: ScopePoint) => void
 }) {
-  const [showRerunMenu, setShowRerunMenu] = useState(false)
-  const [rerunChecked, setRerunChecked] = useState<Record<RerunStage, boolean>>({
-    extract: false, enrich: false, points: false, world: false,
-    threads: false, glyphs: false, images: false, all: false,
-  })
-
   return (
     <div className="space-y-5">
       {/* Pipeline controls */}
@@ -1194,56 +2195,6 @@ function SceneGridLevel({
               {bootstrapping ? 'Starting...' : 'Run Pipeline'}
             </button>
           )}
-          <div className="relative">
-            <button
-              onClick={() => setShowRerunMenu((v) => !v)}
-              disabled={bootstrapping}
-              className="px-2 py-1.5 bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 disabled:opacity-50 rounded text-gray-400 hover:text-white transition-colors"
-              title="Update Project"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
-            {showRerunMenu && (
-              <div className="absolute right-0 top-full mt-1 w-52 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg shadow-xl z-50 p-3 space-y-1">
-                <p className="text-xs text-gray-500 font-medium mb-2">Update Project</p>
-                {([
-                  ['extract', 'Entity Extraction'],
-                  ['enrich', 'Enrichment'],
-                  ['points', 'Points'],
-                  ['world', 'World Context'],
-                  ['threads', 'Threading'],
-                  ['glyphs', 'Glyphs'],
-                  ['images', 'Image Generation'],
-                ] as [RerunStage, string][]).map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-2 text-xs text-gray-300 hover:text-white cursor-pointer py-0.5">
-                    <input
-                      type="checkbox"
-                      checked={rerunChecked[key]}
-                      onChange={() => setRerunChecked((prev) => ({ ...prev, [key]: !prev[key] }))}
-                      className="rounded border-gray-600 bg-transparent accent-green-500"
-                    />
-                    {label}
-                  </label>
-                ))}
-                <div className="pt-2 border-t border-[#2a2a2a] mt-2">
-                  <button
-                    onClick={() => {
-                      const selected = (Object.entries(rerunChecked) as [RerunStage, boolean][])
-                        .filter(([, v]) => v)
-                        .map(([k]) => k)
-                      if (selected.length === 0) return
-                      setShowRerunMenu(false)
-                      handleRerun(selected)
-                    }}
-                    disabled={!Object.values(rerunChecked).some(Boolean)}
-                    className="w-full px-3 py-1.5 bg-green-600 hover:bg-green-500 disabled:opacity-30 rounded text-xs font-medium text-white transition-colors"
-                  >
-                    Apply Updates
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       </div>
 
@@ -1266,8 +2217,8 @@ function SceneGridLevel({
 
       {!loading && points.length === 0 && (
         <div className="flex flex-col items-center justify-center py-20 text-center">
-          <p className="text-gray-500 mb-1">No scenes yet</p>
-          <p className="text-gray-700 text-sm">Run the pipeline to extract scenes</p>
+          <p className="text-gray-500 mb-1">No {label.toLowerCase()}s yet</p>
+          <p className="text-gray-700 text-sm">Run the pipeline to extract {label.toLowerCase()}s</p>
         </div>
       )}
 
@@ -1280,10 +2231,10 @@ function SceneGridLevel({
               className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4 text-left hover:border-green-600/50 hover:bg-[#141414] transition-colors group"
             >
               <p className="text-xs text-gray-600 mb-1 font-mono">
-                Scene {pt.ordinal ?? i + 1}
+                {label} {pt.ordinal ?? i + 1}
               </p>
               <h4 className="font-medium text-white mb-2 group-hover:text-green-400 transition-colors text-sm leading-snug">
-                {pt.title ?? `Scene ${pt.ordinal ?? i + 1}`}
+                {pt.title ?? `${label} ${pt.ordinal ?? i + 1}`}
               </h4>
               {pt.summary && (
                 <p className="text-xs text-gray-500 leading-relaxed line-clamp-3">{pt.summary}</p>
@@ -1383,6 +2334,7 @@ function ProseDocumentView({
   const [beats, setBeats] = useState<ScopePoint[]>([])
   const [loading, setLoading] = useState(false)
   const [showEditor, setShowEditor] = useState(false)
+  const [gp3Points, setGp3Points] = useState<Record<string, ScopePoint[]>>({}) // beatId → gp3 points
 
   useEffect(() => {
     if (!scene || scene.id === '__full__') { setBeats([]); return }
@@ -1392,6 +2344,21 @@ function ProseDocumentView({
       .catch(() => setBeats([]))
       .finally(() => setLoading(false))
   }, [sourceId, scene?.id])
+
+  useEffect(() => {
+    if (beats.length === 0) { setGp3Points({}); return }
+    const load = async () => {
+      const results: Record<string, ScopePoint[]> = {}
+      await Promise.all(beats.map(async (beat) => {
+        try {
+          const pts = await getPointsByScope(sourceId, 'grain', 3, beat.id)
+          if (pts.length > 0) results[beat.id] = pts.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
+        } catch { /* no gp3 for this beat */ }
+      }))
+      setGp3Points(results)
+    }
+    load()
+  }, [sourceId, beats])
 
   if (showEditor) {
     return (
@@ -1486,8 +2453,56 @@ function ProseDocumentView({
           {!beat.summary && (
             <p className="text-[13px] text-gray-600 italic font-mono">— no prose yet —</p>
           )}
+          {/* GP3 derived event points for this beat */}
+          {(gp3Points[beat.id] ?? []).length > 0 && (
+            <div className="mt-3 ml-2 space-y-2">
+              {(gp3Points[beat.id] ?? []).map((gp3) => (
+                <GP3PointCard key={gp3.id} point={gp3} />
+              ))}
+            </div>
+          )}
         </div>
       ))}
+    </div>
+  )
+}
+
+/* ════════════════════════════════════
+   GP3 Point Card — derived event point (read-only)
+   ════════════════════════════════════ */
+function GP3PointCard({ point }: { point: ScopePoint }) {
+  const [detail, setDetail] = useState<PointDetail | null>(null)
+
+  useEffect(() => {
+    getPointDetail(point.id).then(setDetail).catch(() => {})
+  }, [point.id])
+
+  return (
+    <div className="border border-amber-900/30 rounded p-3 bg-[#0d0b08]">
+      <div className="flex items-center gap-2 mb-2">
+        <span className="text-[10px] px-1.5 py-0.5 rounded border border-amber-700/50 text-amber-500/80 font-mono uppercase tracking-wide">
+          Derived
+        </span>
+        {point.title && (
+          <span className="text-xs text-gray-500">{point.title}</span>
+        )}
+      </div>
+      {point.summary && (
+        <p className="text-[11px] text-gray-600 italic mb-2 leading-relaxed">{point.summary}</p>
+      )}
+      {detail?.frameComponents && detail.frameComponents.length > 0 && (
+        <div className="space-y-1 border-t border-[#1a1a1a] pt-2 mt-2">
+          {detail.frameComponents
+            .slice()
+            .sort((a, b) => a.ordinal - b.ordinal)
+            .map((fc) => (
+              <div key={fc.id} className="flex gap-2 text-[11px]">
+                <span className="text-amber-700/70 font-mono shrink-0 capitalize">{fc.componentType}:</span>
+                <span className="text-gray-600">{fc.content}</span>
+              </div>
+            ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -1541,7 +2556,8 @@ function renderScriptLine(line: string, index: number): React.ReactNode {
 }
 
 function WriterEditor({ source, onSourceUpdate }: { source: Source; onSourceUpdate?: (src: Source) => void }) {
-  const [text, setText] = useState(source.rawText ?? '')
+  // currentText is the live writer version; rawText is the immutable original (Stage 1 pipeline seed).
+  const [text, setText] = useState(source.currentText ?? source.rawText ?? '')
   const [mode, setMode] = useState<'edit' | 'view'>('edit')
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
   const [lastSaved, setLastSaved] = useState<Date | null>(null)
@@ -1599,7 +2615,7 @@ function WriterEditor({ source, onSourceUpdate }: { source: Source; onSourceUpda
   async function handleRevert(versionId: string) {
     try {
       const result = await revertSource(source.id, versionId)
-      setText(result.source.rawText ?? '')
+      setText(result.source.currentText ?? result.source.rawText ?? '')
       setSaveStatus('saved')
       setShowHistory(false)
       onSourceUpdate?.(result.source)
@@ -1759,6 +2775,8 @@ function WorldView({
   scenePoints,
   projectName,
   project,
+  threads,
+  sourceId,
   onProjectTypeChange,
   onMediaStyleChange,
 }: {
@@ -1775,6 +2793,8 @@ function WorldView({
   scenePoints: ScopePoint[]
   projectName: string
   project: Project | null
+  threads: ChronoThread[]
+  sourceId: string | null
   onProjectTypeChange: (type: ProjectType) => void
   onMediaStyleChange: (style: string) => void
 }) {
@@ -1881,7 +2901,7 @@ function WorldView({
         {/* Entity tabs */}
         {isEntityTab && (
           selectedEntity ? (
-            <EntityDetail entity={selectedEntity} />
+            <EntityDetail entity={selectedEntity} threads={threads} sourceId={sourceId} />
           ) : entities.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 text-center">
               <p className="text-gray-500 mb-2">No entities extracted yet</p>
@@ -1950,12 +2970,349 @@ const KNOWN_KEYS = new Set([
   'phycology', // old typo variant
 ])
 
-function EntityDetail({ entity }: { entity: Entity }) {
+/** Entity state — a snapshot of an entity's fields at a given narrative point/span. */
+interface EntityState {
+  id: string
+  label: string
+  anchorPointId: string | null
+  /** Positions of points assigned to this state (highlighted red when state is active). */
+  positions: Set<number>
+  fields: Record<string, string>
+}
+
+type MiniScope = 'cp2' | 'cp1' | 'gp1' | 'gp2'
+const MINI_SCOPE_LABELS: Record<MiniScope, string> = { cp2: 'CP2', cp1: 'CP1', gp1: 'GP1', gp2: 'GP2' }
+
+/** Flattened point from all threads where this entity appears. */
+interface EntityPoint {
+  position: number
+  intensity: number
+  label: string | null
+  summary: string | null
+  pointId: string | null
+  /** Coarse or grain classification */
+  pointClass: string | null
+  coarseLevel: number | null
+  grainLevel: number | null
+  threadName: string
+  threadColor: string
+}
+
+/**
+ * Mini-chronograph with playhead, click-hold to assign points to active state,
+ * scope view buttons, and per-point hover tooltips with CP/GP levels.
+ */
+function EntityMiniChronograph({
+  points,
+  states,
+  activeStateId,
+  onTogglePoint,
+  hoveredPos,
+  onHover,
+  scope,
+  onScopeChange,
+}: {
+  points: EntityPoint[]
+  states: EntityState[]
+  activeStateId: string | null
+  onTogglePoint: (position: number) => void
+  hoveredPos: number | null
+  onHover: (position: number | null) => void
+  scope: MiniScope
+  onScopeChange: (scope: MiniScope) => void
+}) {
+  const svgRef = useRef<SVGSVGElement>(null)
+  const [mouseX, setMouseX] = useState<number | null>(null)
+  const [isDragging, setIsDragging] = useState(false)
+
+  if (points.length === 0) return null
+
+  const sorted = [...points].sort((a, b) => a.position - b.position)
+  const minPos = sorted[0].position
+  const maxPos = sorted[sorted.length - 1].position
+  const range = Math.max(maxPos - minPos, 1)
+  const maxInt = Math.max(...sorted.map((d) => d.intensity), 1)
+
+  const W = 260
+  const H = 56
+  const PAD_X = 10
+  const PAD_Y = 6
+  const plotW = W - PAD_X * 2
+  const plotH = H - PAD_Y * 2
+
+  function posToX(pos: number) { return PAD_X + ((pos - minPos) / range) * plotW }
+  function intToY(int: number) { return PAD_Y + plotH - (int / maxInt) * plotH }
+
+  // Build a map: position → which state IDs own it
+  const positionStateMap = useMemo(() => {
+    const map = new Map<number, string[]>()
+    for (const s of states) {
+      for (const p of s.positions) {
+        if (!map.has(p)) map.set(p, [])
+        map.get(p)!.push(s.id)
+      }
+    }
+    return map
+  }, [states])
+
+  // Active state's positions
+  const activePositions = activeStateId
+    ? (states.find((s) => s.id === activeStateId)?.positions ?? new Set<number>())
+    : new Set<number>()
+
+  // Any state's positions (for dim indicator)
+  const anyAssigned = new Set<number>()
+  for (const s of states) for (const p of s.positions) anyAssigned.add(p)
+
+  function svgMouseX(e: React.MouseEvent<SVGSVGElement>) {
+    const svg = svgRef.current
+    if (!svg) return null
+    const rect = svg.getBoundingClientRect()
+    return ((e.clientX - rect.left) / rect.width) * W
+  }
+
+  function handleMouseMove(e: React.MouseEvent<SVGSVGElement>) {
+    const mx = svgMouseX(e)
+    setMouseX(mx)
+    // Find nearest point for hover
+    if (mx != null) {
+      let nearest: EntityPoint | null = null
+      let bestDist = Infinity
+      for (const p of sorted) {
+        const d = Math.abs(posToX(p.position) - mx)
+        if (d < bestDist) { bestDist = d; nearest = p }
+      }
+      onHover(nearest && bestDist < 15 ? nearest.position : null)
+    }
+    // Drag selection
+    if (isDragging && hoveredPos != null && activeStateId) {
+      onTogglePoint(hoveredPos)
+    }
+  }
+
+  const hoveredPoint = hoveredPos != null ? sorted.find((p) => p.position === hoveredPos) : null
+
+  // Find contiguous red segments for the active state
+  const activeSpanSegments: Array<[EntityPoint, EntityPoint]> = []
+  if (activeStateId) {
+    for (let i = 1; i < sorted.length; i++) {
+      if (activePositions.has(sorted[i - 1].position) && activePositions.has(sorted[i].position)) {
+        activeSpanSegments.push([sorted[i - 1], sorted[i]])
+      }
+    }
+  }
+
+  return (
+    <div className="relative">
+      {/* Scope buttons */}
+      <div className="flex gap-1 mb-1">
+        {(Object.keys(MINI_SCOPE_LABELS) as MiniScope[]).map((s) => (
+          <button
+            key={s}
+            onClick={() => onScopeChange(s)}
+            className={`px-1.5 py-0.5 rounded text-[9px] font-medium transition-colors ${
+              scope === s
+                ? 'bg-green-600 text-white'
+                : 'text-gray-600 hover:text-gray-300 bg-[#111]'
+            }`}
+          >
+            {MINI_SCOPE_LABELS[s]}
+          </button>
+        ))}
+      </div>
+
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full"
+        style={{ height: 56 }}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={() => { setMouseX(null); onHover(null); setIsDragging(false) }}
+        onMouseDown={() => setIsDragging(true)}
+        onMouseUp={() => setIsDragging(false)}
+      >
+        {/* Background */}
+        <rect x="0" y="0" width={W} height={H} fill="#0a0a0a" rx="4" />
+
+        {/* Baseline */}
+        <line x1={PAD_X} y1={H - PAD_Y} x2={W - PAD_X} y2={H - PAD_Y} stroke="#1a1a1a" strokeWidth="0.5" />
+
+        {/* Default thread line segments */}
+        {sorted.length > 1 && sorted.map((d, i) => {
+          if (i === 0) return null
+          const prev = sorted[i - 1]
+          return (
+            <line
+              key={`seg-${i}`}
+              x1={posToX(prev.position)}
+              y1={intToY(prev.intensity)}
+              x2={posToX(d.position)}
+              y2={intToY(d.intensity)}
+              stroke={d.threadColor}
+              strokeWidth={1}
+              opacity={0.3}
+            />
+          )
+        })}
+
+        {/* Active state red segments (drawn on top) */}
+        {activeSpanSegments.map(([a, b], i) => (
+          <line
+            key={`red-${i}`}
+            x1={posToX(a.position)}
+            y1={intToY(a.intensity)}
+            x2={posToX(b.position)}
+            y2={intToY(b.intensity)}
+            stroke="#ef4444"
+            strokeWidth={2.5}
+            opacity={0.9}
+          />
+        ))}
+
+        {/* Data points */}
+        {sorted.map((d, i) => {
+          const cx = posToX(d.position)
+          const cy = intToY(d.intensity)
+          const isActiveRed = activePositions.has(d.position)
+          const isAnyAssigned = anyAssigned.has(d.position)
+          const isHovered = hoveredPos === d.position
+
+          return (
+            <g key={`pt-${i}`}>
+              {isHovered && (
+                <circle cx={cx} cy={cy} r={8} fill={isActiveRed ? '#ef4444' : '#fff'} opacity={0.12} />
+              )}
+              {/* Tiny indicator dot if assigned to any state but not active */}
+              {isAnyAssigned && !isActiveRed && (
+                <circle cx={cx} cy={cy - 7} r={1.5} fill="#666" />
+              )}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={isActiveRed ? 4.5 : isHovered ? 4 : 3}
+                fill={isActiveRed ? '#ef4444' : d.threadColor}
+                stroke={isActiveRed ? '#fca5a5' : '#111'}
+                strokeWidth={isActiveRed ? 1.5 : 0.5}
+                style={{
+                  cursor: activeStateId ? 'pointer' : 'default',
+                  filter: isActiveRed ? 'drop-shadow(0 0 4px #ef4444)' : undefined,
+                }}
+                onClick={() => { if (activeStateId) onTogglePoint(d.position) }}
+                onMouseEnter={() => onHover(d.position)}
+              />
+            </g>
+          )
+        })}
+
+        {/* Playhead line following mouse */}
+        {mouseX != null && mouseX >= PAD_X && mouseX <= W - PAD_X && (
+          <line
+            x1={mouseX}
+            y1={PAD_Y}
+            x2={mouseX}
+            y2={H - PAD_Y}
+            stroke="#facc15"
+            strokeWidth={1}
+            opacity={0.4}
+            pointerEvents="none"
+          />
+        )}
+      </svg>
+
+      {/* Tooltip with CP/GP levels */}
+      {hoveredPoint && (
+        <div
+          className="absolute z-10 pointer-events-none"
+          style={{
+            left: `${(posToX(hoveredPoint.position) / W) * 100}%`,
+            top: -4,
+            transform: 'translate(-50%, -100%)',
+          }}
+        >
+          <div className="bg-[#0d0d0d] border border-[#2a2a2a] rounded-lg px-2.5 py-1.5 shadow-lg max-w-[220px]">
+            <div className="flex items-center gap-2 mb-0.5">
+              <span className="text-[10px] text-gray-500">Pt {hoveredPoint.position}</span>
+              {hoveredPoint.coarseLevel != null && (
+                <span className="text-[9px] px-1 py-0.5 rounded bg-blue-900/40 text-blue-400">
+                  CP{hoveredPoint.coarseLevel}
+                </span>
+              )}
+              {hoveredPoint.grainLevel != null && (
+                <span className="text-[9px] px-1 py-0.5 rounded bg-purple-900/40 text-purple-400">
+                  GP{hoveredPoint.grainLevel}
+                </span>
+              )}
+            </div>
+            {hoveredPoint.label && (
+              <p className="text-[11px] text-white font-medium truncate">{hoveredPoint.label}</p>
+            )}
+            {hoveredPoint.summary && (
+              <p className="text-[10px] text-gray-400 line-clamp-2">{hoveredPoint.summary}</p>
+            )}
+            {activeStateId && (
+              <p className="text-[9px] text-gray-600 mt-0.5">
+                {activePositions.has(hoveredPoint.position) ? 'Click to remove from state' : 'Click to add to state'}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function EntityDetail({
+  entity,
+  threads,
+}: {
+  entity: Entity
+  threads: ChronoThread[]
+}) {
   const fields = entity.fieldsRecord || entity.fields || {}
   const isCharacter = entity.entityType === 'character'
   const profileImg = entity.images?.find((img) => img.imageType === 'profile')
+  const referenceImgs = entity.images?.filter((img) => img.imageType === 'reference') || []
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [uploading, setUploading] = useState(false)
 
-  // For characters: always show canonical sections, fill from fields
+  // States system — snapshots of entity at different narrative points
+  const [states, setStates] = useState<EntityState[]>([])
+  const [activeStateId, setActiveStateId] = useState<string | null>(null)
+  const [showNewState, setShowNewState] = useState(false)
+  const [newStateLabel, setNewStateLabel] = useState('')
+  const [chronoHover, setChronoHover] = useState<number | null>(null)
+  const [scope, setScope] = useState<MiniScope>('gp1')
+
+  // Narrative line — use all threads (entity relevance determined by scope, not label matching)
+  const entityThreads = threads
+
+  // Flatten all points from all threads into a single timeline for this entity
+  const entityPoints: EntityPoint[] = useMemo(() => {
+    const pts: EntityPoint[] = []
+    const seen = new Set<number>()
+    for (const t of threads) {
+      for (const dp of t.data) {
+        if (!seen.has(dp.position)) {
+          seen.add(dp.position)
+          pts.push({
+            position: dp.position,
+            intensity: dp.intensity,
+            label: dp.label ?? null,
+            summary: (dp as any).summary ?? null,
+            pointId: (dp as any).pointId ?? null,
+            pointClass: (dp as any).pointClass ?? null,
+            coarseLevel: (dp as any).coarseLevel ?? null,
+            grainLevel: (dp as any).grainLevel ?? null,
+            threadName: t.name,
+            threadColor: t.color,
+          })
+        }
+      }
+    }
+    return pts.sort((a, b) => a.position - b.position)
+  }, [threads])
+
+  // Sections for fields
   const charSections = isCharacter
     ? CHAR_SECTIONS.map((s) => ({
         label: s.label,
@@ -1963,50 +3320,317 @@ function EntityDetail({ entity }: { entity: Entity }) {
       }))
     : []
 
-  // Extra non-canonical fields (any entity type)
   const extraSections = Object.entries(fields)
     .filter(([k]) => !KNOWN_KEYS.has(k))
     .map(([k, v]) => ({ label: k, value: v }))
 
-  // For non-characters: show whatever fields came back
   const nonCharSections = !isCharacter
     ? Object.entries(fields).map(([k, v]) => ({ label: k, value: v }))
     : []
 
   const sections = isCharacter ? [...charSections, ...extraSections] : nonCharSections
 
+  // Image upload handler
+  async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setUploading(true)
+    try {
+      await uploadEntityImage(entity.id, file, 'reference')
+    } catch (err) {
+      console.error('Image upload failed:', err)
+    } finally {
+      setUploading(false)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }
+  }
+
+  // Toggle a point into/out of the active state's positions
+  function handleTogglePoint(position: number) {
+    if (!activeStateId) return
+    setStates((prev) =>
+      prev.map((s) => {
+        if (s.id !== activeStateId) return s
+        const next = new Set(s.positions)
+        if (next.has(position)) next.delete(position)
+        else next.add(position)
+        return { ...s, positions: next }
+      }),
+    )
+  }
+
+  // Create new state from label
+  function handleCreateState() {
+    if (!newStateLabel.trim()) return
+    const state: EntityState = {
+      id: crypto.randomUUID(),
+      label: newStateLabel.trim(),
+      anchorPointId: null,
+      positions: new Set(),
+      fields: { ...fields },
+    }
+    setStates((prev) => [...prev, state])
+    setActiveStateId(state.id)
+    setShowNewState(false)
+    setNewStateLabel('')
+  }
+
+  // Active state data
+  const activeState = states.find((s) => s.id === activeStateId)
+
   return (
-    <div className="max-w-3xl">
-      <div className="flex items-start gap-6 mb-8">
-        {/* Avatar */}
-        {profileImg ? (
-          <img
-            src={profileImg.imageUrl}
-            alt={entity.name}
-            className="w-24 h-28 rounded-lg object-cover shrink-0 border border-[#2a2a2a]"
-          />
-        ) : (
-          <div className="w-24 h-28 rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] shrink-0 flex items-center justify-center">
-            <span className="text-3xl text-gray-600">{entity.name[0]?.toUpperCase()}</span>
+    <div className="flex gap-4 h-full min-h-0">
+      {/* ═══ LEFT COLUMN — Reference Image + States ═══ */}
+      <div className="w-[280px] shrink-0 flex flex-col gap-4 overflow-y-auto pr-1">
+        {/* Large reference image */}
+        <div className="bg-[#111] border border-[#2a2a2a] rounded-lg overflow-hidden">
+          {profileImg ? (
+            <img
+              src={profileImg.imageUrl}
+              alt={entity.name}
+              className="w-full aspect-[3/4] object-cover"
+            />
+          ) : (
+            <div className="w-full aspect-[3/4] bg-[#0a0a0a] flex items-center justify-center">
+              <span className="text-6xl text-gray-700">{entity.name[0]?.toUpperCase()}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Reference image gallery */}
+        {referenceImgs.length > 0 && (
+          <div className="grid grid-cols-3 gap-1.5">
+            {referenceImgs.map((img) => (
+              <img
+                key={img.id}
+                src={img.imageUrl}
+                alt="ref"
+                className="w-full aspect-square object-cover rounded border border-[#2a2a2a] hover:border-gray-500 cursor-pointer transition-colors"
+              />
+            ))}
           </div>
         )}
-        <div className="flex-1">
+
+        {/* Upload new reference image */}
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploading}
+          className="w-full py-2.5 rounded-lg border border-dashed border-[#333] text-xs text-gray-500 hover:text-white hover:border-gray-500 transition-colors flex items-center justify-center gap-2"
+        >
+          {uploading ? (
+            <><Loader2 className="w-3 h-3 animate-spin" /> Uploading...</>
+          ) : (
+            <><Upload className="w-3 h-3" /> Upload Reference Image</>
+          )}
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".png,.jpg,.jpeg,.webp"
+          className="hidden"
+          onChange={handleImageUpload}
+        />
+
+        {/* Generate Portrait */}
+        <button className="w-full py-2 rounded-lg border border-[#2a2a2a] text-xs text-gray-500 hover:text-white hover:border-gray-500 transition-colors">
+          Generate Portrait
+        </button>
+
+        {/* ── Entity States + Mini Chronograph ── */}
+        <div className="border border-[#2a2a2a] rounded-lg bg-[#0d0d0d] p-3">
           <div className="flex items-center justify-between mb-2">
-            <h2 className="text-2xl font-bold text-white">{entity.name}</h2>
-            <span className="px-3 py-1 bg-green-600 rounded-md text-xs font-medium text-white">Saved</span>
+            <h4 className="text-xs font-semibold text-gray-400">States</h4>
+            <button
+              onClick={() => setShowNewState(!showNewState)}
+              className="text-[10px] text-green-500 hover:text-green-400 transition-colors"
+            >
+              {showNewState ? 'Cancel' : '+ New State'}
+            </button>
           </div>
-          <p className="text-xs text-gray-500 capitalize">{entity.entityType} · {entity.mentionCount} mention{entity.mentionCount !== 1 ? 's' : ''}</p>
+
+          {/* Mini chronograph — entity narrative timeline */}
+          <div className="mb-2">
+            {entityPoints.length > 0 ? (
+              <>
+                <EntityMiniChronograph
+                  points={entityPoints}
+                  states={states}
+                  activeStateId={activeStateId}
+                  onTogglePoint={handleTogglePoint}
+                  hoveredPos={chronoHover}
+                  onHover={setChronoHover}
+                  scope={scope}
+                  onScopeChange={setScope}
+                />
+                {activeStateId && (
+                  <p className="text-[9px] text-gray-600 mt-1 text-center">
+                    Click or drag points to assign to active state
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="bg-[#0a0a0a] rounded h-[52px] flex items-center justify-center">
+                <p className="text-[10px] text-gray-600 italic">Run pipeline for narrative data</p>
+              </div>
+            )}
+          </div>
+
+          {/* New state form (label only — span set via chronograph) */}
+          {showNewState && (
+            <div className="space-y-2 mb-3 p-2 border border-[#2a2a2a] rounded bg-[#111]">
+              <input
+                value={newStateLabel}
+                onChange={(e) => setNewStateLabel(e.target.value)}
+                placeholder="State label (e.g. Post-battle)"
+                className="w-full bg-[#0a0a0a] border border-[#2a2a2a] rounded px-2 py-1.5 text-xs text-white placeholder:text-gray-600 focus:border-green-600 outline-none"
+                onKeyDown={(e) => e.key === 'Enter' && handleCreateState()}
+              />
+              <button
+                onClick={handleCreateState}
+                disabled={!newStateLabel.trim()}
+                className="w-full py-1.5 text-xs bg-green-600 text-white rounded hover:bg-green-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                Create State
+              </button>
+            </div>
+          )}
+
+          {/* State list */}
+          <div className="space-y-1">
+            <button
+              onClick={() => setActiveStateId(null)}
+              className={`w-full text-left px-2 py-1.5 rounded text-xs transition-colors ${
+                activeStateId === null
+                  ? 'bg-green-600/20 text-green-400 border border-green-600/40'
+                  : 'text-gray-400 hover:text-white hover:bg-[#1a1a1a]'
+              }`}
+            >
+              Current State
+            </button>
+            {states.map((s) => (
+              <div
+                key={s.id}
+                className={`flex items-center gap-1 rounded text-xs transition-colors ${
+                  activeStateId === s.id
+                    ? 'bg-red-600/20 text-red-400 border border-red-600/40'
+                    : 'text-gray-400 hover:text-white hover:bg-[#1a1a1a]'
+                }`}
+              >
+                <button
+                  onClick={() => setActiveStateId(s.id)}
+                  className="flex-1 text-left px-2 py-1.5 min-w-0"
+                >
+                  <span className="truncate">{s.label}</span>
+                  {s.positions.size > 0 && (
+                    <span className="text-[10px] text-gray-600 ml-1">
+                      {s.positions.size} pt{s.positions.size !== 1 ? 's' : ''}
+                    </span>
+                  )}
+                </button>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setStates((prev) => prev.filter((x) => x.id !== s.id))
+                    if (activeStateId === s.id) setActiveStateId(null)
+                  }}
+                  className="px-1.5 py-1 text-gray-600 hover:text-red-400 shrink-0 transition-colors"
+                  title="Delete state"
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Sections */}
-      <div className="space-y-6">
-        {sections.map((sec) => (
-          <EntitySection key={sec.label} label={sec.label} value={sec.value} />
-        ))}
-        {sections.length === 0 && (
-          <EntitySection label="Summary" value="" />
-        )}
+      {/* ═══ CENTER COLUMN — Fields (existing dossier) ═══ */}
+      <div className="flex-1 min-w-0 overflow-y-auto px-2">
+        {/* Entity header */}
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <h2 className="text-2xl font-bold text-white">{entity.name}</h2>
+            <p className="text-xs text-gray-500 capitalize mt-1">
+              {entity.entityType} · {entity.mentionCount} mention{entity.mentionCount !== 1 ? 's' : ''}
+              {activeState && (
+                <span className="text-purple-400 ml-2">
+                  State: {activeState.label}
+                </span>
+              )}
+            </p>
+          </div>
+          <span className="px-3 py-1 bg-green-600 rounded-md text-xs font-medium text-white shrink-0">
+            Saved
+          </span>
+        </div>
+
+        {/* Field sections */}
+        <div className="space-y-5">
+          {sections.map((sec) => (
+            <EntitySection key={sec.label} label={sec.label} value={sec.value} />
+          ))}
+          {sections.length === 0 && (
+            <EntitySection label="Summary" value="" />
+          )}
+        </div>
+      </div>
+
+      {/* ═══ RIGHT COLUMN — Actions, Narratives, Settings ═══ */}
+      <div className="w-[240px] shrink-0 flex flex-col gap-4 overflow-y-auto pl-1">
+        {/* Re-extract Fields (top action) */}
+        <button className="w-full py-2.5 rounded-lg border border-[#2a2a2a] text-xs text-gray-500 hover:text-white hover:border-gray-500 transition-colors shrink-0">
+          Re-extract Fields
+        </button>
+
+        {/* Narratives panel */}
+        <div className="border border-[#2a2a2a] rounded-lg bg-[#0d0d0d] p-3 flex-1">
+          <h4 className="text-xs font-semibold text-gray-400 mb-3">Narratives</h4>
+          <div className="space-y-2">
+            {(entityThreads.length > 0 ? entityThreads : threads.slice(0, 5)).map((t) => (
+              <div
+                key={t.name}
+                className="flex items-center gap-2 px-2 py-1.5 rounded border border-[#2a2a2a] hover:border-gray-600 transition-colors"
+              >
+                <div
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: t.color }}
+                />
+                <span className="text-xs text-gray-400 truncate">{t.name}</span>
+                <span className="text-[10px] text-gray-600 ml-auto shrink-0">
+                  {t.data.length}pt
+                </span>
+              </div>
+            ))}
+            {threads.length === 0 && (
+              <p className="text-[10px] text-gray-600 italic">Run pipeline to generate narratives</p>
+            )}
+          </div>
+        </div>
+
+        {/* Settings (bottom) */}
+        <div className="border border-[#2a2a2a] rounded-lg bg-[#0d0d0d] p-3">
+          <h4 className="text-xs font-semibold text-gray-400 mb-3">Settings</h4>
+          <div className="space-y-2">
+            <div>
+              <label className="text-[10px] text-gray-600 block mb-1">Entity Type</label>
+              <div className="bg-[#111] border border-[#2a2a2a] rounded px-2 py-1.5 text-xs text-gray-300 capitalize">
+                {entity.entityType}
+              </div>
+            </div>
+            <div>
+              <label className="text-[10px] text-gray-600 block mb-1">Mentions</label>
+              <div className="bg-[#111] border border-[#2a2a2a] rounded px-2 py-1.5 text-xs text-gray-300">
+                {entity.mentionCount}
+              </div>
+            </div>
+            <div>
+              <label className="text-[10px] text-gray-600 block mb-1">States</label>
+              <div className="bg-[#111] border border-[#2a2a2a] rounded px-2 py-1.5 text-xs text-gray-300">
+                {states.length + 1} (incl. current)
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   )
@@ -2017,14 +3641,6 @@ function EntitySection({ label, value }: { label: string; value: string }) {
     <div>
       <div className="flex items-center justify-between mb-2">
         <h3 className="text-sm font-semibold text-white capitalize">{label}</h3>
-        <div className="flex items-center gap-2">
-          <button className="px-2 py-1 text-[10px] border border-[#333] rounded text-gray-500 hover:text-white transition-colors">
-            Upload
-          </button>
-          <button className="px-2 py-1 text-[10px] border border-[#333] rounded text-gray-500 hover:text-white transition-colors">
-            Generate
-          </button>
-        </div>
       </div>
       <div className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4">
         {value ? (
@@ -2119,7 +3735,6 @@ function WorldEntityView({
               </span>
             </div>
             <div className="flex items-center gap-2">
-              <button className="px-2 py-1 text-[10px] border border-[#333] rounded text-gray-500 hover:text-white transition-colors">Upload</button>
               <button className="px-2 py-1 text-[10px] border border-[#333] rounded text-gray-500 hover:text-white transition-colors">Generate</button>
             </div>
           </div>

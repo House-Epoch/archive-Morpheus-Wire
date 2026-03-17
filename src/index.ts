@@ -19,8 +19,13 @@ import { worldRoutes } from './routes/world.js';
 import { imageRoutes } from './routes/images.js';
 import { imageStorageRoutes } from './routes/image-storage.js';
 import { imageGenRoutes } from './routes/image-gen.js';
+import { referenceImageRoutes } from './routes/reference-images.js';
+import { beatShotRoutes } from './routes/beat-shots.js';
+import { frameCutRoutes } from './routes/frame-cuts.js';
+import { actionVideoRoutes } from './routes/action-videos.js';
 import { coverageStatsRoutes } from './routes/coverage-stats.js';
 import { newsRoutes } from './routes/news.js';
+import { dialogueRoutes } from './routes/dialogue.js';
 import { startWorkers, shutdownWorkers } from './jobs/queue.js';
 import { ensureBuckets } from './services/image-storage.js';
 
@@ -84,8 +89,13 @@ async function main() {
   await app.register(imageRoutes);
   await app.register(imageStorageRoutes);
   await app.register(imageGenRoutes);
+  await app.register(referenceImageRoutes);
+  await app.register(beatShotRoutes);
+  await app.register(frameCutRoutes);
+  await app.register(actionVideoRoutes);
   await app.register(coverageStatsRoutes);
   await app.register(newsRoutes);
+  await app.register(dialogueRoutes);
 
   // --- Agent test routes (dev/test only) ---
   if (process.env.NODE_ENV !== 'production') {

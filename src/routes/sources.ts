@@ -144,7 +144,8 @@ export async function sourceRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ success: true, data: source });
   });
 
-  // PUT /sources/:id — auto-save: update rawText, create version snapshot, run lightweight parse
+  // PUT /sources/:id — auto-save: update currentText (raw_text is immutable after upload),
+  // create version snapshot, run lightweight parse.
   app.put<{ Params: { id: string } }>('/sources/:id', async (request, reply) => {
     const { id } = request.params;
 
@@ -164,10 +165,10 @@ export async function sourceRoutes(app: FastifyInstance): Promise<void> {
     const { rawText } = parsed.data;
     const tokenCount = Math.ceil(rawText.length / 4);
 
-    // Update source
+    // Write to currentText — the live writer version. rawText remains the immutable original.
     const [updatedSource] = await db
       .update(sources)
-      .set({ rawText, tokenCount, updatedAt: new Date() })
+      .set({ currentText: rawText, tokenCount, updatedAt: new Date() })
       .where(eq(sources.id, id))
       .returning();
 
@@ -261,11 +262,11 @@ export async function sourceRoutes(app: FastifyInstance): Promise<void> {
         return reply.status(404).send({ success: false, error: 'Version not found' });
       }
 
-      // Update source to version content
+      // Revert writes to currentText — rawText (immutable original) is never overwritten.
       const [updatedSource] = await db
         .update(sources)
         .set({
-          rawText: version.content,
+          currentText: version.content,
           tokenCount: Math.ceil(version.content.length / 4),
           updatedAt: new Date(),
         })

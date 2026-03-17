@@ -1,0 +1,59 @@
+{
+  "phaseId": "blueprint",
+  "status": "active",
+  "agent": "forge",
+  "supportingAgents": [],
+  "backendMap": [
+    "src/db/schema.ts",
+    "src/context_engine/types.ts",
+    "src/jobs/bootstrap.ts",
+    "src/routes/"
+  ],
+  "pageBlueprints": [
+    "Dashboard",
+    "ProjectInit",
+    "Workspace",
+    "WorldView",
+    "PromptsView",
+    "LucidboardView"
+  ],
+  "iaMapVerified": true,
+  "userDecisions": [],
+  "deliverables": {
+    "arch-003": {
+      "task": "Data Models & API Schema",
+      "status": "complete",
+      "file": "docs/blueprint-data-models.md",
+      "summary": "TypeScript interfaces for User, Project, Script/Source, PointGraph (CP3→CP2→CP1→GP1→GP2→GP3), NarrativeThread, Chronograph, Entity system, Job/Pipeline. Full DB relationship map included."
+    },
+    "arch-004": {
+      "task": "Frontend Architecture",
+      "status": "complete",
+      "file": "docs/blueprint-component-spec.md",
+      "summary": "React component hierarchy from App → Workspace → Chronograph/ScopeViews/WorldView/PromptsView. Prop interfaces for all major components. Hooks: usePointGraph, useChronograph, useAutoSave, usePipeline. Recharts integration patterns — dataKey functions, custom dot renderers, scope filtering, performance notes."
+    },
+    "arch-005": {
+      "task": "OpenAPI Spec",
+      "status": "complete",
+      "file": "docs/blueprint-api-spec.yaml",
+      "summary": "Full OpenAPI 3.1.0 spec covering: auth, projects, sources (upload/update/versions/revert), bootstrap pipeline, selective rerun, points (hierarchy/scope filter/detail), chronograph, entities, jobs (status/confirmation gate/logs), image generation endpoints."
+    },
+    "arch-006": {
+      "task": "Feature Specifications",
+      "status": "complete",
+      "file": "docs/feature-specifications.md",
+      "summary": "Extraction workflow (8-stage pipeline with entity confirmation gate), auto-save (10s debounce + scene parser only), chronograph interaction model (selection states, playhead, scope modes, view modes), session management (JWT + version history + revert), project init flow, workspace navigation, collaboration model (Phase 1 single-user, Phase 2 extension points), Lucidboard, known constraints."
+    }
+  },
+  "gate": {
+    "approvals": [
+      {
+        "agentId": "forge",
+        "agentName": "Forge",
+        "decision": "approve",
+        "reason": "All four arch deliverables produced: blueprint-data-models.md (User/Project/Script/PointGraph/Chronograph/Entity interfaces grounded in db/schema.ts and context_engine/types.ts), blueprint-component-spec.md (full React hierarchy, prop interfaces, usePointGraph/useChronograph/useAutoSave/usePipeline hooks, Recharts dataKey and dot renderer patterns), blueprint-api-spec.yaml (OpenAPI 3.1.0 covering all 25+ endpoints including /projects, /scripts/upload, /sources/{id}/bootstrap, /sources/{id}/rerun, /sources/{id}/chronograph, /jobs/{id}/confirm-entities), feature-specifications.md (extraction workflow, entity confirmation gate, Chronograph interaction model, session management, collaboration extension points). Phase-post written to phase-posts/blueprint-phase-post.json.",
+        "timestamp": "2026-03-16T00:00:00.000Z"
+      }
+    ]
+  }
+}

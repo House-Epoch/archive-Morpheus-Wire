@@ -14,3 +14,10 @@ Test Scripts/
 *.pdf
 *.drawio
 *.drawio.xml
+*.onnx
+*.db-shm
+*.db-wal
+*.jpg
+*.jpeg
+.claude/worktrees/
+archived/poc/.cache/

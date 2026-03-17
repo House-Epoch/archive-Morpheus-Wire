@@ -33,8 +33,8 @@ import {
 } from '../context_engine/glyphs/auto-prompter.js';
 import { callNanoBanana2, callReferenceModel, get_reference_model } from './replicate.js';
 
-import { uploadEntityImage, uploadProjectCover } from './image-storage.js';
-import { entityImages } from '../db/schema.js';
+import { uploadEntityImage, uploadProjectCover, uploadReferenceImage } from './image-storage.js';
+import { entityImages, referenceImages } from '../db/schema.js';
 
 // ═══════════════════════════════════════════════════════════════════════
 // LEGEND LOADING — Core Legend PNG as base64 data URI
@@ -463,4 +463,97 @@ export async function generateProjectCover(
     prompt,
     glyphCount: 0,
   };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 4. REFERENCE IMAGE PIPELINE — unified entry point for ◈IMG
+// ═══════════════════════════════════════════════════════════════════════
+
+export type ReferenceImageContext = 'entity_portrait' | 'scene_frame' | 'standalone';
+
+export interface ReferenceImage {
+  id: string;
+  sourceId: string;
+  entityId: string | null;
+  pointId: string | null;
+  imageUrl: string;
+  context: ReferenceImageContext;
+  prompt: string | null;
+  modelId: string | null;
+  generationParams: Record<string, unknown> | null;
+  isReady: boolean;
+  createdAt: Date;
+}
+
+/**
+ * Unified entry point for reference image production.
+ * Wraps the existing per-type generators and adds referenceImages persistence on top.
+ *
+ * Strategy by context:
+ *   entity_portrait → generateEntityPortrait() (already persists to entityImages), mirror URL to referenceImages
+ *   scene_frame     → generateSceneFrame() (returns raw URL), download + upload + insert referenceImages
+ *   standalone      → build prompt from customPrompt, call callReferenceModel(), upload, insert referenceImages
+ */
+export async function generateReferenceImage(params: {
+  sourceId: string;
+  context: ReferenceImageContext;
+  entityId?: string;
+  pointId?: string;
+  customPrompt?: string;
+  aspectRatio?: string;
+}): Promise<ReferenceImage> {
+  const { sourceId, context, entityId, pointId, customPrompt, aspectRatio } = params;
+  const refModel = get_reference_model();
+
+  let imageUrl: string;
+  let prompt: string | null = null;
+
+  if (context === 'entity_portrait') {
+    if (!entityId) throw new Error('entity_portrait context requires entityId');
+    const result = await generateEntityPortrait(entityId, sourceId, aspectRatio);
+    imageUrl = result.imageUrl;
+    prompt = result.prompt;
+  } else if (context === 'scene_frame') {
+    if (!pointId) throw new Error('scene_frame context requires pointId');
+    const result = await generateSceneFrame(sourceId, pointId, 0);
+    prompt = result.prompt;
+
+    // generateSceneFrame returns the raw Replicate URL — download and persist to Supabase
+    const imgResp = await fetch(result.imageUrl, { signal: AbortSignal.timeout(60_000) });
+    if (!imgResp.ok) throw new Error(`Failed to download scene frame: HTTP ${imgResp.status}`);
+    const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
+    const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
+    imageUrl = await uploadReferenceImage(sourceId, pointId, imgBuffer, mimeType);
+  } else {
+    // standalone — build prompt from customPrompt and generate via reference model
+    if (!customPrompt) throw new Error('standalone context requires customPrompt');
+    prompt = customPrompt;
+    const result = await callReferenceModel(prompt);
+    if (!result.success || !result.outputUrl) {
+      throw new Error(`Standalone reference image generation failed: ${result.error}`);
+    }
+    const imgResp = await fetch(result.outputUrl, { signal: AbortSignal.timeout(60_000) });
+    if (!imgResp.ok) throw new Error(`Failed to download standalone image: HTTP ${imgResp.status}`);
+    const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
+    const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
+    const contextKey = entityId ?? pointId ?? 'standalone';
+    imageUrl = await uploadReferenceImage(sourceId, contextKey, imgBuffer, mimeType);
+  }
+
+  const [inserted] = await db
+    .insert(referenceImages)
+    .values({
+      sourceId,
+      entityId: entityId ?? null,
+      pointId: pointId ?? null,
+      imageUrl,
+      context,
+      prompt,
+      modelId: refModel.name ?? null,
+      generationParams: aspectRatio ? { aspectRatio } : null,
+      isReady: true,
+    })
+    .returning();
+
+  return inserted as ReferenceImage;
 }

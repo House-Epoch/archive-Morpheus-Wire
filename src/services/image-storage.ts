@@ -71,6 +71,22 @@ export async function uploadGeneratedImage(
   return getImageUrl('generated', path);
 }
 
+/** Upload a reference image (entity portrait, scene frame, or standalone). Returns public URL. */
+export async function uploadReferenceImage(
+  sourceId: string,
+  contextKey: string,
+  file: Buffer,
+  mimeType: string,
+): Promise<string> {
+  const ext = extFromMime(mimeType);
+  const path = `references/${sourceId}/${contextKey}/${uuidv4()}${ext}`;
+  const { error } = await supabase.storage
+    .from('generated')
+    .upload(path, file, { contentType: mimeType, upsert: false });
+  if (error) throw new Error(`Reference image upload failed: ${error.message}`);
+  return getImageUrl('generated', path);
+}
+
 /** Upload/overwrite the master glyph legend PNG. Returns public URL. */
 export async function uploadLegend(
   projectId: string,

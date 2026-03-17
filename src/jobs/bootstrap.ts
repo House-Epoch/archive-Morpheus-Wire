@@ -16,7 +16,7 @@
  * Stage functions are exported for direct use in re-runs and testing.
  */
 import type { Job as BullJob } from 'bullmq';
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, inArray, sql, isNull } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
   jobs,
@@ -32,6 +32,7 @@ import {
   entityImages,
   points,
   pointCharacters,
+  pointEntityPresence,
   frameComponents,
   pointGlyphs,
   worldContext,
@@ -41,9 +42,13 @@ import {
 import type { BootstrapStage } from '../types/index.js';
 import { runAftereffects } from './aftereffects.js';
 import { PipelineLogger } from '../lib/pipeline-logger.js';
+import { chat as grokChat } from '../api/grok.js';
 
 // Pre-processing imports
 import { normalizeSourceText } from '../context_engine/extraction/script-linter.js';
+import { normalizePronouns } from '../context_engine/extraction/pronoun-normalizer.js';
+import { extractEntitiesConsensus } from '../context_engine/extraction/grok-entity-consensus.js';
+import type { ConsensusEntity } from '../context_engine/extraction/grok-entity-consensus.js';
 import type { BehaviorHints } from '../context_engine/types.js';
 import { scoreBehavior, runResolve, buildDialogueInfo } from '../context_engine/extraction/resolve-pipeline.js';
 
@@ -187,12 +192,13 @@ async function updateJobProgress(
 export async function stageIngest(
   sourceId: string,
   logger: PipelineLogger,
+  pipelineStage: 'initial' | 'enrichment' = 'initial',
 ): Promise<{ format: ScriptFormat; scenes: SceneFrame[]; rawText: string; behaviorHints: Map<string, BehaviorHints> }> {
-  logger.info('ingest', 'Reading source rawText from DB', { sourceId });
+  logger.info('ingest', 'Reading source text from DB', { sourceId, pipelineStage });
   logger.startTimer('ingest');
 
   const [source] = await db
-    .select({ rawText: sources.rawText })
+    .select({ rawText: sources.rawText, currentText: sources.currentText })
     .from(sources)
     .where(eq(sources.id, sourceId))
     .limit(1);
@@ -201,7 +207,11 @@ export async function stageIngest(
     throw new Error(`Source ${sourceId} has no rawText`);
   }
 
-  const rawText = source.rawText;
+  // Stage 1 (initial): always read from immutable raw_text.
+  // Stage 2 (enrichment): read from current_text (writer's live version) if available, else fall back to raw_text.
+  const rawText = pipelineStage === 'enrichment' && source.currentText
+    ? source.currentText
+    : source.rawText;
   logger.debug('ingest', 'Raw text retrieved', { rawTextLength: rawText.length });
 
   // Pre-process: normalize scene markers + auto-fix formatting
@@ -212,7 +222,11 @@ export async function stageIngest(
     warnings: lintReport.warnings,
   });
 
-  const [format, scenes] = parseScriptAuto(normalizedText);
+  // Pronoun normalization: uppercase all pronouns so entity extraction can skip them
+  const pronounNormalized = normalizePronouns(normalizedText);
+  logger.info('ingest', 'Pronoun normalization complete');
+
+  const [format, scenes] = parseScriptAuto(pronounNormalized);
 
   const durationMs = logger.endTimer('ingest');
   logger.info('ingest', 'Ingestion complete', {
@@ -262,6 +276,7 @@ async function stageExtractEntities(
   projectTitle: string | undefined,
   logger: PipelineLogger,
   behaviorHints?: Map<string, BehaviorHints> | null,
+  additiveOnly?: boolean,
 ): Promise<EntityDbRecord[]> {
   logger.info('extract_entities', 'Starting fast extraction (SP1 path)', {
     sceneCount: scenes.length,
@@ -271,42 +286,104 @@ async function stageExtractEntities(
   logger.startTimer('extract_entities');
 
   // Wipe existing entities for this source to prevent duplicates on re-run
-  const existingEnts = await db.select({ id: entities.id }).from(entities).where(eq(entities.sourceId, sourceId));
-  if (existingEnts.length > 0) {
-    const entIds = existingEnts.map(e => e.id);
-    await db.delete(entityFields).where(inArray(entityFields.entityId, entIds));
-    await db.delete(entityEvidence).where(inArray(entityEvidence.entityId, entIds));
-    await db.delete(entityAliases).where(inArray(entityAliases.entityId, entIds));
-    await db.delete(entityRelationships).where(inArray(entityRelationships.sourceEntityId, entIds));
-    await db.delete(entityFactions).where(inArray(entityFactions.entityId, entIds));
-    await db.delete(entityGlyphs).where(inArray(entityGlyphs.entityId, entIds));
-    await db.delete(entityImages).where(inArray(entityImages.entityId, entIds));
-    await db.delete(entities).where(eq(entities.sourceId, sourceId));
-    logger.info('extract_entities', `Wiped ${entIds.length} existing entities before rebuild`);
+  // Skipped when additiveOnly=true — existing entities are the baseline, never destroyed
+  if (!additiveOnly) {
+    const existingEnts = await db.select({ id: entities.id }).from(entities).where(eq(entities.sourceId, sourceId));
+    if (existingEnts.length > 0) {
+      const entIds = existingEnts.map(e => e.id);
+      await db.delete(entityFields).where(inArray(entityFields.entityId, entIds));
+      await db.delete(entityEvidence).where(inArray(entityEvidence.entityId, entIds));
+      await db.delete(entityAliases).where(inArray(entityAliases.entityId, entIds));
+      await db.delete(entityRelationships).where(inArray(entityRelationships.sourceEntityId, entIds));
+      await db.delete(entityFactions).where(inArray(entityFactions.entityId, entIds));
+      await db.delete(entityGlyphs).where(inArray(entityGlyphs.entityId, entIds));
+      await db.delete(entityImages).where(inArray(entityImages.entityId, entIds));
+      await db.delete(entities).where(eq(entities.sourceId, sourceId));
+      logger.info('extract_entities', `Wiped ${entIds.length} existing entities before rebuild`);
+    }
+  } else {
+    logger.info('extract_entities', 'Additive mode — existing entities preserved as baseline');
   }
 
-  const fastEntities = fastExtractEntities(scenes, rawText, projectTitle);
-  logger.info('extract_entities', 'Fast extract complete', {
-    candidateCount: fastEntities.length,
-    candidates: fastEntities.map((e) => ({ name: e.name, type: e.suggestedType, mentions: e.mentionCount })),
+  // ── Step 1: Grok 3-parallel consensus entity extraction (2/3 voting) ──────
+  // Runs FIRST — 3 independent Grok calls, keeps entities appearing in >= 2 reports.
+  // These consensus entities seed the candidate list before fast-extract supplements.
+  let consensusEntities: ConsensusEntity[] = [];
+  try {
+    consensusEntities = await extractEntitiesConsensus(rawText, logger);
+  } catch (err) {
+    logger.warn('extract_entities', `Grok consensus failed — continuing with fast-extract only: ${err}`);
+  }
+
+  // Build initial entity list from consensus results
+  const fastEntities: import('../context_engine/extraction/fast-extract.js').FastEntity[] = [];
+  for (const ce of consensusEntities) {
+    fastEntities.push({
+      name: ce.name,
+      suggestedType: ce.entityType === 'prop' ? 'prop'
+        : ce.entityType === 'faction' ? 'faction'
+        : ce.entityType === 'location' ? 'location'
+        : 'character',
+      mentionCount: Math.max(
+        (rawText.toLowerCase().match(new RegExp(ce.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').toLowerCase(), 'g')) || []).length,
+        1,
+      ),
+      confidence: ce.votes === 3 ? 0.85 : 0.7,
+      scenes: [],
+    });
+  }
+  logger.info('extract_entities', `Grok consensus seeded ${fastEntities.length} entities`, {
+    consensusTotal: consensusEntities.length,
   });
 
-  // ── Supplement: inject high-evidence proper nouns from linter that fast-extract missed
-  // The linter discovers entities via behavioral signals (dialogue, action) that the
-  // scene parser may not include in characters_present. These are real characters.
+  // ── Step 2: Fast-extract (SP1 heuristics) — supplements consensus ─────────
+  const spEntities = fastExtractEntities(scenes, rawText, projectTitle);
+  logger.info('extract_entities', 'Fast extract complete', {
+    candidateCount: spEntities.length,
+    candidates: spEntities.map((e) => ({ name: e.name, type: e.suggestedType, mentions: e.mentionCount })),
+  });
+
+  // Merge: inject fast-extract entities not already found by consensus
+  const consensusNamesLower = new Set(fastEntities.map((fe) => fe.name.toLowerCase()));
+  let spInjected = 0;
+  for (const sp of spEntities) {
+    if (consensusNamesLower.has(sp.name.toLowerCase())) {
+      // Entity exists from consensus — update with richer scene data
+      const existing = fastEntities.find((fe) => fe.name.toLowerCase() === sp.name.toLowerCase());
+      if (existing) {
+        existing.scenes = sp.scenes;
+        existing.aliases = sp.aliases;
+        existing.mentionCount = Math.max(existing.mentionCount, sp.mentionCount);
+      }
+    } else {
+      fastEntities.push(sp);
+      spInjected++;
+    }
+  }
+  logger.info('extract_entities', `Fast-extract supplemented ${spInjected} additional entities`);
+
+  // ── Step 3: Linter supplement — inject high-evidence proper nouns ──────────
   // Pronouns and common words that the linter tracks but are never entities
-  const LINT_IGNORE = new Set([
+  // Includes both Title Case and ALL-CAPS forms (post pronoun normalization)
+  const LINT_IGNORE_BASE = [
     'He', 'She', 'It', 'They', 'We', 'You', 'I', 'Me', 'My', 'His', 'Her',
+    'Him', 'Us', 'Them', 'Your', 'Our', 'Their', 'Its',
+    'Mine', 'Yours', 'Hers', 'Ours', 'Theirs',
+    'Myself', 'Yourself', 'Himself', 'Herself', 'Itself', 'Ourselves', 'Yourselves', 'Themselves',
     'But', 'And', 'The', 'This', 'That', 'For', 'Not', 'All', 'How', 'What',
     'Do', 'Did', 'Let', 'Come', 'Look', 'See', 'Well', 'Why', 'Are', 'Was',
     'Should', 'Does', 'Sir', 'One', 'As', 'If', 'So', 'Or', 'No', 'Yes',
     'Stay', 'Listen', 'Wait', 'Big', 'Deep', 'Class', 'Smaller', 'Dad',
     'Seriously', 'Patience', 'Schedule', 'Destination', 'Confinement',
+  ];
+  const LINT_IGNORE = new Set([
+    ...LINT_IGNORE_BASE,
+    ...LINT_IGNORE_BASE.map(w => w.toUpperCase()),
   ]);
-  const fastNames = new Set(fastEntities.map((fe) => fe.name));
+  const allNames = new Set(fastEntities.map((fe) => fe.name));
   if (behaviorHints) {
     for (const [name, hints] of behaviorHints) {
-      if (fastNames.has(name)) continue;
+      if (allNames.has(name)) continue;
       if (LINT_IGNORE.has(name)) continue;
       // Skip multi-word fragments that start with common words (e.g. "But Petey", "As Lyra")
       if (name.includes(' ') && LINT_IGNORE.has(name.split(' ')[0])) continue;
@@ -378,7 +455,7 @@ async function stageExtractEntities(
 
     const fe = fastByName.get(scored.name);
 
-    const [inserted] = await db
+    const insertQuery = db
       .insert(entities)
       .values({
         sourceId,
@@ -387,8 +464,21 @@ async function stageExtractEntities(
         mentionCount: scored.mentionCount,
         confidence: scored.confidence,
         isNoise: false,
-      })
-      .returning({ id: entities.id });
+      });
+    const [inserted] = additiveOnly
+      ? await insertQuery.onConflictDoNothing().returning({ id: entities.id })
+      : await insertQuery.onConflictDoUpdate({
+          target: [entities.sourceId, entities.name],
+          set: {
+            entityType: sql`EXCLUDED.entity_type`,
+            mentionCount: sql`EXCLUDED.mention_count`,
+            confidence: sql`EXCLUDED.confidence`,
+            isNoise: sql`EXCLUDED.is_noise`,
+          },
+        }).returning({ id: entities.id });
+
+    // In additive mode, skip entities that already existed (onConflictDoNothing returns nothing)
+    if (!inserted) continue;
 
     entityNameToId[scored.name] = inserted.id;
     entityRecords.push({ id: inserted.id, name: scored.name, entityType });
@@ -450,7 +540,7 @@ async function stageExtractEntities(
       // Skip props that are already entities (e.g. a character name)
       if (entityNameToId[propName]) continue;
 
-      const [inserted] = await db
+      const propInsertQuery = db
         .insert(entities)
         .values({
           sourceId,
@@ -459,8 +549,21 @@ async function stageExtractEntities(
           mentionCount: owners.length,
           confidence: 0.6,
           isNoise: false,
-        })
-        .returning({ id: entities.id });
+        });
+      const [inserted] = additiveOnly
+        ? await propInsertQuery.onConflictDoNothing().returning({ id: entities.id })
+        : await propInsertQuery.onConflictDoUpdate({
+            target: [entities.sourceId, entities.name],
+            set: {
+              entityType: sql`EXCLUDED.entity_type`,
+              mentionCount: sql`EXCLUDED.mention_count`,
+              confidence: sql`EXCLUDED.confidence`,
+              isNoise: sql`EXCLUDED.is_noise`,
+            },
+          }).returning({ id: entities.id });
+
+      // In additive mode, skip props that already existed
+      if (!inserted) continue;
 
       entityNameToId[propName] = inserted.id;
       entityRecords.push({ id: inserted.id, name: propName, entityType: 'prop' });
@@ -484,6 +587,19 @@ async function stageExtractEntities(
         props: [...propOwners.entries()].map(([p, o]) => ({ prop: p, owners: o })),
       });
     }
+  }
+
+  // In additive mode, backfill entityNameToId with ALL current entities (including pre-existing)
+  // so that co-occurrence relationship edges can still resolve both old and new entities
+  if (additiveOnly) {
+    const allCurrentEntities = await db
+      .select({ id: entities.id, name: entities.name })
+      .from(entities)
+      .where(eq(entities.sourceId, sourceId));
+    for (const e of allCurrentEntities) {
+      if (!entityNameToId[e.name]) entityNameToId[e.name] = e.id;
+    }
+    logger.info('extract_entities', `Additive mode: ${entityRecords.length} new entities added; ${allCurrentEntities.length} total in source`);
   }
 
   // Persist co-occurrence relationships from graph (already built above for resolve)
@@ -514,6 +630,53 @@ async function stageExtractEntities(
 }
 
 // ─── Stage 3: Extract Points ─────────────────────────────────────────────────
+
+/**
+ * Compute act/season boundaries for a source based on scene count and project type.
+ * Returns an array of { label, startOrdinal, endOrdinal } for each container.
+ *
+ * Heuristics:
+ *   series/feature  → 3 acts (25% / 50% / 25%)
+ *   comic/short_film → 2 acts (50% / 50%)
+ *   novel/book       → chapters of ~15 scenes each
+ */
+function computeActBoundaries(
+  sceneCount: number,
+  projectType: string,
+): { label: string; startOrdinal: number; endOrdinal: number }[] {
+  if (sceneCount === 0) return [];
+
+  if (projectType === 'novel' || projectType === 'book') {
+    const chapterSize = 15;
+    const boundaries: { label: string; startOrdinal: number; endOrdinal: number }[] = [];
+    let chapterNum = 1;
+    for (let start = 0; start < sceneCount; start += chapterSize) {
+      boundaries.push({
+        label: `Chapter ${chapterNum++}`,
+        startOrdinal: start,
+        endOrdinal: Math.min(start + chapterSize - 1, sceneCount - 1),
+      });
+    }
+    return boundaries;
+  }
+
+  if (projectType === 'comic_book' || projectType === 'comic' || projectType === 'short_film') {
+    const mid = Math.floor(sceneCount / 2) - 1;
+    return [
+      { label: 'Part 1', startOrdinal: 0, endOrdinal: mid },
+      { label: 'Part 2', startOrdinal: mid + 1, endOrdinal: sceneCount - 1 },
+    ];
+  }
+
+  // Default: series / feature / unknown → 3-act (25/50/25)
+  const act1End = Math.floor(sceneCount * 0.25) - 1;
+  const act2End = Math.floor(sceneCount * 0.75) - 1;
+  return [
+    { label: 'Act I', startOrdinal: 0, endOrdinal: Math.max(0, act1End) },
+    { label: 'Act II', startOrdinal: act1End + 1, endOrdinal: Math.max(act1End + 1, act2End) },
+    { label: 'Act III', startOrdinal: act2End + 1, endOrdinal: sceneCount - 1 },
+  ];
+}
 
 /**
  * Lightweight point record used throughout the pipeline stages.
@@ -584,6 +747,16 @@ export async function stageExtractPoints(
       ordinal: 0,
       breadcrumb: '/Project Root',
     })
+    .onConflictDoUpdate({
+      target: [points.sourceId, points.breadcrumb],
+      set: {
+        pointClass: sql`EXCLUDED.point_class`,
+        pointType: sql`EXCLUDED.point_type`,
+        coarseLevel: sql`EXCLUDED.coarse_level`,
+        title: sql`EXCLUDED.title`,
+        ordinal: sql`EXCLUDED.ordinal`,
+      },
+    })
     .returning();
 
   pointRecords.push({
@@ -618,6 +791,18 @@ export async function stageExtractPoints(
         prose: scene.raw_text?.slice(0, 2000),
         ordinal: i,
         breadcrumb,
+      })
+      .onConflictDoUpdate({
+        target: [points.sourceId, points.breadcrumb],
+        set: {
+          pointClass: sql`EXCLUDED.point_class`,
+          pointType: sql`EXCLUDED.point_type`,
+          grainLevel: sql`EXCLUDED.grain_level`,
+          title: sql`EXCLUDED.title`,
+          summary: sql`EXCLUDED.summary`,
+          prose: sql`EXCLUDED.prose`,
+          ordinal: sql`EXCLUDED.ordinal`,
+        },
       })
       .returning();
 
@@ -690,6 +875,18 @@ export async function stageExtractPoints(
           ordinal: b,
           breadcrumb: beatBreadcrumb,
         })
+        .onConflictDoUpdate({
+          target: [points.sourceId, points.breadcrumb],
+          set: {
+            pointClass: sql`EXCLUDED.point_class`,
+            pointType: sql`EXCLUDED.point_type`,
+            grainLevel: sql`EXCLUDED.grain_level`,
+            title: sql`EXCLUDED.title`,
+            summary: sql`EXCLUDED.summary`,
+            prose: sql`EXCLUDED.prose`,
+            ordinal: sql`EXCLUDED.ordinal`,
+          },
+        })
         .returning();
 
       pointRecords.push({
@@ -735,6 +932,17 @@ export async function stageExtractPoints(
         summary: frameSummary,
         ordinal: 0,
         breadcrumb: frameBreadcrumb,
+      })
+      .onConflictDoUpdate({
+        target: [points.sourceId, points.breadcrumb],
+        set: {
+          pointClass: sql`EXCLUDED.point_class`,
+          pointType: sql`EXCLUDED.point_type`,
+          grainLevel: sql`EXCLUDED.grain_level`,
+          title: sql`EXCLUDED.title`,
+          summary: sql`EXCLUDED.summary`,
+          ordinal: sql`EXCLUDED.ordinal`,
+        },
       })
       .returning();
 
@@ -790,12 +998,157 @@ export async function stageExtractPoints(
     }
   }
 
+  // ── CP2 / CP1 coarse containers ──────────────────────────────────────────
+  // Resolve project type from source → project join
+  const projectTypeRow = await db
+    .select({ projectType: projects.projectType })
+    .from(sources)
+    .innerJoin(projects, eq(sources.projectId, projects.id))
+    .where(eq(sources.id, sourceId))
+    .limit(1);
+
+  const projectType = projectTypeRow[0]?.projectType ?? 'series';
+  const actBoundaries = computeActBoundaries(scenes.length, projectType);
+
+  // Track CP1 containers for GP1 reparenting after the loop
+  const cp1Containers: { id: string; startOrdinal: number; endOrdinal: number }[] = [];
+
+  for (let a = 0; a < actBoundaries.length; a++) {
+    const { label, startOrdinal, endOrdinal } = actBoundaries[a];
+    const cp2Breadcrumb = `/Project Root/${label}`;
+
+    const [cp2Point] = await db
+      .insert(points)
+      .values({
+        sourceId,
+        parentId: t3Point.id,
+        pointClass: 'coarse',
+        pointType: projectType,
+        coarseLevel: 2,
+        title: label,
+        ordinal: a,
+        startOrdinal,
+        endOrdinal,
+        breadcrumb: cp2Breadcrumb,
+      })
+      .onConflictDoUpdate({
+        target: [points.sourceId, points.breadcrumb],
+        set: {
+          pointClass: sql`EXCLUDED.point_class`,
+          pointType: sql`EXCLUDED.point_type`,
+          coarseLevel: sql`EXCLUDED.coarse_level`,
+          title: sql`EXCLUDED.title`,
+          ordinal: sql`EXCLUDED.ordinal`,
+          startOrdinal: sql`EXCLUDED.start_ordinal`,
+          endOrdinal: sql`EXCLUDED.end_ordinal`,
+        },
+      })
+      .returning();
+
+    pointRecords.push({
+      id: cp2Point.id,
+      pointClass: 'coarse',
+      pointType: projectType,
+      title: label,
+      ordinal: a,
+      parentId: t3Point.id,
+      grainLevel: null,
+      prose: null,
+    });
+
+    // One CP1 per CP2 (single sequence/episode per act for now)
+    const cp1Label = (projectType === 'series')
+      ? `Episode ${a + 1}`
+      : (projectType === 'novel' || projectType === 'book')
+        ? `Chapter ${a + 1}`
+        : `Sequence ${a + 1}`;
+    const cp1Breadcrumb = `${cp2Breadcrumb}/${cp1Label}`;
+
+    const [cp1Point] = await db
+      .insert(points)
+      .values({
+        sourceId,
+        parentId: cp2Point.id,
+        pointClass: 'coarse',
+        pointType: projectType,
+        coarseLevel: 1,
+        title: cp1Label,
+        ordinal: 0,
+        startOrdinal,
+        endOrdinal,
+        breadcrumb: cp1Breadcrumb,
+      })
+      .onConflictDoUpdate({
+        target: [points.sourceId, points.breadcrumb],
+        set: {
+          pointClass: sql`EXCLUDED.point_class`,
+          pointType: sql`EXCLUDED.point_type`,
+          coarseLevel: sql`EXCLUDED.coarse_level`,
+          title: sql`EXCLUDED.title`,
+          ordinal: sql`EXCLUDED.ordinal`,
+          startOrdinal: sql`EXCLUDED.start_ordinal`,
+          endOrdinal: sql`EXCLUDED.end_ordinal`,
+        },
+      })
+      .returning();
+
+    pointRecords.push({
+      id: cp1Point.id,
+      pointClass: 'coarse',
+      pointType: projectType,
+      title: cp1Label,
+      ordinal: 0,
+      parentId: cp2Point.id,
+      grainLevel: null,
+      prose: null,
+    });
+
+    cp1Containers.push({ id: cp1Point.id, startOrdinal, endOrdinal });
+  }
+
+  // ── GP1 scene reparenting → CP1 ──────────────────────────────────────────
+  // Update each scene (GP1) point's parentId from the CP3 root to the CP1
+  // container whose ordinal range covers that scene's ordinal.
+  if (cp1Containers.length > 0) {
+    const cp1SceneMap = new Map<string, string[]>();
+    for (const container of cp1Containers) {
+      cp1SceneMap.set(container.id, []);
+    }
+
+    for (const rec of pointRecords) {
+      if (rec.pointClass === 'grain' && rec.grainLevel === 1 && rec.ordinal !== null) {
+        const cp1 = cp1Containers.find(
+          (c) => rec.ordinal! >= c.startOrdinal && rec.ordinal! <= c.endOrdinal,
+        );
+        if (cp1) {
+          cp1SceneMap.get(cp1.id)!.push(rec.id);
+          rec.parentId = cp1.id; // keep in-memory record consistent
+        }
+      }
+    }
+
+    for (const [cp1Id, sceneIds] of cp1SceneMap.entries()) {
+      if (sceneIds.length > 0) {
+        await db
+          .update(points)
+          .set({ parentId: cp1Id })
+          .where(inArray(points.id, sceneIds));
+      }
+    }
+
+    logger.info('extract_points', 'Reparented GP1 scenes to CP1 containers', {
+      cp1Count: cp1Containers.length,
+      totalReparented: [...cp1SceneMap.values()].reduce((sum, ids) => sum + ids.length, 0),
+    });
+  }
+
   const durationMs = logger.endTimer('extract_points');
   logger.info('extract_points', 'Point hierarchy persisted', {
     totalPoints: pointRecords.length,
     scenePoints: scenes.length,
     beatCount,
     frameCount: scenes.length,
+    actCount: actBoundaries.length,
     durationMs,
   });
 
@@ -2079,6 +2432,15 @@ export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data
     }
     cumulativeProgress += PHASE2_STAGES[3].weight;
 
+    // ◈TSP-4: Seed current_text from raw_text if not yet set.
+    // This ensures the enrichment stage (Stage 2) has a live writer text to read.
+    // Uses a conditional update so existing current_text from writer edits is never overwritten.
+    await db
+      .update(sources)
+      .set({ currentText: sources.rawText })
+      .where(and(eq(sources.id, sourceId), isNull(sources.currentText)));
+    logger.info('pipeline', 'current_text seeded from raw_text (if null)');
+
     // Mark pipeline complete BEFORE image generation
     logger.info('pipeline', 'Phase 2 complete — bootstrap pipeline finished');
     const finalLog = logger.getEntries();
@@ -2121,7 +2483,7 @@ export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data
 
 // ─── Selective Re-run Support ─────────────────────────────────────────────────
 
-export type RerunStage = 'extract' | 'enrich' | 'points' | 'world' | 'threads' | 'glyphs' | 'images' | 'all';
+export type RerunStage = 'extract' | 'enrich' | 'points' | 'world' | 'threads' | 'glyphs' | 'images' | 'summarize' | 'all';
 
 export interface RerunData {
   sourceId: string;
@@ -2201,6 +2563,7 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
     threads: 'threading',
     glyphs: 'glyphing',
     images: 'image_generation',
+    summarize: 'complete',
     all: 'ingest',
   };
 
@@ -2211,7 +2574,7 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
 
     async function ensureIngest() {
       if (!scenes) {
-        const result = await stageIngest(sourceId, logger);
+        const result = await stageIngest(sourceId, logger, 'enrichment');
         scenes = result.scenes;
         rawText = result.rawText;
         cachedBehaviorHints = result.behaviorHints;
@@ -2226,41 +2589,138 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
       try {
         switch (stage) {
           case 'extract': {
+            // ── Additive-only extraction ──────────────────────────────────────────
+            // Existing entities are the committed baseline — never wiped or modified.
+            // stageExtractEntities(additiveOnly=true) runs the full extraction pipeline
+            // but uses onConflictDoNothing so only genuinely new entities are inserted.
+            // User-curated pointEntityPresence records are untouched (no wipe = no cascade).
             const { scenes: s, rawText: rt, behaviorHints: bh } = await ensureIngest();
             const [src] = await db.select({ projectId: sources.projectId }).from(sources).where(eq(sources.id, sourceId)).limit(1);
             const [proj] = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, src.projectId)).limit(1);
-            await stageExtractEntities(sourceId, s, rt, proj?.name, logger, bh);
+            await stageExtractEntities(sourceId, s, rt, proj?.name, logger, bh, true);
             break;
           }
           case 'enrich':
           case 'world': {
+            // Wipe world context data for this source to prevent duplicates on re-run
+            const worldEntityRows = await db
+              .select({ id: entities.id })
+              .from(entities)
+              .where(eq(entities.sourceId, sourceId));
+            const worldEntityIds = worldEntityRows.map((e) => e.id);
+            await db.delete(worldContext).where(eq(worldContext.sourceId, sourceId));
+            if (worldEntityIds.length > 0) {
+              await db.delete(entityFields).where(inArray(entityFields.entityId, worldEntityIds));
+              await db.delete(entityFactions).where(inArray(entityFactions.entityId, worldEntityIds));
+              // Only wipe enriched-domain glyphs; glyphing stage owns all other domains
+              await db.delete(entityGlyphs).where(
+                and(
+                  inArray(entityGlyphs.entityId, worldEntityIds),
+                  eq(entityGlyphs.glyphDomain, 'enriched'),
+                ),
+              );
+              logger.info('world_context', `Wiped existing world context data for ${worldEntityIds.length} entities`);
+            }
             const { scenes: s, rawText: rt } = await ensureIngest();
             const entityRecords = await loadEntitiesForSource(sourceId);
             await stageWorldContext(sourceId, s, rt, entityRecords, logger);
             break;
           }
           case 'points': {
-            // Wipe all existing points and related records for this source
+            // Wipe all existing points and related records for this source.
+            // IMPORTANT: deleting points cascade-deletes ALL pointEntityPresence rows.
+            // We save origin='user' records (keyed by breadcrumb) and restore them
+            // after re-extraction so user-curated entity presence survives the wipe.
             const existingPoints = await db
               .select({ id: points.id })
               .from(points)
               .where(eq(points.sourceId, sourceId));
+
+            let savedUserPresence: Array<{
+              entityId: string;
+              entityType: string;
+              role: string | null;
+              breadcrumb: string | null;
+            }> = [];
+
             if (existingPoints.length > 0) {
               const pointIds = existingPoints.map((p) => p.id);
+
+              // ── Save user-curated presence records keyed by point breadcrumb ──
+              savedUserPresence = await db
+                .select({
+                  entityId: pointEntityPresence.entityId,
+                  entityType: pointEntityPresence.entityType,
+                  role: pointEntityPresence.role,
+                  breadcrumb: points.breadcrumb,
+                })
+                .from(pointEntityPresence)
+                .innerJoin(points, eq(pointEntityPresence.pointId, points.id))
+                .where(
+                  and(
+                    inArray(pointEntityPresence.pointId, pointIds),
+                    eq(pointEntityPresence.origin, 'user'),
+                  ),
+                );
+
               await db.delete(pointCharacters).where(inArray(pointCharacters.pointId, pointIds));
               await db.delete(pointGlyphs).where(inArray(pointGlyphs.pointId, pointIds));
               await db.delete(frameComponents).where(inArray(frameComponents.framePointId, pointIds));
               await db.delete(points).where(eq(points.sourceId, sourceId));
               logger.info('extract_points', `Wiped ${pointIds.length} existing points and related records`);
             }
+
             // Re-ingest to get fresh scenes, then reload entities and re-extract
             const { scenes: s } = await stageIngest(sourceId, logger);
             scenes = s;
             const entityRecords = await loadEntitiesForSource(sourceId);
             await stageExtractPoints(sourceId, s, entityRecords, logger);
+
+            // ── Restore user-curated presence records ───────────────────────────
+            if (savedUserPresence.length > 0) {
+              const newPointRows = await db
+                .select({ id: points.id, breadcrumb: points.breadcrumb })
+                .from(points)
+                .where(eq(points.sourceId, sourceId));
+              const breadcrumbToPointId = new Map(
+                newPointRows
+                  .filter((p) => p.breadcrumb != null)
+                  .map((p) => [p.breadcrumb!, p.id]),
+              );
+              let restoredCount = 0;
+              for (const saved of savedUserPresence) {
+                if (!saved.breadcrumb) continue;
+                const newPointId = breadcrumbToPointId.get(saved.breadcrumb);
+                if (newPointId) {
+                  await db
+                    .insert(pointEntityPresence)
+                    .values({
+                      pointId: newPointId,
+                      entityId: saved.entityId,
+                      entityType: saved.entityType as 'character' | 'location' | 'faction' | 'prop' | 'world',
+                      role: saved.role,
+                      origin: 'user',
+                    })
+                    .onConflictDoNothing();
+                  restoredCount++;
+                }
+              }
+              logger.info(
+                'extract_points',
+                `Restored ${restoredCount}/${savedUserPresence.length} user-curated entity presence records`,
+              );
+            }
             break;
           }
           case 'threads': {
+            // Wipe existing narrative threads (cascades to thread_points via FK)
+            const deletedThreads = await db
+              .delete(narrativeThreads)
+              .where(eq(narrativeThreads.sourceId, sourceId))
+              .returning({ id: narrativeThreads.id });
+            if (deletedThreads.length > 0) {
+              logger.info('threading', `Wiped ${deletedThreads.length} existing narrative threads (thread_points cascade-deleted)`);
+            }
             const { scenes: s } = await ensureIngest();
             const entityRecords = await loadEntitiesForSource(sourceId);
             const pointRecords = await loadPointsForSource(sourceId);
@@ -2268,6 +2728,24 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
             break;
           }
           case 'glyphs': {
+            // Wipe all glyphs for this source to prevent duplicates on re-run
+            const glyphEntityRows = await db
+              .select({ id: entities.id })
+              .from(entities)
+              .where(eq(entities.sourceId, sourceId));
+            const glyphEntityIds = glyphEntityRows.map((e) => e.id);
+            const glyphPointRows = await db
+              .select({ id: points.id })
+              .from(points)
+              .where(eq(points.sourceId, sourceId));
+            const glyphPointIds = glyphPointRows.map((p) => p.id);
+            if (glyphEntityIds.length > 0) {
+              await db.delete(entityGlyphs).where(inArray(entityGlyphs.entityId, glyphEntityIds));
+            }
+            if (glyphPointIds.length > 0) {
+              await db.delete(pointGlyphs).where(inArray(pointGlyphs.pointId, glyphPointIds));
+            }
+            logger.info('glyphing', `Wiped existing glyphs (${glyphEntityIds.length} entities, ${glyphPointIds.length} points)`);
             const { scenes: s } = await ensureIngest();
             const entityRecords = await loadEntitiesForSource(sourceId);
             const pointRecords = await loadPointsForSource(sourceId);
@@ -2287,6 +2765,80 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
               entityRecords = filtered;
             }
             await stageImageGeneration(sourceId, projectId, jobId, entityRecords, logger);
+            break;
+          }
+          case 'summarize': {
+            // ── Grok AI summary pass (◈SUM) ──────────────────────────────────────
+            // Generates concise AI summaries for every point that has prose content.
+            // Runs with max concurrency of 3 to avoid xAI rate limits.
+            // Coarse (CP2/CP1) points use beat summaries rolled up under them.
+            // Skips points that already have a summary unless force=true.
+            const allPoints = await db
+              .select({
+                id: points.id,
+                title: points.title,
+                summary: points.summary,
+                prose: points.prose,
+                pointClass: points.pointClass,
+                pointType: points.pointType,
+                coarseLevel: points.coarseLevel,
+                grainLevel: points.grainLevel,
+              })
+              .from(points)
+              .where(eq(points.sourceId, sourceId));
+
+            const toSummarize = allPoints.filter((p) => {
+              const hasContent = (p.prose ?? '').length > 30;
+              const needsSummary = force || !(p.summary ?? '').trim();
+              return hasContent && needsSummary;
+            });
+
+            logger.info('aftereffects', `Summarize pass: ${toSummarize.length} points to process (force=${force})`);
+
+            // Process in batches of 3 to respect rate limits
+            const BATCH = 3;
+            let done = 0;
+            for (let i = 0; i < toSummarize.length; i += BATCH) {
+              const batch = toSummarize.slice(i, i + BATCH);
+              await Promise.all(batch.map(async (pt) => {
+                try {
+                  const prose = (pt.prose ?? '').slice(0, 1200);
+                  const typeLabel = pt.grainLevel === 1 ? 'scene'
+                    : pt.grainLevel === 2 ? 'beat'
+                    : pt.grainLevel === 3 ? 'event'
+                    : pt.coarseLevel === 1 ? 'episode'
+                    : pt.coarseLevel === 2 ? 'act'
+                    : 'segment';
+                  const res = await grokChat([
+                    {
+                      role: 'system',
+                      content: 'You are a screenplay analyst. Summarize the following story ' +
+                        typeLabel + ' in 1-2 sentences. Focus on what happens and why it matters. ' +
+                        'Return ONLY the summary text, no labels or prefixes.',
+                    },
+                    {
+                      role: 'user',
+                      content: pt.title ? `${pt.title}:\n\n${prose}` : prose,
+                    },
+                  ], { maxTokens: 150, temperature: 0.2 });
+
+                  const newSummary = res.content.trim().slice(0, 500);
+                  await db
+                    .update(points)
+                    .set({ summary: newSummary })
+                    .where(eq(points.id, pt.id));
+                  done++;
+                } catch (e) {
+                  logger.warn('aftereffects', `Summary failed for point ${pt.id}: ${(e as Error).message}`);
+                }
+              }));
+              // Small delay between batches
+              if (i + BATCH < toSummarize.length) {
+                await new Promise((r) => setTimeout(r, 200));
+              }
+            }
+
+            logger.info('aftereffects', `Summarize pass complete: ${done}/${toSummarize.length} points updated`);
             break;
           }
         }

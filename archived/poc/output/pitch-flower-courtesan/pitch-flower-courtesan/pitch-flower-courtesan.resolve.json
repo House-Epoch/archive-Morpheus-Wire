@@ -1,0 +1,110 @@
+{
+  "audit": {
+    "confirmed": [
+      {
+        "name": "Lu Xian",
+        "mentionCount": 3,
+        "type": "location",
+        "confidence": 0.85,
+        "reasoning": "Frequently preceded by prepositions (3), no dialogue"
+      },
+      {
+        "name": "Madame Chou",
+        "mentionCount": 2,
+        "type": "character",
+        "confidence": 0.8,
+        "reasoning": "Subject of action verbs, not preceded by location prepositions"
+      }
+    ],
+    "noise": 0,
+    "partials": 1,
+    "confirmedAliases": [],
+    "scenes": {
+      "totalScenes": 1,
+      "avgEntitiesPerScene": 6,
+      "avgSceneLength": 4408
+    }
+  },
+  "polish": {
+    "entities": [
+      {
+        "name": "Lu Xian",
+        "confirmedType": "location",
+        "typeCorrection": null,
+        "confidence": 1,
+        "aliases": [],
+        "relationships": [
+          {
+            "target": "Mei",
+            "type": "residence",
+            "description": "brothel where Mei resides"
+          }
+        ]
+      },
+      {
+        "name": "Mei",
+        "confirmedType": "character",
+        "typeCorrection": {
+          "from": "location",
+          "to": "character",
+          "reason": "Explicitly listed as 'Young courtesan, protagonist' with actions like watching Lin, playing go, delivering note, and running to florist shop."
+        },
+        "confidence": 1,
+        "aliases": [],
+        "relationships": [
+          {
+            "target": "Lu Xian",
+            "type": "resident",
+            "description": "courtesan residing in the brothel"
+          }
+        ]
+      },
+      {
+        "name": "Madame Chou",
+        "confirmedType": "character",
+        "typeCorrection": null,
+        "confidence": 1,
+        "aliases": [],
+        "relationships": []
+      },
+      {
+        "name": "Min Zhu",
+        "confirmedType": "character",
+        "typeCorrection": {
+          "from": "uncertain",
+          "to": "character",
+          "reason": "Named individual explicitly described as a grand merchant, suitor, gambling man, and key antagonist."
+        },
+        "confidence": 1,
+        "aliases": [
+          "Grand Merchant"
+        ],
+        "relationships": []
+      }
+    ],
+    "typeCorrections": [
+      {
+        "name": "Mei",
+        "from": "location",
+        "to": "character",
+        "reason": "Explicitly listed as 'Young courtesan, protagonist' with actions like watching Lin, playing go, delivering note, and running to florist shop."
+      },
+      {
+        "name": "Min Zhu",
+        "from": "uncertain",
+        "to": "character",
+        "reason": "Named individual explicitly described as a grand merchant, suitor, gambling man, and key antagonist."
+      }
+    ]
+  },
+  "stats": {
+    "totalCandidates": 6,
+    "confirmedEntities": 4,
+    "noiseRemoved": 0,
+    "aliasesMerged": 1,
+    "typeCorrections": 2,
+    "scenes": 1,
+    "totalTokens": 7201,
+    "estimatedCost": 0.07201
+  }
+}

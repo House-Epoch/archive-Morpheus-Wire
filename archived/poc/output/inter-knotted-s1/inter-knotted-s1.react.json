@@ -1,0 +1,21 @@
+{
+  "changes": [
+    {
+      "category": 0,
+      "type": "forced",
+      "description": "Full recomputation forced via --full flag"
+    }
+  ],
+  "dirty": {
+    "graph": true,
+    "temporal": true,
+    "narrative": true,
+    "narrativeLLM": true
+  },
+  "ran": [
+    "graph(canon)",
+    "narrative(full)"
+  ],
+  "skipped": [],
+  "durationMs": 63947
+}

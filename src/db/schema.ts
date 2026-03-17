@@ -9,6 +9,8 @@ import {
   boolean,
   jsonb,
   pgEnum,
+  unique,
+  numeric,
 } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 
@@ -56,6 +58,26 @@ export const jobStatusEnum = pgEnum('job_status', [
 
 export const imageTypeEnum = pgEnum('image_type', ['profile', 'reference']);
 
+export const dialogueAudioStatusEnum = pgEnum('dialogue_audio_status', [
+  'pending',
+  'generating',
+  'complete',
+  'error',
+]);
+
+export const beatShotStatusEnum = pgEnum('beat_shot_status', [
+  'pending',
+  'generating',
+  'complete',
+  'error',
+]);
+
+export const referenceImageContextEnum = pgEnum('reference_image_context', [
+  'entity_portrait',
+  'scene_frame',
+  'standalone',
+]);
+
 // --- Tables ---
 
 export const users = pgTable('users', {
@@ -91,6 +113,7 @@ export const sources = pgTable('sources', {
   filePath: text('file_path'),
   format: sourceFormatEnum('format').notNull(),
   rawText: text('raw_text'),
+  currentText: text('current_text'),
   tokenCount: integer('token_count'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -140,8 +163,12 @@ export const entities = pgTable('entities', {
   mentionCount: integer('mention_count').default(0),
   confidence: real('confidence'),
   isNoise: boolean('is_noise').default(false),
+  voiceDescription: text('voice_description'),
+  elevenLabsVoiceId: varchar('eleven_labs_voice_id', { length: 255 }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [
+  unique('entities_source_name_unique').on(table.sourceId, table.name),
+]);
 
 export const entityFields = pgTable('entity_fields', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -190,6 +217,22 @@ export const entityImages = pgTable('entity_images', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const referenceImages = pgTable('reference_images', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  sourceId: uuid('source_id')
+    .notNull()
+    .references(() => sources.id, { onDelete: 'cascade' }),
+  entityId: uuid('entity_id').references(() => entities.id, { onDelete: 'set null' }),
+  pointId: uuid('point_id').references(() => points.id, { onDelete: 'set null' }),
+  imageUrl: text('image_url').notNull(),
+  context: referenceImageContextEnum('context').notNull(),
+  prompt: text('prompt'),
+  modelId: varchar('model_id', { length: 255 }),
+  generationParams: jsonb('generation_params'),
+  isReady: boolean('is_ready').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const entityFactions = pgTable('entity_factions', {
   id: uuid('id').primaryKey().defaultRandom(),
   entityId: uuid('entity_id')
@@ -228,9 +271,14 @@ export const points = pgTable('points', {
   summary: text('summary'),
   prose: text('prose'),
   ordinal: integer('ordinal'),
+  // CP2/CP1 coarse points: first and last GP1 (scene) ordinal in this container's range
+  startOrdinal: integer('start_ordinal'),
+  endOrdinal: integer('end_ordinal'),
   breadcrumb: text('breadcrumb'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+}, (table) => [
+  unique('points_source_breadcrumb_unique').on(table.sourceId, table.breadcrumb),
+]);
 
 export const pointCharacters = pgTable('point_characters', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -262,8 +310,42 @@ export const frameComponents = pgTable('frame_components', {
   componentType: frameComponentTypeEnum('component_type').notNull(),
   content: text('content'),
   speaker: varchar('speaker', { length: 255 }),
+  speakerEntityId: uuid('speaker_entity_id').references(() => entities.id, { onDelete: 'set null' }),
   ordinal: integer('ordinal'),
 });
+
+export const dialogueAudio = pgTable('dialogue_audio', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  frameComponentId: uuid('frame_component_id')
+    .notNull()
+    .references(() => frameComponents.id, { onDelete: 'cascade' }),
+  entityId: uuid('entity_id')
+    .notNull()
+    .references(() => entities.id, { onDelete: 'cascade' }),
+  audioUrl: text('audio_url'),
+  status: dialogueAudioStatusEnum('status').notNull().default('pending'),
+  elevenLabsRequestId: varchar('eleven_labs_request_id', { length: 255 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const pointEntityPresence = pgTable('point_entity_presence', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  pointId: uuid('point_id')
+    .notNull()
+    .references(() => points.id, { onDelete: 'cascade' }),
+  entityId: uuid('entity_id')
+    .notNull()
+    .references(() => entities.id, { onDelete: 'cascade' }),
+  entityType: entityTypeEnum('entity_type').notNull(),
+  role: varchar('role', { length: 255 }),
+  // 'pipeline' = auto-detected by pipeline; 'user' = manually curated by user.
+  // The delete-stale sweep in handleRerun() scopes to origin='pipeline' only;
+  // user-curated records are saved before the wipe and restored after.
+  origin: varchar('origin', { length: 50 }).notNull().default('pipeline'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  unique('point_entity_presence_unique').on(table.pointId, table.entityId),
+]);
 
 export const narrativeThreads = pgTable('narrative_threads', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -274,6 +356,8 @@ export const narrativeThreads = pgTable('narrative_threads', {
   description: text('description'),
   threadType: varchar('thread_type', { length: 255 }),
   color: varchar('color', { length: 32 }),
+  narrativeType: varchar('narrative_type', { length: 64 }),
+  isMainPlot: boolean('is_main_plot').default(false),
 });
 
 export const threadPoints = pgTable('thread_points', {
@@ -322,6 +406,7 @@ export const sourcesRelations = relations(sources, ({ one, many }) => ({
   points: many(points),
   narrativeThreads: many(narrativeThreads),
   versions: many(sourceVersions),
+  beatShots: many(beatShots),
 }));
 
 export const sourceVersionsRelations = relations(sourceVersions, ({ one }) => ({
@@ -339,6 +424,8 @@ export const entitiesRelations = relations(entities, ({ one, many }) => ({
   factionMembers: many(entityFactions, { relationName: 'factionEntity' }),
   outgoingRelationships: many(entityRelationships, { relationName: 'sourceEntity' }),
   incomingRelationships: many(entityRelationships, { relationName: 'targetEntity' }),
+  pointPresence: many(pointEntityPresence),
+  dialogueAudio: many(dialogueAudio),
 }));
 
 export const entityFieldsRelations = relations(entityFields, ({ one }) => ({
@@ -359,6 +446,12 @@ export const entityAliasesRelations = relations(entityAliases, ({ one }) => ({
 
 export const entityImagesRelations = relations(entityImages, ({ one }) => ({
   entity: one(entities, { fields: [entityImages.entityId], references: [entities.id] }),
+}));
+
+export const referenceImagesRelations = relations(referenceImages, ({ one }) => ({
+  source: one(sources, { fields: [referenceImages.sourceId], references: [sources.id] }),
+  entity: one(entities, { fields: [referenceImages.entityId], references: [entities.id] }),
+  point: one(points, { fields: [referenceImages.pointId], references: [points.id] }),
 }));
 
 export const entityFactionsRelations = relations(entityFactions, ({ one }) => ({
@@ -395,6 +488,8 @@ export const pointsRelations = relations(points, ({ one, many }) => ({
   glyphs: many(pointGlyphs),
   frameComponents: many(frameComponents),
   threadPoints: many(threadPoints),
+  entityPresence: many(pointEntityPresence),
+  beatShots: many(beatShots),
 }));
 
 export const pointCharactersRelations = relations(pointCharacters, ({ one }) => ({
@@ -406,8 +501,21 @@ export const pointGlyphsRelations = relations(pointGlyphs, ({ one }) => ({
   point: one(points, { fields: [pointGlyphs.pointId], references: [points.id] }),
 }));
 
-export const frameComponentsRelations = relations(frameComponents, ({ one }) => ({
+export const frameComponentsRelations = relations(frameComponents, ({ one, many }) => ({
   framePoint: one(points, { fields: [frameComponents.framePointId], references: [points.id] }),
+  speakerEntity: one(entities, { fields: [frameComponents.speakerEntityId], references: [entities.id] }),
+  dialogueAudio: many(dialogueAudio),
+  actionVideos: many(actionVideos),
+}));
+
+export const dialogueAudioRelations = relations(dialogueAudio, ({ one }) => ({
+  frameComponent: one(frameComponents, { fields: [dialogueAudio.frameComponentId], references: [frameComponents.id] }),
+  entity: one(entities, { fields: [dialogueAudio.entityId], references: [entities.id] }),
+}));
+
+export const pointEntityPresenceRelations = relations(pointEntityPresence, ({ one }) => ({
+  point: one(points, { fields: [pointEntityPresence.pointId], references: [points.id] }),
+  entity: one(entities, { fields: [pointEntityPresence.entityId], references: [entities.id] }),
 }));
 
 export const narrativeThreadsRelations = relations(narrativeThreads, ({ one, many }) => ({
@@ -451,4 +559,75 @@ export const newsPostsRelations = relations(newsPosts, ({ many }) => ({
 export const newsReadsRelations = relations(newsReads, ({ one }) => ({
   user: one(users, { fields: [newsReads.userId], references: [users.id] }),
   post: one(newsPosts, { fields: [newsReads.postId], references: [newsPosts.id] }),
+}));
+
+// --- Beat Shots (◈SBD-BS) ---
+
+export const beatShots = pgTable('beat_shots', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  pointId: uuid('point_id')
+    .notNull()
+    .references(() => points.id, { onDelete: 'cascade' }),
+  sourceId: uuid('source_id')
+    .notNull()
+    .references(() => sources.id, { onDelete: 'cascade' }),
+  imageUrl: text('image_url'),
+  prompt: text('prompt').notNull(),
+  modelId: varchar('model_id', { length: 255 }).notNull(),
+  status: beatShotStatusEnum('status').notNull().default('pending'),
+  replicateId: varchar('replicate_id', { length: 255 }),
+  generationParams: jsonb('generation_params'),
+  qaResult: jsonb('qa_result').$type<import('../services/image-qa.js').ImageQAResult>(),
+  /** Identifies test-harness generated shots: 'nl_test' | 'glyph_test' | null (production) */
+  testMode: varchar('test_mode', { length: 64 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const beatShotsRelations = relations(beatShots, ({ one, many }) => ({
+  point: one(points, { fields: [beatShots.pointId], references: [points.id] }),
+  source: one(sources, { fields: [beatShots.sourceId], references: [sources.id] }),
+  actionVideos: many(actionVideos),
+  frameCuts: many(frameCuts),
+}));
+
+// --- Action Videos (◈SBD-VP) ---
+
+export const actionVideos = pgTable('action_videos', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  frameComponentId: uuid('frame_component_id')
+    .notNull()
+    .references(() => frameComponents.id, { onDelete: 'cascade' }),
+  beatShotId: uuid('beat_shot_id').references(() => beatShots.id, { onDelete: 'set null' }),
+  videoUrl: text('video_url'),
+  prompt: text('prompt').notNull(),
+  modelId: varchar('model_id', { length: 255 }).notNull(),
+  status: varchar('status', { length: 50 }).notNull().default('pending'),
+  durationSec: numeric('duration_sec'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const actionVideosRelations = relations(actionVideos, ({ one }) => ({
+  frameComponent: one(frameComponents, { fields: [actionVideos.frameComponentId], references: [frameComponents.id] }),
+  beatShot: one(beatShots, { fields: [actionVideos.beatShotId], references: [beatShots.id] }),
+}));
+
+// --- Frame Cuts (◈SBD-FC) ---
+
+export const frameCuts = pgTable('frame_cuts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  beatShotId: uuid('beat_shot_id')
+    .notNull()
+    .references(() => beatShots.id, { onDelete: 'cascade' }),
+  framePointId: uuid('frame_point_id')
+    .references(() => points.id, { onDelete: 'cascade' }),
+  imageUrl: text('image_url'),
+  cameraDirection: text('camera_direction').notNull(),
+  prompt: text('prompt').notNull(),
+  status: varchar('status', { length: 50 }).notNull().default('pending'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const frameCutsRelations = relations(frameCuts, ({ one }) => ({
+  beatShot: one(beatShots, { fields: [frameCuts.beatShotId], references: [beatShots.id] }),
+  framePoint: one(points, { fields: [frameCuts.framePointId], references: [points.id] }),
 }));

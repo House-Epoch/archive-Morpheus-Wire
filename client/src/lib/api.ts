@@ -1,3 +1,5 @@
+export { getScopeLabels } from './scope-labels'
+
 const BASE = '/api'
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -63,17 +65,6 @@ export function createProject(opts: {
   })
 }
 
-export function getScopeLabels(projectType: ProjectType): { cp3: string; cp2: string; cp1: string } {
-  const map: Record<ProjectType, { cp3: string; cp2: string; cp1: string }> = {
-    series: { cp3: 'Series', cp2: 'Season', cp1: 'Episode' },
-    feature: { cp3: 'Feature', cp2: 'Act', cp1: 'Sequence' },
-    short_film: { cp3: 'Short Film', cp2: 'Act', cp1: 'Sequence' },
-    comic_book: { cp3: 'Comic Book', cp2: 'Issue', cp1: 'Page' },
-    novel: { cp3: 'Novel', cp2: 'Chapter', cp1: 'Section' },
-    book: { cp3: 'Book', cp2: 'Chapter', cp1: 'Panel' },
-  }
-  return map[projectType] ?? map.series
-}
 
 export function deleteProject(projectId: string) {
   return request<{ deletedId: string }>(`/projects/${projectId}`, { method: 'DELETE' })
@@ -111,7 +102,7 @@ export function bootstrapSource(sourceId: string) {
 }
 
 // Selective re-run — backend route: POST /sources/:id/rerun
-export type RerunStage = 'extract' | 'enrich' | 'points' | 'world' | 'threads' | 'glyphs' | 'images' | 'all'
+export type RerunStage = 'extract' | 'enrich' | 'points' | 'world' | 'threads' | 'glyphs' | 'images' | 'summarize' | 'all'
 
 export function rerunStages(sourceId: string, stages: RerunStage[], force?: boolean) {
   return request<Job>(`/sources/${sourceId}/rerun`, {
@@ -178,22 +169,48 @@ export function getPointDetail(pointId: string) {
   return request<PointDetail>(`/points/${pointId}`)
 }
 
+// Point context — entities and threads present at this point (◈WH-1)
+export function getPointContext(pointId: string) {
+  return request<{ entities: Entity[]; threads: ChronoThread[] }>(`/points/${pointId}/context`)
+}
+
+// Entity context — entity detail and its threads (◈WH-1)
+export function getEntityContext(entityId: string) {
+  return request<{ entity: Entity; threads: ChronoThread[] }>(`/entities/${entityId}/context`)
+}
+
 // Chronograph — backend route: GET /sources/:id/chronograph
-// Maps backend ThreadTrack shape to frontend ChronoThread
-export async function getChronograph(sourceId: string): Promise<ChronoThread[]> {
+// Maps backend ThreadTrack shape to frontend ChronoThread + CP2Container sections
+// Optional narrativeType param filters threads server-side (character_arc | story_narrative | main_plot)
+export async function getChronograph(
+  sourceId: string,
+  narrativeType?: string,
+): Promise<{ threads: ChronoThread[]; cp2Containers: CP2Container[] }> {
+  const params = narrativeType ? `?narrativeType=${encodeURIComponent(narrativeType)}` : ''
   const data = await request<{
     threadTracks: Array<{
       threadId: string
       threadName: string
       color: string
       dataPoints: Array<{ pointId: string; position: number; intensity: number; title: string }>
+      narrativeType?: string
+      isMainPlot?: boolean
+    }>
+    cp2Containers?: Array<{
+      id: string
+      label: string
+      ordinal: number
+      startPosition: number
+      endPosition: number
     }>
     pointCount: number
-  }>(`/sources/${sourceId}/chronograph`)
-  return data.threadTracks.map((track) => ({
+  }>(`/sources/${sourceId}/chronograph${params}`)
+  const threads: ChronoThread[] = data.threadTracks.map((track) => ({
     threadId: track.threadId,
     name: track.threadName,
     color: track.color,
+    narrativeType: track.narrativeType,
+    isMainPlot: track.isMainPlot,
     data: track.dataPoints.map((dp) => ({
       pointId: dp.pointId,
       position: dp.position,
@@ -201,6 +218,14 @@ export async function getChronograph(sourceId: string): Promise<ChronoThread[]> 
       label: dp.title,
     })),
   }))
+  const cp2Containers: CP2Container[] = (data.cp2Containers ?? []).map((c) => ({
+    id: c.id,
+    label: c.label,
+    ordinal: c.ordinal,
+    startPosition: c.startPosition,
+    endPosition: c.endPosition,
+  }))
+  return { threads, cp2Containers }
 }
 
 // Source auto-save and versions
@@ -409,6 +434,7 @@ export interface Source {
   id: string
   name: string
   rawText?: string
+  currentText?: string
   format: string
   createdAt: string
   updatedAt?: string
@@ -455,7 +481,17 @@ export interface ChronoThread {
   color: string
   threadType?: string
   description?: string
+  narrativeType?: string
+  isMainPlot?: boolean
   data: ChronoPoint[]
+}
+
+export interface CP2Container {
+  id: string
+  label: string        // medium-polymorphic: "Season 1", "Act II", "Issue 3"
+  ordinal: number
+  startPosition: number
+  endPosition: number
 }
 
 // Entity Confirmation
@@ -534,20 +570,82 @@ export function generateProjectCover(projectId: string) {
   })
 }
 
+// Beat Shots — user-triggered image generation per GP2 beat (◈SBD-BS)
+export interface BeatShot {
+  id: string
+  pointId: string
+  sourceId: string
+  imageUrl: string | null
+  prompt: string
+  modelId: string
+  status: 'pending' | 'generating' | 'complete' | 'error'
+  replicateId?: string | null
+  createdAt?: string
+}
+
+export function getBeatShots(pointId: string): Promise<BeatShot[]> {
+  return request<BeatShot[]>(`/beat-shots/${pointId}`)
+}
+
+export function generateBeatShot(sourceId: string, beatId: string, prompt: string): Promise<BeatShot> {
+  return request<BeatShot>(`/sources/${sourceId}/beats/${beatId}/generate-shot`, {
+    method: 'POST',
+    body: JSON.stringify({ prompt }),
+  })
+}
+
 // Fetch scenes (grainLevel=1) and their child beats (grainLevel=2) for document view
 export async function getSceneBeats(sourceId: string): Promise<{ scene: ScopePoint; beats: ScopePoint[] }[]> {
-  const scenes = await getPointsByScope(sourceId, 'grain', 1)
-  const sorted = scenes.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
-  const results = await Promise.all(
-    sorted.map(async (scene) => {
-      const beats = await getPointsByScope(sourceId, 'grain', undefined, scene.id)
-      return {
-        scene,
-        beats: beats
-          .filter((b) => b.grainLevel === 2)
-          .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0)),
-      }
-    }),
-  )
-  return results
+  return request<{ scene: ScopePoint; beats: ScopePoint[] }[]>(`/sources/${sourceId}/points/scene-beats`)
+}
+
+// Table Read — all frame components across source with speaker attribution (◈OUI-13)
+export interface TableReadLine {
+  id: string
+  componentType: 'dialogue' | 'action' | 'signals'
+  content: string
+  speaker: string | null
+  speakerEntityId: string | null
+  speakerEntity: { id: string; name: string } | null
+  ordinal: number
+  framePointId: string
+  framePointOrdinal: number | null
+  beatTitle: string | null
+  sceneId: string | null
+  sceneTitle: string | null
+  sceneOrdinal: number | null
+}
+
+export function getTableRead(sourceId: string): Promise<TableReadLine[]> {
+  return request<TableReadLine[]>(`/sources/${sourceId}/table-read`)
+}
+
+// Update a single point's title/summary (◈OUI-34 block editor)
+export function updatePoint(pointId: string, patch: { title?: string; summary?: string }) {
+  return request<ScopePoint>(`/points/${pointId}`, {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  })
+}
+
+// Create a new point under a parent (◈OUI-34 block editor)
+export function createPoint(sourceId: string, opts: {
+  pointClass: 'coarse' | 'grain'
+  coarseLevel?: number
+  grainLevel?: number
+  pointType: string
+  parentId?: string
+  title?: string
+  summary?: string
+  ordinal?: number
+}) {
+  return request<ScopePoint>(`/sources/${sourceId}/points`, {
+    method: 'POST',
+    body: JSON.stringify(opts),
+  })
+}
+
+// Delete a point (◈OUI-34 block editor)
+export function deletePoint(pointId: string) {
+  return request<{ deleted: string }>(`/points/${pointId}`, { method: 'DELETE' })
 }

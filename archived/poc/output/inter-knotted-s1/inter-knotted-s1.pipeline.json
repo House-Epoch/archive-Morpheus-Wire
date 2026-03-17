@@ -1,0 +1,33 @@
+{
+  "project": "inter-knotted-s1",
+  "script": "C:\\Users\\thriv\\Documents\\LucidLinesAI\\poc\\scripts\\inter-knotted-s1.txt",
+  "mode": "free",
+  "steps": {
+    "discover": {
+      "roster": 154,
+      "durationMs": 1016
+    },
+    "resolve": {
+      "confirmed": 67,
+      "durationMs": 386
+    },
+    "templateInit": {
+      "registered": 67,
+      "fields": 0,
+      "durationMs": 68
+    },
+    "graph": {
+      "nodes": 67,
+      "edges": 733,
+      "durationMs": 175
+    },
+    "profile": "skipped",
+    "narrative": {
+      "anchors": 25,
+      "arcs": 12,
+      "conflicts": 4,
+      "durationMs": 75019
+    }
+  },
+  "totalDurationMs": 76672
+}
