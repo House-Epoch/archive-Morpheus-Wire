@@ -698,3 +698,152 @@ export function generateFrames(sourceId: string, pointIds: string[], mode: 'draf
     { method: 'POST', body: JSON.stringify({ pointIds, mode }) },
   )
 }
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Dialogue Audio — ElevenLabs Voice Synthesis (◈SBD-2)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export interface DialogueAudio {
+  id: string
+  frameComponentId: string
+  entityId: string
+  audioUrl: string | null
+  status: 'pending' | 'generating' | 'complete' | 'error'
+  elevenLabsRequestId?: string | null
+  createdAt: string
+  componentContent?: string
+  speaker?: string | null
+  ordinal?: number
+}
+
+export interface EntityVoiceStatus {
+  entityId: string
+  name: string
+  voiceDescription: string | null
+  voiceId: string | null
+  hasVoice: boolean
+}
+
+export function getDialogueAudio(pointId: string): Promise<DialogueAudio[]> {
+  return request<DialogueAudio[]>(`/dialogue/${pointId}`)
+}
+
+export function generateDialogueAudio(
+  frameComponentId: string,
+  entityId: string,
+  text: string,
+): Promise<{ audioUrl: string }> {
+  return request<{ audioUrl: string }>('/dialogue/generate', {
+    method: 'POST',
+    body: JSON.stringify({ frameComponentId, entityId, text }),
+  })
+}
+
+export function generateBeatDialogue(pointId: string): Promise<{ results: Record<string, string> }> {
+  return request<{ results: Record<string, string> }>('/dialogue/generate-beat', {
+    method: 'POST',
+    body: JSON.stringify({ pointId }),
+  })
+}
+
+export function deleteDialogueAudio(id: string): Promise<{ deleted: string }> {
+  return request<{ deleted: string }>(`/dialogue/${id}`, { method: 'DELETE' })
+}
+
+// Entity Voice Management
+export function getEntityVoiceStatus(entityId: string): Promise<EntityVoiceStatus> {
+  return request<EntityVoiceStatus>(`/entities/${entityId}/voice`)
+}
+
+export function generateEntityVoice(entityId: string): Promise<{ voiceId: string }> {
+  return request<{ voiceId: string }>(`/entities/${entityId}/generate-voice`, {
+    method: 'POST',
+  })
+}
+
+export function updateEntityVoiceDescription(
+  entityId: string,
+  voiceDescription: string,
+): Promise<{ updated: string }> {
+  return request<{ updated: string }>(`/entities/${entityId}/voice-description`, {
+    method: 'PATCH',
+    body: JSON.stringify({ voiceDescription }),
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Context-Aware Chat — Grok LLM with Graph Context
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export interface ChatMessage {
+  role: 'system' | 'user' | 'assistant'
+  content: string
+}
+
+export interface ChatContext {
+  sourceId: string
+  currentPointId?: string
+  projectType?: string
+}
+
+export interface ChatResponse {
+  message: {
+    role: 'assistant'
+    content: string
+  }
+  context: {
+    graphNodes: Array<{
+      type: 'current' | 'prior' | 'next'
+      id: string
+      title: string | null
+      summary: string | null
+    }>
+    entityCount: number
+    narrativeCount: number
+  }
+  meta: {
+    model: string
+    usage: {
+      promptTokens: number
+      completionTokens: number
+      totalTokens: number
+    }
+    duration: number
+  }
+}
+
+export function sendChatMessage(
+  messages: ChatMessage[],
+  context: ChatContext,
+  options?: { temperature?: number; maxTokens?: number },
+): Promise<ChatResponse> {
+  return request<ChatResponse>('/chat', {
+    method: 'POST',
+    body: JSON.stringify({ messages, context, options }),
+  })
+}
+
+export function sendQuickPrompt(
+  prompt: string,
+  context: ChatContext,
+): Promise<{ response: string; meta: ChatResponse['meta'] }> {
+  return request<{ response: string; meta: ChatResponse['meta'] }>('/chat/quick', {
+    method: 'POST',
+    body: JSON.stringify({ prompt, context }),
+  })
+}
+
+export function getChatContext(pointId: string, sourceId: string) {
+  return request<{
+    currentPoint?: {
+      id: string
+      title: string | null
+      summary: string | null
+      prose: string | null
+    }
+    priorPoint?: { id: string; title: string | null; summary: string | null }
+    nextPoint?: { id: string; title: string | null; summary: string | null }
+    entities: Array<{ id: string; name: string; entityType: string }>
+    narratives: Array<{ id: string; name: string; description: string | null }>
+  }>(`/chat/context/${pointId}?sourceId=${encodeURIComponent(sourceId)}`)
+}

@@ -85,6 +85,7 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import Chronograph from '../components/Chronograph'
+import TableReadView from '../components/TableReadView'
 import { LucidboardRoot } from '../components/lucidboard/lucidboard'
 import { FORMAT_CONFIGS } from '../lib/lucidboard-types'
 import type { TimelineCard } from '../lib/lucidboard-types'
@@ -92,6 +93,7 @@ import MorpheusModal from '../components/MorpheusModal'
 import EntityProfileModal from '../components/EntityProfileModal'
 import SystemMessenger from '../components/SystemMessenger'
 import { getUnseenChanges } from '../lib/changelog'
+import { logger } from '../lib/logger'
 
 const ENTITY_TAG_COLORS: Record<string, string> = {
   character: 'border-green-500 text-green-500',
@@ -237,8 +239,8 @@ export default function Workspace() {
   const [activePointContext, setActivePointContext] = useState<{ entities: Entity[]; threads: ChronoThread[] } | null>(null)
   const [activeEntityContext, setActiveEntityContext] = useState<{ entity: Entity; threads: ChronoThread[] } | null>(null)
 
-  // Morpheus sidebar chat
-  const [morpheusInput, setMorpheusInput] = useState('')
+  // Logger instance
+  const workspaceLogger = logger
 
   // Board tab state — beat shots loaded as TimelineCards
   const [boardCards, setBoardCards] = useState<TimelineCard[]>([])
@@ -899,37 +901,32 @@ export default function Workspace() {
             ))}
           </div>
 
-          {/* Morpheus mini sidebar */}
-          <div className="flex-1 flex flex-col p-3">
-            <p className="text-xs text-gray-500 mb-2">Morpheus</p>
-            <button
-              onClick={() => setShowMorpheus(true)}
-              className="bg-[#2a1a5e] border border-[#3a2a7e] rounded-lg p-3 text-xs text-purple-300 text-left mb-3 hover:border-purple-500 transition-colors"
-            >
-              Side Chat powered by Gemini. Ask me anything! (Read-only — won't affect the pipeline.)
-            </button>
+          {/* Source info / Quick stats */}
+          <div className="flex-1 p-3 space-y-4">
+            {sources[0] && (
+              <div className="space-y-2">
+                <p className="text-[10px] text-gray-600 uppercase tracking-wider">Active Source</p>
+                <p className="text-xs text-gray-400 truncate">{sources[0].name}</p>
+              </div>
+            )}
+            
+            {entities.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[10px] text-gray-600 uppercase tracking-wider">Entities</p>
+                <div className="flex gap-2 text-xs">
+                  <span className="text-green-400">{entityGroups['character']?.length ?? 0} chars</span>
+                  <span className="text-gray-600">•</span>
+                  <span className="text-orange-400">{entityGroups['location']?.length ?? 0} locs</span>
+                </div>
+              </div>
+            )}
 
-            <div className="flex-1" />
-
-            {/* Mini chat input */}
-            <div className="flex items-center gap-1 bg-[#111] border border-[#2a2a2a] rounded-lg px-2 py-1.5">
-              <input
-                type="text"
-                value={morpheusInput}
-                onChange={(e) => setMorpheusInput(e.target.value)}
-                className="flex-1 bg-transparent text-xs text-white placeholder-gray-600 focus:outline-none"
-                placeholder="Ask Gemini..."
-              />
-              <Paperclip className="w-3.5 h-3.5 text-gray-500 cursor-pointer hover:text-gray-300" />
-              <button
-                onClick={() => setShowMorpheus(true)}
-                className="w-5 h-5 bg-green-600 rounded flex items-center justify-center hover:bg-green-500"
-              >
-                <Send className="w-3 h-3 text-white" />
-              </button>
-            </div>
-
-            <p className="text-[10px] text-red-500 mt-2">{'[[= Beat Point'}</p>
+            {threads.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[10px] text-gray-600 uppercase tracking-wider">Narratives</p>
+                <p className="text-xs text-gray-400">{threads.length} threads</p>
+              </div>
+            )}
           </div>
         </aside>
 
@@ -1929,108 +1926,6 @@ function SwimlaneView({
           </div>
         ))}
       </div>
-    </div>
-  )
-}
-
-/* ════════════════════════════════════
-   Table Read View — ◈OUI-13
-   Shows all dialogue/action lines attributed to speakers across the entire source.
-   Groups by scene, renders character names + lines in script-read style.
-   ════════════════════════════════════ */
-function TableReadView({ sourceId }: { sourceId: string | null }) {
-  const [lines, setLines] = React.useState<TableReadLine[]>([])
-  const [loading, setLoading] = React.useState(false)
-  const [error, setError] = React.useState<string | null>(null)
-
-  React.useEffect(() => {
-    if (!sourceId) return
-    setLoading(true)
-    setError(null)
-    getTableRead(sourceId)
-      .then(setLines)
-      .catch((e) => setError(e.message ?? 'Failed to load table read'))
-      .finally(() => setLoading(false))
-  }, [sourceId])
-
-  if (!sourceId) {
-    return <div className="text-gray-600 text-sm py-12 text-center">No source uploaded yet.</div>
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="w-5 h-5 text-green-400 animate-spin" />
-      </div>
-    )
-  }
-
-  if (error) {
-    return <div className="text-red-500 text-sm py-12 text-center">{error}</div>
-  }
-
-  const dialogueLines = lines.filter(l => l.componentType === 'dialogue' || l.componentType === 'action')
-  if (dialogueLines.length === 0) {
-    return (
-      <div className="text-center py-20">
-        <p className="text-gray-500 text-sm">No dialogue found.</p>
-        <p className="text-gray-700 text-xs mt-1">Run the pipeline to extract script components.</p>
-      </div>
-    )
-  }
-
-  // Group lines by scene
-  const scenes = new Map<string, { sceneId: string; sceneTitle: string | null; sceneOrdinal: number | null; lines: TableReadLine[] }>()
-  const UNASSIGNED = '__unassigned__'
-  for (const line of dialogueLines) {
-    const key = line.sceneId ?? UNASSIGNED
-    if (!scenes.has(key)) {
-      scenes.set(key, {
-        sceneId: key,
-        sceneTitle: line.sceneTitle,
-        sceneOrdinal: line.sceneOrdinal,
-        lines: [],
-      })
-    }
-    scenes.get(key)!.lines.push(line)
-  }
-  const sortedScenes = [...scenes.values()].sort((a, b) => (a.sceneOrdinal ?? 999) - (b.sceneOrdinal ?? 999))
-
-  return (
-    <div className="max-w-2xl mx-auto w-full font-mono">
-      {sortedScenes.map((scene) => (
-        <div key={scene.sceneId} className="mb-10">
-          {/* Scene heading */}
-          <div className="flex items-center gap-4 mb-4">
-            <div className="flex-1 h-px bg-[#2a2a2a]" />
-            <span className="text-xs text-gray-600 tracking-widest shrink-0">
-              {'SCN '}{scene.sceneOrdinal ?? '?'}{scene.sceneTitle ? ` — ${scene.sceneTitle.toUpperCase()}` : ''}
-            </span>
-            <div className="flex-1 h-px bg-[#2a2a2a]" />
-          </div>
-
-          {/* Lines */}
-          <div className="space-y-3">
-            {scene.lines.map((line) => (
-              <div key={line.id}>
-                {line.componentType === 'dialogue' ? (
-                  <div className="pl-12">
-                    {/* Character name */}
-                    <p className="text-[11px] text-green-400 tracking-[0.15em] uppercase mb-0.5">
-                      {line.speakerEntity?.name ?? line.speaker ?? 'UNKNOWN'}
-                    </p>
-                    {/* Dialogue line */}
-                    <p className="text-[13px] text-gray-200 leading-relaxed">{line.content}</p>
-                  </div>
-                ) : (
-                  /* Action line */
-                  <p className="text-[12px] text-gray-500 italic leading-relaxed px-2">{line.content}</p>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      ))}
     </div>
   )
 }

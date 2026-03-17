@@ -26,6 +26,7 @@ import { actionVideoRoutes } from './routes/action-videos.js';
 import { coverageStatsRoutes } from './routes/coverage-stats.js';
 import { newsRoutes } from './routes/news.js';
 import { dialogueRoutes } from './routes/dialogue.js';
+import { chatRoutes } from './routes/chat.js';
 import { startWorkers, shutdownWorkers } from './jobs/queue.js';
 import { ensureBuckets } from './services/image-storage.js';
 
@@ -96,6 +97,7 @@ async function main() {
   await app.register(coverageStatsRoutes);
   await app.register(newsRoutes);
   await app.register(dialogueRoutes);
+await app.register(chatRoutes);
 
   // --- Agent test routes (dev/test only) ---
   if (process.env.NODE_ENV !== 'production') {

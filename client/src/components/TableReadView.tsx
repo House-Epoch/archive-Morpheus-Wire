@@ -1,0 +1,639 @@
+/**
+ * Table Read View — Actor Read-Along with ElevenLabs Voice Synthesis
+ * 
+ * A clean, focused interface for table read sessions. Displays dialogue
+ * in a script format with audio playback using character voices from
+ * ElevenLabs. Supports auto-play read-through with visual highlighting
+ * of current speaker.
+ * 
+ * Features:
+ * - Clean script format optimized for reading
+ * - Play/pause individual lines or entire scenes
+ * - Auto-scroll to active line during playback
+ * - Character voice generation and management
+ * - Playback speed control
+ */
+
+import React, { useEffect, useRef, useState, useCallback } from 'react'
+import { 
+  Play, 
+  Pause, 
+  Volume2, 
+  VolumeX,
+  Loader2, 
+  AlertCircle,
+  Mic,
+  SkipForward,
+  SkipBack,
+  Repeat,
+  Settings2,
+} from 'lucide-react'
+import { useLogger } from '../lib/logger'
+import {
+  getTableRead,
+  generateDialogueAudio,
+  getEntityVoiceStatus,
+  generateEntityVoice,
+  type TableReadLine,
+  type EntityVoiceStatus,
+} from '../lib/api'
+
+interface TableReadViewProps {
+  sourceId: string | null
+}
+
+interface LineWithAudio extends TableReadLine {
+  audioStatus?: 'none' | 'loading' | 'ready' | 'error'
+  audioUrl?: string | null
+}
+
+interface CharacterVoiceState {
+  entityId: string
+  name: string
+  hasVoice: boolean
+  voiceDescription: string | null
+  isGenerating: boolean
+}
+
+const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5]
+
+export default function TableReadView({ sourceId }: TableReadViewProps) {
+  const logger = useLogger('TableReadView')
+  const [lines, setLines] = useState<LineWithAudio[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [characterVoices, setCharacterVoices] = useState<Map<string, CharacterVoiceState>>(new Map())
+  const [playingLineId, setPlayingLineId] = useState<string | null>(null)
+  const [autoPlay, setAutoPlay] = useState(false)
+  const [playbackSpeed, setPlaybackSpeed] = useState(1)
+  const [showSettings, setShowSettings] = useState(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const playQueueRef = useRef<string[]>([])
+  const lineRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+
+  // Load dialogue lines and character voice status
+  useEffect(() => {
+    if (!sourceId) return
+    
+    logger.info('Loading table read data', { sourceId })
+    setLoading(true)
+    setError(null)
+    
+    getTableRead(sourceId)
+      .then((tableLines) => {
+        const dialogueLines = tableLines.filter(l => 
+          l.componentType === 'dialogue' || l.componentType === 'action'
+        )
+        logger.info('Loaded table read lines', { count: dialogueLines.length })
+        setLines(dialogueLines)
+        
+        // Collect unique character entities
+        const characterMap = new Map<string, CharacterVoiceState>()
+        dialogueLines.forEach(line => {
+          if (line.speakerEntity?.id && !characterMap.has(line.speakerEntity.id)) {
+            characterMap.set(line.speakerEntity.id, {
+              entityId: line.speakerEntity.id,
+              name: line.speakerEntity.name,
+              hasVoice: false,
+              voiceDescription: null,
+              isGenerating: false,
+            })
+          }
+        })
+        
+        // Check voice status for each character
+        characterMap.forEach((char, entityId) => {
+          getEntityVoiceStatus(entityId)
+            .then(status => {
+              setCharacterVoices(prev => {
+                const next = new Map(prev)
+                next.set(entityId, {
+                  ...char,
+                  hasVoice: status.hasVoice,
+                  voiceDescription: status.voiceDescription,
+                })
+                return next
+              })
+            })
+            .catch(err => {
+              logger.error('Failed to get voice status', { entityId, error: err })
+            })
+        })
+      })
+      .catch((e) => {
+        logger.error('Failed to load table read', { error: e })
+        setError(e.message ?? 'Failed to load table read')
+      })
+      .finally(() => setLoading(false))
+  }, [sourceId])
+
+  // Handle audio ended - auto-play next if enabled
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio) return
+
+    const handleEnded = () => {
+      setPlayingLineId(null)
+      
+      if (autoPlay && playQueueRef.current.length > 0) {
+        const nextId = playQueueRef.current.shift()
+        if (nextId) {
+          // Small delay between lines for natural pacing
+          setTimeout(() => playLine(nextId), 300)
+        } else {
+          setAutoPlay(false)
+        }
+      } else {
+        setAutoPlay(false)
+      }
+    }
+
+    audio.addEventListener('ended', handleEnded)
+    return () => audio.removeEventListener('ended', handleEnded)
+  }, [autoPlay])
+
+  // Scroll to active line
+  useEffect(() => {
+    if (playingLineId) {
+      const element = lineRefs.current.get(playingLineId)
+      if (element) {
+        element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }
+    }
+  }, [playingLineId])
+
+  const playLine = useCallback(async (lineId: string) => {
+    const line = lines.find(l => l.id === lineId)
+    if (!line || line.componentType !== 'dialogue') return
+
+    // Stop current audio
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+
+    setPlayingLineId(lineId)
+    logger.debug('Playing line', { lineId, speaker: line.speakerEntity?.name })
+
+    // Check if we already have audio for this line
+    if (line.audioUrl) {
+      const audio = new Audio(line.audioUrl)
+      audio.playbackRate = playbackSpeed
+      audioRef.current = audio
+      audio.play().catch(err => {
+        logger.error('Audio playback failed', { error: err })
+        setPlayingLineId(null)
+      })
+      return
+    }
+
+    // Need to generate audio
+    if (!line.speakerEntity?.id) {
+      logger.warn('No speaker entity for line', { lineId })
+      setPlayingLineId(null)
+      return
+    }
+
+    // Check if character has voice
+    const charVoice = characterVoices.get(line.speakerEntity.id)
+    if (!charVoice?.hasVoice) {
+      logger.warn('Character has no voice', { entityId: line.speakerEntity.id })
+      setPlayingLineId(null)
+      return
+    }
+
+    // Generate audio
+    setLines(prev => prev.map(l => 
+      l.id === lineId ? { ...l, audioStatus: 'loading' } : l
+    ))
+
+    try {
+      const result = await generateDialogueAudio(
+        line.id,
+        line.speakerEntity.id,
+        line.content
+      )
+      
+      setLines(prev => prev.map(l => 
+        l.id === lineId ? { ...l, audioStatus: 'ready', audioUrl: result.audioUrl } : l
+      ))
+
+      const audio = new Audio(result.audioUrl)
+      audio.playbackRate = playbackSpeed
+      audioRef.current = audio
+      audio.play().catch(err => {
+        logger.error('Audio playback failed', { error: err })
+        setPlayingLineId(null)
+      })
+    } catch (err) {
+      logger.error('Audio generation failed', { error: err })
+      setLines(prev => prev.map(l => 
+        l.id === lineId ? { ...l, audioStatus: 'error' } : l
+      ))
+      setPlayingLineId(null)
+    }
+  }, [lines, characterVoices, playbackSpeed, logger])
+
+  const stopPlayback = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+    setPlayingLineId(null)
+    setAutoPlay(false)
+    playQueueRef.current = []
+  }, [])
+
+  const generateCharacterVoice = useCallback(async (entityId: string) => {
+    const char = characterVoices.get(entityId)
+    if (!char || char.isGenerating) return
+
+    logger.info('Generating voice for character', { entityId, name: char.name })
+    
+    setCharacterVoices(prev => {
+      const next = new Map(prev)
+      const current = next.get(entityId)
+      if (current) {
+        next.set(entityId, { ...current, isGenerating: true })
+      }
+      return next
+    })
+
+    try {
+      const result = await generateEntityVoice(entityId)
+      setCharacterVoices(prev => {
+        const next = new Map(prev)
+        const current = next.get(entityId)
+        if (current) {
+          next.set(entityId, { 
+            ...current, 
+            hasVoice: true, 
+            isGenerating: false,
+          })
+        }
+        return next
+      })
+      logger.info('Voice generated', { entityId, voiceId: result.voiceId })
+    } catch (err) {
+      logger.error('Voice generation failed', { error: err })
+      setCharacterVoices(prev => {
+        const next = new Map(prev)
+        const current = next.get(entityId)
+        if (current) {
+          next.set(entityId, { ...current, isGenerating: false })
+        }
+        return next
+      })
+    }
+  }, [characterVoices, logger])
+
+  const playFromLine = useCallback((startLineId: string) => {
+    const startIndex = lines.findIndex(l => l.id === startLineId)
+    if (startIndex === -1) return
+    
+    const dialogueLines = lines.slice(startIndex).filter(l => l.componentType === 'dialogue')
+    if (dialogueLines.length === 0) return
+    
+    playQueueRef.current = dialogueLines.map(l => l.id)
+    setAutoPlay(true)
+    
+    const first = playQueueRef.current.shift()
+    if (first) playLine(first)
+  }, [lines, playLine])
+
+  const skipNext = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause()
+    }
+    setPlayingLineId(null)
+    
+    if (playQueueRef.current.length > 0) {
+      const next = playQueueRef.current.shift()
+      if (next) playLine(next)
+    } else {
+      setAutoPlay(false)
+    }
+  }, [playLine])
+
+  // Group lines by scene
+  const scenes = React.useMemo(() => {
+    const grouped = new Map<string, { 
+      sceneId: string
+      sceneTitle: string | null
+      sceneOrdinal: number | null
+      lines: LineWithAudio[]
+    }>()
+    
+    for (const line of lines) {
+      const key = line.sceneId ?? '__unassigned__'
+      if (!grouped.has(key)) {
+        grouped.set(key, {
+          sceneId: key,
+          sceneTitle: line.sceneTitle,
+          sceneOrdinal: line.sceneOrdinal,
+          lines: [],
+        })
+      }
+      grouped.get(key)!.lines.push(line)
+    }
+    
+    return [...grouped.values()].sort((a, b) => 
+      (a.sceneOrdinal ?? 999) - (b.sceneOrdinal ?? 999)
+    )
+  }, [lines])
+
+  // Calculate progress
+  const progress = React.useMemo(() => {
+    if (!playingLineId) return 0
+    const currentIndex = lines.findIndex(l => l.id === playingLineId)
+    return Math.round((currentIndex / lines.length) * 100)
+  }, [playingLineId, lines])
+
+  if (!sourceId) {
+    return (
+      <div className="flex items-center justify-center h-full text-gray-500 text-sm">
+        No source uploaded yet.
+      </div>
+    )
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <Loader2 className="w-5 h-5 text-green-400 animate-spin mr-2" />
+        <span className="text-gray-500 text-sm">Loading table read...</span>
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="flex items-center justify-center h-full text-red-400 text-sm">
+        <AlertCircle className="w-4 h-4 mr-2" />
+        {error}
+      </div>
+    )
+  }
+
+  if (lines.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full text-center">
+        <p className="text-gray-500 text-sm">No dialogue found.</p>
+        <p className="text-gray-700 text-xs mt-1">
+          Run the pipeline to extract script components.
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="h-full flex flex-col bg-[#0a0a0a]">
+      {/* Read-Along Toolbar */}
+      <div className="flex items-center justify-between px-4 py-3 border-b border-[#1a1a1a] bg-[#0d0d0d]">
+        <div className="flex items-center gap-3">
+          {playingLineId ? (
+            <>
+              <button
+                onClick={stopPlayback}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600/20 border border-red-600/40 rounded-lg text-xs text-red-400 hover:bg-red-600/30 transition-colors"
+              >
+                <VolumeX className="w-3.5 h-3.5" />
+                Stop
+              </button>
+              
+              <button
+                onClick={skipNext}
+                disabled={!autoPlay}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg text-xs text-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+                Skip
+              </button>
+              
+              {autoPlay && (
+                <span className="flex items-center gap-1.5 text-[10px] text-green-400">
+                  <Repeat className="w-3 h-3 animate-spin" style={{ animationDuration: '3s' }} />
+                  Auto-play on
+                </span>
+              )}
+            </>
+          ) : (
+            <button
+              onClick={() => playFromLine(lines[0]?.id)}
+              className="flex items-center gap-1.5 px-4 py-2 bg-green-600/20 border border-green-600/40 rounded-lg text-xs text-green-400 hover:bg-green-600/30 transition-colors"
+            >
+              <Play className="w-3.5 h-3.5" />
+              Start Read-Through
+            </button>
+          )}
+        </div>
+
+        {/* Progress */}
+        {playingLineId && (
+          <div className="flex items-center gap-3">
+            <div className="w-32 h-1.5 bg-[#1a1a1a] rounded-full overflow-hidden">
+              <div 
+                className="h-full bg-green-500 transition-all duration-300"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+            <span className="text-[10px] text-gray-500">{progress}%</span>
+          </div>
+        )}
+
+        {/* Settings */}
+        <div className="flex items-center gap-2">
+          <div className={`flex items-center gap-1 bg-[#1a1a1a] rounded-lg p-0.5 ${showSettings ? '' : 'hidden'}`}>
+            {PLAYBACK_SPEEDS.map(speed => (
+              <button
+                key={speed}
+                onClick={() => {
+                  setPlaybackSpeed(speed)
+                  if (audioRef.current) {
+                    audioRef.current.playbackRate = speed
+                  }
+                }}
+                className={`px-2 py-1 rounded text-[10px] transition-colors ${
+                  playbackSpeed === speed
+                    ? 'bg-green-600 text-white'
+                    : 'text-gray-500 hover:text-gray-300'
+                }`}
+              >
+                {speed}x
+              </button>
+            ))}
+          </div>
+          
+          <button
+            onClick={() => setShowSettings(!showSettings)}
+            className={`p-2 rounded-lg transition-colors ${
+              showSettings ? 'bg-green-600/20 text-green-400' : 'text-gray-500 hover:text-gray-300'
+            }`}
+          >
+            <Settings2 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Script Content - Clean Read-Along Format */}
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-3xl mx-auto py-8 px-8">
+          {/* Title Block */}
+          <div className="text-center mb-12">
+            <h1 className="text-2xl font-bold text-white mb-2">TABLE READ</h1>
+            <p className="text-sm text-gray-500">{lines.length} lines • {characterVoices.size} characters</p>
+          </div>
+
+          {/* Scenes */}
+          <div className="space-y-12">
+            {scenes.map((scene) => (
+              <section key={scene.sceneId}>
+                {/* Scene Header */}
+                <div className="mb-6">
+                  <div className="flex items-center gap-4 mb-2">
+                    <div className="flex-1 h-px bg-[#2a2a2a]" />
+                    <span className="text-[10px] text-gray-600 uppercase tracking-[0.2em]">
+                      Scene {scene.sceneOrdinal ?? '?'}
+                    </span>
+                    <div className="flex-1 h-px bg-[#2a2a2a]" />
+                  </div>
+                  {scene.sceneTitle && (
+                    <p className="text-center text-xs text-gray-500">{scene.sceneTitle}</p>
+                  )}
+                </div>
+
+                {/* Lines */}
+                <div className="space-y-6">
+                  {scene.lines.map((line) => (
+                    <div 
+                      key={line.id}
+                      ref={el => { if (el) lineRefs.current.set(line.id, el) }}
+                      className={`transition-all duration-300 ${
+                        playingLineId === line.id 
+                          ? 'bg-green-500/5 -mx-4 px-4 py-2 rounded-lg' 
+                          : ''
+                      }`}
+                    >
+                      {line.componentType === 'dialogue' ? (
+                        <div className="flex gap-4">
+                          {/* Play Button Column */}
+                          <div className="w-8 flex-shrink-0 pt-1">
+                            <button
+                              onClick={() => playingLineId === line.id ? stopPlayback() : playLine(line.id)}
+                              disabled={line.speakerEntity && !characterVoices.get(line.speakerEntity.id)?.hasVoice}
+                              className={`w-6 h-6 rounded-full flex items-center justify-center transition-all ${
+                                playingLineId === line.id
+                                  ? 'bg-green-500 text-black'
+                                  : line.audioStatus === 'loading'
+                                  ? 'bg-amber-500/20 text-amber-400'
+                                  : 'bg-[#1a1a1a] text-gray-600 hover:text-green-400 hover:bg-green-500/10'
+                              } disabled:opacity-30 disabled:cursor-not-allowed`}
+                            >
+                              {playingLineId === line.id ? (
+                                <Pause className="w-3 h-3" />
+                              ) : line.audioStatus === 'loading' ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Play className="w-3 h-3 ml-0.5" />
+                              )}
+                            </button>
+                          </div>
+
+                          {/* Content Column */}
+                          <div className="flex-1">
+                            {/* Character Name */}
+                            <div className="flex items-center gap-3 mb-1">
+                              <p className={`text-xs font-bold tracking-[0.15em] uppercase ${
+                                playingLineId === line.id ? 'text-green-400' : 'text-gray-400'
+                              }`}>
+                                {line.speakerEntity?.name ?? line.speaker ?? 'UNKNOWN'}
+                              </p>
+                              
+                              {line.speakerEntity && (
+                                <VoiceBadge
+                                  character={characterVoices.get(line.speakerEntity.id)}
+                                  onGenerate={() => generateCharacterVoice(line.speakerEntity!.id)}
+                                />
+                              )}
+                            </div>
+                            
+                            {/* Dialogue Text */}
+                            <p className={`text-[15px] leading-relaxed ${
+                              playingLineId === line.id ? 'text-white' : 'text-gray-300'
+                            }`}>
+                              {line.content}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        /* Action Line */
+                        <div className="flex gap-4">
+                          <div className="w-8 flex-shrink-0" />
+                          <p className="flex-1 text-[13px] text-gray-500 italic leading-relaxed">
+                            {line.content}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+
+          {/* End Marker */}
+          <div className="mt-16 text-center">
+            <div className="flex items-center gap-4">
+              <div className="flex-1 h-px bg-[#2a2a2a]" />
+              <span className="text-[10px] text-gray-600 uppercase tracking-[0.2em]">End of Script</span>
+              <div className="flex-1 h-px bg-[#2a2a2a]" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Voice status badge component
+function VoiceBadge({ 
+  character, 
+  onGenerate 
+}: { 
+  character?: CharacterVoiceState
+  onGenerate: () => void 
+}) {
+  if (!character) return null
+  
+  if (character.isGenerating) {
+    return (
+      <span className="flex items-center gap-1 text-[9px] text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
+        <Loader2 className="w-3 h-3 animate-spin" />
+        Generating voice...
+      </span>
+    )
+  }
+  
+  if (character.hasVoice) {
+    return (
+      <span 
+        className="flex items-center gap-1 text-[9px] text-green-400 bg-green-500/10 px-2 py-0.5 rounded-full cursor-help"
+        title={character.voiceDescription ?? 'Voice generated'}
+      >
+        <Volume2 className="w-3 h-3" />
+        Voice ready
+      </span>
+    )
+  }
+  
+  return (
+    <button
+      onClick={onGenerate}
+      className="flex items-center gap-1 text-[9px] text-gray-500 bg-gray-500/10 hover:bg-amber-500/10 hover:text-amber-400 px-2 py-0.5 rounded-full transition-colors"
+      title={character.voiceDescription ?? 'Click to generate voice'}
+    >
+      <Mic className="w-3 h-3" />
+      Generate voice
+    </button>
+  )
+}
