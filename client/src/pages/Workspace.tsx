@@ -103,7 +103,7 @@ const ENTITY_TAG_COLORS: Record<string, string> = {
   faction: 'border-purple-500 text-purple-500',
 }
 
-type SidebarView = 'world' | 'writer' | 'boards' | 'chat'
+type SidebarView = 'world' | 'writer' | 'boards'
 type CenterTab = 'scripts' | 'chronograph' | 'table-read' | 'swimlanes' | 'board'
 type WorldSubTab = 'world' | 'characters' | 'locations' | 'factions' | 'props' | 'technology' | 'events' | 'flora' | 'clocks'
 type ScopeLevel = 'cp3' | 'cp2' | 'cp1' | 'scenes' | 'beats' | 'prose'
@@ -710,7 +710,6 @@ export default function Workspace() {
     { key: 'world', label: 'World' },
     { key: 'writer', label: 'Writer' },
     { key: 'boards', label: 'Boards' },
-    { key: 'chat', label: 'Chat' },
   ]
 
   const centerTabs: { key: CenterTab; label: string }[] = [
@@ -903,41 +902,42 @@ export default function Workspace() {
             ))}
           </div>
 
-          {/* Sidebar content based on view */}
-          {sidebarView === 'chat' ? (
+          {/* Context Info Panel */}
+          <div className="flex-1 p-3 space-y-4 overflow-y-auto">
+            {sources[0] && (
+              <div className="space-y-2">
+                <p className="text-[10px] text-gray-600 uppercase tracking-wider">Active Source</p>
+                <p className="text-xs text-gray-400 truncate">{sources[0].name}</p>
+              </div>
+            )}
+            
+            {entities.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[10px] text-gray-600 uppercase tracking-wider">Entities</p>
+                <div className="flex gap-2 text-xs">
+                  <span className="text-green-400">{entityGroups['character']?.length ?? 0} chars</span>
+                  <span className="text-gray-600">•</span>
+                  <span className="text-orange-400">{entityGroups['location']?.length ?? 0} locs</span>
+                </div>
+              </div>
+            )}
+
+            {threads.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-[10px] text-gray-600 uppercase tracking-wider">Narratives</p>
+                <p className="text-xs text-gray-400">{threads.length} threads</p>
+              </div>
+            )}
+          </div>
+
+          {/* Permanent Chat Panel */}
+          <div className="border-t border-[#1a1a1a] h-[280px] shrink-0">
             <ChatSidebar 
               sourceId={sources[0]?.id ?? null}
               projectType={projectType}
               scopePath={scopePath}
             />
-          ) : (
-            <div className="flex-1 p-3 space-y-4">
-              {sources[0] && (
-                <div className="space-y-2">
-                  <p className="text-[10px] text-gray-600 uppercase tracking-wider">Active Source</p>
-                  <p className="text-xs text-gray-400 truncate">{sources[0].name}</p>
-                </div>
-              )}
-              
-              {entities.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-[10px] text-gray-600 uppercase tracking-wider">Entities</p>
-                  <div className="flex gap-2 text-xs">
-                    <span className="text-green-400">{entityGroups['character']?.length ?? 0} chars</span>
-                    <span className="text-gray-600">•</span>
-                    <span className="text-orange-400">{entityGroups['location']?.length ?? 0} locs</span>
-                  </div>
-                </div>
-              )}
-
-              {threads.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-[10px] text-gray-600 uppercase tracking-wider">Narratives</p>
-                  <p className="text-xs text-gray-400">{threads.length} threads</p>
-                </div>
-              )}
-            </div>
-          )}
+          </div>
         </aside>
 
         {/* ─── Center Content ─── */}
