@@ -18,6 +18,7 @@ export default function Register() {
     try {
       const res = await register(name, email, password)
       localStorage.setItem('token', res.token)
+      if (res.refreshToken) localStorage.setItem('refreshToken', res.refreshToken)
       navigate('/dashboard')
     } catch (err: any) {
       setError(err.message || 'Registration failed')

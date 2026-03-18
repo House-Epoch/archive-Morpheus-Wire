@@ -1,14 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { db } from '../db/index.js';
 import { users } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
+import { supabase } from '../services/supabase.js';
 
 const registerSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(8),
+  password: z.string().min(6),
   name: z.string().optional(),
 });
 
@@ -17,26 +17,27 @@ const loginSchema = z.object({
   password: z.string(),
 });
 
-function hashPassword(password: string, salt: string): string {
-  return createHash('sha256')
-    .update(password + salt)
-    .digest('hex');
-}
+/**
+ * Upsert a local user record synced with Supabase Auth.
+ * Uses the Supabase user ID as the local primary key.
+ */
+async function upsertLocalUser(supabaseUserId: string, email: string, name?: string) {
+  const [existing] = await db
+    .select()
+    .from(users)
+    .where(eq(users.id, supabaseUserId))
+    .limit(1);
 
-function createPasswordHash(password: string): string {
-  const salt = randomBytes(16).toString('hex');
-  const hash = hashPassword(password, salt);
-  return `${salt}:${hash}`;
-}
+  if (existing) {
+    return existing;
+  }
 
-function verifyPassword(password: string, stored: string): boolean {
-  const [salt, hash] = stored.split(':');
-  if (!salt || !hash) return false;
-  const candidate = hashPassword(password, salt);
-  const hashBuffer = Buffer.from(hash, 'hex');
-  const candidateBuffer = Buffer.from(candidate, 'hex');
-  if (hashBuffer.length !== candidateBuffer.length) return false;
-  return timingSafeEqual(hashBuffer, candidateBuffer);
+  const [created] = await db
+    .insert(users)
+    .values({ id: supabaseUserId, email, name })
+    .returning();
+
+  return created;
 }
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
@@ -52,29 +53,36 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     const { email, password, name } = parsed.data;
 
-    // Check if user exists
-    const existing = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, email))
-      .limit(1);
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { name: name || '' },
+      },
+    });
 
-    if (existing.length > 0) {
-      return reply.status(409).send({ success: false, error: 'Email already registered' });
+    if (error) {
+      const status = error.message.includes('already registered') ? 409 : 400;
+      return reply.status(status).send({ success: false, error: error.message });
     }
 
-    const passwordHash = createPasswordHash(password);
+    if (!data.user || !data.session) {
+      return reply.status(400).send({
+        success: false,
+        error: 'Registration succeeded but no session returned. Check Supabase email confirmation settings.',
+      });
+    }
 
-    const [user] = await db
-      .insert(users)
-      .values({ email, passwordHash, name })
-      .returning({ id: users.id, email: users.email, name: users.name });
-
-    const token = app.jwt.sign({ id: user.id, email: user.email });
+    // Sync local user record
+    const localUser = await upsertLocalUser(data.user.id, email, name);
 
     return reply.status(201).send({
       success: true,
-      data: { user: { id: user.id, email: user.email, name: user.name }, token },
+      data: {
+        user: { id: localUser.id, email: localUser.email, name: localUser.name },
+        token: data.session.access_token,
+        refreshToken: data.session.refresh_token,
+      },
     });
   });
 
@@ -90,23 +98,48 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     const { email, password } = parsed.data;
 
-    const [user] = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, email))
-      .limit(1);
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
 
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    if (error) {
       return reply.status(401).send({ success: false, error: 'Invalid credentials' });
     }
 
-    const token = app.jwt.sign({ id: user.id, email: user.email });
+    // Sync local user record
+    const name = data.user.user_metadata?.name as string | undefined;
+    const localUser = await upsertLocalUser(data.user.id, email, name);
 
     return reply.send({
       success: true,
       data: {
-        user: { id: user.id, email: user.email, name: user.name },
-        token,
+        user: { id: localUser.id, email: localUser.email, name: localUser.name },
+        token: data.session.access_token,
+        refreshToken: data.session.refresh_token,
+      },
+    });
+  });
+
+  // POST /auth/refresh — exchange refresh token for new access token
+  app.post('/auth/refresh', async (request, reply) => {
+    const { refreshToken } = request.body as { refreshToken?: string };
+
+    if (!refreshToken) {
+      return reply.status(400).send({ success: false, error: 'refreshToken is required' });
+    }
+
+    const { data, error } = await supabase.auth.refreshSession({ refresh_token: refreshToken });
+
+    if (error || !data.session) {
+      return reply.status(401).send({ success: false, error: 'Invalid or expired refresh token' });
+    }
+
+    return reply.send({
+      success: true,
+      data: {
+        token: data.session.access_token,
+        refreshToken: data.session.refresh_token,
       },
     });
   });

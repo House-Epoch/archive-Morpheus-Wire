@@ -1,5 +1,6 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { JwtPayload } from '../types/index.js';
+import { supabase } from '../services/supabase.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -7,21 +8,34 @@ declare module 'fastify' {
   }
 }
 
-declare module '@fastify/jwt' {
-  interface FastifyJWT {
-    payload: JwtPayload;
-    user: JwtPayload;
-  }
-}
-
+/**
+ * Authenticate requests by verifying the Supabase access token.
+ * Extracts the Bearer token from the Authorization header and
+ * validates it against Supabase Auth.
+ */
 export async function authenticate(
   request: FastifyRequest,
   reply: FastifyReply,
 ): Promise<void> {
   try {
-    const decoded = await request.jwtVerify<JwtPayload>();
-    request.jwtUser = decoded;
+    const authHeader = request.headers.authorization;
+    if (!authHeader?.startsWith('Bearer ')) {
+      return reply.status(401).send({ success: false, error: 'Unauthorized' });
+    }
+
+    const token = authHeader.slice(7);
+
+    const { data, error } = await supabase.auth.getUser(token);
+
+    if (error || !data.user) {
+      return reply.status(401).send({ success: false, error: 'Unauthorized' });
+    }
+
+    request.jwtUser = {
+      id: data.user.id,
+      email: data.user.email!,
+    };
   } catch (err) {
-    reply.status(401).send({ success: false, error: 'Unauthorized' });
+    return reply.status(401).send({ success: false, error: 'Unauthorized' });
   }
 }

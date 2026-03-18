@@ -51,10 +51,10 @@ export async function generateBeatShot(
   // existing callers continue to work without modification.
   const finalPrompt: string = promptParams
     ? buildBeatShotPrompt({
+        ...promptParams,
         beatText: prompt,
         pointId,
         mode: promptParams.mode ?? 'natural-language',
-        ...promptParams,
       })
     : prompt;
 

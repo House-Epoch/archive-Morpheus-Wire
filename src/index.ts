@@ -1,7 +1,6 @@
 import 'dotenv/config';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import jwt from '@fastify/jwt';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
@@ -46,14 +45,13 @@ async function main() {
 
   // --- Plugins ---
 
-  await app.register(cors, {
-    origin: true,
-    credentials: true,
-  });
+  const allowedOrigins = process.env.FRONTEND_URL
+    ? process.env.FRONTEND_URL.split(',').map((u) => u.trim())
+    : true; // allow all in dev when FRONTEND_URL is not set
 
-  await app.register(jwt, {
-    secret: process.env.JWT_SECRET || 'dev-secret-change-me',
-    sign: { expiresIn: '7d' },
+  await app.register(cors, {
+    origin: allowedOrigins,
+    credentials: true,
   });
 
   await app.register(multipart, {

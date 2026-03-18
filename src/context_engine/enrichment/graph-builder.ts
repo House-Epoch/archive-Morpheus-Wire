@@ -931,7 +931,7 @@ export function computeGraphMetrics(graph: EntityGraph): GraphMetrics {
     // Temporarily remove edge
     const adjCopy = new Map<string, Set<string>>();
     for (const [node, neighbors] of adj.entries()) {
-      adjCopy.set(node, new Set(neighbors));
+      adjCopy.set(node, new Set(neighbors.keys()));
     }
 
     const source = adjCopy.get(edge.source);

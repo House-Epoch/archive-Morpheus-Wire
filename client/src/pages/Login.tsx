@@ -17,6 +17,7 @@ export default function Login() {
     try {
       const res = await login(email, password)
       localStorage.setItem('token', res.token)
+      if (res.refreshToken) localStorage.setItem('refreshToken', res.refreshToken)
       navigate('/dashboard')
     } catch (err: any) {
       setError(err.message || 'Login failed')
