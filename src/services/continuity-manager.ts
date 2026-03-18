@@ -1,29 +1,27 @@
 /**
- * Continuity Manager — Isaac 0.1 (Perceptron) vision sweep
+ * Continuity Manager — Grok 4-1-Fast vision sweep
  *
- * Two-pass architecture:
- *   Pass 1 — Isaac describes what it sees in each frame (pure vision, no beat context)
- *   Pass 2 — Code compares Isaac's description against beat text + entity list
- *            using keyword token overlap to compute distance-edged mismatch scores
+ * Sends the current frame + up to 2 prior timeline frames to Grok vision.
+ * Grok identifies continuity errors in the CURRENT frame relative to the priors.
  *
  * Issue types:
- *   - missing:  elements described in beat text but absent from Isaac's description
- *   - extra:    elements Isaac sees that aren't in the beat text
- *   - alter:    elements present but described differently (wrong costume, time of day, etc.)
- *   - spelling: visible text/signage in image that's misspelled or wrong
- *   - remove:   elements that shouldn't be there per the scene context
+ *   - missing:       elements that should be present based on prior frames but are absent
+ *   - extra:         elements that appear but shouldn't based on prior frames
+ *   - alter:         elements present but visually different from prior frames
+ *   - inconsistency: spatial, lighting, or temporal inconsistencies across frames
  */
 
 import { db } from '../db/index.js';
 import { beatShots, points, entities, pointEntityPresence, entityFields, entityImages } from '../db/schema.js';
-import { eq, and, inArray, asc, desc } from 'drizzle-orm';
-
-const ISAAC_URL = 'https://api.replicate.com/v1/models/perceptron-ai-inc/isaac-0.1/predictions';
+import { eq, and, inArray, asc, lt, isNotNull, desc } from 'drizzle-orm';
+import { chat } from '../api/grok.js';
+import { loadImageAsDataUri } from './image-generator.js';
+import type { ChatCompletionMessageParam, ChatCompletionContentPart } from 'openai/resources/chat/completions';
 
 // ── Types ────────────────────────────────────────────────────────────────
 
 export interface ContinuityIssue {
-  type: 'remove' | 'alter' | 'missing' | 'extra' | 'spelling';
+  type: 'remove' | 'alter' | 'missing' | 'extra' | 'spelling' | 'inconsistency';
   description: string;
   severity: 'low' | 'medium' | 'high';
   entity?: string;
@@ -36,13 +34,13 @@ export interface BeatContinuityReport {
   breadcrumb: string;
   label: string;
   imageUrl: string;
-  /** What Isaac sees in the image */
+  /** Grok's continuity analysis summary */
   isaacDescription: string;
   /** Beat text we compared against */
   beatText: string;
   issues: ContinuityIssue[];
   score: number; // 0-10 continuity score
-  /** Token overlap ratio (0-1) — higher = better match */
+  /** Match ratio (0-1) — higher = better continuity */
   matchRatio: number;
 }
 
@@ -63,245 +61,118 @@ export interface ContinuitySweepResult {
   };
 }
 
-// ── Isaac 0.1 caller ─────────────────────────────────────────────────────
+// ── Grok continuity report shape (from JSON response) ───────────────────
 
-async function callIsaac(imageUrl: string, prompt: string): Promise<string> {
-  const token = process.env.REPLICATE_API_TOKEN;
-  if (!token) throw new Error('REPLICATE_API_TOKEN not set');
+interface GrokContinuityResponse {
+  score: number;
+  matchRatio: number;
+  issues: Array<{
+    type: 'missing' | 'extra' | 'alter' | 'inconsistency';
+    description: string;
+    severity: 'low' | 'medium' | 'high';
+    element: string;
+  }>;
+  summary: string;
+}
 
-  const resp = await fetch(ISAAC_URL, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      'Prefer': 'wait',
-    },
-    body: JSON.stringify({
-      input: {
-        image: imageUrl,
-        prompt,
-        response: 'text',
-        max_new_tokens: 512,
-      },
-    }),
-    signal: AbortSignal.timeout(120_000),
+// ── Grok 4-1-Fast vision caller ─────────────────────────────────────────
+
+const SYSTEM_PROMPT = `You are a storyboard continuity analyst. You are given a current frame and up to 2 prior frames from the same timeline. Analyze the CURRENT frame only — identify any continuity errors, differences, or inconsistencies compared to the prior frames. Focus on: character appearance (costume, hair, accessories), lighting/time of day, setting details, prop consistency, spatial relationships. Return JSON.`;
+
+async function callGrokContinuity(
+  currentImageUrl: string,
+  priorImages: Array<{ imageUrl: string; label: string }>,
+  beatContext: string,
+): Promise<{ report: GrokContinuityResponse; rawSummary: string }> {
+  // Load images as base64 data URIs
+  const currentDataUri = await loadImageAsDataUri(currentImageUrl);
+  const priorDataUris: Array<{ uri: string; label: string }> = [];
+  for (const prior of priorImages) {
+    try {
+      const uri = await loadImageAsDataUri(prior.imageUrl);
+      priorDataUris.push({ uri, label: prior.label });
+    } catch (err) {
+      console.warn(`[ContinuityManager] Failed to load prior image ${prior.label}:`, err);
+    }
+  }
+
+  // Build vision content blocks
+  const contentParts: ChatCompletionContentPart[] = [];
+
+  for (let i = 0; i < priorDataUris.length; i++) {
+    const prior = priorDataUris[i];
+    contentParts.push({ type: 'image_url', image_url: { url: prior.uri } });
+    contentParts.push({ type: 'text', text: `Prior Frame ${i + 1}: ${prior.label}` });
+  }
+
+  contentParts.push({ type: 'image_url', image_url: { url: currentDataUri } });
+  contentParts.push({
+    type: 'text',
+    text: `Current Frame (ANALYZE THIS)\n\nBeat context: ${beatContext}\n\nAnalyze the current frame for continuity errors relative to the prior frames. Return JSON: { "score": number (0-10, 10=perfect), "matchRatio": number (0-1), "issues": [{ "type": "missing"|"extra"|"alter"|"inconsistency", "description": string, "severity": "low"|"medium"|"high", "element": string }], "summary": string }`,
   });
 
-  const data = await resp.json() as Record<string, unknown>;
+  const messages: ChatCompletionMessageParam[] = [
+    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'user', content: contentParts },
+  ];
 
-  if (data.output) {
-    const out = data.output as Record<string, unknown>;
-    if (typeof out.text === 'string') return out.text;
-    if (Array.isArray(data.output)) return data.output.join('');
-    return String(data.output);
+  const grokResp = await chat(messages, { temperature: 0.2, maxTokens: 2048, jsonMode: true });
+
+  // Parse JSON response
+  let parsed: GrokContinuityResponse;
+  try {
+    parsed = JSON.parse(grokResp.content) as GrokContinuityResponse;
+  } catch {
+    // Try stripping markdown fences
+    const stripped = grokResp.content.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '');
+    parsed = JSON.parse(stripped) as GrokContinuityResponse;
   }
 
-  // Poll if still processing
-  if (data.status === 'starting' || data.status === 'processing') {
-    const pollUrl = (data.urls as Record<string, string>)?.get;
-    if (pollUrl) {
-      for (let i = 0; i < 30; i++) {
-        await new Promise(r => setTimeout(r, 2000));
-        const pollResp = await fetch(pollUrl, {
-          headers: { 'Authorization': `Bearer ${token}` },
-        });
-        const pollData = await pollResp.json() as Record<string, unknown>;
-        if (pollData.status === 'succeeded' && pollData.output) {
-          const pOut = pollData.output as Record<string, unknown>;
-          if (typeof pOut.text === 'string') return pOut.text;
-          if (Array.isArray(pollData.output)) return pollData.output.join('');
-          return String(pollData.output);
-        }
-        if (pollData.status === 'failed' || pollData.status === 'canceled') {
-          throw new Error(`Isaac prediction ${pollData.status}: ${pollData.error ?? 'unknown'}`);
-        }
-      }
-    }
-  }
+  // Clamp values
+  parsed.score = Math.max(0, Math.min(10, parsed.score ?? 5));
+  parsed.matchRatio = Math.max(0, Math.min(1, parsed.matchRatio ?? 0.5));
 
-  throw new Error(`Isaac call failed: ${JSON.stringify(data).slice(0, 300)}`);
+  return { report: parsed, rawSummary: parsed.summary ?? '' };
 }
 
-// ── Tokenizer — extract meaningful words ────────────────────────────────
+// ── Fetch prior beat shots by ordinal ────────────────────────────────────
 
-const STOP_WORDS = new Set([
-  'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'been', 'being',
-  'have', 'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could',
-  'should', 'may', 'might', 'shall', 'can', 'to', 'of', 'in', 'for',
-  'on', 'with', 'at', 'by', 'from', 'as', 'into', 'through', 'during',
-  'before', 'after', 'above', 'below', 'between', 'and', 'but', 'or',
-  'nor', 'not', 'so', 'yet', 'both', 'either', 'neither', 'each',
-  'every', 'all', 'any', 'few', 'more', 'most', 'other', 'some', 'such',
-  'no', 'only', 'own', 'same', 'than', 'too', 'very', 'just', 'also',
-  'then', 'there', 'here', 'this', 'that', 'these', 'those', 'it', 'its',
-  'he', 'she', 'they', 'we', 'you', 'i', 'me', 'him', 'her', 'us', 'them',
-  'my', 'your', 'his', 'our', 'their', 'what', 'which', 'who', 'whom',
-  'how', 'when', 'where', 'why', 'if', 'while', 'because', 'although',
-  'image', 'scene', 'frame', 'shows', 'showing', 'visible', 'appears',
-  'like', 'about', 'up', 'out', 'over', 'down',
-]);
+async function getPriorShots(
+  sourceId: string,
+  currentOrdinal: number,
+  limit = 2,
+): Promise<Array<{ shotId: string; imageUrl: string; label: string; ordinal: number }>> {
+  const rows = await db
+    .select({
+      shotId: beatShots.id,
+      imageUrl: beatShots.imageUrl,
+      ordinal: points.ordinal,
+      breadcrumb: points.breadcrumb,
+      title: points.title,
+    })
+    .from(beatShots)
+    .innerJoin(points, eq(beatShots.pointId, points.id))
+    .where(
+      and(
+        eq(beatShots.sourceId, sourceId),
+        eq(beatShots.status, 'complete'),
+        isNotNull(beatShots.imageUrl),
+        lt(points.ordinal, currentOrdinal),
+      ),
+    )
+    .orderBy(desc(points.ordinal))
+    .limit(limit);
 
-function tokenize(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s'-]/g, ' ')
-    .split(/\s+/)
-    .filter(w => w.length > 2 && !STOP_WORDS.has(w));
-}
-
-function uniqueTokens(text: string): Set<string> {
-  return new Set(tokenize(text));
-}
-
-// ── Distance Edging — compare Isaac description vs beat text ────────────
-
-interface DistanceResult {
-  matchRatio: number;        // 0-1 — what fraction of beat tokens Isaac saw
-  missingTokens: string[];   // beat tokens not in Isaac description
-  extraTokens: string[];     // Isaac tokens not in beat text
-  score: number;             // 0-10 derived from matchRatio
-}
-
-function computeDistance(
-  isaacTokens: Set<string>,
-  beatTokens: Set<string>,
-  entityNames: string[],
-): DistanceResult {
-  if (beatTokens.size === 0) {
-    return { matchRatio: 1, missingTokens: [], extraTokens: [], score: 10 };
-  }
-
-  // What beat expects that Isaac didn't see
-  const missingTokens: string[] = [];
-  for (const t of beatTokens) {
-    if (!isaacTokens.has(t)) missingTokens.push(t);
-  }
-
-  // What Isaac sees that beat doesn't mention
-  const extraTokens: string[] = [];
-  for (const t of isaacTokens) {
-    if (!beatTokens.has(t)) extraTokens.push(t);
-  }
-
-  const matchRatio = 1 - (missingTokens.length / beatTokens.size);
-  const clampedRatio = Math.max(0, Math.min(1, matchRatio));
-
-  // Score: base from matchRatio, penalty for missing entities
-  let score = Math.round(clampedRatio * 10);
-  const entityTokens = entityNames.map(n => n.toLowerCase());
-  for (const eName of entityTokens) {
-    if (!isaacTokens.has(eName) && beatTokens.has(eName)) {
-      score = Math.max(0, score - 2); // Heavy penalty for missing characters
-    }
-  }
-
-  return { matchRatio: clampedRatio, missingTokens, extraTokens, score };
-}
-
-// ── Build issues from distance analysis ─────────────────────────────────
-
-function buildIssuesFromDistance(
-  distance: DistanceResult,
-  isaacDesc: string,
-  beatText: string,
-  entityNames: string[],
-): ContinuityIssue[] {
-  const issues: ContinuityIssue[] = [];
-  const isaacLower = isaacDesc.toLowerCase();
-
-  // Check each entity — is it visible in Isaac's description?
-  for (const name of entityNames) {
-    const nameLower = name.toLowerCase();
-    if (!isaacLower.includes(nameLower)) {
-      issues.push({
-        type: 'missing',
-        severity: 'high',
-        description: `${name} should be in this scene but was not detected in the image`,
-        entity: name,
-        linkedFrames: [],
-      });
-    }
-  }
-
-  // Group missing tokens into semantic clusters
-  const missingClusters = clusterTokens(distance.missingTokens, beatText);
-  for (const cluster of missingClusters) {
-    // Skip if it's an entity we already flagged
-    if (entityNames.some(n => cluster.toLowerCase().includes(n.toLowerCase()))) continue;
-    issues.push({
-      type: 'missing',
-      severity: distance.matchRatio < 0.3 ? 'high' : distance.matchRatio < 0.6 ? 'medium' : 'low',
-      description: `Beat describes "${cluster}" but not detected in image`,
-      linkedFrames: [],
-    });
-  }
-
-  // Check for anachronistic/extra elements (only flag significant ones)
-  const extraClusters = clusterTokens(distance.extraTokens, isaacDesc);
-  for (const cluster of extraClusters) {
-    // Only flag if it's a notable object/element, not generic description words
-    if (cluster.split(' ').length >= 2 || /car|phone|laptop|computer|modern|screen|tv|television/i.test(cluster)) {
-      issues.push({
-        type: 'extra',
-        severity: 'low',
-        description: `Image contains "${cluster}" which is not in the beat description`,
-        linkedFrames: [],
-      });
-    }
-  }
-
-  // Check for spelling issues in Isaac's response
-  if (/sign|text|reads|written|lettering|banner|poster/i.test(isaacDesc)) {
-    const signMatch = isaacDesc.match(/(?:sign|text|banner|poster).*?["']([^"']+)["']/i);
-    if (signMatch) {
-      issues.push({
-        type: 'spelling',
-        severity: 'medium',
-        description: `Visible text in image: "${signMatch[1]}" — verify spelling`,
-        linkedFrames: [],
-      });
-    }
-  }
-
-  return issues;
-}
-
-/** Group loose tokens back into phrases from the source text */
-function clusterTokens(tokens: string[], sourceText: string): string[] {
-  if (tokens.length === 0) return [];
-  const sourceLower = sourceText.toLowerCase();
-  const clusters: string[] = [];
-  const used = new Set<string>();
-
-  // Try to find 2-3 word phrases from the source text that contain these tokens
-  const words = sourceLower.split(/\s+/);
-  for (let i = 0; i < words.length - 1; i++) {
-    const w1 = words[i].replace(/[^a-z]/g, '');
-    const w2 = words[i + 1]?.replace(/[^a-z]/g, '') ?? '';
-    const w3 = words[i + 2]?.replace(/[^a-z]/g, '') ?? '';
-
-    if (tokens.includes(w1) && tokens.includes(w2) && !used.has(w1) && !used.has(w2)) {
-      if (w3 && tokens.includes(w3) && !used.has(w3)) {
-        clusters.push(`${w1} ${w2} ${w3}`);
-        used.add(w1); used.add(w2); used.add(w3);
-        i += 2;
-      } else {
-        clusters.push(`${w1} ${w2}`);
-        used.add(w1); used.add(w2);
-        i += 1;
-      }
-    }
-  }
-
-  // Remaining unclustered tokens
-  for (const t of tokens) {
-    if (!used.has(t) && t.length > 3) {
-      clusters.push(t);
-    }
-  }
-
-  // Limit to top 5 most relevant
-  return clusters.slice(0, 5);
+  // Reverse so they're in chronological order (earliest first)
+  return rows
+    .filter(r => r.imageUrl)
+    .reverse()
+    .map(r => ({
+      shotId: r.shotId,
+      imageUrl: r.imageUrl!,
+      label: r.breadcrumb ?? r.title ?? `Ordinal ${r.ordinal}`,
+      ordinal: r.ordinal ?? 0,
+    }));
 }
 
 // ── Main sweep ───────────────────────────────────────────────────────────
@@ -352,57 +223,7 @@ export async function runContinuitySweep(
 
   const pointMap = new Map(pointRows.map(p => [p.id, p]));
 
-  // 3. Load entity presence
-  const presenceRows = await db
-    .select({
-      pointId: pointEntityPresence.pointId,
-      entityId: pointEntityPresence.entityId,
-      entityType: pointEntityPresence.entityType,
-    })
-    .from(pointEntityPresence)
-    .where(inArray(pointEntityPresence.pointId, pointIds));
-
-  // 4. Load entity details
-  const entityIds = [...new Set(presenceRows.map(p => p.entityId))];
-  let entityMap = new Map<string, { name: string; type: string; appearance?: string }>();
-
-  if (entityIds.length > 0) {
-    const entityRows = await db
-      .select({ id: entities.id, name: entities.name, entityType: entities.entityType })
-      .from(entities)
-      .where(inArray(entities.id, entityIds));
-
-    const appearanceFields = await db
-      .select({ entityId: entityFields.entityId, fieldName: entityFields.fieldName, fieldValue: entityFields.fieldValue })
-      .from(entityFields)
-      .where(and(
-        inArray(entityFields.entityId, entityIds),
-        inArray(entityFields.fieldName, ['appearance', 'physical_description', 'clothing', 'look']),
-      ));
-
-    const appearanceMap = new Map<string, string>();
-    for (const f of appearanceFields) {
-      const existing = appearanceMap.get(f.entityId) ?? '';
-      appearanceMap.set(f.entityId, existing ? `${existing}; ${f.fieldValue}` : (f.fieldValue ?? ''));
-    }
-
-    entityMap = new Map(entityRows.map(e => [
-      e.id,
-      { name: e.name, type: e.entityType, appearance: appearanceMap.get(e.id) },
-    ]));
-  }
-
-  // Build per-point entity lists
-  const pointEntities = new Map<string, { name: string; type: string; appearance?: string }[]>();
-  for (const p of presenceRows) {
-    const entity = entityMap.get(p.entityId);
-    if (!entity) continue;
-    const list = pointEntities.get(p.pointId) ?? [];
-    list.push(entity);
-    pointEntities.set(p.pointId, list);
-  }
-
-  // 5. Build ordered shot list
+  // 3. Build ordered shot list
   const allOrderedShots = shots
     .map(s => {
       const pt = pointMap.get(s.pointId);
@@ -434,7 +255,7 @@ export async function runContinuitySweep(
   }
   console.log(`[ContinuityManager] Sweeping ${orderedShots.length}/${allOrderedShots.length} frames for source ${sourceId}`);
 
-  // 6. Two-pass analysis
+  // 4. Grok vision analysis
   const reports: BeatContinuityReport[] = [];
   const allIssues: ContinuityIssue[] = [];
 
@@ -443,37 +264,31 @@ export async function runContinuitySweep(
     if (!shot.imageUrl || !shot.point) continue;
 
     const beatText = shot.point.prose ?? shot.point.summary ?? shot.point.title ?? '';
-    const entitiesForBeat = pointEntities.get(shot.pointId) ?? [];
-    const entityNames = entitiesForBeat.map(e => e.name);
     const label = shot.point.breadcrumb ?? shot.point.title ?? `Beat ${i}`;
     onProgress?.(i + 1, orderedShots.length, label);
 
     try {
-      // ── Pass 1: Ask Isaac to describe what it sees (no beat context) ──
-      const descPrompt = 'Describe everything you see in this image in detail. Include all people, objects, setting, lighting, colors, clothing, text/signs, and any notable elements.';
-      console.log(`[ContinuityManager] Frame ${i + 1}/${orderedShots.length}: ${label}`);
-      console.log(`[ContinuityManager]   Entities expected: ${entityNames.join(', ') || '(none)'}`);
+      // Find up to 2 prior shots by ordinal
+      const priorShots = await getPriorShots(sourceId, shot.ordinal, 2);
 
-      const isaacDesc = await callIsaac(shot.imageUrl, descPrompt);
-      console.log(`[ContinuityManager]   Isaac sees: ${isaacDesc.slice(0, 200)}...`);
+      console.log(`[ContinuityManager] Frame ${i + 1}/${orderedShots.length}: ${label} (${priorShots.length} prior frames)`);
 
-      // ── Pass 2: Distance-edge comparison ──
-      const isaacTokens = uniqueTokens(isaacDesc);
-      const beatTokens = uniqueTokens(beatText);
-      const distance = computeDistance(isaacTokens, beatTokens, entityNames);
+      const { report: grokReport, rawSummary } = await callGrokContinuity(
+        shot.imageUrl,
+        priorShots.map(p => ({ imageUrl: p.imageUrl, label: p.label })),
+        beatText.slice(0, 600),
+      );
 
-      console.log(`[ContinuityManager]   Match ratio: ${(distance.matchRatio * 100).toFixed(1)}% | Score: ${distance.score}/10`);
-      console.log(`[ContinuityManager]   Missing: [${distance.missingTokens.slice(0, 8).join(', ')}]`);
-      console.log(`[ContinuityManager]   Extra: [${distance.extraTokens.slice(0, 8).join(', ')}]`);
+      console.log(`[ContinuityManager]   Score: ${grokReport.score}/10 | Match: ${(grokReport.matchRatio * 100).toFixed(1)}% | Issues: ${grokReport.issues.length}`);
 
-      // Build structured issues from the distance analysis
-      const issues = buildIssuesFromDistance(distance, isaacDesc, beatText, entityNames);
-
-      // Tag linked frames
-      for (const issue of issues) {
-        if (i > 0 && orderedShots[i - 1].shotId) issue.linkedFrames.push(orderedShots[i - 1].shotId);
-        if (i < orderedShots.length - 1 && orderedShots[i + 1].shotId) issue.linkedFrames.push(orderedShots[i + 1].shotId);
-      }
+      // Convert Grok issues to ContinuityIssue format
+      const issues: ContinuityIssue[] = grokReport.issues.map(gi => ({
+        type: gi.type,
+        description: gi.description,
+        severity: gi.severity,
+        entity: gi.element || undefined,
+        linkedFrames: priorShots.map(p => p.shotId),
+      }));
 
       reports.push({
         beatShotId: shot.shotId,
@@ -481,16 +296,16 @@ export async function runContinuitySweep(
         breadcrumb: shot.point.breadcrumb ?? '',
         label,
         imageUrl: shot.imageUrl,
-        isaacDescription: isaacDesc,
+        isaacDescription: rawSummary,
         beatText: beatText.slice(0, 300),
         issues,
-        score: distance.score,
-        matchRatio: distance.matchRatio,
+        score: grokReport.score,
+        matchRatio: grokReport.matchRatio,
       });
 
       allIssues.push(...issues);
     } catch (err) {
-      console.error(`[ContinuityManager] Isaac failed for ${label}:`, err);
+      console.error(`[ContinuityManager] Grok failed for ${label}:`, err);
       reports.push({
         beatShotId: shot.shotId,
         pointId: shot.pointId,
@@ -506,7 +321,7 @@ export async function runContinuitySweep(
     }
   }
 
-  // 7. Build summary
+  // 5. Build summary
   const counts = { removes: 0, alters: 0, missing: 0, extra: 0, spelling: 0 };
   for (const issue of allIssues) {
     if (issue.type === 'remove') counts.removes++;
@@ -571,40 +386,28 @@ export async function runSingleBeatContinuity(
 
   if (!pt) throw new Error(`Point ${shot.pointId} not found`);
 
-  // Load entity presence
-  const presenceRows = await db
-    .select({
-      entityId: pointEntityPresence.entityId,
-      entityType: pointEntityPresence.entityType,
-    })
-    .from(pointEntityPresence)
-    .where(eq(pointEntityPresence.pointId, shot.pointId));
-
-  const entityIds = presenceRows.map(p => p.entityId);
-  let entityNames: string[] = [];
-
-  if (entityIds.length > 0) {
-    const entityRows = await db
-      .select({ id: entities.id, name: entities.name })
-      .from(entities)
-      .where(inArray(entities.id, entityIds));
-    entityNames = entityRows.map(e => e.name);
-  }
-
   const beatText = pt.prose ?? pt.summary ?? pt.title ?? '';
   const label = pt.breadcrumb ?? pt.title ?? 'Beat';
 
-  // Pass 1: Isaac describes the image
-  const descPrompt = 'Describe everything you see in this image in detail. Include all people, objects, setting, lighting, colors, clothing, text/signs, and any notable elements.';
-  console.log(`[ContinuityManager] Single-beat analysis: ${label}`);
+  // Find up to 2 prior shots by ordinal
+  const currentOrdinal = pt.ordinal ?? 0;
+  const priorShots = await getPriorShots(shot.sourceId, currentOrdinal, 2);
 
-  const isaacDesc = await callIsaac(shot.imageUrl, descPrompt);
+  console.log(`[ContinuityManager] Single-beat analysis: ${label} (${priorShots.length} prior frames)`);
 
-  // Pass 2: Distance comparison
-  const isaacTokens = uniqueTokens(isaacDesc);
-  const beatTokens = uniqueTokens(beatText);
-  const distance = computeDistance(isaacTokens, beatTokens, entityNames);
-  const issues = buildIssuesFromDistance(distance, isaacDesc, beatText, entityNames);
+  const { report: grokReport, rawSummary } = await callGrokContinuity(
+    shot.imageUrl,
+    priorShots.map(p => ({ imageUrl: p.imageUrl, label: p.label })),
+    beatText.slice(0, 600),
+  );
+
+  const issues: ContinuityIssue[] = grokReport.issues.map(gi => ({
+    type: gi.type,
+    description: gi.description,
+    severity: gi.severity,
+    entity: gi.element || undefined,
+    linkedFrames: priorShots.map(p => p.shotId),
+  }));
 
   return {
     beatShotId: shot.shotId,
@@ -612,10 +415,10 @@ export async function runSingleBeatContinuity(
     breadcrumb: pt.breadcrumb ?? '',
     label,
     imageUrl: shot.imageUrl,
-    isaacDescription: isaacDesc,
+    isaacDescription: rawSummary,
     beatText: beatText.slice(0, 300),
     issues,
-    score: distance.score,
-    matchRatio: distance.matchRatio,
+    score: grokReport.score,
+    matchRatio: grokReport.matchRatio,
   };
 }

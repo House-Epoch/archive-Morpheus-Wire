@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, memo, useCallback } from 'react';
 import { useLucidboard, cn, beatShotRequest } from '../../lib/lucidboard-store';
 import type { FormatConfig, TimelineCard, BeatShotDeleteResponse } from '../../lib/lucidboard-types';
 import { Loader2, AlertCircle } from 'lucide-react';
+import { getEntityColor, getEntityDisplayName } from '../../lib/entity-colors';
 
 // Layout constants — preserved from Greenlight
 // px = sec × PX_PER_SECOND × zoom  (◈SBD-BRD layout requirement)
@@ -314,6 +315,31 @@ export const TimelineClip = memo(function TimelineClip({
             </div>
           );
         })()}
+
+        {/* Entity tag pills — visible on hover */}
+        {hovered && card.characters.length > 0 && (
+          <div className="absolute top-1 left-1 flex flex-wrap gap-0.5 max-w-[80%] pointer-events-none z-10">
+            {card.characters.slice(0, 2).map((ch, i) => {
+              const colors = getEntityColor(`CHAR_${ch}`);
+              return (
+                <span
+                  key={i}
+                  className="text-[7px] font-semibold uppercase tracking-wide rounded-full px-1.5 py-px leading-tight"
+                  style={{
+                    backgroundColor: colors.bg,
+                    color: colors.text,
+                    border: `1px solid ${colors.border}`,
+                  }}
+                >
+                  {ch}
+                </span>
+              );
+            })}
+            {card.characters.length > 2 && (
+              <span className="text-[7px] text-white/50">+{card.characters.length - 2}</span>
+            )}
+          </div>
+        )}
 
         {/* Duration badge */}
         <div className="absolute bottom-1 right-1 bg-black/75 rounded px-1 py-0.5 pointer-events-none">

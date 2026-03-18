@@ -7,6 +7,7 @@ import {
   ScanEye, X, AlertTriangle, Minus, Plus, Type, Eye, Sparkles,
   ChevronDown, ChevronRight, Loader2,
 } from 'lucide-react';
+import { EntityTag } from '../EntityTag';
 
 // ── Issue type styling ──
 
@@ -102,7 +103,7 @@ export function ContinuityPanel({ sourceId, onClose }: ContinuityPanelProps) {
             <h2 className="text-sm font-semibold text-white">Continuity Sweep</h2>
             {result && (
               <span className="text-[10px] text-zinc-500 font-mono">
-                Isaac 0.1 · {result.analyzedFrames}/{result.totalFrames} frames
+                Grok Vision · {result.analyzedFrames}/{result.totalFrames} frames
               </span>
             )}
           </div>
@@ -139,7 +140,7 @@ export function ContinuityPanel({ sourceId, onClose }: ContinuityPanelProps) {
           {loading && (
             <div className="flex flex-col items-center justify-center py-16 gap-3">
               <Loader2 className="h-6 w-6 text-cyan-400 animate-spin" />
-              <p className="text-sm text-zinc-400">Analyzing frames with Isaac 0.1…</p>
+              <p className="text-sm text-zinc-400">Analyzing frames with Grok Vision…</p>
               {progress && (
                 <p className="text-[10px] text-zinc-600">
                   {progress.total} frame{progress.total !== 1 ? 's' : ''} queued
@@ -313,10 +314,10 @@ export function ContinuityPanel({ sourceId, onClose }: ContinuityPanelProps) {
                             </span>
                           </div>
 
-                          {/* Isaac vs Beat comparison */}
+                          {/* Grok vs Beat comparison */}
                           <div className="grid grid-cols-2 gap-2">
                             <div className="rounded-lg bg-zinc-800/50 p-2">
-                              <span className="text-[9px] font-semibold text-cyan-500 uppercase tracking-wider">Isaac Sees</span>
+                              <span className="text-[9px] font-semibold text-cyan-500 uppercase tracking-wider">Grok Analysis</span>
                               <p className="text-[10px] text-zinc-400 mt-1 line-clamp-4">{report.isaacDescription}</p>
                             </div>
                             <div className="rounded-lg bg-zinc-800/50 p-2">
@@ -343,9 +344,7 @@ export function ContinuityPanel({ sourceId, onClose }: ContinuityPanelProps) {
                                     <span className={`w-1.5 h-1.5 rounded-full ${SEVERITY_DOTS[issue.severity]}`} />
                                     <span className="text-[9px] text-zinc-600">{issue.severity}</span>
                                     {issue.entity && (
-                                      <span className="text-[10px] text-zinc-400 font-mono">
-                                        {issue.entity}
-                                      </span>
+                                      <EntityTag tag={issue.entity} size="sm" />
                                     )}
                                   </div>
                                   <p className="text-xs text-zinc-300 mt-0.5">{issue.description}</p>

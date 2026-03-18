@@ -498,7 +498,7 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  // ── POST /sources/:id/continuity-sweep — Isaac 0.1 vision continuity analysis ──
+  // ── POST /sources/:id/continuity-sweep — Grok 4-1-Fast vision continuity analysis ──
   app.post<{ Params: { id: string }; Body: { limit?: number; pointIds?: string[] } }>(
     '/sources/:id/continuity-sweep',
     async (request, reply) => {
@@ -542,7 +542,7 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  // ── POST /beat-shots/:id/continuity — Single-beat Isaac analysis (async per-image) ──
+  // ── POST /beat-shots/:id/continuity — Single-beat Grok vision analysis (async per-image) ──
   app.post<{ Params: { id: string } }>(
     '/beat-shots/:id/continuity',
     async (request, reply) => {

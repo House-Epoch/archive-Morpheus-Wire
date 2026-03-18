@@ -7,6 +7,7 @@ import type { TimelineCard } from '../../lib/lucidboard-types';
 import {
   AlertTriangle, Minus, Plus, Type, Eye, ScanEye, Loader2,
 } from 'lucide-react';
+import { EntityTag } from '../EntityTag';
 
 // ── Edit check type styling (entity-selection-style pills) ──
 
@@ -155,15 +156,14 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
           </span>
         )}
         {card.location && (
-          <span className="px-2 py-0.5 rounded-full bg-secondary text-[10px] text-muted-foreground">
-            {card.location}
-          </span>
+          <EntityTag tag={`LOC_${card.location}`} name={card.location} size="sm" />
         )}
-        {card.characters.length > 0 && (
-          <span className="px-2 py-0.5 rounded-full bg-secondary text-[10px] text-muted-foreground">
-            {card.characters.join(', ')}
-          </span>
-        )}
+        {card.characters.map((ch, i) => (
+          <EntityTag key={`ch-${i}`} tag={`CHAR_${ch}`} name={ch} size="sm" />
+        ))}
+        {card.props?.map((p, i) => (
+          <EntityTag key={`pr-${i}`} tag={`PROP_${p}`} name={p} size="sm" />
+        ))}
       </div>
 
       {/* Edit check type toggles — entity-selection style */}
@@ -207,7 +207,7 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center space-y-2">
             <Loader2 className="h-6 w-6 mx-auto text-cyan-400 animate-spin" />
-            <p className="text-xs text-zinc-400">Analyzing frame with Isaac 0.1…</p>
+            <p className="text-xs text-zinc-400">Analyzing frame with Grok Vision…</p>
             <p className="text-[10px] text-zinc-600">Comparing image against beat text</p>
           </div>
         </div>
@@ -271,10 +271,10 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
             </span>
           </div>
 
-          {/* Isaac vs Beat comparison */}
+          {/* Grok vs Beat comparison */}
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-lg bg-zinc-800/50 p-2">
-              <span className="text-[9px] font-semibold text-cyan-500 uppercase tracking-wider">Isaac Sees</span>
+              <span className="text-[9px] font-semibold text-cyan-500 uppercase tracking-wider">Grok Analysis</span>
               <p className="text-[10px] text-zinc-400 mt-1 line-clamp-4">{report.isaacDescription}</p>
             </div>
             <div className="rounded-lg bg-zinc-800/50 p-2">
@@ -309,9 +309,7 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
                         <span className={`w-1.5 h-1.5 rounded-full ${SEVERITY_DOTS[issue.severity]}`} />
                         <span className="text-[9px] text-zinc-600">{issue.severity}</span>
                         {issue.entity && (
-                          <span className="text-[10px] text-zinc-400 font-mono">
-                            {issue.entity}
-                          </span>
+                          <EntityTag tag={issue.entity} size="sm" />
                         )}
                       </div>
                       <p className="text-xs text-zinc-300 mt-0.5">{issue.description}</p>
