@@ -308,12 +308,18 @@ function clusterTokens(tokens: string[], sourceText: string): string[] {
 
 export async function runContinuitySweep(
   sourceId: string,
-  options?: { limit?: number; onProgress?: (current: number, total: number, beatLabel: string) => void },
+  options?: { limit?: number; pointIds?: string[]; onProgress?: (current: number, total: number, beatLabel: string) => void },
 ): Promise<ContinuitySweepResult> {
   const onProgress = options?.onProgress;
   const frameLimit = options?.limit;
+  const pointIdFilter = options?.pointIds;
 
-  // 1. Load all complete beat shots
+  // 1. Load all complete beat shots (optionally filtered by pointIds)
+  const conditions = [eq(beatShots.sourceId, sourceId), eq(beatShots.status, 'complete')];
+  if (pointIdFilter && pointIdFilter.length > 0) {
+    conditions.push(inArray(beatShots.pointId, pointIdFilter));
+  }
+
   const shots = await db
     .select({
       shotId: beatShots.id,
@@ -322,7 +328,7 @@ export async function runContinuitySweep(
       prompt: beatShots.prompt,
     })
     .from(beatShots)
-    .where(and(eq(beatShots.sourceId, sourceId), eq(beatShots.status, 'complete')))
+    .where(and(...conditions))
     .orderBy(asc(beatShots.createdAt));
 
   if (shots.length === 0) {

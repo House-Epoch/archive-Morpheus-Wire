@@ -499,11 +499,11 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
   );
 
   // ── POST /sources/:id/continuity-sweep — Isaac 0.1 vision continuity analysis ──
-  app.post<{ Params: { id: string }; Body: { limit?: number } }>(
+  app.post<{ Params: { id: string }; Body: { limit?: number; pointIds?: string[] } }>(
     '/sources/:id/continuity-sweep',
     async (request, reply) => {
       const sourceId = request.params.id;
-      const { limit } = request.body ?? {};
+      const { limit, pointIds } = request.body ?? {};
 
       // Verify ownership
       const [source] = await db
@@ -527,7 +527,10 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
       }
 
       try {
-        const result = await runContinuitySweep(sourceId, { limit: limit ?? undefined });
+        const result = await runContinuitySweep(sourceId, {
+          limit: limit ?? undefined,
+          pointIds: pointIds ?? undefined,
+        });
         return reply.send({ success: true, data: result });
       } catch (err) {
         request.log.error(err, 'Continuity sweep failed');
@@ -544,6 +547,37 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
     '/beat-shots/:id/continuity',
     async (request, reply) => {
       const beatShotId = request.params.id;
+
+      // Verify beat shot ownership
+      const [shot] = await db
+        .select({ id: beatShots.id, sourceId: beatShots.sourceId })
+        .from(beatShots)
+        .where(eq(beatShots.id, beatShotId))
+        .limit(1);
+
+      if (!shot) {
+        return reply.status(404).send({ success: false, error: 'Beat shot not found' });
+      }
+
+      const [source] = await db
+        .select({ projectId: sources.projectId })
+        .from(sources)
+        .where(eq(sources.id, shot.sourceId))
+        .limit(1);
+
+      if (!source) {
+        return reply.status(404).send({ success: false, error: 'Source not found' });
+      }
+
+      const [project] = await db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, source.projectId), eq(projects.userId, request.jwtUser.id)))
+        .limit(1);
+
+      if (!project) {
+        return reply.status(403).send({ success: false, error: 'Access denied' });
+      }
 
       try {
         const report = await runSingleBeatContinuity(beatShotId);

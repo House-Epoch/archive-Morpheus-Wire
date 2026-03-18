@@ -967,16 +967,19 @@ export async function stageExtractPoints(
       }
 
       for (const { name, entId } of beatEntityMatches) {
-        // Legacy table
-        await db.insert(pointCharacters).values({
-          pointId: beatPoint.id,
-          entityId: entId,
-          characterName: name,
-        }).onConflictDoNothing();
-
-        // Modern entity presence table — used by continuity manager + frontend
         const entityRecord = entityRecords.find(e => e.id === entId);
         const entityType = (entityRecord?.entityType ?? 'character') as 'character' | 'location' | 'faction' | 'prop' | 'world';
+
+        // Legacy table — characters only (point_characters is character-specific)
+        if (entityType === 'character') {
+          await db.insert(pointCharacters).values({
+            pointId: beatPoint.id,
+            entityId: entId,
+            characterName: name,
+          }).onConflictDoNothing();
+        }
+
+        // Modern entity presence table — all entity types
         await db.insert(pointEntityPresence).values({
           pointId: beatPoint.id,
           entityId: entId,

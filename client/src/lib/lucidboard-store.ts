@@ -179,21 +179,27 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
       };
     }
 
-    case 'UPDATE_CARD_PROMPT':
+    case 'UPDATE_CARD_PROMPT': {
+      const undo = pushUndo(state);
       return {
         ...state,
+        ...undo,
         lucidboardCards: state.lucidboardCards.map((c) =>
           c.id === action.cardId ? { ...c, imagePrompt: action.prompt } : c
         ),
       };
+    }
 
-    case 'UPDATE_CARD_FIELD':
+    case 'UPDATE_CARD_FIELD': {
+      const undo = pushUndo(state);
       return {
         ...state,
+        ...undo,
         lucidboardCards: state.lucidboardCards.map((c) =>
           c.id === action.cardId ? { ...c, [action.field]: action.value } : c
         ),
       };
+    }
 
     case 'SET_SELECTED_ID':
       return { ...state, lucidboardSelectedId: action.id, lucidboardSelectedIds: action.id ? [action.id] : [] };
@@ -310,11 +316,18 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
       if (state._undoStack.length === 0) return state;
       const stack = [...state._undoStack];
       const prevCards = stack.pop()!;
+      const validIds = new Set(prevCards.map(c => c.id));
+      const reconciledIds = state.lucidboardSelectedIds.filter(id => validIds.has(id));
+      const reconciledId = state.lucidboardSelectedId && validIds.has(state.lucidboardSelectedId)
+        ? state.lucidboardSelectedId
+        : reconciledIds[0] ?? prevCards[0]?.id ?? null;
       return {
         ...state,
         _undoStack: stack,
         _redoStack: [...state._redoStack, state.lucidboardCards],
         lucidboardCards: prevCards,
+        lucidboardSelectedId: reconciledId,
+        lucidboardSelectedIds: reconciledId ? (reconciledIds.length > 0 ? reconciledIds : [reconciledId]) : [],
       };
     }
 
@@ -322,11 +335,18 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
       if (state._redoStack.length === 0) return state;
       const stack = [...state._redoStack];
       const nextCards = stack.pop()!;
+      const validIds = new Set(nextCards.map(c => c.id));
+      const reconciledIds = state.lucidboardSelectedIds.filter(id => validIds.has(id));
+      const reconciledId = state.lucidboardSelectedId && validIds.has(state.lucidboardSelectedId)
+        ? state.lucidboardSelectedId
+        : reconciledIds[0] ?? nextCards[0]?.id ?? null;
       return {
         ...state,
         _redoStack: stack,
         _undoStack: [...state._undoStack, state.lucidboardCards],
         lucidboardCards: nextCards,
+        lucidboardSelectedId: reconciledId,
+        lucidboardSelectedIds: reconciledId ? (reconciledIds.length > 0 ? reconciledIds : [reconciledId]) : [],
       };
     }
 

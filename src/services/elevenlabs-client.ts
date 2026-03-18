@@ -313,7 +313,8 @@ export async function generateSceneBatch(
     throw new Error('No frame points found under this scene');
   }
 
-  // Fetch all dialogue frame components across this scene's frame points
+  // Fetch all dialogue frame components across this scene's frame points,
+  // ordered by frame point ordinal then component ordinal (matches Table Read order)
   const dialogueLines = await db
     .select({
       id: frameComponents.id,
@@ -322,15 +323,17 @@ export async function generateSceneBatch(
       speakerEntityId: frameComponents.speakerEntityId,
       ordinal: frameComponents.ordinal,
       framePointId: frameComponents.framePointId,
+      framePointOrdinal: points.ordinal,
     })
     .from(frameComponents)
+    .innerJoin(points, eq(frameComponents.framePointId, points.id))
     .where(
       and(
         inArray(frameComponents.framePointId, framePointIds),
         eq(frameComponents.componentType, 'dialogue'),
       ),
     )
-    .orderBy(asc(frameComponents.ordinal));
+    .orderBy(asc(points.ordinal), asc(frameComponents.ordinal));
 
   if (dialogueLines.length === 0) {
     throw new Error('No dialogue lines found in this scene');

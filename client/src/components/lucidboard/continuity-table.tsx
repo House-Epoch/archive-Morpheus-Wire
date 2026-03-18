@@ -102,12 +102,12 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
     }
   }, [card.id, card.pointId, card.imageUrl, getContinuityResult, setContinuityResult]);
 
-  // Auto-trigger analysis when card changes and has an image
+  // Auto-trigger analysis when card changes or gets a new image
   useEffect(() => {
     if (!report && card.imageUrl && !card.id.startsWith('placeholder-')) {
       analyzeThisBeat();
     }
-  }, [card.id]); // Only when card ID changes
+  }, [card.id, card.imageUrl]); // Trigger on ID change or new image
 
   const toggleType = (type: CheckType) => {
     setActiveTypes(prev => {

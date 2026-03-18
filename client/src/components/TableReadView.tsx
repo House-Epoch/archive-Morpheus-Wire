@@ -338,6 +338,23 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
         }
         return l
       }))
+
+      // Refresh voice status for entities that were implicitly generated
+      const entityIds = [...new Set(result.segments.map(s => s.entityId))]
+      for (const eid of entityIds) {
+        getEntityVoiceStatus(eid)
+          .then(status => {
+            setCharacterVoices(prev => {
+              const next = new Map(prev)
+              const current = next.get(eid)
+              if (current) {
+                next.set(eid, { ...current, hasVoice: status.hasVoice, voiceDescription: status.voiceDescription })
+              }
+              return next
+            })
+          })
+          .catch(() => {})
+      }
     } catch (err) {
       logger.error('Scene batch generation failed', { error: err })
     } finally {
