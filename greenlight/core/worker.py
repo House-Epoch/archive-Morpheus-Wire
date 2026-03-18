@@ -131,11 +131,12 @@ async def run_auto_references_task(
     project_id: str,
     visual_style: str,
     image_model: str,
+    parent_run_id: str | None = None,
 ):
     """ARQ task: auto-generate reference images after world builder completes."""
     from greenlight.api.pipelines import _auto_generate_references
 
-    await _auto_generate_references(project_id, visual_style, image_model)
+    await _auto_generate_references(project_id, visual_style, image_model, parent_run_id)
 
 
 # =============================================================================

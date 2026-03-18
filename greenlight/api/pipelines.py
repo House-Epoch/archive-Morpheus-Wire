@@ -358,13 +358,14 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
             await _complete(run_id, success=True)
 
             # Auto-start reference image generation
-            await _add_log(run_id, "Starting automatic reference image generation (nano-banana-2)...")
+            await _add_log(run_id, "Starting automatic reference image generation...")
             from greenlight.core.worker import enqueue as _arq_enqueue
             enqueued = await _arq_enqueue(
                 "run_auto_references_task",
                 request.project_id,
                 request.visual_style,
                 "p_image",
+                run_id,
             )
             if not enqueued:
                 try:
@@ -372,6 +373,7 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
                         project_id=request.project_id,
                         visual_style=request.visual_style,
                         image_model="p_image",
+                        parent_run_id=run_id,
                     ))
                     _background_tasks.add(task)
                     task.add_done_callback(_background_tasks.discard)
@@ -392,7 +394,10 @@ async def _execute_world_builder_pipeline(run_id: str, request: PipelineRequest)
         await ctx.cleanup()
 
 
-async def _auto_generate_references(project_id: str, visual_style: str, image_model: str):
+async def _auto_generate_references(
+    project_id: str, visual_style: str, image_model: str,
+    parent_run_id: str | None = None,
+):
     """Auto-generate reference images after world builder completes."""
     from greenlight.pipelines.references import ReferencesPipeline
 
@@ -406,6 +411,14 @@ async def _auto_generate_references(project_id: str, visual_style: str, image_mo
             "Prop References"
         ])
         ref_tracker = await _create_cost_tracker(ref_run_id, project_id, "auto_references")
+
+        # Link auto-references pipeline back to the parent world builder run
+        # so the frontend can discover and poll it.
+        if parent_run_id:
+            admin_dal = AsyncDAL(get_admin_client())
+            await admin_dal.update_pipeline_run(parent_run_id, {
+                "linked_ref_pipeline_id": ref_run_id,
+            })
 
         await ctx.setup(needed=["world_bible/world_config.json"])
         await ctx.download_all_references()
