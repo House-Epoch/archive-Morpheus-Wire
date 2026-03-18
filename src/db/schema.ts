@@ -11,6 +11,7 @@ import {
   pgEnum,
   unique,
   numeric,
+  index,
 } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 
@@ -165,10 +166,11 @@ export const entities = pgTable('entities', {
   isNoise: boolean('is_noise').default(false),
   voiceDescription: text('voice_description'),
   elevenLabsVoiceId: varchar('eleven_labs_voice_id', { length: 255 }),
-  tag: varchar('tag', { length: 255 }).unique(),
+  tag: varchar('tag', { length: 255 }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   unique('entities_source_name_unique').on(table.sourceId, table.name),
+  unique('entities_source_tag_unique').on(table.sourceId, table.tag),
 ]);
 
 export const entityFields = pgTable('entity_fields', {
@@ -231,6 +233,8 @@ export const referenceImages = pgTable('reference_images', {
   modelId: varchar('model_id', { length: 255 }),
   generationParams: jsonb('generation_params'),
   isReady: boolean('is_ready').notNull().default(false),
+  isTagged: boolean('is_tagged').notNull().default(false),
+  taggedAt: timestamp('tagged_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -280,6 +284,7 @@ export const points = pgTable('points', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   unique('points_source_breadcrumb_unique').on(table.sourceId, table.breadcrumb),
+  index('points_location_id_idx').on(table.locationId),
 ]);
 
 /**

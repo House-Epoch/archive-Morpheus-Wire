@@ -1,10 +1,12 @@
 /**
  * Reference Image Routes — ◈WD-3
  *
- * GET  /sources/:id/reference-images          — list by source, filterable
- * GET  /reference-images/:id                  — single node detail
- * POST /sources/:id/reference-images/generate — trigger generation pipeline
- * DELETE /reference-images/:id                — remove from DB + Supabase storage
+ * GET  /sources/:id/reference-images              — list by source, filterable
+ * GET  /reference-images/:id                      — single node detail
+ * POST /sources/:id/reference-images/generate     — trigger generation pipeline
+ * DELETE /reference-images/:id                    — remove from DB + Supabase storage
+ * POST /projects/:id/references/tag-all           — tag all reference images in project
+ * POST /projects/:id/references/:referenceImageId/tag — tag a single reference image
  */
 
 import type { FastifyInstance } from 'fastify';
@@ -17,6 +19,7 @@ import {
   type ReferenceImageContext,
 } from '../services/image-generator.js';
 import { deleteImage } from '../services/image-storage.js';
+import { tagAllReferences, tagSingleReference } from '../services/reference-tagger.js';
 
 const VALID_CONTEXTS: ReferenceImageContext[] = ['entity_portrait', 'scene_frame', 'standalone'];
 
@@ -171,6 +174,13 @@ export async function referenceImageRoutes(app: FastifyInstance): Promise<void> 
           aspectRatio,
         });
 
+        // Fire-and-forget auto-tag on the newly generated reference image
+        if (result?.id) {
+          tagSingleReference(result.id).catch((err) =>
+            request.log.warn(err, 'Auto-tag failed for reference image %s', result.id),
+          );
+        }
+
         return reply.send({ success: true, data: result });
       } catch (err) {
         request.log.error(err, 'Reference image generation failed');
@@ -213,6 +223,64 @@ export async function referenceImageRoutes(app: FastifyInstance): Promise<void> 
       await db.delete(referenceImages).where(eq(referenceImages.id, row.id));
 
       return reply.send({ success: true });
+    },
+  );
+
+  // ── POST /projects/:id/references/tag-all ─────────────────────────
+  app.post<{ Params: { id: string } }>(
+    '/projects/:id/references/tag-all',
+    async (request, reply) => {
+      const projectId = request.params.id;
+
+      const [project] = await db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.userId, request.jwtUser.id)))
+        .limit(1);
+
+      if (!project) {
+        return reply.status(404).send({ success: false, error: 'Project not found' });
+      }
+
+      try {
+        const result = await tagAllReferences(projectId);
+        return reply.send({ success: true, data: result });
+      } catch (err) {
+        request.log.error(err, 'Tag-all references failed');
+        return reply.status(500).send({
+          success: false,
+          error: err instanceof Error ? err.message : 'Tagging failed',
+        });
+      }
+    },
+  );
+
+  // ── POST /projects/:id/references/:referenceImageId/tag ───────────
+  app.post<{ Params: { id: string; referenceImageId: string } }>(
+    '/projects/:id/references/:referenceImageId/tag',
+    async (request, reply) => {
+      const { id: projectId, referenceImageId } = request.params;
+
+      const [project] = await db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.userId, request.jwtUser.id)))
+        .limit(1);
+
+      if (!project) {
+        return reply.status(404).send({ success: false, error: 'Project not found' });
+      }
+
+      try {
+        const result = await tagSingleReference(referenceImageId);
+        return reply.send({ success: true, data: result });
+      } catch (err) {
+        request.log.error(err, 'Tag single reference failed');
+        return reply.status(500).send({
+          success: false,
+          error: err instanceof Error ? err.message : 'Tagging failed',
+        });
+      }
     },
   );
 }

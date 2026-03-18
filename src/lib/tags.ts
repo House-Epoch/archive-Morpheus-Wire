@@ -32,6 +32,9 @@ export function createTag(entityType: string, name: string): string {
     .trim()
     .toUpperCase()
     .replace(/\s+/g, '_');
+  if (!cleanName) {
+    throw new Error(`createTag: name "${name}" produces an empty tag suffix after cleaning`);
+  }
   return `${prefix}_${cleanName}`;
 }
 

@@ -228,7 +228,7 @@ export interface PointRecord {
   summary?: string;
   prose?: string;
   ordinal: number;
-  location_id?: number | null;
+  location_id?: string | null;
   breadcrumb?: string;
 }
 
