@@ -6,6 +6,9 @@ import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import postgres from 'postgres';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { migrate } from 'drizzle-orm/postgres-js/migrator';
 
 import { authRoutes } from './routes/auth.js';
 import { projectRoutes } from './routes/projects.js';
@@ -32,7 +35,23 @@ import { ensureBuckets } from './services/image-storage.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+async function runMigrations() {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    console.warn('DATABASE_URL not set, skipping migrations');
+    return;
+  }
+  const migrationClient = postgres(connectionString, { max: 1 });
+  const migrationDb = drizzle(migrationClient);
+  console.log('Running migrations...');
+  await migrate(migrationDb, { migrationsFolder: './drizzle' });
+  console.log('Migrations complete.');
+  await migrationClient.end();
+}
+
 async function main() {
+  await runMigrations();
+
   const app = Fastify({
     logger: {
       level: process.env.LOG_LEVEL || 'info',
