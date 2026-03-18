@@ -386,6 +386,7 @@ export function EntityConfirmationModal({
           total_fields?: number;
           current_stage?: string;
           stages?: Array<{ name: string; status: string; message?: string }>;
+          linked_ref_pipeline_id?: string;
         }>(`/api/pipelines/status/${pipelineId}`);
 
         // Check again after async call
@@ -437,8 +438,6 @@ export function EntityConfirmationModal({
             currentItem: undefined,
             currentStage: undefined,
           });
-          setIsConfirming(false);
-          setIsComplete(true);
           // Clear pending confirmation state - entities are now confirmed
           setPendingEntityConfirmation(false);
 
@@ -452,8 +451,27 @@ export function EntityConfirmationModal({
             // Non-critical
           }
 
-          toast.success('World Bible Complete', 'Entity descriptions and relationships generated');
-          if (onConfirmComplete) onConfirmComplete();
+          toast.success('World Bible Complete', 'Generating reference images...');
+
+          // Auto-references: pick up the linked pipeline and poll it
+          const refPipelineId = status.linked_ref_pipeline_id;
+          if (refPipelineId) {
+            const refProcessId = `auto-refs-${Date.now()}`;
+            addPipelineProcess({
+              id: refProcessId,
+              name: 'Reference Images',
+              status: 'running',
+              progress: 0,
+              startTime: new Date(),
+              backendId: refPipelineId,
+            });
+            pollAutoReferencesStatus(refPipelineId, refProcessId);
+          } else {
+            // No linked pipeline yet — poll the world builder status a few
+            // more times to pick up the linked_ref_pipeline_id once the
+            // backend has created it.
+            pollForLinkedRefPipeline(pipelineId, processId, 0);
+          }
         } else if (status.status === 'error') {
           pollingActiveRef.current = false;
           addProcessLog(processId, status.message || 'World builder failed', 'error');
@@ -477,6 +495,120 @@ export function EntityConfirmationModal({
         });
         setIsConfirming(false);
         toast.error('World Builder Error', 'Lost connection to pipeline');
+      }
+    };
+
+    poll();
+  };
+
+  // Poll for the linked_ref_pipeline_id on the world builder run
+  // (may not exist immediately after world builder completes).
+  const pollForLinkedRefPipeline = async (
+    worldBuilderPipelineId: string,
+    worldBuilderProcessId: string,
+    attempt: number,
+  ) => {
+    if (attempt >= 10) {
+      // Give up after ~15s — references may not have been triggered
+      setIsConfirming(false);
+      setIsComplete(true);
+      if (onConfirmComplete) onConfirmComplete();
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+    try {
+      const status = await fetchAPI<{ linked_ref_pipeline_id?: string }>(
+        `/api/pipelines/status/${worldBuilderPipelineId}`
+      );
+      if (status.linked_ref_pipeline_id) {
+        const refProcessId = `auto-refs-${Date.now()}`;
+        addPipelineProcess({
+          id: refProcessId,
+          name: 'Reference Images',
+          status: 'running',
+          progress: 0,
+          startTime: new Date(),
+          backendId: status.linked_ref_pipeline_id,
+        });
+        pollAutoReferencesStatus(status.linked_ref_pipeline_id, refProcessId);
+      } else {
+        pollForLinkedRefPipeline(worldBuilderPipelineId, worldBuilderProcessId, attempt + 1);
+      }
+    } catch {
+      setIsConfirming(false);
+      setIsComplete(true);
+      if (onConfirmComplete) onConfirmComplete();
+    }
+  };
+
+  // Poll auto-references pipeline status
+  const pollAutoReferencesStatus = async (pipelineId: string, processId: string) => {
+    let lastLogCount = 0;
+
+    const poll = async () => {
+      try {
+        const status = await fetchAPI<{
+          status: string;
+          progress: number;
+          logs: string[];
+          current_stage?: string;
+          stages?: Array<{ name: string; status: string; message?: string }>;
+        }>(`/api/pipelines/status/${pipelineId}`);
+
+        updatePipelineProcess(processId, { progress: status.progress });
+
+        if (status.current_stage) {
+          updatePipelineProcess(processId, { currentStage: status.current_stage });
+        }
+        if (status.stages?.length) {
+          updatePipelineProcess(processId, {
+            stages: status.stages.map((s) => ({
+              name: s.name,
+              status: s.status as "running" | "complete" | "error" | "initializing",
+              message: s.message,
+            })),
+          });
+        }
+
+        // Add new logs
+        if (status.logs && status.logs.length > lastLogCount) {
+          status.logs.slice(lastLogCount).forEach((log) => {
+            const type = log.includes('✓') || log.includes('complete') ? 'success' :
+                         log.includes('Error') || log.includes('failed') ? 'error' : 'info';
+            addProcessLog(processId, log, type);
+          });
+          lastLogCount = status.logs.length;
+        }
+
+        if (status.status === 'complete') {
+          addProcessLog(processId, 'Reference images complete!', 'success');
+          updatePipelineProcess(processId, {
+            status: 'complete',
+            progress: 1,
+            endTime: new Date(),
+          });
+          setIsConfirming(false);
+          setIsComplete(true);
+          toast.success('References Complete', 'All reference images generated');
+          if (onConfirmComplete) onConfirmComplete();
+        } else if (status.status === 'error') {
+          addProcessLog(processId, 'Reference generation failed', 'error');
+          updatePipelineProcess(processId, {
+            status: 'error',
+            endTime: new Date(),
+          });
+          setIsConfirming(false);
+          setIsComplete(true);
+          toast.error('References Failed', 'Some reference images could not be generated');
+          if (onConfirmComplete) onConfirmComplete();
+        } else {
+          pollTimeoutRef.current = setTimeout(poll, 2000);
+        }
+      } catch {
+        updatePipelineProcess(processId, { status: 'error', endTime: new Date() });
+        setIsConfirming(false);
+        setIsComplete(true);
+        if (onConfirmComplete) onConfirmComplete();
       }
     };
 
