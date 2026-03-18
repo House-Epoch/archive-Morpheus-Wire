@@ -150,6 +150,13 @@ export class PointEngine {
       }
       if (location) {
         this.db.storeFrameComponent(pid, 'signals', `location: ${location}`, { ordinal: 1 });
+        // Resolve location entity and set locationId on the point
+        const allEntities = this.db.getEntities(sourceId);
+        const locLower = location.toLowerCase();
+        const locEntity = allEntities.find(e => e.entity_name.toLowerCase() === locLower);
+        if (locEntity) {
+          this.db.updateLocationId(pid, locEntity.entity_id);
+        }
       }
     }
 

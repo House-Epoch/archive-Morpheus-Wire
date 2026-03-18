@@ -97,9 +97,18 @@ export function getAncestorChain(
     }
   }
 
-  // Inherit location: first non-null walking up from child
+  // Inherit location: check locationId first, then fall back to signals
   let inheritedLocation = '';
   for (const p of bottomUp) {
+    // Prefer the structured locationId FK over signal text parsing
+    if (p.location_id != null) {
+      const locEntities = db.getEntities(p.source_id);
+      const locEntity = locEntities.find(e => e.entity_id === p.location_id);
+      if (locEntity) {
+        inheritedLocation = locEntity.entity_name;
+        break;
+      }
+    }
     const loc = extractSignalValue(p, db, 'location');
     if (loc) {
       inheritedLocation = loc;
@@ -259,29 +268,20 @@ function extractSignalValue(
 
 /**
  * Get glyph records for a single point, keyed by domain.
- * Uses the PointDB glyph chain (non-inherited) and re-keys by domain.
- *
- * Note: The existing PointDB.getPointGlyphChain returns string[] of glyph_ids.
- * For domain-keyed access we query via the DB's storePointGlyph/getPointGlyphChain
- * and reconstruct domain mapping from the flat list. Since the current DB
- * interface only returns glyph_id strings, we use the glyph_id as both key
- * and value when domain info is not available, preserving the glyph chain
- * semantics while enabling override behavior.
+ * Uses PointDB.getPointGlyphsWithDomain to return Record<domain, glyphId>
+ * so that ancestor chain merging correctly overrides per domain.
  */
 function getOwnGlyphs(
   pointId: number,
   db: PointDB,
 ): Record<string, string> {
-  const glyphs = db.getPointGlyphChain(pointId, false);
+  const glyphs = db.getPointGlyphsWithDomain(pointId);
   const result: Record<string, string> = {};
 
-  // Each glyph_id is stored with a domain via storePointGlyph.
-  // The flat getPointGlyphChain only returns glyph_ids.
-  // We use the glyph_id as the domain key for override semantics.
-  // When domain info matters, callers should use getPointGlyphChainMerged
-  // which accumulates across the hierarchy.
-  for (const glyphId of glyphs) {
-    result[glyphId] = glyphId;
+  for (const { glyph_id, glyph_domain } of glyphs) {
+    if (glyph_domain) {
+      result[glyph_domain] = glyph_id;
+    }
   }
 
   return result;

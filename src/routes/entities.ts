@@ -11,7 +11,6 @@ import {
   entityRelationships,
   entityImages,
   pointEntityPresence,
-  pointCharacters,
   narrativeThreads,
   threadPoints,
   points,
@@ -222,21 +221,13 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       if (f.fieldName && f.fieldValue) fieldsRecord[f.fieldName] = f.fieldValue;
     }
 
-    // Gather point IDs from both presence systems
-    const [presencePoints, charPoints] = await Promise.all([
-      db
-        .select({ pointId: pointEntityPresence.pointId })
-        .from(pointEntityPresence)
-        .where(eq(pointEntityPresence.entityId, id)),
-      db
-        .select({ pointId: pointCharacters.pointId })
-        .from(pointCharacters)
-        .where(eq(pointCharacters.entityId, id)),
-    ]);
+    // Gather point IDs from pointEntityPresence
+    const presencePoints = await db
+      .select({ pointId: pointEntityPresence.pointId })
+      .from(pointEntityPresence)
+      .where(eq(pointEntityPresence.entityId, id));
 
-    const allPointIds = [
-      ...new Set([...presencePoints.map((r) => r.pointId), ...charPoints.map((r) => r.pointId)]),
-    ];
+    const allPointIds = presencePoints.map((r) => r.pointId);
 
     // Distinct narrative threads that include any of those points
     let threadRows: {
@@ -334,19 +325,12 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
         if (f.fieldName && f.fieldValue) currentFieldsMap[f.fieldName] = f.fieldValue;
       }
 
-      // 3. Point summaries where this entity appears (via both presence systems)
-      const [presenceRows, charRows] = await Promise.all([
-        db.select({ pointId: pointEntityPresence.pointId })
-          .from(pointEntityPresence)
-          .where(eq(pointEntityPresence.entityId, id)),
-        db.select({ pointId: pointCharacters.pointId })
-          .from(pointCharacters)
-          .where(eq(pointCharacters.entityId, id)),
-      ]);
-      const pointIds = [...new Set([
-        ...presenceRows.map(r => r.pointId),
-        ...charRows.map(r => r.pointId),
-      ])];
+      // 3. Point summaries where this entity appears
+      const presenceRows = await db
+        .select({ pointId: pointEntityPresence.pointId })
+        .from(pointEntityPresence)
+        .where(eq(pointEntityPresence.entityId, id));
+      const pointIds = presenceRows.map(r => r.pointId);
 
       let pointSummaries: { title: string | null; summary: string | null; prose: string | null }[] = [];
       if (pointIds.length > 0) {

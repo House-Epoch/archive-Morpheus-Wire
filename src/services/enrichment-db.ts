@@ -388,6 +388,12 @@ export class EnrichmentDB {
     return result;
   }
 
+  getPointGlyphsWithDomain(pointId: number): Array<{ glyph_id: string; glyph_domain: string }> {
+    return this.db
+      .prepare('SELECT glyph_id, glyph_domain FROM point_glyphs WHERE point_id = ? ORDER BY id')
+      .all(pointId) as Array<{ glyph_id: string; glyph_domain: string }>;
+  }
+
   addPointGlyph(pointId: number, glyphId: string, glyphDomain?: string, sourceField?: string): void {
     this.db
       .prepare(

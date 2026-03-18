@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { db } from '../db/index.js';
 import {
   points,
-  pointCharacters,
   pointGlyphs,
   frameComponents,
   pointEntityPresence,
@@ -105,7 +104,7 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       .where(and(...conditions))
       .orderBy(asc(points.ordinal));
 
-    // Batch-fetch entity presence for all returned points (prefer pointEntityPresence, fallback to pointCharacters)
+    // Batch-fetch entity presence for all returned points
     const pointIds = sourcePoints.map((p) => p.id);
 
     let presenceRows: Array<{ pointId: string; entityId: string; name: string; entityType: string; role: string | null }> = [];
@@ -121,22 +120,6 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
         .from(pointEntityPresence)
         .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
         .where(inArray(pointEntityPresence.pointId, pointIds));
-
-      // Fallback to pointCharacters if no presence rows
-      if (presenceRows.length === 0) {
-        const charRows = await db
-          .select({
-            pointId: pointCharacters.pointId,
-            entityId: pointCharacters.entityId,
-            name: entities.name,
-            entityType: entities.entityType,
-            role: pointCharacters.role,
-          })
-          .from(pointCharacters)
-          .innerJoin(entities, eq(pointCharacters.entityId, entities.id))
-          .where(inArray(pointCharacters.pointId, pointIds));
-        presenceRows = charRows as typeof presenceRows;
-      }
     }
 
     // Deduplicate by (pointId, entityId) and group by point
@@ -191,7 +174,6 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
     const allIds = [...scenes.map((s) => s.id), ...beats.map((b) => b.id)];
     let presenceRows: Array<{ pointId: string; entityId: string; name: string; entityType: string; role: string | null }> = [];
     if (allIds.length > 0) {
-      // Primary: modern pointEntityPresence table
       presenceRows = await db
         .select({
           pointId: pointEntityPresence.pointId,
@@ -203,29 +185,6 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
         .from(pointEntityPresence)
         .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
         .where(inArray(pointEntityPresence.pointId, allIds));
-
-      // Fallback: also query legacy pointCharacters and merge any missing entries
-      const charRows = await db
-        .select({
-          pointId: pointCharacters.pointId,
-          entityId: pointCharacters.entityId,
-          name: entities.name,
-          entityType: entities.entityType,
-          role: pointCharacters.role,
-        })
-        .from(pointCharacters)
-        .innerJoin(entities, eq(pointCharacters.entityId, entities.id))
-        .where(inArray(pointCharacters.pointId, allIds));
-
-      // Merge: add legacy rows not already covered by modern table
-      const seenKeys = new Set(presenceRows.map(r => `${r.pointId}:${r.entityId}`));
-      for (const row of charRows) {
-        const key = `${row.pointId}:${row.entityId}`;
-        if (!seenKeys.has(key)) {
-          presenceRows.push(row as typeof presenceRows[0]);
-          seenKeys.add(key);
-        }
-      }
     }
 
     // Deduplicate by (pointId, entityId)
@@ -391,8 +350,7 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ success: false, error: 'Point not found' });
     }
 
-    const [characters, glyphs, components, presenceRows] = await Promise.all([
-      db.select().from(pointCharacters).where(eq(pointCharacters.pointId, id)),
+    const [glyphs, components, presenceRows] = await Promise.all([
       db.select().from(pointGlyphs).where(eq(pointGlyphs.pointId, id)),
       db
         .select()
@@ -437,7 +395,6 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       success: true,
       data: {
         ...point,
-        characters,
         glyphs,
         frameComponents: componentsWithSpeakers,
         entityPresence: presenceRows as PointEntityPresence[],
@@ -467,8 +424,8 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ success: false, error: 'Point not found' });
     }
 
-    // Entities: prefer pointEntityPresence, fallback to pointCharacters
-    const presenceRows = await db
+    // Entities from pointEntityPresence
+    const entityList = await db
       .select({
         entityId: pointEntityPresence.entityId,
         name: entities.name,
@@ -478,22 +435,6 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       .from(pointEntityPresence)
       .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
       .where(eq(pointEntityPresence.pointId, id));
-
-    let entityList: { entityId: string; name: string; entityType: string; role: string | null }[];
-    if (presenceRows.length > 0) {
-      entityList = presenceRows;
-    } else {
-      entityList = await db
-        .select({
-          entityId: pointCharacters.entityId,
-          name: entities.name,
-          entityType: entities.entityType,
-          role: pointCharacters.role,
-        })
-        .from(pointCharacters)
-        .innerJoin(entities, eq(pointCharacters.entityId, entities.id))
-        .where(eq(pointCharacters.pointId, id));
-    }
 
     // Narrative threads that include this point via threadPoints
     const threadRows = await db

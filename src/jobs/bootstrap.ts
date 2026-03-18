@@ -31,7 +31,6 @@ import {
   entityGlyphs,
   entityImages,
   points,
-  pointCharacters,
   pointEntityPresence,
   frameComponents,
   pointGlyphs,
@@ -42,6 +41,7 @@ import {
 import type { BootstrapStage } from '../types/index.js';
 import { runAftereffects } from './aftereffects.js';
 import { PipelineLogger } from '../lib/pipeline-logger.js';
+import { createTag } from '../lib/tags.js';
 import { chat as grokChat } from '../api/grok.js';
 
 // Pre-processing imports
@@ -477,6 +477,8 @@ async function stageExtractEntities(
 
     const fe = fastByName.get(scored.name);
 
+    const tag = createTag(entityType, scored.name);
+
     const insertQuery = db
       .insert(entities)
       .values({
@@ -486,6 +488,7 @@ async function stageExtractEntities(
         mentionCount: scored.mentionCount,
         confidence: scored.confidence,
         isNoise: false,
+        tag,
       });
     const [inserted] = additiveOnly
       ? await insertQuery.onConflictDoNothing().returning({ id: entities.id })
@@ -496,6 +499,7 @@ async function stageExtractEntities(
             mentionCount: sql`EXCLUDED.mention_count`,
             confidence: sql`EXCLUDED.confidence`,
             isNoise: sql`EXCLUDED.is_noise`,
+            tag: sql`EXCLUDED.tag`,
           },
         }).returning({ id: entities.id });
 
@@ -746,7 +750,6 @@ export async function stageExtractPoints(
   const existingPts = await db.select({ id: points.id }).from(points).where(eq(points.sourceId, sourceId));
   if (existingPts.length > 0) {
     const ptIds = existingPts.map(p => p.id);
-    await db.delete(pointCharacters).where(inArray(pointCharacters.pointId, ptIds));
     await db.delete(pointGlyphs).where(inArray(pointGlyphs.pointId, ptIds));
     await db.delete(frameComponents).where(inArray(frameComponents.framePointId, ptIds));
     await db.delete(points).where(eq(points.sourceId, sourceId));
@@ -800,6 +803,9 @@ export async function stageExtractPoints(
     const sceneTitle = scene.scene_heading || `Scene ${scene.scene_number}`;
     const breadcrumb = `/Project Root/${sceneTitle}`;
 
+    // Resolve location entity for this scene (used for locationId FK)
+    const sceneLocId = scene.location ? findEntityId(entityNameToId, scene.location) : null;
+
     const [scenePoint] = await db
       .insert(points)
       .values({
@@ -812,6 +818,7 @@ export async function stageExtractPoints(
         summary: scene.action_description.slice(0, 500),
         prose: scene.raw_text?.slice(0, 2000),
         ordinal: i,
+        locationId: sceneLocId ?? null,
         breadcrumb,
       })
       .onConflictDoUpdate({
@@ -824,6 +831,7 @@ export async function stageExtractPoints(
           summary: sql`EXCLUDED.summary`,
           prose: sql`EXCLUDED.prose`,
           ordinal: sql`EXCLUDED.ordinal`,
+          locationId: sql`EXCLUDED.location_id`,
         },
       })
       .returning();
@@ -843,18 +851,13 @@ export async function stageExtractPoints(
     for (const charName of scene.characters_present) {
       const entId = findEntityId(entityNameToId, charName);
       if (entId) {
-        await db.insert(pointCharacters).values({
-          pointId: scenePoint.id,
-          entityId: entId,
-          characterName: charName,
-        }).onConflictDoNothing();
-
         const entityRecord = entityRecords.find(e => e.id === entId);
         const entityType = (entityRecord?.entityType ?? 'character') as 'character' | 'location' | 'faction' | 'prop' | 'world';
         await db.insert(pointEntityPresence).values({
           pointId: scenePoint.id,
           entityId: entId,
           entityType,
+          characterName: charName,
           origin: 'pipeline',
         }).onConflictDoNothing();
       }
@@ -970,20 +973,11 @@ export async function stageExtractPoints(
         const entityRecord = entityRecords.find(e => e.id === entId);
         const entityType = (entityRecord?.entityType ?? 'character') as 'character' | 'location' | 'faction' | 'prop' | 'world';
 
-        // Legacy table — characters only (point_characters is character-specific)
-        if (entityType === 'character') {
-          await db.insert(pointCharacters).values({
-            pointId: beatPoint.id,
-            entityId: entId,
-            characterName: name,
-          }).onConflictDoNothing();
-        }
-
-        // Modern entity presence table — all entity types
         await db.insert(pointEntityPresence).values({
           pointId: beatPoint.id,
           entityId: entId,
           entityType,
+          characterName: entityType === 'character' ? name : undefined,
           origin: 'pipeline',
         }).onConflictDoNothing();
       }
@@ -1016,12 +1010,8 @@ export async function stageExtractPoints(
               pointId: beatPoint.id,
               entityId: charId,
               entityType: 'character',
-              origin: 'pipeline',
-            }).onConflictDoNothing();
-            await db.insert(pointCharacters).values({
-              pointId: beatPoint.id,
-              entityId: charId,
               characterName: charName,
+              origin: 'pipeline',
             }).onConflictDoNothing();
           }
         }
@@ -1697,8 +1687,7 @@ export async function stageThreading(
   }
 
   // ── Determine character → scene presence from DB (locked entities + points) ──
-  // Primary: pointEntityPresence links entities directly to points.
-  // Fallback: pointCharacters (older pipeline runs).
+  // Uses pointEntityPresence exclusively (pointCharacters is deprecated).
   // This avoids re-parsing source text and honours user-curated entity state.
   const charEntities = entityRecords.filter((e) => e.entityType === 'character');
   const scenePointIds = scenePoints.map((p) => p.id);
@@ -1707,7 +1696,6 @@ export async function stageThreading(
   const charScenePresence = new Map<string, Set<string>>(); // entityName → Set<scenePointId>
 
   if (scenePointIds.length > 0) {
-    // Try pointEntityPresence first
     const presenceRows = await db
       .select({
         pointId: pointEntityPresence.pointId,
@@ -1725,24 +1713,6 @@ export async function stageThreading(
         charScenePresence.get(name)!.add(row.pointId);
       }
       logger.info('threading', `Loaded ${presenceRows.length} entity-point links from pointEntityPresence`);
-    } else {
-      // Fallback to pointCharacters
-      const charRows = await db
-        .select({
-          pointId: pointCharacters.pointId,
-          entityId: pointCharacters.entityId,
-        })
-        .from(pointCharacters)
-        .where(inArray(pointCharacters.pointId, scenePointIds));
-
-      const entityIdToName = new Map(charEntities.map((e) => [e.id, e.name]));
-      for (const row of charRows) {
-        const name = entityIdToName.get(row.entityId);
-        if (!name) continue;
-        if (!charScenePresence.has(name)) charScenePresence.set(name, new Set());
-        charScenePresence.get(name)!.add(row.pointId);
-      }
-      logger.info('threading', `Loaded ${charRows.length} entity-point links from pointCharacters (fallback)`);
     }
   }
 
@@ -2937,7 +2907,8 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
           case 'points': {
             // Wipe all existing points and related records for this source.
             // IMPORTANT: deleting points cascade-deletes ALL pointEntityPresence rows.
-            // We save origin='user' records (keyed by breadcrumb) and restore them
+            // We save origin='user' records keyed by a stable composite key
+            // (pointClass|coarseLevel|grainLevel|ordinal) and restore them
             // after re-extraction so user-curated entity presence survives the wipe.
             const existingPoints = await db
               .select({ id: points.id })
@@ -2948,19 +2919,24 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
               entityId: string;
               entityType: string;
               role: string | null;
-              breadcrumb: string | null;
+              compositeKey: string;
             }> = [];
 
             if (existingPoints.length > 0) {
               const pointIds = existingPoints.map((p) => p.id);
 
-              // ── Save user-curated presence records keyed by point breadcrumb ──
-              savedUserPresence = await db
+              // ── Save user-curated presence records keyed by stable composite key ──
+              // Composite: pointClass|coarseLevel|grainLevel|ordinal
+              // Deterministic across re-extractions (breadcrumbs can change with titles).
+              const rawSaved = await db
                 .select({
                   entityId: pointEntityPresence.entityId,
                   entityType: pointEntityPresence.entityType,
                   role: pointEntityPresence.role,
-                  breadcrumb: points.breadcrumb,
+                  pointClass: points.pointClass,
+                  coarseLevel: points.coarseLevel,
+                  grainLevel: points.grainLevel,
+                  ordinal: points.ordinal,
                 })
                 .from(pointEntityPresence)
                 .innerJoin(points, eq(pointEntityPresence.pointId, points.id))
@@ -2970,8 +2946,13 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
                     eq(pointEntityPresence.origin, 'user'),
                   ),
                 );
+              savedUserPresence = rawSaved.map((r) => ({
+                entityId: r.entityId,
+                entityType: r.entityType,
+                role: r.role,
+                compositeKey: `${r.pointClass}|${r.coarseLevel ?? ''}|${r.grainLevel ?? ''}|${r.ordinal ?? ''}`,
+              }));
 
-              await db.delete(pointCharacters).where(inArray(pointCharacters.pointId, pointIds));
               await db.delete(pointGlyphs).where(inArray(pointGlyphs.pointId, pointIds));
               await db.delete(frameComponents).where(inArray(frameComponents.framePointId, pointIds));
               await db.delete(points).where(eq(points.sourceId, sourceId));
@@ -2984,21 +2965,27 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
             const entityRecords = await loadEntitiesForSource(sourceId);
             await stageExtractPoints(sourceId, s, entityRecords, logger);
 
-            // ── Restore user-curated presence records ───────────────────────────
+            // ── Restore user-curated presence records via composite key ─────────
             if (savedUserPresence.length > 0) {
               const newPointRows = await db
-                .select({ id: points.id, breadcrumb: points.breadcrumb })
+                .select({
+                  id: points.id,
+                  pointClass: points.pointClass,
+                  coarseLevel: points.coarseLevel,
+                  grainLevel: points.grainLevel,
+                  ordinal: points.ordinal,
+                })
                 .from(points)
                 .where(eq(points.sourceId, sourceId));
-              const breadcrumbToPointId = new Map(
-                newPointRows
-                  .filter((p) => p.breadcrumb != null)
-                  .map((p) => [p.breadcrumb!, p.id]),
+              const compositeToPointId = new Map(
+                newPointRows.map((p) => [
+                  `${p.pointClass}|${p.coarseLevel ?? ''}|${p.grainLevel ?? ''}|${p.ordinal ?? ''}`,
+                  p.id,
+                ]),
               );
               let restoredCount = 0;
               for (const saved of savedUserPresence) {
-                if (!saved.breadcrumb) continue;
-                const newPointId = breadcrumbToPointId.get(saved.breadcrumb);
+                const newPointId = compositeToPointId.get(saved.compositeKey);
                 if (newPointId) {
                   await db
                     .insert(pointEntityPresence)
@@ -3029,7 +3016,7 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
             if (deletedThreads.length > 0) {
               logger.info('threading', `Wiped ${deletedThreads.length} existing narrative threads (thread_points cascade-deleted)`);
             }
-            // DB-driven: uses locked entities + existing points + pointEntityPresence/pointCharacters.
+            // DB-driven: uses locked entities + existing points + pointEntityPresence.
             // No source re-ingest — entities and points are treated as committed truth.
             const entityRecords = await loadEntitiesForSource(sourceId);
             const pointRecords = await loadPointsForSource(sourceId);

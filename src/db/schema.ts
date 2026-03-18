@@ -165,6 +165,7 @@ export const entities = pgTable('entities', {
   isNoise: boolean('is_noise').default(false),
   voiceDescription: text('voice_description'),
   elevenLabsVoiceId: varchar('eleven_labs_voice_id', { length: 255 }),
+  tag: varchar('tag', { length: 255 }).unique(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   unique('entities_source_name_unique').on(table.sourceId, table.name),
@@ -274,12 +275,16 @@ export const points = pgTable('points', {
   // CP2/CP1 coarse points: first and last GP1 (scene) ordinal in this container's range
   startOrdinal: integer('start_ordinal'),
   endOrdinal: integer('end_ordinal'),
+  locationId: uuid('location_id').references(() => entities.id, { onDelete: 'set null' }),
   breadcrumb: text('breadcrumb'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   unique('points_source_breadcrumb_unique').on(table.sourceId, table.breadcrumb),
 ]);
 
+/**
+ * @deprecated Use pointEntityPresence instead. Kept for migration safety — do not insert new rows.
+ */
 export const pointCharacters = pgTable('point_characters', {
   id: uuid('id').primaryKey().defaultRandom(),
   pointId: uuid('point_id')
@@ -343,6 +348,7 @@ export const pointEntityPresence = pgTable('point_entity_presence', {
     .references(() => entities.id, { onDelete: 'cascade' }),
   entityType: entityTypeEnum('entity_type').notNull(),
   role: varchar('role', { length: 255 }),
+  characterName: varchar('character_name', { length: 255 }),
   // 'pipeline' = auto-detected by pipeline; 'user' = manually curated by user.
   // The delete-stale sweep in handleRerun() scopes to origin='pipeline' only;
   // user-curated records are saved before the wipe and restored after.
