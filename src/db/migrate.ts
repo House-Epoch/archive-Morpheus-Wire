@@ -20,7 +20,6 @@ async function runMigrations() {
   console.log('Migrations complete.');
 
   await migrationClient.end();
-  process.exit(0);
 }
 
 runMigrations().catch((err) => {
