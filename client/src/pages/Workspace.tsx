@@ -9,7 +9,7 @@ import {
   CheckCircle2,
   XCircle,
   Send,
-  Paperclip,
+  // Paperclip,
   History,
   RotateCcw,
   Eye,
@@ -57,8 +57,8 @@ import {
   getJobEntities,
   getBeatShots,
   getSceneBeats,
-  getTableRead,
-  type TableReadLine,
+  // getTableRead,
+  // type TableReadLine,
   type BeatShot,
   type Source,
   type Entity,
@@ -72,7 +72,7 @@ import {
   type ProjectType,
   type PointDetail,
   type ExtractedEntity,
-  type EntityImage,
+  // type EntityImage,
   uploadEntityImage,
   generateEntityPortrait,
   enrichEntity,
@@ -82,7 +82,7 @@ import {
   getEntitySampleDialogue,
   generateDialogueAudio,
   type EntityVoiceStatus,
-  type GenerateImageResult,
+  // type GenerateImageResult,
 } from '../lib/api'
 import {
   BarChart,
@@ -1198,7 +1198,7 @@ export default function Workspace() {
                     cardLabel={labels.gp2}
                     emptyLabel={`No ${labels.gp2.toLowerCase()}s yet`}
                     onDrillDown={drillIntoProse}
-                    onViewScript={() => drillIntoProse({ id: '__full__', title: null, summary: null, ordinal: null, coarseLevel: null, grainLevel: 2, parentId: scope.scenePoint?.id ?? null, pointClass: 'grain', pointType: 'beat', breadcrumb: null })}
+                    onViewScript={() => drillIntoProse({ id: '__full__', title: null, summary: null, prose: null, ordinal: null, coarseLevel: null, grainLevel: 2, parentId: scope.scenePoint?.id ?? null, pointClass: 'grain', pointType: 'beat', breadcrumb: null })}
                     sourceId={sources[0]?.id}
                     parentPointId={scope.scenePoint?.id ?? null}
                     pointType="beat"
@@ -2987,11 +2987,11 @@ function WorldView({
             <EntityDetail
               entity={selectedEntity}
               threads={threads}
-              onRefresh={() => getEntity(selectedEntity.id).then((fresh) => {
-                setSelectedEntityDetail(fresh)
-                // Also update in the entities list so thumbnails/cards stay current
-                setEntities((prev) => prev.map((e) => e.id === fresh.id ? { ...e, images: fresh.images } : e))
-              }).catch(() => {})}
+              onRefresh={() => {
+                // Re-select the entity to trigger a fresh fetch
+                setSelectedEntityId(null)
+                setTimeout(() => setSelectedEntityId(selectedEntity.id), 0)
+              }}
             />
           ) : entities.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 text-center">

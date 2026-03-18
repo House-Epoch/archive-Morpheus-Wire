@@ -1,12 +1,14 @@
 import 'dotenv/config';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import jwt from '@fastify/jwt';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import postgres from 'postgres';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { migrate } from 'drizzle-orm/postgres-js/migrator';
 
 import { authRoutes } from './routes/auth.js';
 import { projectRoutes } from './routes/projects.js';
@@ -33,7 +35,23 @@ import { ensureBuckets } from './services/image-storage.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+async function runMigrations() {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    console.warn('DATABASE_URL not set, skipping migrations');
+    return;
+  }
+  const migrationClient = postgres(connectionString, { max: 1 });
+  const migrationDb = drizzle(migrationClient);
+  console.log('Running migrations...');
+  await migrate(migrationDb, { migrationsFolder: './drizzle' });
+  console.log('Migrations complete.');
+  await migrationClient.end();
+}
+
 async function main() {
+  await runMigrations();
+
   const app = Fastify({
     logger: {
       level: process.env.LOG_LEVEL || 'info',
@@ -46,14 +64,13 @@ async function main() {
 
   // --- Plugins ---
 
-  await app.register(cors, {
-    origin: true,
-    credentials: true,
-  });
+  const allowedOrigins = process.env.FRONTEND_URL
+    ? process.env.FRONTEND_URL.split(',').map((u) => u.trim())
+    : true; // allow all in dev when FRONTEND_URL is not set
 
-  await app.register(jwt, {
-    secret: process.env.JWT_SECRET || 'dev-secret-change-me',
-    sign: { expiresIn: '7d' },
+  await app.register(cors, {
+    origin: allowedOrigins,
+    credentials: true,
   });
 
   await app.register(multipart, {

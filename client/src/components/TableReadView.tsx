@@ -732,7 +732,7 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
                           <div className="w-8 flex-shrink-0 pt-1">
                             <button
                               onClick={() => playingLineId === line.id ? stopPlayback() : playLine(line.id)}
-                              disabled={line.speakerEntity && !characterVoices.get(line.speakerEntity.id)?.hasVoice}
+                              disabled={!!(line.speakerEntity && !characterVoices.get(line.speakerEntity.id)?.hasVoice)}
                               className={`w-6 h-6 rounded-full flex items-center justify-center transition-all ${
                                 playingLineId === line.id
                                   ? 'bg-green-500 text-black'

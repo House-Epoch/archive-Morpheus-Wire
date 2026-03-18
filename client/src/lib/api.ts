@@ -2,6 +2,31 @@ export { getScopeLabels } from './scope-labels'
 
 const BASE = '/api'
 
+/** Try to refresh the Supabase access token using the stored refresh token. */
+async function tryRefreshToken(): Promise<string | null> {
+  const refreshToken = localStorage.getItem('refreshToken')
+  if (!refreshToken) return null
+
+  try {
+    const res = await fetch(`${BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    })
+    if (!res.ok) return null
+    const body = await res.json()
+    const data = body.data ?? body
+    if (data.token) {
+      localStorage.setItem('token', data.token)
+      if (data.refreshToken) localStorage.setItem('refreshToken', data.refreshToken)
+      return data.token as string
+    }
+  } catch {
+    // refresh failed — force re-login
+  }
+  return null
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = localStorage.getItem('token')
   const headers: Record<string, string> = {
@@ -11,7 +36,23 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }
-  const res = await fetch(`${BASE}${path}`, { ...options, headers })
+  let res = await fetch(`${BASE}${path}`, { ...options, headers })
+
+  // If 401, try refreshing the token once
+  if (res.status === 401 && token) {
+    const newToken = await tryRefreshToken()
+    if (newToken) {
+      headers['Authorization'] = `Bearer ${newToken}`
+      res = await fetch(`${BASE}${path}`, { ...options, headers })
+    } else {
+      // Refresh failed — clear tokens and redirect to login
+      localStorage.removeItem('token')
+      localStorage.removeItem('refreshToken')
+      window.location.href = '/login'
+      throw new Error('Session expired')
+    }
+  }
+
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     throw new Error(body.error || `Request failed: ${res.status}`)
@@ -23,17 +64,23 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 // Auth
 export function register(name: string, email: string, password: string) {
-  return request<{ token: string; user: { id: string; name: string; email: string } }>(
+  return request<{ token: string; refreshToken: string; user: { id: string; name: string; email: string } }>(
     '/auth/register',
     { method: 'POST', body: JSON.stringify({ name, email, password }) },
   )
 }
 
 export function login(email: string, password: string) {
-  return request<{ token: string; user: { id: string; name: string; email: string } }>(
+  return request<{ token: string; refreshToken: string; user: { id: string; name: string; email: string } }>(
     '/auth/login',
     { method: 'POST', body: JSON.stringify({ email, password }) },
   )
+}
+
+export function logout() {
+  localStorage.removeItem('token')
+  localStorage.removeItem('refreshToken')
+  window.location.href = '/login'
 }
 
 // Projects

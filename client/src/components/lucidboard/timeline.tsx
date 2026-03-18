@@ -555,7 +555,7 @@ export function Timeline({ config, projectId, sourceId }: TimelineProps) {
 
   // Track whether the user is manually scrolling/browsing the timeline
   const userScrollingRef = useRef(false);
-  const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
+  const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;

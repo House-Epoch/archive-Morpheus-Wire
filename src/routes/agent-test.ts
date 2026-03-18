@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import { eq, and, inArray } from 'drizzle-orm';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +16,7 @@ import {
   entityGlyphs,
 } from '../db/schema.js';
 import { getBootstrapQueue } from '../jobs/queue.js';
+import { supabase } from '../services/supabase.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -24,29 +24,6 @@ const __dirname = dirname(__filename);
 const TEST_USER_EMAIL = 'agent-test@lucidlines.internal';
 const TEST_USER_PASSWORD = 'test-agent-pw-1234';
 const TEST_USER_NAME = 'Agent Test User';
-
-function hashPassword(password: string, salt: string): string {
-  return createHash('sha256').update(password + salt).digest('hex');
-}
-
-function createPasswordHash(password: string): string {
-  const salt = randomBytes(16).toString('hex');
-  const hash = hashPassword(password, salt);
-  return `${salt}:${hash}`;
-}
-
-function verifyPassword(password: string, stored: string): boolean {
-  const [salt, hash] = stored.split(':');
-  if (!salt || !hash) return false;
-  const candidate = hashPassword(password, salt);
-  const hashBuffer = Buffer.from(hash, 'hex');
-  const candidateBuffer = Buffer.from(candidate, 'hex');
-  if (hashBuffer.length !== candidateBuffer.length) return false;
-  return timingSafeEqual(hashBuffer, candidateBuffer);
-}
-
-// Suppress unused warning — verifyPassword kept for completeness
-void verifyPassword;
 
 let testScriptCache: string | null = null;
 
@@ -62,23 +39,40 @@ function getTestScript(): string {
   }
 }
 
-async function getOrCreateTestUser(app: FastifyInstance) {
-  let [user] = await db
-    .select()
-    .from(users)
-    .where(eq(users.email, TEST_USER_EMAIL))
-    .limit(1);
+async function getOrCreateTestUser(_app: FastifyInstance) {
+  // Try signing in first, create if doesn't exist
+  let session: { access_token: string } | null = null;
 
+  const { data: signInData } = await supabase.auth.signInWithPassword({
+    email: TEST_USER_EMAIL,
+    password: TEST_USER_PASSWORD,
+  });
+
+  if (signInData?.session) {
+    session = signInData.session;
+  } else {
+    const { data: signUpData, error } = await supabase.auth.signUp({
+      email: TEST_USER_EMAIL,
+      password: TEST_USER_PASSWORD,
+      options: { data: { name: TEST_USER_NAME } },
+    });
+    if (error || !signUpData.session) {
+      throw new Error(`Failed to create test user: ${error?.message ?? 'no session'}`);
+    }
+    session = signUpData.session;
+  }
+
+  // Upsert local user
+  const supabaseUserId = (await supabase.auth.getUser(session.access_token)).data.user!.id;
+  let [user] = await db.select().from(users).where(eq(users.id, supabaseUserId)).limit(1);
   if (!user) {
-    const passwordHash = createPasswordHash(TEST_USER_PASSWORD);
     [user] = await db
       .insert(users)
-      .values({ email: TEST_USER_EMAIL, passwordHash, name: TEST_USER_NAME })
+      .values({ id: supabaseUserId, email: TEST_USER_EMAIL, name: TEST_USER_NAME })
       .returning();
   }
 
-  const token = app.jwt.sign({ id: user.id, email: user.email });
-  return { user, token };
+  return { user, token: session.access_token };
 }
 
 export async function agentTestRoutes(app: FastifyInstance): Promise<void> {

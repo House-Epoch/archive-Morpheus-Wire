@@ -152,7 +152,7 @@ async function fetchGraphContext(
       .from(points)
       .where(and(
         eq(points.parentId, currentPoint.parentId),
-        eq(points.grainLevel, currentPoint.grainLevel),
+        eq(points.grainLevel, currentPoint.grainLevel!),
         eq(points.pointClass, 'grain')
       ))
       .orderBy(desc(points.ordinal))
@@ -172,7 +172,7 @@ async function fetchGraphContext(
       .from(points)
       .where(and(
         eq(points.parentId, currentPoint.parentId),
-        eq(points.grainLevel, currentPoint.grainLevel),
+        eq(points.grainLevel, currentPoint.grainLevel!),
         eq(points.pointClass, 'grain')
       ))
       .orderBy(asc(points.ordinal))

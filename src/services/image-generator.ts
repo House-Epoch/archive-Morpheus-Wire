@@ -32,7 +32,7 @@ import {
 import { callNanoBanana2, callReferenceModel, get_reference_model, type ReplicateResult } from './replicate.js';
 
 import { uploadEntityImage, uploadProjectCover, uploadReferenceImage } from './image-storage.js';
-import { entityImages, referenceImages } from '../db/schema.js';
+import { referenceImages } from '../db/schema.js';
 
 // ═══════════════════════════════════════════════════════════════════════
 // LEGEND LOADING — Core Legend PNG as base64 data URI
