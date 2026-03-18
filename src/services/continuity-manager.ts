@@ -527,3 +527,89 @@ export async function runContinuitySweep(
     },
   };
 }
+
+/**
+ * Analyze a single beat shot for continuity issues.
+ * Used for per-image async analysis in the detail panel.
+ */
+export async function runSingleBeatContinuity(
+  beatShotId: string,
+): Promise<BeatContinuityReport> {
+  // Load the beat shot
+  const [shot] = await db
+    .select({
+      shotId: beatShots.id,
+      pointId: beatShots.pointId,
+      imageUrl: beatShots.imageUrl,
+      prompt: beatShots.prompt,
+      sourceId: beatShots.sourceId,
+    })
+    .from(beatShots)
+    .where(eq(beatShots.id, beatShotId))
+    .limit(1);
+
+  if (!shot || !shot.imageUrl) {
+    throw new Error(`Beat shot ${beatShotId} not found or has no image`);
+  }
+
+  // Load point data
+  const [pt] = await db
+    .select({
+      id: points.id, title: points.title, prose: points.prose,
+      summary: points.summary, breadcrumb: points.breadcrumb,
+      ordinal: points.ordinal, parentId: points.parentId,
+    })
+    .from(points)
+    .where(eq(points.id, shot.pointId))
+    .limit(1);
+
+  if (!pt) throw new Error(`Point ${shot.pointId} not found`);
+
+  // Load entity presence
+  const presenceRows = await db
+    .select({
+      entityId: pointEntityPresence.entityId,
+      entityType: pointEntityPresence.entityType,
+    })
+    .from(pointEntityPresence)
+    .where(eq(pointEntityPresence.pointId, shot.pointId));
+
+  const entityIds = presenceRows.map(p => p.entityId);
+  let entityNames: string[] = [];
+
+  if (entityIds.length > 0) {
+    const entityRows = await db
+      .select({ id: entities.id, name: entities.name })
+      .from(entities)
+      .where(inArray(entities.id, entityIds));
+    entityNames = entityRows.map(e => e.name);
+  }
+
+  const beatText = pt.prose ?? pt.summary ?? pt.title ?? '';
+  const label = pt.breadcrumb ?? pt.title ?? 'Beat';
+
+  // Pass 1: Isaac describes the image
+  const descPrompt = 'Describe everything you see in this image in detail. Include all people, objects, setting, lighting, colors, clothing, text/signs, and any notable elements.';
+  console.log(`[ContinuityManager] Single-beat analysis: ${label}`);
+
+  const isaacDesc = await callIsaac(shot.imageUrl, descPrompt);
+
+  // Pass 2: Distance comparison
+  const isaacTokens = uniqueTokens(isaacDesc);
+  const beatTokens = uniqueTokens(beatText);
+  const distance = computeDistance(isaacTokens, beatTokens, entityNames);
+  const issues = buildIssuesFromDistance(distance, isaacDesc, beatText, entityNames);
+
+  return {
+    beatShotId: shot.shotId,
+    pointId: shot.pointId,
+    breadcrumb: pt.breadcrumb ?? '',
+    label,
+    imageUrl: shot.imageUrl,
+    isaacDescription: isaacDesc,
+    beatText: beatText.slice(0, 300),
+    issues,
+    score: distance.score,
+    matchRatio: distance.matchRatio,
+  };
+}

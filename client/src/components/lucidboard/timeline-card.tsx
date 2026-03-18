@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, memo, useCallback } from 'react';
 import { useLucidboard, cn, beatShotRequest } from '../../lib/lucidboard-store';
 import type { FormatConfig, TimelineCard, BeatShotDeleteResponse } from '../../lib/lucidboard-types';
-import { Loader2, AlertCircle, Trash2 } from 'lucide-react';
+import { Loader2, AlertCircle } from 'lucide-react';
 
 // Layout constants — preserved from Greenlight
 // px = sec × PX_PER_SECOND × zoom  (◈SBD-BRD layout requirement)
@@ -320,16 +320,7 @@ export const TimelineClip = memo(function TimelineClip({
           <span className="text-[9px] font-mono text-white/50">{activeSecs.toFixed(1)}s</span>
         </div>
 
-        {/* Delete button */}
-        {hovered && !isGenerating && (
-          <button
-            onClick={handleDelete}
-            className="absolute top-1 right-1 p-0.5 bg-red-600/80 rounded hover:bg-red-600 transition-colors z-10"
-            title="Delete beat shot"
-          >
-            <Trash2 className="h-2.5 w-2.5 text-white" />
-          </button>
-        )}
+        {/* Delete button removed — use undo/redo instead */}
       </div>
 
       {/* Trim handles */}

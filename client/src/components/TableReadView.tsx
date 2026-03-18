@@ -34,6 +34,7 @@ import {
   generateDialogueAudio,
   getEntityVoiceStatus,
   generateEntityVoice,
+  generateSceneBatchAudio,
   type TableReadLine,
   type EntityVoiceStatus,
 } from '../lib/api'
@@ -66,6 +67,7 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
   const [playingLineId, setPlayingLineId] = useState<string | null>(null)
   const [autoPlay, setAutoPlay] = useState(false)
   const [playbackSpeed, setPlaybackSpeed] = useState(1)
+  const [generatingScenes, setGeneratingScenes] = useState<Set<string>>(new Set())
   const [showSettings, setShowSettings] = useState(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const playQueueRef = useRef<string[]>([])
@@ -315,6 +317,38 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
     }
   }, [playLine])
 
+  // Generate all audio for a scene as a single batch
+  const handleGenerateSceneAudio = useCallback(async (sceneId: string) => {
+    if (sceneId === '__unassigned__') return
+    setGeneratingScenes(prev => new Set(prev).add(sceneId))
+    try {
+      const result = await generateSceneBatchAudio(sceneId)
+      logger.info('Scene batch audio generated', {
+        sceneId,
+        groupId: result.groupId,
+        segmentCount: result.segments.length,
+        errorCount: result.errors.length,
+      })
+
+      // Update lines with audio URLs from batch results
+      setLines(prev => prev.map(l => {
+        const seg = result.segments.find(s => s.frameComponentId === l.id)
+        if (seg) {
+          return { ...l, audioStatus: 'ready', audioUrl: seg.audioUrl }
+        }
+        return l
+      }))
+    } catch (err) {
+      logger.error('Scene batch generation failed', { error: err })
+    } finally {
+      setGeneratingScenes(prev => {
+        const next = new Set(prev)
+        next.delete(sceneId)
+        return next
+      })
+    }
+  }, [logger])
+
   // Group lines by scene
   const scenes = React.useMemo(() => {
     const grouped = new Map<string, { 
@@ -497,9 +531,24 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
                     </span>
                     <div className="flex-1 h-px bg-[#2a2a2a]" />
                   </div>
-                  {scene.sceneTitle && (
-                    <p className="text-center text-xs text-gray-500">{scene.sceneTitle}</p>
-                  )}
+                  <div className="flex items-center justify-center gap-3 mt-1">
+                    {scene.sceneTitle && (
+                      <p className="text-xs text-gray-500">{scene.sceneTitle}</p>
+                    )}
+                    {scene.sceneId !== '__unassigned__' && (
+                      <button
+                        onClick={() => handleGenerateSceneAudio(scene.sceneId)}
+                        disabled={generatingScenes.has(scene.sceneId)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] rounded border border-purple-500/25 text-purple-400 bg-purple-500/10 hover:bg-purple-500/20 transition-colors disabled:opacity-50"
+                      >
+                        {generatingScenes.has(scene.sceneId) ? (
+                          <><Loader2 className="w-3 h-3 animate-spin" /> Generating...</>
+                        ) : (
+                          <><Volume2 className="w-3 h-3" /> Generate Audio</>
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Lines */}
@@ -541,22 +590,38 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
 
                           {/* Content Column */}
                           <div className="flex-1">
-                            {/* Character Name */}
-                            <div className="flex items-center gap-3 mb-1">
-                              <p className={`text-xs font-bold tracking-[0.15em] uppercase ${
-                                playingLineId === line.id ? 'text-green-400' : 'text-gray-400'
+                            {/* Character Name + Entity Tag + Beat Pill */}
+                            <div className="flex items-center gap-2 mb-1 flex-wrap">
+                              {/* Sayer entity pill */}
+                              <span className={`inline-flex items-center gap-1 text-[11px] font-semibold tracking-wide uppercase px-2 py-0.5 rounded-md ${
+                                playingLineId === line.id
+                                  ? 'bg-green-500/20 text-green-400 border border-green-500/30'
+                                  : 'bg-purple-500/15 text-purple-300 border border-purple-500/25'
                               }`}>
                                 {line.speakerEntity?.name ?? line.speaker ?? 'UNKNOWN'}
-                              </p>
-                              
+                              </span>
+
                               {line.speakerEntity && (
                                 <VoiceBadge
                                   character={characterVoices.get(line.speakerEntity.id)}
                                   onGenerate={() => generateCharacterVoice(line.speakerEntity!.id)}
                                 />
                               )}
+
+                              {/* GP2 beat point pills */}
+                              {line.beats?.length > 0 && line.beats.map((beat) => (
+                                beat.title && (
+                                  <span
+                                    key={beat.id}
+                                    className="inline-flex items-center text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-medium"
+                                    title={`Beat ${(beat.ordinal ?? 0) + 1}`}
+                                  >
+                                    {beat.title}
+                                  </span>
+                                )
+                              ))}
                             </div>
-                            
+
                             {/* Dialogue Text */}
                             <p className={`text-[15px] leading-relaxed ${
                               playingLineId === line.id ? 'text-white' : 'text-gray-300'
@@ -569,9 +634,26 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
                         /* Action Line */
                         <div className="flex gap-4">
                           <div className="w-8 flex-shrink-0" />
-                          <p className="flex-1 text-[13px] text-gray-500 italic leading-relaxed">
-                            {line.content}
-                          </p>
+                          <div className="flex-1">
+                            {line.beats?.length > 0 && (
+                              <div className="flex items-center gap-1 flex-wrap mb-1">
+                                {line.beats.map((beat) => (
+                                  beat.title && (
+                                    <span
+                                      key={beat.id}
+                                      className="inline-flex items-center text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-medium"
+                                      title={`Beat ${(beat.ordinal ?? 0) + 1}`}
+                                    >
+                                      {beat.title}
+                                    </span>
+                                  )
+                                ))}
+                              </div>
+                            )}
+                            <p className="text-[13px] text-gray-500 italic leading-relaxed">
+                              {line.content}
+                            </p>
+                          </div>
                         </div>
                       )}
                     </div>

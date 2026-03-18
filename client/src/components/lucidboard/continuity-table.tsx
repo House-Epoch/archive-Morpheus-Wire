@@ -1,11 +1,11 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
-  useLucidboard,
+  useLucidboard, beatShotRequest,
   type ContinuityIssue, type BeatContinuityReport,
 } from '../../lib/lucidboard-store';
 import type { TimelineCard } from '../../lib/lucidboard-types';
 import {
-  AlertTriangle, Minus, Plus, Type, Eye, ScanEye,
+  AlertTriangle, Minus, Plus, Type, Eye, ScanEye, Loader2,
 } from 'lucide-react';
 
 // ── Edit check type styling (entity-selection-style pills) ──
@@ -40,16 +40,74 @@ interface ContinuityTableProps {
 }
 
 export function ContinuityTable({ card }: ContinuityTableProps) {
-  const { getContinuityResult } = useLucidboard();
+  const { getContinuityResult, setContinuityResult } = useLucidboard();
   const [activeTypes, setActiveTypes] = useState<Set<CheckType>>(new Set(ALL_CHECK_TYPES));
+  const [analyzing, setAnalyzing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Track which card IDs we've already analyzed to avoid re-triggering
+  const analyzedRef = useRef<Set<string>>(new Set());
 
   const result = getContinuityResult();
 
-  // Find report for this beat
+  // Find report for this beat (from the sweep result cache)
   const report: BeatContinuityReport | undefined = useMemo(() => {
     if (!result) return undefined;
     return result.reports.find(r => r.pointId === card.pointId);
   }, [result, card.pointId]);
+
+  // Auto-analyze this beat's image when selected (if no report exists yet)
+  const analyzeThisBeat = useCallback(async () => {
+    // Need a real card ID (not placeholder) and an image to analyze
+    if (!card.imageUrl || card.id.startsWith('placeholder-')) return;
+    if (analyzedRef.current.has(card.id)) return;
+    analyzedRef.current.add(card.id);
+
+    setAnalyzing(true);
+    setError(null);
+
+    try {
+      const beatReport = await beatShotRequest<BeatContinuityReport>(
+        `/beat-shots/${card.id}/continuity`,
+        { method: 'POST' },
+      );
+
+      // Merge into existing sweep result (or create a new one)
+      const existing = getContinuityResult();
+      if (existing) {
+        // Replace or append this beat's report
+        const filtered = existing.reports.filter(r => r.pointId !== card.pointId);
+        filtered.push(beatReport);
+        const allIssues = filtered.flatMap(r => r.issues);
+        setContinuityResult({
+          ...existing,
+          reports: filtered,
+          issues: allIssues,
+          analyzedFrames: filtered.length,
+          summary: buildSummary(filtered),
+        });
+      } else {
+        setContinuityResult({
+          sourceId: '',
+          totalFrames: 1,
+          analyzedFrames: 1,
+          issues: beatReport.issues,
+          reports: [beatReport],
+          summary: buildSummary([beatReport]),
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Analysis failed');
+    } finally {
+      setAnalyzing(false);
+    }
+  }, [card.id, card.pointId, card.imageUrl, getContinuityResult, setContinuityResult]);
+
+  // Auto-trigger analysis when card changes and has an image
+  useEffect(() => {
+    if (!report && card.imageUrl && !card.id.startsWith('placeholder-')) {
+      analyzeThisBeat();
+    }
+  }, [card.id]); // Only when card ID changes
 
   const toggleType = (type: CheckType) => {
     setActiveTypes(prev => {
@@ -140,23 +198,57 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
         </div>
       </div>
 
-      {/* No continuity data state */}
-      {!report && (
+      {/* Analyzing state */}
+      {analyzing && (
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center space-y-2">
+            <Loader2 className="h-6 w-6 mx-auto text-cyan-400 animate-spin" />
+            <p className="text-xs text-zinc-400">Analyzing frame with Isaac 0.1…</p>
+            <p className="text-[10px] text-zinc-600">Comparing image against beat text</p>
+          </div>
+        </div>
+      )}
+
+      {/* Error state */}
+      {error && !analyzing && (
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center space-y-2">
+            <ScanEye className="h-8 w-8 mx-auto text-red-500/50" />
+            <p className="text-xs text-red-400">{error}</p>
+            <button
+              onClick={() => { analyzedRef.current.delete(card.id); analyzeThisBeat(); }}
+              className="text-[10px] text-zinc-500 hover:text-cyan-400 underline"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* No image — can't analyze */}
+      {!report && !analyzing && !error && !card.imageUrl && (
         <div className="flex-1 flex items-center justify-center">
           <div className="text-center space-y-2">
             <ScanEye className="h-8 w-8 mx-auto text-zinc-700" />
-            <p className="text-xs text-zinc-500">
-              No continuity data for this beat.
-            </p>
-            <p className="text-[10px] text-zinc-600">
-              Run a continuity sweep from the toolbar to analyze frames.
-            </p>
+            <p className="text-xs text-zinc-500">No image to analyze.</p>
+            <p className="text-[10px] text-zinc-600">Generate a frame first.</p>
+          </div>
+        </div>
+      )}
+
+      {/* Placeholder card — need real beatShotId */}
+      {!report && !analyzing && !error && card.imageUrl && card.id.startsWith('placeholder-') && (
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center space-y-2">
+            <ScanEye className="h-8 w-8 mx-auto text-zinc-700" />
+            <p className="text-xs text-zinc-500">Awaiting beat shot record.</p>
+            <p className="text-[10px] text-zinc-600">Re-generate to create a tracked frame.</p>
           </div>
         </div>
       )}
 
       {/* Report content */}
-      {report && (
+      {report && !analyzing && (
         <div className="flex-1 overflow-y-auto space-y-3">
           {/* Match ratio bar */}
           <div className="flex items-center gap-2">
@@ -230,8 +322,38 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
               })}
             </div>
           )}
+
+          {/* Re-analyze button */}
+          <button
+            onClick={() => { analyzedRef.current.delete(card.id); analyzeThisBeat(); }}
+            className="text-[10px] text-zinc-600 hover:text-cyan-400 transition-colors"
+          >
+            Re-analyze this frame
+          </button>
         </div>
       )}
     </div>
   );
+}
+
+/** Build summary counts from a list of reports. */
+function buildSummary(reports: BeatContinuityReport[]) {
+  const counts = { removes: 0, alters: 0, missing: 0, extra: 0, spelling: 0 };
+  for (const r of reports) {
+    for (const issue of r.issues) {
+      if (issue.type === 'remove') counts.removes++;
+      else if (issue.type === 'alter') counts.alters++;
+      else if (issue.type === 'missing') counts.missing++;
+      else if (issue.type === 'extra') counts.extra++;
+      else if (issue.type === 'spelling') counts.spelling++;
+    }
+  }
+  const valid = reports.filter(r => r.score >= 0);
+  const avgScore = valid.length > 0 ? valid.reduce((a, b) => a + b.score, 0) / valid.length : 0;
+  const avgMatchRatio = valid.length > 0 ? valid.reduce((a, b) => a + b.matchRatio, 0) / valid.length : 0;
+  return {
+    ...counts,
+    avgScore: Math.round(avgScore * 10) / 10,
+    avgMatchRatio: Math.round(avgMatchRatio * 1000) / 1000,
+  };
 }

@@ -1,12 +1,14 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
-import { useLucidboard } from '../../lib/lucidboard-store';
-import type { FormatConfig, TimelineCard } from '../../lib/lucidboard-types';
+import { useLucidboard, beatShotRequest } from '../../lib/lucidboard-store';
+import type { FormatConfig, TimelineCard, BeatShotGenerateResponse } from '../../lib/lucidboard-types';
 import { ContinuityTable } from './continuity-table';
+import { ContinuitySummaryTable } from './continuity-summary-table';
 import { ImageViewer } from './image-viewer';
 import { PlaybackControls } from './playback-controls';
 import {
   MousePointerClick, GripVertical, ExternalLink, ImageIcon,
-  MapPin, Users, Package, Clapperboard,
+  MapPin, Users, Package, Clapperboard, RefreshCw, Wand2, Loader2,
+  Undo2, Redo2, Trash2,
 } from 'lucide-react';
 
 // Entity type colors — matches ProjectInit pattern
@@ -18,17 +20,27 @@ const ENTITY_TYPE_COLORS: Record<string, { bg: string; border: string; text: str
 
 interface DetailPanelProps {
   projectId: string;
+  sourceId?: string;
   config: FormatConfig;
   /** Called when the user clicks "Go to Beat" — navigates Workspace to Script View. */
   onCardClick?: (card: TimelineCard) => void;
 }
 
-export function DetailPanel({ projectId, config, onCardClick }: DetailPanelProps) {
+export function DetailPanel({ projectId, sourceId, config, onCardClick }: DetailPanelProps) {
   const {
     lucidboardCards,
     lucidboardSelectedId,
     lucidboardSelectedIds,
+    lucidboardGenStatus,
     setLucidboardSelectedId,
+    setCardGenStatus,
+    updateCardImageUrl,
+    getContinuityResult,
+    deleteCardById,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
   } = useLucidboard();
   const containerRef = useRef<HTMLDivElement>(null);
   const [leftPercent, setLeftPercent] = useState(50);
@@ -67,6 +79,106 @@ export function DetailPanel({ projectId, config, onCardClick }: DetailPanelProps
     if (!multiSelected) return [];
     return lucidboardCards.filter((c) => lucidboardSelectedIds.includes(c.id));
   }, [lucidboardCards, lucidboardSelectedIds, multiSelected]);
+
+  // Action button state
+  const genStatus = selectedCard ? lucidboardGenStatus[selectedCard.id] : undefined;
+  const isGenerating = genStatus?.state === 'generating';
+
+  const issueCount = useMemo(() => {
+    if (!selectedCard) return 0;
+    const result = getContinuityResult();
+    const report = result?.reports.find(r => r.pointId === selectedCard.pointId);
+    return report?.issues.length ?? 0;
+  }, [selectedCard, getContinuityResult]);
+
+  const handleGenerate = useCallback(async () => {
+    if (!selectedCard || !sourceId) return;
+    const flushFn = (window as unknown as Record<string, unknown>).__lucidboard_flush_prompt;
+    if (typeof flushFn === 'function') (flushFn as () => void)();
+    await new Promise((r) => setTimeout(r, 100));
+
+    try {
+      setCardGenStatus(selectedCard.id, { state: 'generating' });
+
+      const result = await beatShotRequest<{
+        generated: number;
+        total: number;
+        results: Array<{ pointId: string; beatShotId?: string; imageUrl: string; prompt: string; status: string }>;
+        errors?: string[];
+      }>(
+        `/sources/${sourceId}/generate-frames`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            pointIds: [selectedCard.pointId],
+            mode: 'draft',
+          }),
+        }
+      );
+
+      const frameResult = result.results?.[0];
+      if (frameResult?.status === 'complete' && frameResult.imageUrl) {
+        await new Promise<void>((resolve) => {
+          const img = new window.Image();
+          img.onload = () => resolve();
+          img.onerror = () => resolve();
+          img.src = frameResult.imageUrl;
+        });
+        // Replace image in-place; only swap card ID for placeholder → real transition
+        const newId = frameResult.beatShotId && selectedCard.id.startsWith('placeholder-')
+          ? frameResult.beatShotId : undefined;
+        updateCardImageUrl(selectedCard.id, frameResult.imageUrl, newId);
+        setCardGenStatus(newId ?? selectedCard.id, { state: 'complete' });
+      } else {
+        setCardGenStatus(selectedCard.id, {
+          state: 'error',
+          error: result.errors?.[0] || 'Generation failed',
+        });
+      }
+    } catch (err) {
+      setCardGenStatus(selectedCard.id, { state: 'error', error: err instanceof Error ? err.message : 'Generation failed' });
+    }
+  }, [selectedCard, sourceId, setCardGenStatus, updateCardImageUrl]);
+
+  const handleEditFrame = useCallback(async () => {
+    if (!selectedCard?.imageUrl) return;
+    try {
+      setCardGenStatus(selectedCard.id, { state: 'generating' });
+      const continuityResult = getContinuityResult();
+      const report = continuityResult?.reports.find(r => r.pointId === selectedCard.pointId);
+      const editList = report?.issues ?? [];
+
+      const result = await beatShotRequest<{
+        editedImageUrl: string;
+        newBeatShotId: string;
+        prompt: string;
+        refinedByGrok: boolean;
+      }>(
+        `/beat-shots/${selectedCard.id}/edit-frame`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            editList: editList.length > 0 ? editList : undefined,
+          }),
+        }
+      );
+
+      if (result.editedImageUrl) {
+        await new Promise<void>((resolve) => {
+          const img = new window.Image();
+          img.onload = () => resolve();
+          img.onerror = () => resolve();
+          img.src = result.editedImageUrl;
+        });
+        updateCardImageUrl(selectedCard.id, result.editedImageUrl);
+        setCardGenStatus(selectedCard.id, { state: 'complete' });
+      } else {
+        setCardGenStatus(selectedCard.id, { state: 'error', error: 'Edit returned no image' });
+      }
+    } catch (err) {
+      setCardGenStatus(selectedCard.id, { state: 'error', error: err instanceof Error ? err.message : 'Edit failed' });
+    }
+  }, [selectedCard, getContinuityResult, setCardGenStatus, updateCardImageUrl]);
 
   // No selection
   if (!selectedCard) {
@@ -173,6 +285,69 @@ export function DetailPanel({ projectId, config, onCardClick }: DetailPanelProps
       >
         <ContinuityTable card={selectedCard} />
 
+        {/* Action buttons — always visible */}
+        <div className="shrink-0 border-t border-zinc-800 px-3 py-2 flex items-center gap-2">
+          {/* Undo / Redo */}
+          <button
+            onClick={undo}
+            disabled={!canUndo}
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-700 transition-colors disabled:opacity-30 disabled:pointer-events-none"
+            title="Undo (Ctrl+Z)"
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={redo}
+            disabled={!canRedo}
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-700 transition-colors disabled:opacity-30 disabled:pointer-events-none"
+            title="Redo (Ctrl+Shift+Z)"
+          >
+            <Redo2 className="h-3.5 w-3.5" />
+          </button>
+
+          <div className="w-px h-5 bg-zinc-700 mx-0.5" />
+
+          <button
+            onClick={handleGenerate}
+            disabled={isGenerating}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-[11px] font-medium disabled:opacity-50"
+          >
+            {isGenerating ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+            {selectedCard.imageUrl ? 'Re-generate' : 'Generate'}
+          </button>
+          {selectedCard.imageUrl && (
+            <button
+              onClick={handleEditFrame}
+              disabled={isGenerating}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors text-[11px] font-medium disabled:opacity-50 ${
+                issueCount > 0
+                  ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/30'
+                  : 'bg-zinc-700 text-zinc-300 hover:bg-zinc-600'
+              }`}
+            >
+              <Wand2 className="h-3 w-3" />
+              Edit Frame{issueCount > 0 ? ` (${issueCount} fixes)` : ''}
+            </button>
+          )}
+
+          {/* Spacer pushes delete to the right */}
+          <div className="flex-1" />
+
+          {/* Delete image */}
+          {selectedCard.imageUrl && (
+            <button
+              onClick={() => {
+                updateCardImageUrl(selectedCard.id, '');
+              }}
+              disabled={isGenerating}
+              className="inline-flex items-center justify-center w-7 h-7 rounded-md text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors disabled:opacity-30 disabled:pointer-events-none"
+              title="Delete image"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
         {/* Media Manager — entity presence */}
         <div className="border-t border-zinc-800 p-3 space-y-2">
           <span className="text-[9px] font-semibold text-zinc-500 uppercase tracking-wider">
@@ -232,6 +407,15 @@ export function DetailPanel({ projectId, config, onCardClick }: DetailPanelProps
             <p className="text-[10px] text-zinc-600 italic">No characters or props tagged</p>
           )}
         </div>
+
+        {/* Continuity Edits Summary — all beats at a glance */}
+        <ContinuitySummaryTable
+          selectedPointId={selectedCard.pointId}
+          onBeatClick={(pointId) => {
+            const card = lucidboardCards.find(c => c.pointId === pointId);
+            if (card) setLucidboardSelectedId(card.id);
+          }}
+        />
       </div>
 
       {/* Drag handle */}
@@ -244,7 +428,7 @@ export function DetailPanel({ projectId, config, onCardClick }: DetailPanelProps
 
       {/* Right: Image Viewer */}
       <div className="flex-1 min-w-[200px] overflow-hidden relative">
-        <ImageViewer card={selectedCard} projectId={projectId} config={config} />
+        <ImageViewer card={selectedCard} projectId={projectId} sourceId={sourceId} config={config} />
         {/* Cross-navigation: jump to this beat in Script View */}
         {onCardClick && (
           <button

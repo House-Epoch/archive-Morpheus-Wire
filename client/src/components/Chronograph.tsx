@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import React, { useState, useMemo, useEffect } from 'react'
 import {
   LineChart,
   Line,
@@ -10,13 +10,13 @@ import {
 } from 'recharts'
 import type { ChronoThread, CP2Container, ScopePoint, BeatShot } from '../lib/api'
 import { getSceneBeats, getBeatShots, generateBeatShot } from '../lib/api'
-import { Camera, Image, Loader2 } from 'lucide-react'
+import { Camera, Image, Loader2, AlignJustify } from 'lucide-react'
 import type { ProjectType } from '../lib/scope-labels'
 import { getScopeLabels } from '../lib/scope-labels'
 
 type ScopeLevel = 'beat' | 'episode' | 'season'
 type ChronoScope = 'scene' | 'beat' | 'full'
-type ViewMode = 'chart' | 'document' | 'analytics'
+type ViewMode = 'chart' | 'document' | 'analytics' | 'swimlane'
 
 // Maps scope button index (0–3) to the internal ChronoScope filter
 // 0=cp3/Series: integer scene positions (flat)
@@ -805,6 +805,19 @@ export default function Chronograph({
             })}
           </div>
 
+          {/* Swim Lane View toggle */}
+          <button
+            onClick={() => setViewMode((v) => v === 'swimlane' ? 'chart' : 'swimlane')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors border ${
+              viewMode === 'swimlane'
+                ? 'bg-cyan-500/15 text-cyan-400 border-cyan-700/40'
+                : 'text-gray-600 hover:text-gray-300 border-[#2a2a2a] bg-[#111]'
+            }`}
+          >
+            <AlignJustify className="h-3 w-3" />
+            Swim Lane
+          </button>
+
           {/* Bounce Analytics toggle (◈BOUNCE + ◈CONV) */}
           <button
             onClick={() => setViewMode((v) => v === 'analytics' ? 'chart' : 'analytics')}
@@ -833,6 +846,8 @@ export default function Chronograph({
             No source loaded for document view.
           </div>
         )
+      ) : viewMode === 'swimlane' ? (
+        <SwimlanePanel threads={threads} cp2Containers={cp2Containers ?? []} />
       ) : (
         <>
           {/* Single unified chart — all threads on one graph */}
@@ -978,6 +993,134 @@ export default function Chronograph({
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+// ── Swim Lane Panel (embedded in Chronograph) ─────────────────────────────
+
+function SwimlanePanel({
+  threads,
+  cp2Containers,
+}: {
+  threads: ChronoThread[]
+  cp2Containers: CP2Container[]
+}) {
+  const [hoveredPoint, setHoveredPoint] = React.useState<{
+    threadName: string; label: string; intensity: number; position: number
+  } | null>(null)
+
+  const activeThreads = threads.filter((t) => t.data.length > 0)
+
+  if (activeThreads.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-center">
+        <p className="text-gray-500 text-sm">No narrative threads yet.</p>
+        <p className="text-gray-700 text-xs mt-1">Run the pipeline to extract story structure.</p>
+      </div>
+    )
+  }
+
+  const allPositions = activeThreads.flatMap((t) => t.data.map((d) => d.position))
+  const minPos = Math.min(...allPositions, 0)
+  const maxPos = Math.max(...allPositions, 1)
+  const range = maxPos - minPos || 1
+
+  function posToPercent(pos: number) {
+    return ((pos - minPos) / range) * 100
+  }
+
+  return (
+    <div className="w-full overflow-x-auto">
+      {/* Section header: CP2 containers as column spans */}
+      {cp2Containers.length > 0 && (
+        <div className="relative h-7 mb-1 ml-[160px]">
+          {cp2Containers.map((c) => {
+            const left = posToPercent(c.startPosition)
+            const width = posToPercent(c.endPosition) - left
+            return (
+              <div
+                key={c.id}
+                className="absolute top-0 h-full flex items-center justify-center text-[10px] text-gray-600 border-l border-[#2a2a2a] overflow-hidden"
+                style={{ left: `${left}%`, width: `${width}%` }}
+                title={c.label}
+              >
+                <span className="truncate px-1">{c.label}</span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Swimlanes */}
+      <div className="space-y-px">
+        {activeThreads.map((thread) => (
+          <div key={thread.threadId ?? thread.name} className="flex items-center group">
+            {/* Lane label */}
+            <div
+              className="w-[160px] shrink-0 pr-3 text-right text-[11px] text-gray-500 group-hover:text-gray-300 transition-colors truncate"
+              style={{ color: thread.color }}
+              title={thread.name}
+            >
+              {thread.name}
+            </div>
+
+            {/* Lane track */}
+            <div className="flex-1 relative h-10 bg-[#0d0d0d] border-b border-[#1a1a1a]">
+              {/* Track baseline */}
+              <div className="absolute top-1/2 left-0 right-0 h-px" style={{ backgroundColor: thread.color + '22' }} />
+
+              {/* Plot points */}
+              {thread.data.map((dp, idx) => {
+                const left = posToPercent(dp.position)
+                const radius = 4 + (dp.intensity / 100) * 6
+                const opacity = 0.4 + (dp.intensity / 100) * 0.6
+
+                return (
+                  <div
+                    key={dp.pointId ?? idx}
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full cursor-pointer transition-all hover:scale-150 hover:z-10"
+                    style={{
+                      left: `${left}%`,
+                      width: radius * 2,
+                      height: radius * 2,
+                      backgroundColor: thread.color,
+                      opacity,
+                    }}
+                    onMouseEnter={() => setHoveredPoint({
+                      threadName: thread.name,
+                      label: dp.label ?? `Point ${dp.position}`,
+                      intensity: dp.intensity,
+                      position: dp.position,
+                    })}
+                    onMouseLeave={() => setHoveredPoint(null)}
+                  />
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Hover tooltip */}
+      {hoveredPoint && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg px-4 py-2 text-xs text-gray-300 pointer-events-none z-50 shadow-lg">
+          <span className="text-gray-500">{hoveredPoint.threadName} · </span>
+          <span className="text-white font-medium">{hoveredPoint.label}</span>
+          <span className="text-gray-600 ml-2">intensity {Math.round(hoveredPoint.intensity)}</span>
+        </div>
+      )}
+
+      {/* Legend */}
+      <div className="mt-6 flex flex-wrap gap-3">
+        {activeThreads.map((t) => (
+          <div key={t.threadId ?? t.name} className="flex items-center gap-1.5 text-xs text-gray-500">
+            <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: t.color }} />
+            <span>{t.name}</span>
+            {t.isMainPlot && <span className="text-[10px] text-gray-700">(main)</span>}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

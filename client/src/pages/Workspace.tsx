@@ -21,6 +21,9 @@ import {
   Check,
   X,
   Sparkles,
+  Volume2,
+  Mic,
+  Pause,
 } from 'lucide-react'
 import {
   getSources,
@@ -73,6 +76,12 @@ import {
   uploadEntityImage,
   generateEntityPortrait,
   enrichEntity,
+  getEntityVoiceStatus,
+  generateEntityVoice,
+  updateEntityVoiceDescription,
+  getEntitySampleDialogue,
+  generateDialogueAudio,
+  type EntityVoiceStatus,
   type GenerateImageResult,
 } from '../lib/api'
 import {
@@ -104,7 +113,7 @@ const ENTITY_TAG_COLORS: Record<string, string> = {
 }
 
 type SidebarView = 'world' | 'writer' | 'boards'
-type CenterTab = 'scripts' | 'chronograph' | 'table-read' | 'swimlanes' | 'board'
+type CenterTab = 'scripts' | 'chronograph' | 'table-read' | 'board'
 type WorldSubTab = 'world' | 'characters' | 'locations' | 'factions' | 'props' | 'technology' | 'events' | 'flora' | 'clocks'
 type ScopeLevel = 'cp3' | 'cp2' | 'cp1' | 'scenes' | 'beats' | 'prose'
 
@@ -523,6 +532,29 @@ export default function Workspace() {
               } catch {
                 /* no shots yet — card will be empty */
               }
+              // Extract entity presence from beat, falling back to parent scene if missing
+              const beatPresence = beat.entityPresence ?? []
+              const scenePresence = scene.entityPresence ?? []
+
+              // Characters: beat's own → fall back to scene's if beat has none
+              const beatCharsRaw = beatPresence.filter(e => e.entityType === 'character').map(e => e.name)
+              const beatCharacters = beatCharsRaw.length > 0
+                ? beatCharsRaw
+                : scenePresence.filter(e => e.entityType === 'character').map(e => e.name)
+
+              // Props: beat's own → fall back to scene's
+              const beatPropsRaw = beatPresence.filter(e => e.entityType === 'prop').map(e => e.name)
+              const beatProps = beatPropsRaw.length > 0
+                ? beatPropsRaw
+                : scenePresence.filter(e => e.entityType === 'prop').map(e => e.name)
+
+              // Location: beat's own → scene's entity → scene title → group label (always required)
+              const beatLocation =
+                beatPresence.find(e => e.entityType === 'location')?.name
+                ?? scenePresence.find(e => e.entityType === 'location')?.name
+                ?? scene.title
+                ?? sceneGroupLabel
+
               if (shots.length === 0) {
                 // Create an empty placeholder card so the beat appears on the board
                 cards.push({
@@ -535,7 +567,9 @@ export default function Workspace() {
                   imageUrl: null,
                   generatedAt: null,
                   aspectRatio: config.aspectRatio,
-                  characters: [],
+                  characters: beatCharacters,
+                  location: beatLocation,
+                  props: beatProps.length > 0 ? beatProps : undefined,
                   beat: beat.prose ?? beat.summary ?? undefined,
                 })
               } else {
@@ -550,7 +584,9 @@ export default function Workspace() {
                     imageUrl: shot.imageUrl,
                     generatedAt: shot.createdAt ?? null,
                     aspectRatio: config.aspectRatio,
-                    characters: [],
+                    characters: beatCharacters,
+                    location: beatLocation,
+                    props: beatProps.length > 0 ? beatProps : undefined,
                     beat: beat.prose ?? beat.summary ?? undefined,
                   })
                 }
@@ -716,8 +752,6 @@ export default function Workspace() {
     { key: 'scripts', label: 'Scripts' },
     { key: 'chronograph', label: 'Chronograph' },
     { key: 'table-read', label: 'Table Read' },
-    { key: 'swimlanes', label: 'Swimlanes' },
-    { key: 'board', label: 'Board' },
   ]
 
   const worldSubTabs: { key: WorldSubTab; label: string }[] = [
@@ -1256,13 +1290,7 @@ export default function Workspace() {
                 {centerTab === 'table-read' && (
                   <TableReadView sourceId={sources[0]?.id ?? null} />
                 )}
-                {centerTab === 'swimlanes' && (
-                  <SwimlaneView
-                    threads={threads}
-                    cp2Containers={cp2Containers}
-                    sourceId={sources[0]?.id ?? null}
-                  />
-                )}
+                {/* Swimlanes moved into Chronograph as a view mode toggle */}
               </div>
             </>
           )}
@@ -3342,6 +3370,96 @@ function EntityDetail({
   const [generating, setGenerating] = useState(false)
   const [enriching, setEnriching] = useState(false)
 
+  // Voice system
+  const [voiceStatus, setVoiceStatus] = useState<EntityVoiceStatus | null>(null)
+  const [voiceDesc, setVoiceDesc] = useState('')
+  const [voiceDescDirty, setVoiceDescDirty] = useState(false)
+  const [voiceGenerating, setVoiceGenerating] = useState(false)
+  const [voiceSaving, setVoiceSaving] = useState(false)
+  const [samplePlaying, setSamplePlaying] = useState(false)
+  const sampleAudioRef = useRef<HTMLAudioElement | null>(null)
+
+  // Load voice status on mount
+  useEffect(() => {
+    if (entity.entityType !== 'character') return
+    getEntityVoiceStatus(entity.id)
+      .then((status) => {
+        setVoiceStatus(status)
+        setVoiceDesc(status.voiceDescription ?? '')
+      })
+      .catch(() => {})
+  }, [entity.id, entity.entityType])
+
+  async function handleSaveVoiceDesc() {
+    if (!voiceDesc.trim()) return
+    setVoiceSaving(true)
+    try {
+      await updateEntityVoiceDescription(entity.id, voiceDesc.trim())
+      setVoiceDescDirty(false)
+      // Refresh status (voice ID cleared since description changed)
+      const status = await getEntityVoiceStatus(entity.id)
+      setVoiceStatus(status)
+    } catch (err) {
+      console.error('Voice description update failed:', err)
+    } finally {
+      setVoiceSaving(false)
+    }
+  }
+
+  async function handleGenerateVoice() {
+    setVoiceGenerating(true)
+    try {
+      // Save description first if dirty
+      if (voiceDescDirty && voiceDesc.trim()) {
+        await updateEntityVoiceDescription(entity.id, voiceDesc.trim())
+        setVoiceDescDirty(false)
+      }
+      await generateEntityVoice(entity.id)
+      const status = await getEntityVoiceStatus(entity.id)
+      setVoiceStatus(status)
+    } catch (err) {
+      console.error('Voice generation failed:', err)
+    } finally {
+      setVoiceGenerating(false)
+    }
+  }
+
+  async function handlePlaySample() {
+    // Stop current playback
+    if (sampleAudioRef.current) {
+      sampleAudioRef.current.pause()
+      sampleAudioRef.current = null
+      setSamplePlaying(false)
+      return
+    }
+
+    setSamplePlaying(true)
+    try {
+      const sample = await getEntitySampleDialogue(entity.id)
+      if (!sample) {
+        console.warn('No dialogue found for this entity')
+        setSamplePlaying(false)
+        return
+      }
+
+      const result = await generateDialogueAudio(sample.id, entity.id, sample.content)
+      const audio = new Audio(result.audioUrl)
+      sampleAudioRef.current = audio
+      audio.onended = () => {
+        sampleAudioRef.current = null
+        setSamplePlaying(false)
+      }
+      audio.onerror = () => {
+        sampleAudioRef.current = null
+        setSamplePlaying(false)
+      }
+      await audio.play()
+    } catch (err) {
+      console.error('Sample playback failed:', err)
+      setSamplePlaying(false)
+    }
+  }
+
   // States system — snapshots of entity at different narrative points
   const [states, setStates] = useState<EntityState[]>([])
   const [activeStateId, setActiveStateId] = useState<string | null>(null)
@@ -3689,6 +3807,79 @@ function EntityDetail({
             <><RefreshCw className="w-3 h-3" /> Re-extract Fields</>
           )}
         </button>
+
+        {/* Voice panel — character entities only */}
+        {isCharacter && (
+          <div className="border border-[#2a2a2a] rounded-lg bg-[#0d0d0d] p-3">
+            <div className="flex items-center justify-between mb-3">
+              <h4 className="text-xs font-semibold text-gray-400 flex items-center gap-1.5">
+                <Mic className="w-3 h-3" />
+                Voice
+              </h4>
+              {voiceStatus?.hasVoice && (
+                <span className="flex items-center gap-1 text-[9px] text-green-400 bg-green-500/10 px-2 py-0.5 rounded-full">
+                  <Volume2 className="w-3 h-3" />
+                  Ready
+                </span>
+              )}
+            </div>
+
+            {/* Voice description textarea */}
+            <textarea
+              value={voiceDesc}
+              onChange={(e) => { setVoiceDesc(e.target.value); setVoiceDescDirty(true) }}
+              placeholder="Describe voice (e.g. deep gravelly male voice, mid-40s, authoritative with a hint of weariness)"
+              rows={3}
+              className="w-full bg-[#0a0a0a] border border-[#2a2a2a] rounded px-2 py-1.5 text-xs text-gray-300 placeholder:text-gray-600 focus:border-purple-600 outline-none resize-none mb-2"
+            />
+
+            {/* Save description (if dirty) */}
+            {voiceDescDirty && (
+              <button
+                onClick={handleSaveVoiceDesc}
+                disabled={voiceSaving}
+                className="w-full py-1.5 mb-2 rounded text-xs bg-purple-600/20 text-purple-400 border border-purple-600/30 hover:bg-purple-600/30 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                {voiceSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                Save Description
+              </button>
+            )}
+
+            {/* Generate Voice button */}
+            <button
+              onClick={handleGenerateVoice}
+              disabled={voiceGenerating || !voiceDesc.trim()}
+              className="w-full py-2 rounded-lg border border-[#2a2a2a] text-xs text-gray-500 hover:text-white hover:border-purple-500/50 transition-colors flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {voiceGenerating ? (
+                <><Loader2 className="w-3 h-3 animate-spin" /> Generating Voice...</>
+              ) : voiceStatus?.hasVoice ? (
+                <><RefreshCw className="w-3 h-3" /> Regenerate Voice</>
+              ) : (
+                <><Sparkles className="w-3 h-3" /> Generate Voice</>
+              )}
+            </button>
+
+            {/* Sample playback */}
+            {voiceStatus?.hasVoice && (
+              <button
+                onClick={handlePlaySample}
+                disabled={false}
+                className={`w-full mt-2 py-2 rounded-lg border text-xs flex items-center justify-center gap-2 transition-colors ${
+                  samplePlaying
+                    ? 'border-green-500/40 bg-green-600/20 text-green-400'
+                    : 'border-[#2a2a2a] text-gray-500 hover:text-white hover:border-green-500/50'
+                }`}
+              >
+                {samplePlaying ? (
+                  <><Pause className="w-3 h-3" /> Stop Playback</>
+                ) : (
+                  <><Play className="w-3 h-3" /> Preview Random Line</>
+                )}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Narratives panel */}
         <div className="border border-[#2a2a2a] rounded-lg bg-[#0d0d0d] p-3 flex-1">

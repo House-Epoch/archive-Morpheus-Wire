@@ -87,6 +87,9 @@ export interface LucidboardState {
   /** When true, plain clicks on timeline clips toggle multi-select */
   multiSelectMode: boolean;
   // Scroll ref is held as a plain ref — not in reducer state
+  /** Undo/redo history stacks for card state */
+  _undoStack: TimelineCard[][];
+  _redoStack: TimelineCard[][];
 }
 
 const initialState: LucidboardState = {
@@ -103,13 +106,17 @@ const initialState: LucidboardState = {
   timelineZoom: 1.0,
   boardMode: 'draft' as BoardMode,
   multiSelectMode: false,
+  _undoStack: [],
+  _redoStack: [],
 };
+
+const MAX_UNDO = 50;
 
 // ── Actions ────────────────────────────────────────────────────────────────
 
 type Action =
   | { type: 'SET_CARDS'; cards: TimelineCard[] }
-  | { type: 'UPDATE_CARD_IMAGE_URL'; cardId: string; imageUrl: string; generatedAt: string }
+  | { type: 'UPDATE_CARD_IMAGE_URL'; cardId: string; imageUrl: string; generatedAt: string; newCardId?: string }
   | { type: 'UPDATE_CARD_PROMPT'; cardId: string; prompt: string }
   | { type: 'UPDATE_CARD_FIELD'; cardId: string; field: keyof TimelineCard; value: unknown }
   | { type: 'SET_SELECTED_ID'; id: string | null }
@@ -129,24 +136,48 @@ type Action =
   | { type: 'SET_PLAYHEAD_POSITION'; pos: number }
   | { type: 'SET_TIMELINE_ZOOM'; zoom: number }
   | { type: 'SET_BOARD_MODE'; mode: BoardMode }
-  | { type: 'SET_MULTI_SELECT_MODE'; enabled: boolean };
+  | { type: 'SET_MULTI_SELECT_MODE'; enabled: boolean }
+  | { type: 'UNDO' }
+  | { type: 'REDO' };
 
 // ── Reducer ────────────────────────────────────────────────────────────────
+
+/** Push current cards onto undo stack, clear redo. */
+function pushUndo(state: LucidboardState): Pick<LucidboardState, '_undoStack' | '_redoStack'> {
+  const stack = [...state._undoStack, state.lucidboardCards];
+  return {
+    _undoStack: stack.length > MAX_UNDO ? stack.slice(stack.length - MAX_UNDO) : stack,
+    _redoStack: [],
+  };
+}
 
 function reducer(state: LucidboardState, action: Action): LucidboardState {
   switch (action.type) {
     case 'SET_CARDS':
-      return { ...state, lucidboardCards: action.cards };
+      return { ...state, lucidboardCards: action.cards, ...pushUndo(state) };
 
-    case 'UPDATE_CARD_IMAGE_URL':
+    case 'UPDATE_CARD_IMAGE_URL': {
+      const undo = pushUndo(state);
+      const newCards = state.lucidboardCards.map((c) =>
+        c.id === action.cardId
+          ? { ...c, id: action.newCardId ?? c.id, imageUrl: action.imageUrl, generatedAt: action.generatedAt }
+          : c
+      );
+      // If the selected card ID changed, update selection too
+      const newSelectedId = state.lucidboardSelectedId === action.cardId && action.newCardId
+        ? action.newCardId
+        : state.lucidboardSelectedId;
+      const newSelectedIds = action.newCardId
+        ? state.lucidboardSelectedIds.map(id => id === action.cardId ? action.newCardId! : id)
+        : state.lucidboardSelectedIds;
       return {
         ...state,
-        lucidboardCards: state.lucidboardCards.map((c) =>
-          c.id === action.cardId
-            ? { ...c, imageUrl: action.imageUrl, generatedAt: action.generatedAt }
-            : c
-        ),
+        ...undo,
+        lucidboardCards: newCards,
+        lucidboardSelectedId: newSelectedId,
+        lucidboardSelectedIds: newSelectedIds,
       };
+    }
 
     case 'UPDATE_CARD_PROMPT':
       return {
@@ -216,6 +247,7 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
     case 'DELETE_CARD': {
       const idx = state.lucidboardCards.findIndex((c) => c.id === action.cardId);
       if (idx === -1) return state;
+      const undo = pushUndo(state);
       const cards = state.lucidboardCards.filter((c) => c.id !== action.cardId);
       const newSelected =
         cards.length === 0
@@ -223,15 +255,16 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
           : idx < cards.length
           ? cards[idx].id
           : cards[cards.length - 1].id;
-      return { ...state, lucidboardCards: cards, lucidboardSelectedId: newSelected };
+      return { ...state, ...undo, lucidboardCards: cards, lucidboardSelectedId: newSelected };
     }
 
     case 'INSERT_CARD_AFTER': {
       const idx = state.lucidboardCards.findIndex((c) => c.id === action.cardId);
       if (idx === -1) return state;
+      const undo = pushUndo(state);
       const cards = [...state.lucidboardCards];
       cards.splice(idx + 1, 0, action.newCard);
-      return { ...state, lucidboardCards: cards, lucidboardSelectedId: action.newCard.id };
+      return { ...state, ...undo, lucidboardCards: cards, lucidboardSelectedId: action.newCard.id };
     }
 
     case 'SET_GEN_STATUS':
@@ -272,6 +305,30 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
 
     case 'SET_MULTI_SELECT_MODE':
       return { ...state, multiSelectMode: action.enabled };
+
+    case 'UNDO': {
+      if (state._undoStack.length === 0) return state;
+      const stack = [...state._undoStack];
+      const prevCards = stack.pop()!;
+      return {
+        ...state,
+        _undoStack: stack,
+        _redoStack: [...state._redoStack, state.lucidboardCards],
+        lucidboardCards: prevCards,
+      };
+    }
+
+    case 'REDO': {
+      if (state._redoStack.length === 0) return state;
+      const stack = [...state._redoStack];
+      const nextCards = stack.pop()!;
+      return {
+        ...state,
+        _redoStack: stack,
+        _undoStack: [...state._undoStack, state.lucidboardCards],
+        lucidboardCards: nextCards,
+      };
+    }
 
     default:
       return state;
@@ -336,8 +393,8 @@ export function useLucidboard() {
     [dispatch]
   );
   const updateCardImageUrl = useCallback(
-    (cardId: string, imageUrl: string) =>
-      dispatch({ type: 'UPDATE_CARD_IMAGE_URL', cardId, imageUrl, generatedAt: new Date().toISOString() }),
+    (cardId: string, imageUrl: string, newCardId?: string) =>
+      dispatch({ type: 'UPDATE_CARD_IMAGE_URL', cardId, imageUrl, generatedAt: new Date().toISOString(), newCardId }),
     [dispatch]
   );
   const updateCardPrompt = useCallback(
@@ -411,6 +468,10 @@ export function useLucidboard() {
     (enabled: boolean) => dispatch({ type: 'SET_MULTI_SELECT_MODE', enabled }),
     [dispatch]
   );
+  const undo = useCallback(() => dispatch({ type: 'UNDO' }), [dispatch]);
+  const redo = useCallback(() => dispatch({ type: 'REDO' }), [dispatch]);
+  const canUndo = state._undoStack.length > 0;
+  const canRedo = state._redoStack.length > 0;
   const setTimelineScrollRef = useCallback(
     (ref: RefObject<HTMLDivElement | null>) => {
       // Assign the external ref's current into our internal ref
@@ -481,6 +542,10 @@ export function useLucidboard() {
     onSelectionChangeRef,
     setContinuityResult,
     getContinuityResult,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
     dispatch,
   };
 }

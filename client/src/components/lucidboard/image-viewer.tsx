@@ -23,10 +23,11 @@ import { PlaybackControls } from './playback-controls';
 interface ImageViewerProps {
   card: TimelineCard;
   projectId: string;
+  sourceId?: string;
   config: FormatConfig;
 }
 
-export function ImageViewer({ card, projectId, config }: ImageViewerProps) {
+export function ImageViewer({ card, projectId, sourceId, config }: ImageViewerProps) {
   const {
     lucidboardCards,
     lucidboardGenStatus,
@@ -59,6 +60,7 @@ export function ImageViewer({ card, projectId, config }: ImageViewerProps) {
   const handleImgLoad = useCallback(() => setImgLoaded(true), []);
 
   const handleGenerate = useCallback(async () => {
+    if (!sourceId) return;
     const flushFn = (window as unknown as Record<string, unknown>).__lucidboard_flush_prompt;
     if (typeof flushFn === 'function') (flushFn as () => void)();
     await new Promise((r) => setTimeout(r, 100));
@@ -66,35 +68,38 @@ export function ImageViewer({ card, projectId, config }: ImageViewerProps) {
     try {
       setCardGenStatus(card.id, { state: 'generating' });
 
-      const result = await beatShotRequest<BeatShotGenerateResponse>(
-        '/beat-shots/generate',
+      const result = await beatShotRequest<{
+        generated: number;
+        total: number;
+        results: Array<{ pointId: string; imageUrl: string; prompt: string; status: string; beatShotId?: string }>;
+        errors?: string[];
+      }>(
+        `/sources/${sourceId}/generate-frames`,
         {
           method: 'POST',
           body: JSON.stringify({
-            point_id: card.pointId,
-            prompt: card.imagePrompt,
-            project_id: projectId,
-            aspect_ratio: config.aspectRatio,
+            pointIds: [card.pointId],
+            mode: 'draft',
+            seed: Math.floor(Math.random() * 2147483647),
           }),
         }
       );
 
-      if (result.success && result.image_url) {
+      const frameResult = result.results?.[0];
+      if (frameResult?.status === 'complete' && frameResult.imageUrl) {
         await new Promise<void>((resolve) => {
           const img = new window.Image();
           img.onload = () => resolve();
           img.onerror = () => resolve();
-          img.src = result.image_url!;
+          img.src = frameResult.imageUrl;
         });
-        updateCardImageUrl(card.id, result.image_url);
-        setCardGenStatus(card.id, {
-          state: 'complete',
-          generationTimeMs: result.generation_time_ms || 0,
-        });
+        const newCardId = frameResult.beatShotId && card.id.startsWith('placeholder-') ? frameResult.beatShotId : undefined;
+        updateCardImageUrl(card.id, frameResult.imageUrl, newCardId);
+        setCardGenStatus(newCardId ?? card.id, { state: 'complete' });
       } else {
         setCardGenStatus(card.id, {
           state: 'error',
-          error: result.error || 'Generation failed',
+          error: result.errors?.[0] || 'Generation failed',
         });
       }
     } catch (err) {
@@ -103,7 +108,7 @@ export function ImageViewer({ card, projectId, config }: ImageViewerProps) {
         error: err instanceof Error ? err.message : 'Generation failed',
       });
     }
-  }, [card.id, card.pointId, card.imagePrompt, projectId, config.aspectRatio, setCardGenStatus, updateCardImageUrl]);
+  }, [card.id, card.pointId, sourceId, setCardGenStatus, updateCardImageUrl]);
 
   /**
    * Edit frame via PImage-Edit — sends continuity issues + entity refs to the backend.
@@ -156,11 +161,12 @@ export function ImageViewer({ card, projectId, config }: ImageViewerProps) {
     }
   }, [card.id, card.pointId, card.imageUrl, getContinuityResult, setCardGenStatus, updateCardImageUrl]);
 
-  const hasIssues = (() => {
+  const issueCount = (() => {
     const result = getContinuityResult();
     const report = result?.reports.find(r => r.pointId === card.pointId);
-    return (report?.issues.length ?? 0) > 0;
+    return report?.issues.length ?? 0;
   })();
+  const hasIssues = issueCount > 0;
 
   // Navigate to prev/next card
   const currentIdx = lucidboardCards.findIndex((c) => c.id === card.id);
@@ -268,10 +274,10 @@ export function ImageViewer({ card, projectId, config }: ImageViewerProps) {
           style={aspectStyle}
         />
 
-        {/* Hover overlay — re-generate + expand */}
+        {/* Hover overlay — expand only (generate/edit buttons moved to detail panel) */}
         <div
           className={cn(
-            'absolute inset-0 bg-background/60 flex flex-col items-center justify-center gap-3',
+            'absolute inset-0 bg-background/40 flex items-center justify-center',
             'opacity-0 group-hover:opacity-100 transition-opacity'
           )}
         >
@@ -281,28 +287,6 @@ export function ImageViewer({ card, projectId, config }: ImageViewerProps) {
           >
             <Maximize2 className="h-4 w-4" />
             Expand
-          </button>
-          <button
-            onClick={handleGenerate}
-            disabled={isGenerating}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Re-generate
-          </button>
-          <button
-            onClick={handleEditFrame}
-            disabled={isGenerating}
-            className={cn(
-              'inline-flex items-center gap-2 px-4 py-2 rounded-lg transition-colors text-sm font-medium',
-              hasIssues
-                ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 hover:bg-cyan-500/30'
-                : 'bg-zinc-700 text-zinc-300 hover:bg-zinc-600'
-            )}
-            title={hasIssues ? 'Edit frame using continuity issues + Grok refinement' : 'Edit frame via PImage-Edit'}
-          >
-            <Wand2 className="h-4 w-4" />
-            Edit Frame{hasIssues ? ' (fixes)' : ''}
           </button>
         </div>
 
