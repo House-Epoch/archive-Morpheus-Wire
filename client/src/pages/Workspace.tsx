@@ -182,15 +182,31 @@ export default function Workspace() {
   const navigate = useNavigate()
 
   // Layout state — persisted across refresh via sessionStorage
+  const SIDEBAR_VIEWS: SidebarView[] = ['world', 'writer', 'boards']
+  const CENTER_TABS: CenterTab[] = ['scripts', 'chronograph', 'table-read', 'board']
+  const WORLD_SUBTABS: WorldSubTab[] = ['world', 'characters', 'locations', 'factions', 'props', 'technology', 'events', 'flora', 'clocks']
+
+  const readStorage = <T extends string>(key: string, valid: T[], fallback: T): T => {
+    const v = sessionStorage.getItem(key) as T | null
+    return v && valid.includes(v) ? v : fallback
+  }
+
   const [sidebarView, setSidebarView] = useState<SidebarView>(() =>
-    (sessionStorage.getItem(`ws-${id}-sidebar`) as SidebarView) || 'world'
+    readStorage(`ws-${id}-sidebar`, SIDEBAR_VIEWS, 'world')
   )
   const [centerTab, setCenterTab] = useState<CenterTab>(() =>
-    (sessionStorage.getItem(`ws-${id}-center`) as CenterTab) || 'scripts'
+    readStorage(`ws-${id}-center`, CENTER_TABS, 'scripts')
   )
   const [worldSubTab, setWorldSubTab] = useState<WorldSubTab>(() =>
-    (sessionStorage.getItem(`ws-${id}-worldTab`) as WorldSubTab) || 'world'
+    readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world')
   )
+
+  // Restore tabs when navigating between projects (id changes without remount)
+  useEffect(() => {
+    setSidebarView(readStorage(`ws-${id}-sidebar`, SIDEBAR_VIEWS, 'world'))
+    setCenterTab(readStorage(`ws-${id}-center`, CENTER_TABS, 'scripts'))
+    setWorldSubTab(readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world'))
+  }, [id])
 
   useEffect(() => { sessionStorage.setItem(`ws-${id}-sidebar`, sidebarView) }, [id, sidebarView])
   useEffect(() => { sessionStorage.setItem(`ws-${id}-center`, centerTab) }, [id, centerTab])
@@ -3545,11 +3561,7 @@ function EntityDetail({
     setGenerating(true)
     try {
       await generateEntityPortrait(entity.id)
-      // Re-fetch entity to get the new image before clearing loading state
-      const updated = await getEntity(entity.id)
-      if (updated) {
-        onRefresh?.()
-      }
+      onRefresh?.()
     } catch (err) {
       console.error('Portrait generation failed:', err)
     } finally {

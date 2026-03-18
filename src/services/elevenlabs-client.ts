@@ -58,6 +58,7 @@ export async function ensureVoice(entityId: string): Promise<string> {
     .select({
       id: entities.id,
       name: entities.name,
+      sourceId: entities.sourceId,
       voiceDescription: entities.voiceDescription,
       elevenLabsVoiceId: entities.elevenLabsVoiceId,
     })
@@ -101,15 +102,17 @@ export async function ensureVoice(entityId: string): Promise<string> {
     )
     .limit(5);
 
-  if (dialogueLines.length === 0) {
-    // Fallback: match by speaker name case-insensitively (handles unlinked frame components)
+  if (dialogueLines.length === 0 && entity.sourceId) {
+    // Fallback: match by speaker name, scoped to the entity's source to avoid cross-project leakage
     dialogueLines = await db
       .select({ content: frameComponents.content })
       .from(frameComponents)
+      .innerJoin(points, eq(frameComponents.framePointId, points.id))
       .where(
         and(
           sql`UPPER(${frameComponents.speaker}) = UPPER(${entity.name})`,
           eq(frameComponents.componentType, 'dialogue'),
+          eq(points.sourceId, entity.sourceId),
         ),
       )
       .limit(5);
@@ -403,13 +406,14 @@ export async function generateSceneBatch(
     ...directFrames.map((fp) => fp.id),
     ...nestedFrames.map((fp) => fp.id),
   ];
-  console.log(`[SceneBatch] Scene ${scenePointId}: ${directFrames.length} direct GP3, ${beats.length} GP2 beats, ${nestedFrames.length} nested GP3 → ${framePointIds.length} total frame points`);
+  // Debug counts only — no content logged
   if (framePointIds.length === 0) {
     throw new Error('No frame points found under this scene');
   }
 
   // Fetch all dialogue frame components across this scene's frame points,
-  // ordered by frame point ordinal then component ordinal (matches Table Read order)
+  // ordered by beat ordinal (for nested GP3), then frame ordinal, then component ordinal.
+  // For direct GP3 frames (no beat parent), parent_ordinal defaults to 0.
   const dialogueLines = await db
     .select({
       id: frameComponents.id,
@@ -419,6 +423,7 @@ export async function generateSceneBatch(
       ordinal: frameComponents.ordinal,
       framePointId: frameComponents.framePointId,
       framePointOrdinal: points.ordinal,
+      parentOrdinal: sql<number>`COALESCE((SELECT p2.ordinal FROM points p2 WHERE p2.id = ${points.parentId}), 0)`.as('parent_ordinal'),
     })
     .from(frameComponents)
     .innerJoin(points, eq(frameComponents.framePointId, points.id))
@@ -428,16 +433,10 @@ export async function generateSceneBatch(
         eq(frameComponents.componentType, 'dialogue'),
       ),
     )
-    .orderBy(asc(points.ordinal), asc(frameComponents.ordinal));
+    .orderBy(sql`parent_ordinal`, asc(points.ordinal), asc(frameComponents.ordinal));
 
-  console.log(`[SceneBatch] Found ${dialogueLines.length} dialogue lines`);
   if (dialogueLines.length === 0) {
     throw new Error('No dialogue lines found in this scene');
-  }
-
-  // Debug: log first few lines
-  for (const dl of dialogueLines.slice(0, 3)) {
-    console.log(`[SceneBatch]   Line ${dl.id.slice(0,8)}: speaker=${dl.speaker}, entityId=${dl.speakerEntityId?.slice(0,8) ?? 'null'}, content="${dl.content?.slice(0, 60)}..."`);
   }
 
   const segments: SegmentResult[] = [];
@@ -467,7 +466,7 @@ export async function generateSceneBatch(
     if (!entityId && line.speaker) {
       entityId = entityNameMap.get(line.speaker.toUpperCase()) ?? null;
       if (entityId) {
-        console.log(`[SceneBatch] Matched "${line.speaker}" → entity ${entityId.slice(0,8)} by name`);
+        // Matched by speaker name fallback
       }
     }
 
@@ -480,9 +479,7 @@ export async function generateSceneBatch(
     }
 
     try {
-      console.log(`[SceneBatch] Processing line ${line.id.slice(0,8)}: "${line.content?.slice(0,40)}..." speaker=${line.speaker}`);
       const voiceId = await ensureVoice(entityId);
-      console.log(`[SceneBatch]   voiceId=${voiceId}`);
 
       const ttsRes = await fetch(
         `${ELEVENLABS_BASE}/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
@@ -533,13 +530,12 @@ export async function generateSceneBatch(
       currentOffset += estimatedDurationMs;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.error(`[SceneBatch] Line ${line.id.slice(0,8)} FAILED: ${message}`);
+      // Line generation failed — error tracked in errors array
       errors.push({ frameComponentId: line.id, error: message });
     }
   }
 
   if (audioBuffers.length === 0) {
-    console.error('Scene batch: all lines failed. Errors:', JSON.stringify(errors.slice(0, 5)));
     throw new Error(`No audio generated — all ${errors.length} lines failed. First: ${errors[0]?.error ?? 'unknown'}`);
   }
 

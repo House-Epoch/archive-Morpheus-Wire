@@ -509,8 +509,19 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
       if (!success) return
     }
 
-    // Queue and play — lines state is now updated with audioUrls
-    playQueueRef.current = [...dialogueLineIds]
+    // Read fresh state after generation — setLines has been called by handleGenerateSceneAudio
+    // Use a microtask to let React flush the state update before reading linesRef
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const freshLines = linesRef.current
+
+    // Only queue lines that actually have audio (some may have failed generation)
+    const playableIds = dialogueLineIds.filter(id => {
+      const l = freshLines.find(cl => cl.id === id)
+      return l && l.audioUrl
+    })
+    if (playableIds.length === 0) return
+
+    playQueueRef.current = [...playableIds]
     setAutoPlay(true)
 
     const first = playQueueRef.current.shift()
