@@ -159,17 +159,23 @@ export default function ProjectInit() {
   const [elapsed, setElapsed] = useState(0)
   const phaseStartRef = useRef(Date.now())
 
-  // Rotate messages every 3s, tick elapsed every 1s
+  // Elapsed timer — ticks every 1s independently of polling
   useEffect(() => {
     if (flowState === 'confirm') return
     phaseStartRef.current = Date.now()
     setElapsed(0)
-    setMsgTick(0)
-    const tickInterval = setInterval(() => {
+    const timerInterval = setInterval(() => {
       setElapsed(Math.floor((Date.now() - phaseStartRef.current) / 1000))
-      setMsgTick((t) => t + 1)
-    }, 3000)
-    return () => clearInterval(tickInterval)
+    }, 1000)
+    return () => clearInterval(timerInterval)
+  }, [flowState])
+
+  // Rotate status messages every 3s
+  useEffect(() => {
+    if (flowState === 'confirm') return
+    setMsgTick(0)
+    const msgInterval = setInterval(() => setMsgTick((t) => t + 1), 3000)
+    return () => clearInterval(msgInterval)
   }, [flowState])
 
   const clearPoll = useCallback(() => {
@@ -429,9 +435,15 @@ export default function ProjectInit() {
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
               {[...reviewEntities].sort((a, b) => {
-                // Sort: merged → bottom, removed → bottom, rest by original order
+                // Group by entity type, then action rank (merged/removed at bottom)
+                const typeOrder: Record<string, number> = { character: 0, location: 1, faction: 2, prop: 3 }
+                const typeA = typeOrder[a.entityType] ?? 4
+                const typeB = typeOrder[b.entityType] ?? 4
+                if (typeA !== typeB) return typeA - typeB
                 const rank = (e: ReviewEntity) => e.action === 'merge' ? 2 : e.action === 'remove' ? 1 : 0
-                return rank(a) - rank(b)
+                const r = rank(a) - rank(b)
+                if (r !== 0) return r
+                return a.name.localeCompare(b.name)
               }).map((entity, _si) => {
                 const i = reviewEntities.indexOf(entity)
                 const colors = ENTITY_TYPE_COLORS[entity.entityType]

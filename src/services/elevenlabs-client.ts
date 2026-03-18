@@ -10,7 +10,7 @@
  * DO NOT touch /src/context_engine/ (◈OTC-2).
  */
 
-import { eq, and, asc, inArray } from 'drizzle-orm';
+import { eq, and, asc, inArray, sql } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/index.js';
 import { entities, entityFields, frameComponents, dialogueAudio, points } from '../db/schema.js';
@@ -88,8 +88,9 @@ export async function ensureVoice(entityId: string): Promise<string> {
     ? `${entity.voiceDescription}. Speech style: ${langField.fieldValue}`
     : entity.voiceDescription;
 
-  // Fetch a sample dialogue line for the preview (needs 100+ chars)
-  const dialogueLines = await db
+  // Fetch sample dialogue lines for the preview (needs 100+ chars)
+  // Try by entityId first, fall back to matching by speaker name
+  let dialogueLines = await db
     .select({ content: frameComponents.content })
     .from(frameComponents)
     .where(
@@ -100,11 +101,24 @@ export async function ensureVoice(entityId: string): Promise<string> {
     )
     .limit(5);
 
+  if (dialogueLines.length === 0) {
+    // Fallback: match by speaker name case-insensitively (handles unlinked frame components)
+    dialogueLines = await db
+      .select({ content: frameComponents.content })
+      .from(frameComponents)
+      .where(
+        and(
+          sql`UPPER(${frameComponents.speaker}) = UPPER(${entity.name})`,
+          eq(frameComponents.componentType, 'dialogue'),
+        ),
+      )
+      .limit(5);
+  }
+
   // Combine enough dialogue to hit 100 char minimum
   let sampleText = dialogueLines.map(d => d.content).filter(Boolean).join(' ');
   if (sampleText.length < 100) {
-    // Pad with a generic line if dialogue is too short
-    sampleText += ` I have more to say about this, and I think it is really important that we talk about it now.`;
+    sampleText += ` I need to tell you something important, and I want you to listen carefully because this matters more than you might think right now.`;
   }
   sampleText = sampleText.slice(0, 500); // Cap to reasonable length
 
@@ -359,18 +373,37 @@ export async function generateSceneBatch(
 }> {
   const groupId = uuidv4().slice(0, 8);
 
-  // Find the GP3 frame point(s) under this scene
-  const framePoints = await db
+  // Find GP3 frame points under this scene
+  // Hierarchy: GP1 (scene) → GP2 (beat) → GP3 (frame), or GP1 → GP3 directly
+  const directFrames = await db
     .select({ id: points.id })
     .from(points)
-    .where(
-      and(
-        eq(points.parentId, scenePointId),
-        eq(points.grainLevel, 3),
-      ),
-    );
+    .where(and(eq(points.parentId, scenePointId), eq(points.grainLevel, 3)));
 
-  const framePointIds = framePoints.map((fp) => fp.id);
+  // Also find GP3 frames under GP2 beats that belong to this scene
+  const beats = await db
+    .select({ id: points.id })
+    .from(points)
+    .where(and(eq(points.parentId, scenePointId), eq(points.grainLevel, 2)));
+
+  let nestedFrames: { id: string }[] = [];
+  if (beats.length > 0) {
+    nestedFrames = await db
+      .select({ id: points.id })
+      .from(points)
+      .where(
+        and(
+          inArray(points.parentId, beats.map((b) => b.id)),
+          eq(points.grainLevel, 3),
+        ),
+      );
+  }
+
+  const framePointIds = [
+    ...directFrames.map((fp) => fp.id),
+    ...nestedFrames.map((fp) => fp.id),
+  ];
+  console.log(`[SceneBatch] Scene ${scenePointId}: ${directFrames.length} direct GP3, ${beats.length} GP2 beats, ${nestedFrames.length} nested GP3 → ${framePointIds.length} total frame points`);
   if (framePointIds.length === 0) {
     throw new Error('No frame points found under this scene');
   }
@@ -397,8 +430,14 @@ export async function generateSceneBatch(
     )
     .orderBy(asc(points.ordinal), asc(frameComponents.ordinal));
 
+  console.log(`[SceneBatch] Found ${dialogueLines.length} dialogue lines`);
   if (dialogueLines.length === 0) {
     throw new Error('No dialogue lines found in this scene');
+  }
+
+  // Debug: log first few lines
+  for (const dl of dialogueLines.slice(0, 3)) {
+    console.log(`[SceneBatch]   Line ${dl.id.slice(0,8)}: speaker=${dl.speaker}, entityId=${dl.speakerEntityId?.slice(0,8) ?? 'null'}, content="${dl.content?.slice(0, 60)}..."`);
   }
 
   const segments: SegmentResult[] = [];
@@ -406,18 +445,44 @@ export async function generateSceneBatch(
   const errors: Array<{ frameComponentId: string; error: string }> = [];
   let currentOffset = 0;
 
+  // Build a name→entityId lookup for fallback matching when speakerEntityId is null
+  // Fetch all character entities for this source
+  const scenePoint = await db.select({ sourceId: points.sourceId }).from(points).where(eq(points.id, scenePointId)).limit(1);
+  const sourceId = scenePoint[0]?.sourceId;
+  const entityNameMap = new Map<string, string>();
+  if (sourceId) {
+    const allEntities = await db
+      .select({ id: entities.id, name: entities.name })
+      .from(entities)
+      .where(and(eq(entities.sourceId, sourceId), eq(entities.entityType, 'character')));
+    for (const e of allEntities) {
+      entityNameMap.set(e.name.toUpperCase(), e.id);
+    }
+  }
+
   // Generate each line individually with its character voice, track offsets
   for (const line of dialogueLines) {
-    if (!line.speakerEntityId || !line.content) {
+    // Resolve entity: use speakerEntityId if set, else match by speaker name
+    let entityId = line.speakerEntityId;
+    if (!entityId && line.speaker) {
+      entityId = entityNameMap.get(line.speaker.toUpperCase()) ?? null;
+      if (entityId) {
+        console.log(`[SceneBatch] Matched "${line.speaker}" → entity ${entityId.slice(0,8)} by name`);
+      }
+    }
+
+    if (!entityId || !line.content) {
       errors.push({
         frameComponentId: line.id,
-        error: !line.speakerEntityId ? 'No speaker entity' : 'Empty content',
+        error: !entityId ? `No speaker entity (speaker="${line.speaker}")` : 'Empty content',
       });
       continue;
     }
 
     try {
-      const voiceId = await ensureVoice(line.speakerEntityId);
+      console.log(`[SceneBatch] Processing line ${line.id.slice(0,8)}: "${line.content?.slice(0,40)}..." speaker=${line.speaker}`);
+      const voiceId = await ensureVoice(entityId);
+      console.log(`[SceneBatch]   voiceId=${voiceId}`);
 
       const ttsRes = await fetch(
         `${ELEVENLABS_BASE}/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
@@ -450,14 +515,14 @@ export async function generateSceneBatch(
 
       // Upload individual segment
       const segmentUrl = await uploadAudioBuffer(
-        line.speakerEntityId,
+        entityId,
         line.id,
         buffer,
       );
 
       segments.push({
         frameComponentId: line.id,
-        entityId: line.speakerEntityId,
+        entityId,
         speaker: line.speaker,
         content: line.content,
         audioUrl: segmentUrl,
@@ -468,12 +533,14 @@ export async function generateSceneBatch(
       currentOffset += estimatedDurationMs;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      console.error(`[SceneBatch] Line ${line.id.slice(0,8)} FAILED: ${message}`);
       errors.push({ frameComponentId: line.id, error: message });
     }
   }
 
   if (audioBuffers.length === 0) {
-    throw new Error('No audio generated — all lines failed');
+    console.error('Scene batch: all lines failed. Errors:', JSON.stringify(errors.slice(0, 5)));
+    throw new Error(`No audio generated — all ${errors.length} lines failed. First: ${errors[0]?.error ?? 'unknown'}`);
   }
 
   // Concatenate all buffers into one combined file

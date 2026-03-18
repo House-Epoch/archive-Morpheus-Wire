@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, X, Upload, Image, FileText, Trash2, AlertTriangle, Bell } from 'lucide-react'
+import { Plus, X, Upload, Image, FileText, Trash2, AlertTriangle, Bell, Sparkles, BookOpen, Film, Pen } from 'lucide-react'
 import { getProjects, createProject, deleteProject, analyzeImage as analyzeImageApi, getUnreadNewsCount, type Project, type ProjectType, type ImageAnalysis } from '../lib/api'
 
 type DashTab = 'project' | 'gallery' | 'journeys'
@@ -232,57 +232,84 @@ export default function Dashboard() {
           <div className="flex items-center justify-center py-32 text-gray-600">
             Loading...
           </div>
+        ) : projects.length === 0 ? (
+          /* ── Empty state: Onboarding ── */
+          <div className="flex flex-col items-center justify-center py-20">
+            <div className="w-16 h-16 rounded-2xl bg-green-500/10 border border-green-500/20 flex items-center justify-center mb-6">
+              <Sparkles className="w-8 h-8 text-green-400" />
+            </div>
+            <h2 className="text-2xl font-bold text-white mb-2">Welcome to Lucid Lines</h2>
+            <p className="text-sm text-gray-500 mb-8 max-w-md text-center">
+              Build rich story worlds with AI-powered analysis. Upload a screenplay, pitch an idea, or start from scratch.
+            </p>
+
+            <button
+              onClick={() => { resetModal(); setShowNew(true) }}
+              className="flex items-center gap-2 px-6 py-3 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-medium text-white transition-colors mb-12"
+            >
+              <Plus className="w-4 h-4" />
+              Create Your First Project
+            </button>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-2xl w-full">
+              {[
+                { icon: Film, title: 'Upload a Script', desc: 'Drop in a screenplay, pilot, or outline and let the engine extract your world.' },
+                { icon: Pen, title: 'Pitch an Idea', desc: 'Describe your concept — characters, tone, setting — and watch it come to life.' },
+                { icon: BookOpen, title: 'Explore the World', desc: 'Entities, continuity, timelines, and voice — all built from your story.' },
+              ].map((card) => (
+                <div key={card.title} className="flex flex-col items-center text-center p-5 rounded-xl border border-[#1e1e1e] bg-[#111]">
+                  <card.icon className="w-6 h-6 text-gray-500 mb-3" />
+                  <h3 className="text-sm font-medium text-gray-300 mb-1">{card.title}</h3>
+                  <p className="text-[11px] text-gray-600 leading-relaxed">{card.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
         ) : (
           <>
             {/* Library */}
             <section className="mb-12">
               <h2 className="text-2xl font-bold text-white mb-5">Library</h2>
               <div className="scroll-row">
-                {projects.length === 0 ? (
-                  <div className="flex items-center justify-center w-full py-16 text-gray-600">
-                    No projects yet — create your first one above
-                  </div>
-                ) : (
-                  projects.map((p) => (
-                    <div
-                      key={p.id}
-                      className="group relative w-[180px] h-[260px] rounded-lg overflow-hidden bg-gradient-to-b from-gray-800 to-gray-900 border border-[#2a2a2a] hover:border-gray-600 transition-all hover:scale-[1.03] cursor-pointer"
-                      onClick={() => navigate(`/project/${p.id}`)}
-                    >
-                      {p.coverImageUrl && (
-                        <img
-                          src={p.coverImageUrl}
-                          alt={p.name}
-                          className="absolute inset-0 w-full h-full object-cover"
-                        />
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-                      <div className="absolute bottom-0 left-0 right-0 p-3">
-                        <p className="text-sm font-medium text-white truncate">{p.name}</p>
-                      </div>
-                      <div className="absolute top-2 right-2">
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full ${
-                            p.status === 'active'
-                              ? 'bg-green-500/20 text-green-400'
-                              : p.status === 'bootstrap'
-                              ? 'bg-amber-500/20 text-amber-400'
-                              : 'bg-gray-500/20 text-gray-400'
-                          }`}
-                        >
-                          {p.status}
-                        </span>
-                      </div>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); setDeleteTarget(p) }}
-                        className="absolute bottom-2 right-2 p-1.5 rounded-md text-gray-600 hover:text-red-400 hover:bg-black/40 opacity-0 group-hover:opacity-100 transition-all"
-                        title="Delete project"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                {projects.map((p) => (
+                  <div
+                    key={p.id}
+                    className="group relative w-[180px] h-[260px] rounded-lg overflow-hidden bg-gradient-to-b from-gray-800 to-gray-900 border border-[#2a2a2a] hover:border-gray-600 transition-all hover:scale-[1.03] cursor-pointer"
+                    onClick={() => navigate(`/project/${p.id}`)}
+                  >
+                    {p.coverImageUrl && (
+                      <img
+                        src={p.coverImageUrl}
+                        alt={p.name}
+                        className="absolute inset-0 w-full h-full object-cover"
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                    <div className="absolute bottom-0 left-0 right-0 p-3">
+                      <p className="text-sm font-medium text-white truncate">{p.name}</p>
                     </div>
-                  ))
-                )}
+                    <div className="absolute top-2 right-2">
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full ${
+                          p.status === 'active'
+                            ? 'bg-green-500/20 text-green-400'
+                            : p.status === 'bootstrap'
+                            ? 'bg-amber-500/20 text-amber-400'
+                            : 'bg-gray-500/20 text-gray-400'
+                        }`}
+                      >
+                        {p.status}
+                      </span>
+                    </div>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setDeleteTarget(p) }}
+                      className="absolute bottom-2 right-2 p-1.5 rounded-md text-gray-600 hover:text-red-400 hover:bg-black/40 opacity-0 group-hover:opacity-100 transition-all"
+                      title="Delete project"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
               </div>
             </section>
 
@@ -290,33 +317,23 @@ export default function Dashboard() {
             <section>
               <h2 className="text-2xl font-bold text-white mb-5">Recent</h2>
               <div className="scroll-row">
-                {(projects.length > 0
-                  ? projects
-                  : Array.from({ length: 8 }, (_, i) => ({ _placeholder: true, _i: i } as unknown as Project))
-                ).map((p, i) => {
-                  const isReal = 'id' in p
-                  return (
-                    <div
-                      key={isReal ? p.id : `placeholder-${i}`}
-                      onClick={() => (isReal ? navigate(`/project/${p.id}`) : undefined)}
-                      className="group relative w-[160px] h-[160px] rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 transition-all flex flex-col items-center justify-center gap-3 cursor-pointer"
+                {projects.map((p) => (
+                  <div
+                    key={p.id}
+                    onClick={() => navigate(`/project/${p.id}`)}
+                    className="group relative w-[160px] h-[160px] rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 transition-all flex flex-col items-center justify-center gap-3 cursor-pointer"
+                  >
+                    <Image className="w-8 h-8 text-gray-600" />
+                    <p className="text-xs text-green-500 font-medium">{p.name}</p>
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setDeleteTarget(p) }}
+                      className="absolute top-1.5 right-1.5 p-1 rounded-md text-gray-600 hover:text-red-400 hover:bg-black/40 opacity-0 group-hover:opacity-100 transition-all"
+                      title="Delete project"
                     >
-                      <Image className="w-8 h-8 text-gray-600" />
-                      <p className="text-xs text-green-500 font-medium">
-                        {isReal ? p.name : 'Project Title Hover'}
-                      </p>
-                      {isReal && (
-                        <button
-                          onClick={(e) => { e.stopPropagation(); setDeleteTarget(p) }}
-                          className="absolute top-1.5 right-1.5 p-1 rounded-md text-gray-600 hover:text-red-400 hover:bg-black/40 opacity-0 group-hover:opacity-100 transition-all"
-                          title="Delete project"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
-                  )
-                })}
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
               </div>
             </section>
           </>
