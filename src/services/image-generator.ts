@@ -142,8 +142,8 @@ export async function generateEntityPortrait(
       if (fields[key]) glyphParts.push(fields[key]);
     }
     const glyphFragment = glyphParts.join(', ');
-    const entityLabel = entity.entityType === 'character' ? 'portrait' : 'scene';
-    const shotGlyph = entity.entityType === 'character' ? '◈KsMC' : '◈KsWS';
+    const entityLabel = entity.entityType === 'character' ? 'full body reference' : 'scene';
+    const shotGlyph = entity.entityType === 'character' ? '◈KsFS' : '◈KsWS';
 
     prompt =
       `${set_media_type(mediaStyle)}\n` +
@@ -153,7 +153,7 @@ export async function generateEntityPortrait(
 
     // Glyph models need legend + image_input — use callNanoBanana2 directly
     const legendUri = await loadLegendDataUri();
-    const result = await callNanoBanana2(prompt, [legendUri], '2:3');
+    const result = await callNanoBanana2(prompt, [legendUri], '3:4');
 
     if (!result.success || !result.outputUrl) {
       throw new Error(`Reference image generation failed (${refModel.name}): ${result.error}`);
@@ -167,7 +167,7 @@ export async function generateEntityPortrait(
   descParts.push(set_media_type(mediaStyle));
 
   if (entity.entityType === 'character') {
-    descParts.push('character reference portrait, medium close-up shot, eye-level angle');
+    descParts.push('single subject photograph, full body head to feet visible, character reference sheet, neutral background, studio lighting, eye-level angle');
     if (fields.appearance) descParts.push(fields.appearance);
     if (fields.body) descParts.push(fields.body);
     if (fields.head_face) descParts.push(fields.head_face);
@@ -208,7 +208,8 @@ export async function generateEntityPortrait(
     .replace(/,\s*,/g, ',').replace(/\s{2,}/g, ' ').trim()
     + ', no text, no watermark, no words, no writing visible in image';
 
-  const result = await callReferenceModel(prompt);
+  // 3:4 ratio matching the 280×373 dossier card (scaled 3× for quality: 840×1120)
+  const result = await callReferenceModel(prompt, 840, 1120);
 
   if (!result.success || !result.outputUrl) {
     throw new Error(`Reference image generation failed (${refModel.name}): ${result.error}`);
@@ -485,7 +486,7 @@ export async function generateSceneFrame(
 /**
  * Generate a cinematic project cover image.
  * Uses a natural-language prompt with the project title + world summary.
- * Aspect ratio matches the project selection card (9:13 / 540×780).
+ * Aspect ratio matches the project card (9:13 / 564×804, 8px bleed over 180×260 display).
  */
 export async function generateProjectCover(
   projectId: string,
@@ -536,8 +537,9 @@ export async function generateProjectCover(
     `make the image inspired, the show is about "${worldSummary}", ` +
     `dramatic lighting, film poster composition, no watermark`;
 
-  // 9:13 ratio matching the 180×260 project card (scaled up for quality)
-  const result = await callReferenceModel(prompt, 540, 780);
+  // 9:13 ratio matching the 188×268 card viewport (180×260 + 8px bleed)
+  // Scaled 3× for quality: 564×804
+  const result = await callReferenceModel(prompt, 564, 804);
 
   if (!result.success || !result.outputUrl) {
     throw new Error(`Project cover generation failed: ${result.error}`);

@@ -181,10 +181,36 @@ export default function Workspace() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
 
-  // Layout state
-  const [sidebarView, setSidebarView] = useState<SidebarView>('writer')
-  const [centerTab, setCenterTab] = useState<CenterTab>('scripts')
-  const [worldSubTab, setWorldSubTab] = useState<WorldSubTab>('characters')
+  // Layout state — persisted across refresh via sessionStorage
+  const SIDEBAR_VIEWS: SidebarView[] = ['world', 'writer', 'boards']
+  const CENTER_TABS: CenterTab[] = ['scripts', 'chronograph', 'table-read', 'board']
+  const WORLD_SUBTABS: WorldSubTab[] = ['world', 'characters', 'locations', 'factions', 'props', 'technology', 'events', 'flora', 'clocks']
+
+  const readStorage = <T extends string>(key: string, valid: T[], fallback: T): T => {
+    const v = sessionStorage.getItem(key) as T | null
+    return v && valid.includes(v) ? v : fallback
+  }
+
+  const [sidebarView, setSidebarView] = useState<SidebarView>(() =>
+    readStorage(`ws-${id}-sidebar`, SIDEBAR_VIEWS, 'world')
+  )
+  const [centerTab, setCenterTab] = useState<CenterTab>(() =>
+    readStorage(`ws-${id}-center`, CENTER_TABS, 'scripts')
+  )
+  const [worldSubTab, setWorldSubTab] = useState<WorldSubTab>(() =>
+    readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world')
+  )
+
+  // Restore tabs when navigating between projects (id changes without remount)
+  useEffect(() => {
+    setSidebarView(readStorage(`ws-${id}-sidebar`, SIDEBAR_VIEWS, 'world'))
+    setCenterTab(readStorage(`ws-${id}-center`, CENTER_TABS, 'scripts'))
+    setWorldSubTab(readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world'))
+  }, [id])
+
+  useEffect(() => { sessionStorage.setItem(`ws-${id}-sidebar`, sidebarView) }, [id, sidebarView])
+  useEffect(() => { sessionStorage.setItem(`ws-${id}-center`, centerTab) }, [id, centerTab])
+  useEffect(() => { sessionStorage.setItem(`ws-${id}-worldTab`, worldSubTab) }, [id, worldSubTab])
 
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null)
   const [selectedEntityDetail, setSelectedEntityDetail] = useState<Entity | null>(null)
@@ -2990,7 +3016,7 @@ function WorldView({
               onRefresh={() => {
                 // Re-select the entity to trigger a fresh fetch
                 setSelectedEntityId(null)
-                setTimeout(() => setSelectedEntityId(selectedEntity.id), 0)
+                setTimeout(() => setSelectedEntityId(selectedEntity.id), 50)
               }}
             />
           ) : entities.length === 0 ? (
@@ -4006,30 +4032,37 @@ function WorldEntityView({
   ]
 
   return (
-    <div className="flex gap-6 max-w-5xl">
-      {/* ── Left: world context ── */}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-start gap-6 mb-8">
-          <div className="w-24 h-28 rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] shrink-0 flex items-center justify-center overflow-hidden">
-            {project?.coverImageUrl ? (
-              <img src={project.coverImageUrl} alt={projectName} className="w-full h-full object-cover" />
-            ) : (
-              <span className="text-3xl text-gray-600">W</span>
-            )}
-          </div>
-          <div className="flex-1">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-2xl font-bold text-white">{projectName}</h2>
-              <span className={`px-3 py-1 rounded-md text-xs font-medium ${hasData ? 'bg-green-600 text-white' : 'bg-orange-700/80 text-orange-200'}`}>
-                {hasData ? 'Saved' : 'Unfinished'}
-              </span>
+    <div className="flex gap-6 h-full min-h-0">
+      {/* ═══ LEFT — Cover Image (large) ═══ */}
+      <div className="w-[320px] shrink-0 flex flex-col gap-4 overflow-y-auto">
+        <div className="bg-[#111] border border-[#2a2a2a] rounded-lg overflow-hidden">
+          {project?.coverImageUrl ? (
+            <img
+              src={project.coverImageUrl}
+              alt={projectName}
+              className="w-full aspect-[180/260] object-cover"
+            />
+          ) : (
+            <div className="w-full aspect-[180/260] bg-[#0a0a0a] flex items-center justify-center">
+              <span className="text-6xl text-gray-700">W</span>
             </div>
-            <div className="flex items-center gap-2">
-              <button className="px-2 py-1 text-[10px] border border-[#333] rounded text-gray-500 hover:text-white transition-colors">Generate</button>
-            </div>
-          </div>
+          )}
         </div>
+        <div className="flex items-center gap-2">
+          <button className="flex-1 py-2 text-[10px] border border-[#333] rounded text-gray-500 hover:text-white transition-colors">
+            Generate Cover
+          </button>
+        </div>
+      </div>
 
+      {/* ═══ MIDDLE — World Fields ═══ */}
+      <div className="flex-1 min-w-0 overflow-y-auto">
+        <div className="flex items-center justify-between mb-6">
+          <h2 className="text-2xl font-bold text-white">{projectName}</h2>
+          <span className={`px-3 py-1 rounded-md text-xs font-medium ${hasData ? 'bg-green-600 text-white' : 'bg-orange-700/80 text-orange-200'}`}>
+            {hasData ? 'Saved' : 'Unfinished'}
+          </span>
+        </div>
         <div className="space-y-6">
           {sections.map((section) => {
             const content = section.fields
@@ -4041,15 +4074,17 @@ function WorldEntityView({
         </div>
       </div>
 
-      {/* ── Right: World Settings panel ── */}
-      <WorldSettingsPanel
-        project={project}
-        onProjectTypeChange={onProjectTypeChange}
-        onMediaStyleChange={onMediaStyleChange}
-        styleJustChanged={styleJustChanged}
-        regeneratingPortraits={regeneratingPortraits}
-        onRegeneratePortraits={onRegeneratePortraits}
-      />
+      {/* ═══ RIGHT — Settings ═══ */}
+      <div className="w-56 shrink-0 overflow-y-auto">
+        <WorldSettingsPanel
+          project={project}
+          onProjectTypeChange={onProjectTypeChange}
+          onMediaStyleChange={onMediaStyleChange}
+          styleJustChanged={styleJustChanged}
+          regeneratingPortraits={regeneratingPortraits}
+          onRegeneratePortraits={onRegeneratePortraits}
+        />
+      </div>
     </div>
   )
 }
@@ -4125,7 +4160,7 @@ function WorldSettingsPanel({
   }
 
   return (
-    <div className="w-64 shrink-0 space-y-5">
+    <div className="w-full space-y-5">
       {/* Project Type */}
       <div className="bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg p-4">
         <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-3">Project Type</p>

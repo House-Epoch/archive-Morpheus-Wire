@@ -439,8 +439,8 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
   }, [playLine])
 
   // Generate all audio for a scene as a single batch
-  const handleGenerateSceneAudio = useCallback(async (sceneId: string) => {
-    if (sceneId === '__unassigned__') return
+  const handleGenerateSceneAudio = useCallback(async (sceneId: string): Promise<boolean> => {
+    if (sceneId === '__unassigned__') return false
     setGeneratingScenes(prev => new Set(prev).add(sceneId))
     try {
       const result = await generateSceneBatchAudio(sceneId)
@@ -476,8 +476,10 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
           })
           .catch(() => {})
       }
+      return true
     } catch (err) {
       logger.error('Scene batch generation failed', { error: err })
+      return false
     } finally {
       setGeneratingScenes(prev => {
         const next = new Set(prev)
@@ -486,6 +488,45 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
       })
     }
   }, [logger])
+
+  // Keep a ref to lines so playScene always reads the latest state
+  const linesRef = useRef<LineWithAudio[]>(lines)
+  useEffect(() => { linesRef.current = lines }, [lines])
+
+  // Play Scene — single button: generate if needed, then auto-play
+  const playScene = useCallback(async (sceneId: string, dialogueLineIds: string[]) => {
+    if (dialogueLineIds.length === 0) return
+
+    // Check current lines state for missing audio
+    const currentLines = linesRef.current
+    const needsGeneration = dialogueLineIds.some(id => {
+      const l = currentLines.find(cl => cl.id === id)
+      return l && !l.audioUrl
+    })
+
+    if (needsGeneration) {
+      const success = await handleGenerateSceneAudio(sceneId)
+      if (!success) return
+    }
+
+    // Read fresh state after generation — setLines has been called by handleGenerateSceneAudio
+    // Use a microtask to let React flush the state update before reading linesRef
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const freshLines = linesRef.current
+
+    // Only queue lines that actually have audio (some may have failed generation)
+    const playableIds = dialogueLineIds.filter(id => {
+      const l = freshLines.find(cl => cl.id === id)
+      return l && l.audioUrl
+    })
+    if (playableIds.length === 0) return
+
+    playQueueRef.current = [...playableIds]
+    setAutoPlay(true)
+
+    const first = playQueueRef.current.shift()
+    if (first) playLine(first)
+  }, [handleGenerateSceneAudio, playLine])
 
   // Group lines by scene
   const scenes = React.useMemo(() => {
@@ -698,19 +739,44 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
                     {scene.sceneTitle && (
                       <p className="text-xs text-gray-500">{scene.sceneTitle}</p>
                     )}
-                    {scene.sceneId !== '__unassigned__' && (
-                      <button
-                        onClick={() => handleGenerateSceneAudio(scene.sceneId)}
-                        disabled={generatingScenes.has(scene.sceneId)}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] rounded border border-purple-500/25 text-purple-400 bg-purple-500/10 hover:bg-purple-500/20 transition-colors disabled:opacity-50"
-                      >
-                        {generatingScenes.has(scene.sceneId) ? (
-                          <><Loader2 className="w-3 h-3 animate-spin" /> Generating...</>
-                        ) : (
-                          <><Volume2 className="w-3 h-3" /> Generate Audio</>
-                        )}
-                      </button>
-                    )}
+                    {scene.sceneId !== '__unassigned__' && (() => {
+                      const sceneDialogue = scene.lines.filter(l => l.componentType === 'dialogue')
+                      const allReady = sceneDialogue.length > 0 && sceneDialogue.every(l => l.audioUrl)
+                      const isGenerating = generatingScenes.has(scene.sceneId)
+                      const isPlayingScene = sceneDialogue.some(l => l.id === playingLineId)
+
+                      return (
+                        <button
+                          onClick={() => {
+                            if (isPlayingScene) {
+                              stopPlayback()
+                            } else {
+                              playScene(scene.sceneId, sceneDialogue.map(l => l.id))
+                            }
+                          }}
+                          disabled={isGenerating}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 text-[11px] rounded-lg border transition-colors disabled:opacity-50 ${
+                            isPlayingScene
+                              ? 'border-red-500/40 text-red-400 bg-red-500/10 hover:bg-red-500/20'
+                              : isGenerating
+                              ? 'border-amber-500/30 text-amber-400 bg-amber-500/10'
+                              : allReady
+                              ? 'border-green-500/30 text-green-400 bg-green-500/10 hover:bg-green-500/20'
+                              : 'border-green-500/30 text-green-400 bg-green-500/10 hover:bg-green-500/20'
+                          }`}
+                        >
+                          {isGenerating ? (
+                            <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Generating Voices...</>
+                          ) : isPlayingScene ? (
+                            <><Pause className="w-3.5 h-3.5" /> Stop Scene</>
+                          ) : allReady ? (
+                            <><Play className="w-3.5 h-3.5" /> Play Scene</>
+                          ) : (
+                            <><Play className="w-3.5 h-3.5" /> Play Scene</>
+                          )}
+                        </button>
+                      )
+                    })()}
                   </div>
                 </div>
 
@@ -728,34 +794,34 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
                     >
                       {line.componentType === 'dialogue' ? (
                         <div className="flex gap-4">
-                          {/* Play Button Column */}
+                          {/* Play indicator */}
                           <div className="w-8 flex-shrink-0 pt-1">
-                            <button
-                              onClick={() => playingLineId === line.id ? stopPlayback() : playLine(line.id)}
-                              disabled={!!(line.speakerEntity && !characterVoices.get(line.speakerEntity.id)?.hasVoice)}
-                              className={`w-6 h-6 rounded-full flex items-center justify-center transition-all ${
-                                playingLineId === line.id
-                                  ? 'bg-green-500 text-black'
-                                  : line.audioStatus === 'loading'
-                                  ? 'bg-amber-500/20 text-amber-400'
-                                  : 'bg-[#1a1a1a] text-gray-600 hover:text-green-400 hover:bg-green-500/10'
-                              } disabled:opacity-30 disabled:cursor-not-allowed`}
-                            >
-                              {playingLineId === line.id ? (
-                                <Pause className="w-3 h-3" />
-                              ) : line.audioStatus === 'loading' ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
+                            {playingLineId === line.id ? (
+                              <div className="w-6 h-6 rounded-full bg-green-500 flex items-center justify-center">
+                                <Volume2 className="w-3 h-3 text-black" />
+                              </div>
+                            ) : line.audioStatus === 'loading' ? (
+                              <div className="w-6 h-6 rounded-full bg-amber-500/20 flex items-center justify-center">
+                                <Loader2 className="w-3 h-3 text-amber-400 animate-spin" />
+                              </div>
+                            ) : line.audioUrl ? (
+                              <button
+                                onClick={() => playLine(line.id)}
+                                className="w-6 h-6 rounded-full bg-[#1a1a1a] flex items-center justify-center text-green-500/60 hover:text-green-400 hover:bg-green-500/10 transition-all"
+                              >
                                 <Play className="w-3 h-3 ml-0.5" />
-                              )}
-                            </button>
+                              </button>
+                            ) : (
+                              <div className="w-6 h-6 rounded-full bg-[#111] border border-[#222] flex items-center justify-center">
+                                <span className="w-1.5 h-1.5 rounded-full bg-gray-700" />
+                              </div>
+                            )}
                           </div>
 
                           {/* Content Column */}
                           <div className="flex-1">
-                            {/* Character Name + Entity Tag + Beat Pill */}
-                            <div className="flex items-center gap-2 mb-1 flex-wrap">
-                              {/* Sayer entity pill */}
+                            {/* Character Name */}
+                            <div className="flex items-center gap-2 mb-1">
                               <span className={`inline-flex items-center gap-1 text-[11px] font-semibold tracking-wide uppercase px-2 py-0.5 rounded-md ${
                                 playingLineId === line.id
                                   ? 'bg-green-500/20 text-green-400 border border-green-500/30'
@@ -763,26 +829,9 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
                               }`}>
                                 {line.speakerEntity?.name ?? line.speaker ?? 'UNKNOWN'}
                               </span>
-
-                              {line.speakerEntity && (
-                                <VoiceBadge
-                                  character={characterVoices.get(line.speakerEntity.id)}
-                                  onGenerate={() => generateCharacterVoice(line.speakerEntity!.id)}
-                                />
+                              {line.audioUrl && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-green-500/40" title="Audio ready" />
                               )}
-
-                              {/* GP2 beat point pills */}
-                              {line.beats?.length > 0 && line.beats.map((beat) => (
-                                beat.title && (
-                                  <span
-                                    key={beat.id}
-                                    className="inline-flex items-center text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-medium"
-                                    title={`Beat ${(beat.ordinal ?? 0) + 1}`}
-                                  >
-                                    {beat.title}
-                                  </span>
-                                )
-                              ))}
                             </div>
 
                             {/* Dialogue Text */}
@@ -798,21 +847,6 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
                         <div className="flex gap-4">
                           <div className="w-8 flex-shrink-0" />
                           <div className="flex-1">
-                            {line.beats?.length > 0 && (
-                              <div className="flex items-center gap-1 flex-wrap mb-1">
-                                {line.beats.map((beat) => (
-                                  beat.title && (
-                                    <span
-                                      key={beat.id}
-                                      className="inline-flex items-center text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-medium"
-                                      title={`Beat ${(beat.ordinal ?? 0) + 1}`}
-                                    >
-                                      {beat.title}
-                                    </span>
-                                  )
-                                ))}
-                              </div>
-                            )}
                             <p className="text-[13px] text-gray-500 italic leading-relaxed">
                               {line.content}
                             </p>

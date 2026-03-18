@@ -303,6 +303,7 @@ export async function dialogueRoutes(app: FastifyInstance): Promise<void> {
         return reply.status(201).send({ success: true, data: result });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
+        request.log.error({ err, scenePointId }, 'generate-scene-batch failed');
         return reply.status(500).send({ success: false, error: message });
       }
     },
