@@ -260,8 +260,8 @@ export function Lucidboard({ projectId, runId, format }: LucidboardProps) {
         <ShortcutSheet onClose={() => setShowShortcutSheet(false)} />
       )}
 
-      {/* First-time tutorial overlay */}
-      <StoryboardTutorial />
+      {/* First-time tutorial overlay — disabled: clips off-screen */}
+      {/* <StoryboardTutorial /> */}
     </div>
   );
 }

@@ -540,7 +540,7 @@ export function WorldView() {
         </div>
       )}
     </Tabs.Root>
-      <WorldTutorial entityCount={totalEntityCount} />
+      {/* <WorldTutorial entityCount={totalEntityCount} /> */}{/* disabled: clips off-screen */}
     </>
   );
 }
