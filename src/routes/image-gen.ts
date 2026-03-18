@@ -23,7 +23,7 @@ import {
   REFERENCE_MODELS,
   callPImageEdit,
 } from '../services/replicate.js';
-import { runContinuitySweep } from '../services/continuity-manager.js';
+import { runContinuitySweep, runSingleBeatContinuity } from '../services/continuity-manager.js';
 import type { ContinuityIssue } from '../services/continuity-manager.js';
 import { chatJSON } from '../api/grok.js';
 
@@ -346,7 +346,7 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
       }
 
       // Generate frames sequentially to avoid overwhelming Replicate rate limits
-      const results: Array<{ pointId: string; imageUrl: string; prompt: string; status: string }> = [];
+      const results: Array<{ pointId: string; beatShotId?: string; imageUrl: string; prompt: string; status: string }> = [];
       const errors: string[] = [];
 
       for (const tp of targetPoints) {
@@ -363,17 +363,36 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
           const fileKey = `draft_rough_${sanitized}`;
           const supabaseUrl = await uploadReferenceImage(sourceId, fileKey, imgBuffer, mimeType);
 
-          // Save to beatShots table
-          await db.insert(beatShots).values({
-            pointId: tp.id,
-            sourceId,
-            prompt: result.prompt,
-            modelId: mode === 'build' ? 'nano_banana_pro' : 'pimage',
-            status: 'complete',
-            imageUrl: supabaseUrl,
-          });
+          // Save to beatShots table — upsert: update existing shot for this point, or insert new
+          const [existingShot] = await db
+            .select({ id: beatShots.id })
+            .from(beatShots)
+            .where(and(eq(beatShots.pointId, tp.id), eq(beatShots.sourceId, sourceId)))
+            .orderBy(desc(beatShots.createdAt))
+            .limit(1);
 
-          results.push({ pointId: tp.id, imageUrl: supabaseUrl, prompt: result.prompt, status: 'complete' });
+          let shotId: string;
+          if (existingShot) {
+            await db.update(beatShots).set({
+              prompt: result.prompt,
+              modelId: mode === 'build' ? 'nano_banana_pro' : 'pimage',
+              status: 'complete',
+              imageUrl: supabaseUrl,
+            }).where(eq(beatShots.id, existingShot.id));
+            shotId = existingShot.id;
+          } else {
+            const [newShot] = await db.insert(beatShots).values({
+              pointId: tp.id,
+              sourceId,
+              prompt: result.prompt,
+              modelId: mode === 'build' ? 'nano_banana_pro' : 'pimage',
+              status: 'complete',
+              imageUrl: supabaseUrl,
+            }).returning();
+            shotId = newShot.id;
+          }
+
+          results.push({ pointId: tp.id, beatShotId: shotId, imageUrl: supabaseUrl, prompt: result.prompt, status: 'complete' });
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Generation failed';
           errors.push(`${tp.title ?? tp.id}: ${msg}`);
@@ -480,11 +499,11 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
   );
 
   // ── POST /sources/:id/continuity-sweep — Isaac 0.1 vision continuity analysis ──
-  app.post<{ Params: { id: string }; Body: { limit?: number } }>(
+  app.post<{ Params: { id: string }; Body: { limit?: number; pointIds?: string[] } }>(
     '/sources/:id/continuity-sweep',
     async (request, reply) => {
       const sourceId = request.params.id;
-      const { limit } = request.body ?? {};
+      const { limit, pointIds } = request.body ?? {};
 
       // Verify ownership
       const [source] = await db
@@ -508,13 +527,66 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
       }
 
       try {
-        const result = await runContinuitySweep(sourceId, { limit: limit ?? undefined });
+        const result = await runContinuitySweep(sourceId, {
+          limit: limit ?? undefined,
+          pointIds: pointIds ?? undefined,
+        });
         return reply.send({ success: true, data: result });
       } catch (err) {
         request.log.error(err, 'Continuity sweep failed');
         return reply.status(500).send({
           success: false,
           error: err instanceof Error ? err.message : 'Continuity sweep failed',
+        });
+      }
+    },
+  );
+
+  // ── POST /beat-shots/:id/continuity — Single-beat Isaac analysis (async per-image) ──
+  app.post<{ Params: { id: string } }>(
+    '/beat-shots/:id/continuity',
+    async (request, reply) => {
+      const beatShotId = request.params.id;
+
+      // Verify beat shot ownership
+      const [shot] = await db
+        .select({ id: beatShots.id, sourceId: beatShots.sourceId })
+        .from(beatShots)
+        .where(eq(beatShots.id, beatShotId))
+        .limit(1);
+
+      if (!shot) {
+        return reply.status(404).send({ success: false, error: 'Beat shot not found' });
+      }
+
+      const [source] = await db
+        .select({ projectId: sources.projectId })
+        .from(sources)
+        .where(eq(sources.id, shot.sourceId))
+        .limit(1);
+
+      if (!source) {
+        return reply.status(404).send({ success: false, error: 'Source not found' });
+      }
+
+      const [project] = await db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(and(eq(projects.id, source.projectId), eq(projects.userId, request.jwtUser.id)))
+        .limit(1);
+
+      if (!project) {
+        return reply.status(403).send({ success: false, error: 'Access denied' });
+      }
+
+      try {
+        const report = await runSingleBeatContinuity(beatShotId);
+        return reply.send({ success: true, data: report });
+      } catch (err) {
+        request.log.error(err, 'Single-beat continuity failed');
+        return reply.status(500).send({
+          success: false,
+          error: err instanceof Error ? err.message : 'Continuity analysis failed',
         });
       }
     },
@@ -624,17 +696,25 @@ Rules:
             .join('. ');
         }
 
-        // ── Part 2: Entity reference images ──
-        // Load entities present in this beat's point
+        // ── Load entity reference images + names ──
         const entityRefUrls: string[] = [];
+        const entityRefNames: string[] = [];
         if (shot.pointId) {
           const presenceRows = await db
-            .select({ entityId: pointEntityPresence.entityId })
+            .select({
+              entityId: pointEntityPresence.entityId,
+              entityName: entities.name,
+            })
             .from(pointEntityPresence)
-            .where(eq(pointEntityPresence.pointId, shot.pointId));
+            .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
+            .where(and(
+              eq(pointEntityPresence.pointId, shot.pointId),
+              eq(pointEntityPresence.entityType, 'character'),
+            ));
 
           if (presenceRows.length > 0) {
             const eIds = presenceRows.map(r => r.entityId);
+            const nameMap = new Map(presenceRows.map(r => [r.entityId, r.entityName]));
             const imgRows = await db
               .select({ entityId: entityImages.entityId, imageUrl: entityImages.imageUrl })
               .from(entityImages)
@@ -646,31 +726,32 @@ Rules:
               if (!seen.has(row.entityId) && entityRefUrls.length < 4) {
                 seen.add(row.entityId);
                 entityRefUrls.push(row.imageUrl);
+                entityRefNames.push(nameMap.get(row.entityId) ?? 'character');
               }
             }
           }
         }
 
-        // ── Part 1: Master instructions ──
-        const masterParts: string[] = ['Edit this storyboard frame'];
-        if (userInput?.trim()) {
-          masterParts.push(userInput.trim());
-        }
-
-        // ── Assemble the 3-part prompt ──
+        // ── Assemble 4-part structured prompt ──
         const promptParts: string[] = [];
 
-        // Part 1: Master
-        promptParts.push(masterParts.join('. '));
+        // Part 1: Master prompt — preserve composition
+        promptParts.push('Edit image: maintain original image structure and composition');
 
-        // Part 2: Element replacement context (from original gen prompt)
-        if (shot.prompt) {
-          promptParts.push(`Scene context: ${shot.prompt.slice(0, 400)}`);
+        // Part 2: User suggestion prompt (optional)
+        if (userInput?.trim()) {
+          promptParts.push(`User direction: ${userInput.trim()}`);
         }
 
-        // Part 3: Grok-refined edit directives
+        // Part 3: Edit list — Grok-refined directives or raw issues
         if (refinedEditPrompt) {
-          promptParts.push(`Edits: ${refinedEditPrompt}`);
+          promptParts.push(`Edit list: ${refinedEditPrompt}`);
+        }
+
+        // Part 4: Reference image handling — map entity portraits to image slots
+        if (entityRefUrls.length > 0) {
+          const refLabels = entityRefNames.map((name, i) => `img${i + 2} (${name})`).join(', ');
+          promptParts.push(`Reference image handling: replace the main actors with these subjects — ${refLabels}. Maintain their likeness, clothing, and features from the reference images`);
         }
 
         promptParts.push('Maintain cinematic quality, no text, no watermark');
@@ -718,21 +799,19 @@ Rules:
           mimeType,
         );
 
-        // Save the edited version as a new beat shot
-        const [newShot] = await db.insert(beatShots).values({
-          pointId: shot.pointId,
-          sourceId: shot.sourceId,
+        // Update the existing beat shot in place (no new card)
+        await db.update(beatShots).set({
           prompt: finalPrompt,
           modelId: 'pimage_edit',
           status: 'complete',
           imageUrl: supabaseUrl,
-        }).returning();
+        }).where(eq(beatShots.id, beatShotId));
 
         return reply.send({
           success: true,
           data: {
             editedImageUrl: supabaseUrl,
-            newBeatShotId: newShot.id,
+            newBeatShotId: beatShotId,
             prompt: finalPrompt,
             editList: rawEditList,
             entityRefsUsed: entityRefUrls.length,

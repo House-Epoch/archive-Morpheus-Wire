@@ -6,6 +6,7 @@ import { Toolbar } from './toolbar';
 import { Timeline } from './timeline';
 import { DetailPanel } from './detail-panel';
 import { PreviewPlayer } from './preview-player';
+import { AudioTrack } from './audio-track';
 
 interface LucidboardProps {
   projectId: string;
@@ -53,6 +54,8 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
     setLucidboardCards,
     setOnCardClick,
     setOnSelectionChange,
+    undo,
+    redo,
   } = useLucidboard();
 
   // Seed store with initialCards when they arrive from parent (Workspace)
@@ -125,6 +128,19 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
       if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         selectAll();
+        return;
+      }
+
+      // Ctrl+Z — undo, Ctrl+Shift+Z / Ctrl+Y — redo
+      if ((e.key === 'z' || e.key === 'Z') && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+      if ((e.key === 'y' || e.key === 'Y') && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        redo();
         return;
       }
 
@@ -225,6 +241,8 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
     nudgeTrimEnd,
     timelineZoom,
     setTimelineZoom,
+    undo,
+    redo,
   ]);
 
   // Resizable split between DetailPanel and Timeline
@@ -284,7 +302,7 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
 
       {/* MIDDLE: Detail panel + image viewer */}
       <div className="flex-1 min-h-0 overflow-hidden">
-        <DetailPanel projectId={projectId} config={config} onCardClick={onCardClick} />
+        <DetailPanel projectId={projectId} sourceId={sourceId} config={config} onCardClick={onCardClick} />
       </div>
 
       {/* Grab bar divider */}
@@ -295,6 +313,9 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
       >
         <div className="w-10 h-[3px] rounded-full bg-zinc-700 group-hover:bg-zinc-500 transition-colors" />
       </div>
+
+      {/* Audio dialogue track — sits above image filmstrip */}
+      <AudioTrack />
 
       {/* BOTTOM: Timeline strip — resizable */}
       <div className="shrink-0 overflow-hidden" style={{ height: timelineHeight }}>

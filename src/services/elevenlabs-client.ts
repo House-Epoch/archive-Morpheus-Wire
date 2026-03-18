@@ -10,10 +10,10 @@
  * DO NOT touch /src/context_engine/ (◈OTC-2).
  */
 
-import { eq, and } from 'drizzle-orm';
+import { eq, and, asc, inArray } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/index.js';
-import { entities, frameComponents, dialogueAudio } from '../db/schema.js';
+import { entities, entityFields, frameComponents, dialogueAudio, points } from '../db/schema.js';
 import { supabase } from './supabase.js';
 
 const ELEVENLABS_BASE = 'https://api.elevenlabs.io';
@@ -76,26 +76,88 @@ export async function ensureVoice(entityId: string): Promise<string> {
     );
   }
 
-  // GENERATE path — call ElevenLabs v3 voice design API
-  const res = await fetch(`${ELEVENLABS_BASE}/v3/voice-design/create-voice`, {
+  // Fetch the enriched 'language' field to enrich the voice description
+  const [langField] = await db
+    .select({ fieldValue: entityFields.fieldValue })
+    .from(entityFields)
+    .where(and(eq(entityFields.entityId, entityId), eq(entityFields.fieldName, 'language')))
+    .limit(1);
+
+  // Combine voice description + language patterns for richer voice design
+  const combinedDescription = langField?.fieldValue
+    ? `${entity.voiceDescription}. Speech style: ${langField.fieldValue}`
+    : entity.voiceDescription;
+
+  // Fetch a sample dialogue line for the preview (needs 100+ chars)
+  const dialogueLines = await db
+    .select({ content: frameComponents.content })
+    .from(frameComponents)
+    .where(
+      and(
+        eq(frameComponents.speakerEntityId, entityId),
+        eq(frameComponents.componentType, 'dialogue'),
+      ),
+    )
+    .limit(5);
+
+  // Combine enough dialogue to hit 100 char minimum
+  let sampleText = dialogueLines.map(d => d.content).filter(Boolean).join(' ');
+  if (sampleText.length < 100) {
+    // Pad with a generic line if dialogue is too short
+    sampleText += ` I have more to say about this, and I think it is really important that we talk about it now.`;
+  }
+  sampleText = sampleText.slice(0, 500); // Cap to reasonable length
+
+  // GENERATE path — ElevenLabs text-to-voice (2-step: preview → create)
+  // Step 1: Generate voice previews
+  const previewRes = await fetch(`${ELEVENLABS_BASE}/v1/text-to-voice/create-previews`, {
     method: 'POST',
     headers: {
       'xi-api-key': apiKey(),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      name: entity.name,
-      voice_description: entity.voiceDescription,
+      voice_description: combinedDescription,
+      text: sampleText,
     }),
   });
 
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`ElevenLabs voice creation failed (${res.status}): ${body}`);
+  if (!previewRes.ok) {
+    const body = await previewRes.text();
+    throw new Error(`ElevenLabs voice preview failed (${previewRes.status}): ${body}`);
   }
 
-  const json = (await res.json()) as { voice_id: string };
-  const voiceId = json.voice_id;
+  const previewJson = (await previewRes.json()) as {
+    previews: Array<{ generated_voice_id: string; audio_base_64: string }>;
+  };
+
+  if (!previewJson.previews?.length) {
+    throw new Error('ElevenLabs returned no voice previews');
+  }
+
+  const generatedVoiceId = previewJson.previews[0].generated_voice_id;
+
+  // Step 2: Create permanent voice from the preview
+  const createRes = await fetch(`${ELEVENLABS_BASE}/v1/text-to-voice/create-voice-from-preview`, {
+    method: 'POST',
+    headers: {
+      'xi-api-key': apiKey(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      voice_name: entity.name,
+      voice_description: combinedDescription,
+      generated_voice_id: generatedVoiceId,
+    }),
+  });
+
+  if (!createRes.ok) {
+    const body = await createRes.text();
+    throw new Error(`ElevenLabs voice creation failed (${createRes.status}): ${body}`);
+  }
+
+  const createJson = (await createRes.json()) as { voice_id: string };
+  const voiceId = createJson.voice_id;
   if (!voiceId) throw new Error('ElevenLabs response did not include a voice_id');
 
   // PERSIST — save voice ID back to entity record
@@ -264,4 +326,200 @@ export async function synthesizeBeatDialogue(
   }
 
   return results;
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// 4. generateSceneBatch — combined audio for all dialogue in a scene
+// ═══════════════════════════════════════════════════════════════════════
+
+interface SegmentResult {
+  frameComponentId: string;
+  entityId: string;
+  speaker: string | null;
+  content: string;
+  audioUrl: string;
+  offsetMs: number;
+  durationMs: number;
+}
+
+/**
+ * Generates audio for all dialogue lines in a scene (GP1 point).
+ * Each line is synthesized with its character's voice, then all audio buffers
+ * are concatenated into a single combined file (the "group parent").
+ * Segment offsets are stored so the UI can play back individual lines
+ * or the entire scene as a continuous read-through.
+ */
+export async function generateSceneBatch(
+  scenePointId: string,
+): Promise<{
+  groupId: string;
+  groupAudioUrl: string;
+  segments: SegmentResult[];
+  errors: Array<{ frameComponentId: string; error: string }>;
+}> {
+  const groupId = uuidv4().slice(0, 8);
+
+  // Find the GP3 frame point(s) under this scene
+  const framePoints = await db
+    .select({ id: points.id })
+    .from(points)
+    .where(
+      and(
+        eq(points.parentId, scenePointId),
+        eq(points.grainLevel, 3),
+      ),
+    );
+
+  const framePointIds = framePoints.map((fp) => fp.id);
+  if (framePointIds.length === 0) {
+    throw new Error('No frame points found under this scene');
+  }
+
+  // Fetch all dialogue frame components across this scene's frame points,
+  // ordered by frame point ordinal then component ordinal (matches Table Read order)
+  const dialogueLines = await db
+    .select({
+      id: frameComponents.id,
+      content: frameComponents.content,
+      speaker: frameComponents.speaker,
+      speakerEntityId: frameComponents.speakerEntityId,
+      ordinal: frameComponents.ordinal,
+      framePointId: frameComponents.framePointId,
+      framePointOrdinal: points.ordinal,
+    })
+    .from(frameComponents)
+    .innerJoin(points, eq(frameComponents.framePointId, points.id))
+    .where(
+      and(
+        inArray(frameComponents.framePointId, framePointIds),
+        eq(frameComponents.componentType, 'dialogue'),
+      ),
+    )
+    .orderBy(asc(points.ordinal), asc(frameComponents.ordinal));
+
+  if (dialogueLines.length === 0) {
+    throw new Error('No dialogue lines found in this scene');
+  }
+
+  const segments: SegmentResult[] = [];
+  const audioBuffers: Buffer[] = [];
+  const errors: Array<{ frameComponentId: string; error: string }> = [];
+  let currentOffset = 0;
+
+  // Generate each line individually with its character voice, track offsets
+  for (const line of dialogueLines) {
+    if (!line.speakerEntityId || !line.content) {
+      errors.push({
+        frameComponentId: line.id,
+        error: !line.speakerEntityId ? 'No speaker entity' : 'Empty content',
+      });
+      continue;
+    }
+
+    try {
+      const voiceId = await ensureVoice(line.speakerEntityId);
+
+      const ttsRes = await fetch(
+        `${ELEVENLABS_BASE}/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
+        {
+          method: 'POST',
+          headers: {
+            'xi-api-key': apiKey(),
+            'Content-Type': 'application/json',
+            Accept: 'audio/mpeg',
+          },
+          body: JSON.stringify({
+            text: line.content,
+            model_id: 'eleven_multilingual_v2',
+            voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+          }),
+        },
+      );
+
+      if (!ttsRes.ok) {
+        const errBody = await ttsRes.text();
+        throw new Error(`TTS failed (${ttsRes.status}): ${errBody}`);
+      }
+
+      const buffer = Buffer.from(await ttsRes.arrayBuffer());
+
+      // Estimate duration from MP3 bitrate (~128kbps = ~16KB/s)
+      const estimatedDurationMs = Math.round((buffer.length / 16000) * 1000);
+
+      audioBuffers.push(buffer);
+
+      // Upload individual segment
+      const segmentUrl = await uploadAudioBuffer(
+        line.speakerEntityId,
+        line.id,
+        buffer,
+      );
+
+      segments.push({
+        frameComponentId: line.id,
+        entityId: line.speakerEntityId,
+        speaker: line.speaker,
+        content: line.content,
+        audioUrl: segmentUrl,
+        offsetMs: currentOffset,
+        durationMs: estimatedDurationMs,
+      });
+
+      currentOffset += estimatedDurationMs;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      errors.push({ frameComponentId: line.id, error: message });
+    }
+  }
+
+  if (audioBuffers.length === 0) {
+    throw new Error('No audio generated — all lines failed');
+  }
+
+  // Concatenate all buffers into one combined file
+  const combinedBuffer = Buffer.concat(audioBuffers);
+  const combinedPath = `scene-batch/${groupId}-combined.mp3`;
+  const { error: uploadError } = await supabase.storage
+    .from(AUDIO_BUCKET)
+    .upload(combinedPath, combinedBuffer, { contentType: 'audio/mpeg', upsert: false });
+  if (uploadError) throw new Error(`Combined upload failed: ${uploadError.message}`);
+
+  const { data: urlData } = supabase.storage.from(AUDIO_BUCKET).getPublicUrl(combinedPath);
+  const groupAudioUrl = urlData.publicUrl;
+
+  // Persist dialogue_audio records with group + offset data
+  for (const seg of segments) {
+    // Upsert record
+    const [existing] = await db
+      .select({ id: dialogueAudio.id })
+      .from(dialogueAudio)
+      .where(
+        and(
+          eq(dialogueAudio.frameComponentId, seg.frameComponentId),
+          eq(dialogueAudio.entityId, seg.entityId),
+        ),
+      )
+      .limit(1);
+
+    const record = {
+      status: 'complete' as const,
+      audioUrl: seg.audioUrl,
+      groupAudioUrl,
+      groupId,
+      offsetMs: seg.offsetMs,
+      durationMs: seg.durationMs,
+    };
+
+    if (existing) {
+      await db.update(dialogueAudio).set(record).where(eq(dialogueAudio.id, existing.id));
+    } else {
+      await db.insert(dialogueAudio).values({
+        frameComponentId: seg.frameComponentId,
+        entityId: seg.entityId,
+        ...record,
+      });
+    }
+  }
+
+  return { groupId, groupAudioUrl, segments, errors };
 }

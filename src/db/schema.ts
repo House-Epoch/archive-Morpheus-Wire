@@ -325,6 +325,11 @@ export const dialogueAudio = pgTable('dialogue_audio', {
   audioUrl: text('audio_url'),
   status: dialogueAudioStatusEnum('status').notNull().default('pending'),
   elevenLabsRequestId: varchar('eleven_labs_request_id', { length: 255 }),
+  // Batch/group fields — combined audio file + per-segment offsets
+  groupAudioUrl: text('group_audio_url'),          // parent combined audio file
+  groupId: varchar('group_id', { length: 64 }),    // shared ID linking all segments in a batch
+  offsetMs: integer('offset_ms'),                  // start offset within group audio
+  durationMs: integer('duration_ms'),              // segment duration in ms
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

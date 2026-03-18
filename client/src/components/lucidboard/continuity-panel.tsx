@@ -30,23 +30,37 @@ interface ContinuityPanelProps {
 }
 
 export function ContinuityPanel({ sourceId, onClose }: ContinuityPanelProps) {
-  const { setLucidboardSelectedId, lucidboardCards, getContinuityResult, setContinuityResult } = useLucidboard();
+  const { setLucidboardSelectedId, lucidboardCards, lucidboardSelectedIds, getContinuityResult, setContinuityResult } = useLucidboard();
   const [result, setResult] = useState<ContinuitySweepResult | null>(getContinuityResult());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedBeats, setExpandedBeats] = useState<Set<string>>(new Set());
   const [filterType, setFilterType] = useState<string | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+
+  // Get selected cards that have images (candidates for analysis)
+  const selectedWithImages = lucidboardCards.filter(
+    c => lucidboardSelectedIds.includes(c.id) && c.imageUrl
+  );
+  const allWithImages = lucidboardCards.filter(c => c.imageUrl);
+  // If only 1 selected (default single selection), analyze all with images
+  const cardsToAnalyze = selectedWithImages.length > 1 ? selectedWithImages : allWithImages;
 
   const runSweep = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setProgress({ done: 0, total: cardsToAnalyze.length });
+
     try {
+      // Send pointIds of selected cards to restrict the sweep
+      const pointIds = cardsToAnalyze.map(c => c.pointId);
       const data = await beatShotRequest<ContinuitySweepResult>(
         `/sources/${sourceId}/continuity-sweep`,
-        { method: 'POST', body: JSON.stringify({ limit: 3 }) },
+        { method: 'POST', body: JSON.stringify({ pointIds, limit: 3 }) },
       );
       setResult(data);
       setContinuityResult(data);
+      setProgress(null);
       // Auto-expand beats with issues
       const withIssues = new Set(
         data.reports.filter(r => r.issues.length > 0).map(r => r.beatShotId)
@@ -54,10 +68,11 @@ export function ContinuityPanel({ sourceId, onClose }: ContinuityPanelProps) {
       setExpandedBeats(withIssues);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sweep failed');
+      setProgress(null);
     } finally {
       setLoading(false);
     }
-  }, [sourceId]);
+  }, [sourceId, cardsToAnalyze]);
 
   const toggleBeat = (id: string) => {
     setExpandedBeats(prev => {
@@ -103,14 +118,19 @@ export function ContinuityPanel({ sourceId, onClose }: ContinuityPanelProps) {
             <div className="flex flex-col items-center justify-center py-16 gap-4">
               <ScanEye className="h-10 w-10 text-zinc-600" />
               <p className="text-sm text-zinc-400 text-center max-w-xs">
-                Analyze all generated frames for continuity issues — missing entities, wrong costumes, spelling errors, and more.
+                {selectedWithImages.length > 1
+                  ? `Analyze ${selectedWithImages.length} selected frames for continuity issues.`
+                  : `Analyze all ${allWithImages.length} generated frames for continuity issues — missing entities, wrong costumes, spelling errors, and more.`}
               </p>
               <button
                 onClick={runSweep}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-cyan-500 text-black rounded-lg text-sm font-medium hover:bg-cyan-400 transition-colors"
+                disabled={cardsToAnalyze.length === 0}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-cyan-500 text-black rounded-lg text-sm font-medium hover:bg-cyan-400 transition-colors disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4" />
-                Run Continuity Sweep
+                {selectedWithImages.length > 1
+                  ? `Sweep Selected (${selectedWithImages.length})`
+                  : 'Run Continuity Sweep'}
               </button>
             </div>
           )}
@@ -120,6 +140,11 @@ export function ContinuityPanel({ sourceId, onClose }: ContinuityPanelProps) {
             <div className="flex flex-col items-center justify-center py-16 gap-3">
               <Loader2 className="h-6 w-6 text-cyan-400 animate-spin" />
               <p className="text-sm text-zinc-400">Analyzing frames with Isaac 0.1…</p>
+              {progress && (
+                <p className="text-[10px] text-zinc-600">
+                  {progress.total} frame{progress.total !== 1 ? 's' : ''} queued
+                </p>
+              )}
               <p className="text-[10px] text-zinc-600">This may take a minute per frame</p>
             </div>
           )}

@@ -187,10 +187,11 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       )).orderBy(asc(points.ordinal)),
     ]);
 
-    // Batch-fetch entity presence for all scenes + beats (prefer pointEntityPresence, fallback to pointCharacters)
+    // Batch-fetch entity presence for all scenes + beats (merge both tables for robustness)
     const allIds = [...scenes.map((s) => s.id), ...beats.map((b) => b.id)];
     let presenceRows: Array<{ pointId: string; entityId: string; name: string; entityType: string; role: string | null }> = [];
     if (allIds.length > 0) {
+      // Primary: modern pointEntityPresence table
       presenceRows = await db
         .select({
           pointId: pointEntityPresence.pointId,
@@ -203,19 +204,27 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
         .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
         .where(inArray(pointEntityPresence.pointId, allIds));
 
-      if (presenceRows.length === 0) {
-        const charRows = await db
-          .select({
-            pointId: pointCharacters.pointId,
-            entityId: pointCharacters.entityId,
-            name: entities.name,
-            entityType: entities.entityType,
-            role: pointCharacters.role,
-          })
-          .from(pointCharacters)
-          .innerJoin(entities, eq(pointCharacters.entityId, entities.id))
-          .where(inArray(pointCharacters.pointId, allIds));
-        presenceRows = charRows as typeof presenceRows;
+      // Fallback: also query legacy pointCharacters and merge any missing entries
+      const charRows = await db
+        .select({
+          pointId: pointCharacters.pointId,
+          entityId: pointCharacters.entityId,
+          name: entities.name,
+          entityType: entities.entityType,
+          role: pointCharacters.role,
+        })
+        .from(pointCharacters)
+        .innerJoin(entities, eq(pointCharacters.entityId, entities.id))
+        .where(inArray(pointCharacters.pointId, allIds));
+
+      // Merge: add legacy rows not already covered by modern table
+      const seenKeys = new Set(presenceRows.map(r => `${r.pointId}:${r.entityId}`));
+      for (const row of charRows) {
+        const key = `${row.pointId}:${row.entityId}`;
+        if (!seenKeys.has(key)) {
+          presenceRows.push(row as typeof presenceRows[0]);
+          seenKeys.add(key);
+        }
       }
     }
 
@@ -777,6 +786,7 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
           sceneId: scene?.id ?? null,
           sceneTitle: scene?.title ?? null,
           sceneOrdinal: scene?.ordinal ?? null,
+          beats: [] as Array<{ id: string; title: string | null; ordinal: number | null }>,
         };
       });
 

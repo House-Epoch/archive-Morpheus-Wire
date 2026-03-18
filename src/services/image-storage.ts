@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { supabase } from './supabase.js';
 
-const BUCKETS = ['entity-images', 'project-covers', 'generated', 'legends'] as const;
+const BUCKETS = ['entity-images', 'project-covers', 'generated', 'legends', 'dialogue-audio'] as const;
 type BucketName = (typeof BUCKETS)[number];
 
 const MIME_TO_EXT: Record<string, string> = {

@@ -57,6 +57,22 @@ export interface ContinuitySweepResult {
   };
 }
 
+// ── Audio track types ─────────────────────────────────────────────────────
+
+export interface AudioSegment {
+  frameComponentId: string;
+  entityId: string;
+  speaker: string | null;
+  content: string;
+  audioUrl: string;
+  /** Offset within the beat's combined audio, in ms */
+  offsetMs: number;
+  /** Duration of this segment, in ms */
+  durationMs: number;
+  /** Which beat (pointId) this segment belongs to */
+  pointId: string;
+}
+
 // ── Utility ────────────────────────────────────────────────────────────────
 
 /** Tailwind class concatenation utility. */
@@ -87,6 +103,9 @@ export interface LucidboardState {
   /** When true, plain clicks on timeline clips toggle multi-select */
   multiSelectMode: boolean;
   // Scroll ref is held as a plain ref — not in reducer state
+  /** Undo/redo history stacks for card state */
+  _undoStack: TimelineCard[][];
+  _redoStack: TimelineCard[][];
 }
 
 const initialState: LucidboardState = {
@@ -103,13 +122,17 @@ const initialState: LucidboardState = {
   timelineZoom: 1.0,
   boardMode: 'draft' as BoardMode,
   multiSelectMode: false,
+  _undoStack: [],
+  _redoStack: [],
 };
+
+const MAX_UNDO = 50;
 
 // ── Actions ────────────────────────────────────────────────────────────────
 
 type Action =
   | { type: 'SET_CARDS'; cards: TimelineCard[] }
-  | { type: 'UPDATE_CARD_IMAGE_URL'; cardId: string; imageUrl: string; generatedAt: string }
+  | { type: 'UPDATE_CARD_IMAGE_URL'; cardId: string; imageUrl: string; generatedAt: string; newCardId?: string }
   | { type: 'UPDATE_CARD_PROMPT'; cardId: string; prompt: string }
   | { type: 'UPDATE_CARD_FIELD'; cardId: string; field: keyof TimelineCard; value: unknown }
   | { type: 'SET_SELECTED_ID'; id: string | null }
@@ -129,40 +152,70 @@ type Action =
   | { type: 'SET_PLAYHEAD_POSITION'; pos: number }
   | { type: 'SET_TIMELINE_ZOOM'; zoom: number }
   | { type: 'SET_BOARD_MODE'; mode: BoardMode }
-  | { type: 'SET_MULTI_SELECT_MODE'; enabled: boolean };
+  | { type: 'SET_MULTI_SELECT_MODE'; enabled: boolean }
+  | { type: 'UNDO' }
+  | { type: 'REDO' };
 
 // ── Reducer ────────────────────────────────────────────────────────────────
+
+/** Push current cards onto undo stack, clear redo. */
+function pushUndo(state: LucidboardState): Pick<LucidboardState, '_undoStack' | '_redoStack'> {
+  const stack = [...state._undoStack, state.lucidboardCards];
+  return {
+    _undoStack: stack.length > MAX_UNDO ? stack.slice(stack.length - MAX_UNDO) : stack,
+    _redoStack: [],
+  };
+}
 
 function reducer(state: LucidboardState, action: Action): LucidboardState {
   switch (action.type) {
     case 'SET_CARDS':
-      return { ...state, lucidboardCards: action.cards };
+      return { ...state, lucidboardCards: action.cards, ...pushUndo(state) };
 
-    case 'UPDATE_CARD_IMAGE_URL':
+    case 'UPDATE_CARD_IMAGE_URL': {
+      const undo = pushUndo(state);
+      const newCards = state.lucidboardCards.map((c) =>
+        c.id === action.cardId
+          ? { ...c, id: action.newCardId ?? c.id, imageUrl: action.imageUrl, generatedAt: action.generatedAt }
+          : c
+      );
+      // If the selected card ID changed, update selection too
+      const newSelectedId = state.lucidboardSelectedId === action.cardId && action.newCardId
+        ? action.newCardId
+        : state.lucidboardSelectedId;
+      const newSelectedIds = action.newCardId
+        ? state.lucidboardSelectedIds.map(id => id === action.cardId ? action.newCardId! : id)
+        : state.lucidboardSelectedIds;
       return {
         ...state,
-        lucidboardCards: state.lucidboardCards.map((c) =>
-          c.id === action.cardId
-            ? { ...c, imageUrl: action.imageUrl, generatedAt: action.generatedAt }
-            : c
-        ),
+        ...undo,
+        lucidboardCards: newCards,
+        lucidboardSelectedId: newSelectedId,
+        lucidboardSelectedIds: newSelectedIds,
       };
+    }
 
-    case 'UPDATE_CARD_PROMPT':
+    case 'UPDATE_CARD_PROMPT': {
+      const undo = pushUndo(state);
       return {
         ...state,
+        ...undo,
         lucidboardCards: state.lucidboardCards.map((c) =>
           c.id === action.cardId ? { ...c, imagePrompt: action.prompt } : c
         ),
       };
+    }
 
-    case 'UPDATE_CARD_FIELD':
+    case 'UPDATE_CARD_FIELD': {
+      const undo = pushUndo(state);
       return {
         ...state,
+        ...undo,
         lucidboardCards: state.lucidboardCards.map((c) =>
           c.id === action.cardId ? { ...c, [action.field]: action.value } : c
         ),
       };
+    }
 
     case 'SET_SELECTED_ID':
       return { ...state, lucidboardSelectedId: action.id, lucidboardSelectedIds: action.id ? [action.id] : [] };
@@ -216,6 +269,7 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
     case 'DELETE_CARD': {
       const idx = state.lucidboardCards.findIndex((c) => c.id === action.cardId);
       if (idx === -1) return state;
+      const undo = pushUndo(state);
       const cards = state.lucidboardCards.filter((c) => c.id !== action.cardId);
       const newSelected =
         cards.length === 0
@@ -223,15 +277,16 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
           : idx < cards.length
           ? cards[idx].id
           : cards[cards.length - 1].id;
-      return { ...state, lucidboardCards: cards, lucidboardSelectedId: newSelected };
+      return { ...state, ...undo, lucidboardCards: cards, lucidboardSelectedId: newSelected };
     }
 
     case 'INSERT_CARD_AFTER': {
       const idx = state.lucidboardCards.findIndex((c) => c.id === action.cardId);
       if (idx === -1) return state;
+      const undo = pushUndo(state);
       const cards = [...state.lucidboardCards];
       cards.splice(idx + 1, 0, action.newCard);
-      return { ...state, lucidboardCards: cards, lucidboardSelectedId: action.newCard.id };
+      return { ...state, ...undo, lucidboardCards: cards, lucidboardSelectedId: action.newCard.id };
     }
 
     case 'SET_GEN_STATUS':
@@ -273,6 +328,44 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
     case 'SET_MULTI_SELECT_MODE':
       return { ...state, multiSelectMode: action.enabled };
 
+    case 'UNDO': {
+      if (state._undoStack.length === 0) return state;
+      const stack = [...state._undoStack];
+      const prevCards = stack.pop()!;
+      const validIds = new Set(prevCards.map(c => c.id));
+      const reconciledIds = state.lucidboardSelectedIds.filter(id => validIds.has(id));
+      const reconciledId = state.lucidboardSelectedId && validIds.has(state.lucidboardSelectedId)
+        ? state.lucidboardSelectedId
+        : reconciledIds[0] ?? prevCards[0]?.id ?? null;
+      return {
+        ...state,
+        _undoStack: stack,
+        _redoStack: [...state._redoStack, state.lucidboardCards],
+        lucidboardCards: prevCards,
+        lucidboardSelectedId: reconciledId,
+        lucidboardSelectedIds: reconciledId ? (reconciledIds.length > 0 ? reconciledIds : [reconciledId]) : [],
+      };
+    }
+
+    case 'REDO': {
+      if (state._redoStack.length === 0) return state;
+      const stack = [...state._redoStack];
+      const nextCards = stack.pop()!;
+      const validIds = new Set(nextCards.map(c => c.id));
+      const reconciledIds = state.lucidboardSelectedIds.filter(id => validIds.has(id));
+      const reconciledId = state.lucidboardSelectedId && validIds.has(state.lucidboardSelectedId)
+        ? state.lucidboardSelectedId
+        : reconciledIds[0] ?? nextCards[0]?.id ?? null;
+      return {
+        ...state,
+        _redoStack: stack,
+        _undoStack: [...state._undoStack, state.lucidboardCards],
+        lucidboardCards: nextCards,
+        lucidboardSelectedId: reconciledId,
+        lucidboardSelectedIds: reconciledId ? (reconciledIds.length > 0 ? reconciledIds : [reconciledId]) : [],
+      };
+    }
+
     default:
       return state;
   }
@@ -296,6 +389,8 @@ interface LucidboardContextValue {
   onSelectionChangeRef: React.MutableRefObject<((selectedIds: string[]) => void) | null>;
   /** Persisted continuity sweep result — survives panel open/close. */
   continuityResultRef: React.MutableRefObject<ContinuitySweepResult | null>;
+  /** Audio segments keyed by pointId — persists across card switches. */
+  audioSegmentsRef: React.MutableRefObject<Record<string, AudioSegment[]>>;
 }
 
 const LucidboardContext = createContext<LucidboardContextValue | null>(null);
@@ -309,11 +404,12 @@ export function LucidboardProvider({ children }: { children: ReactNode }) {
   const onCardClickRef = useRef<((card: TimelineCard) => void) | null>(null);
   const onSelectionChangeRef = useRef<((selectedIds: string[]) => void) | null>(null);
   const continuityResultRef = useRef<ContinuitySweepResult | null>(null);
+  const audioSegmentsRef = useRef<Record<string, AudioSegment[]>>({});
 
   // Keep stateRef in sync — runs synchronously after every render
   stateRef.current = state;
 
-  const value: LucidboardContextValue = { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef, continuityResultRef };
+  const value: LucidboardContextValue = { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef, continuityResultRef, audioSegmentsRef };
 
   return React.createElement(LucidboardContext.Provider, { value }, children);
 }
@@ -327,7 +423,7 @@ export function LucidboardProvider({ children }: { children: ReactNode }) {
 export function useLucidboard() {
   const ctx = useContext(LucidboardContext);
   if (!ctx) throw new Error('useLucidboard must be used within <LucidboardProvider>');
-  const { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef, continuityResultRef } = ctx;
+  const { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef, continuityResultRef, audioSegmentsRef } = ctx;
 
   // ── Stable action creators ─────────────────────────────────────────────
 
@@ -336,8 +432,8 @@ export function useLucidboard() {
     [dispatch]
   );
   const updateCardImageUrl = useCallback(
-    (cardId: string, imageUrl: string) =>
-      dispatch({ type: 'UPDATE_CARD_IMAGE_URL', cardId, imageUrl, generatedAt: new Date().toISOString() }),
+    (cardId: string, imageUrl: string, newCardId?: string) =>
+      dispatch({ type: 'UPDATE_CARD_IMAGE_URL', cardId, imageUrl, generatedAt: new Date().toISOString(), newCardId }),
     [dispatch]
   );
   const updateCardPrompt = useCallback(
@@ -411,6 +507,10 @@ export function useLucidboard() {
     (enabled: boolean) => dispatch({ type: 'SET_MULTI_SELECT_MODE', enabled }),
     [dispatch]
   );
+  const undo = useCallback(() => dispatch({ type: 'UNDO' }), [dispatch]);
+  const redo = useCallback(() => dispatch({ type: 'REDO' }), [dispatch]);
+  const canUndo = state._undoStack.length > 0;
+  const canRedo = state._redoStack.length > 0;
   const setTimelineScrollRef = useCallback(
     (ref: RefObject<HTMLDivElement | null>) => {
       // Assign the external ref's current into our internal ref
@@ -443,6 +543,18 @@ export function useLucidboard() {
   const getContinuityResult = useCallback(
     (): ContinuitySweepResult | null => continuityResultRef.current,
     [continuityResultRef]
+  );
+
+  const setAudioSegments = useCallback(
+    (pointId: string, segments: AudioSegment[]) => {
+      audioSegmentsRef.current = { ...audioSegmentsRef.current, [pointId]: segments };
+    },
+    [audioSegmentsRef]
+  );
+
+  const getAudioSegments = useCallback(
+    (): Record<string, AudioSegment[]> => audioSegmentsRef.current,
+    [audioSegmentsRef]
   );
 
   return {
@@ -481,6 +593,12 @@ export function useLucidboard() {
     onSelectionChangeRef,
     setContinuityResult,
     getContinuityResult,
+    setAudioSegments,
+    getAudioSegments,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
     dispatch,
   };
 }

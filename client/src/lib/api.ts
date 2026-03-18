@@ -689,6 +689,7 @@ export interface TableReadLine {
   sceneId: string | null
   sceneTitle: string | null
   sceneOrdinal: number | null
+  beats: Array<{ id: string; title: string | null; ordinal: number | null }>
 }
 
 export function getTableRead(sourceId: string): Promise<TableReadLine[]> {
@@ -738,7 +739,7 @@ export function generateFrames(sourceId: string, pointIds: string[], mode: 'draf
   return request<{
     generated: number
     total: number
-    results: Array<{ pointId: string; imageUrl: string; prompt: string; status: string }>
+    results: Array<{ pointId: string; beatShotId?: string; imageUrl: string; prompt: string; status: string }>
     errors?: string[]
   }>(
     `/sources/${sourceId}/generate-frames`,
@@ -815,6 +816,57 @@ export function updateEntityVoiceDescription(
   return request<{ updated: string }>(`/entities/${entityId}/voice-description`, {
     method: 'PATCH',
     body: JSON.stringify({ voiceDescription }),
+  })
+}
+
+export function getEntitySampleDialogue(
+  entityId: string,
+): Promise<{ id: string; content: string } | null> {
+  return request<{ id: string; content: string } | null>(`/entities/${entityId}/sample-dialogue`)
+}
+
+export interface SceneBatchResult {
+  groupId: string
+  groupAudioUrl: string
+  segments: Array<{
+    frameComponentId: string
+    entityId: string
+    speaker: string | null
+    content: string
+    audioUrl: string
+    offsetMs: number
+    durationMs: number
+  }>
+  errors: Array<{ frameComponentId: string; error: string }>
+}
+
+export function generateSceneBatchAudio(
+  scenePointId: string,
+): Promise<SceneBatchResult> {
+  return request<SceneBatchResult>('/dialogue/generate-scene-batch', {
+    method: 'POST',
+    body: JSON.stringify({ scenePointId }),
+  })
+}
+
+// Audio segments for timeline — fetches existing dialogue_audio records by point IDs
+export interface TimelineAudioSegment {
+  frameComponentId: string
+  entityId: string
+  speaker: string | null
+  content: string
+  audioUrl: string
+  offsetMs: number
+  durationMs: number
+  pointId: string
+}
+
+export function getAudioSegmentsForPoints(
+  pointIds: string[],
+): Promise<TimelineAudioSegment[]> {
+  return request<TimelineAudioSegment[]>('/dialogue/audio-segments', {
+    method: 'POST',
+    body: JSON.stringify({ pointIds }),
   })
 }
 

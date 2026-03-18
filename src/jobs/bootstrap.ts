@@ -164,6 +164,28 @@ async function buildEntityNameMap(entityRecords: EntityDbRecord[]): Promise<Reco
   return map;
 }
 
+/** Case-insensitive + slug-insensitive entity name lookup. */
+function findEntityId(nameToId: Record<string, string>, needle: string): string | undefined {
+  // Exact match first
+  if (nameToId[needle]) return nameToId[needle];
+  // Case-insensitive
+  const lower = needle.toLowerCase();
+  for (const [name, id] of Object.entries(nameToId)) {
+    if (name.toLowerCase() === lower) return id;
+  }
+  // Strip scene heading prefixes (INT./EXT./INT/EXT) and time suffixes (- DAY/- NIGHT)
+  const stripped = lower
+    .replace(/^(int\.?\/ext\.?|ext\.?\/int\.?|int\.?|ext\.?)\s*/i, '')
+    .replace(/\s*-\s*(day|night|dawn|dusk|evening|morning|continuous|later|same)$/i, '')
+    .trim();
+  if (stripped !== lower) {
+    for (const [name, id] of Object.entries(nameToId)) {
+      if (name.toLowerCase() === stripped) return id;
+    }
+  }
+  return undefined;
+}
+
 async function updateJobProgress(
   jobId: string,
   progress: number,
@@ -817,15 +839,37 @@ export async function stageExtractPoints(
       prose: scene.raw_text?.slice(0, 2000) ?? null,
     });
 
-    // Link characters present in this scene to the scene point
+    // Link characters present in this scene to the scene point (case-insensitive)
     for (const charName of scene.characters_present) {
-      const entId = entityNameToId[charName];
+      const entId = findEntityId(entityNameToId, charName);
       if (entId) {
         await db.insert(pointCharacters).values({
           pointId: scenePoint.id,
           entityId: entId,
           characterName: charName,
-        });
+        }).onConflictDoNothing();
+
+        const entityRecord = entityRecords.find(e => e.id === entId);
+        const entityType = (entityRecord?.entityType ?? 'character') as 'character' | 'location' | 'faction' | 'prop' | 'world';
+        await db.insert(pointEntityPresence).values({
+          pointId: scenePoint.id,
+          entityId: entId,
+          entityType,
+          origin: 'pipeline',
+        }).onConflictDoNothing();
+      }
+    }
+
+    // Also link scene location to pointEntityPresence (case-insensitive lookup)
+    if (scene.location) {
+      const locId = findEntityId(entityNameToId, scene.location);
+      if (locId) {
+        await db.insert(pointEntityPresence).values({
+          pointId: scenePoint.id,
+          entityId: locId,
+          entityType: 'location',
+          origin: 'pipeline',
+        }).onConflictDoNothing();
       }
     }
 
@@ -900,15 +944,86 @@ export async function stageExtractPoints(
         prose: prosText,
       });
 
-      // Link characters mentioned in this beat's prose
+      // Link entities mentioned in this beat's prose to both legacy + modern tables
       const beatProseLower = prosText.toLowerCase();
+      const beatEntityMatches: { name: string; entId: string }[] = [];
+
       for (const [name, entId] of Object.entries(entityNameToId)) {
-        if (beatProseLower.includes(name.toLowerCase())) {
+        const nameLower = name.toLowerCase();
+        // Check full name match first
+        if (beatProseLower.includes(nameLower)) {
+          beatEntityMatches.push({ name, entId });
+          continue;
+        }
+        // Fallback: check individual name parts (first/last name) for multi-word names
+        const parts = nameLower.split(/\s+/).filter(p => p.length >= 3);
+        if (parts.length >= 2 && parts.some(part => {
+          // Ensure the part matches as a whole word, not a substring
+          const wordBoundary = new RegExp(`\\b${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
+          return wordBoundary.test(beatProseLower);
+        })) {
+          beatEntityMatches.push({ name, entId });
+        }
+      }
+
+      for (const { name, entId } of beatEntityMatches) {
+        const entityRecord = entityRecords.find(e => e.id === entId);
+        const entityType = (entityRecord?.entityType ?? 'character') as 'character' | 'location' | 'faction' | 'prop' | 'world';
+
+        // Legacy table — characters only (point_characters is character-specific)
+        if (entityType === 'character') {
           await db.insert(pointCharacters).values({
             pointId: beatPoint.id,
             entityId: entId,
             characterName: name,
-          });
+          }).onConflictDoNothing();
+        }
+
+        // Modern entity presence table — all entity types
+        await db.insert(pointEntityPresence).values({
+          pointId: beatPoint.id,
+          entityId: entId,
+          entityType,
+          origin: 'pipeline',
+        }).onConflictDoNothing();
+      }
+
+      // Inherit scene-level entities that belong to every beat in this scene:
+      // - Location: every beat inherits the parent scene's location
+      // - Characters from scene.characters_present that weren't found in prose
+      const matchedEntIds = new Set(beatEntityMatches.map(m => m.entId));
+
+      // Inherit scene location (case-insensitive lookup)
+      if (scene.location) {
+        const locId = findEntityId(entityNameToId, scene.location);
+        if (locId && !matchedEntIds.has(locId)) {
+          await db.insert(pointEntityPresence).values({
+            pointId: beatPoint.id,
+            entityId: locId,
+            entityType: 'location',
+            origin: 'pipeline',
+          }).onConflictDoNothing();
+        }
+      }
+
+      // Inherit scene characters not already matched in beat prose (case-insensitive)
+      for (const charName of scene.characters_present) {
+        const charId = findEntityId(entityNameToId, charName);
+        if (charId && !matchedEntIds.has(charId)) {
+          const entityRecord = entityRecords.find(e => e.id === charId);
+          if (entityRecord?.entityType === 'character') {
+            await db.insert(pointEntityPresence).values({
+              pointId: beatPoint.id,
+              entityId: charId,
+              entityType: 'character',
+              origin: 'pipeline',
+            }).onConflictDoNothing();
+            await db.insert(pointCharacters).values({
+              pointId: beatPoint.id,
+              entityId: charId,
+              characterName: charName,
+            }).onConflictDoNothing();
+          }
         }
       }
     }
@@ -1141,6 +1256,92 @@ export async function stageExtractPoints(
       totalReparented: [...cp1SceneMap.values()].reduce((sum, ids) => sum + ids.length, 0),
     });
   }
+
+  // ── Entity propagation: ensure every point has entity presence ────────────
+  // Strategy: bottom-up bubble. Children share entities with parents.
+  // GP3 frames inherit from parent GP1 scene (same entities as their sibling beats).
+  // CP1/CP2/CP3 aggregate all entities from their descendant scenes.
+
+  // 1. GP3 frames inherit scene-level entities from their GP1 parent
+  const gp3Points = pointRecords.filter(p => p.grainLevel === 3);
+  for (const gp3 of gp3Points) {
+    if (!gp3.parentId) continue;
+    // Load parent scene's entity presence
+    const parentPresence = await db
+      .select({
+        entityId: pointEntityPresence.entityId,
+        entityType: pointEntityPresence.entityType,
+      })
+      .from(pointEntityPresence)
+      .where(eq(pointEntityPresence.pointId, gp3.parentId));
+
+    for (const pp of parentPresence) {
+      await db.insert(pointEntityPresence).values({
+        pointId: gp3.id,
+        entityId: pp.entityId,
+        entityType: pp.entityType as 'character' | 'location' | 'faction' | 'prop' | 'world',
+        origin: 'pipeline',
+      }).onConflictDoNothing();
+    }
+  }
+
+  // 2. Coarse points (CP1 → CP2 → CP3) aggregate entities from child grain points
+  // Build parent → children map
+  const parentToChildren = new Map<string, string[]>();
+  for (const rec of pointRecords) {
+    if (rec.parentId) {
+      const siblings = parentToChildren.get(rec.parentId) ?? [];
+      siblings.push(rec.id);
+      parentToChildren.set(rec.parentId, siblings);
+    }
+  }
+
+  // Collect all descendant IDs for a given point
+  function collectDescendants(pointId: string): string[] {
+    const children = parentToChildren.get(pointId) ?? [];
+    const all: string[] = [...children];
+    for (const child of children) {
+      all.push(...collectDescendants(child));
+    }
+    return all;
+  }
+
+  // Process coarse points: CP1 (level 1), CP2 (level 2), CP3 (level 3)
+  const coarsePoints = pointRecords
+    .filter(p => p.pointClass === 'coarse')
+    .sort((a, b) => (a.grainLevel ?? a.ordinal ?? 0) - (b.grainLevel ?? b.ordinal ?? 0));
+
+  for (const cp of coarsePoints) {
+    const descendantIds = collectDescendants(cp.id);
+    if (descendantIds.length === 0) continue;
+
+    // Get unique entities from all descendants
+    const descPresence = await db
+      .select({
+        entityId: pointEntityPresence.entityId,
+        entityType: pointEntityPresence.entityType,
+      })
+      .from(pointEntityPresence)
+      .where(inArray(pointEntityPresence.pointId, descendantIds));
+
+    const seen = new Set<string>();
+    for (const dp of descPresence) {
+      const key = dp.entityId;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      await db.insert(pointEntityPresence).values({
+        pointId: cp.id,
+        entityId: dp.entityId,
+        entityType: dp.entityType as 'character' | 'location' | 'faction' | 'prop' | 'world',
+        origin: 'pipeline',
+      }).onConflictDoNothing();
+    }
+  }
+
+  logger.info('extract_points', 'Entity presence propagated to all point levels', {
+    gp3Count: gp3Points.length,
+    coarseCount: coarsePoints.length,
+  });
 
   const durationMs = logger.endTimer('extract_points');
   logger.info('extract_points', 'Point hierarchy persisted', {
@@ -1377,6 +1578,17 @@ async function stageWorldContext(
         fieldCount++;
       }
     }
+  }
+
+  // Persist voice_description from enrichment to entities.voiceDescription (characters only)
+  for (const [name, fields] of Object.entries(structuredFields)) {
+    const vd = fields.voice_description;
+    if (!vd) continue;
+    const entityId = entityNameToId[name];
+    if (!entityId) continue;
+    const rec = entityRecords.find(e => e.id === entityId);
+    if (rec?.entityType !== 'character') continue;
+    await db.update(entities).set({ voiceDescription: String(vd) }).where(eq(entities.id, entityId));
   }
 
   // Link characters to factions via faction_affiliation field

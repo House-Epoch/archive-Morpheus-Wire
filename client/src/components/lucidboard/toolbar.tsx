@@ -3,7 +3,7 @@ import { useLucidboard } from '../../lib/lucidboard-store';
 import { generateFrames } from '../../lib/api';
 import type { FormatConfig } from '../../lib/lucidboard-types';
 import {
-  Sparkles, Square, ImageIcon, CheckCircle2, Play, Pencil, Hammer, ScanEye,
+  Sparkles, Square, ImageIcon, CheckCircle2, Play, Pencil, Hammer, ScanEye, Undo2, Redo2,
 } from 'lucide-react';
 import { ContinuityPanel } from './continuity-panel';
 
@@ -26,6 +26,10 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
     lucidboardSelectedIds,
     boardMode,
     setBoardMode,
+    undo,
+    redo,
+    canUndo,
+    canRedo,
   } = useLucidboard();
 
   // Use refs for values needed inside async callback to avoid stale closures
@@ -80,8 +84,10 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
             img.onerror = () => resolve();
             img.src = frameResult.imageUrl;
           });
-          updateCardImageUrl(card.id, frameResult.imageUrl);
-          setCardGenStatus(card.id, {
+          const newId = frameResult.beatShotId && card.id.startsWith('placeholder-')
+            ? frameResult.beatShotId : undefined;
+          updateCardImageUrl(card.id, frameResult.imageUrl, newId);
+          setCardGenStatus(newId ?? card.id, {
             state: 'complete',
             generationTimeMs: Date.now() - t0,
           });
@@ -180,6 +186,26 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
               {layer}
             </span>
           ))}
+        </div>
+
+        {/* Undo / Redo */}
+        <div className="flex items-center gap-0.5 border-l border-zinc-700 pl-2 ml-1">
+          <button
+            onClick={undo}
+            disabled={!canUndo}
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-700 transition-colors disabled:opacity-30 disabled:pointer-events-none"
+            title="Undo (Ctrl+Z)"
+          >
+            <Undo2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={redo}
+            disabled={!canRedo}
+            className="inline-flex items-center justify-center w-7 h-7 rounded-md text-zinc-400 hover:text-white hover:bg-zinc-700 transition-colors disabled:opacity-30 disabled:pointer-events-none"
+            title="Redo (Ctrl+Shift+Z)"
+          >
+            <Redo2 className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
 

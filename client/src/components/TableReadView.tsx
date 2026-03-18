@@ -15,25 +15,34 @@
  */
 
 import React, { useEffect, useRef, useState, useCallback } from 'react'
-import { 
-  Play, 
-  Pause, 
-  Volume2, 
+import {
+  Play,
+  Pause,
+  Volume2,
   VolumeX,
-  Loader2, 
+  Loader2,
   AlertCircle,
   Mic,
   SkipForward,
   SkipBack,
   Repeat,
   Settings2,
+  Users,
+  ChevronDown,
+  ChevronUp,
+  Zap,
+  CheckCircle2,
+  XCircle,
+  FileText,
 } from 'lucide-react'
 import { useLogger } from '../lib/logger'
 import {
   getTableRead,
+  getEntities,
   generateDialogueAudio,
   getEntityVoiceStatus,
   generateEntityVoice,
+  generateSceneBatchAudio,
   type TableReadLine,
   type EntityVoiceStatus,
 } from '../lib/api'
@@ -55,6 +64,17 @@ interface CharacterVoiceState {
   isGenerating: boolean
 }
 
+type VoiceTier = 'ready' | 'pending' | 'missing'
+
+interface VoiceCastEntry {
+  entityId: string
+  name: string
+  voiceDescription: string | null
+  hasVoice: boolean
+  isGenerating: boolean
+  tier: VoiceTier
+}
+
 const PLAYBACK_SPEEDS = [0.75, 1, 1.25, 1.5]
 
 export default function TableReadView({ sourceId }: TableReadViewProps) {
@@ -66,7 +86,12 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
   const [playingLineId, setPlayingLineId] = useState<string | null>(null)
   const [autoPlay, setAutoPlay] = useState(false)
   const [playbackSpeed, setPlaybackSpeed] = useState(1)
+  const [generatingScenes, setGeneratingScenes] = useState<Set<string>>(new Set())
   const [showSettings, setShowSettings] = useState(false)
+  const [showVoiceCast, setShowVoiceCast] = useState(false)
+  const [voiceCast, setVoiceCast] = useState<VoiceCastEntry[]>([])
+  const [voiceCastLoading, setVoiceCastLoading] = useState(false)
+  const [batchGenerating, setBatchGenerating] = useState(false)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const playQueueRef = useRef<string[]>([])
   const lineRefs = useRef<Map<string, HTMLDivElement>>(new Map())
@@ -126,6 +151,104 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
       })
       .finally(() => setLoading(false))
   }, [sourceId])
+
+  // Load voice cast — all character entities for this source with voice status
+  const loadVoiceCast = useCallback(async () => {
+    if (!sourceId) return
+    setVoiceCastLoading(true)
+    try {
+      const allEntities = await getEntities(sourceId)
+      const characters = allEntities.filter(e => e.entityType === 'character')
+
+      const entries: VoiceCastEntry[] = await Promise.all(
+        characters.map(async (entity) => {
+          try {
+            const status = await getEntityVoiceStatus(entity.id)
+            const hasDesc = !!status.voiceDescription?.trim()
+            const tier: VoiceTier = status.hasVoice ? 'ready' : hasDesc ? 'pending' : 'missing'
+            return {
+              entityId: entity.id,
+              name: entity.name,
+              voiceDescription: status.voiceDescription,
+              hasVoice: status.hasVoice,
+              isGenerating: false,
+              tier,
+            }
+          } catch {
+            return {
+              entityId: entity.id,
+              name: entity.name,
+              voiceDescription: null,
+              hasVoice: false,
+              isGenerating: false,
+              tier: 'missing' as VoiceTier,
+            }
+          }
+        }),
+      )
+
+      // Sort: pending first (actionable), then missing, then ready
+      entries.sort((a, b) => {
+        const order: Record<VoiceTier, number> = { pending: 0, missing: 1, ready: 2 }
+        return order[a.tier] - order[b.tier] || a.name.localeCompare(b.name)
+      })
+
+      setVoiceCast(entries)
+    } catch (err) {
+      logger.error('Failed to load voice cast', { error: err })
+    } finally {
+      setVoiceCastLoading(false)
+    }
+  }, [sourceId, logger])
+
+  // Load voice cast when panel opens
+  useEffect(() => {
+    if (showVoiceCast && voiceCast.length === 0) {
+      loadVoiceCast()
+    }
+  }, [showVoiceCast])
+
+  // Generate voice for a single cast member
+  const generateCastVoice = useCallback(async (entityId: string) => {
+    setVoiceCast(prev => prev.map(e =>
+      e.entityId === entityId ? { ...e, isGenerating: true } : e
+    ))
+    try {
+      await generateEntityVoice(entityId)
+      // Refresh this entry's status
+      const status = await getEntityVoiceStatus(entityId)
+      setVoiceCast(prev => prev.map(e =>
+        e.entityId === entityId
+          ? { ...e, hasVoice: status.hasVoice, voiceDescription: status.voiceDescription, isGenerating: false, tier: 'ready' }
+          : e
+      ))
+      // Also update characterVoices map used by playback
+      setCharacterVoices(prev => {
+        const next = new Map(prev)
+        const existing = next.get(entityId)
+        if (existing) {
+          next.set(entityId, { ...existing, hasVoice: true, voiceDescription: status.voiceDescription })
+        }
+        return next
+      })
+    } catch (err) {
+      logger.error('Cast voice generation failed', { entityId, error: err })
+      setVoiceCast(prev => prev.map(e =>
+        e.entityId === entityId ? { ...e, isGenerating: false } : e
+      ))
+    }
+  }, [logger])
+
+  // Batch generate all pending voices
+  const batchGenerateVoices = useCallback(async () => {
+    const pending = voiceCast.filter(e => e.tier === 'pending' && !e.isGenerating)
+    if (pending.length === 0) return
+    setBatchGenerating(true)
+    for (const entry of pending) {
+      await generateCastVoice(entry.entityId)
+    }
+    setBatchGenerating(false)
+  }, [voiceCast, generateCastVoice])
 
   // Handle audio ended - auto-play next if enabled
   useEffect(() => {
@@ -315,6 +438,55 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
     }
   }, [playLine])
 
+  // Generate all audio for a scene as a single batch
+  const handleGenerateSceneAudio = useCallback(async (sceneId: string) => {
+    if (sceneId === '__unassigned__') return
+    setGeneratingScenes(prev => new Set(prev).add(sceneId))
+    try {
+      const result = await generateSceneBatchAudio(sceneId)
+      logger.info('Scene batch audio generated', {
+        sceneId,
+        groupId: result.groupId,
+        segmentCount: result.segments.length,
+        errorCount: result.errors.length,
+      })
+
+      // Update lines with audio URLs from batch results
+      setLines(prev => prev.map(l => {
+        const seg = result.segments.find(s => s.frameComponentId === l.id)
+        if (seg) {
+          return { ...l, audioStatus: 'ready', audioUrl: seg.audioUrl }
+        }
+        return l
+      }))
+
+      // Refresh voice status for entities that were implicitly generated
+      const entityIds = [...new Set(result.segments.map(s => s.entityId))]
+      for (const eid of entityIds) {
+        getEntityVoiceStatus(eid)
+          .then(status => {
+            setCharacterVoices(prev => {
+              const next = new Map(prev)
+              const current = next.get(eid)
+              if (current) {
+                next.set(eid, { ...current, hasVoice: status.hasVoice, voiceDescription: status.voiceDescription })
+              }
+              return next
+            })
+          })
+          .catch(() => {})
+      }
+    } catch (err) {
+      logger.error('Scene batch generation failed', { error: err })
+    } finally {
+      setGeneratingScenes(prev => {
+        const next = new Set(prev)
+        next.delete(sceneId)
+        return next
+      })
+    }
+  }, [logger])
+
   // Group lines by scene
   const scenes = React.useMemo(() => {
     const grouped = new Map<string, { 
@@ -472,8 +644,33 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
           >
             <Settings2 className="w-4 h-4" />
           </button>
+
+          <button
+            onClick={() => setShowVoiceCast(!showVoiceCast)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs transition-colors ${
+              showVoiceCast
+                ? 'bg-purple-600/20 border border-purple-600/40 text-purple-400'
+                : 'bg-[#1a1a1a] border border-[#2a2a2a] text-gray-400 hover:text-white'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5" />
+            Voice Cast
+            {showVoiceCast ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+          </button>
         </div>
       </div>
+
+      {/* Voice Cast Wizard Panel */}
+      {showVoiceCast && (
+        <VoiceCastPanel
+          entries={voiceCast}
+          loading={voiceCastLoading}
+          batchGenerating={batchGenerating}
+          onGenerate={generateCastVoice}
+          onBatchGenerate={batchGenerateVoices}
+          onRefresh={loadVoiceCast}
+        />
+      )}
 
       {/* Script Content - Clean Read-Along Format */}
       <div className="flex-1 overflow-y-auto">
@@ -497,9 +694,24 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
                     </span>
                     <div className="flex-1 h-px bg-[#2a2a2a]" />
                   </div>
-                  {scene.sceneTitle && (
-                    <p className="text-center text-xs text-gray-500">{scene.sceneTitle}</p>
-                  )}
+                  <div className="flex items-center justify-center gap-3 mt-1">
+                    {scene.sceneTitle && (
+                      <p className="text-xs text-gray-500">{scene.sceneTitle}</p>
+                    )}
+                    {scene.sceneId !== '__unassigned__' && (
+                      <button
+                        onClick={() => handleGenerateSceneAudio(scene.sceneId)}
+                        disabled={generatingScenes.has(scene.sceneId)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] rounded border border-purple-500/25 text-purple-400 bg-purple-500/10 hover:bg-purple-500/20 transition-colors disabled:opacity-50"
+                      >
+                        {generatingScenes.has(scene.sceneId) ? (
+                          <><Loader2 className="w-3 h-3 animate-spin" /> Generating...</>
+                        ) : (
+                          <><Volume2 className="w-3 h-3" /> Generate Audio</>
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Lines */}
@@ -541,22 +753,38 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
 
                           {/* Content Column */}
                           <div className="flex-1">
-                            {/* Character Name */}
-                            <div className="flex items-center gap-3 mb-1">
-                              <p className={`text-xs font-bold tracking-[0.15em] uppercase ${
-                                playingLineId === line.id ? 'text-green-400' : 'text-gray-400'
+                            {/* Character Name + Entity Tag + Beat Pill */}
+                            <div className="flex items-center gap-2 mb-1 flex-wrap">
+                              {/* Sayer entity pill */}
+                              <span className={`inline-flex items-center gap-1 text-[11px] font-semibold tracking-wide uppercase px-2 py-0.5 rounded-md ${
+                                playingLineId === line.id
+                                  ? 'bg-green-500/20 text-green-400 border border-green-500/30'
+                                  : 'bg-purple-500/15 text-purple-300 border border-purple-500/25'
                               }`}>
                                 {line.speakerEntity?.name ?? line.speaker ?? 'UNKNOWN'}
-                              </p>
-                              
+                              </span>
+
                               {line.speakerEntity && (
                                 <VoiceBadge
                                   character={characterVoices.get(line.speakerEntity.id)}
                                   onGenerate={() => generateCharacterVoice(line.speakerEntity!.id)}
                                 />
                               )}
+
+                              {/* GP2 beat point pills */}
+                              {line.beats?.length > 0 && line.beats.map((beat) => (
+                                beat.title && (
+                                  <span
+                                    key={beat.id}
+                                    className="inline-flex items-center text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-medium"
+                                    title={`Beat ${(beat.ordinal ?? 0) + 1}`}
+                                  >
+                                    {beat.title}
+                                  </span>
+                                )
+                              ))}
                             </div>
-                            
+
                             {/* Dialogue Text */}
                             <p className={`text-[15px] leading-relaxed ${
                               playingLineId === line.id ? 'text-white' : 'text-gray-300'
@@ -569,9 +797,26 @@ export default function TableReadView({ sourceId }: TableReadViewProps) {
                         /* Action Line */
                         <div className="flex gap-4">
                           <div className="w-8 flex-shrink-0" />
-                          <p className="flex-1 text-[13px] text-gray-500 italic leading-relaxed">
-                            {line.content}
-                          </p>
+                          <div className="flex-1">
+                            {line.beats?.length > 0 && (
+                              <div className="flex items-center gap-1 flex-wrap mb-1">
+                                {line.beats.map((beat) => (
+                                  beat.title && (
+                                    <span
+                                      key={beat.id}
+                                      className="inline-flex items-center text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-medium"
+                                      title={`Beat ${(beat.ordinal ?? 0) + 1}`}
+                                    >
+                                      {beat.title}
+                                    </span>
+                                  )
+                                ))}
+                              </div>
+                            )}
+                            <p className="text-[13px] text-gray-500 italic leading-relaxed">
+                              {line.content}
+                            </p>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -635,5 +880,158 @@ function VoiceBadge({
       <Mic className="w-3 h-3" />
       Generate voice
     </button>
+  )
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// Voice Cast Panel — wizard for managing character voices
+// ═══════════════════════════════════════════════════════════════════════
+
+function VoiceCastPanel({
+  entries,
+  loading,
+  batchGenerating,
+  onGenerate,
+  onBatchGenerate,
+  onRefresh,
+}: {
+  entries: VoiceCastEntry[]
+  loading: boolean
+  batchGenerating: boolean
+  onGenerate: (entityId: string) => void
+  onBatchGenerate: () => void
+  onRefresh: () => void
+}) {
+  const ready = entries.filter(e => e.tier === 'ready')
+  const pending = entries.filter(e => e.tier === 'pending')
+  const missing = entries.filter(e => e.tier === 'missing')
+
+  if (loading) {
+    return (
+      <div className="px-4 py-6 border-b border-[#1a1a1a] bg-[#0d0d0d]">
+        <div className="flex items-center gap-2 text-gray-500 text-xs">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          Loading voice cast...
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="border-b border-[#1a1a1a] bg-[#0d0d0d]">
+      {/* Summary bar */}
+      <div className="flex items-center justify-between px-4 py-2 border-b border-[#141414]">
+        <div className="flex items-center gap-4 text-[11px]">
+          <span className="text-green-400">{ready.length} ready</span>
+          <span className="text-amber-400">{pending.length} need voice</span>
+          <span className="text-red-400">{missing.length} no description</span>
+        </div>
+        <div className="flex items-center gap-2">
+          {pending.length > 0 && (
+            <button
+              onClick={onBatchGenerate}
+              disabled={batchGenerating}
+              className="flex items-center gap-1.5 px-3 py-1 bg-amber-600/20 border border-amber-600/40 rounded text-[11px] text-amber-400 hover:bg-amber-600/30 transition-colors disabled:opacity-50"
+            >
+              {batchGenerating ? (
+                <><Loader2 className="w-3 h-3 animate-spin" /> Generating...</>
+              ) : (
+                <><Zap className="w-3 h-3" /> Generate All ({pending.length})</>
+              )}
+            </button>
+          )}
+          <button
+            onClick={onRefresh}
+            className="text-[10px] text-gray-600 hover:text-gray-400 transition-colors px-2 py-1"
+          >
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Cast grid */}
+      <div className="px-4 py-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 max-h-[220px] overflow-y-auto">
+        {entries.map(entry => (
+          <VoiceCastCard key={entry.entityId} entry={entry} onGenerate={onGenerate} />
+        ))}
+        {entries.length === 0 && (
+          <p className="col-span-full text-center text-gray-600 text-xs py-4">
+            No character entities found. Run the pipeline first.
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function VoiceCastCard({
+  entry,
+  onGenerate,
+}: {
+  entry: VoiceCastEntry
+  onGenerate: (entityId: string) => void
+}) {
+  const tierStyles: Record<VoiceTier, { border: string; icon: React.ReactNode; label: string; labelColor: string }> = {
+    ready: {
+      border: 'border-green-500/25',
+      icon: <CheckCircle2 className="w-3.5 h-3.5 text-green-400" />,
+      label: 'Voice Ready',
+      labelColor: 'text-green-400',
+    },
+    pending: {
+      border: 'border-amber-500/25',
+      icon: <FileText className="w-3.5 h-3.5 text-amber-400" />,
+      label: 'Has Description',
+      labelColor: 'text-amber-400',
+    },
+    missing: {
+      border: 'border-red-500/20',
+      icon: <XCircle className="w-3.5 h-3.5 text-red-400/60" />,
+      label: 'No Description',
+      labelColor: 'text-red-400/60',
+    },
+  }
+
+  const style = tierStyles[entry.tier]
+
+  return (
+    <div className={`flex flex-col gap-1.5 p-2.5 rounded-lg border bg-[#111] ${style.border}`}>
+      {/* Name + status */}
+      <div className="flex items-center justify-between">
+        <span className="text-[12px] text-white font-medium truncate mr-2">{entry.name}</span>
+        {style.icon}
+      </div>
+
+      {/* Description preview */}
+      {entry.voiceDescription ? (
+        <p className="text-[10px] text-gray-500 leading-snug line-clamp-2" title={entry.voiceDescription}>
+          {entry.voiceDescription}
+        </p>
+      ) : (
+        <p className="text-[10px] text-gray-700 italic">No voice description enriched</p>
+      )}
+
+      {/* Action */}
+      <div className="mt-auto pt-1">
+        {entry.isGenerating ? (
+          <span className="flex items-center gap-1 text-[10px] text-amber-400">
+            <Loader2 className="w-3 h-3 animate-spin" />
+            Generating...
+          </span>
+        ) : entry.tier === 'pending' ? (
+          <button
+            onClick={() => onGenerate(entry.entityId)}
+            className="flex items-center gap-1 text-[10px] text-amber-400 hover:text-amber-300 transition-colors"
+          >
+            <Mic className="w-3 h-3" />
+            Generate Voice
+          </button>
+        ) : entry.tier === 'ready' ? (
+          <span className={`text-[10px] ${style.labelColor}`}>{style.label}</span>
+        ) : (
+          <span className="text-[10px] text-gray-700">Enrich entity first</span>
+        )}
+      </div>
+    </div>
   )
 }

@@ -12,7 +12,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray, asc } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
 import {
@@ -28,6 +28,7 @@ import {
   ensureVoice,
   synthesizeDialogue,
   synthesizeBeatDialogue,
+  generateSceneBatch,
 } from '../services/elevenlabs-client.js';
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -202,6 +203,166 @@ export async function dialogueRoutes(app: FastifyInstance): Promise<void> {
       },
     });
   });
+
+  // PATCH /entities/:id/voice-description — update entity voice description
+  app.patch<{ Params: { id: string }; Body: unknown }>(
+    '/entities/:id/voice-description',
+    async (request, reply) => {
+      const { id } = request.params;
+      const body = z.object({ voiceDescription: z.string().min(1) }).safeParse(request.body);
+      if (!body.success) {
+        return reply.status(400).send({ success: false, error: 'voiceDescription required' });
+      }
+
+      if (!(await verifyEntityAccess(id, request.jwtUser.id))) {
+        return reply.status(404).send({ success: false, error: 'Entity not found' });
+      }
+
+      // Clear existing voice ID when description changes — will regenerate on next use
+      await db
+        .update(entities)
+        .set({ voiceDescription: body.data.voiceDescription, elevenLabsVoiceId: null })
+        .where(eq(entities.id, id));
+
+      return reply.send({ success: true, data: { updated: id } });
+    },
+  );
+
+  // GET /entities/:id/sample-dialogue — random dialogue line spoken by this entity
+  app.get<{ Params: { id: string } }>(
+    '/entities/:id/sample-dialogue',
+    async (request, reply) => {
+      const { id } = request.params;
+
+      if (!(await verifyEntityAccess(id, request.jwtUser.id))) {
+        return reply.status(404).send({ success: false, error: 'Entity not found' });
+      }
+
+      // Try by speakerEntityId first, fall back to matching by speaker name
+      let dialogueLines = await db
+        .select({ id: frameComponents.id, content: frameComponents.content })
+        .from(frameComponents)
+        .where(
+          and(
+            eq(frameComponents.speakerEntityId, id),
+            eq(frameComponents.componentType, 'dialogue'),
+          ),
+        );
+
+      // Fallback: match by speaker name (speakerEntityId may not be linked yet)
+      if (dialogueLines.length === 0) {
+        const [entity] = await db
+          .select({ name: entities.name })
+          .from(entities)
+          .where(eq(entities.id, id))
+          .limit(1);
+
+        if (entity) {
+          dialogueLines = await db
+            .select({ id: frameComponents.id, content: frameComponents.content })
+            .from(frameComponents)
+            .where(
+              and(
+                eq(frameComponents.speaker, entity.name.toUpperCase()),
+                eq(frameComponents.componentType, 'dialogue'),
+              ),
+            );
+        }
+      }
+
+      if (dialogueLines.length === 0) {
+        return reply.send({ success: true, data: null });
+      }
+
+      const random = dialogueLines[Math.floor(Math.random() * dialogueLines.length)];
+      return reply.send({ success: true, data: random });
+    },
+  );
+
+  // POST /dialogue/generate-scene-batch — batch TTS for entire scene, single combined audio
+  // Generates each dialogue line with its character's voice, concatenates into one file,
+  // stores segment offsets for per-line playback. The combined file is the "group parent".
+  app.post<{ Body: unknown }>(
+    '/dialogue/generate-scene-batch',
+    async (request, reply) => {
+      const parsed = z
+        .object({ scenePointId: z.string().uuid() })
+        .safeParse(request.body);
+      if (!parsed.success) {
+        return reply.status(400).send({ success: false, error: 'scenePointId required' });
+      }
+
+      const { scenePointId } = parsed.data;
+
+      if (!(await verifyPointAccess(scenePointId, request.jwtUser.id))) {
+        return reply.status(404).send({ success: false, error: 'Point not found' });
+      }
+
+      try {
+        const result = await generateSceneBatch(scenePointId);
+        return reply.status(201).send({ success: true, data: result });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return reply.status(500).send({ success: false, error: message });
+      }
+    },
+  );
+
+  // POST /dialogue/audio-segments — fetch existing audio segments for a set of point IDs
+  // Used by the audio timeline track to display generated dialogue audio aligned to beats.
+  app.post<{ Body: unknown }>(
+    '/dialogue/audio-segments',
+    async (request, reply) => {
+      const parsed = z
+        .object({ pointIds: z.array(z.string().uuid()).min(1).max(500) })
+        .safeParse(request.body);
+      if (!parsed.success) {
+        return reply.status(400).send({ success: false, error: 'pointIds array required' });
+      }
+
+      const { pointIds } = parsed.data;
+
+      // Fetch all dialogue frame components for these points that have completed audio
+      const segments = await db
+        .select({
+          frameComponentId: dialogueAudio.frameComponentId,
+          entityId: dialogueAudio.entityId,
+          audioUrl: dialogueAudio.audioUrl,
+          offsetMs: dialogueAudio.offsetMs,
+          durationMs: dialogueAudio.durationMs,
+          speaker: frameComponents.speaker,
+          content: frameComponents.content,
+          pointId: frameComponents.framePointId,
+          ordinal: frameComponents.ordinal,
+          pointOrdinal: points.ordinal,
+        })
+        .from(dialogueAudio)
+        .innerJoin(frameComponents, eq(dialogueAudio.frameComponentId, frameComponents.id))
+        .innerJoin(points, eq(frameComponents.framePointId, points.id))
+        .where(
+          and(
+            inArray(frameComponents.framePointId, pointIds),
+            eq(dialogueAudio.status, 'complete'),
+          ),
+        )
+        .orderBy(asc(points.ordinal), asc(frameComponents.ordinal));
+
+      const result = segments
+        .filter(s => s.audioUrl)
+        .map(s => ({
+          frameComponentId: s.frameComponentId,
+          entityId: s.entityId,
+          speaker: s.speaker,
+          content: s.content,
+          audioUrl: s.audioUrl!,
+          offsetMs: s.offsetMs ?? 0,
+          durationMs: s.durationMs ?? 2000,
+          pointId: s.pointId,
+        }));
+
+      return reply.send({ success: true, data: result });
+    },
+  );
 
   // DELETE /dialogue/:id — delete a dialogue audio record
   app.delete<{ Params: { id: string } }>('/dialogue/:id', async (request, reply) => {
