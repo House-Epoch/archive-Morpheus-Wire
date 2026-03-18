@@ -228,6 +228,7 @@ export const referenceImages = pgTable('reference_images', {
   entityId: uuid('entity_id').references(() => entities.id, { onDelete: 'set null' }),
   pointId: uuid('point_id').references(() => points.id, { onDelete: 'set null' }),
   imageUrl: text('image_url').notNull(),
+  originalUrl: text('original_url'),
   context: referenceImageContextEnum('context').notNull(),
   prompt: text('prompt'),
   modelId: varchar('model_id', { length: 255 }),
@@ -281,6 +282,10 @@ export const points = pgTable('points', {
   endOrdinal: integer('end_ordinal'),
   locationId: uuid('location_id').references(() => entities.id, { onDelete: 'set null' }),
   breadcrumb: text('breadcrumb'),
+  draftImageUrl: text('draft_image_url'),
+  boardImageUrl: text('board_image_url'),
+  boardModel: varchar('board_model', { length: 50 }),
+  boardGeneratedAt: timestamp('board_generated_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   unique('points_source_breadcrumb_unique').on(table.sourceId, table.breadcrumb),
@@ -646,4 +651,34 @@ export const frameCuts = pgTable('frame_cuts', {
 export const frameCutsRelations = relations(frameCuts, ({ one }) => ({
   beatShot: one(beatShots, { fields: [frameCuts.beatShotId], references: [beatShots.id] }),
   framePoint: one(points, { fields: [frameCuts.framePointId], references: [points.id] }),
+}));
+
+// --- Board Runs (storyboard generation batches) ---
+
+export const boardRuns = pgTable('board_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  projectId: uuid('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  sourceId: uuid('source_id')
+    .notNull()
+    .references(() => sources.id, { onDelete: 'cascade' }),
+  status: varchar('status', { length: 50 }).notNull().default('pending'),
+  model: varchar('model', { length: 50 }).notNull(),
+  mode: varchar('mode', { length: 20 }).notNull(),
+  totalFrames: integer('total_frames').default(0),
+  completedFrames: integer('completed_frames').default(0),
+  failedFrames: integer('failed_frames').default(0),
+  config: jsonb('config').default({}),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('board_runs_project_id_idx').on(table.projectId),
+  index('board_runs_source_id_idx').on(table.sourceId),
+]);
+
+export const boardRunsRelations = relations(boardRuns, ({ one }) => ({
+  project: one(projects, { fields: [boardRuns.projectId], references: [projects.id] }),
+  source: one(sources, { fields: [boardRuns.sourceId], references: [sources.id] }),
 }));

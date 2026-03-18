@@ -19,6 +19,16 @@ import { supabase } from './supabase.js';
 const ELEVENLABS_BASE = 'https://api.elevenlabs.io';
 const AUDIO_BUCKET = 'dialogue-audio';
 
+// ElevenLabs TTS model selection
+// Available models (2026-03):
+//   eleven_v3              — latest, most expressive; 70+ languages; 5k char limit
+//   eleven_multilingual_v2 — stable, consistent; 29 languages; 10k char limit
+//   eleven_flash_v2_5      — ultra-low latency (~75ms); 32 languages; 40k char limit; 50% cheaper
+//   eleven_flash_v2        — low latency; English only; 30k char limit
+const TTS_MODEL_ID = 'eleven_v3';
+// eleven_v3 has a 5000 char limit per request (vs 10000 for v2, 40000 for flash_v2_5)
+const TTS_CHAR_LIMIT = 5000;
+
 // ═══════════════════════════════════════════════════════════════════════
 // HELPERS
 // ═══════════════════════════════════════════════════════════════════════
@@ -250,7 +260,7 @@ export async function synthesizeDialogue(
         },
         body: JSON.stringify({
           text,
-          model_id: 'eleven_multilingual_v2',
+          model_id: TTS_MODEL_ID,
           voice_settings: {
             stability: 0.5,
             similarity_boost: 0.75,
@@ -492,7 +502,7 @@ export async function generateSceneBatch(
           },
           body: JSON.stringify({
             text: line.content,
-            model_id: 'eleven_multilingual_v2',
+            model_id: TTS_MODEL_ID,
             voice_settings: { stability: 0.5, similarity_boost: 0.75 },
           }),
         },

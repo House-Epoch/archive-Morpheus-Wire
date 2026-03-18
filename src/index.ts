@@ -29,7 +29,9 @@ import { coverageStatsRoutes } from './routes/coverage-stats.js';
 import { newsRoutes } from './routes/news.js';
 import { dialogueRoutes } from './routes/dialogue.js';
 import { chatRoutes } from './routes/chat.js';
+import { boardRoutes } from './routes/boards.js';
 import { startWorkers, shutdownWorkers } from './jobs/queue.js';
+import { startBoardWorker, shutdownBoardWorker } from './jobs/board-worker.js';
 import { ensureBuckets } from './services/image-storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -115,6 +117,7 @@ async function main() {
   await app.register(newsRoutes);
   await app.register(dialogueRoutes);
 await app.register(chatRoutes);
+  await app.register(boardRoutes);
 
   // --- Agent test routes (dev/test only) ---
   if (process.env.NODE_ENV !== 'production') {
@@ -135,6 +138,7 @@ await app.register(chatRoutes);
 
   try {
     startWorkers();
+    startBoardWorker();
   } catch (err) {
     app.log.warn('Could not start BullMQ workers (Redis may be unavailable): %s', err);
   }
@@ -144,6 +148,7 @@ await app.register(chatRoutes);
   const shutdown = async (signal: string) => {
     app.log.info(`Received ${signal}, shutting down...`);
     await shutdownWorkers();
+    await shutdownBoardWorker();
     await app.close();
     process.exit(0);
   };

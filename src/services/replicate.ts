@@ -104,6 +104,21 @@ export const REFERENCE_MODELS: Record<string, ReferenceModelConfig> = {
     usesImageInput: false,
     promptStyle: 'natural',
   },
+  flux2pro: {
+    name: 'Flux 2 Pro',
+    url: 'https://api.replicate.com/v1/models/black-forest-labs/flux-2-pro/predictions',
+    buildInput: (prompt, width, height) => ({
+      prompt,
+      width,
+      height,
+      output_format: 'png',
+      safety_tolerance: 6,
+    }),
+    defaultWidth: 1344,
+    defaultHeight: 768,
+    usesImageInput: true,
+    promptStyle: 'natural',
+  },
 };
 
 /** Active reference model — defaults to pimage */
@@ -199,6 +214,30 @@ export async function callNanoBanana2(
     image_input: imageInput,
     aspect_ratio: aspectRatio,
     output_format: 'jpg',
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// BOARD MODEL — Flux 2 Pro (reference images via input_images param)
+// ═══════════════════════════════════════════════════════════════════════
+
+const FLUX2PRO_URL = 'https://api.replicate.com/v1/models/black-forest-labs/flux-2-pro/predictions';
+
+/**
+ * Call Flux 2 Pro for board frames (natural language prompts + reference images).
+ * Supports up to 8 input_images for entity/scene references.
+ */
+export async function callFlux2Pro(
+  prompt: string,
+  inputImages: string[],
+  aspectRatio: string = '16:9',
+): Promise<ReplicateResult> {
+  return callReplicateModel(FLUX2PRO_URL, {
+    prompt,
+    ...(inputImages.length > 0 && { input_images: inputImages }),
+    aspect_ratio: aspectRatio,
+    output_format: 'png',
+    safety_tolerance: 6,
   });
 }
 

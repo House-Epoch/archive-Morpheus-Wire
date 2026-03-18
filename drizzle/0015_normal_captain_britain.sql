@@ -6,8 +6,13 @@ ALTER TABLE "entities" ADD COLUMN IF NOT EXISTS "tag" varchar(255);--> statement
 ALTER TABLE "point_entity_presence" ADD COLUMN IF NOT EXISTS "character_name" varchar(255);--> statement-breakpoint
 ALTER TABLE "points" ADD COLUMN IF NOT EXISTS "location_id" uuid;--> statement-breakpoint
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'entities_tag_unique') THEN
-    ALTER TABLE "entities" ADD CONSTRAINT "entities_tag_unique" UNIQUE("tag");
+  -- Drop the old global unique on tag if it exists
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'entities_tag_unique') THEN
+    ALTER TABLE "entities" DROP CONSTRAINT "entities_tag_unique";
+  END IF;
+  -- Add composite unique on (source_id, tag) matching Drizzle schema
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'entities_source_tag_unique') THEN
+    ALTER TABLE "entities" ADD CONSTRAINT "entities_source_tag_unique" UNIQUE("source_id", "tag");
   END IF;
 END $$;--> statement-breakpoint
 DO $$ BEGIN

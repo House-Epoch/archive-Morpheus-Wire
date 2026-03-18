@@ -8,7 +8,7 @@
 import sharp from 'sharp';
 import { eq, and } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { referenceImages, entities } from '../db/schema.js';
+import { referenceImages, entities, sources } from '../db/schema.js';
 import { supabase } from './supabase.js';
 import { getTagDisplayName } from '../lib/tags.js';
 
@@ -70,7 +70,7 @@ export async function tagReferenceImage(
   // Build SVG overlay at full image size
   const svg = `<svg width="${imgW}" height="${imgH}" xmlns="http://www.w3.org/2000/svg">
   <rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}"
-        rx="${pillR}" ry="${pillR}" fill="rgba(0,0,0,${bgAlpha / 255})" />
+        rx="${pillR}" ry="${pillR}" fill="rgb(0,0,0)" fill-opacity="${(bgAlpha / 255).toFixed(2)}" />
   <text x="${pillX + pillW / 2}" y="${pillY + padY + fontSize * 0.82}"
         font-family="sans-serif" font-size="${fontSize}" fill="${opts.color}"
         text-anchor="middle" dominant-baseline="auto"
@@ -90,7 +90,7 @@ export async function tagReferenceImage(
 export async function tagAllReferences(
   projectId: string,
 ): Promise<{ tagged: number; failed: number; skipped: number }> {
-  // Get all reference images for this project (join through source)
+  // Get all reference images scoped to this project (join through sources)
   const refs = await db
     .select({
       id: referenceImages.id,
@@ -102,10 +102,12 @@ export async function tagAllReferences(
     .innerJoin(
       entities,
       eq(referenceImages.entityId, entities.id),
-    );
-
-  // Filter to project's refs by checking entity source → project linkage
-  // For simplicity, get all untagged refs that have an entity with a tag
+    )
+    .innerJoin(
+      sources,
+      eq(referenceImages.sourceId, sources.id),
+    )
+    .where(eq(sources.projectId, projectId));
   const counts = { tagged: 0, failed: 0, skipped: 0 };
 
   for (const ref of refs) {
@@ -167,10 +169,28 @@ export async function tagSingleReference(
   // Apply label
   const taggedBuffer = await tagReferenceImage(imageBuffer, entity.tag);
 
-  // Re-upload: extract the storage path from the URL to overwrite in place
+  // Backup original: copy to originals/ path before overwriting
   const storagePath = extractStoragePath(ref.imageUrl);
   if (!storagePath) return false;
 
+  const pathParts = storagePath.split('/');
+  const fileName = pathParts.pop()!;
+  const dirPath = pathParts.join('/');
+  const originalPath = `${dirPath}/originals/${fileName}`;
+
+  // Upload original to backup path
+  await supabase.storage
+    .from('generated')
+    .upload(originalPath, imageBuffer, {
+      contentType: 'image/png',
+      upsert: true,
+    });
+
+  const { data: originalUrlData } = supabase.storage
+    .from('generated')
+    .getPublicUrl(originalPath);
+
+  // Upload tagged version to main path
   const { error } = await supabase.storage
     .from('generated')
     .upload(storagePath, taggedBuffer, {
@@ -180,10 +200,14 @@ export async function tagSingleReference(
 
   if (error) return false;
 
-  // Mark as tagged in DB
+  // Mark as tagged in DB, preserve original URL
   await db
     .update(referenceImages)
-    .set({ isTagged: true, taggedAt: new Date() })
+    .set({
+      isTagged: true,
+      taggedAt: new Date(),
+      originalUrl: originalUrlData.publicUrl,
+    })
     .where(eq(referenceImages.id, referenceImageId));
 
   return true;
