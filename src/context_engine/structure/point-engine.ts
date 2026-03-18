@@ -579,7 +579,7 @@ export class PointEngine {
   ): void {
     // Load all entities for this source
     const entities = this.db.getEntities(sourceId);
-    const entityMap: Record<string, number> = {};
+    const entityMap: Record<string, string> = {};
     for (const e of entities) {
       entityMap[e.entity_name.toLowerCase()] = e.entity_id;
     }
@@ -597,7 +597,7 @@ export class PointEngine {
     }
   }
 
-  private fuzzyMatchEntity(name: string, entityMap: Record<string, number>): number | null {
+  private fuzzyMatchEntity(name: string, entityMap: Record<string, string>): string | null {
     const lower = name.toLowerCase();
 
     // Exact case-insensitive

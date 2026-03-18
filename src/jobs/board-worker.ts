@@ -73,7 +73,7 @@ export function startBoardWorker(): void {
             .where(eq(jobs.id, jobId));
 
           try {
-            const result = await exportBoards({ projectId, sourceId, format, resolution, quality, aspectRatio });
+            const result = await exportBoards(sourceId, { format, resolution, quality, aspectRatio });
             await db
               .update(jobs)
               .set({ status: 'completed', result: { url: result.url }, updatedAt: new Date() })

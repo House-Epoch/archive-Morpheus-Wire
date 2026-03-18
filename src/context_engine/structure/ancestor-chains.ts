@@ -100,7 +100,7 @@ export function getAncestorChain(
   // Inherit location: check locationId first, then fall back to signals
   // Batch-load entities once (all points share the same source_id)
   let inheritedLocation = '';
-  let cachedEntities: Array<{ entity_id: number; entity_name: string }> | null = null;
+  let cachedEntities: Array<{ entity_id: string; entity_name: string }> | null = null;
   for (const p of bottomUp) {
     // Prefer the structured locationId FK over signal text parsing
     if (p.location_id != null) {

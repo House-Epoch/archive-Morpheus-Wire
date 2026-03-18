@@ -311,7 +311,7 @@ export async function boardRoutes(app: FastifyInstance): Promise<void> {
 
       // For single-image formats, run inline and return URL directly
       if (format === 'webp') {
-        const result = await exportBoards({ projectId, ...exportConfig });
+        const result = await exportBoards(sourceId, { format, resolution, quality, aspectRatio });
         return reply.send({ success: true, data: { url: result.url } });
       }
 

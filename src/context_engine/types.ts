@@ -244,7 +244,7 @@ export interface FrameComponent {
 
 export interface PointCharacter {
   point_id: number;
-  entity_id: number | null;
+  entity_id: string | null;
   character_name: string;
 }
 
@@ -267,16 +267,16 @@ export interface PointDB {
   getPointsBySource(sourceId: number, opts?: { pointClass?: string; pointType?: string }): PointRecord[];
   updateBreadcrumb(id: number): void;
   updateSummary(id: number, summary: string): void;
-  updateLocationId(id: number, locationId: number): void;
+  updateLocationId(id: number, locationId: string): void;
   storeFrameComponent(pointId: number, componentType: string, content: string, opts?: { speaker?: string; ordinal?: number }): void;
   getFrameComponents(pointId: number): FrameComponent[];
   storePointGlyph(pointId: number, glyph: string, domain: string, source: string): void;
   getPointGlyphChain(pointId: number, inherit?: boolean): string[];
   getPointGlyphsWithDomain(pointId: number): Array<{ glyph_id: string; glyph_domain: string }>;
   getPointCharacters(pointId: number): PointCharacter[];
-  linkPointCharacter(pointId: number, entityId: number | null, characterName: string): void;
-  getGlyphs(entityId: number): string[];
-  getEntities(sourceId: number): Array<{ entity_id: number; entity_name: string }>;
+  linkPointCharacter(pointId: number, entityId: string | null, characterName: string): void;
+  getGlyphs(entityId: string): string[];
+  getEntities(sourceId: number): Array<{ entity_id: string; entity_name: string }>;
 }
 
 export interface NarrativeEvent {
