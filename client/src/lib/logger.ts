@@ -357,7 +357,7 @@ class Logger {
     }
     
     if (options?.since) {
-      filtered = filtered.filter(e => e.timestamp >= options.since)
+      filtered = filtered.filter(e => e.timestamp >= options.since!)
     }
     
     if (options?.limit) {
