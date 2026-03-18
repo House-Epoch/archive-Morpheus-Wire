@@ -90,8 +90,8 @@ export function Workspace() {
         )}
       </div>
 
-      {/* Onboarding tour — shown on first visit with a project */}
-      {!onboardingComplete && <OnboardingTour />}
+      {/* Onboarding tour — disabled: tutorial boxes clip off-screen */}
+      {/* {!onboardingComplete && <OnboardingTour />} */}
 
       {/* Ingestion Modals - triggered from landing pages */}
       <IngestionModal
