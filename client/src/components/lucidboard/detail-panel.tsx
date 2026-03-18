@@ -9,13 +9,7 @@ import {
   MapPin, Clapperboard, RefreshCw, Wand2, Loader2,
   Undo2, Redo2, Trash2,
 } from 'lucide-react';
-
-// Entity type colors — matches ProjectInit pattern
-const ENTITY_TYPE_COLORS: Record<string, { bg: string; border: string; text: string }> = {
-  character: { bg: 'bg-green-500/10', border: 'border-green-500/40', text: 'text-green-400' },
-  location:  { bg: 'bg-orange-500/10', border: 'border-orange-500/40', text: 'text-orange-400' },
-  prop:      { bg: 'bg-yellow-500/10', border: 'border-yellow-500/40', text: 'text-yellow-400' },
-};
+import { EntityTag } from '../EntityTag';
 
 interface DetailPanelProps {
   projectId: string;
@@ -241,18 +235,14 @@ export function DetailPanel({ projectId, sourceId, config, onCardClick }: Detail
                     </span>
                   )}
                 </div>
-                {/* Entity dots */}
+                {/* Entity tags */}
                 {card.characters.length > 0 && (
-                  <div className="absolute top-1 right-1 flex gap-0.5">
-                    {card.characters.slice(0, 3).map((ch, i) => (
-                      <span
-                        key={i}
-                        className="w-2 h-2 rounded-full bg-green-500/60"
-                        title={ch}
-                      />
+                  <div className="absolute top-1 right-1 flex flex-wrap gap-0.5 max-w-[60%] justify-end">
+                    {card.characters.slice(0, 2).map((ch, i) => (
+                      <EntityTag key={i} tag={`CHAR_${ch}`} name={ch} size="sm" />
                     ))}
-                    {card.characters.length > 3 && (
-                      <span className="text-[8px] text-green-400">+{card.characters.length - 3}</span>
+                    {card.characters.length > 2 && (
+                      <span className="text-[8px] text-zinc-400 self-center">+{card.characters.length - 2}</span>
                     )}
                   </div>
                 )}
@@ -286,27 +276,18 @@ export function DetailPanel({ projectId, sourceId, config, onCardClick }: Detail
         <div className="flex-1 overflow-y-auto min-h-0">
           <ContinuityTable card={selectedCard} />
 
-          {/* Entity presence — single-line pills */}
+          {/* Entity presence — colored pills */}
           <div className="border-t border-zinc-800 px-3 py-2 flex items-center gap-1.5 flex-wrap overflow-hidden">
-            <MapPin className={`h-3 w-3 shrink-0 ${ENTITY_TYPE_COLORS.location.text}`} />
-            <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border whitespace-nowrap ${ENTITY_TYPE_COLORS.location.bg} ${ENTITY_TYPE_COLORS.location.border} ${ENTITY_TYPE_COLORS.location.text}`}>
-              {selectedCard.location || selectedCard.groupLabel || 'Unknown Location'}
-            </span>
+            <MapPin className="h-3 w-3 shrink-0 text-zinc-500" />
+            <EntityTag
+              tag={`LOC_${selectedCard.location || selectedCard.groupLabel || 'Unknown'}`}
+              name={selectedCard.location || selectedCard.groupLabel || 'Unknown Location'}
+            />
             {selectedCard.characters.map((ch, i) => (
-              <span
-                key={`ch-${i}`}
-                className={`text-[10px] font-medium px-2 py-0.5 rounded-full border whitespace-nowrap ${ENTITY_TYPE_COLORS.character.bg} ${ENTITY_TYPE_COLORS.character.border} ${ENTITY_TYPE_COLORS.character.text}`}
-              >
-                {ch}
-              </span>
+              <EntityTag key={`ch-${i}`} tag={`CHAR_${ch}`} name={ch} />
             ))}
             {selectedCard.props?.map((p, i) => (
-              <span
-                key={`pr-${i}`}
-                className={`text-[10px] font-medium px-2 py-0.5 rounded-full border whitespace-nowrap ${ENTITY_TYPE_COLORS.prop.bg} ${ENTITY_TYPE_COLORS.prop.border} ${ENTITY_TYPE_COLORS.prop.text}`}
-              >
-                {p}
-              </span>
+              <EntityTag key={`pr-${i}`} tag={`PROP_${p}`} name={p} />
             ))}
           </div>
         </div>
