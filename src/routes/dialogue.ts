@@ -12,7 +12,7 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray, asc } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
 import {
@@ -238,7 +238,8 @@ export async function dialogueRoutes(app: FastifyInstance): Promise<void> {
         return reply.status(404).send({ success: false, error: 'Entity not found' });
       }
 
-      const dialogueLines = await db
+      // Try by speakerEntityId first, fall back to matching by speaker name
+      let dialogueLines = await db
         .select({ id: frameComponents.id, content: frameComponents.content })
         .from(frameComponents)
         .where(
@@ -247,6 +248,27 @@ export async function dialogueRoutes(app: FastifyInstance): Promise<void> {
             eq(frameComponents.componentType, 'dialogue'),
           ),
         );
+
+      // Fallback: match by speaker name (speakerEntityId may not be linked yet)
+      if (dialogueLines.length === 0) {
+        const [entity] = await db
+          .select({ name: entities.name })
+          .from(entities)
+          .where(eq(entities.id, id))
+          .limit(1);
+
+        if (entity) {
+          dialogueLines = await db
+            .select({ id: frameComponents.id, content: frameComponents.content })
+            .from(frameComponents)
+            .where(
+              and(
+                eq(frameComponents.speaker, entity.name.toUpperCase()),
+                eq(frameComponents.componentType, 'dialogue'),
+              ),
+            );
+        }
+      }
 
       if (dialogueLines.length === 0) {
         return reply.send({ success: true, data: null });
@@ -283,6 +305,62 @@ export async function dialogueRoutes(app: FastifyInstance): Promise<void> {
         const message = err instanceof Error ? err.message : String(err);
         return reply.status(500).send({ success: false, error: message });
       }
+    },
+  );
+
+  // POST /dialogue/audio-segments — fetch existing audio segments for a set of point IDs
+  // Used by the audio timeline track to display generated dialogue audio aligned to beats.
+  app.post<{ Body: unknown }>(
+    '/dialogue/audio-segments',
+    async (request, reply) => {
+      const parsed = z
+        .object({ pointIds: z.array(z.string().uuid()).min(1).max(500) })
+        .safeParse(request.body);
+      if (!parsed.success) {
+        return reply.status(400).send({ success: false, error: 'pointIds array required' });
+      }
+
+      const { pointIds } = parsed.data;
+
+      // Fetch all dialogue frame components for these points that have completed audio
+      const segments = await db
+        .select({
+          frameComponentId: dialogueAudio.frameComponentId,
+          entityId: dialogueAudio.entityId,
+          audioUrl: dialogueAudio.audioUrl,
+          offsetMs: dialogueAudio.offsetMs,
+          durationMs: dialogueAudio.durationMs,
+          speaker: frameComponents.speaker,
+          content: frameComponents.content,
+          pointId: frameComponents.framePointId,
+          ordinal: frameComponents.ordinal,
+          pointOrdinal: points.ordinal,
+        })
+        .from(dialogueAudio)
+        .innerJoin(frameComponents, eq(dialogueAudio.frameComponentId, frameComponents.id))
+        .innerJoin(points, eq(frameComponents.framePointId, points.id))
+        .where(
+          and(
+            inArray(frameComponents.framePointId, pointIds),
+            eq(dialogueAudio.status, 'complete'),
+          ),
+        )
+        .orderBy(asc(points.ordinal), asc(frameComponents.ordinal));
+
+      const result = segments
+        .filter(s => s.audioUrl)
+        .map(s => ({
+          frameComponentId: s.frameComponentId,
+          entityId: s.entityId,
+          speaker: s.speaker,
+          content: s.content,
+          audioUrl: s.audioUrl!,
+          offsetMs: s.offsetMs ?? 0,
+          durationMs: s.durationMs ?? 2000,
+          pointId: s.pointId,
+        }));
+
+      return reply.send({ success: true, data: result });
     },
   );
 

@@ -802,6 +802,27 @@ export function generateSceneBatchAudio(
   })
 }
 
+// Audio segments for timeline — fetches existing dialogue_audio records by point IDs
+export interface TimelineAudioSegment {
+  frameComponentId: string
+  entityId: string
+  speaker: string | null
+  content: string
+  audioUrl: string
+  offsetMs: number
+  durationMs: number
+  pointId: string
+}
+
+export function getAudioSegmentsForPoints(
+  pointIds: string[],
+): Promise<TimelineAudioSegment[]> {
+  return request<TimelineAudioSegment[]>('/dialogue/audio-segments', {
+    method: 'POST',
+    body: JSON.stringify({ pointIds }),
+  })
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // Context-Aware Chat — Grok LLM with Graph Context
 // ═══════════════════════════════════════════════════════════════════════════════

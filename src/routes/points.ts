@@ -769,28 +769,9 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
         for (const s of scenes) sceneMap.set(s.id, s);
       }
 
-      // Fetch GP2 beat titles per scene (sibling beats under same GP1 parent)
-      const beatsByScene = new Map<string, Array<{ id: string; title: string | null; ordinal: number | null }>>();
-      if (parentIds.length > 0) {
-        const beats = await db
-          .select({ id: points.id, title: points.title, ordinal: points.ordinal, parentId: points.parentId })
-          .from(points)
-          .where(and(
-            inArray(points.parentId, parentIds),
-            eq(points.grainLevel, 2),
-          ))
-          .orderBy(asc(points.ordinal));
-        for (const b of beats) {
-          if (!b.parentId) continue;
-          if (!beatsByScene.has(b.parentId)) beatsByScene.set(b.parentId, []);
-          beatsByScene.get(b.parentId)!.push({ id: b.id, title: b.title, ordinal: b.ordinal });
-        }
-      }
-
       const enriched = allComponents.map(c => {
         const fp = framePointInfoMap.get(c.framePointId);
         const scene = fp?.parentId ? sceneMap.get(fp.parentId) : null;
-        const sceneBeats = fp?.parentId ? (beatsByScene.get(fp.parentId) ?? []) : [];
         return {
           id: c.id,
           componentType: c.componentType,
@@ -805,7 +786,7 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
           sceneId: scene?.id ?? null,
           sceneTitle: scene?.title ?? null,
           sceneOrdinal: scene?.ordinal ?? null,
-          beats: sceneBeats,
+          beats: [] as Array<{ id: string; title: string | null; ordinal: number | null }>,
         };
       });
 

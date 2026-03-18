@@ -57,6 +57,22 @@ export interface ContinuitySweepResult {
   };
 }
 
+// ── Audio track types ─────────────────────────────────────────────────────
+
+export interface AudioSegment {
+  frameComponentId: string;
+  entityId: string;
+  speaker: string | null;
+  content: string;
+  audioUrl: string;
+  /** Offset within the beat's combined audio, in ms */
+  offsetMs: number;
+  /** Duration of this segment, in ms */
+  durationMs: number;
+  /** Which beat (pointId) this segment belongs to */
+  pointId: string;
+}
+
 // ── Utility ────────────────────────────────────────────────────────────────
 
 /** Tailwind class concatenation utility. */
@@ -373,6 +389,8 @@ interface LucidboardContextValue {
   onSelectionChangeRef: React.MutableRefObject<((selectedIds: string[]) => void) | null>;
   /** Persisted continuity sweep result — survives panel open/close. */
   continuityResultRef: React.MutableRefObject<ContinuitySweepResult | null>;
+  /** Audio segments keyed by pointId — persists across card switches. */
+  audioSegmentsRef: React.MutableRefObject<Record<string, AudioSegment[]>>;
 }
 
 const LucidboardContext = createContext<LucidboardContextValue | null>(null);
@@ -386,11 +404,12 @@ export function LucidboardProvider({ children }: { children: ReactNode }) {
   const onCardClickRef = useRef<((card: TimelineCard) => void) | null>(null);
   const onSelectionChangeRef = useRef<((selectedIds: string[]) => void) | null>(null);
   const continuityResultRef = useRef<ContinuitySweepResult | null>(null);
+  const audioSegmentsRef = useRef<Record<string, AudioSegment[]>>({});
 
   // Keep stateRef in sync — runs synchronously after every render
   stateRef.current = state;
 
-  const value: LucidboardContextValue = { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef, continuityResultRef };
+  const value: LucidboardContextValue = { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef, continuityResultRef, audioSegmentsRef };
 
   return React.createElement(LucidboardContext.Provider, { value }, children);
 }
@@ -404,7 +423,7 @@ export function LucidboardProvider({ children }: { children: ReactNode }) {
 export function useLucidboard() {
   const ctx = useContext(LucidboardContext);
   if (!ctx) throw new Error('useLucidboard must be used within <LucidboardProvider>');
-  const { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef, continuityResultRef } = ctx;
+  const { state, dispatch, stateRef, timelineScrollRef, onCardClickRef, onSelectionChangeRef, continuityResultRef, audioSegmentsRef } = ctx;
 
   // ── Stable action creators ─────────────────────────────────────────────
 
@@ -526,6 +545,18 @@ export function useLucidboard() {
     [continuityResultRef]
   );
 
+  const setAudioSegments = useCallback(
+    (pointId: string, segments: AudioSegment[]) => {
+      audioSegmentsRef.current = { ...audioSegmentsRef.current, [pointId]: segments };
+    },
+    [audioSegmentsRef]
+  );
+
+  const getAudioSegments = useCallback(
+    (): Record<string, AudioSegment[]> => audioSegmentsRef.current,
+    [audioSegmentsRef]
+  );
+
   return {
     // State
     ...state,
@@ -562,6 +593,8 @@ export function useLucidboard() {
     onSelectionChangeRef,
     setContinuityResult,
     getContinuityResult,
+    setAudioSegments,
+    getAudioSegments,
     undo,
     redo,
     canUndo,

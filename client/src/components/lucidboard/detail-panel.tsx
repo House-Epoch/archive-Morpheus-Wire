@@ -2,12 +2,11 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { useLucidboard, beatShotRequest } from '../../lib/lucidboard-store';
 import type { FormatConfig, TimelineCard, BeatShotGenerateResponse } from '../../lib/lucidboard-types';
 import { ContinuityTable } from './continuity-table';
-import { ContinuitySummaryTable } from './continuity-summary-table';
 import { ImageViewer } from './image-viewer';
 import { PlaybackControls } from './playback-controls';
 import {
   MousePointerClick, GripVertical, ExternalLink, ImageIcon,
-  MapPin, Users, Package, Clapperboard, RefreshCw, Wand2, Loader2,
+  MapPin, Clapperboard, RefreshCw, Wand2, Loader2,
   Undo2, Redo2, Trash2,
 } from 'lucide-react';
 
@@ -278,15 +277,42 @@ export function DetailPanel({ projectId, sourceId, config, onCardClick }: Detail
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
-      {/* Left: Continuity Table + Media Manager */}
+      {/* Left: Continuity Table + Media Manager + fixed action bar */}
       <div
-        className="min-w-[200px] border-r border-border overflow-y-auto flex flex-col"
+        className="min-w-[200px] border-r border-border flex flex-col"
         style={{ width: `${leftPercent}%` }}
       >
-        <ContinuityTable card={selectedCard} />
+        {/* Scrollable content area */}
+        <div className="flex-1 overflow-y-auto min-h-0">
+          <ContinuityTable card={selectedCard} />
 
-        {/* Action buttons — always visible */}
-        <div className="shrink-0 border-t border-zinc-800 px-3 py-2 flex items-center gap-2">
+          {/* Entity presence — single-line pills */}
+          <div className="border-t border-zinc-800 px-3 py-2 flex items-center gap-1.5 flex-wrap overflow-hidden">
+            <MapPin className={`h-3 w-3 shrink-0 ${ENTITY_TYPE_COLORS.location.text}`} />
+            <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border whitespace-nowrap ${ENTITY_TYPE_COLORS.location.bg} ${ENTITY_TYPE_COLORS.location.border} ${ENTITY_TYPE_COLORS.location.text}`}>
+              {selectedCard.location || selectedCard.groupLabel || 'Unknown Location'}
+            </span>
+            {selectedCard.characters.map((ch, i) => (
+              <span
+                key={`ch-${i}`}
+                className={`text-[10px] font-medium px-2 py-0.5 rounded-full border whitespace-nowrap ${ENTITY_TYPE_COLORS.character.bg} ${ENTITY_TYPE_COLORS.character.border} ${ENTITY_TYPE_COLORS.character.text}`}
+              >
+                {ch}
+              </span>
+            ))}
+            {selectedCard.props?.map((p, i) => (
+              <span
+                key={`pr-${i}`}
+                className={`text-[10px] font-medium px-2 py-0.5 rounded-full border whitespace-nowrap ${ENTITY_TYPE_COLORS.prop.bg} ${ENTITY_TYPE_COLORS.prop.border} ${ENTITY_TYPE_COLORS.prop.text}`}
+              >
+                {p}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Fixed action bar — non-scrolling, pinned to bottom */}
+        <div className="shrink-0 border-t border-zinc-800 bg-background px-3 py-2 flex items-center gap-2">
           {/* Undo / Redo */}
           <button
             onClick={undo}
@@ -347,75 +373,6 @@ export function DetailPanel({ projectId, sourceId, config, onCardClick }: Detail
             </button>
           )}
         </div>
-
-        {/* Media Manager — entity presence */}
-        <div className="border-t border-zinc-800 p-3 space-y-2">
-          <span className="text-[9px] font-semibold text-zinc-500 uppercase tracking-wider">
-            Present Entities
-          </span>
-
-          {/* Location — every beat must have one */}
-          <div className="flex items-center gap-1.5">
-            <MapPin className={`h-3 w-3 ${ENTITY_TYPE_COLORS.location.text}`} />
-            <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${ENTITY_TYPE_COLORS.location.bg} ${ENTITY_TYPE_COLORS.location.border} ${ENTITY_TYPE_COLORS.location.text}`}>
-              {selectedCard.location || selectedCard.groupLabel || 'Unknown Location'}
-            </span>
-          </div>
-
-          {/* Characters */}
-          {selectedCard.characters.length > 0 && (
-            <div className="space-y-1">
-              <div className="flex items-center gap-1">
-                <Users className={`h-3 w-3 ${ENTITY_TYPE_COLORS.character.text}`} />
-                <span className="text-[9px] text-zinc-500">Characters</span>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {selectedCard.characters.map((ch, i) => (
-                  <span
-                    key={i}
-                    className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${ENTITY_TYPE_COLORS.character.bg} ${ENTITY_TYPE_COLORS.character.border} ${ENTITY_TYPE_COLORS.character.text}`}
-                  >
-                    {ch}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Props */}
-          {selectedCard.props && selectedCard.props.length > 0 && (
-            <div className="space-y-1">
-              <div className="flex items-center gap-1">
-                <Package className={`h-3 w-3 ${ENTITY_TYPE_COLORS.prop.text}`} />
-                <span className="text-[9px] text-zinc-500">Props</span>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {selectedCard.props.map((p, i) => (
-                  <span
-                    key={i}
-                    className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${ENTITY_TYPE_COLORS.prop.bg} ${ENTITY_TYPE_COLORS.prop.border} ${ENTITY_TYPE_COLORS.prop.text}`}
-                  >
-                    {p}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* No entities */}
-          {selectedCard.characters.length === 0 && (!selectedCard.props || selectedCard.props.length === 0) && (
-            <p className="text-[10px] text-zinc-600 italic">No characters or props tagged</p>
-          )}
-        </div>
-
-        {/* Continuity Edits Summary — all beats at a glance */}
-        <ContinuitySummaryTable
-          selectedPointId={selectedCard.pointId}
-          onBeatClick={(pointId) => {
-            const card = lucidboardCards.find(c => c.pointId === pointId);
-            if (card) setLucidboardSelectedId(card.id);
-          }}
-        />
       </div>
 
       {/* Drag handle */}

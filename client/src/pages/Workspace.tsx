@@ -3811,7 +3811,7 @@ function EntityDetail({
         {/* Voice panel — character entities only */}
         {isCharacter && (
           <div className="border border-[#2a2a2a] rounded-lg bg-[#0d0d0d] p-3">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between mb-2">
               <h4 className="text-xs font-semibold text-gray-400 flex items-center gap-1.5">
                 <Mic className="w-3 h-3" />
                 Voice
@@ -3824,32 +3824,16 @@ function EntityDetail({
               )}
             </div>
 
-            {/* Voice description textarea */}
-            <textarea
-              value={voiceDesc}
-              onChange={(e) => { setVoiceDesc(e.target.value); setVoiceDescDirty(true) }}
-              placeholder="Describe voice (e.g. deep gravelly male voice, mid-40s, authoritative with a hint of weariness)"
-              rows={3}
-              className="w-full bg-[#0a0a0a] border border-[#2a2a2a] rounded px-2 py-1.5 text-xs text-gray-300 placeholder:text-gray-600 focus:border-purple-600 outline-none resize-none mb-2"
-            />
-
-            {/* Save description (if dirty) */}
-            {voiceDescDirty && (
-              <button
-                onClick={handleSaveVoiceDesc}
-                disabled={voiceSaving}
-                className="w-full py-1.5 mb-2 rounded text-xs bg-purple-600/20 text-purple-400 border border-purple-600/30 hover:bg-purple-600/30 transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
-              >
-                {voiceSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
-                Save Description
-              </button>
+            {/* Voice description — read-only display from enrichment */}
+            {voiceDesc && (
+              <p className="text-[11px] text-gray-500 mb-2 leading-relaxed">{voiceDesc}</p>
             )}
 
-            {/* Generate Voice button */}
+            {/* Generate / Regenerate Voice */}
             <button
               onClick={handleGenerateVoice}
               disabled={voiceGenerating || !voiceDesc.trim()}
-              className="w-full py-2 rounded-lg border border-[#2a2a2a] text-xs text-gray-500 hover:text-white hover:border-purple-500/50 transition-colors flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="w-full py-1.5 rounded-lg border border-[#2a2a2a] text-xs text-gray-500 hover:text-white hover:border-purple-500/50 transition-colors flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {voiceGenerating ? (
                 <><Loader2 className="w-3 h-3 animate-spin" /> Generating Voice...</>
@@ -3860,23 +3844,24 @@ function EntityDetail({
               )}
             </button>
 
-            {/* Sample playback */}
+            {/* Play example buttons — only when voice is ready */}
             {voiceStatus?.hasVoice && (
-              <button
-                onClick={handlePlaySample}
-                disabled={false}
-                className={`w-full mt-2 py-2 rounded-lg border text-xs flex items-center justify-center gap-2 transition-colors ${
-                  samplePlaying
-                    ? 'border-green-500/40 bg-green-600/20 text-green-400'
-                    : 'border-[#2a2a2a] text-gray-500 hover:text-white hover:border-green-500/50'
-                }`}
-              >
-                {samplePlaying ? (
-                  <><Pause className="w-3 h-3" /> Stop Playback</>
-                ) : (
-                  <><Play className="w-3 h-3" /> Preview Random Line</>
-                )}
-              </button>
+              <div className="mt-2 space-y-1.5">
+                <button
+                  onClick={handlePlaySample}
+                  className={`w-full py-1.5 rounded-lg border text-xs flex items-center justify-center gap-2 transition-colors ${
+                    samplePlaying
+                      ? 'border-green-500/40 bg-green-600/20 text-green-400'
+                      : 'border-[#2a2a2a] text-gray-500 hover:text-white hover:border-green-500/50'
+                  }`}
+                >
+                  {samplePlaying ? (
+                    <><Pause className="w-3 h-3" /> Stop</>
+                  ) : (
+                    <><Play className="w-3 h-3" /> Play Example</>
+                  )}
+                </button>
+              </div>
             )}
           </div>
         )}

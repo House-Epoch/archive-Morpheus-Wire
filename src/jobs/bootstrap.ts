@@ -1580,6 +1580,17 @@ async function stageWorldContext(
     }
   }
 
+  // Persist voice_description from enrichment to entities.voiceDescription (characters only)
+  for (const [name, fields] of Object.entries(structuredFields)) {
+    const vd = fields.voice_description;
+    if (!vd) continue;
+    const entityId = entityNameToId[name];
+    if (!entityId) continue;
+    const rec = entityRecords.find(e => e.id === entityId);
+    if (rec?.entityType !== 'character') continue;
+    await db.update(entities).set({ voiceDescription: String(vd) }).where(eq(entities.id, entityId));
+  }
+
   // Link characters to factions via faction_affiliation field
   const factionNameToId: Record<string, string> = {};
   for (const e of entityRecords) {

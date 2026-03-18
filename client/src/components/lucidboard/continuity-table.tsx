@@ -60,6 +60,9 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
     // Need a real card ID (not placeholder) and an image to analyze
     if (!card.imageUrl || card.id.startsWith('placeholder-')) return;
     if (analyzedRef.current.has(card.id)) return;
+    // Skip if a report already exists in the store for this beat
+    const existing = getContinuityResult();
+    if (existing?.reports.some(r => r.pointId === card.pointId)) return;
     analyzedRef.current.add(card.id);
 
     setAnalyzing(true);
@@ -102,12 +105,13 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
     }
   }, [card.id, card.pointId, card.imageUrl, getContinuityResult, setContinuityResult]);
 
-  // Auto-trigger analysis when card changes or gets a new image
+  // Auto-analyze on selection — skip if a report already exists in the store
+  // (reports persist across card switches in the lucidboard store)
   useEffect(() => {
     if (!report && card.imageUrl && !card.id.startsWith('placeholder-')) {
       analyzeThisBeat();
     }
-  }, [card.id, card.imageUrl]); // Trigger on ID change or new image
+  }, [card.id, card.imageUrl]);
 
   const toggleType = (type: CheckType) => {
     setActiveTypes(prev => {

@@ -6,6 +6,7 @@ import { Toolbar } from './toolbar';
 import { Timeline } from './timeline';
 import { DetailPanel } from './detail-panel';
 import { PreviewPlayer } from './preview-player';
+import { AudioTrack } from './audio-track';
 
 interface LucidboardProps {
   projectId: string;
@@ -312,6 +313,9 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
       >
         <div className="w-10 h-[3px] rounded-full bg-zinc-700 group-hover:bg-zinc-500 transition-colors" />
       </div>
+
+      {/* Audio dialogue track — sits above image filmstrip */}
+      <AudioTrack />
 
       {/* BOTTOM: Timeline strip — resizable */}
       <div className="shrink-0 overflow-hidden" style={{ height: timelineHeight }}>

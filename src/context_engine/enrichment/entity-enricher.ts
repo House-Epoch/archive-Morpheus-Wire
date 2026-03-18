@@ -609,8 +609,9 @@ export class EntityEnricher {
       `- "appearance": prose paragraph combining hair, build, skin, clothing into a unified visual description. (40-60 words)\n` +
       `- "psychology": personality traits, motivations, and inner conflicts. (30-50 words)\n` +
       `- "tendencies": behavioral patterns derived from scene dynamics, recurring props, and spatial habits. (30-50 words)\n` +
-      `- "language": speech patterns based on dialogue lines and vocal style — formality, rhythm, register. (30-50 words)\n\n` +
-      `Return ONLY valid JSON with these 10 keys.`;
+      `- "language": speech patterns based on dialogue lines and vocal style — formality, rhythm, register. (30-50 words)\n` +
+      `- "voice_description": describe this character's speaking voice as a subject — age range, gender, pitch (high/mid/low), tone (warm/cold/gravelly/smooth/etc), accent if any, pace (fast/measured/slow), and vocal energy. Do NOT reference AI or synthesis. (20-40 words)\n\n` +
+      `Return ONLY valid JSON with these 11 keys.`;
 
     try {
       const response = await client.chat.completions.create({
@@ -634,6 +635,7 @@ export class EntityEnricher {
         psychology: '',
         tendencies: '',
         language: '',
+        voice_description: '',
       };
     }
   }

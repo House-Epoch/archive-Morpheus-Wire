@@ -13,7 +13,7 @@
 import { eq, and, asc, inArray } from 'drizzle-orm';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/index.js';
-import { entities, frameComponents, dialogueAudio, points } from '../db/schema.js';
+import { entities, entityFields, frameComponents, dialogueAudio, points } from '../db/schema.js';
 import { supabase } from './supabase.js';
 
 const ELEVENLABS_BASE = 'https://api.elevenlabs.io';
@@ -76,26 +76,88 @@ export async function ensureVoice(entityId: string): Promise<string> {
     );
   }
 
-  // GENERATE path — call ElevenLabs v3 voice design API
-  const res = await fetch(`${ELEVENLABS_BASE}/v3/voice-design/create-voice`, {
+  // Fetch the enriched 'language' field to enrich the voice description
+  const [langField] = await db
+    .select({ fieldValue: entityFields.fieldValue })
+    .from(entityFields)
+    .where(and(eq(entityFields.entityId, entityId), eq(entityFields.fieldName, 'language')))
+    .limit(1);
+
+  // Combine voice description + language patterns for richer voice design
+  const combinedDescription = langField?.fieldValue
+    ? `${entity.voiceDescription}. Speech style: ${langField.fieldValue}`
+    : entity.voiceDescription;
+
+  // Fetch a sample dialogue line for the preview (needs 100+ chars)
+  const dialogueLines = await db
+    .select({ content: frameComponents.content })
+    .from(frameComponents)
+    .where(
+      and(
+        eq(frameComponents.speakerEntityId, entityId),
+        eq(frameComponents.componentType, 'dialogue'),
+      ),
+    )
+    .limit(5);
+
+  // Combine enough dialogue to hit 100 char minimum
+  let sampleText = dialogueLines.map(d => d.content).filter(Boolean).join(' ');
+  if (sampleText.length < 100) {
+    // Pad with a generic line if dialogue is too short
+    sampleText += ` I have more to say about this, and I think it is really important that we talk about it now.`;
+  }
+  sampleText = sampleText.slice(0, 500); // Cap to reasonable length
+
+  // GENERATE path — ElevenLabs text-to-voice (2-step: preview → create)
+  // Step 1: Generate voice previews
+  const previewRes = await fetch(`${ELEVENLABS_BASE}/v1/text-to-voice/create-previews`, {
     method: 'POST',
     headers: {
       'xi-api-key': apiKey(),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      name: entity.name,
-      voice_description: entity.voiceDescription,
+      voice_description: combinedDescription,
+      text: sampleText,
     }),
   });
 
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`ElevenLabs voice creation failed (${res.status}): ${body}`);
+  if (!previewRes.ok) {
+    const body = await previewRes.text();
+    throw new Error(`ElevenLabs voice preview failed (${previewRes.status}): ${body}`);
   }
 
-  const json = (await res.json()) as { voice_id: string };
-  const voiceId = json.voice_id;
+  const previewJson = (await previewRes.json()) as {
+    previews: Array<{ generated_voice_id: string; audio_base_64: string }>;
+  };
+
+  if (!previewJson.previews?.length) {
+    throw new Error('ElevenLabs returned no voice previews');
+  }
+
+  const generatedVoiceId = previewJson.previews[0].generated_voice_id;
+
+  // Step 2: Create permanent voice from the preview
+  const createRes = await fetch(`${ELEVENLABS_BASE}/v1/text-to-voice/create-voice-from-preview`, {
+    method: 'POST',
+    headers: {
+      'xi-api-key': apiKey(),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      voice_name: entity.name,
+      voice_description: combinedDescription,
+      generated_voice_id: generatedVoiceId,
+    }),
+  });
+
+  if (!createRes.ok) {
+    const body = await createRes.text();
+    throw new Error(`ElevenLabs voice creation failed (${createRes.status}): ${body}`);
+  }
+
+  const createJson = (await createRes.json()) as { voice_id: string };
+  const voiceId = createJson.voice_id;
   if (!voiceId) throw new Error('ElevenLabs response did not include a voice_id');
 
   // PERSIST — save voice ID back to entity record
