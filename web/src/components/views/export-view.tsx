@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
-import { fetchAPI, getToken, API_BASE_URL } from "@/lib/utils";
+import { fetchAPI, triggerDownload } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import {
   Download,
@@ -130,11 +130,16 @@ const PLATFORM_PRESETS = [
 interface ExportResult {
   success: boolean;
   export_id?: string;
+  status?: string;
+  message?: string;
   format?: string;
   filename?: string;
   size_bytes?: number;
+  file_size?: number;
   frame_count?: number;
   download_url?: string;
+  progress?: number;
+  current_step?: string;
   error?: string;
 }
 
@@ -158,6 +163,7 @@ interface V2StatusResponse {
   current_step: string;
   error_message?: string;
   download_url?: string;
+  filename?: string;
   file_size: number;
   created_at: string;
   completed_at?: string;
@@ -198,11 +204,14 @@ export function ExportView() {
   const [quality, setQuality] = useState("medium");
   const [aspectRatio, setAspectRatio] = useState("16:9");
   const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [exportStep, setExportStep] = useState("");
   const [result, setResult] = useState<ExportResult | null>(null);
 
   // Track active v2 export for polling
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeExportRef = useRef<{ exportId: string; processId: string } | null>(null);
+  const mountedRef = useRef(true);
 
   const generatedCount = lucidboardCards.filter((c) => c.imageUrl).length;
   const hasImages = generatedCount > 0;
@@ -210,6 +219,7 @@ export function ExportView() {
   // Cleanup polling on unmount
   useEffect(() => {
     return () => {
+      mountedRef.current = false;
       if (pollRef.current) clearTimeout(pollRef.current);
     };
   }, []);
@@ -223,11 +233,13 @@ export function ExportView() {
   // Poll v2 export status and update the sidebar process
   const pollExportStatus = useCallback(
     async (exportId: string, processId: string) => {
-      if (!currentProject) return;
+      if (!currentProject || !mountedRef.current) return;
       try {
         const status = await fetchAPI<V2StatusResponse>(
           `/api/v2/projects/${currentProject.id}/exports/${exportId}/status`
         );
+
+        if (!mountedRef.current) return;
 
         updatePipelineProcess(processId, {
           progress: status.progress,
@@ -241,15 +253,20 @@ export function ExportView() {
             endTime: new Date(),
             currentStage: undefined,
           });
-          setResult({
+          const exportResult: ExportResult = {
             success: true,
             export_id: exportId,
             download_url: status.download_url || undefined,
+            filename: status.filename || undefined,
             size_bytes: status.file_size,
-            filename: `export_${exportId.slice(0, 8)}`,
-          });
+          };
+          setResult(exportResult);
           setIsExporting(false);
           activeExportRef.current = null;
+          // Auto-download when stitching completes
+          if (status.download_url) {
+            triggerDownload(status.download_url, status.filename || undefined);
+          }
         } else if (status.status === "error") {
           updatePipelineProcess(processId, {
             status: "error",
@@ -277,6 +294,7 @@ export function ExportView() {
           );
         }
       } catch (e) {
+        if (!mountedRef.current) return;
         console.error("Export poll failed:", e);
         updatePipelineProcess(processId, {
           status: "error",
@@ -297,6 +315,8 @@ export function ExportView() {
 
     setIsExporting(true);
     setResult(null);
+    setExportProgress(0);
+    setExportStep("Starting export...");
 
     const formatDef = EXPORT_FORMATS.find((f) => f.id === selectedFormat);
     if (!formatDef) return;
@@ -324,6 +344,8 @@ export function ExportView() {
           }
         );
 
+        if (!mountedRef.current) return;
+
         if (!resp.export_id) {
           throw new Error(resp.message || "Failed to start export");
         }
@@ -337,6 +359,7 @@ export function ExportView() {
             size_bytes: resp.file_size,
           });
           setIsExporting(false);
+          triggerDownload(resp.download_url);
           return;
         }
 
@@ -363,6 +386,7 @@ export function ExportView() {
           1500
         );
       } catch (err) {
+        if (!mountedRef.current) return;
         setResult({
           success: false,
           error: err instanceof Error ? err.message : "Export failed",
@@ -374,27 +398,34 @@ export function ExportView() {
 
     // v1 sync path — for fast formats (webp, pdf, mp4_zip)
     try {
-      const data = await fetchAPI<ExportResult>(
+      const resp = await fetchAPI<ExportResult>(
         `/api/projects/${currentProject.id}/export`,
         {
           method: "POST",
-          body: JSON.stringify({
-            run_id: productionRunId,
-            format: selectedFormat,
-            resolution,
-            quality,
-            aspect_ratio: aspectRatio,
-          }),
+          body: JSON.stringify({ format: selectedFormat }),
         }
       );
-      setResult(data);
+
+      if (!mountedRef.current) return;
+
+      if (resp.success && resp.download_url) {
+        setResult(resp);
+        triggerDownload(resp.download_url, resp.filename);
+      } else {
+        setResult(resp);
+      }
     } catch (err) {
+      if (!mountedRef.current) return;
       setResult({
         success: false,
         error: err instanceof Error ? err.message : "Export failed",
       });
     } finally {
-      setIsExporting(false);
+      if (mountedRef.current) {
+        setIsExporting(false);
+        setExportProgress(0);
+        setExportStep("");
+      }
     }
   };
 
@@ -402,7 +433,7 @@ export function ExportView() {
 
   if (!productionRunId || !hasImages) {
     return (
-      <div className="flex-1 flex items-center justify-center h-full">
+      <div className="flex-1 min-h-0 flex items-center justify-center">
         <div className="max-w-md text-center space-y-4 px-6">
           <div className="w-16 h-16 bg-muted rounded-2xl flex items-center justify-center mx-auto">
             <Download className="h-8 w-8 text-muted-foreground" />
@@ -429,8 +460,8 @@ export function ExportView() {
   // ── Main view ──────────────────────────────────────────────────────────
 
   return (
-    <div className="flex-1 overflow-auto p-6">
-      <div className="max-w-2xl mx-auto space-y-6">
+    <div className="flex-1 min-h-0 overflow-auto p-4 sm:p-6">
+      <div className="max-w-2xl mx-auto space-y-6 pb-6">
         {/* Header */}
         <div>
           <h2 className="text-lg font-semibold">Export</h2>
@@ -606,7 +637,7 @@ export function ExportView() {
             {isExporting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Exporting...
+                {exportStep || "Exporting..."} {exportProgress > 0 ? `(${Math.round(exportProgress * 100)}%)` : ""}
               </>
             ) : (
               <>
@@ -645,32 +676,18 @@ export function ExportView() {
                   {result.frame_count && (
                     <div>{result.frame_count} frames exported</div>
                   )}
-                  {result.size_bytes && (
+                  {(result.file_size || result.size_bytes) && (
                     <div>
-                      {((result.size_bytes || 0) / 1024 / 1024).toFixed(1)} MB
+                      {result.filename ? `${result.filename} — ` : ""}
+                      {(((result.file_size || result.size_bytes || 0)) / 1024 / 1024).toFixed(1)} MB
                     </div>
                   )}
                 </div>
                 {result.download_url && (
                   <button
-                    onClick={async () => {
-                      try {
-                        const token = await getToken();
-                        const resp = await fetch(`${API_BASE_URL}${result.download_url}`, {
-                          headers: token ? { Authorization: `Bearer ${token}` } : {},
-                        });
-                        if (!resp.ok) throw new Error(`Download failed: ${resp.status}`);
-                        const blob = await resp.blob();
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement("a");
-                        a.href = url;
-                        a.download = result.filename || "export";
-                        document.body.appendChild(a);
-                        a.click();
-                        a.remove();
-                        URL.revokeObjectURL(url);
-                      } catch (e) {
-                        console.error("Download failed:", e);
+                    onClick={() => {
+                      if (result.download_url) {
+                        triggerDownload(result.download_url, result.filename || "export");
                       }
                     }}
                     className="inline-flex items-center gap-2 px-4 py-2 bg-green-500/15 text-green-500 rounded-lg hover:bg-green-500/25 transition-colors text-sm font-medium"

@@ -343,7 +343,7 @@ async def export_video(
     if request.resolution not in ("480p", "720p", "1080p", "4k"):
         raise HTTPException(status_code=400, detail="Invalid resolution")
     
-    if request.aspect_ratio not in ("16:9", "9:16", "1:1", "4:3"):
+    if request.aspect_ratio not in ("16:9", "9:16", "1:1", "4:3", "4:5"):
         raise HTTPException(status_code=400, detail="Invalid aspect ratio")
     
     export_id = str(uuid.uuid4())
@@ -557,30 +557,29 @@ async def list_exports(
 async def legacy_export(
     project_id: str,
     request: dict,
+    background_tasks: BackgroundTasks,
     user: UserContext = Depends(get_current_user),
 ):
     """Legacy export endpoint - redirects to new endpoints."""
     format = request.get("format", "")
-    
+
     if format in ("png_zip", "jpeg_zip"):
-        # Redirect to assets export
         new_request = AssetsExportRequest(
             image_format="png" if format == "png_zip" else "jpeg",
             async_mode=request.get("async_mode", True),
         )
-        return await export_assets_zip(project_id, new_request, None, user)
-    
+        return await export_assets_zip(project_id, new_request, background_tasks, user)
+
     elif format == "mp4":
-        # Redirect to video export
         new_request = VideoExportRequest(
             resolution=request.get("resolution", "1080p"),
             aspect_ratio=request.get("aspect_ratio", "16:9"),
             async_mode=request.get("async_mode", True),
         )
-        return await export_video(project_id, new_request, None, user)
-    
+        return await export_video(project_id, new_request, background_tasks, user)
+
     else:
         raise HTTPException(
             status_code=400,
-            detail=f"Legacy format '{format}' not supported. Use new export endpoints."
+            detail=f"Legacy format '{format}' not supported. Use /api/v2/projects/{{project_id}}/export/ endpoints."
         )
