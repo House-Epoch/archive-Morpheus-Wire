@@ -50,12 +50,14 @@ class ProjectZipExportRequest(BaseModel):
 
 class AssetsExportRequest(BaseModel):
     """Request for assets-only ZIP export."""
+    run_id: Optional[str] = Field(default=None, description="Production run ID (uses staged prompts package)")
     image_format: str = Field(default="png", description="Image format: png, jpeg, webp")
     async_mode: bool = Field(default=True, description="Run export in background")
 
 
 class VideoExportRequest(BaseModel):
     """Request for video export."""
+    run_id: Optional[str] = Field(default=None, description="Production run ID (uses staged prompts package)")
     resolution: str = Field(default="1080p", description="Output resolution: 480p, 720p, 1080p, 4k")
     aspect_ratio: str = Field(default="16:9", description="Aspect ratio: 16:9, 9:16, 1:1, 4:3")
     fps: int = Field(default=24, ge=1, le=60, description="Frames per second")
@@ -261,6 +263,7 @@ async def export_assets_zip(
                 format=ExportFormat.ASSETS_ZIP,
                 dal=dal,
                 storage=storage,
+                run_id=request.run_id,
                 image_format=request.image_format,
             )
         
@@ -282,7 +285,7 @@ async def export_assets_zip(
         storage = StorageService(admin_client)
         
         try:
-            exporter = ProjectExporter(project_id, dal, storage)
+            exporter = ProjectExporter(project_id, dal, storage, run_id=request.run_id)
             data, content_type, filename = await exporter.export_assets_zip(
                 format=request.image_format,
             )
@@ -356,6 +359,7 @@ async def export_video(
                 format=ExportFormat.VIDEO_MP4,
                 dal=dal,
                 storage=storage,
+                run_id=request.run_id,
                 resolution=request.resolution,
                 aspect_ratio=request.aspect_ratio,
                 fps=request.fps,
@@ -381,7 +385,7 @@ async def export_video(
         storage = StorageService(admin_client)
         
         try:
-            exporter = ProjectExporter(project_id, dal, storage)
+            exporter = ProjectExporter(project_id, dal, storage, run_id=request.run_id)
             data, content_type, filename = await exporter.export_video(
                 resolution=request.resolution,
                 aspect_ratio=request.aspect_ratio,

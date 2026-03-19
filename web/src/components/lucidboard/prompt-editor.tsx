@@ -175,7 +175,7 @@ export function PromptEditor({ card, projectId, runId, config }: PromptEditorPro
     show: boolean;
   }[] = [
     { field: "imagePrompt", label: "Image Prompt", multiline: true, placeholder: "Image generation prompt...", minHeight: "160px", show: config.layers.includes("IMAGE") },
-    { field: "dialogue", label: "Dialogue", multiline: true, italic: true, placeholder: "Character dialogue...", minHeight: "60px", show: config.layers.includes("DIALOGUE") },
+    { field: "dialogue", label: "Dialogue", multiline: true, italic: true, placeholder: "Character dialogue...", minHeight: "60px", show: config.layers.includes("DIALOGUE") && dialogueVoices.length === 0 },
     { field: "videoPrompt", label: "Video Prompt", multiline: true, placeholder: "Video generation prompt...", minHeight: "80px", show: config.layers.includes("VIDEO") },
     { field: "soundPrompt", label: "Sound Prompt", multiline: true, placeholder: "Sound/music prompt...", minHeight: "60px", show: config.layers.includes("SOUND") },
     { field: "duration", label: "Duration", multiline: false, placeholder: "e.g. 3s, 5s", minHeight: "0", show: card.duration !== undefined },

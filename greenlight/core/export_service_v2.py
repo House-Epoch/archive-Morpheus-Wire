@@ -82,22 +82,24 @@ ASPECT_RATIOS = {
 class ProjectExporter:
     """
     Comprehensive project export service.
-    
+
     Handles exporting all project assets in various formats
     with progress tracking and background processing support.
     """
-    
+
     def __init__(
         self,
         project_id: str,
         dal: DAL,
         storage: StorageService,
         async_dal: Optional[AsyncDAL] = None,
+        run_id: Optional[str] = None,
     ):
         self.project_id = project_id
         self.dal = dal
         self.storage = storage
         self.async_dal = async_dal
+        self.run_id = run_id
         self._cancelled = False
         self._progress_callback: Optional[callable] = None
         self._step_callback: Optional[callable] = None
@@ -196,52 +198,45 @@ class ProjectExporter:
     async def export_assets_zip(self, format: str = "png") -> tuple[bytes, str, str]:
         """
         Export just images/videos as a flat ZIP (no folder structure).
-        
+
         Args:
             format: Image format - "png", "jpeg", or "webp"
-        
+
         Returns:
             Tuple of (data_bytes, content_type, filename)
         """
         self._update_progress(0.0, "Starting assets export")
-        
+
+        frames = self._get_export_frames()
+        total = len(frames)
+        if not total:
+            raise ValueError("No frames found to export")
+
+        self._update_progress(0.05, f"Found {total} frames, downloading...")
+
+        # Parallel download all images
+        downloaded = await self._download_images_parallel(frames, url_key="imagePath")
+        self._update_progress(0.6, f"Downloaded {sum(1 for d in downloaded if d.get('_image_data'))} images")
+
         buf = io.BytesIO()
         all_assets = []
-        
-        # Collect all images
-        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
-            # Get storyboard frames
-            frames_data = self.dal.get_storyboard_frames(self.project_id)
-            frames = frames_data.get("frames", [])
-            
-            total = len(frames)
-            for i, frame in enumerate(frames):
+
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for i, frame in enumerate(downloaded):
                 self._check_cancelled()
-                
                 frame_id = frame.get("id", f"frame_{i:03d}")
-                image_path = frame.get("imagePath")
-                
-                if image_path:
-                    try:
-                        # Download image
-                        image_data = await asyncio.to_thread(
-                            self._download_image_from_url, image_path
-                        )
-                        
-                        if image_data:
-                            # Convert format if needed
-                            if format in ("jpeg", "webp"):
-                                image_data = self._convert_image_format(image_data, format)
-                            
-                            ext = "jpg" if format == "jpeg" else format
-                            zf.writestr(f"{frame_id}.{ext}", image_data)
-                            all_assets.append(frame_id)
-                    except Exception as e:
-                        logger.warning(f"Failed to export frame {frame_id}: {e}")
-                
-                self._update_progress((i + 1) / total * 0.8, f"Processing frame {i+1}/{total}")
-            
-            # Add manifest
+                image_data = frame.get("_image_data")
+
+                if image_data:
+                    if format in ("jpeg", "webp"):
+                        image_data = self._convert_image_format(image_data, format)
+
+                    ext = "jpg" if format == "jpeg" else format
+                    zf.writestr(f"{frame_id}.{ext}", image_data)
+                    all_assets.append(frame_id)
+
+                self._update_progress(0.6 + (i + 1) / total * 0.35, f"Packaging frame {i+1}/{total}")
+
             manifest = {
                 "export_type": "assets",
                 "format": format,
@@ -251,7 +246,7 @@ class ProjectExporter:
             }
             zf.writestr("manifest.json", json.dumps(manifest, indent=2))
             self._update_progress(1.0, "Assets export complete")
-        
+
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         filename = f"greenlight_assets_{self.project_id[:8]}_{timestamp}.zip"
         return buf.getvalue(), "application/zip", filename
@@ -290,44 +285,31 @@ class ProjectExporter:
             res["width"], res["height"], ar[0], ar[1]
         )
         
-        # Get storyboard frames
-        frames_data = self.dal.get_storyboard_frames(self.project_id)
-        frames = frames_data.get("frames", [])
-        
+        # Get frames (from production run or storyboard)
+        frames = self._get_export_frames()
+
         if not frames:
-            raise ValueError("No storyboard frames found to export")
-        
-        self._update_progress(0.1, f"Found {len(frames)} frames")
-        
+            raise ValueError("No frames found to export")
+
+        self._update_progress(0.1, f"Found {len(frames)} frames, downloading...")
+
+        # Parallel download all images
+        downloaded = await self._download_images_parallel(frames, url_key="imagePath")
+        self._update_progress(0.4, f"Downloaded {sum(1 for d in downloaded if d.get('_image_data'))} images")
+
         # Create video using ffmpeg
         with tempfile.TemporaryDirectory() as tmpdir:
             tmpdir = Path(tmpdir)
-            
-            # Download and prepare frames
+
+            # Write downloaded images to disk for ffmpeg
             frame_files = []
-            total = len(frames)
-            
-            for i, frame in enumerate(frames):
+            for i, frame in enumerate(downloaded):
                 self._check_cancelled()
-                
-                frame_id = frame.get("id", f"frame_{i:03d}")
-                image_path = frame.get("imagePath")
-                
-                if image_path:
-                    try:
-                        image_data = await asyncio.to_thread(
-                            self._download_image_from_url, image_path
-                        )
-                        
-                        if image_data:
-                            # Save frame
-                            frame_file = tmpdir / f"frame_{i:04d}.png"
-                            frame_file.write_bytes(image_data)
-                            frame_files.append((frame_file, frame))
-                    except Exception as e:
-                        logger.warning(f"Failed to download frame {frame_id}: {e}")
-                
-                self._update_progress(0.1 + (i + 1) / total * 0.3, f"Downloading frames {i+1}/{total}")
+                image_data = frame.get("_image_data")
+                if image_data:
+                    frame_file = tmpdir / f"frame_{i:04d}.png"
+                    frame_file.write_bytes(image_data)
+                    frame_files.append((frame_file, frame))
             
             if not frame_files:
                 raise ValueError("No frames could be downloaded")
@@ -466,40 +448,32 @@ Generated by Project Greenlight
     
     async def _add_storyboard_to_zip(self, zf: zipfile.ZipFile):
         """Add storyboard frames to ZIP."""
-        frames_data = self.dal.get_storyboard_frames(self.project_id)
-        frames = frames_data.get("frames", [])
-        
-        for frame in frames:
+        frames = self._get_export_frames()
+
+        if not frames:
+            return
+
+        downloaded = await self._download_images_parallel(frames, url_key="imagePath")
+
+        for frame in downloaded:
             self._check_cancelled()
-            
             frame_id = frame.get("id", "")
-            image_path = frame.get("imagePath")
-            
-            if image_path:
-                try:
-                    # Download image
-                    image_data = await asyncio.to_thread(
-                        self._download_image_from_url, image_path
-                    )
-                    
-                    if image_data:
-                        # Clean filename
-                        clean_id = frame_id.strip("[]").replace(".", "_")
-                        zf.writestr(f"storyboard/{clean_id}.png", image_data)
-                        
-                        # Also save frame metadata
-                        meta = {
-                            "id": frame_id,
-                            "scene": frame.get("scene"),
-                            "frame": frame.get("frame"),
-                            "camera": frame.get("camera"),
-                            "prompt": frame.get("prompt"),
-                            "characters": frame.get("characters", []),
-                            "camera_notation": frame.get("camera_notation"),
-                        }
-                        zf.writestr(f"storyboard/{clean_id}.json", json.dumps(meta, indent=2))
-                except Exception as e:
-                    logger.warning(f"Failed to export storyboard frame {frame_id}: {e}")
+            image_data = frame.get("_image_data")
+
+            if image_data:
+                clean_id = frame_id.strip("[]").replace(".", "_")
+                zf.writestr(f"storyboard/{clean_id}.png", image_data)
+
+                meta = {
+                    "id": frame_id,
+                    "scene": frame.get("scene"),
+                    "frame": frame.get("frame"),
+                    "camera": frame.get("camera"),
+                    "prompt": frame.get("prompt"),
+                    "characters": frame.get("characters", []),
+                    "camera_notation": frame.get("camera_notation"),
+                }
+                zf.writestr(f"storyboard/{clean_id}.json", json.dumps(meta, indent=2))
     
     async def _add_videos_to_zip(self, zf: zipfile.ZipFile):
         """Add generated videos to ZIP."""
@@ -523,17 +497,96 @@ Generated by Project Greenlight
         except Exception as e:
             logger.warning(f"Failed to list videos: {e}")
     
-    def _download_image_from_url(self, url: str) -> Optional[bytes]:
-        """Download image from URL."""
+    async def _download_images_parallel(
+        self, entries: list[dict], url_key: str = "imagePath"
+    ) -> list[dict]:
+        """Download multiple images in parallel with a shared HTTP client.
+
+        Args:
+            entries: List of dicts, each must have a URL at *url_key*.
+            url_key: Key in each dict that holds the download URL.
+
+        Returns:
+            The same dicts enriched with ``_image_data`` bytes (or ``None``).
+        """
         import httpx
-        try:
-            with httpx.Client(timeout=30) as client:
-                resp = client.get(url)
-                resp.raise_for_status()
-                return resp.content
-        except Exception as e:
-            logger.warning(f"Failed to download image from {url}: {e}")
-            return None
+
+        async with httpx.AsyncClient(timeout=60) as client:
+            async def _dl(entry: dict) -> dict:
+                url = entry.get(url_key)
+                if not url:
+                    return {**entry, "_image_data": None}
+                try:
+                    resp = await client.get(url)
+                    resp.raise_for_status()
+                    return {**entry, "_image_data": resp.content}
+                except Exception as e:
+                    logger.warning(f"Download failed for {url}: {e}")
+                    return {**entry, "_image_data": None}
+
+            results = await asyncio.gather(*[_dl(e) for e in entries])
+        return list(results)
+
+    def _get_export_frames(self) -> list[dict]:
+        """Get frames for export — from production run if available, else storyboard prompts."""
+        if self.run_id:
+            row = self.dal.get_staged_prompts(self.run_id)
+            if row:
+                package = row.get("package", {})
+                fmt = row.get("format", "storyboard")
+                return self._collect_package_frames(package, fmt)
+
+        frames_data = self.dal.get_storyboard_frames(self.project_id)
+        return frames_data.get("frames", [])
+
+    def _collect_package_frames(self, package: dict, fmt: str) -> list[dict]:
+        """Extract frame dicts from a staged_prompts package (v1 format)."""
+        frames = []
+        if fmt == "storyboard":
+            for f in package.get("frames", []):
+                url = f.get("image_url")
+                if not url and f.get("imagePath"):
+                    url = f["imagePath"]
+                if url and not url.startswith("http"):
+                    url = self.storage.get_signed_url("storyboard", url, expires_in=7200)
+                frames.append({
+                    "id": f"frame_{f.get('frame_number', len(frames) + 1):03d}",
+                    "imagePath": url,
+                    "video_url": f.get("video_url"),
+                    "duration": f.get("duration", "4s"),
+                    "trim_in": f.get("trim_in", 0),
+                })
+        elif fmt == "comic":
+            for page in package.get("pages", []):
+                for panel in page.get("panels", []):
+                    url = panel.get("image_url")
+                    if url and not url.startswith("http"):
+                        url = self.storage.get_signed_url("storyboard", url, expires_in=7200)
+                    pn = page.get("page_number", 1)
+                    pln = panel.get("panel_number", 1)
+                    frames.append({
+                        "id": f"page{pn:02d}_panel{pln:02d}",
+                        "imagePath": url,
+                    })
+        elif fmt == "video":
+            for scene in package.get("scenes", []):
+                for f in scene.get("frames", []):
+                    url = f.get("image_url")
+                    if url and not url.startswith("http"):
+                        url = self.storage.get_signed_url("storyboard", url, expires_in=7200)
+                    video_url = f.get("video_url")
+                    if video_url and not video_url.startswith("http"):
+                        video_url = self.storage.get_signed_url("storyboard", video_url, expires_in=7200)
+                    sn = scene.get("scene_number", 1)
+                    fn = f.get("frame_number", len(frames) + 1)
+                    frames.append({
+                        "id": f"scene{sn:02d}_frame{fn:03d}",
+                        "imagePath": url,
+                        "video_url": video_url,
+                        "duration": f.get("duration", "4s"),
+                        "trim_in": f.get("trim_in", 0),
+                    })
+        return frames
     
     def _convert_image_format(self, data: bytes, target_format: str) -> bytes:
         """Convert image to target format."""
@@ -751,14 +804,17 @@ async def create_export_job(
     _active_exports[export_id] = job
     
     try:
-        exporter = ProjectExporter(project_id, dal, storage)
-        
+        exporter = ProjectExporter(
+            project_id, dal, storage,
+            run_id=options.get("run_id"),
+        )
+
         def update_progress(progress: float):
             job.progress = progress
-        
+
         def update_step(step: str):
             job.current_step = step
-        
+
         exporter.set_callbacks(update_progress, update_step)
         
         # Execute export based on format
