@@ -3,8 +3,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
-import { fetchAPI } from "@/lib/utils";
-import { cn, API_BASE_URL } from "@/lib/utils";
+import { fetchAPI, getToken, API_BASE_URL } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import {
   Download,
   Image as ImageIcon,
@@ -655,14 +655,7 @@ export function ExportView() {
                   <button
                     onClick={async () => {
                       try {
-                        // Use fetchAPI-style auth for the direct download endpoint
-                        const { createClient } = await import("@supabase/supabase-js");
-                        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-                        const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-                        const sb = createClient(supabaseUrl, supabaseKey);
-                        const { data: sessionData } = await sb.auth.getSession();
-                        const token = sessionData?.session?.access_token;
-
+                        const token = await getToken();
                         const resp = await fetch(`${API_BASE_URL}${result.download_url}`, {
                           headers: token ? { Authorization: `Bearer ${token}` } : {},
                         });

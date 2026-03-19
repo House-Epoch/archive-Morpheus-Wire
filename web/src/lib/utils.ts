@@ -28,7 +28,7 @@ if (typeof window !== "undefined") {
 }
 
 /** Get a valid auth token — uses cache, only falls back to getSession if empty. */
-async function getToken(): Promise<string | null> {
+export async function getToken(): Promise<string | null> {
   if (_cachedToken) return _cachedToken;
   const { data: { session } } = await supabase.auth.getSession();
   _cachedToken = session?.access_token ?? null;
