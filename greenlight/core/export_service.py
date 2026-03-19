@@ -428,7 +428,6 @@ async def _package_mp4(
                     "-crf", str(crf),
                     "-pix_fmt", "yuv420p",
                     "-vf", vf,
-                    "-an",  # Strip audio for consistent concat
                     "-r", "24",
                     trimmed_path,
                 ]

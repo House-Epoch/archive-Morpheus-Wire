@@ -8,6 +8,7 @@ Comprehensive export endpoints for projects:
 """
 
 import asyncio
+import io
 import logging
 import uuid
 from datetime import datetime
@@ -454,6 +455,42 @@ async def get_export_status(
         "created_at": job.created_at.isoformat() if job.created_at else "",
         "completed_at": job.completed_at.isoformat() if job.completed_at else None,
     }
+
+
+@router.get("/{project_id}/exports/{export_id}/download")
+async def download_export(
+    project_id: str,
+    export_id: str,
+    user: UserContext = Depends(get_current_user),
+):
+    """Download a completed export directly (bypasses storage upload size limits)."""
+    user_dal = AsyncDAL(get_user_client(user.access_token))
+    project = await user_dal.get_project(project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    job = get_export_job(export_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Export job not found")
+
+    if job.project_id != project_id:
+        raise HTTPException(status_code=403, detail="Export does not belong to this project")
+
+    if job.status != ExportStatus.COMPLETE:
+        raise HTTPException(status_code=400, detail="Export is not complete")
+
+    data = getattr(job, "_export_data", None)
+    if not data:
+        raise HTTPException(status_code=410, detail="Export data expired — please re-export")
+
+    filename = job.metadata.get("filename", f"export_{export_id[:8]}")
+    content_type = job.metadata.get("content_type", "application/octet-stream")
+
+    return StreamingResponse(
+        io.BytesIO(data),
+        media_type=content_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.post("/{project_id}/exports/{export_id}/cancel")

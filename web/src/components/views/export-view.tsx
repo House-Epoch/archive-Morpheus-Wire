@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useAppStore } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { fetchAPI } from "@/lib/utils";
-import { cn } from "@/lib/utils";
+import { cn, API_BASE_URL } from "@/lib/utils";
 import {
   Download,
   Image as ImageIcon,
@@ -652,15 +652,40 @@ export function ExportView() {
                   )}
                 </div>
                 {result.download_url && (
-                  <a
-                    href={result.download_url}
-                    download={result.filename}
+                  <button
+                    onClick={async () => {
+                      try {
+                        // Use fetchAPI-style auth for the direct download endpoint
+                        const { createClient } = await import("@supabase/supabase-js");
+                        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+                        const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+                        const sb = createClient(supabaseUrl, supabaseKey);
+                        const { data: sessionData } = await sb.auth.getSession();
+                        const token = sessionData?.session?.access_token;
+
+                        const resp = await fetch(`${API_BASE_URL}${result.download_url}`, {
+                          headers: token ? { Authorization: `Bearer ${token}` } : {},
+                        });
+                        if (!resp.ok) throw new Error(`Download failed: ${resp.status}`);
+                        const blob = await resp.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        a.download = result.filename || "export";
+                        document.body.appendChild(a);
+                        a.click();
+                        a.remove();
+                        URL.revokeObjectURL(url);
+                      } catch (e) {
+                        console.error("Download failed:", e);
+                      }
+                    }}
                     className="inline-flex items-center gap-2 px-4 py-2 bg-green-500/15 text-green-500 rounded-lg hover:bg-green-500/25 transition-colors text-sm font-medium"
                   >
                     <Download className="h-4 w-4" />
                     Download
                     <ExternalLink className="h-3 w-3" />
-                  </a>
+                  </button>
                 )}
               </div>
             ) : (
