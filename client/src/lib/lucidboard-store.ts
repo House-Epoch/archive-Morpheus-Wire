@@ -120,7 +120,7 @@ const initialState: LucidboardState = {
   loopMode: 'none',
   playheadPosition: 0,
   timelineZoom: 1.0,
-  boardMode: 'draft' as BoardMode,
+  boardMode: (localStorage.getItem('lucidboard_boardMode') as BoardMode) || 'draft',
   multiSelectMode: false,
   _undoStack: [],
   _redoStack: [],
@@ -323,6 +323,7 @@ function reducer(state: LucidboardState, action: Action): LucidboardState {
       return { ...state, timelineZoom: Math.min(4.0, Math.max(0.25, action.zoom)) };
 
     case 'SET_BOARD_MODE':
+      localStorage.setItem('lucidboard_boardMode', action.mode);
       return { ...state, boardMode: action.mode };
 
     case 'SET_MULTI_SELECT_MODE':

@@ -105,13 +105,7 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
     }
   }, [card.id, card.pointId, card.imageUrl, getContinuityResult, setContinuityResult]);
 
-  // Auto-analyze on selection — skip if a report already exists in the store
-  // (reports persist across card switches in the lucidboard store)
-  useEffect(() => {
-    if (!report && card.imageUrl && !card.id.startsWith('placeholder-')) {
-      analyzeThisBeat();
-    }
-  }, [card.id, card.imageUrl]);
+  // Analysis is now button-triggered only — no auto-analyze on card selection
 
   const toggleType = (type: CheckType) => {
     setActiveTypes(prev => {
@@ -247,6 +241,23 @@ export function ContinuityTable({ card }: ContinuityTableProps) {
             <ScanEye className="h-8 w-8 mx-auto text-zinc-700" />
             <p className="text-xs text-zinc-500">Awaiting beat shot record.</p>
             <p className="text-[10px] text-zinc-600">Re-generate to create a tracked frame.</p>
+          </div>
+        </div>
+      )}
+
+      {/* Ready to analyze — button trigger */}
+      {!report && !analyzing && !error && card.imageUrl && !card.id.startsWith('placeholder-') && (
+        <div className="flex-1 flex items-center justify-center">
+          <div className="text-center space-y-2">
+            <ScanEye className="h-8 w-8 mx-auto text-cyan-500/50" />
+            <button
+              onClick={() => { analyzedRef.current.delete(card.id); analyzeThisBeat(); }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-cyan-500/10 text-cyan-400 rounded-lg hover:bg-cyan-500/20 transition-colors text-xs font-medium border border-cyan-500/20"
+            >
+              <ScanEye className="h-3.5 w-3.5" />
+              Analyze Frame
+            </button>
+            <p className="text-[10px] text-zinc-600">Compare image against beat text with Grok Vision</p>
           </div>
         </div>
       )}

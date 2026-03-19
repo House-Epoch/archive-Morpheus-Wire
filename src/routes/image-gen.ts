@@ -9,7 +9,7 @@
 import type { FastifyInstance } from 'fastify';
 import { eq, and, inArray, asc, desc } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { entities, points, projects, sources, beatShots, pointEntityPresence, entityImages } from '../db/schema.js';
+import { entities, points, projects, sources, beatShots } from '../db/schema.js';
 import { uploadReferenceImage } from '../services/image-storage.js';
 import { authenticate } from '../middleware/auth.js';
 import {
@@ -21,11 +21,10 @@ import {
   set_reference_model,
   get_reference_model,
   REFERENCE_MODELS,
-  callPImageEdit,
 } from '../services/replicate.js';
 import { runContinuitySweep, runSingleBeatContinuity } from '../services/continuity-manager.js';
 import type { ContinuityIssue } from '../services/continuity-manager.js';
-import { chatJSON } from '../api/grok.js';
+import { genEditFrame } from '../services/image-gen-forms.js';
 
 export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authenticate);
@@ -349,8 +348,11 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
       const results: Array<{ pointId: string; beatShotId?: string; imageUrl: string; prompt: string; status: string }> = [];
       const errors: string[] = [];
 
+      request.log.info({ mode, pointCount: targetPoints.length }, '[generate-frames] Starting generation');
+
       for (const tp of targetPoints) {
         try {
+          request.log.info({ pointId: tp.id, mode }, '[generate-frames] Generating frame');
           const result = await generateSceneFrame(sourceId, tp.id, tp.ordinal ?? 0, mode);
 
           // Download and upload to Supabase with breadcrumb-based naming
@@ -358,9 +360,9 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
           if (!imgResp.ok) throw new Error(`Failed to download: HTTP ${imgResp.status}`);
           const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
           const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
-          // File naming: draft_rough_<breadcrumb> — sanitize for URL/filesystem safety
+          // File naming: <mode>_<breadcrumb> — sanitize for URL/filesystem safety
           const sanitized = (tp.breadcrumb ?? tp.id).replace(/[^a-zA-Z0-9_.-]/g, '_').replace(/_+/g, '_');
-          const fileKey = `draft_rough_${sanitized}`;
+          const fileKey = mode === 'build' ? `build_${sanitized}` : `draft_rough_${sanitized}`;
           const supabaseUrl = await uploadReferenceImage(sourceId, fileKey, imgBuffer, mimeType);
 
           // Save to beatShots table — upsert: update existing shot for this point, or insert new
@@ -375,7 +377,7 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
           if (existingShot) {
             await db.update(beatShots).set({
               prompt: result.prompt,
-              modelId: mode === 'build' ? 'nano_banana_pro' : 'pimage',
+              modelId: mode === 'build' ? 'nano_banana_pro' : 'pimage_edit',
               status: 'complete',
               imageUrl: supabaseUrl,
             }).where(eq(beatShots.id, existingShot.id));
@@ -385,14 +387,16 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
               pointId: tp.id,
               sourceId,
               prompt: result.prompt,
-              modelId: mode === 'build' ? 'nano_banana_pro' : 'pimage',
+              modelId: mode === 'build' ? 'nano_banana_pro' : 'pimage_edit',
               status: 'complete',
               imageUrl: supabaseUrl,
             }).returning();
             shotId = newShot.id;
           }
 
-          results.push({ pointId: tp.id, beatShotId: shotId, imageUrl: supabaseUrl, prompt: result.prompt, status: 'complete' });
+          // Append cache-buster so browsers/React see a fresh URL after rebuild (same Supabase path, new content)
+          const cacheBustedUrl = `${supabaseUrl}?t=${Date.now()}`;
+          results.push({ pointId: tp.id, beatShotId: shotId, imageUrl: cacheBustedUrl, prompt: result.prompt, status: 'complete' });
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Generation failed';
           errors.push(`${tp.title ?? tp.id}: ${msg}`);
@@ -470,8 +474,8 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
       }
 
       try {
-        const { callReferenceModel } = await import('../services/replicate.js');
-        const result = await callReferenceModel(prompt, 768, 1280);
+        const { callPImageEdit } = await import('../services/replicate.js');
+        const result = await callPImageEdit({ prompt, images: [], aspect_ratio: '16:9' });
 
         if (!result.success || !result.outputUrl) {
           return reply.send({ success: false, error: result.error ?? 'Generation failed' });
@@ -650,145 +654,35 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
       }
 
       try {
-        // ── Gather edit list ──
-        let rawEditList: ContinuityIssue[] = providedEditList ?? [];
+        // ── Gather edit list (run mini sweep if none provided) ──
+        let editList: ContinuityIssue[] = providedEditList ?? [];
 
-        // If no edit list provided, check if there's a continuity report for this shot
-        if (rawEditList.length === 0) {
+        if (editList.length === 0) {
           request.log.info('No edit list provided — running mini continuity sweep');
           const sweepResult = await runContinuitySweep(shot.sourceId, { limit: 1 });
           const matchingReport = sweepResult.reports.find(r => r.beatShotId === beatShotId);
           if (matchingReport) {
-            rawEditList = matchingReport.issues;
+            editList = matchingReport.issues;
           }
         }
 
-        // ── Part 3: Grok refinement of edit list ──
-        let refinedEditPrompt = '';
-        if (rawEditList.length > 0 && !skipRefinement) {
-          const issuesSummary = rawEditList.map(issue =>
-            `[${issue.type}/${issue.severity}] ${issue.description}${issue.entity ? ` (entity: ${issue.entity})` : ''}`
-          ).join('\n');
-
-          const grokResult = await chatJSON<{ editPrompt: string; edits: string[] }>(
-            `You are an image editing prompt engineer. You receive continuity issues found by a vision model comparing a generated storyboard frame against its script beat.
-Your job: convert these issues into a single, precise image-editing prompt that a diffusion model (PImage-Edit) can execute.
-Rules:
-- Be specific about what to change, add, or remove
-- Reference visual elements, not narrative concepts
-- Keep the prompt under 200 words
-- Output JSON: { "editPrompt": "...", "edits": ["edit1", "edit2", ...] }`,
-            `Original generation prompt: ${shot.prompt ?? '(none)'}\n\nContinuity issues:\n${issuesSummary}`,
-            { temperature: 0.2, maxTokens: 1024 },
-          );
-
-          refinedEditPrompt = grokResult.data.editPrompt;
-          request.log.info({ edits: grokResult.data.edits }, 'Grok refined edit list');
-        } else if (rawEditList.length > 0) {
-          // Skip refinement — use raw issues directly
-          refinedEditPrompt = rawEditList
-            .map(i => {
-              if (i.type === 'remove') return `Remove: ${i.description}`;
-              if (i.type === 'missing') return `Add: ${i.description}`;
-              if (i.type === 'alter') return `Change: ${i.description}`;
-              return i.description;
-            })
-            .join('. ');
-        }
-
-        // ── Load entity reference images + names ──
-        const entityRefUrls: string[] = [];
-        const entityRefNames: string[] = [];
-        if (shot.pointId) {
-          const presenceRows = await db
-            .select({
-              entityId: pointEntityPresence.entityId,
-              entityName: entities.name,
-            })
-            .from(pointEntityPresence)
-            .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
-            .where(and(
-              eq(pointEntityPresence.pointId, shot.pointId),
-              eq(pointEntityPresence.entityType, 'character'),
-            ));
-
-          if (presenceRows.length > 0) {
-            const eIds = presenceRows.map(r => r.entityId);
-            const nameMap = new Map(presenceRows.map(r => [r.entityId, r.entityName]));
-            const imgRows = await db
-              .select({ entityId: entityImages.entityId, imageUrl: entityImages.imageUrl })
-              .from(entityImages)
-              .where(inArray(entityImages.entityId, eIds))
-              .orderBy(desc(entityImages.createdAt));
-
-            const seen = new Set<string>();
-            for (const row of imgRows) {
-              if (!seen.has(row.entityId) && entityRefUrls.length < 4) {
-                seen.add(row.entityId);
-                entityRefUrls.push(row.imageUrl);
-                entityRefNames.push(nameMap.get(row.entityId) ?? 'character');
-              }
-            }
-          }
-        }
-
-        // ── Assemble 4-part structured prompt ──
-        const promptParts: string[] = [];
-
-        // Part 1: Master prompt — preserve composition
-        promptParts.push('Edit image: maintain original image structure and composition');
-
-        // Part 2: User suggestion prompt (optional)
-        if (userInput?.trim()) {
-          promptParts.push(`User direction: ${userInput.trim()}`);
-        }
-
-        // Part 3: Edit list — Grok-refined directives or raw issues
-        if (refinedEditPrompt) {
-          promptParts.push(`Edit list: ${refinedEditPrompt}`);
-        }
-
-        // Part 4: Reference image handling — map entity portraits to image slots
-        if (entityRefUrls.length > 0) {
-          const refLabels = entityRefNames.map((name, i) => `img${i + 2} (${name})`).join(', ');
-          promptParts.push(`Reference image handling: replace the main actors with these subjects — ${refLabels}. Maintain their likeness, clothing, and features from the reference images`);
-        }
-
-        promptParts.push('Maintain cinematic quality, no text, no watermark');
-
-        const finalPrompt = promptParts.join('. ');
-
-        // ── Call PImage-Edit ──
-        // images[0] = source frame, images[1..N] = entity reference portraits
-        const images = [shot.imageUrl, ...entityRefUrls].slice(0, 5);
-
-        request.log.info({
-          prompt: finalPrompt,
-          imageCount: images.length,
-          hasEditList: rawEditList.length > 0,
-          hasUserInput: !!userInput,
-        }, 'Calling PImage-Edit');
-
-        const result = await callPImageEdit({
-          prompt: finalPrompt,
-          images,
-          aspect_ratio: '16:9',
+        // ── Delegate to Form 4 ──
+        const formResult = await genEditFrame({
+          beatShotId,
+          userInput,
+          editList,
+          skipRefinement,
         });
 
-        if (!result.success || !result.outputUrl) {
+        if (!formResult.success || !formResult.outputUrl) {
           return reply.send({
             success: false,
-            error: result.error ?? 'PImage-Edit generation failed',
-            debug: {
-              prompt: finalPrompt,
-              imageCount: images.length,
-              rawResponse: result.rawResponse,
-            },
+            error: formResult.error ?? 'PImage-Edit generation failed',
           });
         }
 
         // Download and upload to Supabase
-        const imgResp = await fetch(result.outputUrl, { signal: AbortSignal.timeout(60_000) });
+        const imgResp = await fetch(formResult.outputUrl, { signal: AbortSignal.timeout(60_000) });
         if (!imgResp.ok) throw new Error(`Download failed: HTTP ${imgResp.status}`);
         const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
         const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
@@ -801,21 +695,22 @@ Rules:
 
         // Update the existing beat shot in place (no new card)
         await db.update(beatShots).set({
-          prompt: finalPrompt,
+          prompt: formResult.prompt,
           modelId: 'pimage_edit',
           status: 'complete',
           imageUrl: supabaseUrl,
         }).where(eq(beatShots.id, beatShotId));
 
+        const meta = formResult.meta ?? {};
         return reply.send({
           success: true,
           data: {
             editedImageUrl: supabaseUrl,
             newBeatShotId: beatShotId,
-            prompt: finalPrompt,
-            editList: rawEditList,
-            entityRefsUsed: entityRefUrls.length,
-            refinedByGrok: !skipRefinement && rawEditList.length > 0,
+            prompt: formResult.prompt,
+            editList,
+            entityRefsUsed: meta.entityRefsUsed ?? 0,
+            refinedByGrok: meta.refinedByGrok ?? false,
           },
         });
       } catch (err) {

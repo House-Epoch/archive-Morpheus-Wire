@@ -82,7 +82,7 @@ export async function generateBoardFrame(
 
     // 4. Load reference images as data URIs
     const imageInputs: string[] = [];
-    const maxRefs = model === 'flux_2_pro' ? 8 : 3;
+    const maxRefs = model === 'flux_2_pro' ? 8 : 6;
 
     for (const url of refUrls.slice(0, maxRefs)) {
       try {

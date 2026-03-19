@@ -235,6 +235,20 @@ export function getPointContext(pointId: string) {
   return request<{ entities: Entity[]; threads: ChronoThread[] }>(`/points/${pointId}/context`)
 }
 
+// Point references — entity images for build mode reference panel
+export interface PointReference {
+  entityId: string
+  name: string
+  tag: string | null
+  entityType: string | null
+  imageUrl: string | null
+  source: 'key_reference' | 'entity_image' | 'none'
+}
+
+export function getPointReferences(pointId: string) {
+  return request<PointReference[]>(`/points/${pointId}/references`)
+}
+
 // Entity context — entity detail and its threads (◈WH-1)
 export function getEntityContext(entityId: string) {
   return request<{ entity: Entity; threads: ChronoThread[] }>(`/entities/${entityId}/context`)
@@ -528,6 +542,8 @@ export interface Entity {
   fieldsRecord?: Record<string, string>
   // Profile/reference images from entity_images table
   images?: EntityImage[]
+  tag?: string
+  profileImageUrl?: string
 }
 
 export interface ChronoPoint {
@@ -535,6 +551,8 @@ export interface ChronoPoint {
   intensity: number
   label?: string
   pointId?: string
+  entityNames?: string[]
+  summary?: string
 }
 
 export interface ChronoThread {
@@ -660,6 +678,13 @@ export interface BeatShot {
 
 export function getBeatShots(pointId: string): Promise<BeatShot[]> {
   return request<BeatShot[]>(`/beat-shots/${pointId}`)
+}
+
+export function analyzeBeatShot(beatShotId: string) {
+  return request<{ passed: boolean; score: number; flags: string[]; notes: string; checkedAt: string }>(
+    `/beat-shots/${beatShotId}/analyze`,
+    { method: 'POST' },
+  )
 }
 
 export function generateBeatShot(sourceId: string, beatId: string, prompt: string): Promise<BeatShot> {
@@ -806,6 +831,16 @@ export function getEntityVoiceStatus(entityId: string): Promise<EntityVoiceStatu
 export function generateEntityVoice(entityId: string): Promise<{ voiceId: string }> {
   return request<{ voiceId: string }>(`/entities/${entityId}/generate-voice`, {
     method: 'POST',
+  })
+}
+
+export function updateEntity(
+  entityId: string,
+  data: { entityType?: string; name?: string; isNoise?: boolean },
+) {
+  return request<Entity>(`/entities/${entityId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
   })
 }
 

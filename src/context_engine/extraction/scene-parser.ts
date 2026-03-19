@@ -135,9 +135,60 @@ function classifyEmotion(text: string): Emotion {
 
 // Common non-character all-caps lines to skip
 const SKIP_CUES = new Set([
+  // Transitions
   'THE', 'CUT TO', 'FADE IN', 'FADE OUT', 'FLASH', 'SMASH CUT',
   'END', 'CONTINUED', 'CONT', 'MORE', 'FLASHBACK', 'MONTAGE',
   'BACK TO', 'INTERCUT', 'DISSOLVE TO', 'TIME CUT',
+  'MATCH CUT', 'JUMP CUT', 'CROSS CUT', 'WIPE TO',
+  // Camera/shot directions
+  'ANGLE ON', 'CLOSE ON', 'CLOSE UP', 'WIDE SHOT', 'TIGHT ON',
+  'PAN TO', 'ZOOM IN', 'ZOOM OUT', 'TRACKING SHOT', 'POV',
+  'REVERSE ANGLE', 'TWO SHOT', 'INSERT', 'ESTABLISHING',
+  // Scene atmosphere / short action fragments
+  'SILENCE', 'DARKNESS', 'BLACK', 'WHITE', 'LATER',
+  'DAWN', 'DUSK', 'NIGHT', 'DAY', 'MORNING', 'EVENING',
+  'MOMENTS LATER', 'SAME TIME', 'CONTINUOUS', 'SIMULTANEOUSLY',
+  'TITLE CARD', 'SUPER', 'SUBTITLE', 'CHYRON',
+  'THE END', 'FIN', 'BLACKOUT', 'CURTAIN',
+]);
+
+// ─── Dialogue cleaning ──────────────────────────────────────────────────────
+
+/** Strip parenthetical stage directions from a dialogue line. */
+function stripParentheticals(line: string): string {
+  return line.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+}
+
+/** Common action-line verbs that signal leaked stage directions. */
+const ACTION_LEAK_RE =
+  /^(he|she|they|it|we|the|a|an|his|her|their|its)\s/i;
+
+/** Additional action patterns — verbs that rarely start spoken dialogue. */
+const ACTION_VERB_RE =
+  /^(walks?|turns?|looks?|moves?|stands?|sits?|crosses?|exits?|enters?|opens?|closes?|grabs?|pulls?|pushes?|reaches?|picks?|puts?|runs?|steps?|leans?|pauses?|stares?|glances?|nods?|shakes?|points?|holds?|drops?|falls?|rises?|lifts?|sets?|takes?|throws?|slams?|stops?|starts?|begins?|watches?|sighs?|smiles?|frowns?|laughs?|cries?)\b/i;
+
+/** Return true if a line looks like leaked action/stage direction. */
+function isActionLeak(line: string): boolean {
+  if (ACTION_LEAK_RE.test(line)) return true;
+  if (ACTION_VERB_RE.test(line)) return true;
+  // ALL-CAPS short lines that look like transitions (not already in SKIP_CUES)
+  if (line === line.toUpperCase() && line.length > 1 && !/[a-z]/.test(line) && !line.includes('"') && !line.includes("'")) {
+    return true;
+  }
+  return false;
+}
+
+// Single-word ALL-CAPS that are common nouns/adjectives, not character names
+const SINGLE_WORD_NOISE = new Set([
+  'SILENCE', 'DARKNESS', 'BLACKOUT', 'OUTSIDE', 'INSIDE',
+  'SUDDENLY', 'MEANWHILE', 'ELSEWHERE', 'LATER', 'BEFORE',
+  'AFTER', 'ABOVE', 'BELOW', 'BEHIND', 'BETWEEN',
+  'NOTHING', 'EVERYTHING', 'SOMEONE', 'NOBODY', 'EVERYONE',
+  'RESUME', 'PAUSE', 'STOP', 'BEGIN', 'AGAIN',
+  'DREAM', 'REALITY', 'MEMORY', 'VISION', 'PRESENT',
+  'SERIES', 'TITLE', 'CREDITS', 'OPENING', 'CLOSING',
+  'MUSIC', 'SOUND', 'VOICE', 'NOISE', 'THUNDER', 'RAIN',
+  'BANG', 'CRASH', 'BOOM', 'RING', 'CLICK', 'KNOCK',
 ]);
 
 /** Return character name if line is a character cue, else null. */
@@ -148,6 +199,8 @@ function isCharacterCue(line: string): string | null {
 
   const base = stripped.replace(/\s*\([^)]+\)\s*$/, '').trim();
   if (SKIP_CUES.has(base) || base.length > 40) return null;
+  // Reject single-word common nouns/sounds that aren't character names
+  if (!base.includes(' ') && SINGLE_WORD_NOISE.has(base)) return null;
 
   const m = stripped.match(CHAR_CUE_RE);
   if (m) {
@@ -279,7 +332,27 @@ export function parseScript(text: string): SceneFrame[] {
 
     // ── Dialogue continuation
     if (pendingSpeaker && stripped) {
-      pendingDialogue.push(stripped);
+      // Detect leaked action/stage directions and flush instead of appending
+      if (isActionLeak(stripped)) {
+        flushDialogue();
+        // Treat as action line
+        const actionCurDlg = current as SceneFrame | null;
+        if (actionCurDlg) {
+          if (actionCurDlg.action_description) {
+            actionCurDlg.action_description += ' ' + stripped;
+          } else {
+            actionCurDlg.action_description = stripped;
+          }
+          actionCurDlg.raw_text += stripped + '\n';
+        }
+        charOffset += line.length + 1;
+        continue;
+      }
+      // Strip parenthetical directions before storing as spoken text
+      const cleaned = stripParentheticals(stripped);
+      if (cleaned) {
+        pendingDialogue.push(cleaned);
+      }
       charOffset += line.length + 1;
       continue;
     }

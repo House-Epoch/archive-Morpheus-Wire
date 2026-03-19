@@ -47,9 +47,16 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
   const multiSelected = lucidboardSelectedIds.length > 1;
   const selectedCount = lucidboardSelectedIds.length;
 
+  // Keep cards ref in sync so async callback always sees latest
+  const cardsRef = useRef(lucidboardCards);
+  const selectedIdsRef = useRef(lucidboardSelectedIds);
+  useEffect(() => { cardsRef.current = lucidboardCards; }, [lucidboardCards]);
+  useEffect(() => { selectedIdsRef.current = lucidboardSelectedIds; }, [lucidboardSelectedIds]);
+
   /**
-   * Generate all beat shots that don't have images yet.
-   * Sequential — one at a time via generate-frames endpoint, selecting each card as it generates.
+   * Generate beat shots sequentially.
+   * Draft mode: only cards without images (or multi-selected cards).
+   * Build mode: all cards (or multi-selected cards) — overwrites with nano-banana builds.
    */
   const handleGenerateAll = useCallback(async () => {
     const sid = sourceIdRef.current;
@@ -63,7 +70,27 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
     if (typeof flushFn === 'function') (flushFn as () => void)();
     await new Promise((r) => setTimeout(r, 100));
 
-    const cardsToGenerate = lucidboardCards.filter((c) => !c.imageUrl);
+    // Read latest cards from ref to avoid stale closure
+    const allCards = cardsRef.current;
+    const selIds = selectedIdsRef.current;
+    const hasMultiSelect = selIds.length > 1;
+
+    // Determine which cards to generate:
+    // - Multi-select: only selected cards (both modes)
+    // - Build mode (no multi-select): all cards (overwrite with nano-banana)
+    // - Draft mode (no multi-select): only cards missing images
+    let cardsToGenerate: typeof allCards;
+    if (hasMultiSelect) {
+      const selSet = new Set(selIds);
+      const selected = allCards.filter((c) => selSet.has(c.id));
+      cardsToGenerate = mode === 'draft'
+        ? selected.filter((c) => !c.imageUrl)
+        : selected;
+    } else {
+      cardsToGenerate = mode === 'build'
+        ? allCards
+        : allCards.filter((c) => !c.imageUrl);
+    }
 
     for (const card of cardsToGenerate) {
       if (!generatingAllRef.current) break;
@@ -77,16 +104,20 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
 
         const frameResult = res.results?.[0];
         if (frameResult?.status === 'complete' && frameResult.imageUrl) {
+          let finalUrl = frameResult.imageUrl;
+          if (!finalUrl.includes('?t=')) {
+            finalUrl = `${finalUrl}${finalUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
+          }
           // Preload image
           await new Promise<void>((resolve) => {
             const img = new window.Image();
             img.onload = () => resolve();
             img.onerror = () => resolve();
-            img.src = frameResult.imageUrl;
+            img.src = finalUrl;
           });
           const newId = frameResult.beatShotId && card.id.startsWith('placeholder-')
             ? frameResult.beatShotId : undefined;
-          updateCardImageUrl(card.id, frameResult.imageUrl, newId);
+          updateCardImageUrl(card.id, finalUrl, newId);
           setCardGenStatus(newId ?? card.id, {
             state: 'complete',
             generationTimeMs: Date.now() - t0,
@@ -108,7 +139,6 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
     generatingAllRef.current = false;
     setLucidboardGeneratingAll(false);
   }, [
-    lucidboardCards,
     setLucidboardGeneratingAll,
     setCardGenStatus,
     updateCardImageUrl,
@@ -244,7 +274,7 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
         ) : (
           <button
             onClick={handleGenerateAll}
-            disabled={totalCount === 0 || generatedCount === totalCount}
+            disabled={totalCount === 0}
             className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg transition-colors text-xs font-medium disabled:opacity-50 disabled:pointer-events-none ${
               isDraft
                 ? 'bg-amber-500 text-black hover:bg-amber-400'
@@ -252,7 +282,7 @@ export function Toolbar({ projectId, sourceId, config, onPreview }: ToolbarProps
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {isDraft ? 'Draft' : 'Build'}{multiSelected ? ` (${selectedCount})` : ` All (${totalCount - generatedCount})`}
+            {isDraft ? 'Draft' : 'Build'}{multiSelected ? ` (${selectedCount})` : ` All (${isDraft ? totalCount - generatedCount : totalCount})`}
           </button>
         )}
       </div>

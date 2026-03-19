@@ -44,6 +44,20 @@ import { PipelineLogger } from '../lib/pipeline-logger.js';
 import { createTag } from '../lib/tags.js';
 import { chat as grokChat } from '../api/grok.js';
 
+// ─── Dialogue cleaning (safety net before DB insertion) ─────────────────────
+
+/** Clean dialogue text: strip residual parentheticals, stage directions, normalize whitespace. */
+function cleanDialogueText(text: string): string {
+  let t = text;
+  // Strip parenthetical directions: (beat), (sobbing), (to Sarah), etc.
+  t = t.replace(/\s*\([^)]*\)\s*/g, ' ');
+  // Remove orphan ellipsis / dash fragments at start or end
+  t = t.replace(/^[\s.…\-—]+/, '').replace(/[\s.…\-—]+$/, '');
+  // Collapse multiple spaces
+  t = t.replace(/\s{2,}/g, ' ');
+  return t.trim();
+}
+
 // Pre-processing imports
 import { normalizeSourceText } from '../context_engine/extraction/script-linter.js';
 import { normalizePronouns } from '../context_engine/extraction/pronoun-normalizer.js';
@@ -164,7 +178,7 @@ async function buildEntityNameMap(entityRecords: EntityDbRecord[]): Promise<Reco
   return map;
 }
 
-/** Case-insensitive + slug-insensitive entity name lookup. */
+/** Case-insensitive + slug-insensitive + fragment-aware entity name lookup. */
 function findEntityId(nameToId: Record<string, string>, needle: string): string | undefined {
   // Exact match first
   if (nameToId[needle]) return nameToId[needle];
@@ -182,6 +196,27 @@ function findEntityId(nameToId: Record<string, string>, needle: string): string 
     for (const [name, id] of Object.entries(nameToId)) {
       if (name.toLowerCase() === stripped) return id;
     }
+  }
+  // Fragment match: needle is a substring of a known entity name (word-boundary)
+  // e.g. "PETEY" matches "Petey Sarutobi", "EARL" matches "Earl of Wessex"
+  if (stripped.length >= 2) {
+    const target = stripped;
+    let bestMatch: { id: string; nameLen: number } | null = null;
+    for (const [name, id] of Object.entries(nameToId)) {
+      const nameLower = name.toLowerCase();
+      // Check if needle is a whole-word fragment of this entity name
+      const idx = nameLower.indexOf(target);
+      if (idx === -1) continue;
+      const before = idx === 0 || /\s/.test(nameLower[idx - 1]);
+      const after = idx + target.length >= nameLower.length || /\s/.test(nameLower[idx + target.length]);
+      if (before && after) {
+        // Prefer shortest matching name (closest to the needle)
+        if (!bestMatch || name.length < bestMatch.nameLen) {
+          bestMatch = { id, nameLen: name.length };
+        }
+      }
+    }
+    if (bestMatch) return bestMatch.id;
   }
   return undefined;
 }
@@ -465,6 +500,7 @@ async function stageExtractEntities(
   // Only insert confirmed (non-noise) entities
   const entityRecords: EntityDbRecord[] = [];
   const entityNameToId: Record<string, string> = {};
+  const insertedTags = new Set<string>(); // Track tags to prevent duplicate-tag collisions
 
   for (const scored of resolveResult.confirmed) {
     // Skip noise and partial — they were confirmed as noise
@@ -478,6 +514,13 @@ async function stageExtractEntities(
     const fe = fastByName.get(scored.name);
 
     const tag = createTag(entityType, scored.name);
+
+    // Skip case-variant duplicates that produce the same tag (e.g. "THE FACTORY" vs "The factory")
+    if (insertedTags.has(tag)) {
+      logger.info('extract_entities', `Skipping "${scored.name}" — tag "${tag}" already inserted (case-variant duplicate)`);
+      continue;
+    }
+    insertedTags.add(tag);
 
     const insertQuery = db
       .insert(entities)
@@ -1075,10 +1118,12 @@ export async function stageExtractPoints(
     }
 
     for (const dl of scene.dialogue_lines) {
+      const cleanedText = cleanDialogueText(dl.text);
+      if (!cleanedText) continue; // skip empty after cleaning
       await db.insert(frameComponents).values({
         framePointId: framePoint.id,
         componentType: 'dialogue',
-        content: dl.text,
+        content: cleanedText,
         speaker: dl.character,
         ordinal: compOrdinal++,
       });

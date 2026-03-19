@@ -13,10 +13,18 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { frameCuts, beatShots } from '../db/schema.js';
 import { runPrediction } from './replicate-client.js';
+import { uploadGeneratedImage } from './image-storage.js';
 
 const DEFAULT_IMG2IMG_MODEL = 'stability-ai/stable-diffusion-img2img';
 
 export type FrameCut = typeof frameCuts.$inferSelect;
+
+/** Download file from URL and return as Buffer */
+async function downloadBuffer(url: string): Promise<Buffer> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to download from ${url}: ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
+}
 
 /**
  * Generate a frame cut variant of a beat shot.
@@ -77,9 +85,12 @@ export async function generateFrameCut(
         : null;
 
     if (result.status === 'succeeded' && imageUrl) {
+      // Download from Replicate CDN and re-upload to Supabase for persistence
+      const imageBuffer = await downloadBuffer(imageUrl);
+      const persistentUrl = await uploadGeneratedImage(beatShotId, record.id, imageBuffer);
       const [updated] = await db
         .update(frameCuts)
-        .set({ status: 'complete', imageUrl })
+        .set({ status: 'complete', imageUrl: persistentUrl })
         .where(eq(frameCuts.id, record.id))
         .returning();
       return updated;

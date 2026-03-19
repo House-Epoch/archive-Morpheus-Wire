@@ -76,6 +76,7 @@ import {
   uploadEntityImage,
   generateEntityPortrait,
   enrichEntity,
+  updateEntity,
   getEntityVoiceStatus,
   generateEntityVoice,
   updateEntityVoiceDescription,
@@ -183,7 +184,7 @@ export default function Workspace() {
 
   // Layout state — persisted across refresh via sessionStorage
   const SIDEBAR_VIEWS: SidebarView[] = ['world', 'writer', 'boards']
-  const CENTER_TABS: CenterTab[] = ['scripts', 'chronograph', 'table-read', 'board']
+  const CENTER_TABS: CenterTab[] = ['chronograph', 'scripts', 'table-read', 'board']
   const WORLD_SUBTABS: WorldSubTab[] = ['world', 'characters', 'locations', 'factions', 'props', 'technology', 'events', 'flora', 'clocks']
 
   const readStorage = <T extends string>(key: string, valid: T[], fallback: T): T => {
@@ -195,7 +196,7 @@ export default function Workspace() {
     readStorage(`ws-${id}-sidebar`, SIDEBAR_VIEWS, 'world')
   )
   const [centerTab, setCenterTab] = useState<CenterTab>(() =>
-    readStorage(`ws-${id}-center`, CENTER_TABS, 'scripts')
+    readStorage(`ws-${id}-center`, CENTER_TABS, 'chronograph')
   )
   const [worldSubTab, setWorldSubTab] = useState<WorldSubTab>(() =>
     readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world')
@@ -204,7 +205,7 @@ export default function Workspace() {
   // Restore tabs when navigating between projects (id changes without remount)
   useEffect(() => {
     setSidebarView(readStorage(`ws-${id}-sidebar`, SIDEBAR_VIEWS, 'world'))
-    setCenterTab(readStorage(`ws-${id}-center`, CENTER_TABS, 'scripts'))
+    setCenterTab(readStorage(`ws-${id}-center`, CENTER_TABS, 'chronograph'))
     setWorldSubTab(readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world'))
   }, [id])
 
@@ -321,10 +322,12 @@ export default function Workspace() {
     }
   }, [sidebarView, sources])
 
-  // Auto-switch to Board tab when Boards sidebar nav is selected
+  // Auto-switch center tab when sidebar nav changes
   useEffect(() => {
     if (sidebarView === 'boards') {
       setCenterTab('board')
+    } else if (sidebarView === 'writer' && centerTab === 'board') {
+      setCenterTab('scripts')
     }
   }, [sidebarView])
 
@@ -1000,7 +1003,8 @@ export default function Workspace() {
             />
           ) : (
             <>
-              {/* Center tabs */}
+              {/* Center tabs — hidden when in Boards view */}
+              {centerTab !== 'board' && (
               <div className="flex items-center justify-between px-6 py-3 border-b border-[#1a1a1a] shrink-0">
                 <div className="flex items-center gap-6">
                   {centerTabs.map((t, i) => (
@@ -1059,6 +1063,7 @@ export default function Workspace() {
                   )}
                 </div>
               </div>
+              )}
 
               {/* Scope breadcrumb — hidden on board tab */}
               {centerTab !== 'board' && <div className="px-6 py-2 border-b border-[#1a1a1a] shrink-0">
@@ -1322,8 +1327,8 @@ export default function Workspace() {
           )}
         </main>
 
-        {/* ─── Right Sidebar (writer only) ─── */}
-        {sidebarView === 'writer' && (
+        {/* ─── Right Sidebar (writer + chronograph) ─── */}
+        {(sidebarView === 'writer' || centerTab === 'chronograph') && (
         <aside className="w-[220px] border-l border-[#1a1a1a] p-4 space-y-6 shrink-0 overflow-y-auto">
           {centerTab === 'chronograph' ? (
             <>
@@ -1363,6 +1368,8 @@ export default function Workspace() {
                   const mainPlot = allThreads.filter((t) => t.isMainPlot)
                   const storyNarratives = allThreads.filter((t) => !t.isMainPlot && t.narrativeType === 'story_narrative')
                   const characterArcs = allThreads.filter((t) => !t.isMainPlot && (t.narrativeType === 'character_arc' || !t.narrativeType))
+                  const subplots = allThreads.filter((t) => t.narrativeType === 'subplot' || t.threadType === 'subplot')
+                  const thematicArcs = allThreads.filter((t) => t.narrativeType === 'thematic_arc')
 
                   const renderThread = (t: typeof allThreads[0]) => {
                     const isActive = activeThread === t.name
@@ -1432,6 +1439,18 @@ export default function Workspace() {
                         <div className="space-y-2">
                           <p className="text-[10px] uppercase tracking-wider text-gray-600 px-1">Character Arcs</p>
                           {characterArcs.map(renderThread)}
+                        </div>
+                      )}
+                      {subplots.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-[10px] uppercase tracking-wider text-gray-600 px-1">Subplots</p>
+                          {subplots.map(renderThread)}
+                        </div>
+                      )}
+                      {thematicArcs.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-[10px] uppercase tracking-wider text-gray-600 px-1">Thematic Arcs</p>
+                          {thematicArcs.map(renderThread)}
                         </div>
                       )}
                     </div>
@@ -1507,12 +1526,7 @@ export default function Workspace() {
                     return (
                       <div className="space-y-2">
                         {ctxChars.map((e) => (
-                          <div
-                            key={e.id}
-                            className="px-3 py-2 rounded-lg border border-green-700/50 text-xs font-medium text-green-400 text-center"
-                          >
-                            {e.name}
-                          </div>
+                          <span key={e.id} className="px-3 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-xs font-medium text-orange-300">{e.name}</span>
                         ))}
                       </div>
                     )
@@ -1521,18 +1535,9 @@ export default function Workspace() {
                     const ent = activeEntityContext.entity
                     return (
                       <div className="space-y-2">
-                        <div
-                          className="px-3 py-2 rounded-lg border border-blue-600/60 text-xs font-medium text-blue-400 text-center"
-                        >
-                          {ent.name}
-                        </div>
+                        <span className="px-3 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-xs font-medium text-orange-300">{ent.name}</span>
                         {(entityGroups['character'] || []).filter((e) => e.id !== ent.id).slice(0, 5).map((e) => (
-                          <div
-                            key={e.id}
-                            className="px-3 py-2 rounded-lg border border-green-700/50 text-xs font-medium text-green-400 text-center opacity-50"
-                          >
-                            {e.name}
-                          </div>
+                          <span key={e.id} className="px-3 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-xs font-medium text-orange-300">{e.name}</span>
                         ))}
                       </div>
                     )
@@ -1565,12 +1570,7 @@ export default function Workspace() {
                         </p>
                       )}
                       {chars.slice(0, 6).map((e) => (
-                        <div
-                          key={e.id}
-                          className="px-3 py-2 rounded-lg border border-green-700/50 text-xs font-medium text-green-400 text-center"
-                        >
-                          {e.name}
-                        </div>
+                        <span key={e.id} className="px-3 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-xs font-medium text-orange-300">{e.name}</span>
                       ))}
                     </div>
                   )
@@ -3833,6 +3833,34 @@ function EntityDetail({
             <><RefreshCw className="w-3 h-3" /> Re-extract Fields</>
           )}
         </button>
+
+        {/* Entity Type selector */}
+        <div className="border border-[#2a2a2a] rounded-lg bg-[#0d0d0d] p-3">
+          <h4 className="text-xs font-semibold text-gray-400 mb-2">Entity Type</h4>
+          <div className="flex flex-wrap gap-1">
+            {(['character', 'location', 'faction', 'prop', 'world'] as const).map((t) => (
+              <button
+                key={t}
+                onClick={async () => {
+                  if (t === entity.entityType) return
+                  try {
+                    await updateEntity(entity.id, { entityType: t })
+                    onRefresh?.()
+                  } catch (err) {
+                    console.error('Failed to update entity type:', err)
+                  }
+                }}
+                className={`px-2.5 py-1 rounded text-[10px] font-medium capitalize transition-colors ${
+                  entity.entityType === t
+                    ? 'bg-green-600 text-white'
+                    : 'bg-[#1a1a1a] text-gray-500 hover:text-white hover:bg-[#2a2a2a]'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Voice panel — character entities only */}
         {isCharacter && (

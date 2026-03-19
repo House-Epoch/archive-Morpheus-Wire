@@ -119,6 +119,20 @@ export const REFERENCE_MODELS: Record<string, ReferenceModelConfig> = {
     usesImageInput: true,
     promptStyle: 'natural',
   },
+  grok_imagine_video: {
+    name: 'Grok Imagine Video',
+    url: 'https://api.replicate.com/v1/models/x-ai/grok-2-image/predictions',
+    buildInput: (prompt, _w, _h) => ({
+      prompt,
+      resolution: '420p',
+      duration: 15,
+      aspect_ratio: '16:9',
+    }),
+    defaultWidth: 768,
+    defaultHeight: 432,
+    usesImageInput: false,
+    promptStyle: 'natural' as const,
+  },
 };
 
 /** Active reference model — defaults to pimage */
