@@ -398,7 +398,7 @@ export function NewProjectWizard({ open, onOpenChange }: NewProjectWizardProps) 
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-black/60 z-50" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] max-h-[85vh] bg-card border border-border rounded-lg shadow-xl z-50 flex flex-col overflow-hidden">
+        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] bg-card border border-border rounded-lg shadow-xl z-50 flex flex-col overflow-hidden">
           <VisuallyHidden.Root>
             <Dialog.Title>New Project</Dialog.Title>
             <Dialog.Description>Create a new project with the wizard</Dialog.Description>

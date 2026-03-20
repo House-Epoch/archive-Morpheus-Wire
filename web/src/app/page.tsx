@@ -225,7 +225,7 @@ export default function Home() {
   return (
     <div className="h-screen flex flex-col overflow-hidden">
       <Header />
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex min-h-0 overflow-hidden">
         {currentProject && <Sidebar />}
         <Workspace />
         {currentProject && <AssistantPanel />}

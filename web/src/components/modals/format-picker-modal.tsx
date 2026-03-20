@@ -88,7 +88,7 @@ export function FormatPickerModal({ open, onOpenChange, onFormatSelected }: Form
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg bg-card border border-border rounded-xl shadow-2xl z-50 p-6">
+        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto bg-card border border-border rounded-xl shadow-2xl z-50 p-6">
           <VisuallyHidden.Root>
             <Dialog.Title>Choose Output Format</Dialog.Title>
           </VisuallyHidden.Root>

@@ -53,7 +53,7 @@ export function Workspace() {
 
   if (!currentProject) {
     return (
-      <main className="flex-1 overflow-hidden bg-background">
+      <main className="flex-1 min-h-0 overflow-hidden bg-background">
         <ProjectCardsView onNewProject={() => setWizardOpen(true)} />
         <NewProjectWizard
           open={wizardOpen}
@@ -64,25 +64,25 @@ export function Workspace() {
   }
 
   return (
-    <main className="flex-1 overflow-hidden bg-background relative">
+    <main className="flex-1 min-h-0 overflow-hidden bg-background relative">
       {/* Each view is mounted once on first visit then kept alive with CSS hide/show.
           This prevents in-flight fetches and component state from being destroyed
           when the user switches tabs. */}
-      <div className={cn("h-full", workspaceMode !== "world" && "hidden")}>
+      <div className={cn("h-full flex flex-col min-h-0", workspaceMode !== "world" && "hidden")}>
         {mountedModes.has("world") && (
           <ErrorBoundary>
             <WorldView />
           </ErrorBoundary>
         )}
       </div>
-      <div className={cn("h-full", workspaceMode !== "produce" && "hidden")}>
+      <div className={cn("h-full flex flex-col min-h-0", workspaceMode !== "produce" && "hidden")}>
         {mountedModes.has("produce") && (
           <ErrorBoundary>
             <ProduceView />
           </ErrorBoundary>
         )}
       </div>
-      <div className={cn("h-full", workspaceMode !== "export" && "hidden")}>
+      <div className={cn("h-full flex flex-col min-h-0", workspaceMode !== "export" && "hidden")}>
         {mountedModes.has("export") && (
           <ErrorBoundary>
             <ExportView />
