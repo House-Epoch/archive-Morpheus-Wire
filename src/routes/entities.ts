@@ -194,10 +194,10 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
-    const schema = z.record(z.string(), z.string().nullable());
+    const schema = z.record(z.string().max(255), z.string().nullable());
     const parsed = schema.safeParse(request.body);
     if (!parsed.success) {
-      return reply.status(400).send({ success: false, error: 'Body must be a Record<string, string | null>' });
+      return reply.status(400).send({ success: false, error: 'Body must be a Record<string (max 255 chars), string | null>' });
     }
 
     for (const [fieldName, fieldValue] of Object.entries(parsed.data)) {

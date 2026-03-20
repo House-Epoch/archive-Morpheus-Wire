@@ -162,11 +162,9 @@ export function ReferencePanel({ card, sourceId }: ReferencePanelProps) {
               <User className="h-4 w-4 text-zinc-600" />
             </div>
             <div className="flex-1 min-w-0">
-              <EntityTag
-                tag={ref.tag || `CHAR_${ref.name}`}
-                name={ref.name}
-                size="sm"
-              />
+              <span className="px-2 py-1 rounded bg-orange-500/10 border border-orange-500/20 text-[10px] font-medium text-orange-300">
+                {ref.name}
+              </span>
               <p className="text-[10px] text-zinc-500 mt-0.5">
                 No portrait — generate one in World view
               </p>

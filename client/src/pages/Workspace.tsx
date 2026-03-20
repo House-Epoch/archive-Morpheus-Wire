@@ -3866,9 +3866,9 @@ function EditableName({ entityId, name, onSaved }: { entityId: string; name: str
 
 function EntitySection({ label, fieldKey, value, entityId, onSaved }: {
   label: string
-  fieldKey: string
+  fieldKey?: string
   value: string
-  entityId: string
+  entityId?: string
   onSaved?: () => void
 }) {
   const [editing, setEditing] = useState(false)
@@ -3888,11 +3888,13 @@ function EntitySection({ label, fieldKey, value, entityId, onSaved }: {
     }
   }, [editing, draft])
 
+  const isEditable = !!fieldKey && !!entityId
+
   async function save() {
-    if (draft === value) { setEditing(false); return }
+    if (draft === value || !isEditable) { setEditing(false); return }
     setSaving(true)
     try {
-      await updateEntityFields(entityId, { [fieldKey]: draft || null })
+      await updateEntityFields(entityId!, { [fieldKey!]: draft || null })
       onSaved?.()
     } catch (err) {
       console.error('Failed to save field:', err)
@@ -3909,8 +3911,8 @@ function EntitySection({ label, fieldKey, value, entityId, onSaved }: {
         {saving && <span className="text-[10px] text-gray-500">Saving...</span>}
       </div>
       <div
-        onClick={() => { if (!editing) setEditing(true) }}
-        className={`bg-[#111] border rounded-lg p-4 transition-colors cursor-text ${
+        onClick={() => { if (!editing && isEditable) setEditing(true) }}
+        className={`bg-[#111] border rounded-lg p-4 transition-colors ${isEditable ? 'cursor-text' : ''} ${
           editing ? 'border-green-500/40' : 'border-[#2a2a2a] hover:border-[#3a3a3a]'
         }`}
       >

@@ -38,6 +38,10 @@ export async function agentContextRoutes(app: FastifyInstance): Promise<void> {
   // GET /agent/context/:shelf — single shelf
   app.get<{ Params: { shelf: string } }>('/agent/context/:shelf', async (request, reply) => {
     const { shelf } = request.params;
+    // Prevent path traversal
+    if (shelf.includes('..') || shelf.includes('/')) {
+      return reply.status(400).send({ success: false, error: 'Invalid shelf name' });
+    }
     const payload = await assembleShelf(shelf);
     if (!payload) {
       return reply.status(404).send({ success: false, error: `Shelf not found: ${shelf}` });

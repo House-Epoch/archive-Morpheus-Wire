@@ -411,36 +411,61 @@ async function stageExtractEntities(
     fields: Record<string, string | null>,
     aliases: string[],
   ) {
-    const tag = createTag(entityType, name);
+    let tag = createTag(entityType, name);
     if (insertedTags.has(tag)) {
-      logger.info('extract_entities', `Skipping "${name}" — tag "${tag}" already inserted`);
-      return;
+      // Disambiguate tag collision by appending a numeric suffix
+      let suffix = 2;
+      while (insertedTags.has(`${tag}_${suffix}`)) suffix++;
+      tag = `${tag}_${suffix}`;
+      logger.info('extract_entities', `Tag collision for "${name}" — using disambiguated tag "${tag}"`);
     }
     insertedTags.add(tag);
 
     const mentionCount = countMentions(name);
 
-    const insertQuery = db.insert(entities).values({
-      sourceId,
-      name,
-      entityType,
-      mentionCount,
-      confidence,
-      isNoise: false,
-      tag,
-    });
-    const [inserted] = additiveOnly
-      ? await insertQuery.onConflictDoNothing().returning({ id: entities.id })
-      : await insertQuery.onConflictDoUpdate({
-          target: [entities.sourceId, entities.name],
-          set: {
-            entityType: sql`EXCLUDED.entity_type`,
-            mentionCount: sql`EXCLUDED.mention_count`,
-            confidence: sql`EXCLUDED.confidence`,
-            isNoise: sql`EXCLUDED.is_noise`,
-            tag: sql`EXCLUDED.tag`,
-          },
-        }).returning({ id: entities.id });
+    // Check for existing entity with same tag to avoid unique constraint violation
+    const [existingByTag] = await db
+      .select({ id: entities.id })
+      .from(entities)
+      .where(and(eq(entities.sourceId, sourceId), eq(entities.tag, tag)))
+      .limit(1);
+
+    let inserted: { id: string } | undefined;
+
+    if (existingByTag) {
+      // Update existing entity matched by tag
+      await db.update(entities).set({
+        name,
+        entityType,
+        mentionCount,
+        confidence,
+        isNoise: false,
+      }).where(eq(entities.id, existingByTag.id));
+      inserted = existingByTag;
+    } else {
+      const insertQuery = db.insert(entities).values({
+        sourceId,
+        name,
+        entityType,
+        mentionCount,
+        confidence,
+        isNoise: false,
+        tag,
+      });
+      const [result] = additiveOnly
+        ? await insertQuery.onConflictDoNothing().returning({ id: entities.id })
+        : await insertQuery.onConflictDoUpdate({
+            target: [entities.sourceId, entities.name],
+            set: {
+              entityType: sql`EXCLUDED.entity_type`,
+              mentionCount: sql`EXCLUDED.mention_count`,
+              confidence: sql`EXCLUDED.confidence`,
+              isNoise: sql`EXCLUDED.is_noise`,
+              tag: sql`EXCLUDED.tag`,
+            },
+          }).returning({ id: entities.id });
+      inserted = result;
+    }
 
     if (!inserted) return;
 
@@ -448,13 +473,27 @@ async function stageExtractEntities(
     entityRecords.push({ id: inserted.id, name, entityType });
 
     // Persist entity fields (age, gender, description, category, locationType, etc.)
+    // Use upsert to avoid duplicates on reruns
     for (const [fieldName, fieldValue] of Object.entries(fields)) {
       if (fieldValue != null && fieldValue !== '') {
-        await db.insert(entityFields).values({
-          entityId: inserted.id,
-          fieldName,
-          fieldValue,
-        });
+        const [existingField] = await db
+          .select({ id: entityFields.id })
+          .from(entityFields)
+          .where(and(eq(entityFields.entityId, inserted.id), eq(entityFields.fieldName, fieldName)))
+          .limit(1);
+
+        if (existingField) {
+          await db
+            .update(entityFields)
+            .set({ fieldValue })
+            .where(eq(entityFields.id, existingField.id));
+        } else {
+          await db.insert(entityFields).values({
+            entityId: inserted.id,
+            fieldName,
+            fieldValue,
+          });
+        }
       }
     }
 
@@ -1606,7 +1645,8 @@ export async function stageThreading(
     beatsBySceneId.get(beat.parentId)!.push(beat);
   }
 
-  // Build framePointId → scenePointId map (frame → beat → scene)
+  // Build framePointId → scenePointId map
+  // Frames have parentId = scenePoint.id (direct parent), so map directly
   const beatIdToSceneId = new Map<string, string>();
   for (const [sceneId, beats] of beatsBySceneId) {
     for (const beat of beats) beatIdToSceneId.set(beat.id, sceneId);
@@ -1614,8 +1654,10 @@ export async function stageThreading(
   const frameIdToSceneId = new Map<string, string>();
   for (const frame of framePointRecords) {
     if (frame.parentId) {
-      const sceneId = beatIdToSceneId.get(frame.parentId);
-      if (sceneId) frameIdToSceneId.set(frame.id, sceneId);
+      // Frames may be children of scenes directly or children of beats
+      // Try beat→scene lookup first, then direct parentId (which is sceneId)
+      const sceneId = beatIdToSceneId.get(frame.parentId) ?? frame.parentId;
+      frameIdToSceneId.set(frame.id, sceneId);
     }
   }
 

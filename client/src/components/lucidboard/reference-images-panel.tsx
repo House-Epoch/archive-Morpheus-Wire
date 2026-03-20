@@ -115,10 +115,10 @@ export function ReferenceImagesPanel({ card, projectId, sourceId }: ReferenceIma
 
     try {
       const result = await beatShotRequest<{
-        imageUrl: string;
-        beatShotId?: string;
-        prompt: string;
-        generationMode: 'build';
+        generated: number;
+        total: number;
+        results: Array<{ pointId: string; beatShotId?: string; imageUrl: string; prompt: string; status: string }>;
+        errors?: string[];
       }>(`/sources/${sourceId}/generate-frames`, {
         method: 'POST',
         body: JSON.stringify({
@@ -134,18 +134,26 @@ export function ReferenceImagesPanel({ card, projectId, sourceId }: ReferenceIma
         }),
       });
 
-      if (result.imageUrl) {
+      const frameResult = result.results?.[0];
+      if (frameResult?.status === 'complete' && frameResult.imageUrl) {
         // Preload image
         await new Promise<void>((resolve) => {
           const img = new window.Image();
           img.onload = () => resolve();
           img.onerror = () => resolve();
-          img.src = result.imageUrl;
+          img.src = frameResult.imageUrl;
         });
-        
-        updateCardImageUrl(card.id, result.imageUrl, result.beatShotId);
-        setCardGenStatus(result.beatShotId ?? card.id, { 
+
+        updateCardImageUrl(card.id, frameResult.imageUrl, frameResult.beatShotId);
+        setCardGenStatus(frameResult.beatShotId ?? card.id, {
           state: 'complete',
+        });
+      } else {
+        const errorMsg = result.errors?.[0] ?? 'Build generation failed';
+        setError(errorMsg);
+        setCardGenStatus(card.id, {
+          state: 'error',
+          error: errorMsg,
         });
       }
     } catch (err) {

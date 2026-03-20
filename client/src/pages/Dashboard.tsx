@@ -129,7 +129,9 @@ export default function Dashboard() {
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const files = e.target.files
     if (!files || files.length === 0) return
-    processFiles(Array.from(files))
+    processFiles(Array.from(files)).catch(err => {
+      setCreateError(err instanceof Error ? err.message : 'Failed to process files')
+    })
   }
 
   function resetModal() {
@@ -530,7 +532,9 @@ export default function Dashboard() {
                     e.preventDefault()
                     e.currentTarget.classList.remove('border-green-500', 'bg-green-500/5')
                     const files = e.dataTransfer.files
-                    if (files.length) processFiles(Array.from(files))
+                    if (files.length) processFiles(Array.from(files)).catch(err => {
+                      setCreateError(err instanceof Error ? err.message : 'Failed to process files')
+                    })
                   }}
                   className={`flex flex-col items-center gap-2 w-full px-4 py-5 border rounded-lg text-sm transition-colors cursor-pointer ${
                     fileName
