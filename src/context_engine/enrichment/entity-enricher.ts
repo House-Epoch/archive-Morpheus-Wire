@@ -605,7 +605,7 @@ export class EntityEnricher {
       `- "posture": stance, movement style, body language, energy. (20-30 words)\n` +
       `- "faction_affiliation": name of the faction/organization/group this character ` +
       `belongs to, or "none" if independent. Just the faction name, nothing else.\n` +
-      `- "summary": 1-2 sentence character overview — who they are and their role in the story. (20-40 words)\n` +
+      `- "summary": 2-3 sentence character overview focusing on appearance, personality, and demeanor — NOT their plot role. What makes them visually and behaviorally distinct. (30-50 words)\n` +
       `- "appearance": prose paragraph combining hair, build, skin, clothing into a unified visual description. (40-60 words)\n` +
       `- "psychology": personality traits, motivations, and inner conflicts. (30-50 words)\n` +
       `- "tendencies": behavioral patterns derived from scene dynamics, recurring props, and spatial habits. (30-50 words)\n` +

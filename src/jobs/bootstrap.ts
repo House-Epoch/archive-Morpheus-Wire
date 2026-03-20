@@ -61,10 +61,8 @@ function cleanDialogueText(text: string): string {
 // Pre-processing imports
 import { normalizeSourceText } from '../context_engine/extraction/script-linter.js';
 import { normalizePronouns } from '../context_engine/extraction/pronoun-normalizer.js';
-import { extractEntitiesConsensus } from '../context_engine/extraction/grok-entity-consensus.js';
-import type { ConsensusEntity } from '../context_engine/extraction/grok-entity-consensus.js';
 import type { BehaviorHints } from '../context_engine/types.js';
-import { scoreBehavior, runResolve, buildDialogueInfo } from '../context_engine/extraction/resolve-pipeline.js';
+import { extractEntitiesClaude } from '../context_engine/extraction/claude-entity-extract.js';
 
 // Context engine imports
 import {
@@ -114,7 +112,7 @@ import {
   resolveCharacterFactionGlyphs,
 } from '../context_engine/index.js';
 import type { SceneFrame, ScriptFormat, EntityProfile } from '../context_engine/index.js';
-import { fastExtractEntities } from '../context_engine/extraction/fast-extract.js';
+// fastExtractEntities replaced by claude-entity-extract
 import { generateEntityPortrait, generateProjectCover } from '../services/image-generator.js';
 import { fullSync } from '../services/enrichment-sync.js';
 
@@ -362,177 +360,75 @@ async function stageExtractEntities(
     logger.info('extract_entities', 'Additive mode — existing entities preserved as baseline');
   }
 
-  // ── Step 1: Grok 3-parallel consensus entity extraction (2/3 voting) ──────
-  // Runs FIRST — 3 independent Grok calls, keeps entities appearing in >= 2 reports.
-  // These consensus entities seed the candidate list before fast-extract supplements.
-  let consensusEntities: ConsensusEntity[] = [];
-  try {
-    consensusEntities = await extractEntitiesConsensus(rawText, logger);
-  } catch (err) {
-    logger.warn('extract_entities', `Grok consensus failed — continuing with fast-extract only: ${err}`);
-  }
-
-  // Build initial entity list from consensus results
-  const fastEntities: import('../context_engine/extraction/fast-extract.js').FastEntity[] = [];
-  for (const ce of consensusEntities) {
-    fastEntities.push({
-      name: ce.name,
-      suggestedType: ce.entityType === 'prop' ? 'prop'
-        : ce.entityType === 'faction' ? 'faction'
-        : ce.entityType === 'location' ? 'location'
-        : 'character',
-      mentionCount: Math.max(
-        (rawText.toLowerCase().match(new RegExp(ce.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').toLowerCase(), 'g')) || []).length,
-        1,
-      ),
-      confidence: ce.votes === 3 ? 0.85 : 0.7,
-      scenes: [],
-    });
-  }
-  logger.info('extract_entities', `Grok consensus seeded ${fastEntities.length} entities`, {
-    consensusTotal: consensusEntities.length,
+  // ── Step 1: Claude Opus entity extraction ──────────────────────────────────
+  // Single Claude call (or chunked for large scripts) replaces Grok consensus +
+  // fast-extract + resolve pipeline. Returns structured characters, locations, props.
+  const claudeResult = await extractEntitiesClaude(rawText, logger);
+  logger.info('extract_entities', 'Claude extraction complete', {
+    characters: claudeResult.characters.length,
+    locations: claudeResult.locations.length,
+    props: claudeResult.props.length,
   });
 
-  // ── Step 2: Fast-extract (SP1 heuristics) — supplements consensus ─────────
-  const spEntities = fastExtractEntities(scenes, rawText, projectTitle);
-  logger.info('extract_entities', 'Fast extract complete', {
-    candidateCount: spEntities.length,
-    candidates: spEntities.map((e) => ({ name: e.name, type: e.suggestedType, mentions: e.mentionCount })),
-  });
+  // ── Step 2: Seed DB from Claude extraction ─────────────────────────────────
 
-  // Merge: inject fast-extract entities not already found by consensus
-  const consensusNamesLower = new Set(fastEntities.map((fe) => fe.name.toLowerCase()));
-  let spInjected = 0;
-  for (const sp of spEntities) {
-    if (consensusNamesLower.has(sp.name.toLowerCase())) {
-      // Entity exists from consensus — update with richer scene data
-      const existing = fastEntities.find((fe) => fe.name.toLowerCase() === sp.name.toLowerCase());
-      if (existing) {
-        existing.scenes = sp.scenes;
-        existing.aliases = sp.aliases;
-        existing.mentionCount = Math.max(existing.mentionCount, sp.mentionCount);
-      }
-    } else {
-      fastEntities.push(sp);
-      spInjected++;
-    }
-  }
-  logger.info('extract_entities', `Fast-extract supplemented ${spInjected} additional entities`);
+  /** Count mentions of a name in raw text */
+  const countMentions = (name: string) => {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return (rawText.match(new RegExp(escaped, 'gi')) || []).length || 1;
+  };
 
-  // ── Step 3: Linter supplement — inject high-evidence proper nouns ──────────
-  // Pronouns and common words that the linter tracks but are never entities
-  // Includes both Title Case and ALL-CAPS forms (post pronoun normalization)
-  const LINT_IGNORE_BASE = [
-    'He', 'She', 'It', 'They', 'We', 'You', 'I', 'Me', 'My', 'His', 'Her',
-    'Him', 'Us', 'Them', 'Your', 'Our', 'Their', 'Its',
-    'Mine', 'Yours', 'Hers', 'Ours', 'Theirs',
-    'Myself', 'Yourself', 'Himself', 'Herself', 'Itself', 'Ourselves', 'Yourselves', 'Themselves',
-    'But', 'And', 'The', 'This', 'That', 'For', 'Not', 'All', 'How', 'What',
-    'Do', 'Did', 'Let', 'Come', 'Look', 'See', 'Well', 'Why', 'Are', 'Was',
-    'Should', 'Does', 'Sir', 'One', 'As', 'If', 'So', 'Or', 'No', 'Yes',
-    'Stay', 'Listen', 'Wait', 'Big', 'Deep', 'Class', 'Smaller', 'Dad',
-    'Seriously', 'Patience', 'Schedule', 'Destination', 'Confinement',
-  ];
-  const LINT_IGNORE = new Set([
-    ...LINT_IGNORE_BASE,
-    ...LINT_IGNORE_BASE.map(w => w.toUpperCase()),
-  ]);
-  const allNames = new Set(fastEntities.map((fe) => fe.name));
-  if (behaviorHints) {
-    for (const [name, hints] of behaviorHints) {
-      if (allNames.has(name)) continue;
-      if (LINT_IGNORE.has(name)) continue;
-      // Skip multi-word fragments that start with common words (e.g. "But Petey", "As Lyra")
-      if (name.includes(' ') && LINT_IGNORE.has(name.split(' ')[0])) continue;
-      // Only inject if the name has strong character evidence
-      if (hints.dialogueCount > 0 || hints.actionSubject >= 3) {
-        const mentionCount = (rawText.toLowerCase().match(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').toLowerCase(), 'g')) || []).length;
-        if (mentionCount >= 2) {
-          fastEntities.push({
-            name,
-            suggestedType: 'character',
-            mentionCount,
-            confidence: 0.7,
-            scenes: [],
-          });
-          logger.info('extract_entities', `Linter-supplemented entity: "${name}" (dialogue=${hints.dialogueCount}, action=${hints.actionSubject}, mentions=${mentionCount})`);
-        }
+  /** Find scenes where entity name appears (characters_present, location, action, raw_text) */
+  const findSceneEvidence = (name: string, aliases: string[] = []) => {
+    const names = [name, ...aliases].map((n) => n.toLowerCase());
+    const evidence: { sceneNumber: number; contextWindow: string }[] = [];
+    for (const scene of scenes) {
+      const haystack = [
+        ...scene.characters_present,
+        scene.location,
+        scene.action_description,
+        scene.raw_text,
+      ].join(' ').toLowerCase();
+      if (names.some((n) => haystack.includes(n))) {
+        evidence.push({
+          sceneNumber: scene.scene_number,
+          contextWindow: scene.action_description.slice(0, 300),
+        });
       }
     }
-  }
+    return evidence;
+  };
 
-  // ── Run resolve pipeline: 8-signal scoring + noise filtering ──────────────
-  // Convert FastEntity[] → EntityCandidate[] for resolve pipeline
-  const candidates = fastEntities.map((fe) => ({
-    name: fe.name,
-    mentionCount: fe.mentionCount,
-    contexts: [] as string[],
-    entityType: fe.suggestedType === 'unknown' ? 'character' : fe.suggestedType,
-  }));
-
-  // Build co-occurrence graph edges for alias detection
-  const graph = buildGraph(scenes);
-  const graphEdges: Record<string, Set<string>> = {};
-  for (const edge of graph.edges) {
-    if (!graphEdges[edge.source]) graphEdges[edge.source] = new Set();
-    if (!graphEdges[edge.target]) graphEdges[edge.target] = new Set();
-    graphEdges[edge.source].add(edge.target);
-    graphEdges[edge.target].add(edge.source);
-  }
-
-  const resolveResult = runResolve(candidates, rawText, {
-    minMentions: 2,
-    confirmThreshold: 0.65,
-    graphEdges,
-    behaviorHints,
-  });
-
-  logger.info('extract_entities', 'Resolve pipeline complete', {
-    confirmed: resolveResult.confirmed.length,
-    noiseRemoved: resolveResult.noise.length,
-    aliasesMerged: resolveResult.stats.aliases_merged,
-    noise: resolveResult.noise.map((e) => ({ name: e.name, reason: e.reasoning })),
-  });
-
-  // Map fast-extract data by name for scene/alias lookups
-  const fastByName = new Map(fastEntities.map((fe) => [fe.name, fe]));
-
-  // Only insert confirmed (non-noise) entities
   const entityRecords: EntityDbRecord[] = [];
   const entityNameToId: Record<string, string> = {};
-  const insertedTags = new Set<string>(); // Track tags to prevent duplicate-tag collisions
+  const insertedTags = new Set<string>();
 
-  for (const scored of resolveResult.confirmed) {
-    // Skip noise and partial — they were confirmed as noise
-    if (scored.deducedType === 'noise' || scored.deducedType === 'partial') continue;
-
-    const validTypes = ['character', 'location', 'faction', 'prop', 'world'] as const;
-    const entityType = validTypes.includes(scored.deducedType as typeof validTypes[number])
-      ? (scored.deducedType as typeof validTypes[number])
-      : 'character';
-
-    const fe = fastByName.get(scored.name);
-
-    const tag = createTag(entityType, scored.name);
-
-    // Skip case-variant duplicates that produce the same tag (e.g. "THE FACTORY" vs "The factory")
+  // Helper: insert entity + fields + aliases + evidence
+  async function seedEntity(
+    name: string,
+    entityType: 'character' | 'location' | 'faction' | 'prop' | 'world',
+    confidence: number,
+    fields: Record<string, string | null>,
+    aliases: string[],
+  ) {
+    const tag = createTag(entityType, name);
     if (insertedTags.has(tag)) {
-      logger.info('extract_entities', `Skipping "${scored.name}" — tag "${tag}" already inserted (case-variant duplicate)`);
-      continue;
+      logger.info('extract_entities', `Skipping "${name}" — tag "${tag}" already inserted`);
+      return;
     }
     insertedTags.add(tag);
 
-    const insertQuery = db
-      .insert(entities)
-      .values({
-        sourceId,
-        name: scored.name,
-        entityType,
-        mentionCount: scored.mentionCount,
-        confidence: scored.confidence,
-        isNoise: false,
-        tag,
-      });
+    const mentionCount = countMentions(name);
+
+    const insertQuery = db.insert(entities).values({
+      sourceId,
+      name,
+      entityType,
+      mentionCount,
+      confidence,
+      isNoise: false,
+      tag,
+    });
     const [inserted] = additiveOnly
       ? await insertQuery.onConflictDoNothing().returning({ id: entities.id })
       : await insertQuery.onConflictDoUpdate({
@@ -546,120 +442,82 @@ async function stageExtractEntities(
           },
         }).returning({ id: entities.id });
 
-    // In additive mode, skip entities that already existed (onConflictDoNothing returns nothing)
-    if (!inserted) continue;
+    if (!inserted) return;
 
-    entityNameToId[scored.name] = inserted.id;
-    entityRecords.push({ id: inserted.id, name: scored.name, entityType });
+    entityNameToId[name] = inserted.id;
+    entityRecords.push({ id: inserted.id, name, entityType });
 
-    // Persist evidence per scene (from fast-extract data)
-    if (fe) {
-      for (const sceneNum of fe.scenes) {
-        const scene = scenes.find((s) => s.scene_number === sceneNum);
-        if (scene) {
-          await db.insert(entityEvidence).values({
-            entityId: inserted.id,
-            sceneNumber: sceneNum,
-            mentionText: scored.name,
-            contextWindow: scene.action_description.slice(0, 300),
-          });
-        }
-      }
-
-      // Persist aliases detected during deduplication
-      if (fe.aliases && fe.aliases.length > 0) {
-        for (const alias of fe.aliases) {
-          await db.insert(entityAliases).values({
-            entityId: inserted.id,
-            aliasName: alias,
-          });
-        }
-      }
-    }
-
-    // Also persist aliases from resolve pipeline
-    for (const aliasGroup of resolveResult.aliases) {
-      if (aliasGroup.canonical === scored.name) {
-        for (const alias of aliasGroup.aliases) {
-          await db.insert(entityAliases).values({
-            entityId: inserted.id,
-            aliasName: alias,
-          });
-        }
-      }
-    }
-  }
-
-  // ── Prop extraction from possessive patterns ──────────────────────────────
-  // Collect unique possessed objects across all characters and create prop entities
-  if (behaviorHints) {
-    const propOwners = new Map<string, string[]>(); // prop → owner names
-    for (const [name, hints] of behaviorHints) {
-      if (!hints.possessedObjects || hints.possessedObjects.length === 0) continue;
-      // Only extract props from confirmed character entities
-      if (!entityNameToId[name]) continue;
-      const unique = [...new Set(hints.possessedObjects)];
-      for (const obj of unique) {
-        if (!propOwners.has(obj)) propOwners.set(obj, []);
-        propOwners.get(obj)!.push(name);
-      }
-    }
-
-    for (const [propName, owners] of propOwners) {
-      // Skip props that are already entities (e.g. a character name)
-      if (entityNameToId[propName]) continue;
-
-      const propInsertQuery = db
-        .insert(entities)
-        .values({
-          sourceId,
-          name: propName,
-          entityType: 'prop',
-          mentionCount: owners.length,
-          confidence: 0.6,
-          isNoise: false,
+    // Persist entity fields (age, gender, description, category, locationType, etc.)
+    for (const [fieldName, fieldValue] of Object.entries(fields)) {
+      if (fieldValue != null && fieldValue !== '') {
+        await db.insert(entityFields).values({
+          entityId: inserted.id,
+          fieldName,
+          fieldValue,
         });
-      const [inserted] = additiveOnly
-        ? await propInsertQuery.onConflictDoNothing().returning({ id: entities.id })
-        : await propInsertQuery.onConflictDoUpdate({
-            target: [entities.sourceId, entities.name],
-            set: {
-              entityType: sql`EXCLUDED.entity_type`,
-              mentionCount: sql`EXCLUDED.mention_count`,
-              confidence: sql`EXCLUDED.confidence`,
-              isNoise: sql`EXCLUDED.is_noise`,
-            },
-          }).returning({ id: entities.id });
-
-      // In additive mode, skip props that already existed
-      if (!inserted) continue;
-
-      entityNameToId[propName] = inserted.id;
-      entityRecords.push({ id: inserted.id, name: propName, entityType: 'prop' });
-
-      // Create possession edges: character → prop
-      for (const owner of owners) {
-        const ownerId = entityNameToId[owner];
-        if (ownerId) {
-          await db.insert(entityRelationships).values({
-            sourceEntityId: ownerId,
-            targetEntityId: inserted.id,
-            relationshipType: 'possession',
-            weight: 1,
-          });
-        }
       }
     }
 
-    if (propOwners.size > 0) {
-      logger.info('extract_entities', `Extracted ${propOwners.size} props from possessive patterns`, {
-        props: [...propOwners.entries()].map(([p, o]) => ({ prop: p, owners: o })),
+    // Persist aliases
+    for (const alias of aliases) {
+      await db.insert(entityAliases).values({
+        entityId: inserted.id,
+        aliasName: alias,
+      });
+    }
+
+    // Persist scene evidence
+    const evidence = findSceneEvidence(name, aliases);
+    for (const ev of evidence) {
+      await db.insert(entityEvidence).values({
+        entityId: inserted.id,
+        sceneNumber: ev.sceneNumber,
+        mentionText: name,
+        contextWindow: ev.contextWindow,
       });
     }
   }
 
-  // In additive mode, backfill entityNameToId with ALL current entities (including pre-existing)
-  // so that co-occurrence relationship edges can still resolve both old and new entities
+  // ── Seed characters (rich master seed from Claude) ───────────────────────
+  for (const char of claudeResult.characters) {
+    await seedEntity(char.name, 'character', 0.9, {
+      age: char.age ?? null,
+      gender: char.gender ?? null,
+      summary: char.description ?? null,
+      rawDescription: char.description ?? null,
+      body: char.body ?? null,
+      head_face: char.head_face ?? null,
+      clothing: char.clothing ?? null,
+      posture: char.posture ?? null,
+      psychology: char.psychology ?? null,
+      tendencies: char.tendencies ?? null,
+      language: char.language ?? null,
+      faction_affiliation: char.faction_affiliation ?? null,
+    }, char.aliases || []);
+  }
+
+  // ── Seed locations (rich master seed from Claude) ──────────────────────
+  for (const loc of claudeResult.locations) {
+    await seedEntity(loc.name, 'location', 0.85, {
+      locationType: loc.type ?? null,
+      rawDescription: loc.description ?? null,
+      atmosphere: loc.atmosphere ?? null,
+      architecture: loc.architecture ?? null,
+      lighting: loc.lighting ?? null,
+    }, []);
+  }
+
+  // ── Seed props (rich master seed from Claude) ──────────────────────────
+  for (const prop of claudeResult.props) {
+    await seedEntity(prop.name, 'prop', 0.8, {
+      category: prop.category ?? null,
+      rawDescription: prop.description ?? null,
+      visual: prop.visual ?? null,
+      narrative_role: prop.narrative_role ?? null,
+    }, []);
+  }
+
+  // In additive mode, backfill entityNameToId with ALL current entities
   if (additiveOnly) {
     const allCurrentEntities = await db
       .select({ id: entities.id, name: entities.name })
@@ -671,7 +529,17 @@ async function stageExtractEntities(
     logger.info('extract_entities', `Additive mode: ${entityRecords.length} new entities added; ${allCurrentEntities.length} total in source`);
   }
 
-  // Persist co-occurrence relationships from graph (already built above for resolve)
+  // ── Co-occurrence relationships from scene graph ──────────────────────────
+  // Build anchoring metadata from Claude extraction for graph nodes
+  const entityMeta: Record<string, { age?: string; gender?: string; summary?: string }> = {};
+  for (const char of claudeResult.characters) {
+    entityMeta[char.name] = {
+      age: char.age ?? undefined,
+      gender: char.gender ?? undefined,
+      summary: [char.description, char.psychology].filter(Boolean).join(' ') || undefined,
+    };
+  }
+  const graph = buildGraph(scenes, undefined, entityMeta);
   logger.debug('extract_entities', 'Graph built', { edgeCount: graph.edges.length });
 
   for (const edge of graph.edges) {
@@ -843,7 +711,7 @@ export async function stageExtractPoints(
   // Create scene-level grain points (G1)
   for (let i = 0; i < scenes.length; i++) {
     const scene = scenes[i];
-    const sceneTitle = scene.scene_heading || `Scene ${scene.scene_number}`;
+    const sceneTitle = (scene.scene_heading || `Scene ${scene.scene_number}`).slice(0, 500);
     const breadcrumb = `/Project Root/${sceneTitle}`;
 
     // Resolve location entity for this scene (used for locationId FK)
@@ -1603,15 +1471,21 @@ async function stageWorldContext(
     const entityId = entityNameToId[name];
     if (!entityId) continue;
 
+    // Load existing fields so enrichment doesn't duplicate seed data (age, gender, summary)
+    const existingRows = await db.select({ fieldName: entityFields.fieldName })
+      .from(entityFields)
+      .where(eq(entityFields.entityId, entityId));
+    const existingKeys = new Set(existingRows.map(r => r.fieldName));
+
     for (const [fieldName, fieldValue] of Object.entries(fields)) {
-      if (fieldValue) {
-        await db.insert(entityFields).values({
-          entityId,
-          fieldName,
-          fieldValue: String(fieldValue),
-        });
-        fieldCount++;
-      }
+      if (!fieldValue) continue;
+      if (existingKeys.has(fieldName)) continue; // preserve seed data
+      await db.insert(entityFields).values({
+        entityId,
+        fieldName,
+        fieldValue: String(fieldValue),
+      });
+      fieldCount++;
     }
   }
 

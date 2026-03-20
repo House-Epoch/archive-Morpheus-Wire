@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlignLeft, CheckCircle2, Loader2, Save } from 'lucide-react'
+import { AlignLeft, CheckCircle2, Loader2, MapPin, Save, User } from 'lucide-react'
 import { getScriptView, updatePoint, type ScriptBeat } from '../lib/api'
+
+const ENTITY_TAG_STYLES: Record<string, string> = {
+  character: 'border-green-600/40 text-green-500',
+  location: 'border-orange-600/40 text-orange-400',
+  prop: 'border-yellow-600/40 text-yellow-400',
+  faction: 'border-purple-600/40 text-purple-400',
+}
 
 interface ScriptViewProps {
   sourceId: string | undefined
@@ -262,6 +269,26 @@ export default function ScriptView({ sourceId, cp1PointId, focusBeatId }: Script
                 <span className="text-xs text-gray-500 italic truncate">{beat.title}</span>
               </>
             )}
+            {/* Entity presence tags */}
+            {beat.entityPresence && beat.entityPresence.length > 0 && (
+              <div className="flex items-center gap-1 ml-1">
+                {beat.entityPresence.filter(e => e.entityType === 'location').slice(0, 1).map((ep) => (
+                  <span key={ep.entityId} className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] border ${ENTITY_TAG_STYLES[ep.entityType] || 'border-gray-600 text-gray-400'}`}>
+                    <MapPin className="w-2.5 h-2.5" />
+                    {ep.name}
+                  </span>
+                ))}
+                {beat.entityPresence.filter(e => e.entityType === 'character').slice(0, 3).map((ep) => (
+                  <span key={ep.entityId} className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] border ${ENTITY_TAG_STYLES[ep.entityType] || 'border-gray-600 text-gray-400'}`}>
+                    <User className="w-2.5 h-2.5" />
+                    {ep.name}
+                  </span>
+                ))}
+                {beat.entityPresence.filter(e => e.entityType === 'character').length > 3 && (
+                  <span className="text-[9px] text-gray-600">+{beat.entityPresence.filter(e => e.entityType === 'character').length - 3}</span>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0 ml-2">
             {isSaving && <Loader2 className="w-3 h-3 text-gray-600 animate-spin" />}
@@ -375,6 +402,24 @@ export default function ScriptView({ sourceId, cp1PointId, focusBeatId }: Script
                       <span className="text-[10px] text-gray-700">
                         {beatsInSection.length} beat{beatsInSection.length !== 1 ? 's' : ''}
                       </span>
+                      {section.entityPresence && section.entityPresence.length > 0 && (
+                        <div className="flex items-center gap-1 ml-auto">
+                          {section.entityPresence.filter(e => e.entityType === 'location').slice(0, 1).map((ep) => (
+                            <span key={ep.entityId} className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] border ${ENTITY_TAG_STYLES.location}`}>
+                              <MapPin className="w-2.5 h-2.5" />
+                              {ep.name}
+                            </span>
+                          ))}
+                          {section.entityPresence.filter(e => e.entityType === 'character').slice(0, 4).map((ep) => (
+                            <span key={ep.entityId} className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] border ${ENTITY_TAG_STYLES.character}`}>
+                              {ep.name}
+                            </span>
+                          ))}
+                          {section.entityPresence.filter(e => e.entityType === 'character').length > 4 && (
+                            <span className="text-[9px] text-gray-600">+{section.entityPresence.filter(e => e.entityType === 'character').length - 4}</span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 

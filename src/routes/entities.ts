@@ -184,6 +184,61 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ success: true, data: updated });
   });
 
+  // PATCH /entities/:id/fields — upsert individual entity fields
+  app.patch<{ Params: { id: string } }>('/entities/:id/fields', async (request, reply) => {
+    const { id } = request.params;
+
+    const [entity] = await db.select().from(entities).where(eq(entities.id, id)).limit(1);
+    if (!entity) return reply.status(404).send({ success: false, error: 'Entity not found' });
+    if (!(await verifySourceAccess(entity.sourceId, request.jwtUser.id))) {
+      return reply.status(404).send({ success: false, error: 'Entity not found' });
+    }
+
+    const schema = z.record(z.string(), z.string().nullable());
+    const parsed = schema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ success: false, error: 'Body must be a Record<string, string | null>' });
+    }
+
+    for (const [fieldName, fieldValue] of Object.entries(parsed.data)) {
+      if (fieldValue === null || fieldValue === '') {
+        // Delete the field
+        await db.delete(entityFields).where(
+          and(eq(entityFields.entityId, id), eq(entityFields.fieldName, fieldName)),
+        );
+      } else {
+        // Upsert
+        const [existing] = await db
+          .select({ id: entityFields.id })
+          .from(entityFields)
+          .where(and(eq(entityFields.entityId, id), eq(entityFields.fieldName, fieldName)))
+          .limit(1);
+
+        if (existing) {
+          await db
+            .update(entityFields)
+            .set({ fieldValue: fieldValue.slice(0, 5000) })
+            .where(eq(entityFields.id, existing.id));
+        } else {
+          await db.insert(entityFields).values({
+            entityId: id,
+            fieldName,
+            fieldValue: fieldValue.slice(0, 5000),
+          });
+        }
+      }
+    }
+
+    // Return updated fields
+    const allFields = await db.select().from(entityFields).where(eq(entityFields.entityId, id));
+    const fieldsRecord: Record<string, string> = {};
+    for (const f of allFields) {
+      if (f.fieldName && f.fieldValue) fieldsRecord[f.fieldName] = f.fieldValue;
+    }
+
+    return reply.send({ success: true, data: fieldsRecord });
+  });
+
   // GET /entities/:id/points — all points where this entity has presence tags
   app.get<{ Params: { id: string } }>('/entities/:id/points', async (request, reply) => {
     const { id } = request.params;

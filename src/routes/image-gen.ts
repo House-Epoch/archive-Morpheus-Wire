@@ -193,7 +193,7 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
 
   // ── POST /projects/:id/regenerate-portraits ────────────────────
   // Regenerates all non-noise entity portraits for a project.
-  // Intended for use after switching media style so images match the new style.
+  // Returns immediately and runs generation in the background to avoid HTTP timeout.
   app.post<{ Params: { id: string } }>(
     '/projects/:id/regenerate-portraits',
     async (request, reply) => {
@@ -217,7 +217,7 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
         .where(eq(sources.projectId, projectId));
 
       if (projectSources.length === 0) {
-        return reply.send({ success: true, data: { regenerated: 0, failed: 0 } });
+        return reply.send({ success: true, data: { regenerated: 0, failed: 0, total: 0 } });
       }
 
       // Get all non-noise entities across project sources
@@ -230,30 +230,35 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
           eq(entities.isNoise, false),
         ));
 
-      let regenerated = 0;
-      let failed = 0;
-      const errors: string[] = [];
+      // Fire-and-forget: run generation in background
+      const total = projectEntities.length;
+      request.log.info(`[regenerate-portraits] Starting background regeneration for ${total} entities`);
 
-      // Generate portraits sequentially to avoid overloading the API
-      for (const entity of projectEntities) {
-        try {
-          await generateEntityPortrait(entity.id, entity.sourceId);
-          regenerated++;
-        } catch (err) {
-          failed++;
-          errors.push(`${entity.name}: ${err instanceof Error ? err.message : 'unknown'}`);
-          request.log.error(err, `Portrait regen failed for ${entity.name}`);
+      setImmediate(async () => {
+        let regenerated = 0;
+        let failed = 0;
+        for (const entity of projectEntities) {
+          try {
+            await generateEntityPortrait(entity.id, entity.sourceId);
+            regenerated++;
+            request.log.info(`[regenerate-portraits] ${regenerated}/${total} done — ${entity.name}`);
+          } catch (err) {
+            failed++;
+            request.log.error(err, `[regenerate-portraits] Failed: ${entity.name}`);
+          }
         }
-      }
+        request.log.info(`[regenerate-portraits] Complete: ${regenerated} regenerated, ${failed} failed out of ${total}`);
+      });
 
+      // Return immediately so the client doesn't timeout
       return reply.send({
         success: true,
         data: {
           mediaStyle: project.mediaStyle,
-          total: projectEntities.length,
-          regenerated,
-          failed,
-          errors: errors.length > 0 ? errors : undefined,
+          total,
+          regenerated: 0,
+          failed: 0,
+          status: 'processing',
         },
       });
     },

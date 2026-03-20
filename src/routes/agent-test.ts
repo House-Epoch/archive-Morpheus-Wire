@@ -66,6 +66,10 @@ async function getOrCreateTestUser(_app: FastifyInstance) {
   const supabaseUserId = (await supabase.auth.getUser(session.access_token)).data.user!.id;
   let [user] = await db.select().from(users).where(eq(users.id, supabaseUserId)).limit(1);
   if (!user) {
+    // Check if email already exists under a different id (e.g. from a previous run)
+    [user] = await db.select().from(users).where(eq(users.email, TEST_USER_EMAIL)).limit(1);
+  }
+  if (!user) {
     [user] = await db
       .insert(users)
       .values({ id: supabaseUserId, email: TEST_USER_EMAIL, name: TEST_USER_NAME })

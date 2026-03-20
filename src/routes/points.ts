@@ -893,7 +893,39 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
         (p) => p.grainLevel === 1 || p.grainLevel === 2 || p.grainLevel === 3,
       );
 
-      return reply.send({ success: true, data: gp1gp2gp3 });
+      // Batch-fetch entity presence for all returned points
+      const allIds = gp1gp2gp3.map((p) => p.id);
+      let presenceRows: Array<{ pointId: string; entityId: string; name: string; entityType: string }> = [];
+      if (allIds.length > 0) {
+        presenceRows = await db
+          .select({
+            pointId: pointEntityPresence.pointId,
+            entityId: pointEntityPresence.entityId,
+            name: entities.name,
+            entityType: pointEntityPresence.entityType,
+          })
+          .from(pointEntityPresence)
+          .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
+          .where(inArray(pointEntityPresence.pointId, allIds));
+      }
+
+      const presenceByPoint = new Map<string, Map<string, typeof presenceRows[0]>>();
+      for (const row of presenceRows) {
+        let m = presenceByPoint.get(row.pointId);
+        if (!m) { m = new Map(); presenceByPoint.set(row.pointId, m); }
+        if (!m.has(row.entityId)) m.set(row.entityId, row);
+      }
+
+      const data = gp1gp2gp3.map((pt) => ({
+        ...pt,
+        entityPresence: [...(presenceByPoint.get(pt.id)?.values() ?? [])].map((r) => ({
+          entityId: r.entityId,
+          name: r.name,
+          entityType: r.entityType,
+        })),
+      }));
+
+      return reply.send({ success: true, data });
     },
   );
 

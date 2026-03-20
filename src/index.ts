@@ -57,6 +57,7 @@ async function main() {
   await runMigrations();
 
   const app = Fastify({
+    bodyLimit: 50 * 1024 * 1024, // 50 MB — large scripts sent as JSON
     logger: {
       level: process.env.LOG_LEVEL || 'info',
       transport:

@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Plus, X, Upload, Image, FileText, Trash2, AlertTriangle, Bell, Sparkles, BookOpen, Film, Pen } from 'lucide-react'
 import { getProjects, createProject, deleteProject, analyzeImage as analyzeImageApi, getUnreadNewsCount, type Project, type ProjectType, type ImageAnalysis } from '../lib/api'
+import * as pdfjsLib from 'pdfjs-dist'
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+  'pdfjs-dist/build/pdf.worker.mjs',
+  import.meta.url,
+).toString()
 
 type DashTab = 'project' | 'gallery' | 'journeys'
 
@@ -24,6 +30,7 @@ export default function Dashboard() {
   const [pitchText, setPitchText] = useState('')
   const [fileContent, setFileContent] = useState('')
   const [fileName, setFileName] = useState('')
+  const [fileNames, setFileNames] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
   const [imageFile, setImageFile] = useState<File | null>(null)
@@ -63,26 +70,66 @@ export default function Dashboard() {
     return IMAGE_EXTENSIONS.includes(ext)
   }
 
-  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setFileName(file.name)
+  function isPdf(name: string): boolean {
+    return name.toLowerCase().endsWith('.pdf')
+  }
 
-    if (isImageFileName(file.name)) {
-      // Image file — store for later analysis
-      setImageFile(file)
-      setFileContent('') // no text content for images
-      setImagePreview(null)
-    } else {
-      // Text file — read as text
-      setImageFile(null)
-      setImagePreview(null)
-      const reader = new FileReader()
-      reader.onload = (ev) => {
-        setFileContent(ev.target?.result as string)
-      }
-      reader.readAsText(file)
+  async function extractPdfText(file: File): Promise<string> {
+    const buffer = await file.arrayBuffer()
+    const pdf = await pdfjsLib.getDocument({ data: buffer }).promise
+    const pages: string[] = []
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i)
+      const content = await page.getTextContent()
+      pages.push(content.items.map((item: any) => item.str).join(' '))
     }
+    return pages.join('\n\n')
+  }
+
+  async function processFiles(files: File[]) {
+    if (files.length === 0) return
+
+    // Check if single image
+    if (files.length === 1 && isImageFileName(files[0].name)) {
+      setImageFile(files[0])
+      setFileContent('')
+      setFileName(files[0].name)
+      setFileNames([files[0].name])
+      setImagePreview(null)
+      return
+    }
+
+    // Text/PDF files — read all and concatenate
+    setImageFile(null)
+    setImagePreview(null)
+
+    const docFiles = files.filter(f => !isImageFileName(f.name))
+    const names = docFiles.map(f => f.name)
+    setFileNames(names)
+    setFileName(names.length === 1 ? names[0] : `${names[0]} (+${names.length - 1} more)`)
+
+    const segments: string[] = []
+
+    for (const file of docFiles) {
+      if (isPdf(file.name)) {
+        const text = await extractPdfText(file)
+        segments.push(text)
+      } else {
+        const text = await file.text()
+        segments.push(text.replace(/\0/g, ''))
+      }
+    }
+
+    const combined = segments.length === 1
+      ? segments[0]
+      : segments.map((t, idx) => `--- ${names[idx]} ---\n${t}`).join('\n\n')
+    setFileContent(combined)
+  }
+
+  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = e.target.files
+    if (!files || files.length === 0) return
+    processFiles(Array.from(files))
   }
 
   function resetModal() {
@@ -91,6 +138,7 @@ export default function Dashboard() {
     setPitchText('')
     setFileContent('')
     setFileName('')
+    setFileNames([])
     setCreateError('')
     setImageFile(null)
     setImagePreview(null)
@@ -468,6 +516,7 @@ export default function Dashboard() {
                   type="file"
                   accept=".txt,.md,.fountain,.fdx,.pdf,.png,.jpg,.jpeg,.webp"
                   onChange={handleFileSelect}
+                  multiple
                   className="hidden"
                 />
                 <div
@@ -475,27 +524,43 @@ export default function Dashboard() {
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click() }}
-                  className={`flex items-center gap-3 w-full px-4 py-3 border rounded-lg text-sm transition-colors cursor-pointer ${
+                  onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('border-green-500', 'bg-green-500/5') }}
+                  onDragLeave={(e) => { e.currentTarget.classList.remove('border-green-500', 'bg-green-500/5') }}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    e.currentTarget.classList.remove('border-green-500', 'bg-green-500/5')
+                    const files = e.dataTransfer.files
+                    if (files.length) processFiles(Array.from(files))
+                  }}
+                  className={`flex flex-col items-center gap-2 w-full px-4 py-5 border rounded-lg text-sm transition-colors cursor-pointer ${
                     fileName
                       ? 'border-green-500/40 bg-green-500/5 text-green-400'
                       : 'border-[#2a2a2a] border-dashed text-gray-500 hover:border-[#3a3a3a] hover:text-gray-400'
                   }`}
                 >
                   {fileName ? (
-                    <>
+                    <div className="flex items-center gap-3 w-full">
                       <FileText className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{fileName}</span>
+                      <div className="flex flex-col min-w-0">
+                        <span className="truncate">{fileName}</span>
+                        {fileNames.length > 1 && (
+                          <span className="text-[10px] text-gray-500 mt-0.5">
+                            {fileNames.join(', ')}
+                          </span>
+                        )}
+                      </div>
                       <button
-                        onClick={(e) => { e.stopPropagation(); setFileContent(''); setFileName(''); setImageFile(null); setImagePreview(null) }}
+                        onClick={(e) => { e.stopPropagation(); setFileContent(''); setFileName(''); setFileNames([]); setImageFile(null); setImagePreview(null) }}
                         className="ml-auto text-gray-600 hover:text-gray-400"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
-                    </>
+                    </div>
                   ) : (
                     <>
-                      <Upload className="w-4 h-4 shrink-0" />
-                      <span>Upload screenplay, bible, outline, or image…</span>
+                      <Upload className="w-5 h-5 shrink-0" />
+                      <span>Drop files here or click to browse</span>
+                      <span className="text-[11px] text-gray-600">Supports .txt, .md, .fountain, .fdx, .pdf — multiple files combined into one</span>
                     </>
                   )}
                 </div>

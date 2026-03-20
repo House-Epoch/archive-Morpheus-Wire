@@ -763,6 +763,7 @@ export interface ScriptBeat {
   prose: string | null
   ordinal: number | null
   breadcrumb: string | null
+  entityPresence?: Array<{ entityId: string; name: string; entityType: string }>
 }
 
 export function getScriptView(sourceId: string) {
@@ -859,6 +860,16 @@ export function updateEntity(
   return request<Entity>(`/entities/${entityId}`, {
     method: 'PATCH',
     body: JSON.stringify(data),
+  })
+}
+
+export function updateEntityFields(
+  entityId: string,
+  fields: Record<string, string | null>,
+) {
+  return request<Record<string, string>>(`/entities/${entityId}/fields`, {
+    method: 'PATCH',
+    body: JSON.stringify(fields),
   })
 }
 

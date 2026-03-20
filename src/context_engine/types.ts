@@ -113,6 +113,11 @@ export interface GraphNode {
   sceneCount: number;
   dialogueCount: number;
   importance: number;
+  metadata?: {
+    age?: string;
+    gender?: string;
+    summary?: string;
+  };
 }
 
 export interface GraphEdge {

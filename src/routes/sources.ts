@@ -52,16 +52,34 @@ export async function sourceRoutes(app: FastifyInstance): Promise<void> {
     // Check if multipart file upload
     const contentType = request.headers['content-type'] || '';
     if (contentType.includes('multipart/form-data')) {
-      const file = await request.file();
-      if (!file) {
-        return reply.status(400).send({ success: false, error: 'No file provided' });
+      const parts = request.files();
+      const textSegments: string[] = [];
+      const filenames: string[] = [];
+
+      for await (const file of parts) {
+        const buffer = await file.toBuffer();
+        const text = buffer.toString('utf-8');
+        filenames.push(file.filename || 'untitled');
+        textSegments.push(text);
       }
 
-      const buffer = await file.toBuffer();
-      const rawText = buffer.toString('utf-8');
-      const name = file.filename || 'untitled';
+      if (textSegments.length === 0) {
+        return reply.status(400).send({ success: false, error: 'No files provided' });
+      }
 
-      // Estimate token count (~4 chars per token)
+      // Single file: use as-is. Multiple files: concatenate with separators.
+      const rawText =
+        textSegments.length === 1
+          ? textSegments[0]
+          : textSegments
+              .map((t, i) => `--- ${filenames[i]} ---\n${t}`)
+              .join('\n\n');
+
+      const name =
+        filenames.length === 1
+          ? filenames[0]
+          : `${filenames[0]} (+${filenames.length - 1} more)`;
+
       const tokenCount = Math.ceil(rawText.length / 4);
 
       const [source] = await db

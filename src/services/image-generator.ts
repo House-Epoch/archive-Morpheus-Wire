@@ -12,7 +12,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname as _dirname, join as _join } from 'node:path';
-import { eq, inArray, desc } from 'drizzle-orm';
+import { eq, and, inArray, desc } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
   entities,
@@ -104,6 +104,11 @@ async function uploadAndSave(
   const mimeType = imgResp.headers.get('content-type') ?? 'image/jpeg';
 
   const supabaseUrl = await uploadEntityImage(entityId, imgBuffer, mimeType);
+
+  // Remove old profile images before inserting the new one
+  await db.delete(entityImages).where(
+    and(eq(entityImages.entityId, entityId), eq(entityImages.imageType, 'profile')),
+  );
 
   await db.insert(entityImages).values({
     entityId,

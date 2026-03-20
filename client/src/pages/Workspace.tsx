@@ -76,6 +76,7 @@ import {
   generateEntityPortrait,
   enrichEntity,
   updateEntity,
+  updateEntityFields,
   getEntityVoiceStatus,
   generateEntityVoice,
   updateEntityVoiceDescription,
@@ -449,15 +450,30 @@ export default function Workspace() {
     setRegeneratingPortraits(true)
     try {
       const result = await regenerateProjectPortraits(id)
-      console.log('Portrait regeneration:', result)
+      console.log('Portrait regeneration kicked off:', result)
       setStyleJustChanged(false)
-      // Reload entities so new portraits appear in list and detail views
-      if (sources[0]?.id) await loadEntities(sources[0].id)
+
+      // Backend runs generation in background — poll entities to pick up new images
+      const sourceId = sources[0]?.id
+      if (sourceId && result.total > 0) {
+        let polls = 0
+        const maxPolls = result.total * 3 // ~3 polls per entity
+        const interval = setInterval(async () => {
+          polls++
+          try {
+            await loadEntities(sourceId)
+          } catch { /* ignore */ }
+          if (polls >= maxPolls) {
+            clearInterval(interval)
+            setRegeneratingPortraits(false)
+          }
+        }, 8000) // poll every 8 seconds
+        return // keep regeneratingPortraits=true until polling finishes
+      }
     } catch (err) {
       console.error('Portrait regeneration failed:', err)
-    } finally {
-      setRegeneratingPortraits(false)
     }
+    setRegeneratingPortraits(false)
   }
 
   const [regeneratingPortraits, setRegeneratingPortraits] = useState(false)
@@ -2907,6 +2923,9 @@ const CHAR_SECTIONS: { key: string; altKey?: string; label: string }[] = [
 const KNOWN_KEYS = new Set([
   ...CHAR_SECTIONS.flatMap((s) => [s.key, ...(s.altKey ? [s.altKey] : [])]),
   'phycology', // old typo variant
+  'age',
+  'gender',
+  'rawDescription',
 ])
 
 /** Entity state — a snapshot of an entity's fields at a given narrative point/span. */
@@ -3349,16 +3368,17 @@ function EntityDetail({
   const charSections = isCharacter
     ? CHAR_SECTIONS.map((s) => ({
         label: s.label,
+        fieldKey: s.altKey && fields[s.altKey] ? s.altKey : s.key,
         value: fields[s.key] || (s.altKey ? fields[s.altKey] : undefined) || '',
       }))
     : []
 
   const extraSections = Object.entries(fields)
     .filter(([k]) => !KNOWN_KEYS.has(k))
-    .map(([k, v]) => ({ label: k, value: v }))
+    .map(([k, v]) => ({ label: k, fieldKey: k, value: v }))
 
   const nonCharSections = !isCharacter
-    ? Object.entries(fields).map(([k, v]) => ({ label: k, value: v }))
+    ? Object.entries(fields).map(([k, v]) => ({ label: k, fieldKey: k, value: v }))
     : []
 
   const sections = isCharacter ? [...charSections, ...extraSections] : nonCharSections
@@ -3615,9 +3635,12 @@ function EntityDetail({
         {/* Entity header */}
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h2 className="text-2xl font-bold text-white">{entity.name}</h2>
+            <EditableName entityId={entity.id} name={entity.name} onSaved={onRefresh} />
             <p className="text-xs text-gray-500 capitalize mt-1">
-              {entity.entityType} · {entity.mentionCount} mention{entity.mentionCount !== 1 ? 's' : ''}
+              {entity.entityType}
+              {fields.age && <span className="text-gray-400"> · {fields.age}</span>}
+              {fields.gender && <span className="text-gray-400"> · {fields.gender}</span>}
+              {' · '}{entity.mentionCount} mention{entity.mentionCount !== 1 ? 's' : ''}
               {activeState && (
                 <span className="text-purple-400 ml-2">
                   State: {activeState.label}
@@ -3633,10 +3656,10 @@ function EntityDetail({
         {/* Field sections */}
         <div className="space-y-5">
           {sections.map((sec) => (
-            <EntitySection key={sec.label} label={sec.label} value={sec.value} />
+            <EntitySection key={sec.label} label={sec.label} fieldKey={sec.fieldKey} value={sec.value} entityId={entity.id} onSaved={onRefresh} />
           ))}
           {sections.length === 0 && (
-            <EntitySection label="Summary" value="" />
+            <EntitySection label="Summary" fieldKey="summary" value="" entityId={entity.id} onSaved={onRefresh} />
           )}
         </div>
       </div>
@@ -3796,17 +3819,115 @@ function EntityDetail({
   )
 }
 
-function EntitySection({ label, value }: { label: string; value: string }) {
+function EditableName({ entityId, name, onSaved }: { entityId: string; name: string; onSaved?: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(name)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { setDraft(name) }, [name])
+  useEffect(() => { if (editing) inputRef.current?.focus() }, [editing])
+
+  async function save() {
+    const trimmed = draft.trim()
+    if (!trimmed || trimmed === name) { setEditing(false); setDraft(name); return }
+    try {
+      await updateEntity(entityId, { name: trimmed })
+      onSaved?.()
+    } catch (err) {
+      console.error('Failed to rename entity:', err)
+      setDraft(name)
+    }
+    setEditing(false)
+  }
+
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { setDraft(name); setEditing(false) } }}
+        className="text-2xl font-bold text-white bg-transparent border-b border-green-500/40 focus:outline-none w-full"
+      />
+    )
+  }
+
+  return (
+    <h2
+      className="text-2xl font-bold text-white cursor-text hover:text-green-400 transition-colors"
+      onClick={() => setEditing(true)}
+      title="Click to rename"
+    >
+      {name}
+    </h2>
+  )
+}
+
+function EntitySection({ label, fieldKey, value, entityId, onSaved }: {
+  label: string
+  fieldKey: string
+  value: string
+  entityId: string
+  onSaved?: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(value)
+  const [saving, setSaving] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // Sync draft when value changes externally
+  useEffect(() => { setDraft(value) }, [value])
+
+  // Auto-resize textarea
+  useEffect(() => {
+    if (editing && textareaRef.current) {
+      textareaRef.current.style.height = 'auto'
+      textareaRef.current.style.height = textareaRef.current.scrollHeight + 'px'
+      textareaRef.current.focus()
+    }
+  }, [editing, draft])
+
+  async function save() {
+    if (draft === value) { setEditing(false); return }
+    setSaving(true)
+    try {
+      await updateEntityFields(entityId, { [fieldKey]: draft || null })
+      onSaved?.()
+    } catch (err) {
+      console.error('Failed to save field:', err)
+    } finally {
+      setSaving(false)
+      setEditing(false)
+    }
+  }
+
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
         <h3 className="text-sm font-semibold text-white capitalize">{label}</h3>
+        {saving && <span className="text-[10px] text-gray-500">Saving...</span>}
       </div>
-      <div className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4">
-        {value ? (
-          <p className="text-sm text-gray-400 leading-relaxed">{value}</p>
+      <div
+        onClick={() => { if (!editing) setEditing(true) }}
+        className={`bg-[#111] border rounded-lg p-4 transition-colors cursor-text ${
+          editing ? 'border-green-500/40' : 'border-[#2a2a2a] hover:border-[#3a3a3a]'
+        }`}
+      >
+        {editing ? (
+          <textarea
+            ref={textareaRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={save}
+            onKeyDown={(e) => { if (e.key === 'Escape') { setDraft(value); setEditing(false) } }}
+            className="w-full bg-transparent text-sm text-gray-300 leading-relaxed resize-none focus:outline-none"
+            placeholder="Click to add content..."
+          />
+        ) : value ? (
+          <p className="text-sm text-gray-400 leading-relaxed whitespace-pre-wrap">{value}</p>
         ) : (
-          <p className="text-sm text-gray-600 italic">Run the pipeline to generate this field</p>
+          <p className="text-sm text-gray-600 italic">Click to add content...</p>
         )}
       </div>
     </div>
