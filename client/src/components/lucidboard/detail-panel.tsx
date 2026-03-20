@@ -2,12 +2,13 @@ import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { useLucidboard, beatShotRequest } from '../../lib/lucidboard-store';
 import type { FormatConfig, TimelineCard, BeatShotGenerateResponse } from '../../lib/lucidboard-types';
 import { ContinuityTable } from './continuity-table';
+import { ReferencePanel } from './reference-panel';
 import { ImageViewer } from './image-viewer';
 import { PlaybackControls } from './playback-controls';
 import {
   MousePointerClick, GripVertical, ExternalLink, ImageIcon,
   MapPin, Clapperboard, RefreshCw, Wand2, Loader2,
-  Undo2, Redo2, Trash2,
+  Undo2, Redo2, Trash2, Hammer,
 } from 'lucide-react';
 import { EntityTag } from '../EntityTag';
 
@@ -34,10 +35,14 @@ export function DetailPanel({ projectId, sourceId, config, onCardClick }: Detail
     redo,
     canUndo,
     canRedo,
+    boardMode,
   } = useLucidboard();
   const containerRef = useRef<HTMLDivElement>(null);
   const [leftPercent, setLeftPercent] = useState(50);
   const isDragging = useRef(false);
+  // Keep boardMode in a ref so async handleGenerate always reads the current value
+  const boardModeRef = useRef(boardMode);
+  useEffect(() => { boardModeRef.current = boardMode; }, [boardMode]);
 
   const handlePointerDown = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
@@ -86,6 +91,7 @@ export function DetailPanel({ projectId, sourceId, config, onCardClick }: Detail
 
   const handleGenerate = useCallback(async () => {
     if (!selectedCard || !sourceId) return;
+    const mode = boardModeRef.current;
     const flushFn = (window as unknown as Record<string, unknown>).__lucidboard_flush_prompt;
     if (typeof flushFn === 'function') (flushFn as () => void)();
     await new Promise((r) => setTimeout(r, 100));
@@ -104,23 +110,26 @@ export function DetailPanel({ projectId, sourceId, config, onCardClick }: Detail
           method: 'POST',
           body: JSON.stringify({
             pointIds: [selectedCard.pointId],
-            mode: 'draft',
+            mode,
           }),
         }
       );
 
       const frameResult = result.results?.[0];
       if (frameResult?.status === 'complete' && frameResult.imageUrl) {
+        let finalUrl = frameResult.imageUrl;
+        if (!finalUrl.includes('?t=')) {
+          finalUrl = `${finalUrl}${finalUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
+        }
         await new Promise<void>((resolve) => {
           const img = new window.Image();
           img.onload = () => resolve();
           img.onerror = () => resolve();
-          img.src = frameResult.imageUrl;
+          img.src = finalUrl;
         });
-        // Replace image in-place; only swap card ID for placeholder → real transition
         const newId = frameResult.beatShotId && selectedCard.id.startsWith('placeholder-')
           ? frameResult.beatShotId : undefined;
-        updateCardImageUrl(selectedCard.id, frameResult.imageUrl, newId);
+        updateCardImageUrl(selectedCard.id, finalUrl, newId);
         setCardGenStatus(newId ?? selectedCard.id, { state: 'complete' });
       } else {
         setCardGenStatus(selectedCard.id, {
@@ -272,9 +281,13 @@ export function DetailPanel({ projectId, sourceId, config, onCardClick }: Detail
         className="min-w-[200px] border-r border-border flex flex-col"
         style={{ width: `${leftPercent}%` }}
       >
-        {/* Scrollable content area */}
+        {/* Scrollable content area — switches between analysis (draft) and references (build) */}
         <div className="flex-1 overflow-y-auto min-h-0">
-          <ContinuityTable card={selectedCard} />
+          {boardMode === 'build' ? (
+            <ReferencePanel card={selectedCard} sourceId={sourceId} />
+          ) : (
+            <ContinuityTable card={selectedCard} />
+          )}
 
           {/* Entity presence — colored pills */}
           <div className="border-t border-zinc-800 px-3 py-2 flex items-center gap-1.5 flex-wrap overflow-hidden">
@@ -317,10 +330,14 @@ export function DetailPanel({ projectId, sourceId, config, onCardClick }: Detail
           <button
             onClick={handleGenerate}
             disabled={isGenerating}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors text-[11px] font-medium disabled:opacity-50"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors text-[11px] font-medium disabled:opacity-50 ${
+              boardMode === 'build'
+                ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                : 'bg-amber-500 text-black hover:bg-amber-400'
+            }`}
           >
-            {isGenerating ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
-            {selectedCard.imageUrl ? 'Re-generate' : 'Generate'}
+            {isGenerating ? <Loader2 className="h-3 w-3 animate-spin" /> : boardMode === 'build' ? <Hammer className="h-3 w-3" /> : <RefreshCw className="h-3 w-3" />}
+            {boardMode === 'build' ? 'Build' : selectedCard.imageUrl ? 'Re-generate' : 'Draft'}
           </button>
           {selectedCard.imageUrl && (
             <button

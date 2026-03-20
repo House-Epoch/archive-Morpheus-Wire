@@ -10,6 +10,18 @@
 
 import type { DialogueLine, Emotion, DialogueEdge } from '../types.js';
 
+// ─── Dialogue cleaning ──────────────────────────────────────────────────────
+
+/** Strip parenthetical stage directions and normalize whitespace. */
+function cleanDialogue(text: string): string {
+  let t = text;
+  // Remove parenthetical directions: (beat), (sobbing), (to Sarah)
+  t = t.replace(/\s*\([^)]*\)\s*/g, ' ');
+  // Collapse whitespace
+  t = t.replace(/\s{2,}/g, ' ');
+  return t.trim();
+}
+
 // ─── Speech verbs ────────────────────────────────────────────────────────────
 
 const SPEECH_VERBS =
@@ -106,7 +118,8 @@ export function parseDialogue(
   while ((m = postAttr.exec(scriptText)) !== null) {
     const speaker = (m[2] || m[3] || '').trim();
     if (speaker.length > 0 && speaker.length < 40) {
-      const text = m[1];
+      const text = cleanDialogue(m[1]);
+      if (!text) continue;
       lines.push({
         character: speaker,
         text,
@@ -124,7 +137,8 @@ export function parseDialogue(
   while ((m = preAttr.exec(scriptText)) !== null) {
     const speaker = m[1].trim();
     if (speaker.length > 0 && speaker.length < 40 && !speaker.includes('\n')) {
-      const text = m[2];
+      const text = cleanDialogue(m[2]);
+      if (!text) continue;
       lines.push({
         character: speaker,
         text,
@@ -139,7 +153,7 @@ export function parseDialogue(
   while ((m = screenplayRe.exec(scriptText)) !== null) {
     const speaker = m[1].trim();
     if (SKIP_NAMES.has(speaker) || speaker.length < 2 || speaker.length > 40) continue;
-    const text = m[2].trim();
+    const text = cleanDialogue(m[2]);
     if (text) {
       lines.push({
         character: speaker,

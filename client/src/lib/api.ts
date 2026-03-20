@@ -235,6 +235,20 @@ export function getPointContext(pointId: string) {
   return request<{ entities: Entity[]; threads: ChronoThread[] }>(`/points/${pointId}/context`)
 }
 
+// Point references — entity images for build mode reference panel
+export interface PointReference {
+  entityId: string
+  name: string
+  tag: string | null
+  entityType: string | null
+  imageUrl: string | null
+  source: 'key_reference' | 'entity_image' | 'none'
+}
+
+export function getPointReferences(pointId: string) {
+  return request<PointReference[]>(`/points/${pointId}/references`)
+}
+
 // Entity context — entity detail and its threads (◈WH-1)
 export function getEntityContext(entityId: string) {
   return request<{ entity: Entity; threads: ChronoThread[] }>(`/entities/${entityId}/context`)
@@ -528,6 +542,8 @@ export interface Entity {
   fieldsRecord?: Record<string, string>
   // Profile/reference images from entity_images table
   images?: EntityImage[]
+  tag?: string
+  profileImageUrl?: string
 }
 
 export interface ChronoPoint {
@@ -535,6 +551,8 @@ export interface ChronoPoint {
   intensity: number
   label?: string
   pointId?: string
+  entityNames?: string[]
+  summary?: string
 }
 
 export interface ChronoThread {
@@ -662,6 +680,13 @@ export function getBeatShots(pointId: string): Promise<BeatShot[]> {
   return request<BeatShot[]>(`/beat-shots/${pointId}`)
 }
 
+export function analyzeBeatShot(beatShotId: string) {
+  return request<{ passed: boolean; score: number; flags: string[]; notes: string; checkedAt: string }>(
+    `/beat-shots/${beatShotId}/analyze`,
+    { method: 'POST' },
+  )
+}
+
 export function generateBeatShot(sourceId: string, beatId: string, prompt: string): Promise<BeatShot> {
   return request<BeatShot>(`/sources/${sourceId}/beats/${beatId}/generate-shot`, {
     method: 'POST',
@@ -696,8 +721,8 @@ export function getTableRead(sourceId: string): Promise<TableReadLine[]> {
   return request<TableReadLine[]>(`/sources/${sourceId}/table-read`)
 }
 
-// Update a single point's title/summary (◈OUI-34 block editor)
-export function updatePoint(pointId: string, patch: { title?: string; summary?: string }) {
+// Update a single point's title/summary/prose (◈OUI-34 block editor)
+export function updatePoint(pointId: string, patch: { title?: string; summary?: string; prose?: string }) {
   return request<ScopePoint>(`/points/${pointId}`, {
     method: 'PUT',
     body: JSON.stringify(patch),
@@ -724,6 +749,25 @@ export function createPoint(sourceId: string, opts: {
 // Delete a point (◈OUI-34 block editor)
 export function deletePoint(pointId: string) {
   return request<{ deleted: string }>(`/points/${pointId}`, { method: 'DELETE' })
+}
+
+// Script View — GP2/GP3 grain points ordered by ordinal for flat prose editor
+export interface ScriptBeat {
+  id: string
+  parentId: string | null
+  pointClass: 'coarse' | 'grain'
+  pointType: string | null
+  grainLevel: number | null
+  title: string | null
+  summary: string | null
+  prose: string | null
+  ordinal: number | null
+  breadcrumb: string | null
+  entityPresence?: Array<{ entityId: string; name: string; entityType: string }>
+}
+
+export function getScriptView(sourceId: string) {
+  return request<ScriptBeat[]>(`/sources/${sourceId}/script-view`)
 }
 
 // Summarize scope — parallel Grok summarization for visible points
@@ -806,6 +850,26 @@ export function getEntityVoiceStatus(entityId: string): Promise<EntityVoiceStatu
 export function generateEntityVoice(entityId: string): Promise<{ voiceId: string }> {
   return request<{ voiceId: string }>(`/entities/${entityId}/generate-voice`, {
     method: 'POST',
+  })
+}
+
+export function updateEntity(
+  entityId: string,
+  data: { entityType?: string; name?: string; isNoise?: boolean },
+) {
+  return request<Entity>(`/entities/${entityId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateEntityFields(
+  entityId: string,
+  fields: Record<string, string | null>,
+) {
+  return request<Record<string, string>>(`/entities/${entityId}/fields`, {
+    method: 'PATCH',
+    body: JSON.stringify(fields),
   })
 }
 
@@ -945,4 +1009,74 @@ export function getChatContext(pointId: string, sourceId: string) {
     entities: Array<{ id: string; name: string; entityType: string }>
     narratives: Array<{ id: string; name: string; description: string | null }>
   }>(`/chat/context/${pointId}?sourceId=${encodeURIComponent(sourceId)}`)
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Morpheus LLM Writer — 4 generation strategies + context preview
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export interface MorpheusOutlineItem {
+  summary: string
+  order: number
+}
+
+export interface MorpheusGP2Result {
+  prose: string
+  summary: string
+}
+
+export interface MorpheusAncestor {
+  id: string
+  title: string | null
+  summary: string | null
+  prose: string | null
+  pointClass: 'coarse' | 'grain'
+  coarseLevel: number | null
+  grainLevel: number | null
+  parentId: string | null
+  sourceId: string
+  ordinal: number | null
+}
+
+export interface MorpheusContext {
+  point: MorpheusAncestor | null
+  ancestors: MorpheusAncestor[]
+  worldXml: string
+}
+
+/** POST /morpheus/generate/cp2-outline — generates arc outlines from CP3 + world context */
+export function morpheusGenerateCP2Outline(sourceId: string) {
+  return request<{ outlines: MorpheusOutlineItem[] }>('/morpheus/generate/cp2-outline', {
+    method: 'POST',
+    body: JSON.stringify({ sourceId }),
+  })
+}
+
+/** POST /morpheus/generate/cp1-sequential — sequential episode outlines under a CP2 point */
+export function morpheusGenerateCP1Sequential(cp2PointId: string) {
+  return request<{ outlines: MorpheusOutlineItem[] }>('/morpheus/generate/cp1-sequential', {
+    method: 'POST',
+    body: JSON.stringify({ cp2PointId }),
+  })
+}
+
+/** POST /morpheus/generate/gp1-parallel — parallel scene headings under a CP1 point */
+export function morpheusGenerateGP1Parallel(cp1PointId: string) {
+  return request<{ outlines: MorpheusOutlineItem[] }>('/morpheus/generate/gp1-parallel', {
+    method: 'POST',
+    body: JSON.stringify({ cp1PointId }),
+  })
+}
+
+/** POST /morpheus/generate/gp2-edit — write/edit a GP2 beat with full breadcrumb context */
+export function morpheusGenerateGP2Edit(gp2PointId: string, instruction: string) {
+  return request<MorpheusGP2Result>('/morpheus/generate/gp2-edit', {
+    method: 'POST',
+    body: JSON.stringify({ gp2PointId, instruction }),
+  })
+}
+
+/** GET /morpheus/context/:pointId — preview the full context chain Morpheus will use */
+export function getMorpheusContext(pointId: string) {
+  return request<MorpheusContext>(`/morpheus/context/${pointId}`)
 }

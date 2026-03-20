@@ -35,7 +35,7 @@ export interface ReplicatePrediction {
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const POLL_INTERVAL_MS = 2_500; // 2.5 s between polls
-const TIMEOUT_MS = 5 * 60 * 1_000; // 5-minute hard cap
+const DEFAULT_TIMEOUT_MS = 5 * 60 * 1_000; // 5-minute default hard cap
 
 // ─── Internal helpers ────────────────────────────────────────────────────────
 
@@ -55,8 +55,8 @@ function parseModelArg(model: string): { model: string } | { version: string } {
   const colonIdx = model.lastIndexOf(':');
   if (colonIdx > 0) {
     const maybeVersion = model.slice(colonIdx + 1);
-    // Version hashes are 64-char hex strings
-    if (/^[0-9a-f]{40,}$/i.test(maybeVersion)) {
+    // Version hashes are 64-char hex strings OR v4 UUIDs (8-4-4-4-12)
+    if (/^[0-9a-f]{40,}$/i.test(maybeVersion) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(maybeVersion)) {
       return { version: maybeVersion };
     }
   }
@@ -83,6 +83,7 @@ function normaliseOutput(raw: unknown): string[] | string | null {
 export async function runPrediction(
   model: string,
   input: ReplicateInput,
+  timeoutMs: number = DEFAULT_TIMEOUT_MS,
 ): Promise<ReplicatePrediction> {
   const client = buildClient();
   const modelArg = parseModelArg(model);
@@ -100,15 +101,16 @@ export async function runPrediction(
   }
 
   // ── Poll until terminal state ──────────────────────────────────────────────
-  const deadline = Date.now() + TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
 
   while (true) {
     if (Date.now() > deadline) {
+      const timeoutMin = Math.round(timeoutMs / 60_000);
       return {
         id: prediction.id,
         status: 'failed',
         output: null,
-        error: `Prediction timed out after 5 minutes (id: ${prediction.id})`,
+        error: `Prediction timed out after ${timeoutMin} minutes (id: ${prediction.id})`,
         metrics: null,
       };
     }

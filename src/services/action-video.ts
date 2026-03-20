@@ -13,10 +13,18 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { actionVideos } from '../db/schema.js';
 import { runPrediction } from './replicate-client.js';
+import { uploadVideo } from './image-storage.js';
 
 const DEFAULT_VIDEO_MODEL = 'minimax/video-01';
 
 export type ActionVideo = typeof actionVideos.$inferSelect;
+
+/** Download file from URL and return as Buffer */
+async function downloadBuffer(url: string): Promise<Buffer> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to download from ${url}: ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
+}
 
 /**
  * Create an actionVideo record, run Replicate prediction, and update the record
@@ -73,9 +81,12 @@ export async function generateActionVideo(
       result.metrics?.predict_time != null ? String(result.metrics.predict_time) : null;
 
     if (result.status === 'succeeded' && videoUrl) {
+      // Download from Replicate CDN and re-upload to Supabase for persistence
+      const videoBuffer = await downloadBuffer(videoUrl);
+      const persistentUrl = await uploadVideo(frameComponentId, record.id, videoBuffer);
       const [updated] = await db
         .update(actionVideos)
-        .set({ status: 'complete', videoUrl, durationSec })
+        .set({ status: 'complete', videoUrl: persistentUrl, durationSec })
         .where(eq(actionVideos.id, record.id))
         .returning();
       return updated;

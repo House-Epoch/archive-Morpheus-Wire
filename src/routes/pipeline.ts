@@ -415,6 +415,8 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
 // ─── Debug Routes (no auth — dev only) ───────────────────────────────────────
 
 export async function pipelineDebugRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook('preHandler', authenticate);
+
   // GET /debug/pipeline — all recent pipeline logs across all jobs
   app.get('/debug/pipeline', async (_request, reply) => {
     return reply.send({ success: true, data: getAllRecentLogs() });

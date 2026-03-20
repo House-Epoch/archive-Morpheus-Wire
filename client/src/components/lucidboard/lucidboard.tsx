@@ -206,6 +206,12 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
         e.preventDefault();
         setTimelineZoom(1.0);
 
+      // E — navigate to ScriptView for selected card
+      } else if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault();
+        const selected = lucidboardCards.find((c) => c.id === lucidboardSelectedId);
+        if (selected) onCardClick?.(selected);
+
       // ? — toggle shortcut cheat sheet
       } else if (e.key === '?') {
         e.preventDefault();
@@ -243,6 +249,9 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
     setTimelineZoom,
     undo,
     redo,
+    lucidboardCards,
+    lucidboardSelectedId,
+    onCardClick,
   ]);
 
   // Resizable split between DetailPanel and Timeline
@@ -319,7 +328,12 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
 
       {/* BOTTOM: Timeline strip — resizable */}
       <div className="shrink-0 overflow-hidden" style={{ height: timelineHeight }}>
-        <Timeline config={config} projectId={projectId} sourceId={sourceId} />
+        <Timeline
+          config={config}
+          projectId={projectId}
+          sourceId={sourceId}
+          onCardDoubleClick={(card) => onCardClick?.(card)}
+        />
       </div>
 
       {previewOpen && (
@@ -336,6 +350,7 @@ function LucidboardInner({ projectId, format, sourceId, initialCards, onCardClic
             <h3 className="font-semibold text-white mb-3">Keyboard Shortcuts</h3>
             {[
               ['← / →', 'Navigate beats'],
+              ['E', 'Edit selected beat'],
               ['Space', 'Preview slideshow'],
               ['K', 'Play / Pause'],
               ['J / L', 'Reverse / Forward'],

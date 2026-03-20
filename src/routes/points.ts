@@ -7,7 +7,10 @@ import {
   pointGlyphs,
   frameComponents,
   pointEntityPresence,
+  pointCharacters,
   entities,
+  entityImages,
+  referenceImages,
   narrativeThreads,
   threadPoints,
   sources,
@@ -424,17 +427,52 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ success: false, error: 'Point not found' });
     }
 
-    // Entities from pointEntityPresence
-    const entityList = await db
+    // Entities from pointEntityPresence with tag
+    const baseEntityList = await db
       .select({
         entityId: pointEntityPresence.entityId,
         name: entities.name,
         entityType: pointEntityPresence.entityType,
         role: pointEntityPresence.role,
+        tag: entities.tag,
       })
       .from(pointEntityPresence)
       .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
       .where(eq(pointEntityPresence.pointId, id));
+
+    // Batch-fetch profile images for all entities
+    const entityIds = baseEntityList.map(e => e.entityId);
+    const profileImages: Array<{ entityId: string; imageUrl: string }> = [];
+    if (entityIds.length > 0) {
+      profileImages.push(
+        ...(await db
+          .select({
+            entityId: entityImages.entityId,
+            imageUrl: entityImages.imageUrl,
+          })
+          .from(entityImages)
+          .where(and(inArray(entityImages.entityId, entityIds), eq(entityImages.imageType, 'profile')))
+          .limit(entityIds.length)) // at most one profile per entity
+      );
+    }
+
+    // Build lookup map for profile images (one per entity)
+    const profileImageMap = new Map<string, string>();
+    for (const img of profileImages) {
+      if (!profileImageMap.has(img.entityId)) {
+        profileImageMap.set(img.entityId, img.imageUrl);
+      }
+    }
+
+    // Enrich entities with profileImageUrl
+    const entityList = baseEntityList.map(e => ({
+      entityId: e.entityId,
+      name: e.name,
+      entityType: e.entityType,
+      role: e.role,
+      tag: e.tag,
+      profileImageUrl: profileImageMap.get(e.entityId) ?? null,
+    }));
 
     // Narrative threads that include this point via threadPoints
     const threadRows = await db
@@ -463,6 +501,85 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
         threads: threadRows,
       },
     });
+  });
+
+  // GET /points/:id/references — resolve reference images for build mode
+  // Returns entities with their best reference image URL, checking:
+  //   1. pointEntityPresence (preferred)
+  //   2. pointCharacters (legacy fallback)
+  // For each entity: referenceImages (key ref) → entityImages (profile) → none
+  app.get<{ Params: { id: string } }>('/points/:id/references', async (request, reply) => {
+    const { id } = request.params;
+
+    const [point] = await db
+      .select({ id: points.id, sourceId: points.sourceId })
+      .from(points)
+      .where(eq(points.id, id))
+      .limit(1);
+
+    if (!point) return reply.status(404).send({ success: false, error: 'Point not found' });
+    if (!(await verifySourceAccess(point.sourceId, request.jwtUser.id))) {
+      return reply.status(404).send({ success: false, error: 'Point not found' });
+    }
+
+    // Collect entity IDs from both tables (deduplicated)
+    const presenceRows = await db
+      .select({ entityId: pointEntityPresence.entityId })
+      .from(pointEntityPresence)
+      .where(eq(pointEntityPresence.pointId, id));
+
+    const charRows = await db
+      .select({ entityId: pointCharacters.entityId })
+      .from(pointCharacters)
+      .where(eq(pointCharacters.pointId, id));
+
+    const entityIds = [...new Set([
+      ...presenceRows.map(r => r.entityId),
+      ...charRows.map(r => r.entityId).filter(Boolean),
+    ])] as string[];
+
+    if (entityIds.length === 0) {
+      return reply.send({ success: true, data: [] });
+    }
+
+    // Load entity names and tags
+    const entityRows = await db
+      .select({ id: entities.id, name: entities.name, tag: entities.tag, entityType: entities.entityType })
+      .from(entities)
+      .where(inArray(entities.id, entityIds));
+
+    // Resolve best image for each entity
+    const results = await Promise.all(entityRows.map(async (ent) => {
+      // Priority 1: key reference from referenceImages
+      const [keyRef] = await db
+        .select({ imageUrl: referenceImages.imageUrl })
+        .from(referenceImages)
+        .where(and(
+          eq(referenceImages.entityId, ent.id),
+          eq(referenceImages.context, 'entity_portrait'),
+          eq(referenceImages.isReady, true),
+        ))
+        .limit(1);
+
+      if (keyRef) {
+        return { entityId: ent.id, name: ent.name, tag: ent.tag, entityType: ent.entityType, imageUrl: keyRef.imageUrl, source: 'key_reference' as const };
+      }
+
+      // Priority 2: entityImages (any type)
+      const [entImg] = await db
+        .select({ imageUrl: entityImages.imageUrl })
+        .from(entityImages)
+        .where(eq(entityImages.entityId, ent.id))
+        .limit(1);
+
+      if (entImg) {
+        return { entityId: ent.id, name: ent.name, tag: ent.tag, entityType: ent.entityType, imageUrl: entImg.imageUrl, source: 'entity_image' as const };
+      }
+
+      return { entityId: ent.id, name: ent.name, tag: ent.tag, entityType: ent.entityType, imageUrl: null, source: 'none' as const };
+    }));
+
+    return reply.send({ success: true, data: results });
   });
 
   // POST /sources/:id/points
@@ -733,6 +850,83 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
 
       return reply.send({ success: true, data: enriched });
     }
+  );
+
+  // GET /sources/:id/script-view — GP2/GP3 points ordered by position for Script View editor
+  app.get<{ Params: { id: string } }>(
+    '/sources/:id/script-view',
+    { preHandler: [authenticate] },
+    async (request, reply) => {
+      const sourceId = request.params.id;
+
+      if (!(await verifySourceAccess(sourceId, request.jwtUser.id))) {
+        return reply.status(404).send({ success: false, error: 'Source not found' });
+      }
+
+      // Fetch all GP2 (beats) and GP3 (frames) for this source, ordered by ordinal
+      const scriptPoints = await db
+        .select({
+          id: points.id,
+          parentId: points.parentId,
+          pointClass: points.pointClass,
+          pointType: points.pointType,
+          grainLevel: points.grainLevel,
+          title: points.title,
+          summary: points.summary,
+          prose: points.prose,
+          ordinal: points.ordinal,
+          breadcrumb: points.breadcrumb,
+          locationId: points.locationId,
+        })
+        .from(points)
+        .where(
+          and(
+            eq(points.sourceId, sourceId),
+            eq(points.pointClass, 'grain'),
+            isNotNull(points.grainLevel),
+          ),
+        )
+        .orderBy(asc(points.ordinal));
+
+      // Include GP1 (scene headers), GP2 (beats), and GP3 (frames)
+      const gp1gp2gp3 = scriptPoints.filter(
+        (p) => p.grainLevel === 1 || p.grainLevel === 2 || p.grainLevel === 3,
+      );
+
+      // Batch-fetch entity presence for all returned points
+      const allIds = gp1gp2gp3.map((p) => p.id);
+      let presenceRows: Array<{ pointId: string; entityId: string; name: string; entityType: string }> = [];
+      if (allIds.length > 0) {
+        presenceRows = await db
+          .select({
+            pointId: pointEntityPresence.pointId,
+            entityId: pointEntityPresence.entityId,
+            name: entities.name,
+            entityType: pointEntityPresence.entityType,
+          })
+          .from(pointEntityPresence)
+          .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
+          .where(inArray(pointEntityPresence.pointId, allIds));
+      }
+
+      const presenceByPoint = new Map<string, Map<string, typeof presenceRows[0]>>();
+      for (const row of presenceRows) {
+        let m = presenceByPoint.get(row.pointId);
+        if (!m) { m = new Map(); presenceByPoint.set(row.pointId, m); }
+        if (!m.has(row.entityId)) m.set(row.entityId, row);
+      }
+
+      const data = gp1gp2gp3.map((pt) => ({
+        ...pt,
+        entityPresence: [...(presenceByPoint.get(pt.id)?.values() ?? [])].map((r) => ({
+          entityId: r.entityId,
+          name: r.name,
+          entityType: r.entityType,
+        })),
+      }));
+
+      return reply.send({ success: true, data });
+    },
   );
 
   // POST /sources/:id/summarize-scope — parallel Grok summarization for a set of points

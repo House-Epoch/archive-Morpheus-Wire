@@ -12,6 +12,7 @@ import { db } from '../db/index.js';
 import { beatShots, sources, projects, points } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
 import { generateBeatShot, getBeatShot, deleteBeatShot } from '../services/beat-shot.js';
+import { analyzeGeneratedImage } from '../services/image-qa.js';
 import { runPromptTest, type PromptTestParams } from '../services/prompt-test-harness.js';
 
 /** Verify the source belongs to the authenticated user. */
@@ -106,6 +107,52 @@ export async function beatShotRoutes(app: FastifyInstance): Promise<void> {
 
       await deleteBeatShot(row.id);
       return reply.send({ success: true });
+    },
+  );
+
+  // ── POST /beat-shots/:id/analyze — on-demand QA analysis ────────────────
+  app.post<{ Params: { id: string } }>(
+    '/beat-shots/:id/analyze',
+    async (request, reply) => {
+      const [shot] = await db
+        .select()
+        .from(beatShots)
+        .where(eq(beatShots.id, request.params.id))
+        .limit(1);
+
+      if (!shot) {
+        return reply.status(404).send({ success: false, error: 'Beat shot not found' });
+      }
+
+      if (!(await verifySourceOwnership(shot.sourceId, request.jwtUser.id))) {
+        return reply.status(403).send({ success: false, error: 'Access denied' });
+      }
+
+      if (!shot.imageUrl) {
+        return reply.status(400).send({ success: false, error: 'Beat shot has no image to analyze' });
+      }
+
+      try {
+        const qaResult = await analyzeGeneratedImage({
+          imageUrl: shot.imageUrl,
+          prompt: shot.prompt ?? '',
+          beatShotId: shot.id,
+          model: shot.modelId ?? 'unknown',
+        });
+
+        await db
+          .update(beatShots)
+          .set({ qaResult })
+          .where(eq(beatShots.id, shot.id));
+
+        return reply.send({ success: true, data: qaResult });
+      } catch (err) {
+        request.log.error(err, 'QA analysis failed');
+        return reply.status(500).send({
+          success: false,
+          error: err instanceof Error ? err.message : 'Analysis failed',
+        });
+      }
     },
   );
 

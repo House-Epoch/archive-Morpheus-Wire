@@ -287,12 +287,17 @@ export function scoreBehavior(candidate: EntityCandidate, hints?: BehaviorHints)
   if (hints.headerPresence > 0) score -= 0.3;  // in INT./EXT. → location
 
   // Absence of character evidence: if hints were scanned but entity shows NO
-  // dialogue and NO action — it behaves like noise or a descriptor.
-  // Passive context is excluded (locations are passive too).
-  // Single possessive links (e.g. "Japanese culture") are not character evidence.
+  // dialogue and NO action — it may be noise, but could also be a character
+  // referenced by others (e.g. "Find Petey", "Tell the Earl").
+  // Apply a softer penalty so mentioned-by-others characters aren't killed.
   const totalActivity = hints.dialogueCount + hints.actionSubject;
   if (totalActivity === 0 && hints.headerPresence === 0) {
-    score -= 0.35; // no behavioral evidence at all → penalize character assumption
+    // If entity has possessive links it's at least referenced as owning things
+    if (hints.possessiveLinks > 0) {
+      score -= 0.1; // mild penalty — still referenced possessively
+    } else {
+      score -= 0.2; // moderate penalty (was -0.35) — preserve borderline characters
+    }
   }
 
   void candidate;
@@ -540,7 +545,7 @@ function deduceType(
     };
   }
 
-  // Fallback — if behavior is negative, don't assume character
+  // Fallback — if behavior is clearly negative, likely not a character
   if (behavior < -0.1) {
     return {
       type: "noise",
@@ -549,10 +554,20 @@ function deduceType(
     };
   }
 
+  // Moderate mention count (5+) — preserve as character with low confidence
+  // rather than discarding. These are often referenced-by-others characters.
+  if (mentionCount >= 5) {
+    return {
+      type: "character",
+      confidence: 0.55,
+      reasoning: `No strong signals but ${mentionCount} mentions — likely character`,
+    };
+  }
+
   if (highMention) {
     return {
       type: "character",
-      confidence: 0.4,
+      confidence: 0.6,
       reasoning: `No strong signals but ${mentionCount} mentions — assume character`,
     };
   }

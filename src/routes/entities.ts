@@ -66,16 +66,20 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       .where(and(eq(entities.sourceId, sourceId), eq(entities.isNoise, false)))
       .orderBy(entities.name);
 
-    // Attach images to each entity
-    const entitiesWithImages = await Promise.all(
-      sourceEntities.map(async (entity) => {
-        const images = await db
-          .select()
-          .from(entityImages)
-          .where(eq(entityImages.entityId, entity.id));
-        return { ...entity, images };
-      }),
-    );
+    // Batch-load all entity images in a single query, then map to entities
+    const entityIds = sourceEntities.map((e) => e.id);
+    const allImages = entityIds.length > 0
+      ? await db.select().from(entityImages).where(inArray(entityImages.entityId, entityIds))
+      : [];
+    const imagesByEntity = new Map<string, typeof allImages>();
+    for (const img of allImages) {
+      if (!imagesByEntity.has(img.entityId)) imagesByEntity.set(img.entityId, []);
+      imagesByEntity.get(img.entityId)!.push(img);
+    }
+    const entitiesWithImages = sourceEntities.map((entity) => ({
+      ...entity,
+      images: imagesByEntity.get(entity.id) ?? [],
+    }));
 
     return reply.send({ success: true, data: entitiesWithImages });
   });
@@ -178,6 +182,61 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       .returning();
 
     return reply.send({ success: true, data: updated });
+  });
+
+  // PATCH /entities/:id/fields — upsert individual entity fields
+  app.patch<{ Params: { id: string } }>('/entities/:id/fields', async (request, reply) => {
+    const { id } = request.params;
+
+    const [entity] = await db.select().from(entities).where(eq(entities.id, id)).limit(1);
+    if (!entity) return reply.status(404).send({ success: false, error: 'Entity not found' });
+    if (!(await verifySourceAccess(entity.sourceId, request.jwtUser.id))) {
+      return reply.status(404).send({ success: false, error: 'Entity not found' });
+    }
+
+    const schema = z.record(z.string().max(255), z.string().nullable());
+    const parsed = schema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ success: false, error: 'Body must be a Record<string (max 255 chars), string | null>' });
+    }
+
+    for (const [fieldName, fieldValue] of Object.entries(parsed.data)) {
+      if (fieldValue === null || fieldValue === '') {
+        // Delete the field
+        await db.delete(entityFields).where(
+          and(eq(entityFields.entityId, id), eq(entityFields.fieldName, fieldName)),
+        );
+      } else {
+        // Upsert
+        const [existing] = await db
+          .select({ id: entityFields.id })
+          .from(entityFields)
+          .where(and(eq(entityFields.entityId, id), eq(entityFields.fieldName, fieldName)))
+          .limit(1);
+
+        if (existing) {
+          await db
+            .update(entityFields)
+            .set({ fieldValue: fieldValue.slice(0, 5000) })
+            .where(eq(entityFields.id, existing.id));
+        } else {
+          await db.insert(entityFields).values({
+            entityId: id,
+            fieldName,
+            fieldValue: fieldValue.slice(0, 5000),
+          });
+        }
+      }
+    }
+
+    // Return updated fields
+    const allFields = await db.select().from(entityFields).where(eq(entityFields.entityId, id));
+    const fieldsRecord: Record<string, string> = {};
+    for (const f of allFields) {
+      if (f.fieldName && f.fieldValue) fieldsRecord[f.fieldName] = f.fieldValue;
+    }
+
+    return reply.send({ success: true, data: fieldsRecord });
   });
 
   // GET /entities/:id/points — all points where this entity has presence tags

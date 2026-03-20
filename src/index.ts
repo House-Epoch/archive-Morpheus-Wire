@@ -30,6 +30,8 @@ import { newsRoutes } from './routes/news.js';
 import { dialogueRoutes } from './routes/dialogue.js';
 import { chatRoutes } from './routes/chat.js';
 import { boardRoutes } from './routes/boards.js';
+import { agentContextRoutes } from './routes/agent-context.js';
+import { morpheusRoutes } from './routes/morpheus.js';
 import { startWorkers, shutdownWorkers } from './jobs/queue.js';
 import { startBoardWorker, shutdownBoardWorker } from './jobs/board-worker.js';
 import { ensureBuckets } from './services/image-storage.js';
@@ -55,6 +57,7 @@ async function main() {
   await runMigrations();
 
   const app = Fastify({
+    bodyLimit: 50 * 1024 * 1024, // 50 MB — large scripts sent as JSON
     logger: {
       level: process.env.LOG_LEVEL || 'info',
       transport:
@@ -66,9 +69,17 @@ async function main() {
 
   // --- Plugins ---
 
-  const allowedOrigins = process.env.FRONTEND_URL
-    ? process.env.FRONTEND_URL.split(',').map((u) => u.trim())
-    : true; // allow all in dev when FRONTEND_URL is not set
+  const isProduction = process.env.NODE_ENV === 'production';
+  let allowedOrigins: string[] | boolean;
+
+  if (process.env.FRONTEND_URL) {
+    allowedOrigins = process.env.FRONTEND_URL.split(',').map((u) => u.trim());
+  } else if (isProduction) {
+    app.log.warn('FRONTEND_URL is not set in production — CORS will block all cross-origin requests');
+    allowedOrigins = false;
+  } else {
+    allowedOrigins = true; // allow all origins in development
+  }
 
   await app.register(cors, {
     origin: allowedOrigins,
@@ -118,6 +129,8 @@ async function main() {
   await app.register(dialogueRoutes);
 await app.register(chatRoutes);
   await app.register(boardRoutes);
+  await app.register(agentContextRoutes);
+  await app.register(morpheusRoutes);
 
   // --- Agent test routes (dev/test only) ---
   if (process.env.NODE_ENV !== 'production') {

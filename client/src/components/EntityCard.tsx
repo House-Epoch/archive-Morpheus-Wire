@@ -31,6 +31,12 @@ export default function EntityCard({ entity }: { entity: Entity }) {
               <span className={`text-xs px-2 py-0.5 rounded-full bg-[#1a1a1a] ${config.color}`}>
                 {entity.entityType}
               </span>
+              {entity.fields?.age && (
+                <span className="text-xs text-gray-500">{entity.fields.age}</span>
+              )}
+              {entity.fields?.gender && (
+                <span className="text-xs text-gray-500">{entity.fields.gender}</span>
+              )}
               <span className="text-xs text-gray-600">
                 {entity.mentionCount} mention{entity.mentionCount !== 1 ? 's' : ''}
               </span>

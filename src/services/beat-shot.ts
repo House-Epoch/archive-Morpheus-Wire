@@ -13,6 +13,7 @@ import { db } from '../db/index.js';
 import { beatShots } from '../db/schema.js';
 import { runPrediction } from './replicate-client.js';
 import { buildBeatShotPrompt, type BuildPromptParams } from './prompt-builder.js';
+// analyzeGeneratedImage is now called on-demand via the /beat-shots/:id/analyze route
 import { analyzeGeneratedImage } from './image-qa.js';
 
 const DEFAULT_MODEL = 'black-forest-labs/flux-schnell';
@@ -87,32 +88,8 @@ export async function generateBeatShot(
         .where(eq(beatShots.id, record.id))
         .returning();
 
-      // Non-blocking QA pass — runs after the record is already marked complete.
-      // A QA failure never fails the beat shot; it only enriches the record.
-      try {
-        const qaResult = await analyzeGeneratedImage({
-          imageUrl,
-          prompt: finalPrompt,
-          beatShotId: record.id,
-          model: modelId,
-        });
-
-        await db
-          .update(beatShots)
-          .set({ qaResult })
-          .where(eq(beatShots.id, record.id));
-
-        // Return the fully-enriched record with QA data attached
-        const [withQa] = await db
-          .select()
-          .from(beatShots)
-          .where(eq(beatShots.id, record.id));
-        return withQa;
-      } catch (qaErr) {
-        console.error(`[beat-shot] QA analysis failed for beat shot ${record.id}:`, qaErr);
-        // Return the already-complete record without QA data
-        return updated;
-      }
+      // QA analysis is now triggered on-demand via POST /beat-shots/:id/analyze
+      return updated;
     }
 
     const [updated] = await db

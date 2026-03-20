@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { supabase } from './supabase.js';
 
-const BUCKETS = ['entity-images', 'project-covers', 'generated', 'legends', 'dialogue-audio'] as const;
+const BUCKETS = ['entity-images', 'project-covers', 'generated', 'legends', 'dialogue-audio', 'action-videos'] as const;
 type BucketName = (typeof BUCKETS)[number];
 
 const MIME_TO_EXT: Record<string, string> = {
@@ -37,7 +37,7 @@ export async function uploadEntityImage(
   const path = `${entityId}/${uuidv4()}${ext}`;
   const { error } = await supabase.storage
     .from('entity-images')
-    .upload(path, file, { contentType: mimeType, upsert: false });
+    .upload(path, file, { contentType: mimeType, upsert: true });
   if (error) throw new Error(`Entity image upload failed: ${error.message}`);
   return getImageUrl('entity-images', path);
 }
@@ -69,6 +69,21 @@ export async function uploadGeneratedImage(
     .upload(path, file, { contentType: 'image/png', upsert: false });
   if (error) throw new Error(`Generated image upload failed: ${error.message}`);
   return getImageUrl('generated', path);
+}
+
+/** Upload a generated video. Returns public URL. */
+export async function uploadVideo(
+  sourceId: string,
+  pointId: string,
+  file: Buffer,
+  ext: string = '.mp4',
+): Promise<string> {
+  const path = `${sourceId}/${pointId}/${uuidv4()}${ext}`;
+  const { error } = await supabase.storage
+    .from('action-videos')
+    .upload(path, file, { contentType: 'video/mp4', upsert: false });
+  if (error) throw new Error(`Video upload failed: ${error.message}`);
+  return getImageUrl('action-videos', path);
 }
 
 /** Upload a reference image (entity portrait, scene frame, or standalone). Returns public URL.

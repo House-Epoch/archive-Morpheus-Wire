@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { eq, and, asc } from 'drizzle-orm';
+import { eq, and, asc, inArray } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
   narrativeThreads,
@@ -7,6 +7,8 @@ import {
   points,
   sources,
   projects,
+  pointEntityPresence,
+  entities,
 } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
 import type { ThreadTrack, ChronographDataPoint, ChronographResponse, CP2Container } from '../types/index.js';
@@ -87,6 +89,58 @@ export async function chronographRoutes(app: FastifyInstance): Promise<void> {
         isMainPlot: thread.isMainPlot ?? false,
       });
     }
+
+    // Enrich dataPoints with entity data and summaries
+    // Collect all unique pointIds from all dataPoints
+    const allPointIds = Array.from(
+      new Set(threadTracks.flatMap((track) => track.dataPoints.map((dp) => dp.pointId)))
+    );
+
+    // Batch query entity presence data
+    const entityPresenceRows = allPointIds.length > 0
+      ? await db
+          .select({
+            pointId: pointEntityPresence.pointId,
+            entityName: entities.name,
+            entityType: pointEntityPresence.entityType,
+          })
+          .from(pointEntityPresence)
+          .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
+          .where(inArray(pointEntityPresence.pointId, allPointIds))
+      : [];
+
+    // Batch query point summaries
+    const pointSummaryRows = allPointIds.length > 0
+      ? await db
+          .select({
+            id: points.id,
+            summary: points.summary,
+          })
+          .from(points)
+          .where(inArray(points.id, allPointIds))
+      : [];
+
+    // Build lookup maps
+    const entityMap = new Map<string, string[]>();
+    entityPresenceRows.forEach((row) => {
+      if (!entityMap.has(row.pointId)) {
+        entityMap.set(row.pointId, []);
+      }
+      entityMap.get(row.pointId)!.push(row.entityName);
+    });
+
+    const summaryMap = new Map<string, string | null>();
+    pointSummaryRows.forEach((row) => {
+      summaryMap.set(row.id, row.summary);
+    });
+
+    // Enrich threadTracks with entity names and summary
+    threadTracks.forEach((track) => {
+      track.dataPoints.forEach((dp) => {
+        dp.entityNames = entityMap.get(dp.pointId) ?? [];
+        dp.summary = summaryMap.get(dp.pointId) ?? undefined;
+      });
+    });
 
     // Count total points for the source
     const allPoints = await db

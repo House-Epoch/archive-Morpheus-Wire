@@ -229,6 +229,7 @@ function extractAversionEdges(graph: EntityGraph, scenes: SceneFrame[], chars: s
 export function buildGraph(
   scenes: SceneFrame[],
   dialogueLines?: DialogueLine[],
+  entityMetadata?: Record<string, { age?: string; gender?: string; summary?: string }>,
 ): EntityGraph {
   const graph: EntityGraph = {
     nodes: {},
@@ -268,6 +269,7 @@ export function buildGraph(
       sceneCount: charScenes[char] ?? 0,
       dialogueCount: charDialogue[char] ?? 0,
       importance: 0,
+      metadata: entityMetadata?.[char],
     };
   }
 

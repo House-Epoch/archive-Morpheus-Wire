@@ -21,6 +21,7 @@ import {
 } from '../db/schema.js';
 import { set_media_type } from '../context_engine/glyphs/auto-prompter.js';
 import { PROMPT_SUFFIX } from '../context_engine/glyphs/library.js';
+import { inferMood, inferShotType } from './prompt-utils.js';
 
 // ═══════════════════════════════════════════════════════════════════════
 // PUBLIC INTERFACE
@@ -100,24 +101,6 @@ function parseHeading(heading: string): { intExt: string; location: string; time
   return { intExt, location, timeOfDay };
 }
 
-/** Infer mood from text content. */
-function inferMood(text: string): string {
-  const lower = text.toLowerCase();
-  const MOOD_MAP: Array<[string, string]> = [
-    ['joyful', 'joyful'], ['happy', 'joyful'], ['laugh', 'joyful'], ['celebrate', 'joyful'],
-    ['tense', 'tense'], ['nervous', 'tense'], ['anxious', 'tense'],
-    ['grim', 'grim'], ['dark', 'grim'], ['bleak', 'grim'],
-    ['calm', 'calm'], ['quiet', 'calm'], ['peaceful', 'calm'],
-    ['mysterious', 'mysterious'], ['eerie', 'mysterious'],
-    ['melancholic', 'melancholic'], ['sad', 'melancholic'], ['grief', 'melancholic'],
-    ['epic', 'epic'], ['grand', 'epic'],
-  ];
-  for (const [keyword, mood] of MOOD_MAP) {
-    if (lower.includes(keyword)) return mood;
-  }
-  return 'dramatic';
-}
-
 /** Build a short appearance description from entity field map. */
 function buildEntityDescription(name: string, fields: Record<string, string>): string {
   const parts: string[] = [name];
@@ -136,14 +119,6 @@ function buildEntityDescription(name: string, fields: Record<string, string>): s
   if (appearance) parts.push(appearance.slice(0, 120));
 
   return parts.join(', ');
-}
-
-/** Infer shot type from character count and dialogue presence. */
-function inferShotType(numChars: number, hasDialogue: boolean): string {
-  if (numChars === 0) return 'wide establishing shot';
-  if (hasDialogue && numChars <= 2) return 'medium close-up shot';
-  if (numChars > 3) return 'wide shot showing group';
-  return 'medium shot';
 }
 
 /** Parse composition signals from frame components (signals type). */

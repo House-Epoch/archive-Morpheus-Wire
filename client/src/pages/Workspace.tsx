@@ -70,12 +70,13 @@ import {
   type ScopePoint,
   type Project,
   type ProjectType,
-  type PointDetail,
   type ExtractedEntity,
   // type EntityImage,
   uploadEntityImage,
   generateEntityPortrait,
   enrichEntity,
+  updateEntity,
+  updateEntityFields,
   getEntityVoiceStatus,
   generateEntityVoice,
   updateEntityVoiceDescription,
@@ -101,6 +102,7 @@ import { FORMAT_CONFIGS } from '../lib/lucidboard-types'
 import type { TimelineCard } from '../lib/lucidboard-types'
 
 import EntityProfileModal from '../components/EntityProfileModal'
+import ScriptView from '../components/ScriptView'
 import SystemMessenger from '../components/SystemMessenger'
 import { getUnseenChanges } from '../lib/changelog'
 import { logger } from '../lib/logger'
@@ -183,7 +185,7 @@ export default function Workspace() {
 
   // Layout state — persisted across refresh via sessionStorage
   const SIDEBAR_VIEWS: SidebarView[] = ['world', 'writer', 'boards']
-  const CENTER_TABS: CenterTab[] = ['scripts', 'chronograph', 'table-read', 'board']
+  const CENTER_TABS: CenterTab[] = ['chronograph', 'scripts', 'table-read', 'board']
   const WORLD_SUBTABS: WorldSubTab[] = ['world', 'characters', 'locations', 'factions', 'props', 'technology', 'events', 'flora', 'clocks']
 
   const readStorage = <T extends string>(key: string, valid: T[], fallback: T): T => {
@@ -195,16 +197,17 @@ export default function Workspace() {
     readStorage(`ws-${id}-sidebar`, SIDEBAR_VIEWS, 'world')
   )
   const [centerTab, setCenterTab] = useState<CenterTab>(() =>
-    readStorage(`ws-${id}-center`, CENTER_TABS, 'scripts')
+    readStorage(`ws-${id}-center`, CENTER_TABS, 'chronograph')
   )
   const [worldSubTab, setWorldSubTab] = useState<WorldSubTab>(() =>
     readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world')
   )
+  const [scriptFocusBeatId, setScriptFocusBeatId] = useState<string | undefined>()
 
   // Restore tabs when navigating between projects (id changes without remount)
   useEffect(() => {
     setSidebarView(readStorage(`ws-${id}-sidebar`, SIDEBAR_VIEWS, 'world'))
-    setCenterTab(readStorage(`ws-${id}-center`, CENTER_TABS, 'scripts'))
+    setCenterTab(readStorage(`ws-${id}-center`, CENTER_TABS, 'chronograph'))
     setWorldSubTab(readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world'))
   }, [id])
 
@@ -321,10 +324,12 @@ export default function Workspace() {
     }
   }, [sidebarView, sources])
 
-  // Auto-switch to Board tab when Boards sidebar nav is selected
+  // Auto-switch center tab when sidebar nav changes
   useEffect(() => {
     if (sidebarView === 'boards') {
       setCenterTab('board')
+    } else if (sidebarView === 'writer' && centerTab === 'board') {
+      setCenterTab('scripts')
     }
   }, [sidebarView])
 
@@ -445,15 +450,30 @@ export default function Workspace() {
     setRegeneratingPortraits(true)
     try {
       const result = await regenerateProjectPortraits(id)
-      console.log('Portrait regeneration:', result)
+      console.log('Portrait regeneration kicked off:', result)
       setStyleJustChanged(false)
-      // Reload entities so new portraits appear in list and detail views
-      if (sources[0]?.id) await loadEntities(sources[0].id)
+
+      // Backend runs generation in background — poll entities to pick up new images
+      const sourceId = sources[0]?.id
+      if (sourceId && result.total > 0) {
+        let polls = 0
+        const maxPolls = result.total * 3 // ~3 polls per entity
+        const interval = setInterval(async () => {
+          polls++
+          try {
+            await loadEntities(sourceId)
+          } catch { /* ignore */ }
+          if (polls >= maxPolls) {
+            clearInterval(interval)
+            setRegeneratingPortraits(false)
+          }
+        }, 8000) // poll every 8 seconds
+        return // keep regeneratingPortraits=true until polling finishes
+      }
     } catch (err) {
       console.error('Portrait regeneration failed:', err)
-    } finally {
-      setRegeneratingPortraits(false)
     }
+    setRegeneratingPortraits(false)
   }
 
   const [regeneratingPortraits, setRegeneratingPortraits] = useState(false)
@@ -472,10 +492,6 @@ export default function Workspace() {
 
   function drillIntoBeats(point: ScopePoint) {
     setScope((prev) => ({ level: 'beats', cp2Point: prev.cp2Point, cp1Point: prev.cp1Point, scenePoint: point }))
-  }
-
-  function drillIntoProse(point: ScopePoint) {
-    setScope((prev) => ({ level: 'prose', cp2Point: prev.cp2Point, cp1Point: prev.cp1Point, scenePoint: prev.scenePoint, beatPoint: point }))
   }
 
   function backToCP3() {
@@ -1000,7 +1016,8 @@ export default function Workspace() {
             />
           ) : (
             <>
-              {/* Center tabs */}
+              {/* Center tabs — hidden when in Boards view */}
+              {centerTab !== 'board' && (
               <div className="flex items-center justify-between px-6 py-3 border-b border-[#1a1a1a] shrink-0">
                 <div className="flex items-center gap-6">
                   {centerTabs.map((t, i) => (
@@ -1059,6 +1076,7 @@ export default function Workspace() {
                   )}
                 </div>
               </div>
+              )}
 
               {/* Scope breadcrumb — hidden on board tab */}
               {centerTab !== 'board' && <div className="px-6 py-2 border-b border-[#1a1a1a] shrink-0">
@@ -1111,28 +1129,45 @@ export default function Workspace() {
                       sourceId={sources[0]?.id}
                       format={['comic_book'].includes(project?.projectType ?? '') ? 'comic' : 'storyboard'}
                       initialCards={boardCards}
-                      onCardClick={(card) => {
-                        // Navigate to the beat in Script View
+                      onCardClick={async (card) => {
+                        // Resolve beat → scene (GP1) → CP1, then navigate to ScriptView
+                        try {
+                          const beatPt = await getPointDetail(card.pointId)
+                          // beatPt.parentId = GP1 scene
+                          if (beatPt.parentId) {
+                            const scenePt = await getPointDetail(beatPt.parentId)
+                            // scenePt.parentId = CP1
+                            if (scenePt.parentId) {
+                              const cp1Pt = await getPointDetail(scenePt.parentId)
+                              setScope((prev) => ({
+                                ...prev,
+                                level: 'scenes',
+                                cp1Point: {
+                                  id: cp1Pt.id,
+                                  title: cp1Pt.title ?? null,
+                                  summary: cp1Pt.summary ?? null,
+                                  prose: cp1Pt.prose ?? null,
+                                  ordinal: cp1Pt.ordinal ?? null,
+                                  coarseLevel: cp1Pt.coarseLevel ?? null,
+                                  grainLevel: cp1Pt.grainLevel ?? null,
+                                  parentId: cp1Pt.parentId ?? null,
+                                  pointClass: cp1Pt.pointClass,
+                                  pointType: cp1Pt.pointType ?? null,
+                                  breadcrumb: cp1Pt.breadcrumb ?? null,
+                                },
+                              }))
+                            } else {
+                              setScope((prev) => ({ ...prev, level: 'scenes' }))
+                            }
+                          } else {
+                            setScope((prev) => ({ ...prev, level: 'scenes' }))
+                          }
+                        } catch {
+                          setScope((prev) => ({ ...prev, level: 'scenes' }))
+                        }
+                        setScriptFocusBeatId(card.pointId)
                         setCenterTab('scripts')
                         setSidebarView('writer')
-                        // Drill down to prose level for this beat
-                        setScope((prev) => ({
-                          ...prev,
-                          level: 'prose',
-                          beatPoint: {
-                            id: card.pointId,
-                            title: card.label,
-                            summary: null,
-                            prose: card.beat ?? null,
-                            ordinal: null,
-                            coarseLevel: null,
-                            grainLevel: 2,
-                            parentId: null,
-                            pointClass: 'grain',
-                            pointType: 'beat',
-                            breadcrumb: null,
-                          },
-                        }))
                       }}
                       onSelectionChange={setSelectedBeatIds}
                     />
@@ -1140,8 +1175,19 @@ export default function Workspace() {
                 </div>
               )}
 
+              {/* ScriptView — full-height, shown when drilled into a CP1 (scenes/beats/prose scope) */}
+              {centerTab === 'scripts' && sources.length > 0 && (scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose') && (
+                <div className="flex-1 overflow-hidden flex flex-col min-h-0">
+                  <ScriptView
+                    sourceId={sources[0]?.id}
+                    cp1PointId={scope.cp1Point?.id}
+                    focusBeatId={scriptFocusBeatId}
+                  />
+                </div>
+              )}
+
               {/* Tab content — scrollable, for non-board tabs */}
-              <div className={`flex-1 overflow-y-auto p-6 ${centerTab === 'board' ? 'hidden' : ''}`}>
+              <div className={`flex-1 overflow-y-auto p-6 ${centerTab === 'board' || (centerTab === 'scripts' && (scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose')) ? 'hidden' : ''}`}>
                 {/* Upload form when no source yet */}
                 {centerTab === 'scripts' && sources.length === 0 && (
                   <SourceUploadForm
@@ -1201,56 +1247,7 @@ export default function Workspace() {
                   />
                 )}
 
-                {/* Level scenes — GP1 scene grid */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'scenes' && (
-                  <SceneGridLevel
-                    points={scopePoints}
-                    loading={loadingScopePoints}
-                    source={sources[0]}
-                    job={job}
-                    setJob={setJob}
-                    handleBootstrap={handleBootstrap}
-                    bootstrapping={bootstrapping}
-                    label={labels.gp1}
-                    onDrillDown={drillIntoBeats}
-                  />
-                )}
-
-                {/* Level beats — GP2 beat grid for selected scene */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'beats' && (
-                  <ScopeGridView
-                    points={scopePoints}
-                    loading={loadingScopePoints}
-                    cardLabel={labels.gp2}
-                    emptyLabel={`No ${labels.gp2.toLowerCase()}s yet`}
-                    onDrillDown={drillIntoProse}
-                    onViewScript={() => drillIntoProse({ id: '__full__', title: null, summary: null, prose: null, ordinal: null, coarseLevel: null, grainLevel: 2, parentId: scope.scenePoint?.id ?? null, pointClass: 'grain', pointType: 'beat', breadcrumb: null })}
-                    sourceId={sources[0]?.id}
-                    parentPointId={scope.scenePoint?.id ?? null}
-                    pointType="beat"
-                    pointClass="grain"
-                    grainLevel={2}
-                    onPointsChange={setScopePoints}
-                  />
-                )}
-
-                {/* Level prose — full prose document view */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'prose' && (
-                  <ProseDocumentView
-                    sourceId={sources[0].id}
-                    scene={scope.scenePoint ?? null}
-                    source={sources[0]}
-                    job={job}
-                    setJob={setJob}
-                    handleBootstrap={handleBootstrap}
-                    handleRerun={handleRerun}
-                    bootstrapping={bootstrapping}
-                    onSourceUpdate={(updated) => {
-                      setSources((prev) => prev.map((s) => s.id === updated.id ? { ...s, ...updated } : s))
-                      loadChronograph(updated.id)
-                    }}
-                  />
-                )}
+                {/* scenes, beats, and prose scope levels are handled by ScriptView above the scrollable div */}
                 {centerTab === 'chronograph' && (
                   <Chronograph
                     threads={threads}
@@ -1281,6 +1278,29 @@ export default function Workspace() {
                               title: pt.title ?? `Point ${pos}`,
                               summary: pt.summary ?? '',
                             })
+                            // If this is a GP1 scene, resolve its CP1 parent and drill into ScriptView
+                            if (pt.pointClass === 'grain' && pt.grainLevel === 1 && pt.parentId) {
+                              getPointDetail(pt.parentId).then((cp1Pt) => {
+                                setScope((prev) => ({
+                                  ...prev,
+                                  level: 'scenes',
+                                  cp1Point: {
+                                    id: cp1Pt.id,
+                                    title: cp1Pt.title ?? null,
+                                    summary: cp1Pt.summary ?? null,
+                                    prose: cp1Pt.prose ?? null,
+                                    ordinal: cp1Pt.ordinal ?? null,
+                                    coarseLevel: cp1Pt.coarseLevel ?? null,
+                                    grainLevel: cp1Pt.grainLevel ?? null,
+                                    parentId: cp1Pt.parentId ?? null,
+                                    pointClass: cp1Pt.pointClass,
+                                    pointType: cp1Pt.pointType ?? null,
+                                    breadcrumb: cp1Pt.breadcrumb ?? null,
+                                  },
+                                }))
+                                setCenterTab('scripts')
+                              }).catch(() => {})
+                            }
                           })
                           .catch(() => setChronoPointSummary(null))
                         setActiveSelection({ type: 'point', pointId: pid, position: pos })
@@ -1306,6 +1326,29 @@ export default function Workspace() {
                           getPointContext(match.id)
                             .then(setActivePointContext)
                             .catch(() => setActivePointContext(null))
+                          // If this is a GP1 scene, resolve its CP1 parent and drill into ScriptView
+                          if (match.grainLevel === 1 && match.parentId) {
+                            getPointDetail(match.parentId).then((cp1Pt) => {
+                              setScope((prev) => ({
+                                ...prev,
+                                level: 'scenes',
+                                cp1Point: {
+                                  id: cp1Pt.id,
+                                  title: cp1Pt.title ?? null,
+                                  summary: cp1Pt.summary ?? null,
+                                  prose: cp1Pt.prose ?? null,
+                                  ordinal: cp1Pt.ordinal ?? null,
+                                  coarseLevel: cp1Pt.coarseLevel ?? null,
+                                  grainLevel: cp1Pt.grainLevel ?? null,
+                                  parentId: cp1Pt.parentId ?? null,
+                                  pointClass: cp1Pt.pointClass,
+                                  pointType: cp1Pt.pointType ?? null,
+                                  breadcrumb: cp1Pt.breadcrumb ?? null,
+                                },
+                              }))
+                              setCenterTab('scripts')
+                            }).catch(() => {})
+                          }
                         } else {
                           setChronoPointSummary(null)
                         }
@@ -1322,8 +1365,8 @@ export default function Workspace() {
           )}
         </main>
 
-        {/* ─── Right Sidebar (writer only) ─── */}
-        {sidebarView === 'writer' && (
+        {/* ─── Right Sidebar (writer + chronograph) ─── */}
+        {(sidebarView === 'writer' || centerTab === 'chronograph') && (
         <aside className="w-[220px] border-l border-[#1a1a1a] p-4 space-y-6 shrink-0 overflow-y-auto">
           {centerTab === 'chronograph' ? (
             <>
@@ -1363,6 +1406,8 @@ export default function Workspace() {
                   const mainPlot = allThreads.filter((t) => t.isMainPlot)
                   const storyNarratives = allThreads.filter((t) => !t.isMainPlot && t.narrativeType === 'story_narrative')
                   const characterArcs = allThreads.filter((t) => !t.isMainPlot && (t.narrativeType === 'character_arc' || !t.narrativeType))
+                  const subplots = allThreads.filter((t) => t.narrativeType === 'subplot' || t.threadType === 'subplot')
+                  const thematicArcs = allThreads.filter((t) => t.narrativeType === 'thematic_arc')
 
                   const renderThread = (t: typeof allThreads[0]) => {
                     const isActive = activeThread === t.name
@@ -1432,6 +1477,18 @@ export default function Workspace() {
                         <div className="space-y-2">
                           <p className="text-[10px] uppercase tracking-wider text-gray-600 px-1">Character Arcs</p>
                           {characterArcs.map(renderThread)}
+                        </div>
+                      )}
+                      {subplots.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-[10px] uppercase tracking-wider text-gray-600 px-1">Subplots</p>
+                          {subplots.map(renderThread)}
+                        </div>
+                      )}
+                      {thematicArcs.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-[10px] uppercase tracking-wider text-gray-600 px-1">Thematic Arcs</p>
+                          {thematicArcs.map(renderThread)}
                         </div>
                       )}
                     </div>
@@ -1507,12 +1564,7 @@ export default function Workspace() {
                     return (
                       <div className="space-y-2">
                         {ctxChars.map((e) => (
-                          <div
-                            key={e.id}
-                            className="px-3 py-2 rounded-lg border border-green-700/50 text-xs font-medium text-green-400 text-center"
-                          >
-                            {e.name}
-                          </div>
+                          <span key={e.id} className="px-3 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-xs font-medium text-orange-300">{e.name}</span>
                         ))}
                       </div>
                     )
@@ -1521,18 +1573,9 @@ export default function Workspace() {
                     const ent = activeEntityContext.entity
                     return (
                       <div className="space-y-2">
-                        <div
-                          className="px-3 py-2 rounded-lg border border-blue-600/60 text-xs font-medium text-blue-400 text-center"
-                        >
-                          {ent.name}
-                        </div>
+                        <span className="px-3 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-xs font-medium text-orange-300">{ent.name}</span>
                         {(entityGroups['character'] || []).filter((e) => e.id !== ent.id).slice(0, 5).map((e) => (
-                          <div
-                            key={e.id}
-                            className="px-3 py-2 rounded-lg border border-green-700/50 text-xs font-medium text-green-400 text-center opacity-50"
-                          >
-                            {e.name}
-                          </div>
+                          <span key={e.id} className="px-3 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-xs font-medium text-orange-300">{e.name}</span>
                         ))}
                       </div>
                     )
@@ -1565,12 +1608,7 @@ export default function Workspace() {
                         </p>
                       )}
                       {chars.slice(0, 6).map((e) => (
-                        <div
-                          key={e.id}
-                          className="px-3 py-2 rounded-lg border border-green-700/50 text-xs font-medium text-green-400 text-center"
-                        >
-                          {e.name}
-                        </div>
+                        <span key={e.id} className="px-3 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-xs font-medium text-orange-300">{e.name}</span>
                       ))}
                     </div>
                   )
@@ -2408,206 +2446,6 @@ function SourceUploadForm({
 }
 
 /* ════════════════════════════════════
-   Prose Document View — Level 3 (full scene script)
-   ════════════════════════════════════ */
-function ProseDocumentView({
-  sourceId,
-  scene,
-  source,
-  job,
-  setJob,
-  handleBootstrap,
-  handleRerun,
-  bootstrapping,
-  onSourceUpdate,
-}: {
-  sourceId: string
-  scene: ScopePoint | null
-  source: Source
-  job: Job | null
-  setJob: (j: Job | null) => void
-  handleBootstrap: () => void
-  handleRerun: (stages: RerunStage[], force?: boolean) => void
-  bootstrapping: boolean
-  onSourceUpdate?: (src: Source) => void
-}) {
-  const [beats, setBeats] = useState<ScopePoint[]>([])
-  const [loading, setLoading] = useState(false)
-  const [showEditor, setShowEditor] = useState(false)
-  const [gp3Points, setGp3Points] = useState<Record<string, ScopePoint[]>>({}) // beatId → gp3 points
-
-  useEffect(() => {
-    if (!scene || scene.id === '__full__') { setBeats([]); return }
-    setLoading(true)
-    getPointsByScope(sourceId, 'grain', 2, scene.id)
-      .then((pts) => setBeats(pts.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))))
-      .catch(() => setBeats([]))
-      .finally(() => setLoading(false))
-  }, [sourceId, scene?.id])
-
-  useEffect(() => {
-    if (beats.length === 0) { setGp3Points({}); return }
-    const load = async () => {
-      const results: Record<string, ScopePoint[]> = {}
-      await Promise.all(beats.map(async (beat) => {
-        try {
-          const pts = await getPointsByScope(sourceId, 'grain', 3, beat.id)
-          if (pts.length > 0) results[beat.id] = pts.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
-        } catch { /* no gp3 for this beat */ }
-      }))
-      setGp3Points(results)
-    }
-    load()
-  }, [sourceId, beats])
-
-  if (showEditor) {
-    return (
-      <div className="flex flex-col h-full gap-3">
-        <button
-          onClick={() => setShowEditor(false)}
-          className="self-start text-xs text-green-400 hover:text-green-300 transition-colors"
-        >
-          ← Back to Script
-        </button>
-        <WriterEditor source={source} onSourceUpdate={onSourceUpdate} />
-      </div>
-    )
-  }
-
-  return (
-    <div className="max-w-3xl mx-auto w-full">
-      {/* Header bar */}
-      <div className="flex items-center justify-between mb-6 pb-4 border-b border-[#1a1a1a]">
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-gray-600 font-mono">{source.name}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          {job && (job.status === 'pending' || job.status === 'running') && (
-            <div className="flex items-center gap-1.5 text-xs text-gray-500">
-              <Loader2 className="w-3 h-3 text-green-400 animate-spin" />
-              <span>{job.stage ?? job.status}</span>
-            </div>
-          )}
-          {job && job.status === 'completed' && (
-            <button onClick={() => setJob(null)} className="text-xs text-green-600 hover:text-green-400 transition-colors">
-              Pipeline done ✓
-            </button>
-          )}
-          {!job && (
-            <button
-              onClick={handleBootstrap}
-              disabled={bootstrapping}
-              className="flex items-center gap-1 px-2.5 py-1 bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 rounded text-xs text-gray-500 hover:text-white transition-colors disabled:opacity-50"
-            >
-              <Play className="w-3 h-3" />
-              Pipeline
-            </button>
-          )}
-          <button
-            onClick={() => setShowEditor(true)}
-            className="flex items-center gap-1 px-2.5 py-1 bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 rounded text-xs text-gray-500 hover:text-white transition-colors"
-          >
-            <Edit3 className="w-3 h-3" />
-            Edit Source
-          </button>
-        </div>
-      </div>
-
-      {/* Scene divider */}
-      {scene && scene.id !== '__full__' && (
-        <div className="my-6 flex items-center gap-4">
-          <div className="flex-1 h-px bg-[#2a2a2a]" />
-          <span className="text-xs text-gray-500 font-mono tracking-widest shrink-0">
-            {'//r ─── Scene '}{scene.ordinal ?? ''}{scene.title ? ` — ${scene.title}` : ' ───────'}
-          </span>
-          <div className="flex-1 h-px bg-[#2a2a2a]" />
-        </div>
-      )}
-
-      {loading && (
-        <div className="flex items-center justify-center py-16">
-          <Loader2 className="w-5 h-5 text-green-400 animate-spin" />
-        </div>
-      )}
-
-      {!loading && beats.length === 0 && (
-        <div className="text-center py-16">
-          <p className="text-gray-600 text-sm">No beats for this scene yet.</p>
-          <p className="text-gray-700 text-xs mt-1">Run the pipeline to extract story structure.</p>
-        </div>
-      )}
-
-      {/* Beats stacked as prose */}
-      {!loading && beats.map((beat) => (
-        <div key={beat.id} className="mb-8">
-          {beat.title && (
-            <p className="text-[11px] text-red-400/60 font-mono mb-2 leading-none">
-              {'[[= '}{beat.title}{' ]]'}
-            </p>
-          )}
-          {beat.summary && (
-            <div className="text-[13px] text-gray-300 leading-7 font-mono">
-              {beat.summary.split('\n').map((line, li) => renderScriptLine(line, li))}
-            </div>
-          )}
-          {!beat.summary && (
-            <p className="text-[13px] text-gray-600 italic font-mono">— no prose yet —</p>
-          )}
-          {/* GP3 derived event points for this beat */}
-          {(gp3Points[beat.id] ?? []).length > 0 && (
-            <div className="mt-3 ml-2 space-y-2">
-              {(gp3Points[beat.id] ?? []).map((gp3) => (
-                <GP3PointCard key={gp3.id} point={gp3} />
-              ))}
-            </div>
-          )}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-/* ════════════════════════════════════
-   GP3 Point Card — derived event point (read-only)
-   ════════════════════════════════════ */
-function GP3PointCard({ point }: { point: ScopePoint }) {
-  const [detail, setDetail] = useState<PointDetail | null>(null)
-
-  useEffect(() => {
-    getPointDetail(point.id).then(setDetail).catch(() => {})
-  }, [point.id])
-
-  return (
-    <div className="border border-amber-900/30 rounded p-3 bg-[#0d0b08]">
-      <div className="flex items-center gap-2 mb-2">
-        <span className="text-[10px] px-1.5 py-0.5 rounded border border-amber-700/50 text-amber-500/80 font-mono uppercase tracking-wide">
-          Derived
-        </span>
-        {point.title && (
-          <span className="text-xs text-gray-500">{point.title}</span>
-        )}
-      </div>
-      {point.summary && (
-        <p className="text-[11px] text-gray-600 italic mb-2 leading-relaxed">{point.summary}</p>
-      )}
-      {detail?.frameComponents && detail.frameComponents.length > 0 && (
-        <div className="space-y-1 border-t border-[#1a1a1a] pt-2 mt-2">
-          {detail.frameComponents
-            .slice()
-            .sort((a, b) => a.ordinal - b.ordinal)
-            .map((fc) => (
-              <div key={fc.id} className="flex gap-2 text-[11px]">
-                <span className="text-amber-700/70 font-mono shrink-0 capitalize">{fc.componentType}:</span>
-                <span className="text-gray-600">{fc.content}</span>
-              </div>
-            ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/* ════════════════════════════════════
    Writer Editor — auto-save + beat gutter + version history
    ════════════════════════════════════ */
 
@@ -3085,6 +2923,9 @@ const CHAR_SECTIONS: { key: string; altKey?: string; label: string }[] = [
 const KNOWN_KEYS = new Set([
   ...CHAR_SECTIONS.flatMap((s) => [s.key, ...(s.altKey ? [s.altKey] : [])]),
   'phycology', // old typo variant
+  'age',
+  'gender',
+  'rawDescription',
 ])
 
 /** Entity state — a snapshot of an entity's fields at a given narrative point/span. */
@@ -3527,16 +3368,17 @@ function EntityDetail({
   const charSections = isCharacter
     ? CHAR_SECTIONS.map((s) => ({
         label: s.label,
+        fieldKey: s.altKey && fields[s.altKey] ? s.altKey : s.key,
         value: fields[s.key] || (s.altKey ? fields[s.altKey] : undefined) || '',
       }))
     : []
 
   const extraSections = Object.entries(fields)
     .filter(([k]) => !KNOWN_KEYS.has(k))
-    .map(([k, v]) => ({ label: k, value: v }))
+    .map(([k, v]) => ({ label: k, fieldKey: k, value: v }))
 
   const nonCharSections = !isCharacter
-    ? Object.entries(fields).map(([k, v]) => ({ label: k, value: v }))
+    ? Object.entries(fields).map(([k, v]) => ({ label: k, fieldKey: k, value: v }))
     : []
 
   const sections = isCharacter ? [...charSections, ...extraSections] : nonCharSections
@@ -3793,9 +3635,12 @@ function EntityDetail({
         {/* Entity header */}
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h2 className="text-2xl font-bold text-white">{entity.name}</h2>
+            <EditableName entityId={entity.id} name={entity.name} onSaved={onRefresh} />
             <p className="text-xs text-gray-500 capitalize mt-1">
-              {entity.entityType} · {entity.mentionCount} mention{entity.mentionCount !== 1 ? 's' : ''}
+              {entity.entityType}
+              {fields.age && <span className="text-gray-400"> · {fields.age}</span>}
+              {fields.gender && <span className="text-gray-400"> · {fields.gender}</span>}
+              {' · '}{entity.mentionCount} mention{entity.mentionCount !== 1 ? 's' : ''}
               {activeState && (
                 <span className="text-purple-400 ml-2">
                   State: {activeState.label}
@@ -3811,10 +3656,10 @@ function EntityDetail({
         {/* Field sections */}
         <div className="space-y-5">
           {sections.map((sec) => (
-            <EntitySection key={sec.label} label={sec.label} value={sec.value} />
+            <EntitySection key={sec.label} label={sec.label} fieldKey={sec.fieldKey} value={sec.value} entityId={entity.id} onSaved={onRefresh} />
           ))}
           {sections.length === 0 && (
-            <EntitySection label="Summary" value="" />
+            <EntitySection label="Summary" fieldKey="summary" value="" entityId={entity.id} onSaved={onRefresh} />
           )}
         </div>
       </div>
@@ -3833,6 +3678,34 @@ function EntityDetail({
             <><RefreshCw className="w-3 h-3" /> Re-extract Fields</>
           )}
         </button>
+
+        {/* Entity Type selector */}
+        <div className="border border-[#2a2a2a] rounded-lg bg-[#0d0d0d] p-3">
+          <h4 className="text-xs font-semibold text-gray-400 mb-2">Entity Type</h4>
+          <div className="flex flex-wrap gap-1">
+            {(['character', 'location', 'faction', 'prop', 'world'] as const).map((t) => (
+              <button
+                key={t}
+                onClick={async () => {
+                  if (t === entity.entityType) return
+                  try {
+                    await updateEntity(entity.id, { entityType: t })
+                    onRefresh?.()
+                  } catch (err) {
+                    console.error('Failed to update entity type:', err)
+                  }
+                }}
+                className={`px-2.5 py-1 rounded text-[10px] font-medium capitalize transition-colors ${
+                  entity.entityType === t
+                    ? 'bg-green-600 text-white'
+                    : 'bg-[#1a1a1a] text-gray-500 hover:text-white hover:bg-[#2a2a2a]'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Voice panel — character entities only */}
         {isCharacter && (
@@ -3946,17 +3819,117 @@ function EntityDetail({
   )
 }
 
-function EntitySection({ label, value }: { label: string; value: string }) {
+function EditableName({ entityId, name, onSaved }: { entityId: string; name: string; onSaved?: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(name)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { setDraft(name) }, [name])
+  useEffect(() => { if (editing) inputRef.current?.focus() }, [editing])
+
+  async function save() {
+    const trimmed = draft.trim()
+    if (!trimmed || trimmed === name) { setEditing(false); setDraft(name); return }
+    try {
+      await updateEntity(entityId, { name: trimmed })
+      onSaved?.()
+    } catch (err) {
+      console.error('Failed to rename entity:', err)
+      setDraft(name)
+    }
+    setEditing(false)
+  }
+
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { setDraft(name); setEditing(false) } }}
+        className="text-2xl font-bold text-white bg-transparent border-b border-green-500/40 focus:outline-none w-full"
+      />
+    )
+  }
+
+  return (
+    <h2
+      className="text-2xl font-bold text-white cursor-text hover:text-green-400 transition-colors"
+      onClick={() => setEditing(true)}
+      title="Click to rename"
+    >
+      {name}
+    </h2>
+  )
+}
+
+function EntitySection({ label, fieldKey, value, entityId, onSaved }: {
+  label: string
+  fieldKey?: string
+  value: string
+  entityId?: string
+  onSaved?: () => void
+}) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(value)
+  const [saving, setSaving] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // Sync draft when value changes externally
+  useEffect(() => { setDraft(value) }, [value])
+
+  // Auto-resize textarea
+  useEffect(() => {
+    if (editing && textareaRef.current) {
+      textareaRef.current.style.height = 'auto'
+      textareaRef.current.style.height = textareaRef.current.scrollHeight + 'px'
+      textareaRef.current.focus()
+    }
+  }, [editing, draft])
+
+  const isEditable = !!fieldKey && !!entityId
+
+  async function save() {
+    if (draft === value || !isEditable) { setEditing(false); return }
+    setSaving(true)
+    try {
+      await updateEntityFields(entityId!, { [fieldKey!]: draft || null })
+      onSaved?.()
+    } catch (err) {
+      console.error('Failed to save field:', err)
+    } finally {
+      setSaving(false)
+      setEditing(false)
+    }
+  }
+
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
         <h3 className="text-sm font-semibold text-white capitalize">{label}</h3>
+        {saving && <span className="text-[10px] text-gray-500">Saving...</span>}
       </div>
-      <div className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4">
-        {value ? (
-          <p className="text-sm text-gray-400 leading-relaxed">{value}</p>
+      <div
+        onClick={() => { if (!editing && isEditable) setEditing(true) }}
+        className={`bg-[#111] border rounded-lg p-4 transition-colors ${isEditable ? 'cursor-text' : ''} ${
+          editing ? 'border-green-500/40' : 'border-[#2a2a2a] hover:border-[#3a3a3a]'
+        }`}
+      >
+        {editing ? (
+          <textarea
+            ref={textareaRef}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={save}
+            onKeyDown={(e) => { if (e.key === 'Escape') { setDraft(value); setEditing(false) } }}
+            className="w-full bg-transparent text-sm text-gray-300 leading-relaxed resize-none focus:outline-none"
+            placeholder="Click to add content..."
+          />
+        ) : value ? (
+          <p className="text-sm text-gray-400 leading-relaxed whitespace-pre-wrap">{value}</p>
         ) : (
-          <p className="text-sm text-gray-600 italic">Run the pipeline to generate this field</p>
+          <p className="text-sm text-gray-600 italic">Click to add content...</p>
         )}
       </div>
     </div>

@@ -427,10 +427,12 @@ export function fastExtractEntities(
     entityMap.delete(fromName);
   }
 
-  /** Pick which of two candidates should be the canonical one. */
+  /** Pick which of two candidates should be the canonical one.
+   *  Prefer highest mention count first (the name the script actually uses),
+   *  then longest name as tiebreaker (more specific). */
   function pickCanonical(a: AliasedCandidate, b: AliasedCandidate): AliasedCandidate {
-    if (a.name.length !== b.name.length) return a.name.length > b.name.length ? a : b;
     if (a.mentionCount !== b.mentionCount) return a.mentionCount > b.mentionCount ? a : b;
+    if (a.name.length !== b.name.length) return a.name.length > b.name.length ? a : b;
     return a.name < b.name ? a : b;
   }
 
