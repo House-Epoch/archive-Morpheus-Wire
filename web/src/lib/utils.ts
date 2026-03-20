@@ -157,6 +157,14 @@ export async function fetchAPIFormData<T>(
  *
  * Falls back to the original URL if it's not a Supabase signed URL.
  */
+/** Trigger a browser download for the given URL. */
+export function triggerDownload(url: string, filename?: string) {
+  const a = document.createElement("a");
+  a.href = url;
+  if (filename) a.download = filename;
+  a.click();
+}
+
 export function getThumbnailUrl(
   url: string,
   width: number,

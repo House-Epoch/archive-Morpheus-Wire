@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from "react";
 import { useAppStore } from "@/lib/store";
-import { fetchAPI } from "@/lib/utils";
+import { fetchAPI, triggerDownload } from "@/lib/utils";
 import type { TimelineCard, FormatConfig, GenerateFrameResponse, DialoguePrompt, DialogueVoice } from "@/lib/lucidboard-types";
 import { cn } from "@/lib/utils";
 import { ImageIcon, Loader2, RefreshCw, AlertCircle, Sparkles, Film, Volume2, VolumeX, Download } from "lucide-react";
@@ -586,21 +586,15 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
             onClick={async () => {
               const url = showingVideo ? card.videoUrl! : card.imageUrl!;
               const ext = showingVideo ? "mp4" : "png";
+              const filename = `${card.label || "frame"}.${ext}`;
               try {
                 const resp = await fetch(url);
                 const blob = await resp.blob();
                 const blobUrl = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = blobUrl;
-                a.download = `${card.label || "frame"}.${ext}`;
-                a.click();
+                triggerDownload(blobUrl, filename);
                 URL.revokeObjectURL(blobUrl);
               } catch {
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `${card.label || "frame"}.${ext}`;
-                a.target = "_blank";
-                a.click();
+                triggerDownload(url, filename);
               }
             }}
             className="flex items-center justify-center w-6 h-6 rounded bg-zinc-800/80 text-zinc-400 hover:bg-zinc-700 hover:text-white transition-colors"
