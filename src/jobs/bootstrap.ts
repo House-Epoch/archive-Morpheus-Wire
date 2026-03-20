@@ -1722,6 +1722,7 @@ export async function stageThreading(
 
   const scenePoints = pointRecords.filter((p) => p.pointType === 'scene');
   const beatPoints = pointRecords.filter((p) => p.pointType === 'beat' && p.grainLevel === 2);
+  const framePointRecords = pointRecords.filter((p) => p.grainLevel === 3);
 
   // Build a map from scenePoint.id → beats (in ordinal order) for fast lookup
   const beatsBySceneId = new Map<string, PointDbRecord[]>();
@@ -1729,6 +1730,54 @@ export async function stageThreading(
     if (!beat.parentId) continue;
     if (!beatsBySceneId.has(beat.parentId)) beatsBySceneId.set(beat.parentId, []);
     beatsBySceneId.get(beat.parentId)!.push(beat);
+  }
+
+  // Build framePointId → scenePointId map (frame → beat → scene)
+  const beatIdToSceneId = new Map<string, string>();
+  for (const [sceneId, beats] of beatsBySceneId) {
+    for (const beat of beats) beatIdToSceneId.set(beat.id, sceneId);
+  }
+  const frameIdToSceneId = new Map<string, string>();
+  for (const frame of framePointRecords) {
+    if (frame.parentId) {
+      const sceneId = beatIdToSceneId.get(frame.parentId);
+      if (sceneId) frameIdToSceneId.set(frame.id, sceneId);
+    }
+  }
+
+  // Batch-query all frame components for this source's frame points
+  // to compute DB-driven intensity (dialogue ratio, action mentions)
+  const allFramePointIds = framePointRecords.map((p) => p.id);
+  const dbDialogueByScene = new Map<string, Array<{ speaker: string | null; content: string | null }>>();
+  const dbActionByScene = new Map<string, string[]>();
+
+  if (allFramePointIds.length > 0) {
+    // Query in batches of 500 to avoid SQL limit
+    for (let i = 0; i < allFramePointIds.length; i += 500) {
+      const batch = allFramePointIds.slice(i, i + 500);
+      const fcRows = await db
+        .select({
+          framePointId: frameComponents.framePointId,
+          componentType: frameComponents.componentType,
+          speaker: frameComponents.speaker,
+          content: frameComponents.content,
+        })
+        .from(frameComponents)
+        .where(inArray(frameComponents.framePointId, batch));
+
+      for (const row of fcRows) {
+        const sceneId = frameIdToSceneId.get(row.framePointId);
+        if (!sceneId) continue;
+        if (row.componentType === 'dialogue') {
+          if (!dbDialogueByScene.has(sceneId)) dbDialogueByScene.set(sceneId, []);
+          dbDialogueByScene.get(sceneId)!.push({ speaker: row.speaker, content: row.content });
+        } else if (row.componentType === 'action') {
+          if (!dbActionByScene.has(sceneId)) dbActionByScene.set(sceneId, []);
+          dbActionByScene.get(sceneId)!.push(row.content ?? '');
+        }
+      }
+    }
+    logger.info('threading', `Loaded frame components for intensity: ${dbDialogueByScene.size} scenes with dialogue, ${dbActionByScene.size} with action`);
   }
 
   // ── Determine character → scene presence from DB (locked entities + points) ──
@@ -1833,10 +1882,30 @@ export async function stageThreading(
 
       const si = scenePointIdToIdx.get(scenePoint.id) ?? 0;
 
-      // Base intensity from presence (DB-driven — no dialogue parsing needed for re-graph)
-      // If scene parser data is available, compute richer intensity from dialogue ratio
-      let intensity = 0.5; // default presence intensity
-      if (scenes && scenes[si]) {
+      // Compute intensity from DB frame components (dialogue ratio + action mentions)
+      // Falls back to scene parser data if DB has no frame components, then to prose heuristic.
+      let intensity = 0.5;
+
+      const sceneDialogue = dbDialogueByScene.get(scenePoint.id) ?? [];
+      const sceneAction = dbActionByScene.get(scenePoint.id) ?? [];
+
+      if (sceneDialogue.length > 0 || sceneAction.length > 0) {
+        // DB-driven intensity: dialogue ownership + action mention density
+        const totalLines = sceneDialogue.length || 1;
+        const charLines = sceneDialogue.filter(
+          (dl) => dl.speaker?.toUpperCase() === charName.toUpperCase(),
+        ).length;
+        const dialogueRatio = charLines / totalLines;
+
+        const actionText = sceneAction.join(' ').toLowerCase();
+        const actionWords = actionText.split(/\s+/).length || 1;
+        const actionMentions = (actionText.match(new RegExp(charNameLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) ?? []).length;
+        const presenceBoost = Math.min(0.3, (actionMentions / actionWords) * 20);
+
+        const importanceBoost = si === 0 || si === scenePoints.length - 1 ? 0.1 : 0;
+        intensity = Math.min(1.0, Math.max(0.15, dialogueRatio + presenceBoost + importanceBoost));
+      } else if (scenes && scenes[si]) {
+        // Fallback to scene parser data (alignment may be imperfect)
         const scene = scenes[si];
         const totalLines = scene.dialogue_lines.length || 1;
         const charLines = scene.dialogue_lines.filter(
@@ -1847,6 +1916,16 @@ export async function stageThreading(
         const presenceBoost = actionText.includes(charNameLower) ? 0.2 : 0;
         const importanceBoost = si === 0 || si === scenePoints.length - 1 ? 0.1 : 0;
         intensity = Math.min(1.0, Math.max(0.15, dialogueRatio + presenceBoost + importanceBoost));
+      } else {
+        // Last resort: scan the scene point's own prose + child beat prose
+        const proseText = (scenePoint.prose ?? '').toLowerCase();
+        const childBeats = beatsBySceneId.get(scenePoint.id) ?? [];
+        const combinedText = proseText + ' ' + childBeats.map((b) => b.prose ?? '').join(' ');
+        const words = combinedText.split(/\s+/).length || 1;
+        const mentions = (combinedText.match(new RegExp(charNameLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) ?? []).length;
+        const mentionDensity = (mentions / words) * 30;
+        const importanceBoost = si === 0 || si === scenePoints.length - 1 ? 0.1 : 0;
+        intensity = Math.min(1.0, Math.max(0.15, mentionDensity + importanceBoost));
       }
 
       // Scene-level thread point (G1 macro resolution)
