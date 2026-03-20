@@ -157,12 +157,24 @@ export async function fetchAPIFormData<T>(
  *
  * Falls back to the original URL if it's not a Supabase signed URL.
  */
-/** Trigger a browser download for the given URL. */
-export function triggerDownload(url: string, filename?: string) {
-  const a = document.createElement("a");
-  a.href = url;
-  if (filename) a.download = filename;
-  a.click();
+/** Trigger a browser download. Fetches as blob so the filename works cross-origin. */
+export async function triggerDownload(url: string, filename?: string) {
+  try {
+    const resp = await fetch(url);
+    const blob = await resp.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    if (filename) a.download = filename;
+    a.click();
+    URL.revokeObjectURL(blobUrl);
+  } catch {
+    // Fallback: direct link (filename hint may be ignored cross-origin)
+    const a = document.createElement("a");
+    a.href = url;
+    if (filename) a.download = filename;
+    a.click();
+  }
 }
 
 export function getThumbnailUrl(

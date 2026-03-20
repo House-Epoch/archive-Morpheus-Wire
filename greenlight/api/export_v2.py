@@ -89,6 +89,7 @@ class ExportStatusResponse(BaseModel):
     current_step: str
     error_message: Optional[str] = None
     download_url: Optional[str] = None
+    filename: Optional[str] = None
     file_size: int = 0
     created_at: str = ""
     completed_at: Optional[str] = None
@@ -451,6 +452,7 @@ async def get_export_status(
         "current_step": job.current_step,
         "error_message": job.error_message,
         "download_url": job.download_url,
+        "filename": job.metadata.get("filename"),
         "file_size": job.file_size,
         "created_at": job.created_at.isoformat() if job.created_at else "",
         "completed_at": job.completed_at.isoformat() if job.completed_at else None,

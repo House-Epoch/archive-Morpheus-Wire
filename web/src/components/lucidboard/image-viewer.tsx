@@ -583,19 +583,10 @@ export function ImageViewer({ card, projectId, runId, config }: ImageViewerProps
           <div className="flex-1" />
           {/* Download button */}
           <button
-            onClick={async () => {
+            onClick={() => {
               const url = showingVideo ? card.videoUrl! : card.imageUrl!;
               const ext = showingVideo ? "mp4" : "png";
-              const filename = `${card.label || "frame"}.${ext}`;
-              try {
-                const resp = await fetch(url);
-                const blob = await resp.blob();
-                const blobUrl = URL.createObjectURL(blob);
-                triggerDownload(blobUrl, filename);
-                URL.revokeObjectURL(blobUrl);
-              } catch {
-                triggerDownload(url, filename);
-              }
+              triggerDownload(url, `${card.label || "frame"}.${ext}`);
             }}
             className="flex items-center justify-center w-6 h-6 rounded bg-zinc-800/80 text-zinc-400 hover:bg-zinc-700 hover:text-white transition-colors"
             title={`Download ${showingVideo ? "video" : "image"}`}
