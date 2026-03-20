@@ -107,7 +107,7 @@ export function getAncestorChain(
       if (!cachedEntities) {
         cachedEntities = db.getEntities(p.source_id);
       }
-      const locEntity = cachedEntities.find(e => e.entity_id === p.location_id);
+      const locEntity = cachedEntities.find(e => String(e.entity_id) === String(p.location_id));
       if (locEntity) {
         inheritedLocation = locEntity.entity_name;
         break;

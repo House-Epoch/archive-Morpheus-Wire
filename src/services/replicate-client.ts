@@ -55,8 +55,8 @@ function parseModelArg(model: string): { model: string } | { version: string } {
   const colonIdx = model.lastIndexOf(':');
   if (colonIdx > 0) {
     const maybeVersion = model.slice(colonIdx + 1);
-    // Version hashes are 64-char hex strings
-    if (/^[0-9a-f]{40,}$/i.test(maybeVersion)) {
+    // Version hashes are 64-char hex strings OR v4 UUIDs (8-4-4-4-12)
+    if (/^[0-9a-f]{40,}$/i.test(maybeVersion) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(maybeVersion)) {
       return { version: maybeVersion };
     }
   }

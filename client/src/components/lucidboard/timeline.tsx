@@ -445,9 +445,10 @@ interface TimelineProps {
   config: FormatConfig;
   projectId: string;
   sourceId?: string;
+  onCardDoubleClick?: (card: TimelineCard) => void;
 }
 
-export function Timeline({ config, projectId, sourceId }: TimelineProps) {
+export function Timeline({ config, projectId, sourceId, onCardDoubleClick }: TimelineProps) {
   const {
     lucidboardCards,
     lucidboardSelectedId,
@@ -747,6 +748,7 @@ export function Timeline({ config, projectId, sourceId }: TimelineProps) {
                       projectId={projectId}
                       zoom={timelineZoom}
                       clipHeight={adaptiveClipHeight}
+                      onDoubleClick={onCardDoubleClick}
                     />
                     {/* Insert zone between clips — only in draft mode */}
                     {boardMode === 'draft' ? (

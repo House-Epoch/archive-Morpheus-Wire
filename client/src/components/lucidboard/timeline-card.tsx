@@ -70,6 +70,7 @@ interface TimelineClipProps {
   projectId: string;
   zoom?: number;
   clipHeight?: number;
+  onDoubleClick?: (card: TimelineCard) => void;
 }
 
 export const TimelineClip = memo(function TimelineClip({
@@ -78,6 +79,7 @@ export const TimelineClip = memo(function TimelineClip({
   projectId,
   zoom = 1,
   clipHeight,
+  onDoubleClick,
 }: TimelineClipProps) {
   const {
     lucidboardSelectedId,
@@ -225,6 +227,7 @@ export const TimelineClip = memo(function TimelineClip({
             setLucidboardSelectedId(card.id);
           }
         }}
+        onDoubleClick={() => onDoubleClick?.(card)}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setLucidboardSelectedId(card.id); } }}
         className={cn(
           'relative w-full overflow-hidden border-2 transition-all rounded-sm focus-visible:outline-none cursor-pointer',
@@ -333,6 +336,7 @@ export const TimelineClip = memo(function TimelineClip({
     </div>
   );
 }, (prev, next) => {
+  // Intentionally exclude onDoubleClick from comparison — it's a callback ref, treat as stable
   return (
     prev.card.id === next.card.id &&
     prev.card.imageUrl === next.card.imageUrl &&

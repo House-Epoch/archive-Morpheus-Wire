@@ -45,6 +45,16 @@ export interface ReferenceModelConfig {
   promptStyle: 'glyph' | 'natural';
 }
 
+/** Derive a Nano Banana-compatible aspect_ratio string from pixel dimensions. */
+function dimsToAspectRatio(w: number, h: number): string {
+  const r = w / h;
+  if (r >= 1.65) return '16:9';
+  if (r >= 1.15) return '4:3';
+  if (r >= 0.9) return '1:1';
+  if (r >= 0.65) return '3:4';
+  return '2:3';
+}
+
 /** Built-in model presets */
 export const REFERENCE_MODELS: Record<string, ReferenceModelConfig> = {
   pimage: {
@@ -64,9 +74,9 @@ export const REFERENCE_MODELS: Record<string, ReferenceModelConfig> = {
   nano_banana_2: {
     name: 'Nano Banana Pro',
     url: 'https://api.replicate.com/v1/models/google/nano-banana-pro/predictions',
-    buildInput: (prompt, _w, _h) => ({
+    buildInput: (prompt, w, h) => ({
       prompt,
-      aspect_ratio: '2:3',
+      aspect_ratio: dimsToAspectRatio(w, h),
       output_format: 'jpg',
     }),
     defaultWidth: 768,

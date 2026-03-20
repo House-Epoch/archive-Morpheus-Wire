@@ -70,7 +70,6 @@ import {
   type ScopePoint,
   type Project,
   type ProjectType,
-  type PointDetail,
   type ExtractedEntity,
   // type EntityImage,
   uploadEntityImage,
@@ -102,6 +101,7 @@ import { FORMAT_CONFIGS } from '../lib/lucidboard-types'
 import type { TimelineCard } from '../lib/lucidboard-types'
 
 import EntityProfileModal from '../components/EntityProfileModal'
+import ScriptView from '../components/ScriptView'
 import SystemMessenger from '../components/SystemMessenger'
 import { getUnseenChanges } from '../lib/changelog'
 import { logger } from '../lib/logger'
@@ -201,6 +201,7 @@ export default function Workspace() {
   const [worldSubTab, setWorldSubTab] = useState<WorldSubTab>(() =>
     readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world')
   )
+  const [scriptFocusBeatId, setScriptFocusBeatId] = useState<string | undefined>()
 
   // Restore tabs when navigating between projects (id changes without remount)
   useEffect(() => {
@@ -475,10 +476,6 @@ export default function Workspace() {
 
   function drillIntoBeats(point: ScopePoint) {
     setScope((prev) => ({ level: 'beats', cp2Point: prev.cp2Point, cp1Point: prev.cp1Point, scenePoint: point }))
-  }
-
-  function drillIntoProse(point: ScopePoint) {
-    setScope((prev) => ({ level: 'prose', cp2Point: prev.cp2Point, cp1Point: prev.cp1Point, scenePoint: prev.scenePoint, beatPoint: point }))
   }
 
   function backToCP3() {
@@ -1116,28 +1113,45 @@ export default function Workspace() {
                       sourceId={sources[0]?.id}
                       format={['comic_book'].includes(project?.projectType ?? '') ? 'comic' : 'storyboard'}
                       initialCards={boardCards}
-                      onCardClick={(card) => {
-                        // Navigate to the beat in Script View
+                      onCardClick={async (card) => {
+                        // Resolve beat → scene (GP1) → CP1, then navigate to ScriptView
+                        try {
+                          const beatPt = await getPointDetail(card.pointId)
+                          // beatPt.parentId = GP1 scene
+                          if (beatPt.parentId) {
+                            const scenePt = await getPointDetail(beatPt.parentId)
+                            // scenePt.parentId = CP1
+                            if (scenePt.parentId) {
+                              const cp1Pt = await getPointDetail(scenePt.parentId)
+                              setScope((prev) => ({
+                                ...prev,
+                                level: 'scenes',
+                                cp1Point: {
+                                  id: cp1Pt.id,
+                                  title: cp1Pt.title ?? null,
+                                  summary: cp1Pt.summary ?? null,
+                                  prose: cp1Pt.prose ?? null,
+                                  ordinal: cp1Pt.ordinal ?? null,
+                                  coarseLevel: cp1Pt.coarseLevel ?? null,
+                                  grainLevel: cp1Pt.grainLevel ?? null,
+                                  parentId: cp1Pt.parentId ?? null,
+                                  pointClass: cp1Pt.pointClass,
+                                  pointType: cp1Pt.pointType ?? null,
+                                  breadcrumb: cp1Pt.breadcrumb ?? null,
+                                },
+                              }))
+                            } else {
+                              setScope((prev) => ({ ...prev, level: 'scenes' }))
+                            }
+                          } else {
+                            setScope((prev) => ({ ...prev, level: 'scenes' }))
+                          }
+                        } catch {
+                          setScope((prev) => ({ ...prev, level: 'scenes' }))
+                        }
+                        setScriptFocusBeatId(card.pointId)
                         setCenterTab('scripts')
                         setSidebarView('writer')
-                        // Drill down to prose level for this beat
-                        setScope((prev) => ({
-                          ...prev,
-                          level: 'prose',
-                          beatPoint: {
-                            id: card.pointId,
-                            title: card.label,
-                            summary: null,
-                            prose: card.beat ?? null,
-                            ordinal: null,
-                            coarseLevel: null,
-                            grainLevel: 2,
-                            parentId: null,
-                            pointClass: 'grain',
-                            pointType: 'beat',
-                            breadcrumb: null,
-                          },
-                        }))
                       }}
                       onSelectionChange={setSelectedBeatIds}
                     />
@@ -1145,8 +1159,19 @@ export default function Workspace() {
                 </div>
               )}
 
+              {/* ScriptView — full-height, shown when drilled into a CP1 (scenes/beats/prose scope) */}
+              {centerTab === 'scripts' && sources.length > 0 && (scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose') && (
+                <div className="flex-1 overflow-hidden flex flex-col min-h-0">
+                  <ScriptView
+                    sourceId={sources[0]?.id}
+                    cp1PointId={scope.cp1Point?.id}
+                    focusBeatId={scriptFocusBeatId}
+                  />
+                </div>
+              )}
+
               {/* Tab content — scrollable, for non-board tabs */}
-              <div className={`flex-1 overflow-y-auto p-6 ${centerTab === 'board' ? 'hidden' : ''}`}>
+              <div className={`flex-1 overflow-y-auto p-6 ${centerTab === 'board' || (centerTab === 'scripts' && (scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose')) ? 'hidden' : ''}`}>
                 {/* Upload form when no source yet */}
                 {centerTab === 'scripts' && sources.length === 0 && (
                   <SourceUploadForm
@@ -1206,56 +1231,7 @@ export default function Workspace() {
                   />
                 )}
 
-                {/* Level scenes — GP1 scene grid */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'scenes' && (
-                  <SceneGridLevel
-                    points={scopePoints}
-                    loading={loadingScopePoints}
-                    source={sources[0]}
-                    job={job}
-                    setJob={setJob}
-                    handleBootstrap={handleBootstrap}
-                    bootstrapping={bootstrapping}
-                    label={labels.gp1}
-                    onDrillDown={drillIntoBeats}
-                  />
-                )}
-
-                {/* Level beats — GP2 beat grid for selected scene */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'beats' && (
-                  <ScopeGridView
-                    points={scopePoints}
-                    loading={loadingScopePoints}
-                    cardLabel={labels.gp2}
-                    emptyLabel={`No ${labels.gp2.toLowerCase()}s yet`}
-                    onDrillDown={drillIntoProse}
-                    onViewScript={() => drillIntoProse({ id: '__full__', title: null, summary: null, prose: null, ordinal: null, coarseLevel: null, grainLevel: 2, parentId: scope.scenePoint?.id ?? null, pointClass: 'grain', pointType: 'beat', breadcrumb: null })}
-                    sourceId={sources[0]?.id}
-                    parentPointId={scope.scenePoint?.id ?? null}
-                    pointType="beat"
-                    pointClass="grain"
-                    grainLevel={2}
-                    onPointsChange={setScopePoints}
-                  />
-                )}
-
-                {/* Level prose — full prose document view */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'prose' && (
-                  <ProseDocumentView
-                    sourceId={sources[0].id}
-                    scene={scope.scenePoint ?? null}
-                    source={sources[0]}
-                    job={job}
-                    setJob={setJob}
-                    handleBootstrap={handleBootstrap}
-                    handleRerun={handleRerun}
-                    bootstrapping={bootstrapping}
-                    onSourceUpdate={(updated) => {
-                      setSources((prev) => prev.map((s) => s.id === updated.id ? { ...s, ...updated } : s))
-                      loadChronograph(updated.id)
-                    }}
-                  />
-                )}
+                {/* scenes, beats, and prose scope levels are handled by ScriptView above the scrollable div */}
                 {centerTab === 'chronograph' && (
                   <Chronograph
                     threads={threads}
@@ -1286,6 +1262,29 @@ export default function Workspace() {
                               title: pt.title ?? `Point ${pos}`,
                               summary: pt.summary ?? '',
                             })
+                            // If this is a GP1 scene, resolve its CP1 parent and drill into ScriptView
+                            if (pt.pointClass === 'grain' && pt.grainLevel === 1 && pt.parentId) {
+                              getPointDetail(pt.parentId).then((cp1Pt) => {
+                                setScope((prev) => ({
+                                  ...prev,
+                                  level: 'scenes',
+                                  cp1Point: {
+                                    id: cp1Pt.id,
+                                    title: cp1Pt.title ?? null,
+                                    summary: cp1Pt.summary ?? null,
+                                    prose: cp1Pt.prose ?? null,
+                                    ordinal: cp1Pt.ordinal ?? null,
+                                    coarseLevel: cp1Pt.coarseLevel ?? null,
+                                    grainLevel: cp1Pt.grainLevel ?? null,
+                                    parentId: cp1Pt.parentId ?? null,
+                                    pointClass: cp1Pt.pointClass,
+                                    pointType: cp1Pt.pointType ?? null,
+                                    breadcrumb: cp1Pt.breadcrumb ?? null,
+                                  },
+                                }))
+                                setCenterTab('scripts')
+                              }).catch(() => {})
+                            }
                           })
                           .catch(() => setChronoPointSummary(null))
                         setActiveSelection({ type: 'point', pointId: pid, position: pos })
@@ -1311,6 +1310,29 @@ export default function Workspace() {
                           getPointContext(match.id)
                             .then(setActivePointContext)
                             .catch(() => setActivePointContext(null))
+                          // If this is a GP1 scene, resolve its CP1 parent and drill into ScriptView
+                          if (match.grainLevel === 1 && match.parentId) {
+                            getPointDetail(match.parentId).then((cp1Pt) => {
+                              setScope((prev) => ({
+                                ...prev,
+                                level: 'scenes',
+                                cp1Point: {
+                                  id: cp1Pt.id,
+                                  title: cp1Pt.title ?? null,
+                                  summary: cp1Pt.summary ?? null,
+                                  prose: cp1Pt.prose ?? null,
+                                  ordinal: cp1Pt.ordinal ?? null,
+                                  coarseLevel: cp1Pt.coarseLevel ?? null,
+                                  grainLevel: cp1Pt.grainLevel ?? null,
+                                  parentId: cp1Pt.parentId ?? null,
+                                  pointClass: cp1Pt.pointClass,
+                                  pointType: cp1Pt.pointType ?? null,
+                                  breadcrumb: cp1Pt.breadcrumb ?? null,
+                                },
+                              }))
+                              setCenterTab('scripts')
+                            }).catch(() => {})
+                          }
                         } else {
                           setChronoPointSummary(null)
                         }
@@ -2403,206 +2425,6 @@ function SourceUploadForm({
           </button>
         </div>
       </div>
-    </div>
-  )
-}
-
-/* ════════════════════════════════════
-   Prose Document View — Level 3 (full scene script)
-   ════════════════════════════════════ */
-function ProseDocumentView({
-  sourceId,
-  scene,
-  source,
-  job,
-  setJob,
-  handleBootstrap,
-  handleRerun,
-  bootstrapping,
-  onSourceUpdate,
-}: {
-  sourceId: string
-  scene: ScopePoint | null
-  source: Source
-  job: Job | null
-  setJob: (j: Job | null) => void
-  handleBootstrap: () => void
-  handleRerun: (stages: RerunStage[], force?: boolean) => void
-  bootstrapping: boolean
-  onSourceUpdate?: (src: Source) => void
-}) {
-  const [beats, setBeats] = useState<ScopePoint[]>([])
-  const [loading, setLoading] = useState(false)
-  const [showEditor, setShowEditor] = useState(false)
-  const [gp3Points, setGp3Points] = useState<Record<string, ScopePoint[]>>({}) // beatId → gp3 points
-
-  useEffect(() => {
-    if (!scene || scene.id === '__full__') { setBeats([]); return }
-    setLoading(true)
-    getPointsByScope(sourceId, 'grain', 2, scene.id)
-      .then((pts) => setBeats(pts.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))))
-      .catch(() => setBeats([]))
-      .finally(() => setLoading(false))
-  }, [sourceId, scene?.id])
-
-  useEffect(() => {
-    if (beats.length === 0) { setGp3Points({}); return }
-    const load = async () => {
-      const results: Record<string, ScopePoint[]> = {}
-      await Promise.all(beats.map(async (beat) => {
-        try {
-          const pts = await getPointsByScope(sourceId, 'grain', 3, beat.id)
-          if (pts.length > 0) results[beat.id] = pts.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
-        } catch { /* no gp3 for this beat */ }
-      }))
-      setGp3Points(results)
-    }
-    load()
-  }, [sourceId, beats])
-
-  if (showEditor) {
-    return (
-      <div className="flex flex-col h-full gap-3">
-        <button
-          onClick={() => setShowEditor(false)}
-          className="self-start text-xs text-green-400 hover:text-green-300 transition-colors"
-        >
-          ← Back to Script
-        </button>
-        <WriterEditor source={source} onSourceUpdate={onSourceUpdate} />
-      </div>
-    )
-  }
-
-  return (
-    <div className="max-w-3xl mx-auto w-full">
-      {/* Header bar */}
-      <div className="flex items-center justify-between mb-6 pb-4 border-b border-[#1a1a1a]">
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-gray-600 font-mono">{source.name}</span>
-        </div>
-        <div className="flex items-center gap-2">
-          {job && (job.status === 'pending' || job.status === 'running') && (
-            <div className="flex items-center gap-1.5 text-xs text-gray-500">
-              <Loader2 className="w-3 h-3 text-green-400 animate-spin" />
-              <span>{job.stage ?? job.status}</span>
-            </div>
-          )}
-          {job && job.status === 'completed' && (
-            <button onClick={() => setJob(null)} className="text-xs text-green-600 hover:text-green-400 transition-colors">
-              Pipeline done ✓
-            </button>
-          )}
-          {!job && (
-            <button
-              onClick={handleBootstrap}
-              disabled={bootstrapping}
-              className="flex items-center gap-1 px-2.5 py-1 bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 rounded text-xs text-gray-500 hover:text-white transition-colors disabled:opacity-50"
-            >
-              <Play className="w-3 h-3" />
-              Pipeline
-            </button>
-          )}
-          <button
-            onClick={() => setShowEditor(true)}
-            className="flex items-center gap-1 px-2.5 py-1 bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 rounded text-xs text-gray-500 hover:text-white transition-colors"
-          >
-            <Edit3 className="w-3 h-3" />
-            Edit Source
-          </button>
-        </div>
-      </div>
-
-      {/* Scene divider */}
-      {scene && scene.id !== '__full__' && (
-        <div className="my-6 flex items-center gap-4">
-          <div className="flex-1 h-px bg-[#2a2a2a]" />
-          <span className="text-xs text-gray-500 font-mono tracking-widest shrink-0">
-            {'//r ─── Scene '}{scene.ordinal ?? ''}{scene.title ? ` — ${scene.title}` : ' ───────'}
-          </span>
-          <div className="flex-1 h-px bg-[#2a2a2a]" />
-        </div>
-      )}
-
-      {loading && (
-        <div className="flex items-center justify-center py-16">
-          <Loader2 className="w-5 h-5 text-green-400 animate-spin" />
-        </div>
-      )}
-
-      {!loading && beats.length === 0 && (
-        <div className="text-center py-16">
-          <p className="text-gray-600 text-sm">No beats for this scene yet.</p>
-          <p className="text-gray-700 text-xs mt-1">Run the pipeline to extract story structure.</p>
-        </div>
-      )}
-
-      {/* Beats stacked as prose */}
-      {!loading && beats.map((beat) => (
-        <div key={beat.id} className="mb-8">
-          {beat.title && (
-            <p className="text-[11px] text-red-400/60 font-mono mb-2 leading-none">
-              {'[[= '}{beat.title}{' ]]'}
-            </p>
-          )}
-          {beat.summary && (
-            <div className="text-[13px] text-gray-300 leading-7 font-mono">
-              {beat.summary.split('\n').map((line, li) => renderScriptLine(line, li))}
-            </div>
-          )}
-          {!beat.summary && (
-            <p className="text-[13px] text-gray-600 italic font-mono">— no prose yet —</p>
-          )}
-          {/* GP3 derived event points for this beat */}
-          {(gp3Points[beat.id] ?? []).length > 0 && (
-            <div className="mt-3 ml-2 space-y-2">
-              {(gp3Points[beat.id] ?? []).map((gp3) => (
-                <GP3PointCard key={gp3.id} point={gp3} />
-              ))}
-            </div>
-          )}
-        </div>
-      ))}
-    </div>
-  )
-}
-
-/* ════════════════════════════════════
-   GP3 Point Card — derived event point (read-only)
-   ════════════════════════════════════ */
-function GP3PointCard({ point }: { point: ScopePoint }) {
-  const [detail, setDetail] = useState<PointDetail | null>(null)
-
-  useEffect(() => {
-    getPointDetail(point.id).then(setDetail).catch(() => {})
-  }, [point.id])
-
-  return (
-    <div className="border border-amber-900/30 rounded p-3 bg-[#0d0b08]">
-      <div className="flex items-center gap-2 mb-2">
-        <span className="text-[10px] px-1.5 py-0.5 rounded border border-amber-700/50 text-amber-500/80 font-mono uppercase tracking-wide">
-          Derived
-        </span>
-        {point.title && (
-          <span className="text-xs text-gray-500">{point.title}</span>
-        )}
-      </div>
-      {point.summary && (
-        <p className="text-[11px] text-gray-600 italic mb-2 leading-relaxed">{point.summary}</p>
-      )}
-      {detail?.frameComponents && detail.frameComponents.length > 0 && (
-        <div className="space-y-1 border-t border-[#1a1a1a] pt-2 mt-2">
-          {detail.frameComponents
-            .slice()
-            .sort((a, b) => a.ordinal - b.ordinal)
-            .map((fc) => (
-              <div key={fc.id} className="flex gap-2 text-[11px]">
-                <span className="text-amber-700/70 font-mono shrink-0 capitalize">{fc.componentType}:</span>
-                <span className="text-gray-600">{fc.content}</span>
-              </div>
-            ))}
-        </div>
-      )}
     </div>
   )
 }

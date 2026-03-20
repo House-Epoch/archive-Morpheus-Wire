@@ -34,6 +34,7 @@ import {
 import { callNanoBanana2, callReferenceModel, get_reference_model, type ReplicateResult } from './replicate.js';
 
 import { uploadEntityImage, uploadProjectCover, uploadReferenceImage } from './image-storage.js';
+import { inferMood, inferShotType } from './prompt-utils.js';
 
 // ── Form delegates ──
 import { genReference, genBuildFrame } from './image-gen-forms.js';
@@ -59,18 +60,6 @@ export async function loadLegendDataUri(): Promise<string> {
   const b64 = buffer.toString('base64');
   cachedLegendUri = `data:image/png;base64,${b64}`;
   return cachedLegendUri;
-}
-
-/**
- * Download an image from a URL and convert to base64 data URI.
- */
-export async function loadImageAsDataUri(url: string): Promise<string> {
-  const resp = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-  if (!resp.ok) throw new Error(`Failed to download image: HTTP ${resp.status}`);
-  const buffer = Buffer.from(await resp.arrayBuffer());
-  const mime = resp.headers.get('content-type') ?? 'image/jpeg';
-  const b64 = buffer.toString('base64');
-  return `data:${mime};base64,${b64}`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -252,21 +241,8 @@ export async function generateSceneFrame(
     || '';
 
   // Infer mood from beat text
-  const beatText = (actionText + ' ' + dialogueLines.map(dl => dl.text).join(' ')).toLowerCase();
-  const MOOD_KEYWORDS: Array<[string, string]> = [
-    ['joyful', 'joyful'], ['happy', 'joyful'], ['laugh', 'joyful'], ['cheerful', 'joyful'],
-    ['bustling', 'joyful'], ['lively', 'joyful'], ['fun', 'joyful'], ['celebrate', 'joyful'],
-    ['tense', 'tense'], ['nervous', 'tense'], ['anxious', 'tense'],
-    ['grim', 'grim'], ['dark', 'grim'], ['bleak', 'grim'],
-    ['calm', 'calm'], ['quiet', 'calm'], ['peaceful', 'calm'], ['serene', 'calm'],
-    ['mysterious', 'mysterious'], ['eerie', 'mysterious'], ['strange', 'mysterious'],
-    ['melancholic', 'melancholic'], ['sad', 'melancholic'], ['grief', 'melancholic'],
-    ['epic', 'epic'], ['grand', 'epic'], ['monumental', 'epic'],
-  ];
-  let inferredMood = 'dramatic';
-  for (const [keyword, mood] of MOOD_KEYWORDS) {
-    if (beatText.includes(keyword)) { inferredMood = mood; break; }
-  }
+  const beatText = actionText + ' ' + dialogueLines.map(dl => dl.text).join(' ');
+  const inferredMood = inferMood(beatText);
 
   const charactersPresent = chars.map(c => c.characterName ?? '').filter(Boolean);
 
@@ -301,10 +277,7 @@ export async function generateSceneFrame(
 
   const numChars = charactersPresent.length;
   const hasDialogue = dialogueLines.length > 0;
-  if (numChars === 0) nlParts.push('wide establishing shot');
-  else if (hasDialogue && numChars <= 2) nlParts.push('medium close-up shot');
-  else if (numChars > 3) nlParts.push('wide shot showing group');
-  else nlParts.push('medium shot');
+  nlParts.push(inferShotType(numChars, hasDialogue));
 
   nlParts.push('no text, no watermark, no words visible in image');
 

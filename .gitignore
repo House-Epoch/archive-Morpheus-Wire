@@ -21,3 +21,4 @@ Test Scripts/
 *.jpeg
 .claude/worktrees/
 archived/poc/.cache/
+.mq/

@@ -852,6 +852,51 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
     }
   );
 
+  // GET /sources/:id/script-view — GP2/GP3 points ordered by position for Script View editor
+  app.get<{ Params: { id: string } }>(
+    '/sources/:id/script-view',
+    { preHandler: [authenticate] },
+    async (request, reply) => {
+      const sourceId = request.params.id;
+
+      if (!(await verifySourceAccess(sourceId, request.jwtUser.id))) {
+        return reply.status(404).send({ success: false, error: 'Source not found' });
+      }
+
+      // Fetch all GP2 (beats) and GP3 (frames) for this source, ordered by ordinal
+      const scriptPoints = await db
+        .select({
+          id: points.id,
+          parentId: points.parentId,
+          pointClass: points.pointClass,
+          pointType: points.pointType,
+          grainLevel: points.grainLevel,
+          title: points.title,
+          summary: points.summary,
+          prose: points.prose,
+          ordinal: points.ordinal,
+          breadcrumb: points.breadcrumb,
+          locationId: points.locationId,
+        })
+        .from(points)
+        .where(
+          and(
+            eq(points.sourceId, sourceId),
+            eq(points.pointClass, 'grain'),
+            isNotNull(points.grainLevel),
+          ),
+        )
+        .orderBy(asc(points.ordinal));
+
+      // Include GP1 (scene headers), GP2 (beats), and GP3 (frames)
+      const gp1gp2gp3 = scriptPoints.filter(
+        (p) => p.grainLevel === 1 || p.grainLevel === 2 || p.grainLevel === 3,
+      );
+
+      return reply.send({ success: true, data: gp1gp2gp3 });
+    },
+  );
+
   // POST /sources/:id/summarize-scope — parallel Grok summarization for a set of points
   app.post<{
     Params: { id: string }

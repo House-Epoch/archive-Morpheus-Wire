@@ -116,6 +116,8 @@ export interface ChronographDataPoint {
   position: number;
   intensity: number;
   title: string;
+  entityNames?: string[];
+  summary?: string;
 }
 
 export interface CP2Container {

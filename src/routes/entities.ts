@@ -66,16 +66,20 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       .where(and(eq(entities.sourceId, sourceId), eq(entities.isNoise, false)))
       .orderBy(entities.name);
 
-    // Attach images to each entity
-    const entitiesWithImages = await Promise.all(
-      sourceEntities.map(async (entity) => {
-        const images = await db
-          .select()
-          .from(entityImages)
-          .where(eq(entityImages.entityId, entity.id));
-        return { ...entity, images };
-      }),
-    );
+    // Batch-load all entity images in a single query, then map to entities
+    const entityIds = sourceEntities.map((e) => e.id);
+    const allImages = entityIds.length > 0
+      ? await db.select().from(entityImages).where(inArray(entityImages.entityId, entityIds))
+      : [];
+    const imagesByEntity = new Map<string, typeof allImages>();
+    for (const img of allImages) {
+      if (!imagesByEntity.has(img.entityId)) imagesByEntity.set(img.entityId, []);
+      imagesByEntity.get(img.entityId)!.push(img);
+    }
+    const entitiesWithImages = sourceEntities.map((entity) => ({
+      ...entity,
+      images: imagesByEntity.get(entity.id) ?? [],
+    }));
 
     return reply.send({ success: true, data: entitiesWithImages });
   });

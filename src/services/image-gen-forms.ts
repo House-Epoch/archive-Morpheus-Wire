@@ -24,8 +24,9 @@ import {
   projects,
 } from '../db/schema.js';
 import { set_media_type } from '../context_engine/glyphs/auto-prompter.js';
+import { inferMood, inferShotType } from './prompt-utils.js';
 import { callPImageEdit, callNanoBanana2, callReferenceModel, type ReplicateResult } from './replicate.js';
-import { loadImageAsDataUri } from './image-generator.js';
+import { loadImageAsDataUri } from './image-storage.js';
 import { resolveReferencesForPoint } from './reference-resolver.js';
 import { buildBoardPrompt } from './board-prompt-builder.js';
 import { chatJSON } from '../api/grok.js';
@@ -318,47 +319,76 @@ export async function genDraftFrame(
   // 1. Build the frame package from scene graph data
   const fp = await buildFramePackage(pointId);
 
-  // 2. Assemble prompt directly from scene data
-  const promptParts: string[] = [fp.mediaStyle];
+  // 2. Assemble NL prompt — original 8798474 formula:
+  //    mediaPrefix, cinematic scene, location, lighting, mood,
+  //    action/prose (primary visual), summary, characters, shot type, negative
+  const nlParts: string[] = [fp.mediaStyle];
 
-  // Shot + camera
-  promptParts.push(`${fp.shotType}, ${fp.cameraAngle}`);
+  // Parse INT/EXT and location from heading
+  const headingStr = fp.heading || '';
+  const intExt = /^INT\b/i.test(headingStr) ? 'INT' : 'EXT';
+  const location = headingStr
+    .replace(/^(INT|EXT|INT\/EXT)\s*[-./]?\s*/i, '')
+    .split(/\s*-\s*/)[0]?.trim() || '';
+  const headingLower = headingStr.toLowerCase();
+  const timeOfDay = headingLower.includes('night') ? 'night'
+    : headingLower.includes('dawn') ? 'dawn'
+    : headingLower.includes('dusk') ? 'dusk'
+    : headingLower.includes('sunset') ? 'dusk'
+    : headingLower.includes('morning') ? 'morning'
+    : 'day';
 
-  // Heading / location
-  if (fp.heading) promptParts.push(fp.heading);
+  // Scene setting — readable natural language
+  nlParts.push(`cinematic ${intExt === 'INT' ? 'interior' : 'exterior'} scene`);
+  if (location) nlParts.push(location);
+  nlParts.push(`${timeOfDay} lighting`);
 
-  // Characters with visual descriptions
-  for (const c of fp.characters) {
-    const visual: string[] = [c.name];
-    if (c.fields.appearance) visual.push(c.fields.appearance);
-    if (c.fields.body) visual.push(c.fields.body);
-    if (c.fields.head_face) visual.push(c.fields.head_face);
-    if (c.fields.hair) visual.push(c.fields.hair);
-    if (c.fields.skin) visual.push(c.fields.skin);
-    if (c.fields.build) visual.push(c.fields.build);
-    if (c.fields.clothing) visual.push(c.fields.clothing);
-    if (c.fields.distinguishing_features) visual.push(c.fields.distinguishing_features);
-    promptParts.push(visual.filter(Boolean).join(', '));
+  // Infer mood from beat prose + dialogue text
+  const actionText = fp.actions.join(' ').trim()
+    || fp.prose?.slice(0, 600)
+    || fp.summary?.slice(0, 400)
+    || '';
+  const dialogueText = fp.dialogue.map(dl => dl.text).join(' ');
+  const inferredMood = inferMood(actionText + ' ' + dialogueText);
+  nlParts.push(`${inferredMood} mood`);
+
+  // Beat action / prose — the core visual description (early in prompt for weight)
+  if (actionText) {
+    nlParts.push(actionText.slice(0, 500));
+  }
+  // Add summary if different from action
+  if (fp.summary && fp.summary !== actionText?.slice(0, fp.summary.length)) {
+    nlParts.push(fp.summary.slice(0, 200));
   }
 
-  // Actions
-  if (fp.actions.length > 0) promptParts.push(fp.actions.join(', '));
+  // Character descriptions — structured, capped per char
+  for (const c of fp.characters.slice(0, 3)) {
+    const charDesc: string[] = [c.name];
+    if (c.fields.hair_color) charDesc.push(`${c.fields.hair_color} hair`);
+    if (c.fields.hair_length) charDesc.push(c.fields.hair_length);
+    if (c.fields.hair_style) charDesc.push(`${c.fields.hair_style} style`);
+    if (c.fields.build) charDesc.push(`${c.fields.build} build`);
+    if (c.fields.skin) charDesc.push(`${c.fields.skin} skin`);
+    const clothing = (c.fields.clothing ?? '').split(',').map(s => s.trim()).filter(Boolean);
+    if (clothing.length > 0) charDesc.push(`wearing ${clothing.slice(0, 3).join(', ')}`);
+    const rawDesc = c.fields.appearance ?? c.fields.body ?? '';
+    if (rawDesc) charDesc.push(rawDesc.slice(0, 150));
+    nlParts.push(charDesc.join(', '));
+  }
 
-  // Scene prose / summary as context
-  const sceneDesc = fp.prose || fp.summary;
-  if (sceneDesc) promptParts.push(sceneDesc.slice(0, 400));
+  // Shot type heuristic
+  const numChars = fp.characters.length;
+  const hasDialogue = fp.dialogue.length > 0;
+  nlParts.push(inferShotType(numChars, hasDialogue));
 
-  // Signals (lighting, mood, etc.)
-  if (fp.signals.length > 0) promptParts.push(fp.signals.join(', '));
+  nlParts.push('no text, no watermark, no words visible in image');
 
-  promptParts.push('cinematic lighting, no text, no watermark');
-
-  const prompt = promptParts.filter(Boolean).join(', ')
+  const prompt = nlParts.filter(Boolean).join(', ')
     .replace(/,\s*,/g, ',').replace(/\s{2,}/g, ' ').trim();
 
-  logger.info({ pointId, promptLen: prompt.length, charCount: fp.characters.length }, '[DraftFrame] Prompt ready → PImage');
+  logger.info({ pointId, promptLen: prompt.length, charCount: fp.characters.length, mood: inferredMood }, '[DraftFrame] Prompt ready → PImage');
 
-  // 3. Send to PImage (text-to-image)
+  // 3. Send to PImage — 1344×768 (16:9 landscape for storyboard)
   const result = await callReferenceModel(prompt, 1344, 768);
 
   if (!result.success || !result.outputUrl) {
@@ -386,7 +416,7 @@ export async function genBuildFrame(
 
   // 1. Load existing draft image
   const [existingShot] = await db
-    .select({ imageUrl: beatShots.imageUrl })
+    .select({ id: beatShots.id, imageUrl: beatShots.imageUrl })
     .from(beatShots)
     .where(and(eq(beatShots.pointId, pointId), eq(beatShots.sourceId, sourceId)))
     .orderBy(desc(beatShots.createdAt))
@@ -440,6 +470,14 @@ Rules:
 
   const prompt = grokResult.data.generationPrompt;
   const editList = grokResult.data.editList;
+
+  // Persist editList to the beat shot's generationParams
+  if (existingShot?.id) {
+    await db
+      .update(beatShots)
+      .set({ generationParams: { editList } })
+      .where(eq(beatShots.id, existingShot.id));
+  }
 
   logger.info({ editListCount: editList.length, imageInputCount: imageInputs.length }, '[BuildFrame] Grok prompt ready');
 
