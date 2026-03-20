@@ -424,11 +424,13 @@ async def _package_mp4(
                 trim_cmd += [
                     "-i", clip_path,
                     "-t", str(duration),
-                    "-c:v", "libx264", "-preset", "fast",
+                    "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
+                    "-preset", "fast",
                     "-crf", str(crf),
                     "-pix_fmt", "yuv420p",
                     "-vf", vf,
                     "-r", "24",
+                    "-an",
                     trimmed_path,
                 ]
                 proc = await asyncio.to_thread(
@@ -457,11 +459,13 @@ async def _package_mp4(
                 "ffmpeg", "-y",
                 "-loop", "1", "-i", frame_path,
                 "-t", str(duration),
-                "-c:v", "libx264", "-preset", "fast",
+                "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
+                "-preset", "fast",
                 "-crf", str(crf),
                 "-pix_fmt", "yuv420p",
                 "-vf", vf,
                 "-r", "24",
+                "-an",
                 still_seg,
             ]
             proc = await asyncio.to_thread(
@@ -488,9 +492,11 @@ async def _package_mp4(
             "ffmpeg", "-y",
             "-f", "concat", "-safe", "0",
             "-i", concat_file,
-            "-c:v", "libx264", "-preset", "fast",
+            "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
+            "-preset", "fast",
             "-pix_fmt", "yuv420p",
             "-movflags", "+faststart",
+            "-an",
             output_path,
         ]
         proc = await asyncio.to_thread(
@@ -551,11 +557,14 @@ async def _package_mp4_zip(
                     trim_cmd += [
                         "-i", clip_path,
                         "-t", str(duration),
-                        "-c:v", "libx264", "-preset", "fast",
+                        "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
+                        "-preset", "fast",
                         "-crf", str(crf),
                         "-pix_fmt", "yuv420p",
                         "-vf", vf,
                         "-r", "24",
+                        "-movflags", "+faststart",
+                        "-an",
                         out_path,
                     ]
                     proc = await asyncio.to_thread(
@@ -582,11 +591,14 @@ async def _package_mp4_zip(
                     "ffmpeg", "-y",
                     "-loop", "1", "-i", frame_path,
                     "-t", str(duration),
-                    "-c:v", "libx264", "-preset", "fast",
+                    "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
+                    "-preset", "fast",
                     "-crf", str(crf),
                     "-pix_fmt", "yuv420p",
                     "-vf", vf,
                     "-r", "24",
+                    "-movflags", "+faststart",
+                    "-an",
                     out_path,
                 ]
                 proc = await asyncio.to_thread(
