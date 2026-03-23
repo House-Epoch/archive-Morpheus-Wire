@@ -1,13 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, X, Upload, Image, FileText, Trash2, AlertTriangle, Bell, Sparkles, BookOpen, Film, Pen } from 'lucide-react'
-import { getProjects, createProject, deleteProject, analyzeImage as analyzeImageApi, getUnreadNewsCount, type Project, type ProjectType, type ImageAnalysis } from '../lib/api'
-import * as pdfjsLib from 'pdfjs-dist'
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.mjs',
-  import.meta.url,
-).toString()
+import { Plus, X, Trash2, AlertTriangle, Bell, Sparkles, BookOpen, Film, Pen } from 'lucide-react'
+import { getProjects, createProject, deleteProject, getUnreadNewsCount, type Project, type ProjectType } from '../lib/api'
 
 type DashTab = 'project' | 'gallery' | 'journeys'
 
@@ -27,16 +21,8 @@ export default function Dashboard() {
   const [showNew, setShowNew] = useState(false)
   const [newName, setNewName] = useState('')
   const [newType, setNewType] = useState<ProjectType>('series')
-  const [pitchText, setPitchText] = useState('')
-  const [fileContent, setFileContent] = useState('')
-  const [fileName, setFileName] = useState('')
-  const [fileNames, setFileNames] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
   const [createError, setCreateError] = useState('')
-  const [imageFile, setImageFile] = useState<File | null>(null)
-  const [imagePreview, setImagePreview] = useState<ImageAnalysis | null>(null)
-  const [analyzingImage, setAnalyzingImage] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Delete modal state
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null)
@@ -63,88 +49,10 @@ export default function Dashboard() {
     }
   }
 
-  const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
-
-  function isImageFileName(name: string): boolean {
-    const ext = name.toLowerCase().slice(name.lastIndexOf('.'))
-    return IMAGE_EXTENSIONS.includes(ext)
-  }
-
-  function isPdf(name: string): boolean {
-    return name.toLowerCase().endsWith('.pdf')
-  }
-
-  async function extractPdfText(file: File): Promise<string> {
-    const buffer = await file.arrayBuffer()
-    const pdf = await pdfjsLib.getDocument({ data: buffer }).promise
-    const pages: string[] = []
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i)
-      const content = await page.getTextContent()
-      pages.push(content.items.map((item: any) => item.str).join(' '))
-    }
-    return pages.join('\n\n')
-  }
-
-  async function processFiles(files: File[]) {
-    if (files.length === 0) return
-
-    // Check if single image
-    if (files.length === 1 && isImageFileName(files[0].name)) {
-      setImageFile(files[0])
-      setFileContent('')
-      setFileName(files[0].name)
-      setFileNames([files[0].name])
-      setImagePreview(null)
-      return
-    }
-
-    // Text/PDF files — read all and concatenate
-    setImageFile(null)
-    setImagePreview(null)
-
-    const docFiles = files.filter(f => !isImageFileName(f.name))
-    const names = docFiles.map(f => f.name)
-    setFileNames(names)
-    setFileName(names.length === 1 ? names[0] : `${names[0]} (+${names.length - 1} more)`)
-
-    const segments: string[] = []
-
-    for (const file of docFiles) {
-      if (isPdf(file.name)) {
-        const text = await extractPdfText(file)
-        segments.push(text)
-      } else {
-        const text = await file.text()
-        segments.push(text.replace(/\0/g, ''))
-      }
-    }
-
-    const combined = segments.length === 1
-      ? segments[0]
-      : segments.map((t, idx) => `--- ${names[idx]} ---\n${t}`).join('\n\n')
-    setFileContent(combined)
-  }
-
-  function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = e.target.files
-    if (!files || files.length === 0) return
-    processFiles(Array.from(files)).catch(err => {
-      setCreateError(err instanceof Error ? err.message : 'Failed to process files')
-    })
-  }
-
   function resetModal() {
     setNewName('')
     setNewType('series')
-    setPitchText('')
-    setFileContent('')
-    setFileName('')
-    setFileNames([])
     setCreateError('')
-    setImageFile(null)
-    setImagePreview(null)
-    setAnalyzingImage(false)
   }
 
   async function handleCreate() {
@@ -155,34 +63,15 @@ export default function Dashboard() {
       const result = await createProject({
         name: newName.trim(),
         projectType: newType,
-        pitchText: pitchText.trim() || undefined,
-        fileContent: fileContent || undefined,
-        fileName: fileName || undefined,
       })
 
-      const { project, source, job } = result
-
-      // If an image was uploaded and we have a source, trigger image analysis
-      if (imageFile && source) {
-        setAnalyzingImage(true)
-        try {
-          const imageResult = await analyzeImageApi(source.id, imageFile)
-          setImagePreview(imageResult.analysis)
-        } catch {
-          // Non-blocking — project was still created
-        } finally {
-          setAnalyzingImage(false)
-        }
-      }
+      const { project } = result
 
       setShowNew(false)
       resetModal()
 
-      if (job) {
-        navigate(`/project/${project.id}/init`, { state: { jobId: job.id, projectName: project.name } })
-      } else {
-        navigate(`/project/${project.id}`)
-      }
+      // Go straight to workspace — user uploads documents in World tab
+      navigate(`/project/${project.id}`)
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : 'Failed to create project')
     } finally {
@@ -221,19 +110,19 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a]">
+    <div className="h-screen flex flex-col bg-[#0a0a0a] overflow-hidden">
       {/* Top Nav */}
-      <nav className="flex items-center justify-between px-8 py-4 border-b border-[#1a1a1a]">
-        <span className="text-lg font-light tracking-wide text-gray-300">
+      <nav className="flex items-center justify-between px-4 sm:px-8 py-3 border-b border-[#1a1a1a] shrink-0 min-w-0">
+        <span className="text-base sm:text-lg font-light tracking-wide text-gray-300 shrink-0">
           Lucid Lines
         </span>
 
-        <div className="flex items-center gap-8">
+        <div className="flex items-center gap-4 sm:gap-8 min-w-0">
           {dashTabs.map((t) => (
             <button
               key={t.key}
               onClick={() => setActiveTab(t.key)}
-              className={`text-base font-medium pb-1 transition-colors ${
+              className={`text-sm sm:text-base font-medium pb-1 transition-colors whitespace-nowrap ${
                 activeTab === t.key
                   ? 'text-green-500 border-b-2 border-green-500'
                   : 'text-gray-500 hover:text-gray-300'
@@ -244,7 +133,7 @@ export default function Dashboard() {
           ))}
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3 sm:gap-4 shrink-0">
           <button
             onClick={() => navigate('/news')}
             className="relative text-gray-500 hover:text-gray-300 transition-colors"
@@ -259,19 +148,19 @@ export default function Dashboard() {
           </button>
           <button
             onClick={handleLogout}
-            className="text-xs text-gray-500 hover:text-gray-300"
+            className="text-xs text-gray-500 hover:text-gray-300 hidden sm:block"
           >
             Sign out
           </button>
-          <div className="w-9 h-9 rounded-full bg-gray-700 border-2 border-green-500" />
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gray-700 border-2 border-green-500 shrink-0" />
         </div>
       </nav>
 
-      <main className="px-8 py-6">
-        <div className="flex justify-end mb-6">
+      <main className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+        <div className="flex justify-end mb-4 sm:mb-6">
           <button
             onClick={() => { resetModal(); setShowNew(true) }}
-            className="flex items-center gap-2 px-5 py-2.5 border border-green-500 text-green-500 rounded-lg text-sm font-medium hover:bg-green-500/10 transition-colors"
+            className="flex items-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 border border-green-500 text-green-500 rounded-lg text-sm font-medium hover:bg-green-500/10 transition-colors"
           >
             <Plus className="w-4 h-4" />
             New Project
@@ -324,7 +213,7 @@ export default function Dashboard() {
                 {projects.map((p) => (
                   <div
                     key={p.id}
-                    className="group relative w-[180px] h-[260px] rounded-lg overflow-hidden bg-gradient-to-b from-gray-800 to-gray-900 border border-[#2a2a2a] hover:border-gray-600 transition-all hover:scale-[1.03] cursor-pointer"
+                    className="group relative w-[140px] sm:w-[180px] h-[200px] sm:h-[260px] rounded-lg overflow-hidden bg-gradient-to-b from-gray-800 to-gray-900 border border-[#2a2a2a] hover:border-gray-600 transition-all hover:scale-[1.03] cursor-pointer"
                     onClick={() => navigate(`/project/${p.id}`)}
                   >
                     {p.coverImageUrl && (
@@ -371,7 +260,7 @@ export default function Dashboard() {
                   <div
                     key={p.id}
                     onClick={() => navigate(`/project/${p.id}`)}
-                    className="group relative w-[160px] h-[160px] rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 transition-all flex flex-col items-center justify-center gap-3 cursor-pointer"
+                    className="group relative w-[120px] sm:w-[160px] h-[120px] sm:h-[160px] rounded-lg bg-[#1a1a1a] border border-[#2a2a2a] hover:border-gray-600 transition-all flex flex-col items-center justify-center gap-2 sm:gap-3 cursor-pointer"
                   >
                     <Image className="w-8 h-8 text-gray-600" />
                     <p className="text-xs text-green-500 font-medium">{p.name}</p>
@@ -392,8 +281,8 @@ export default function Dashboard() {
 
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-2xl w-full max-w-md mx-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-2xl w-full max-w-md shadow-2xl">
             <div className="px-6 py-6 flex flex-col items-center text-center gap-4">
               <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
                 <AlertTriangle className="w-6 h-6 text-red-400" />
@@ -438,11 +327,11 @@ export default function Dashboard() {
 
       {/* New Project Modal */}
       {showNew && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm">
-          <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-2xl w-full max-w-xl mx-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+          <div className="bg-[#0f0f0f] border border-[#2a2a2a] rounded-2xl w-full max-w-xl shadow-2xl max-h-[calc(100vh-2rem)] flex flex-col">
 
             {/* Header */}
-            <div className="flex items-center justify-between px-6 py-5 border-b border-[#1e1e1e]">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-4 sm:py-5 border-b border-[#1e1e1e] shrink-0">
               <div>
                 <h2 className="text-lg font-semibold text-white">Initialize Project</h2>
                 <p className="text-xs text-gray-500 mt-0.5">Set the foundation for your story world</p>
@@ -455,7 +344,7 @@ export default function Dashboard() {
               </button>
             </div>
 
-            <div className="px-6 py-5 space-y-5">
+            <div className="px-4 sm:px-6 py-5 space-y-5 overflow-y-auto flex-1 min-h-0">
               {/* Project Name */}
               <div>
                 <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">
@@ -494,113 +383,10 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              {/* Pitch Idea */}
-              <div>
-                <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">
-                  Pitch Idea
-                </label>
-                <textarea
-                  value={pitchText}
-                  onChange={(e) => setPitchText(e.target.value)}
-                  rows={5}
-                  className="w-full px-4 py-3 bg-[#0a0a0a] border border-[#2a2a2a] rounded-lg text-white placeholder-gray-600 focus:outline-none focus:border-green-500/60 transition-colors text-sm resize-none leading-relaxed"
-                  placeholder="Describe your story, characters, world, tone… The more you share, the richer your world context will be."
-                />
-              </div>
-
-              {/* Upload Source */}
-              <div>
-                <label className="block text-xs font-medium text-gray-400 mb-2 uppercase tracking-wider">
-                  Source Material <span className="text-gray-600 normal-case">(optional)</span>
-                </label>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".txt,.md,.fountain,.fdx,.pdf,.png,.jpg,.jpeg,.webp"
-                  onChange={handleFileSelect}
-                  multiple
-                  className="hidden"
-                />
-                <div
-                  onClick={() => fileInputRef.current?.click()}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click() }}
-                  onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('border-green-500', 'bg-green-500/5') }}
-                  onDragLeave={(e) => { e.currentTarget.classList.remove('border-green-500', 'bg-green-500/5') }}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    e.currentTarget.classList.remove('border-green-500', 'bg-green-500/5')
-                    const files = e.dataTransfer.files
-                    if (files.length) processFiles(Array.from(files)).catch(err => {
-                      setCreateError(err instanceof Error ? err.message : 'Failed to process files')
-                    })
-                  }}
-                  className={`flex flex-col items-center gap-2 w-full px-4 py-5 border rounded-lg text-sm transition-colors cursor-pointer ${
-                    fileName
-                      ? 'border-green-500/40 bg-green-500/5 text-green-400'
-                      : 'border-[#2a2a2a] border-dashed text-gray-500 hover:border-[#3a3a3a] hover:text-gray-400'
-                  }`}
-                >
-                  {fileName ? (
-                    <div className="flex items-center gap-3 w-full">
-                      <FileText className="w-4 h-4 shrink-0" />
-                      <div className="flex flex-col min-w-0">
-                        <span className="truncate">{fileName}</span>
-                        {fileNames.length > 1 && (
-                          <span className="text-[10px] text-gray-500 mt-0.5">
-                            {fileNames.join(', ')}
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); setFileContent(''); setFileName(''); setFileNames([]); setImageFile(null); setImagePreview(null) }}
-                        className="ml-auto text-gray-600 hover:text-gray-400"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <Upload className="w-5 h-5 shrink-0" />
-                      <span>Drop files here or click to browse</span>
-                      <span className="text-[11px] text-gray-600">Supports .txt, .md, .fountain, .fdx, .pdf — multiple files combined into one</span>
-                    </>
-                  )}
-                </div>
-
-                {/* Image indicator */}
-                {imageFile && (
-                  <div className="mt-2 flex items-center gap-2 text-xs text-amber-400">
-                    <Image className="w-3.5 h-3.5" />
-                    <span>Image detected — will be analyzed with AI vision after project creation</span>
-                  </div>
-                )}
-
-                {/* Image analysis preview */}
-                {imagePreview && (
-                  <div className="mt-3 p-3 bg-[#0a0a0a] border border-green-500/30 rounded-lg text-xs space-y-2">
-                    <p className="text-green-400 font-medium">Image Analysis Preview</p>
-                    {imagePreview.characters.length > 0 && (
-                      <p className="text-gray-400">
-                        <span className="text-gray-500">Characters:</span>{' '}
-                        {imagePreview.characters.map(c => c.description).join(', ')}
-                      </p>
-                    )}
-                    <p className="text-gray-400">
-                      <span className="text-gray-500">Setting:</span> {imagePreview.location.setting}
-                    </p>
-                    {imagePreview.action && (
-                      <p className="text-gray-400">
-                        <span className="text-gray-500">Action:</span> {imagePreview.action}
-                      </p>
-                    )}
-                    <p className="text-gray-400">
-                      <span className="text-gray-500">Mood:</span> {imagePreview.mood.tone}
-                    </p>
-                  </div>
-                )}
-              </div>
+              {/* Hint */}
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Upload source documents and build your world from the <span className="text-green-500">World</span> tab after creating your project.
+              </p>
 
               {createError && (
                 <p className="text-xs text-red-400">{createError}</p>
@@ -608,13 +394,11 @@ export default function Dashboard() {
             </div>
 
             {/* Footer */}
-            <div className="flex items-center justify-between px-6 py-4 border-t border-[#1e1e1e]">
-              <p className="text-xs text-gray-600">
-                {pitchText || fileContent
-                  ? 'AI will analyze your content and build the world'
-                  : 'Add a pitch or upload to enable AI initialization'}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 px-4 sm:px-6 py-4 border-t border-[#1e1e1e] shrink-0">
+              <p className="text-xs text-gray-600 hidden sm:block">
+                Start fresh — add source material in the World tab
               </p>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center justify-end gap-3">
                 <button
                   onClick={() => setShowNew(false)}
                   className="px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors"
@@ -626,7 +410,7 @@ export default function Dashboard() {
                   disabled={creating || !newName.trim()}
                   className="px-6 py-2 bg-green-600 hover:bg-green-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-white transition-colors"
                 >
-                  {analyzingImage ? 'Analyzing image…' : creating ? 'Initializing…' : 'Create'}
+                  {creating ? 'Creating…' : 'Create Project'}
                 </button>
               </div>
             </div>

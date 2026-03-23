@@ -1080,3 +1080,375 @@ export function morpheusGenerateGP2Edit(gp2PointId: string, instruction: string)
 export function getMorpheusContext(pointId: string) {
   return request<MorpheusContext>(`/morpheus/context/${pointId}`)
 }
+
+// ═══════════════════════════════════════════
+// V2 API — Sub-Entries, Threads, Beats, Scenes
+// ═══════════════════════════════════════════
+
+/** Entity sub-entry (container model) */
+export interface EntitySubEntry {
+  id: string
+  entityId: string
+  category: string
+  fieldName: string
+  fieldValue: string | null
+  origin: string
+  confidence: number | null
+  ordinal: number
+  createdAt: string
+  updatedAt: string
+}
+
+/** GET /api/entities/:id/full — entity with grouped sub-entries */
+export function getEntityFull(entityId: string) {
+  return request<{ entity: Entity; subEntries: Record<string, EntitySubEntry[]> }>(`/entities/${entityId}/full`)
+}
+
+/** POST /api/entities/:id/sub-entries — add a sub-entry */
+export function addEntitySubEntry(entityId: string, data: { category: string; fieldName: string; fieldValue: string }) {
+  return request<EntitySubEntry>(`/entities/${entityId}/sub-entries`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+/** PUT /api/entities/sub-entries/:subId — edit a sub-entry */
+export function updateEntitySubEntry(subId: string, data: { fieldValue: string }) {
+  return request<EntitySubEntry>(`/entities/sub-entries/${subId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+/** DELETE /api/entities/sub-entries/:subId — delete a sub-entry */
+export function deleteEntitySubEntry(subId: string) {
+  return request<void>(`/entities/sub-entries/${subId}`, { method: 'DELETE' })
+}
+
+/** Thread (narrative arc) */
+export interface NarrativeThread {
+  id: string
+  sourceId: string
+  name: string
+  description?: string
+  color: string
+  threadType?: string
+  narrativeType?: string
+  isMainPlot?: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** GET /api/sources/:id/threads — list threads for source */
+export function getThreads(sourceId: string) {
+  return request<NarrativeThread[]>(`/sources/${sourceId}/threads`)
+}
+
+/** POST /api/threads — create thread */
+export function createThread(data: { sourceId: string; name: string; color: string; description?: string; threadType?: string; narrativeType?: string }) {
+  return request<NarrativeThread>('/threads', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+/** PUT /api/threads/:id — update thread */
+export function updateThread(threadId: string, data: Partial<{ name: string; color: string; description: string }>) {
+  return request<NarrativeThread>(`/threads/${threadId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+/** DELETE /api/threads/:id — delete thread */
+export function deleteThread(threadId: string) {
+  return request<void>(`/threads/${threadId}`, { method: 'DELETE' })
+}
+
+/** POST /api/scenes/:id/tags — add scene tag (link scene to thread) */
+export function addSceneTag(sceneId: string, threadId: string) {
+  return request<void>(`/scenes/${sceneId}/tags`, {
+    method: 'POST',
+    body: JSON.stringify({ threadId }),
+  })
+}
+
+/** DELETE /api/scenes/:id/tags/:threadId — remove scene tag */
+export function removeSceneTag(sceneId: string, threadId: string) {
+  return request<void>(`/scenes/${sceneId}/tags/${threadId}`, { method: 'DELETE' })
+}
+
+/** Beat (GP2 atomic narrative unit) */
+export interface Beat {
+  id: string
+  pointId: string
+  ordinal: number
+  beatType: 'action' | 'dialogue' | 'setting' | 'relation' | 'state'
+  itemEntityId?: string
+  itemText: string
+  verbCanonical?: string
+  verbOriginal?: string
+  objectEntityId?: string
+  objectText?: string
+  proseSpan?: string
+  confidence?: number
+  confidenceTier?: 'high' | 'low' | 'unknown'
+  shorthandLine?: string
+  isConfirmed: boolean
+  beatOrigin: string
+  isAttempted: boolean
+}
+
+/** GET /api/points/:id/beats — beats in a scene */
+export function getBeats(pointId: string) {
+  return request<Beat[]>(`/points/${pointId}/beats`)
+}
+
+/** POST /api/beats — create beat */
+export function createBeat(data: Partial<Beat> & { pointId: string; beatType: string; itemText: string }) {
+  return request<Beat>('/beats', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+/** PUT /api/beats/:id — update beat */
+export function updateBeat(beatId: string, data: Partial<Beat>) {
+  return request<Beat>(`/beats/${beatId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+/** DELETE /api/beats/:id — delete beat */
+export function deleteBeat(beatId: string) {
+  return request<void>(`/beats/${beatId}`, { method: 'DELETE' })
+}
+
+/** POST /api/scenes/move — move scene between episodes */
+export function moveScene(sceneId: string, targetEpisodeId: string, targetOrdinal?: number) {
+  return request<void>('/scenes/move', {
+    method: 'POST',
+    body: JSON.stringify({ sceneId, targetEpisodeId, targetOrdinal }),
+  })
+}
+
+/** POST /api/scenes/split — split scene at a beat ordinal */
+export function splitScene(sceneId: string, splitAtOrdinal: number) {
+  return request<{ newSceneId: string }>('/scenes/split', {
+    method: 'POST',
+    body: JSON.stringify({ sceneId, splitAtOrdinal }),
+  })
+}
+
+// ============================================================
+// TAGGER IGNORE LIST
+// ============================================================
+
+export function getTaggerIgnoreList(pointId: string) {
+  return request<{ id: string; pointId: string; ignoredText: string }[]>(`/tagger/ignore/${pointId}`)
+}
+
+export function addToTaggerIgnoreList(pointId: string, ignoredText: string) {
+  return request<{ id: string }>('/tagger/ignore', {
+    method: 'POST',
+    body: JSON.stringify({ pointId, ignoredText }),
+  })
+}
+
+export function removeFromTaggerIgnoreList(id: string) {
+  return request<void>(`/tagger/ignore/${id}`, { method: 'DELETE' })
+}
+
+// ============================================================
+// ENTITY MERGE
+// ============================================================
+
+export interface MergeResult {
+  primaryEntityId: string
+  mergedEntityId: string
+  mergedEntityName: string
+  subEntriesTransferred: number
+  aliasCreated: string
+}
+
+export function mergeEntities(
+  projectId: string,
+  primaryEntityId: string,
+  secondaryEntityId: string,
+  excludeSubEntryIds?: string[],
+) {
+  return request<MergeResult>(`/projects/${projectId}/entities/merge`, {
+    method: 'POST',
+    body: JSON.stringify({ primaryEntityId, secondaryEntityId, excludeSubEntryIds }),
+  })
+}
+
+// ============================================================
+// OUTLINE BLOCKS
+// ============================================================
+
+export interface OutlineBlock {
+  id: string
+  blockText: string
+  threadId: string
+  targetPointId: string
+  sortOrder: number
+  status: 'outline' | 'committed' | 'stale'
+  createdAt: string
+  updatedAt: string
+}
+
+export function getOutlineBlocks(projectId: string, threadId?: string, targetPointId?: string) {
+  const params = new URLSearchParams()
+  if (threadId) params.set('threadId', threadId)
+  if (targetPointId) params.set('targetPointId', targetPointId)
+  const qs = params.toString()
+  return request<OutlineBlock[]>(`/projects/${projectId}/outline-blocks${qs ? `?${qs}` : ''}`)
+}
+
+export function createOutlineBlock(projectId: string, data: {
+  blockText: string
+  threadId: string
+  targetPointId: string
+  sortOrder?: number
+}) {
+  return request<OutlineBlock>(`/projects/${projectId}/outline-blocks`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateOutlineBlock(blockId: string, data: Partial<{
+  blockText: string
+  targetPointId: string
+  sortOrder: number
+  status: 'outline' | 'committed' | 'stale'
+}>) {
+  return request<OutlineBlock>(`/outline-blocks/${blockId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deleteOutlineBlock(blockId: string) {
+  return request<void>(`/outline-blocks/${blockId}`, { method: 'DELETE' })
+}
+
+export function moveOutlineBlock(blockId: string, targetPointId: string, sortOrder?: number) {
+  return request<OutlineBlock>(`/outline-blocks/${blockId}/move`, {
+    method: 'PUT',
+    body: JSON.stringify({ targetPointId, sortOrder }),
+  })
+}
+
+export function executeOutlineBlock(blockId: string, forceHeavy?: boolean) {
+  return request<{ prose: string; model: string }>(`/outline-blocks/${blockId}/execute`, {
+    method: 'POST',
+    body: JSON.stringify({ forceHeavy }),
+  })
+}
+
+// Context Chain
+export interface ContextChainData {
+  gp1Summary: string | null
+  cp1Summary: string | null
+  cp2Summary: string | null
+  cp3Summary: string | null
+}
+
+export interface ContextChainStatusData {
+  gp1: { fresh: boolean; staleSince: string | null }
+  cp1: { fresh: boolean; staleSince: string | null }
+  cp2: { fresh: boolean; staleSince: string | null }
+  cp3: { fresh: boolean; staleSince: string | null }
+}
+
+export function getContextChain(pointId: string, regenIfStale = true) {
+  return request<ContextChainData>(`/context-chain/${pointId}?regenIfStale=${regenIfStale}`)
+}
+
+export function invalidateContextChain(pointId: string, level?: 'gp1' | 'cp1' | 'cp2' | 'cp3') {
+  return request<{ pointId: string; level: string; invalidatedAt: string }>(`/context-chain/${pointId}/invalidate`, {
+    method: 'POST',
+    body: JSON.stringify({ level: level || 'gp1' }),
+  })
+}
+
+export function getContextChainStatus(pointId: string) {
+  return request<ContextChainStatusData>(`/context-chain/${pointId}/status`)
+}
+
+// Projection (Section 26 — World Projection Loop)
+
+export interface ProjectionRunData {
+  projection: {
+    sourceId: string
+    newResults: number
+    byType: Record<string, number>
+  }
+  seeding: {
+    sourceId: string
+    seededCount: number
+    blocks: Array<{
+      projectionResultId: string
+      outlineBlockId: string
+      threadId: string
+      targetPointId: string
+      blockText: string
+    }>
+  }
+  world: {
+    sourceId: string
+    changedFields: string[]
+    totalFields: number
+    skipped: boolean
+  }
+  arcs: {
+    sourceId: string
+    processed: number
+    skipped: number
+    results: Array<{
+      entityId: string
+      entityName: string
+      arcLabel: string
+      phases: Array<{ episodeRange: string; description: string; dominantEmotion: string }>
+      currentTrajectory: string
+      tensionPeak: string | null
+      episodeCount: number
+    }>
+  }
+}
+
+export interface ProjectionResultData {
+  id: string
+  sourceId: string
+  analysisType: string
+  payload: Record<string, unknown>
+  isDismissed: boolean
+  seededBlockId: string | null
+  createdAt: string
+}
+
+export function runProjection(sourceId: string) {
+  return request<ProjectionRunData>('/projection/run', {
+    method: 'POST',
+    body: JSON.stringify({ sourceId }),
+  })
+}
+
+export function getProjectionResults(sourceId: string) {
+  return request<ProjectionResultData[]>(`/projection/results/${sourceId}`)
+}
+
+export function dismissProjection(id: string) {
+  return request<{ success: boolean }>(`/projection/dismiss/${id}`, {
+    method: 'PATCH',
+  })
+}
+
+export function acceptProjection(id: string) {
+  return request<{ success: boolean }>(`/projection/accept/${id}`, {
+    method: 'PATCH',
+  })
+}

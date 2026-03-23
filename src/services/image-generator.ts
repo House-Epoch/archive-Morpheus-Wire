@@ -27,6 +27,7 @@ import {
   sources,
   referenceImages,
 } from '../db/schema.js';
+// SPEC NOTE: Glyphs are acceptable for image prompt generation only. Not for beat representation.
 import {
   set_media_type,
   type EntityFields,

@@ -1,0 +1,552 @@
+/**
+ * New API Operations for Lucid Lines Master Spec
+ * 
+ * These endpoints support the redesigned operations:
+ * - Thread management
+ * - Scene operations (move, split)
+ * - Beat operations
+ * - Ask Actor
+ * - Board operations
+ * - Auto-tagger feedback
+ */
+
+import type {
+  Beat,
+  BeatType,
+  ControlledVerb,
+  Thread,
+  NarrativeType,
+  Scene,
+  SceneTag,
+  LocationConflict,
+  InlineOpinionRequest,
+  InlineOpinionResponse,
+  BoardFrame,
+  BoardDialogue,
+  ContinuityReport,
+  CharacterState,
+  ArcEvent,
+  StagedProse,
+  TaggedProseIR,
+  CreateThreadRequest,
+  MoveSceneRequest,
+  SplitSceneRequest,
+  UpdateBeatRequest,
+  AskActorMessage,
+} from './types/new-operations'
+
+const BASE = '/api'
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Core Request Helper (mirrors existing api.ts pattern)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+async function tryRefreshToken(): Promise<string | null> {
+  const refreshToken = localStorage.getItem('refreshToken')
+  if (!refreshToken) return null
+
+  try {
+    const res = await fetch(`${BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    })
+    if (!res.ok) return null
+    const body = await res.json()
+    const data = body.data ?? body
+    if (data.token) {
+      localStorage.setItem('token', data.token)
+      if (data.refreshToken) localStorage.setItem('refreshToken', data.refreshToken)
+      return data.token as string
+    }
+  } catch {
+    // refresh failed
+  }
+  return null
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = localStorage.getItem('token')
+  const headers: Record<string, string> = {
+    ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+    ...(options.headers as Record<string, string> || {}),
+  }
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`
+  }
+  let res = await fetch(`${BASE}${path}`, { ...options, headers })
+
+  if (res.status === 401 && token) {
+    const newToken = await tryRefreshToken()
+    if (newToken) {
+      headers['Authorization'] = `Bearer ${newToken}`
+      res = await fetch(`${BASE}${path}`, { ...options, headers })
+    } else {
+      localStorage.removeItem('token')
+      localStorage.removeItem('refreshToken')
+      window.location.href = '/login'
+      throw new Error('Session expired')
+    }
+  }
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.error || `Request failed: ${res.status}`)
+  }
+  const body = await res.json()
+  return (body.data !== undefined ? body.data : body) as T
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// THREAD OPERATIONS (Section 12)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function getThreads(sourceId: string) {
+  return request<Thread[]>(`/sources/${sourceId}/threads`)
+}
+
+export function createThread(sourceId: string, data: CreateThreadRequest) {
+  return request<Thread>(`/sources/${sourceId}/threads`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateThread(threadId: string, data: Partial<CreateThreadRequest>) {
+  return request<Thread>(`/threads/${threadId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deleteThread(threadId: string) {
+  return request<{ deleted: string }>(`/threads/${threadId}`, {
+    method: 'DELETE',
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SCENE TAG OPERATIONS (Thread linking)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function getSceneTags(sceneId: string) {
+  return request<SceneTag[]>(`/scenes/${sceneId}/tags`)
+}
+
+export function tagScene(sceneId: string, threadId: string) {
+  return request<SceneTag>(`/scenes/${sceneId}/tags`, {
+    method: 'POST',
+    body: JSON.stringify({ threadId }),
+  })
+}
+
+export function untagScene(sceneId: string, threadId: string) {
+  return request<{ deleted: string }>(`/scenes/${sceneId}/tags/${threadId}`, {
+    method: 'DELETE',
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// SCENE OPERATIONS (Section 13)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function getScenes(cp1Id: string) {
+  return request<Scene[]>(`/cp1/${cp1Id}/scenes`)
+}
+
+export function getScene(sceneId: string) {
+  return request<Scene>(`/scenes/${sceneId}`)
+}
+
+export function createScene(cp1Id: string, data: {
+  title?: string
+  summary?: string
+  timeOfDay?: string
+  locationId?: string
+  ordinal?: number
+}) {
+  return request<Scene>(`/cp1/${cp1Id}/scenes`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateScene(sceneId: string, data: Partial<{
+  title: string
+  summary: string
+  timeOfDay: string
+  locationId: string
+  ordinal: number
+}>) {
+  return request<Scene>(`/scenes/${sceneId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function moveScene(data: MoveSceneRequest) {
+  return request<Scene>(`/scenes/${data.sceneId}/move`, {
+    method: 'POST',
+    body: JSON.stringify({
+      targetCp1Id: data.targetCp1Id,
+      targetOrdinal: data.targetOrdinal,
+    }),
+  })
+}
+
+export function splitScene(data: SplitSceneRequest) {
+  return request<{ original: Scene; new: Scene }>(`/scenes/${data.sceneId}/split`, {
+    method: 'POST',
+    body: JSON.stringify({
+      splitAfterBeatId: data.splitAfterBeatId,
+      newSceneTitle: data.newSceneTitle,
+    }),
+  })
+}
+
+export function deleteScene(sceneId: string) {
+  return request<{ deleted: string }>(`/scenes/${sceneId}`, {
+    method: 'DELETE',
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// LOCATION CONFLICT DETECTION (Section 8)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function checkLocationConflicts(sceneId: string) {
+  return request<LocationConflict[]>(`/scenes/${sceneId}/location-conflicts`)
+}
+
+export function validateSceneMove(data: MoveSceneRequest) {
+  return request<{
+    valid: boolean
+    conflicts: LocationConflict[]
+    warnings: string[]
+  }>(`/scenes/${data.sceneId}/validate-move`, {
+    method: 'POST',
+    body: JSON.stringify({
+      targetCp1Id: data.targetCp1Id,
+      targetOrdinal: data.targetOrdinal,
+    }),
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// BEAT OPERATIONS (GP2)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function getBeats(sceneId: string) {
+  return request<Beat[]>(`/scenes/${sceneId}/beats`)
+}
+
+export function getBeat(beatId: string) {
+  return request<Beat>(`/beats/${beatId}`)
+}
+
+export function createBeat(sceneId: string, data: {
+  type: BeatType
+  itemEntityId: string
+  verb: ControlledVerb
+  objectEntityId?: string
+  attempted?: boolean
+  rawProse: string
+}) {
+  return request<Beat>(`/scenes/${sceneId}/beats`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateBeat(beatId: string, data: UpdateBeatRequest['updates']) {
+  return request<Beat>(`/beats/${beatId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deleteBeat(beatId: string) {
+  return request<{ deleted: string }>(`/beats/${beatId}`, {
+    method: 'DELETE',
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// AUTO-TAGGER FEEDBACK (Section 4)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function submitTaggerFeedback(beatId: string, feedback: {
+  type: 'correct' | 'incorrect_type' | 'incorrect_entity' | 'incorrect_verb' | 'false_positive'
+  correctType?: BeatType
+  correctEntityId?: string
+  correctVerb?: ControlledVerb
+  notes?: string
+}) {
+  return request<{ recorded: boolean }>(`/beats/${beatId}/tagger-feedback`, {
+    method: 'POST',
+    body: JSON.stringify(feedback),
+  })
+}
+
+export function confirmBeat(beatId: string) {
+  return request<Beat>(`/beats/${beatId}/confirm`, {
+    method: 'POST',
+  })
+}
+
+export function getPendingReviewBeats(sourceId: string) {
+  return request<TaggedProseIR[]>(`/sources/${sourceId}/pending-review`)
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ASK ACTOR - MORPHEUS SYSTEM (Section 21)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function sendAskActorMessage(
+  characterId: string,
+  messages: AskActorMessage[],
+  context: {
+    currentSceneId?: string
+    currentEpisodeId?: string
+    currentSequence?: number
+  }
+) {
+  return request<{
+    message: AskActorMessage
+    context: {
+      graphNodes: Array<{
+        type: 'current' | 'prior' | 'next'
+        id: string
+        title: string | null
+        summary: string | null
+      }>
+    }
+  }>(`/ask-actor/${characterId}/chat`, {
+    method: 'POST',
+    body: JSON.stringify({ messages, context }),
+  })
+}
+
+export function getInlineOpinion(request: InlineOpinionRequest) {
+  return request<InlineOpinionResponse>(`/ask-actor/${request.characterId}/opinion`, {
+    method: 'POST',
+    body: JSON.stringify({
+      beatIds: request.beatIds,
+      highlightedProse: request.highlightedProse,
+      previousBeats: request.previousBeats,
+    }),
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// PROSE GENERATION (Section 11)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function generateProse(beatId: string, options?: {
+  styleAnchorCount?: number  // 3-5 beats for tone matching
+}) {
+  return request<StagedProse>(`/beats/${beatId}/generate-prose`, {
+    method: 'POST',
+    body: JSON.stringify(options),
+  })
+}
+
+export function acceptStagedProse(stagedProseId: string) {
+  return request<{ beatId: string; prose: string }>(`/staged-prose/${stagedProseId}/accept`, {
+    method: 'POST',
+  })
+}
+
+export function rejectStagedProse(stagedProseId: string) {
+  return request<{ rejected: string }>(`/staged-prose/${stagedProseId}/reject`, {
+    method: 'POST',
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// BOARD OPERATIONS - FRAMES (Section 22)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function getBoardFrames(cp1Id: string) {
+  return request<BoardFrame[]>(`/cp1/${cp1Id}/board/frames`)
+}
+
+export function generateFrame(beatId: string, data: {
+  prompt: string
+  useContinuity?: boolean
+}) {
+  return request<BoardFrame>(`/beats/${beatId}/generate-frame`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function regenerateFrame(frameId: string, data?: {
+  promptAdjustment?: string
+}) {
+  return request<BoardFrame>(`/frames/${frameId}/regenerate`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function inpaintFrame(frameId: string, data: {
+  maskDescription: string
+  modification: string
+}) {
+  return request<BoardFrame>(`/frames/${frameId}/inpaint`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function selectFrameIteration(frameId: string, iterationId: string) {
+  return request<BoardFrame>(`/frames/${frameId}/select-iteration`, {
+    method: 'POST',
+    body: JSON.stringify({ iterationId }),
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// BOARD OPERATIONS - DIALOGUE/ AUDIO
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function getBoardDialogue(cp1Id: string) {
+  return request<BoardDialogue[]>(`/cp1/${cp1Id}/board/dialogue`)
+}
+
+export function updateDialogueSpeaker(dialogueId: string, speakerId: string) {
+  return request<BoardDialogue>(`/dialogue/${dialogueId}/speaker`, {
+    method: 'PUT',
+    body: JSON.stringify({ speakerId }),
+  })
+}
+
+export function generateDialogueAudio(dialogueId: string) {
+  return request<BoardDialogue>(`/dialogue/${dialogueId}/generate-audio`, {
+    method: 'POST',
+  })
+}
+
+export function updateDialogueVisibility(dialogueId: string, visibility: {
+  onScreen?: boolean
+  voiceOver?: boolean
+}) {
+  return request<BoardDialogue>(`/dialogue/${dialogueId}/visibility`, {
+    method: 'PUT',
+    body: JSON.stringify(visibility),
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CONTINUITY SYSTEM (Section 22)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function checkContinuity(sceneId: string) {
+  return request<ContinuityReport>(`/scenes/${sceneId}/continuity`, {
+    method: 'POST',
+  })
+}
+
+export function getContinuityReport(sceneId: string) {
+  return request<ContinuityReport>(`/scenes/${sceneId}/continuity`)
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CHARACTER PROFILE - PAGE 3 STATE MANAGEMENT
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function getCharacterStates(characterId: string) {
+  return request<CharacterState[]>(`/characters/${characterId}/states`)
+}
+
+export function createCharacterState(characterId: string, data: {
+  type: 'outfit' | 'mood' | 'injury' | 'transformation' | 'custom'
+  description: string
+  triggerBeatId: string
+  resolutionBeatId?: string
+}) {
+  return request<CharacterState>(`/characters/${characterId}/states`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function updateCharacterState(
+  characterId: string,
+  stateId: string,
+  data: Partial<{
+    description: string
+    triggerBeatId: string
+    resolutionBeatId: string | null
+  }>
+) {
+  return request<CharacterState>(`/characters/${characterId}/states/${stateId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export function deleteCharacterState(characterId: string, stateId: string) {
+  return request<{ deleted: string }>(`/characters/${characterId}/states/${stateId}`, {
+    method: 'DELETE',
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CHARACTER PROFILE - PAGE 2 ARC
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function getCharacterArc(characterId: string) {
+  return request<ArcEvent[]>(`/characters/${characterId}/arc`)
+}
+
+export function addArcEvent(characterId: string, data: {
+  beatId: string
+  description: string
+  type: 'development' | 'relationship' | 'conflict' | 'resolution'
+}) {
+  return request<ArcEvent>(`/characters/${characterId}/arc`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CHRONOGRAPH - Thread sidebar cards
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export function getThreadCards(threadId: string, cp2Id?: string) {
+  const params = cp2Id ? `?cp2Id=${cp2Id}` : ''
+  return request<{
+    cards: Array<{
+      id: string
+      position: number
+      title: string
+      summary?: string
+      sceneId?: string
+      isComplete: boolean
+    }>
+  }>(`/threads/${threadId}/cards${params}`)
+}
+
+export function createThreadCard(threadId: string, data: {
+  position: number
+  title: string
+  summary?: string
+}) {
+  return request<{ card: { id: string } }>(`/threads/${threadId}/cards`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export function convertCardToScene(cardId: string, data: {
+  cp1Id: string
+  title?: string
+}) {
+  return request<Scene>(`/thread-cards/${cardId}/convert-to-scene`, {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}

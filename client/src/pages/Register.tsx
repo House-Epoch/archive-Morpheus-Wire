@@ -28,7 +28,7 @@ export default function Register() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-6 bg-[#0a0a0a]">
+    <div className="h-screen flex items-center justify-center px-4 sm:px-6 bg-[#0a0a0a] overflow-y-auto">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <Link to="/" className="inline-block mb-6 text-lg font-light text-gray-300">

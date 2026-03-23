@@ -69,8 +69,8 @@ export default function EntityProfileModal({ entities, onConfirm }: EntityProfil
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#0a0a0a] border border-[#2a2a2a] rounded-2xl shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+      <div className="w-full max-w-4xl max-h-[calc(100vh-2rem)] flex flex-col bg-[#0a0a0a] border border-[#2a2a2a] rounded-2xl shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="px-8 pt-8 pb-4 shrink-0">
           <h2 className="text-2xl font-bold text-white">Review Entities</h2>

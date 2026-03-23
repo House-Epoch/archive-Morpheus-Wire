@@ -173,9 +173,9 @@ export default function News() {
   const unreadCount = posts.filter((p) => !p.read).length
 
   return (
-    <div className="min-h-screen bg-[#0a0a0a]">
+    <div className="h-screen bg-[#0a0a0a] flex flex-col overflow-hidden">
       {/* Top nav */}
-      <nav className="flex items-center justify-between px-8 py-4 border-b border-[#1a1a1a]">
+      <nav className="flex items-center justify-between px-4 sm:px-8 py-4 border-b border-[#1a1a1a] shrink-0">
         <button
           onClick={() => navigate('/dashboard')}
           className="text-lg font-light tracking-wide text-gray-300 hover:text-white transition-colors"
@@ -186,7 +186,7 @@ export default function News() {
         <div className="w-[120px]" />
       </nav>
 
-      <main className="max-w-2xl mx-auto px-4 py-8">
+      <main className="flex-1 overflow-y-auto max-w-2xl mx-auto w-full px-4 py-8">
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>

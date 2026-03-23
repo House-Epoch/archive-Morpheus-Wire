@@ -264,7 +264,7 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
         // Update name/type if changed
         await db
           .update(entities)
-          .set({ name: edit.name, entityType: edit.entityType })
+          .set({ name: edit.name, entityType: edit.entityType === 'faction' ? 'world_detail' : edit.entityType })
           .where(eq(entities.id, edit.id));
         confirmedEntityIds.push(edit.id);
       } else if (edit.action === 'merge' && edit.id && edit.mergeIntoId) {
@@ -291,9 +291,10 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
         const [inserted] = await db
           .insert(entities)
           .values({
+            projectId: job.projectId,
             sourceId,
             name: edit.name,
-            entityType: edit.entityType,
+            entityType: edit.entityType === 'faction' ? 'world_detail' : edit.entityType,
             mentionCount: 0,
             confidence: 1.0,
             isNoise: false,

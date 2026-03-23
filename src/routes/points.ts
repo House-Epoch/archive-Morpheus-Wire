@@ -688,7 +688,8 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
-    const { entityId, entityType, role } = parsed.data;
+    const { entityId, entityType: rawEntityType, role } = parsed.data;
+    const entityType = rawEntityType === 'faction' ? 'world_detail' as const : rawEntityType;
 
     const [existing] = await db
       .select()

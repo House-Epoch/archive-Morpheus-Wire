@@ -3,7 +3,7 @@ import { BookOpen, Network, BarChart3, Sparkles } from 'lucide-react'
 
 export default function Landing() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#0a0a0a]">
+    <div className="h-screen flex flex-col bg-[#0a0a0a] overflow-y-auto">
       {/* Nav */}
       <nav className="flex items-center justify-between px-8 py-5 border-b border-[#1a1a1a]">
         <span className="text-lg font-light tracking-wide text-gray-300">

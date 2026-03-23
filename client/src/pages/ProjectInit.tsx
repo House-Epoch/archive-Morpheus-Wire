@@ -399,7 +399,7 @@ export default function ProjectInit() {
   if (flowState === 'confirm') {
     return (
       <>
-      <div className="min-h-screen bg-[#0a0a0a] flex flex-col items-center px-6 py-12">
+      <div className="h-screen bg-[#0a0a0a] flex flex-col items-center px-4 sm:px-6 py-8 sm:py-12 overflow-y-auto">
         {/* Ambient glow */}
         <div className="fixed inset-0 pointer-events-none">
           <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[600px] bg-green-500/5 rounded-full blur-3xl" />
@@ -670,7 +670,7 @@ export default function ProjectInit() {
 
   return (
     <>
-    <div className="min-h-screen bg-[#0a0a0a] flex flex-col items-center justify-center px-6">
+    <div className="h-screen bg-[#0a0a0a] flex flex-col items-center justify-center px-4 sm:px-6 overflow-y-auto">
       {/* Ambient glow */}
       <div className="fixed inset-0 pointer-events-none">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-green-500/5 rounded-full blur-3xl" />

@@ -43,6 +43,10 @@ export async function imageStorageRoutes(app: FastifyInstance): Promise<void> {
         return reply.status(404).send({ success: false, error: 'Entity not found' });
       }
 
+      if (!entity.sourceId) {
+        return reply.status(400).send({ success: false, error: 'Entity has no linked source' });
+      }
+
       const [source] = await db
         .select({ projectId: sources.projectId })
         .from(sources)
@@ -129,7 +133,7 @@ export async function imageStorageRoutes(app: FastifyInstance): Promise<void> {
         .from(entities)
         .where(eq(entities.id, image.entityId))
         .limit(1);
-      if (entity) {
+      if (entity && entity.sourceId) {
         const [source] = await db
           .select({ projectId: sources.projectId })
           .from(sources)
@@ -181,6 +185,10 @@ export async function imageStorageRoutes(app: FastifyInstance): Promise<void> {
         .limit(1);
       if (!entity) {
         return reply.status(404).send({ success: false, error: 'Entity not found' });
+      }
+
+      if (!entity.sourceId) {
+        return reply.status(400).send({ success: false, error: 'Entity has no linked source' });
       }
 
       const [source] = await db

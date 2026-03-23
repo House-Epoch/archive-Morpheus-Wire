@@ -6,16 +6,23 @@ import type {
   worldContext,
   entities,
   entityFields,
+  entitySubEntries,
   entityEvidence,
   entityGlyphs,
   entityAliases,
   entityRelationships,
   points,
-  pointCharacters,
+  beats,
+  beatAttachments,
+  sceneEntityPresence,
   pointGlyphs,
   frameComponents,
   narrativeThreads,
   threadPoints,
+  sceneTags,
+  characterStates,
+  contextChainCache,
+  pendingIRRecords,
   jobs,
 } from '../db/schema.js';
 
@@ -32,7 +39,16 @@ export type EntityGlyph = InferSelectModel<typeof entityGlyphs>;
 export type EntityAlias = InferSelectModel<typeof entityAliases>;
 export type EntityRelationship = InferSelectModel<typeof entityRelationships>;
 export type Point = InferSelectModel<typeof points>;
-export type PointCharacter = InferSelectModel<typeof pointCharacters>;
+export type Beat = InferSelectModel<typeof beats>;
+export type BeatAttachment = InferSelectModel<typeof beatAttachments>;
+export type SceneEntityPresence = InferSelectModel<typeof sceneEntityPresence>;
+export type EntitySubEntry = InferSelectModel<typeof entitySubEntries>;
+export type SceneTag = InferSelectModel<typeof sceneTags>;
+export type CharacterState = InferSelectModel<typeof characterStates>;
+export type ContextCacheEntry = InferSelectModel<typeof contextChainCache>;
+export type PendingIRRecord = InferSelectModel<typeof pendingIRRecords>;
+/** @deprecated Use SceneEntityPresence */
+export type PointCharacter = SceneEntityPresence;
 export type PointGlyph = InferSelectModel<typeof pointGlyphs>;
 export type FrameComponent = InferSelectModel<typeof frameComponents>;
 export type NarrativeThread = InferSelectModel<typeof narrativeThreads>;
@@ -52,7 +68,14 @@ export type NewEntityGlyph = InferInsertModel<typeof entityGlyphs>;
 export type NewEntityAlias = InferInsertModel<typeof entityAliases>;
 export type NewEntityRelationship = InferInsertModel<typeof entityRelationships>;
 export type NewPoint = InferInsertModel<typeof points>;
-export type NewPointCharacter = InferInsertModel<typeof pointCharacters>;
+export type NewBeat = InferInsertModel<typeof beats>;
+export type NewBeatAttachment = InferInsertModel<typeof beatAttachments>;
+export type NewSceneEntityPresence = InferInsertModel<typeof sceneEntityPresence>;
+export type NewEntitySubEntry = InferInsertModel<typeof entitySubEntries>;
+export type NewSceneTag = InferInsertModel<typeof sceneTags>;
+export type NewCharacterState = InferInsertModel<typeof characterStates>;
+/** @deprecated Use NewSceneEntityPresence */
+export type NewPointCharacter = NewSceneEntityPresence;
 export type NewPointGlyph = InferInsertModel<typeof pointGlyphs>;
 export type NewFrameComponent = InferInsertModel<typeof frameComponents>;
 export type NewNarrativeThread = InferInsertModel<typeof narrativeThreads>;

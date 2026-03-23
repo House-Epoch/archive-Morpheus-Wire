@@ -50,6 +50,10 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
         return reply.status(400).send({ success: false, error: 'Cannot generate portrait for a rejected entity' });
       }
 
+      if (!entity.sourceId) {
+        return reply.status(400).send({ success: false, error: 'Entity has no linked source' });
+      }
+
       const [source] = await db
         .select({ id: sources.id, projectId: sources.projectId })
         .from(sources)
@@ -239,7 +243,7 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
         let failed = 0;
         for (const entity of projectEntities) {
           try {
-            await generateEntityPortrait(entity.id, entity.sourceId);
+            await generateEntityPortrait(entity.id, entity.sourceId!);
             regenerated++;
             request.log.info(`[regenerate-portraits] ${regenerated}/${total} done — ${entity.name}`);
           } catch (err) {

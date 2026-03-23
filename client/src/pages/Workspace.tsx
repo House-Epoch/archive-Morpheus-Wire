@@ -24,7 +24,14 @@ import {
   Volume2,
   Mic,
   Pause,
+  FileText,
 } from 'lucide-react'
+import * as pdfjsLib from 'pdfjs-dist'
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+  'pdfjs-dist/build/pdf.worker.mjs',
+  import.meta.url,
+).toString()
 import {
   getSources,
   createSource,
@@ -84,6 +91,12 @@ import {
   generateDialogueAudio,
   type EntityVoiceStatus,
   // type GenerateImageResult,
+  type OutlineBlock,
+  getOutlineBlocks,
+  createOutlineBlock,
+  updateOutlineBlock,
+  moveOutlineBlock,
+  executeOutlineBlock,
 } from '../lib/api'
 import {
   BarChart,
@@ -95,6 +108,8 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import Chronograph from '../components/Chronograph'
+import TensionGraph from '../components/TensionGraph'
+import type { TensionBlock } from '../components/TensionGraph/TensionNode'
 import TableReadView from '../components/TableReadView'
 import ChatSidebar from '../components/ChatSidebar'
 import { LucidboardRoot } from '../components/lucidboard/lucidboard'
@@ -112,6 +127,8 @@ const ENTITY_TAG_COLORS: Record<string, string> = {
   prop: 'border-yellow-500 text-yellow-500',
   location: 'border-orange-500 text-orange-500',
   faction: 'border-purple-500 text-purple-500',
+  world: 'border-purple-500 text-purple-500',
+  world_detail: 'border-pink-500 text-pink-500',
 }
 
 type SidebarView = 'world' | 'writer' | 'boards'
@@ -127,57 +144,6 @@ interface ScopeState {
   beatPoint?: ScopePoint   // selected GP2 beat
 }
 
-// Placeholder threads for demo
-const placeholderThreads: ChronoThread[] = [
-  {
-    name: 'Main Plot',
-    color: '#22c55e',
-    data: [
-      { position: 1, intensity: 40 },
-      { position: 2, intensity: 20 },
-      { position: 3, intensity: 45 },
-      { position: 4, intensity: 55 },
-      { position: 5, intensity: 35 },
-      { position: 6, intensity: 30 },
-      { position: 7, intensity: 50 },
-      { position: 8, intensity: 60 },
-      { position: 9, intensity: 55 },
-      { position: 10, intensity: 70 },
-    ],
-  },
-  {
-    name: 'Romance',
-    color: '#a3a300',
-    data: [
-      { position: 1, intensity: 10 },
-      { position: 2, intensity: 15 },
-      { position: 3, intensity: 35 },
-      { position: 4, intensity: 40 },
-      { position: 5, intensity: 25 },
-      { position: 6, intensity: 45 },
-      { position: 7, intensity: 35 },
-      { position: 8, intensity: 50 },
-      { position: 9, intensity: 30 },
-      { position: 10, intensity: 45 },
-    ],
-  },
-  {
-    name: 'Finances',
-    color: '#ec4899',
-    data: [
-      { position: 1, intensity: 30 },
-      { position: 2, intensity: 15 },
-      { position: 3, intensity: 30 },
-      { position: 4, intensity: 25 },
-      { position: 5, intensity: 30 },
-      { position: 6, intensity: 25 },
-      { position: 7, intensity: 20 },
-      { position: 8, intensity: 25 },
-      { position: 9, intensity: 40 },
-      { position: 10, intensity: 30 },
-    ],
-  },
-]
 
 export default function Workspace() {
   const { id } = useParams<{ id: string }>()
@@ -218,12 +184,7 @@ export default function Workspace() {
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null)
   const [selectedEntityDetail, setSelectedEntityDetail] = useState<Entity | null>(null)
   const [showTypeMenu, setShowTypeMenu] = useState(false)
-  const [showRerunMenu, setShowRerunMenu] = useState(false)
   const [showJobError, setShowJobError] = useState(false)
-  const [rerunChecked, setRerunChecked] = useState<Record<RerunStage, boolean>>({
-    extract: false, enrich: false, points: false, world: false,
-    threads: false, glyphs: false, images: false, summarize: false, all: false,
-  })
 
   // Scope state
   const [scope, setScope] = useState<ScopeState>({ level: 'cp2' })
@@ -262,6 +223,11 @@ export default function Workspace() {
     const hasThreads = threads.length > 0
     return getUnseenChanges({ hasImages, hasThreads })
   }, [entities, threads])
+
+  // Outline blocks state (for ThreadMatrix)
+  const [outlineBlocks, setOutlineBlocks] = useState<OutlineBlock[]>([])
+  // Sub-view toggle inside chronograph tab: 'timeline' = Chronograph, 'tension' = TensionGraph
+  const [chronoSubView, setChronoSubView] = useState<'timeline' | 'tension'>('tension')
 
   // Chronograph state (lifted from component so sidebar can share it)
   const [activeThread, setActiveThread] = useState<string | null>(null)
@@ -376,6 +342,7 @@ export default function Workspace() {
             loadEntities(sourceId)
             loadChronograph(sourceId)
           }
+          loadOutlineBlocks()
         }
       } catch (err) {
         console.error('[Pipeline] getJobStatus poll error:', err)
@@ -522,6 +489,7 @@ export default function Workspace() {
         loadEntities(srcs[0].id)
         loadChronograph(srcs[0].id)
       }
+      loadOutlineBlocks()
     } catch {
       /* no sources */
     }
@@ -654,12 +622,21 @@ export default function Workspace() {
   async function loadChronograph(sourceId: string) {
     try {
       const { threads: t, cp2Containers: containers } = await getChronograph(sourceId)
-      const loaded = t.length > 0 ? t : placeholderThreads
-      setThreads(loaded)
+      setThreads(t)
       setCp2Containers(containers)
     } catch {
-      setThreads(placeholderThreads)
+      setThreads([])
       setCp2Containers([])
+    }
+  }
+
+  async function loadOutlineBlocks() {
+    if (!id) return
+    try {
+      const blocks = await getOutlineBlocks(id)
+      setOutlineBlocks(blocks)
+    } catch {
+      setOutlineBlocks([])
     }
   }
 
@@ -812,16 +789,16 @@ export default function Workspace() {
   return (
     <div className="h-screen flex flex-col bg-[#0a0a0a] overflow-hidden">
       {/* ═══ Top Bar ═══ */}
-      <header className="flex items-center justify-between px-4 py-3 border-b border-[#1a1a1a] shrink-0">
+      <header className="flex items-center justify-between px-3 sm:px-4 py-2 sm:py-3 border-b border-[#1a1a1a] shrink-0 min-w-0 gap-2">
         <button
           onClick={() => navigate('/dashboard')}
-          className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
+          className="flex items-center gap-1.5 sm:gap-2 text-gray-400 hover:text-white transition-colors shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span className="text-sm font-light text-gray-300">Lucid Lines</span>
+          <span className="text-sm font-light text-gray-300 hidden sm:inline">Lucid Lines</span>
         </button>
-        <h1 className="text-base font-medium text-white">{projectName}</h1>
-        <div className="flex items-center gap-3">
+        <h1 className="text-sm sm:text-base font-medium text-white truncate min-w-0">{projectName}</h1>
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           {/* Project type switcher */}
           <div className="relative">
             <button
@@ -853,106 +830,51 @@ export default function Workspace() {
               </div>
             )}
           </div>
-          {/* Update Project — always-visible button + inline status pill */}
-          <div className="relative flex items-center gap-2">
-            {/* Inline status pill — running */}
-            {job && (job.status === 'pending' || job.status === 'running') && (
-              <div className="flex items-center gap-1.5 px-2 py-1 bg-[#1a1a1a] border border-green-600/40 rounded text-xs text-green-400">
-                <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                <span>{job.stage ? job.stage.replace(/_/g, ' ') : 'updating…'}{job.progress > 0 ? ` ${job.progress}%` : ''}</span>
-              </div>
-            )}
-            {/* Inline status pill — completed / failed */}
-            {job && (job.status === 'completed' || job.status === 'failed') && (
-              <div className="relative">
-                <div className="flex items-center gap-1.5 px-2 py-1 bg-[#1a1a1a] border border-[#2a2a2a] rounded text-xs">
-                  {job.status === 'completed'
-                    ? <CheckCircle2 className="w-3 h-3 text-green-400 shrink-0" />
-                    : <XCircle className="w-3 h-3 text-red-400 shrink-0" />}
-                  <span className={job.status === 'completed' ? 'text-green-400' : 'text-red-400'}>
-                    {job.status === 'completed' ? 'updated' : 'failed'}
-                  </span>
-                  {job.status === 'failed' && job.error && (
-                    <button
-                      onClick={() => setShowJobError((v) => !v)}
-                      className="text-xs text-gray-500 hover:text-red-400 underline decoration-dotted ml-0.5 shrink-0 transition-colors"
-                    >
-                      details
-                    </button>
-                  )}
+          {/* Job status indicator */}
+          {job && (job.status === 'pending' || job.status === 'running') && (
+            <div className="flex items-center gap-1.5 px-2 py-1 bg-[#1a1a1a] border border-green-600/40 rounded text-xs text-green-400">
+              <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+              <span>{job.stage ? job.stage.replace(/_/g, ' ') : 'updating…'}{job.progress > 0 ? ` ${job.progress}%` : ''}</span>
+            </div>
+          )}
+          {job && (job.status === 'completed' || job.status === 'failed') && (
+            <div className="relative">
+              <div className="flex items-center gap-1.5 px-2 py-1 bg-[#1a1a1a] border border-[#2a2a2a] rounded text-xs">
+                {job.status === 'completed'
+                  ? <CheckCircle2 className="w-3 h-3 text-green-400 shrink-0" />
+                  : <XCircle className="w-3 h-3 text-red-400 shrink-0" />}
+                <span className={job.status === 'completed' ? 'text-green-400' : 'text-red-400'}>
+                  {job.status === 'completed' ? 'updated' : 'failed'}
+                </span>
+                {job.status === 'failed' && job.error && (
                   <button
-                    onClick={() => { setJob(null); setShowJobError(false) }}
-                    className="text-[11px] text-gray-600 hover:text-gray-400 ml-0.5 shrink-0"
+                    onClick={() => setShowJobError((v) => !v)}
+                    className="text-xs text-gray-500 hover:text-red-400 underline decoration-dotted ml-0.5 shrink-0 transition-colors"
                   >
-                    ✕
+                    details
                   </button>
-                </div>
-                {showJobError && job.error && (
-                  <div className="absolute right-0 top-full mt-1 z-50 w-80 p-3 bg-[#111] border border-red-900/50 rounded-lg shadow-xl">
-                    <p className="text-[11px] text-gray-400 font-medium mb-1">Update Project Error</p>
-                    <pre className="text-[11px] text-red-300 whitespace-pre-wrap break-all font-mono leading-relaxed">{job.error}</pre>
-                    <button
-                      onClick={() => setShowJobError(false)}
-                      className="mt-2 text-[10px] text-gray-600 hover:text-gray-400"
-                    >
-                      close
-                    </button>
-                  </div>
                 )}
+                <button
+                  onClick={() => { setJob(null); setShowJobError(false) }}
+                  className="text-[11px] text-gray-600 hover:text-gray-400 ml-0.5 shrink-0"
+                >
+                  ✕
+                </button>
               </div>
-            )}
-            {/* Always-visible Update Project button */}
-            <button
-              onClick={() => setShowRerunMenu((v) => !v)}
-              disabled={bootstrapping || !!(job && (job.status === 'pending' || job.status === 'running'))}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg text-xs text-gray-400 hover:text-white hover:border-gray-600 disabled:opacity-50 transition-colors"
-              title="Update Project"
-            >
-              <RefreshCw className="w-3 h-3" />
-              <span>Update Project</span>
-            </button>
-            {showRerunMenu && (
-              <div className="absolute right-0 top-full mt-1 w-52 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg shadow-xl z-50 p-3 space-y-1">
-                <p className="text-xs text-gray-500 font-medium mb-2">Select stages to rerun</p>
-                {([
-                  ['extract', 'Entity Extraction'],
-                  ['enrich', 'Enrichment'],
-                  ['points', 'Points'],
-                  ['world', 'World Context'],
-                  ['threads', 'Threading'],
-                  ['glyphs', 'Glyphs'],
-                  ['images', 'Image Generation'],
-                  ['summarize', 'AI Summaries'],
-                ] as [RerunStage, string][]).map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-2 text-xs text-gray-300 hover:text-white cursor-pointer py-0.5">
-                    <input
-                      type="checkbox"
-                      checked={rerunChecked[key]}
-                      onChange={() => setRerunChecked((prev) => ({ ...prev, [key]: !prev[key] }))}
-                      className="rounded border-gray-600 bg-transparent accent-green-500"
-                    />
-                    {label}
-                  </label>
-                ))}
-                <div className="pt-2 border-t border-[#2a2a2a] mt-2">
+              {showJobError && job.error && (
+                <div className="absolute right-0 top-full mt-1 z-50 w-80 p-3 bg-[#111] border border-red-900/50 rounded-lg shadow-xl">
+                  <p className="text-[11px] text-gray-400 font-medium mb-1">Job Error</p>
+                  <pre className="text-[11px] text-red-300 whitespace-pre-wrap break-all font-mono leading-relaxed">{job.error}</pre>
                   <button
-                    onClick={() => {
-                      const selected = (Object.entries(rerunChecked) as [RerunStage, boolean][])
-                        .filter(([, v]) => v)
-                        .map(([k]) => k)
-                      if (selected.length === 0) return
-                      setShowRerunMenu(false)
-                      handleRerun(selected)
-                    }}
-                    disabled={!Object.values(rerunChecked).some(Boolean)}
-                    className="w-full px-3 py-1.5 bg-green-600 hover:bg-green-500 disabled:opacity-30 rounded text-xs font-medium text-white transition-colors"
+                    onClick={() => setShowJobError(false)}
+                    className="mt-2 text-[10px] text-gray-600 hover:text-gray-400"
                   >
-                    Apply Updates
+                    close
                   </button>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
           <div className="w-9 h-9 rounded-full bg-gray-700 border-2 border-green-500" />
         </div>
       </header>
@@ -960,7 +882,7 @@ export default function Workspace() {
       {/* ═══ Main 3-Panel Layout ═══ */}
       <div className="flex flex-1 overflow-hidden">
         {/* ─── Left Sidebar ─── */}
-        <aside className="w-[226px] border-r border-[#1a1a1a] flex flex-col shrink-0">
+        <aside className="w-[180px] lg:w-[226px] border-r border-[#1a1a1a] flex flex-col shrink-0">
           {/* Navigation buttons */}
           <div className="p-3 space-y-1 border-b border-[#1a1a1a]">
             {sidebarButtons.map((btn) => (
@@ -1008,6 +930,24 @@ export default function Workspace() {
               project={project}
               threads={threads}
               sourceId={sources[0]?.id ?? null}
+              projectId={id!}
+              sources={sources}
+              onSourceCreated={async () => {
+                const srcs = await getSources(id!)
+                setSources(srcs)
+              }}
+              onBuildComplete={async () => {
+                const [ents, srcs] = await Promise.all([
+                  getEntities(id!),
+                  getSources(id!),
+                ])
+                setEntities(ents)
+                setSources(srcs)
+                if (srcs.length > 0) {
+                  const wc = await getWorldContext(srcs[0].id).catch(() => null)
+                  setWorldContext(wc)
+                }
+              }}
               onProjectTypeChange={handleChangeProjectType}
               onMediaStyleChange={handleChangeMediaStyle}
               styleJustChanged={styleJustChanged}
@@ -1104,11 +1044,7 @@ export default function Workspace() {
               {/* Board tab — full-height, no padding wrapper */}
               {centerTab === 'board' && (
                 <div className="flex-1 min-h-0 overflow-hidden">
-                  {sources.length === 0 ? (
-                    <div className="flex items-center justify-center h-full text-gray-500 text-sm">
-                      Upload a source to use the storyboard.
-                    </div>
-                  ) : boardLoading ? (
+                  {boardLoading ? (
                     <div className="flex items-center justify-center h-full gap-3">
                       <Loader2 className="w-5 h-5 text-green-400 animate-spin" />
                       <span className="text-gray-500 text-sm">Loading board...</span>
@@ -1176,7 +1112,7 @@ export default function Workspace() {
               )}
 
               {/* ScriptView — full-height, shown when drilled into a CP1 (scenes/beats/prose scope) */}
-              {centerTab === 'scripts' && sources.length > 0 && (scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose') && (
+              {centerTab === 'scripts' && (scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose') && (
                 <div className="flex-1 overflow-hidden flex flex-col min-h-0">
                   <ScriptView
                     sourceId={sources[0]?.id}
@@ -1188,20 +1124,8 @@ export default function Workspace() {
 
               {/* Tab content — scrollable, for non-board tabs */}
               <div className={`flex-1 overflow-y-auto p-6 ${centerTab === 'board' || (centerTab === 'scripts' && (scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose')) ? 'hidden' : ''}`}>
-                {/* Upload form when no source yet */}
-                {centerTab === 'scripts' && sources.length === 0 && (
-                  <SourceUploadForm
-                    sourceTitle={sourceTitle}
-                    setSourceTitle={setSourceTitle}
-                    sourceContent={sourceContent}
-                    setSourceContent={setSourceContent}
-                    uploading={uploading}
-                    handleUploadSource={handleUploadSource}
-                  />
-                )}
-
                 {/* Level cp3 — Project overview */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp3' && (
+                {centerTab === 'scripts' && scope.level === 'cp3' && (
                   <ProjectOverviewCard
                     projectName={projectName}
                     source={sources[0]}
@@ -1212,7 +1136,7 @@ export default function Workspace() {
                 )}
 
                 {/* Level cp2 — CP2 containers */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp2' && (
+                {centerTab === 'scripts' && scope.level === 'cp2' && (
                   <ScopeGridView
                     points={scopePoints}
                     loading={loadingScopePoints}
@@ -1230,7 +1154,7 @@ export default function Workspace() {
                 )}
 
                 {/* Level cp1 — CP1 units within a CP2 */}
-                {centerTab === 'scripts' && sources.length > 0 && scope.level === 'cp1' && (
+                {centerTab === 'scripts' && scope.level === 'cp1' && (
                   <ScopeGridView
                     points={scopePoints}
                     loading={loadingScopePoints}
@@ -1249,112 +1173,194 @@ export default function Workspace() {
 
                 {/* scenes, beats, and prose scope levels are handled by ScriptView above the scrollable div */}
                 {centerTab === 'chronograph' && (
-                  <Chronograph
-                    threads={threads}
-                    cp2Containers={cp2Containers}
-                    scopePath={scopePath}
-                    scopeLevel="beat"
-                    activeThread={activeThread}
-                    onActiveThreadChange={(name) => setActiveThread(name === activeThread ? null : name)}
-                    playhead={playhead}
-                    onPlayheadChange={setPlayhead}
-                    onPointHover={setHoveredPosition}
-                    pointSummary={chronoPointSummary}
-                    sourceId={sources[0]?.id}
-                    projectType={projectType}
-                    labels={labels}
-                    onDrillDown={(pos) => {
-                      // Find the point at this position across all threads by pointId
-                      let resolvedPointId: string | undefined
-                      for (const thread of threads) {
-                        const match = thread.data.find((p) => p.position === pos)
-                        if (match?.pointId) { resolvedPointId = match.pointId; break }
-                      }
-                      if (resolvedPointId) {
-                        const pid = resolvedPointId
-                        getPointDetail(pid)
-                          .then((pt) => {
-                            setChronoPointSummary({
-                              title: pt.title ?? `Point ${pos}`,
-                              summary: pt.summary ?? '',
-                            })
-                            // If this is a GP1 scene, resolve its CP1 parent and drill into ScriptView
-                            if (pt.pointClass === 'grain' && pt.grainLevel === 1 && pt.parentId) {
-                              getPointDetail(pt.parentId).then((cp1Pt) => {
-                                setScope((prev) => ({
-                                  ...prev,
-                                  level: 'scenes',
-                                  cp1Point: {
-                                    id: cp1Pt.id,
-                                    title: cp1Pt.title ?? null,
-                                    summary: cp1Pt.summary ?? null,
-                                    prose: cp1Pt.prose ?? null,
-                                    ordinal: cp1Pt.ordinal ?? null,
-                                    coarseLevel: cp1Pt.coarseLevel ?? null,
-                                    grainLevel: cp1Pt.grainLevel ?? null,
-                                    parentId: cp1Pt.parentId ?? null,
-                                    pointClass: cp1Pt.pointClass,
-                                    pointType: cp1Pt.pointType ?? null,
-                                    breadcrumb: cp1Pt.breadcrumb ?? null,
-                                  },
-                                }))
-                                setCenterTab('scripts')
-                              }).catch(() => {})
-                            }
-                          })
-                          .catch(() => setChronoPointSummary(null))
-                        setActiveSelection({ type: 'point', pointId: pid, position: pos })
-                        setActiveEntityContext(null)
-                        getPointContext(pid)
-                          .then(setActivePointContext)
-                          .catch(() => setActivePointContext(null))
-                        return
-                      }
-                      // Fallback: fetch by grain level inferred from position type
-                      const sourceId = sources[0]?.id
-                      if (!sourceId) return
-                      const grainLevel = Number.isInteger(pos) ? 1 : 2
-                      getPointsByScope(sourceId, 'grain', grainLevel).then((pts) => {
-                        const match = pts.find((p) => p.ordinal === pos)
-                        if (match) {
-                          setChronoPointSummary({
-                            title: match.title ?? `Point ${pos}`,
-                            summary: match.summary ?? '',
-                          })
-                          setActiveSelection({ type: 'point', pointId: match.id, position: pos })
-                          setActiveEntityContext(null)
-                          getPointContext(match.id)
-                            .then(setActivePointContext)
-                            .catch(() => setActivePointContext(null))
-                          // If this is a GP1 scene, resolve its CP1 parent and drill into ScriptView
-                          if (match.grainLevel === 1 && match.parentId) {
-                            getPointDetail(match.parentId).then((cp1Pt) => {
-                              setScope((prev) => ({
-                                ...prev,
-                                level: 'scenes',
-                                cp1Point: {
-                                  id: cp1Pt.id,
-                                  title: cp1Pt.title ?? null,
-                                  summary: cp1Pt.summary ?? null,
-                                  prose: cp1Pt.prose ?? null,
-                                  ordinal: cp1Pt.ordinal ?? null,
-                                  coarseLevel: cp1Pt.coarseLevel ?? null,
-                                  grainLevel: cp1Pt.grainLevel ?? null,
-                                  parentId: cp1Pt.parentId ?? null,
-                                  pointClass: cp1Pt.pointClass,
-                                  pointType: cp1Pt.pointType ?? null,
-                                  breadcrumb: cp1Pt.breadcrumb ?? null,
-                                },
-                              }))
-                              setCenterTab('scripts')
-                            }).catch(() => {})
+                  <div className="flex flex-col h-full">
+                    {/* Sub-view toggle: Timeline vs Thread Matrix */}
+                    <div className="flex items-center gap-1 px-4 py-1.5 border-b border-[#1a1a1a] bg-[#0e0e0e] shrink-0">
+                      <button
+                        onClick={() => setChronoSubView('timeline')}
+                        className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors ${
+                          chronoSubView === 'timeline'
+                            ? 'bg-[#1a1a1a] text-white'
+                            : 'text-gray-500 hover:text-gray-300'
+                        }`}
+                      >
+                        Timeline
+                      </button>
+                      <button
+                        onClick={() => setChronoSubView('tension')}
+                        className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors ${
+                          chronoSubView === 'tension'
+                            ? 'bg-[#1a1a1a] text-white'
+                            : 'text-gray-500 hover:text-gray-300'
+                        }`}
+                      >
+                        Tension Graph
+                      </button>
+                    </div>
+
+                    {/* Timeline (legacy Chronograph) */}
+                    {chronoSubView === 'timeline' && (
+                      <Chronograph
+                        threads={threads}
+                        cp2Containers={cp2Containers}
+                        scopePath={scopePath}
+                        scopeLevel="beat"
+                        activeThread={activeThread}
+                        onActiveThreadChange={(name) => setActiveThread(name === activeThread ? null : name)}
+                        playhead={playhead}
+                        onPlayheadChange={setPlayhead}
+                        onPointHover={setHoveredPosition}
+                        pointSummary={chronoPointSummary}
+                        sourceId={sources[0]?.id}
+                        projectType={projectType}
+                        labels={labels}
+                        onDrillDown={(pos) => {
+                          // Find the point at this position across all threads by pointId
+                          let resolvedPointId: string | undefined
+                          for (const thread of threads) {
+                            const match = thread.data.find((p) => p.position === pos)
+                            if (match?.pointId) { resolvedPointId = match.pointId; break }
                           }
-                        } else {
-                          setChronoPointSummary(null)
-                        }
-                      }).catch(() => setChronoPointSummary(null))
-                    }}
-                  />
+                          if (resolvedPointId) {
+                            const pid = resolvedPointId
+                            getPointDetail(pid)
+                              .then((pt) => {
+                                setChronoPointSummary({
+                                  title: pt.title ?? `Point ${pos}`,
+                                  summary: pt.summary ?? '',
+                                })
+                                // If this is a GP1 scene, resolve its CP1 parent and drill into ScriptView
+                                if (pt.pointClass === 'grain' && pt.grainLevel === 1 && pt.parentId) {
+                                  getPointDetail(pt.parentId).then((cp1Pt) => {
+                                    setScope((prev) => ({
+                                      ...prev,
+                                      level: 'scenes',
+                                      cp1Point: {
+                                        id: cp1Pt.id,
+                                        title: cp1Pt.title ?? null,
+                                        summary: cp1Pt.summary ?? null,
+                                        prose: cp1Pt.prose ?? null,
+                                        ordinal: cp1Pt.ordinal ?? null,
+                                        coarseLevel: cp1Pt.coarseLevel ?? null,
+                                        grainLevel: cp1Pt.grainLevel ?? null,
+                                        parentId: cp1Pt.parentId ?? null,
+                                        pointClass: cp1Pt.pointClass,
+                                        pointType: cp1Pt.pointType ?? null,
+                                        breadcrumb: cp1Pt.breadcrumb ?? null,
+                                      },
+                                    }))
+                                    setCenterTab('scripts')
+                                  }).catch(() => {})
+                                }
+                              })
+                              .catch(() => setChronoPointSummary(null))
+                            setActiveSelection({ type: 'point', pointId: pid, position: pos })
+                            setActiveEntityContext(null)
+                            getPointContext(pid)
+                              .then(setActivePointContext)
+                              .catch(() => setActivePointContext(null))
+                            return
+                          }
+                          // Fallback: fetch by grain level inferred from position type
+                          const sourceId = sources[0]?.id
+                          if (!sourceId) return
+                          const grainLevel = Number.isInteger(pos) ? 1 : 2
+                          getPointsByScope(sourceId, 'grain', grainLevel).then((pts) => {
+                            const match = pts.find((p) => p.ordinal === pos)
+                            if (match) {
+                              setChronoPointSummary({
+                                title: match.title ?? `Point ${pos}`,
+                                summary: match.summary ?? '',
+                              })
+                              setActiveSelection({ type: 'point', pointId: match.id, position: pos })
+                              setActiveEntityContext(null)
+                              getPointContext(match.id)
+                                .then(setActivePointContext)
+                                .catch(() => setActivePointContext(null))
+                              // If this is a GP1 scene, resolve its CP1 parent and drill into ScriptView
+                              if (match.grainLevel === 1 && match.parentId) {
+                                getPointDetail(match.parentId).then((cp1Pt) => {
+                                  setScope((prev) => ({
+                                    ...prev,
+                                    level: 'scenes',
+                                    cp1Point: {
+                                      id: cp1Pt.id,
+                                      title: cp1Pt.title ?? null,
+                                      summary: cp1Pt.summary ?? null,
+                                      prose: cp1Pt.prose ?? null,
+                                      ordinal: cp1Pt.ordinal ?? null,
+                                      coarseLevel: cp1Pt.coarseLevel ?? null,
+                                      grainLevel: cp1Pt.grainLevel ?? null,
+                                      parentId: cp1Pt.parentId ?? null,
+                                      pointClass: cp1Pt.pointClass,
+                                      pointType: cp1Pt.pointType ?? null,
+                                      breadcrumb: cp1Pt.breadcrumb ?? null,
+                                    },
+                                  }))
+                                  setCenterTab('scripts')
+                                }).catch(() => {})
+                              }
+                            } else {
+                              setChronoPointSummary(null)
+                            }
+                          }).catch(() => setChronoPointSummary(null))
+                        }}
+                      />
+                    )}
+
+                    {/* Tension Graph (SVG-based narrative tension visualization) */}
+                    {chronoSubView === 'tension' && (
+                      <TensionGraph
+                        threads={threads.map((t) => ({
+                          id: t.name,
+                          name: t.name,
+                          color: t.color ?? '#888',
+                        }))}
+                        episodes={cp2Containers.map((c) => ({
+                          id: c.id,
+                          title: c.label,
+                          ordinal: c.ordinal,
+                        }))}
+                        outlineBlocks={outlineBlocks.map((b) => ({
+                          id: b.id,
+                          threadId: b.threadId,
+                          episodeId: b.targetPointId,
+                          status: b.status as 'outline' | 'committed' | 'stale' | 'suggested',
+                          blockText: b.blockText,
+                          tensionTarget: 0.5,
+                          sortOrder: b.sortOrder,
+                        }))}
+                        activeThreads={threads.map(t => t.name)}
+                        onThreadToggle={(threadId) => setActiveThread(
+                          activeThread === threadId ? null : threadId
+                        )}
+                        onNodeCreate={async (threadId, episodeId, tensionTarget) => {
+                          if (!id) return
+                          await createOutlineBlock(id, {
+                            blockText: '',
+                            threadId,
+                            targetPointId: episodeId,
+                          })
+                          loadOutlineBlocks()
+                        }}
+                        onNodeDrag={async (blockId, tensionTarget, episodeId) => {
+                          if (episodeId) {
+                            await moveOutlineBlock(blockId, episodeId)
+                          }
+                          loadOutlineBlocks()
+                        }}
+                        onNodeExecute={async (blockId, forceHeavy) => {
+                          await executeOutlineBlock(blockId, forceHeavy)
+                          loadOutlineBlocks()
+                        }}
+                        breadcrumbPath={[
+                          { label: labels.cp3, id: 'cp3' },
+                          { label: labels.cp2, id: 'cp2' },
+                        ]}
+                        onBreadcrumbClick={() => {}}
+                      />
+                    )}
+                  </div>
                 )}
                 {centerTab === 'table-read' && (
                   <TableReadView sourceId={sources[0]?.id ?? null} />
@@ -1365,8 +1371,8 @@ export default function Workspace() {
           )}
         </main>
 
-        {/* ─── Right Sidebar (writer + chronograph) ─── */}
-        {(sidebarView === 'writer' || centerTab === 'chronograph') && (
+        {/* ─── Right Sidebar (writer + chronograph only — World has upload in settings panel) ─── */}
+        {sidebarView !== 'world' && (sidebarView === 'writer' || centerTab === 'chronograph') && (
         <aside className="w-[220px] border-l border-[#1a1a1a] p-4 space-y-6 shrink-0 overflow-y-auto">
           {centerTab === 'chronograph' ? (
             <>
@@ -1401,13 +1407,17 @@ export default function Workspace() {
                     ? activePointContext.threads
                     : activeEntityContext
                     ? activeEntityContext.threads
-                    : threads.length > 0 ? threads : placeholderThreads
+                    : threads
                   const allThreads = baseThreads
                   const mainPlot = allThreads.filter((t) => t.isMainPlot)
                   const storyNarratives = allThreads.filter((t) => !t.isMainPlot && t.narrativeType === 'story_narrative')
                   const characterArcs = allThreads.filter((t) => !t.isMainPlot && (t.narrativeType === 'character_arc' || !t.narrativeType))
                   const subplots = allThreads.filter((t) => t.narrativeType === 'subplot' || t.threadType === 'subplot')
                   const thematicArcs = allThreads.filter((t) => t.narrativeType === 'thematic_arc')
+
+                  if (allThreads.length === 0) {
+                    return <p className="text-[10px] text-gray-600">No narrative threads yet</p>
+                  }
 
                   const renderThread = (t: typeof allThreads[0]) => {
                     const isActive = activeThread === t.name
@@ -1498,7 +1508,7 @@ export default function Workspace() {
 
               {/* Narrative Detail Card — shown when a thread is active */}
               {activeThread && (() => {
-                const thread = (threads.length > 0 ? threads : placeholderThreads).find(
+                const thread = threads.find(
                   (t) => t.name === activeThread,
                 )
                 if (!thread) return null
@@ -1583,21 +1593,7 @@ export default function Workspace() {
                   const chars = entityGroups['character'] || []
                   if (chars.length === 0) {
                     return (
-                      <div className="space-y-2">
-                        {hoveredPosition != null && (
-                          <p className="text-[10px] text-gray-600 mb-2">
-                            at {hoveredPosition === playhead ? 'selected' : 'hovered'} point {hoveredPosition ?? playhead}
-                          </p>
-                        )}
-                        {Array.from({ length: 4 }).map((_, i) => (
-                          <div
-                            key={i}
-                            className="px-3 py-2 rounded-lg border border-gray-700 text-xs font-medium text-gray-600 text-center"
-                          >
-                            Entity Tag
-                          </div>
-                        ))}
-                      </div>
+                      <p className="text-[10px] text-gray-600">No entities extracted yet</p>
                     )
                   }
                   return (
@@ -1685,10 +1681,6 @@ export default function Workspace() {
       {/* Close type menu on outside click */}
       {showTypeMenu && (
         <div className="fixed inset-0 z-40" onClick={() => setShowTypeMenu(false)} />
-      )}
-      {/* Close rerun menu on outside click */}
-      {showRerunMenu && (
-        <div className="fixed inset-0 z-40" onClick={() => setShowRerunMenu(false)} />
       )}
     </div>
   )
@@ -1830,7 +1822,7 @@ function ProjectOverviewCard({
   onEnterProject,
 }: {
   projectName: string
-  source: Source
+  source?: Source
   cp3Point: ScopePoint | null
   entryLabel: string
   onEnterProject: () => void
@@ -1842,7 +1834,7 @@ function ProjectOverviewCard({
         <div>
           <p className="text-xs text-gray-600 font-mono mb-1 uppercase tracking-widest">Project</p>
           <h2 className="text-2xl font-semibold text-white">{projectName}</h2>
-          <p className="text-sm text-gray-500 mt-1">{source.name}</p>
+          {source && <p className="text-sm text-gray-500 mt-1">{source.name}</p>}
         </div>
 
         {/* CP3 summary */}
@@ -2699,6 +2691,240 @@ function WriterEditor({ source, onSourceUpdate }: { source: Source; onSourceUpda
 const ENTITY_TABS: WorldSubTab[] = ['characters', 'locations', 'factions', 'props']
 const WORLD_LEVEL_TABS: WorldSubTab[] = ['technology', 'events', 'flora', 'clocks']
 
+/* ═══════════════════════════════════════════════════════════════════════════════
+   World Right Panel — Document Upload + Build
+   ════════════════════════════════════════════════════════════════════════════════ */
+
+function WorldRightPanel({
+  projectId,
+  sources,
+  onSourceCreated,
+  onBuildComplete,
+}: {
+  projectId: string
+  sources: Source[]
+  onSourceCreated: () => Promise<void>
+  onBuildComplete: () => Promise<void>
+}) {
+  const [dragOver, setDragOver] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [building, setBuilding] = useState(false)
+  const [buildProgress, setBuildProgress] = useState('')
+  const [error, setError] = useState('')
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']
+  function isImage(name: string) {
+    return IMAGE_EXTENSIONS.includes(name.toLowerCase().slice(name.lastIndexOf('.')))
+  }
+
+  async function extractPdfText(file: File): Promise<string> {
+    const buffer = await file.arrayBuffer()
+    const pdf = await pdfjsLib.getDocument({ data: buffer }).promise
+    const pages: string[] = []
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i)
+      const content = await page.getTextContent()
+      pages.push(content.items.map((item: any) => item.str).join(' '))
+    }
+    return pages.join('\n\n')
+  }
+
+  async function handleFiles(files: File[]) {
+    if (files.length === 0) return
+    setError('')
+    setUploading(true)
+
+    try {
+      const docFiles = files.filter(f => !isImage(f.name))
+      if (docFiles.length === 0) {
+        setError('Please upload text documents (.txt, .md, .fountain, .fdx, .pdf)')
+        return
+      }
+
+      const segments: string[] = []
+      const names = docFiles.map(f => f.name)
+
+      for (const file of docFiles) {
+        if (file.name.toLowerCase().endsWith('.pdf')) {
+          segments.push(await extractPdfText(file))
+        } else {
+          segments.push((await file.text()).replace(/\0/g, ''))
+        }
+      }
+
+      const combined = segments.length === 1
+        ? segments[0]
+        : segments.map((t, idx) => `--- ${names[idx]} ---\n${t}`).join('\n\n')
+
+      const displayName = names.length === 1 ? names[0] : `${names[0]} (+${names.length - 1} more)`
+
+      // Create source record
+      await createSource(projectId, displayName, combined)
+      await onSourceCreated()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed')
+    } finally {
+      setUploading(false)
+    }
+  }
+
+  async function handleBuild() {
+    if (sources.length === 0) return
+    setBuilding(true)
+    setBuildProgress('Starting extraction…')
+    setError('')
+
+    try {
+      const source = sources[0]
+      const job = await bootstrapSource(source.id)
+
+      // Poll job status
+      let attempts = 0
+      const maxAttempts = 120
+      while (attempts < maxAttempts) {
+        await new Promise(r => setTimeout(r, 2000))
+        const status = await getJobStatus(job.id)
+        if (status.status === 'complete' || status.status === 'completed') {
+          setBuildProgress('Build complete!')
+          await onBuildComplete()
+          setTimeout(() => {
+            setBuilding(false)
+            setBuildProgress('')
+          }, 1500)
+          return
+        }
+        if (status.status === 'failed' || status.status === 'error') {
+          throw new Error(status.error || 'Build failed')
+        }
+        if (status.status === 'awaiting_confirmation') {
+          setBuildProgress('Entities extracted — confirming…')
+          await confirmEntities(job.id)
+          // Continue polling for phase 2
+        }
+        // Update progress text from job stage
+        const stage = status.currentStage || status.stage
+        if (stage) {
+          const labels: Record<string, string> = {
+            ingest: 'Parsing document…',
+            extract: 'Extracting entities…',
+            enrich: 'Enriching world data…',
+            points: 'Building narrative points…',
+            world: 'Generating world context…',
+            threads: 'Threading narratives…',
+            summarize: 'Summarizing…',
+          }
+          setBuildProgress(labels[stage] || `Processing: ${stage}…`)
+        }
+        attempts++
+      }
+      throw new Error('Build timed out')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Build failed')
+      setBuilding(false)
+      setBuildProgress('')
+    }
+  }
+
+  const hasSources = sources.length > 0
+
+  return (
+    <>
+      {/* Header */}
+      <div>
+        <p className="text-[10px] font-medium text-gray-500 uppercase tracking-wider mb-3">Source Documents</p>
+      </div>
+
+      {/* Existing sources */}
+      {hasSources && (
+        <div className="space-y-1.5">
+          {sources.map(s => (
+            <div key={s.id} className="flex items-center gap-2 px-2 py-1.5 rounded bg-[#111] border border-[#1e1e1e]">
+              <FileText className="w-3 h-3 text-green-500 shrink-0" />
+              <span className="text-[11px] text-gray-300 truncate">{s.name}</span>
+              <CheckCircle2 className="w-3 h-3 text-green-600 shrink-0 ml-auto" />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Upload area */}
+      <div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".txt,.md,.fountain,.fdx,.pdf"
+          onChange={(e) => {
+            if (e.target.files?.length) handleFiles(Array.from(e.target.files))
+            e.target.value = ''
+          }}
+          multiple
+          className="hidden"
+        />
+        <div
+          onClick={() => !uploading && fileInputRef.current?.click()}
+          onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setDragOver(false)
+            if (e.dataTransfer.files.length) handleFiles(Array.from(e.dataTransfer.files))
+          }}
+          className={`flex flex-col items-center gap-2 w-full px-3 py-4 border rounded-lg text-xs transition-all cursor-pointer ${
+            dragOver
+              ? 'border-green-500 bg-green-500/10 text-green-400'
+              : 'border-[#2a2a2a] border-dashed text-gray-500 hover:border-[#3a3a3a] hover:text-gray-400'
+          }`}
+        >
+          {uploading ? (
+            <Loader2 className="w-4 h-4 animate-spin text-green-500" />
+          ) : (
+            <>
+              <Upload className="w-4 h-4" />
+              <span className="text-center leading-tight">
+                {hasSources ? 'Add more documents' : 'Drop files or click to upload'}
+              </span>
+              <span className="text-[9px] text-gray-600">.txt .md .fountain .fdx .pdf</span>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Build World button */}
+      {hasSources && (
+        <button
+          onClick={handleBuild}
+          disabled={building}
+          className={`w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg text-xs font-medium transition-all ${
+            building
+              ? 'bg-green-900/30 border border-green-800/50 text-green-400 cursor-wait'
+              : 'bg-green-600 hover:bg-green-500 text-white'
+          }`}
+        >
+          {building ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>{buildProgress}</span>
+            </>
+          ) : (
+            <>
+              <Sparkles className="w-3.5 h-3.5" />
+              Build World
+            </>
+          )}
+        </button>
+      )}
+
+      {/* Error */}
+      {error && (
+        <p className="text-[10px] text-red-400 leading-tight">{error}</p>
+      )}
+
+      {/* Help text removed — upload area is self-explanatory */}
+    </>
+  )
+}
+
 function WorldView({
   entities,
   entityGroups,
@@ -2714,6 +2940,10 @@ function WorldView({
   projectName,
   project,
   threads,
+  projectId,
+  sources,
+  onSourceCreated,
+  onBuildComplete,
   sourceId,
   onProjectTypeChange,
   onMediaStyleChange,
@@ -2736,6 +2966,10 @@ function WorldView({
   project: Project | null
   threads: ChronoThread[]
   sourceId: string | null
+  projectId: string
+  sources: Source[]
+  onSourceCreated: () => Promise<void>
+  onBuildComplete: () => Promise<void>
   onProjectTypeChange: (type: ProjectType) => void
   onMediaStyleChange: (style: string) => void
   styleJustChanged: boolean
@@ -2780,22 +3014,7 @@ function WorldView({
             </button>
           )
         })}
-        <span className="text-gray-700 mx-1 shrink-0">|</span>
-        {/* World-level analysis tabs */}
-        {WORLD_LEVEL_TABS.map((key) => {
-          const t = worldSubTabs.find((x) => x.key === key)!
-          return (
-            <button
-              key={key}
-              onClick={() => switchTab(key)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors shrink-0 ${
-                worldSubTab === key ? 'bg-green-600 text-white' : 'text-gray-500 hover:text-white hover:bg-[#1a1a1a]'
-              }`}
-            >
-              {t.label}
-            </button>
-          )
-        })}
+        {/* Technology/Events/Flora/Clocks are now fields under the World sub-tab */}
       </div>
 
       {/* ── Entity tag quick-select row (entity tabs only) ── */}
@@ -2814,12 +3033,9 @@ function WorldView({
               {e.name}
             </button>
           ))}
-          {currentEntities.length === 0 &&
-            Array.from({ length: 6 }).map((_, i) => (
-              <span key={i} className="px-3 py-1 rounded-full border border-gray-700 text-xs text-gray-600">
-                Entity Tag
-              </span>
-            ))}
+          {currentEntities.length === 0 && (
+            <span className="text-xs text-gray-600">No entities extracted yet</span>
+          )}
         </div>
       )}
 
@@ -2831,6 +3047,11 @@ function WorldView({
             worldContext={worldContext}
             projectName={projectName}
             project={project}
+            projectId={projectId}
+            sources={sources}
+            scenePoints={scenePoints}
+            onSourceCreated={onSourceCreated}
+            onBuildComplete={onBuildComplete}
             onProjectTypeChange={onProjectTypeChange}
             onMediaStyleChange={onMediaStyleChange}
             styleJustChanged={styleJustChanged}
@@ -2839,11 +3060,7 @@ function WorldView({
           />
         )}
 
-        {/* World-level analysis tabs */}
-        {worldSubTab === 'technology' && <TechnologyView worldContext={worldContext} />}
-        {worldSubTab === 'events' && <EventsView scenePoints={scenePoints} />}
-        {worldSubTab === 'flora' && <FloraView worldContext={worldContext} />}
-        {worldSubTab === 'clocks' && <ClocksView worldContext={worldContext} />}
+        {/* Technology/Events/Flora/Clocks are now sections inside WorldEntityView */}
 
         {/* Entity tabs */}
         {isEntityTab && (
@@ -3943,6 +4160,11 @@ function WorldEntityView({
   worldContext,
   projectName,
   project,
+  projectId,
+  sources: wSources,
+  scenePoints,
+  onSourceCreated,
+  onBuildComplete,
   onProjectTypeChange,
   onMediaStyleChange,
   styleJustChanged,
@@ -3952,6 +4174,11 @@ function WorldEntityView({
   worldContext: WorldContext | null
   projectName: string
   project: Project | null
+  projectId: string
+  sources: Source[]
+  scenePoints: ScopePoint[]
+  onSourceCreated: () => Promise<void>
+  onBuildComplete: () => Promise<void>
   onProjectTypeChange: (type: ProjectType) => void
   onMediaStyleChange: (style: string) => void
   styleJustChanged: boolean
@@ -4044,11 +4271,55 @@ function WorldEntityView({
               .join('\n')
             return <EntitySection key={section.label} label={section.label} value={content} />
           })}
+
+          {/* Events — scene points */}
+          {(() => {
+            const gp1 = scenePoints.filter((p) => p.pointClass === 'grain' && p.grainLevel === 1)
+            if (gp1.length === 0) return null
+            return (
+              <div>
+                <p className="text-[10px] font-medium text-gray-500 uppercase tracking-wider mb-2">Events ({gp1.length})</p>
+                <div className="space-y-1.5">
+                  {gp1.slice(0, 8).map((p, i) => (
+                    <div key={p.id} className="flex items-start gap-2 text-xs">
+                      <span className="text-gray-600 tabular-nums shrink-0">#{i + 1}</span>
+                      <span className="text-gray-400">{p.title || p.summary?.slice(0, 60) || 'Untitled'}</span>
+                    </div>
+                  ))}
+                  {gp1.length > 8 && <p className="text-[10px] text-gray-600">+{gp1.length - 8} more</p>}
+                </div>
+              </div>
+            )
+          })()}
+
+          {/* Time Distribution */}
+          {worldContext?.timeDistribution && (
+            <div>
+              <p className="text-[10px] font-medium text-gray-500 uppercase tracking-wider mb-2">Time Distribution</p>
+              <div className="flex flex-wrap gap-2">
+                {Object.entries(worldContext.timeDistribution).map(([name, count]) => (
+                  <span key={name} className="px-2 py-1 rounded bg-[#111] border border-[#2a2a2a] text-[10px] text-gray-400">
+                    {name}: {count as number}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
       {/* ═══ RIGHT — Settings ═══ */}
-      <div className="w-56 shrink-0 overflow-y-auto">
+      <div className="w-56 shrink-0 overflow-y-auto space-y-4">
+        {/* Source Documents — top of settings */}
+        <WorldRightPanel
+          projectId={projectId}
+          sources={wSources}
+          onSourceCreated={onSourceCreated}
+          onBuildComplete={onBuildComplete}
+        />
+
+        <div className="border-t border-[#1e1e1e]" />
+
         <WorldSettingsPanel
           project={project}
           onProjectTypeChange={onProjectTypeChange}
@@ -4134,27 +4405,18 @@ function WorldSettingsPanel({
 
   return (
     <div className="w-full space-y-5">
-      {/* Project Type */}
-      <div className="bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg p-4">
-        <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-3">Project Type</p>
-        <div className="flex flex-wrap gap-1.5">
-          {PROJECT_TYPE_OPTIONS.map((opt) => {
-            const active = currentType === opt.value
-            return (
-              <button
-                key={opt.value}
-                onClick={() => onProjectTypeChange(opt.value)}
-                className={`px-2.5 py-1 rounded-full border text-[11px] font-medium transition-all ${
-                  active
-                    ? 'border-green-500 text-green-400 bg-green-600/10 shadow-[0_0_8px_rgba(34,197,94,0.3)]'
-                    : 'border-[#2a2a2a] text-gray-500 hover:border-gray-500 hover:text-gray-300'
-                }`}
-              >
-                {opt.label}
-              </button>
-            )
-          })}
-        </div>
+      {/* Project Type — dropdown */}
+      <div>
+        <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-2">Project Type</p>
+        <select
+          value={currentType}
+          onChange={(e) => onProjectTypeChange(e.target.value as ProjectType)}
+          className="w-full px-3 py-1.5 bg-[#0a0a0a] border border-[#2a2a2a] rounded-lg text-xs text-gray-300 focus:outline-none focus:border-green-500/60 transition-colors appearance-none cursor-pointer"
+        >
+          {PROJECT_TYPE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>{opt.label}</option>
+          ))}
+        </select>
       </div>
 
       {/* Media Style */}

@@ -19,6 +19,7 @@ import {
   worldContext,
   entityFactions,
 } from '../db/schema.js';
+import { entitySubEntries, beats } from '../db/schema-v2.js';
 import { authenticate } from '../middleware/auth.js';
 import { EntityEnricher } from '../context_engine/index.js';
 import type { WorldContext as WCType } from '../context_engine/index.js';
@@ -56,7 +57,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Params: { id: string } }>('/sources/:id/entities', async (request, reply) => {
     const sourceId = request.params.id;
 
-    if (!(await verifySourceAccess(sourceId, request.jwtUser.id))) {
+    if (!(await verifySourceAccess(sourceId, request.jwtUser.id!))) {
       return reply.status(404).send({ success: false, error: 'Source not found' });
     }
 
@@ -98,7 +99,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
-    if (!(await verifySourceAccess(entity.sourceId, request.jwtUser.id))) {
+    if (!entity.sourceId || !(await verifySourceAccess(entity.sourceId, request.jwtUser.id!))) {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
@@ -129,7 +130,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: { id: string } }>('/sources/:id/entities', async (request, reply) => {
     const sourceId = request.params.id;
 
-    if (!(await verifySourceAccess(sourceId, request.jwtUser.id))) {
+    if (!(await verifySourceAccess(sourceId, request.jwtUser.id!))) {
       return reply.status(404).send({ success: false, error: 'Source not found' });
     }
 
@@ -141,9 +142,21 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
+    // Look up projectId from the source
+    const [sourceRow] = await db.select({ projectId: sources.projectId }).from(sources).where(eq(sources.id, sourceId)).limit(1);
+    if (!sourceRow) {
+      return reply.status(404).send({ success: false, error: 'Source not found' });
+    }
+
+    // Map 'faction' to 'world_detail' for DB enum compatibility
+    const entityData = {
+      ...parsed.data,
+      entityType: parsed.data.entityType === 'faction' ? 'world_detail' as const : parsed.data.entityType,
+    };
+
     const [entity] = await db
       .insert(entities)
-      .values({ ...parsed.data, sourceId })
+      .values({ ...entityData, sourceId, projectId: sourceRow.projectId })
       .returning();
 
     return reply.status(201).send({ success: true, data: entity });
@@ -163,7 +176,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
-    if (!(await verifySourceAccess(existing.sourceId, request.jwtUser.id))) {
+    if (!existing.sourceId || !(await verifySourceAccess(existing.sourceId, request.jwtUser.id!))) {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
@@ -175,9 +188,14 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
+    // Map 'faction' to 'world_detail' for DB enum compatibility
+    const { entityType: rawType, ...restData } = parsed.data;
+    const mappedType = rawType === 'faction' ? 'world_detail' as const : rawType;
+    const updateData = { ...restData, ...(mappedType !== undefined ? { entityType: mappedType } : {}) };
+
     const [updated] = await db
       .update(entities)
-      .set(parsed.data)
+      .set(updateData)
       .where(eq(entities.id, id))
       .returning();
 
@@ -190,7 +208,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
 
     const [entity] = await db.select().from(entities).where(eq(entities.id, id)).limit(1);
     if (!entity) return reply.status(404).send({ success: false, error: 'Entity not found' });
-    if (!(await verifySourceAccess(entity.sourceId, request.jwtUser.id))) {
+    if (!entity.sourceId || !(await verifySourceAccess(entity.sourceId, request.jwtUser.id!))) {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
@@ -245,7 +263,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
 
     const [entity] = await db.select().from(entities).where(eq(entities.id, id)).limit(1);
     if (!entity) return reply.status(404).send({ success: false, error: 'Entity not found' });
-    if (!(await verifySourceAccess(entity.sourceId, request.jwtUser.id))) {
+    if (!entity.sourceId || !(await verifySourceAccess(entity.sourceId, request.jwtUser.id!))) {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
@@ -269,7 +287,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
 
     const [entity] = await db.select().from(entities).where(eq(entities.id, id)).limit(1);
     if (!entity) return reply.status(404).send({ success: false, error: 'Entity not found' });
-    if (!(await verifySourceAccess(entity.sourceId, request.jwtUser.id))) {
+    if (!entity.sourceId || !(await verifySourceAccess(entity.sourceId, request.jwtUser.id!))) {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
@@ -338,7 +356,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
-    if (!(await verifySourceAccess(existing.sourceId, request.jwtUser.id))) {
+    if (!existing.sourceId || !(await verifySourceAccess(existing.sourceId, request.jwtUser.id!))) {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
@@ -354,7 +372,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
 
     const [entity] = await db.select().from(entities).where(eq(entities.id, id)).limit(1);
     if (!entity) return reply.status(404).send({ success: false, error: 'Entity not found' });
-    if (!(await verifySourceAccess(entity.sourceId, request.jwtUser.id))) {
+    if (!entity.sourceId || !(await verifySourceAccess(entity.sourceId, request.jwtUser.id!))) {
       return reply.status(404).send({ success: false, error: 'Entity not found' });
     }
 
@@ -370,7 +388,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       const [source] = await db
         .select({ currentText: sources.currentText, rawText: sources.rawText })
         .from(sources)
-        .where(eq(sources.id, entity.sourceId))
+        .where(eq(sources.id, entity.sourceId!))
         .limit(1);
       const scriptText = source?.currentText || source?.rawText || '';
 
@@ -417,7 +435,7 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       const [wc] = await db
         .select({ rawJson: worldContext.rawJson })
         .from(worldContext)
-        .where(eq(worldContext.sourceId, entity.sourceId))
+        .where(eq(worldContext.sourceId, entity.sourceId!))
         .limit(1);
 
       // ── Build enrichment prompt from DB state ──
@@ -596,6 +614,124 @@ export async function entityRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(500).send({
         success: false,
         error: err instanceof Error ? err.message : 'Enrichment failed',
+      });
+    }
+  });
+
+  // ============================================================
+  // ENTITY MERGE
+  // ============================================================
+
+  /**
+   * POST /projects/:projectId/entities/merge
+   *
+   * Merge two entities into one. The primary entity absorbs the secondary:
+   * - Sub-entries from secondary are transferred (unless conflicting + excluded)
+   * - All beat FKs (itemEntityId, objectEntityId) repointed to primary
+   * - Secondary entity name becomes an alias on primary (aliasType='alter_ego')
+   * - Secondary entity is soft-deleted (or hard-deleted)
+   */
+  const mergeSchema = z.object({
+    primaryEntityId: z.string().uuid(),
+    secondaryEntityId: z.string().uuid(),
+    /** Sub-entry IDs from secondary to merge (defaults to all) */
+    includeSubEntryIds: z.array(z.string().uuid()).optional(),
+    /** Sub-entry IDs to exclude from merge */
+    excludeSubEntryIds: z.array(z.string().uuid()).optional(),
+  });
+
+  app.post<{
+    Params: { projectId: string };
+    Body: z.infer<typeof mergeSchema>;
+  }>('/projects/:projectId/entities/merge', async (request, reply) => {
+    const { projectId } = request.params;
+    const parsed = mergeSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ success: false, error: parsed.error.issues.map(i => i.message).join(', ') });
+    }
+
+    const { primaryEntityId, secondaryEntityId, excludeSubEntryIds = [] } = parsed.data;
+
+    if (primaryEntityId === secondaryEntityId) {
+      return reply.status(400).send({ success: false, error: 'Cannot merge entity with itself' });
+    }
+
+    try {
+      // Verify both entities exist and belong to the project
+      const [primary] = await db.select().from(entities).where(and(eq(entities.id, primaryEntityId), eq(entities.projectId, projectId))).limit(1);
+      const [secondary] = await db.select().from(entities).where(and(eq(entities.id, secondaryEntityId), eq(entities.projectId, projectId))).limit(1);
+
+      if (!primary || !secondary) {
+        return reply.status(404).send({ success: false, error: 'One or both entities not found in this project' });
+      }
+
+      // 1. Transfer sub-entries from secondary to primary (excluding specified)
+      const secondarySubEntries = await db
+        .select()
+        .from(entitySubEntries)
+        .where(eq(entitySubEntries.entityId, secondaryEntityId));
+
+      let transferredCount = 0;
+      for (const se of secondarySubEntries) {
+        if (excludeSubEntryIds.includes(se.id)) continue;
+        await db
+          .update(entitySubEntries)
+          .set({ entityId: primaryEntityId })
+          .where(eq(entitySubEntries.id, se.id));
+        transferredCount++;
+      }
+
+      // 2. Repoint all beat FKs from secondary to primary
+      const [itemResult] = await db.execute(
+        `UPDATE beats SET item_entity_id = '${primaryEntityId}' WHERE item_entity_id = '${secondaryEntityId}'`
+      ) as any;
+      const [objectResult] = await db.execute(
+        `UPDATE beats SET object_entity_id = '${primaryEntityId}' WHERE object_entity_id = '${secondaryEntityId}'`
+      ) as any;
+
+      // 3. Transfer entity aliases from secondary to primary
+      await db
+        .update(entityAliases)
+        .set({ entityId: primaryEntityId })
+        .where(eq(entityAliases.entityId, secondaryEntityId));
+
+      // 4. Auto-alias: add secondary entity name as alias on primary
+      await db.insert(entityAliases).values({
+        entityId: primaryEntityId,
+        aliasName: secondary.name,
+        aliasType: 'alter_ego',
+        origin: 'merge',
+      }).onConflictDoNothing();
+
+      // 5. Transfer entity presence records
+      await db.execute(
+        `UPDATE point_entity_presence SET entity_id = '${primaryEntityId}' WHERE entity_id = '${secondaryEntityId}' AND NOT EXISTS (SELECT 1 FROM point_entity_presence WHERE entity_id = '${primaryEntityId}' AND point_id = point_entity_presence.point_id)`
+      );
+
+      // 6. Transfer entity fields (legacy EAV)
+      await db
+        .update(entityFields)
+        .set({ entityId: primaryEntityId })
+        .where(eq(entityFields.entityId, secondaryEntityId));
+
+      // 7. Delete the secondary entity
+      await db.delete(entities).where(eq(entities.id, secondaryEntityId));
+
+      return reply.send({
+        success: true,
+        data: {
+          primaryEntityId,
+          mergedEntityId: secondaryEntityId,
+          mergedEntityName: secondary.name,
+          subEntriesTransferred: transferredCount,
+          aliasCreated: secondary.name,
+        },
+      });
+    } catch (err) {
+      request.log.error(err, 'Entity merge failed');
+      return reply.status(500).send({
+        success: false,
+        error: err instanceof Error ? err.message : 'Entity merge failed',
       });
     }
   });

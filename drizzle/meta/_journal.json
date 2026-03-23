@@ -120,6 +120,13 @@
       "when": 1773829497204,
       "tag": "0016_sour_kingpin",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1774249402188,
+      "tag": "0017_plain_elektra",
+      "breakpoints": true
     }
   ]
 }

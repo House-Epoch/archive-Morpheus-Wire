@@ -37,12 +37,27 @@ import {
   worldContext,
   narrativeThreads,
   threadPoints,
+  beats,
 } from '../db/schema.js';
 import type { BootstrapStage } from '../types/index.js';
 import { runAftereffects } from './aftereffects.js';
 import { PipelineLogger } from '../lib/pipeline-logger.js';
 import { createTag } from '../lib/tags.js';
 import { chat as grokChat } from '../api/grok.js';
+import { lookupVerbWithType } from '../modules/compiler/verb-dictionary.js';
+import type { BeatType } from '../types/v2/beats.js';
+
+// ─── V1→V2 entity type mapping ──────────────────────────────────────────────
+// The v1 pipeline uses 'faction' as an entity type, but v2 replaced it with
+// 'world_detail'. This helper transparently maps old types to new ones so the
+// rest of the pipeline code can keep using v1 type literals.
+type V1EntityType = 'character' | 'location' | 'faction' | 'prop' | 'world';
+type V2EntityType = 'character' | 'location' | 'prop' | 'world' | 'world_detail';
+
+function mapEntityType(v1Type: V1EntityType): V2EntityType {
+  if (v1Type === 'faction') return 'world_detail';
+  return v1Type;
+}
 
 // ─── Dialogue cleaning (safety net before DB insertion) ─────────────────────
 
@@ -306,7 +321,7 @@ export async function stageIngest(
 interface EntityDbRecord {
   id: string;
   name: string;
-  /** One of: character, location, faction, prop, world */
+  /** One of: character, location, prop, world, world_detail (v2; was 'faction' in v1) */
   entityType: string;
 }
 
@@ -332,6 +347,7 @@ async function stageExtractEntities(
   logger: PipelineLogger,
   behaviorHints?: Map<string, BehaviorHints> | null,
   additiveOnly?: boolean,
+  projectId?: string,
 ): Promise<EntityDbRecord[]> {
   logger.info('extract_entities', 'Starting fast extraction (SP1 path)', {
     sceneCount: scenes.length,
@@ -406,12 +422,13 @@ async function stageExtractEntities(
   // Helper: insert entity + fields + aliases + evidence
   async function seedEntity(
     name: string,
-    entityType: 'character' | 'location' | 'faction' | 'prop' | 'world',
+    entityTypeRaw: V1EntityType,
     confidence: number,
     fields: Record<string, string | null>,
     aliases: string[],
   ) {
-    let tag = createTag(entityType, name);
+    const entityType = mapEntityType(entityTypeRaw);
+    let tag = createTag(entityTypeRaw, name);
     if (insertedTags.has(tag)) {
       // Disambiguate tag collision by appending a numeric suffix
       let suffix = 2;
@@ -445,6 +462,7 @@ async function stageExtractEntities(
     } else {
       const insertQuery = db.insert(entities).values({
         sourceId,
+        projectId: projectId || sourceId, // projectId required by schema
         name,
         entityType,
         mentionCount,
@@ -455,13 +473,13 @@ async function stageExtractEntities(
       const [result] = additiveOnly
         ? await insertQuery.onConflictDoNothing().returning({ id: entities.id })
         : await insertQuery.onConflictDoUpdate({
-            target: [entities.sourceId, entities.name],
+            target: [entities.projectId, entities.name, entities.entityType],
             set: {
-              entityType: sql`EXCLUDED.entity_type`,
               mentionCount: sql`EXCLUDED.mention_count`,
               confidence: sql`EXCLUDED.confidence`,
               isNoise: sql`EXCLUDED.is_noise`,
               tag: sql`EXCLUDED.tag`,
+              sourceId: sql`EXCLUDED.source_id`,
             },
           }).returning({ id: entities.id });
       inserted = result;
@@ -474,6 +492,8 @@ async function stageExtractEntities(
 
     // Persist entity fields (age, gender, description, category, locationType, etc.)
     // Use upsert to avoid duplicates on reruns
+    // TODO: Remove v1 entityFields writes in favor of v2 entity_sub_entries only.
+    // This is a dual-write that should be consolidated once all readers migrate to v2.
     for (const [fieldName, fieldValue] of Object.entries(fields)) {
       if (fieldValue != null && fieldValue !== '') {
         const [existingField] = await db
@@ -802,7 +822,7 @@ export async function stageExtractPoints(
       const entId = findEntityId(entityNameToId, charName);
       if (entId) {
         const entityRecord = entityRecords.find(e => e.id === entId);
-        const entityType = (entityRecord?.entityType ?? 'character') as 'character' | 'location' | 'faction' | 'prop' | 'world';
+        const entityType = (entityRecord?.entityType ?? 'character') as V2EntityType;
         await db.insert(pointEntityPresence).values({
           pointId: scenePoint.id,
           entityId: entId,
@@ -897,6 +917,10 @@ export async function stageExtractPoints(
         prose: prosText,
       });
 
+      // Create a corresponding row in the `beats` table with canonical verb,
+      // beat type, shorthand line, and import metadata.
+      await createBeatFromPoint(beatPoint.id, b, prosText, entityNameToId);
+
       // Link entities mentioned in this beat's prose to both legacy + modern tables
       const beatProseLower = prosText.toLowerCase();
       const beatEntityMatches: { name: string; entId: string }[] = [];
@@ -921,7 +945,7 @@ export async function stageExtractPoints(
 
       for (const { name, entId } of beatEntityMatches) {
         const entityRecord = entityRecords.find(e => e.id === entId);
-        const entityType = (entityRecord?.entityType ?? 'character') as 'character' | 'location' | 'faction' | 'prop' | 'world';
+        const entityType = (entityRecord?.entityType ?? 'character') as V2EntityType;
 
         await db.insert(pointEntityPresence).values({
           pointId: beatPoint.id,
@@ -1221,7 +1245,7 @@ export async function stageExtractPoints(
       await db.insert(pointEntityPresence).values({
         pointId: gp3.id,
         entityId: pp.entityId,
-        entityType: pp.entityType as 'character' | 'location' | 'faction' | 'prop' | 'world',
+        entityType: pp.entityType as V2EntityType,
         origin: 'pipeline',
       }).onConflictDoNothing();
     }
@@ -1274,7 +1298,7 @@ export async function stageExtractPoints(
       await db.insert(pointEntityPresence).values({
         pointId: cp.id,
         entityId: dp.entityId,
-        entityType: dp.entityType as 'character' | 'location' | 'faction' | 'prop' | 'world',
+        entityType: dp.entityType as V2EntityType,
         origin: 'pipeline',
       }).onConflictDoNothing();
     }
@@ -1346,6 +1370,206 @@ function extractBeatSummary(prose: string, maxChars = 200): string {
     if (summary.length >= maxChars) break;
   }
   return summary.trim() || prose.slice(0, maxChars);
+}
+
+// ─── Beat record creation helper ─────────────────────────────────────────────
+
+/** Dialogue pattern: lines like "Character: dialogue text" or quoted speech */
+const DIALOGUE_PATTERN = /^[A-Z][a-z]+(?:\s[A-Z][a-z]+)*\s*:/m;
+const QUOTED_SPEECH_PATTERN = /[""\u201C][^""\u201D]{5,}[""\u201D]/;
+
+/** Location/setting indicators */
+const SETTING_KEYWORDS = /\b(?:room|chamber|hall|forest|tavern|castle|village|city|street|road|path|mountain|cave|river|lake|sea|ocean|sky|garden|palace|tower|bridge|gate|door|field|desert|island|shore|cliff|valley|courtyard|temple|church|inn|house|market|port|dock|harbor|alley|throne|dungeon|cellar|attic|camp|tent|ship|deck|cabin|plaza|square)\b/i;
+
+/** Relationship indicators */
+const RELATION_KEYWORDS = /\b(?:trust|love|hate|fear|betray|ally|friend|enemy|partner|rival|master|servant|mentor|student|father|mother|brother|sister|son|daughter|husband|wife|companion|comrade|lord|lady|king|queen|prince|princess)\b/i;
+
+/** State/internal indicators */
+const STATE_KEYWORDS = /\b(?:felt|feeling|realized|understood|decided|remembered|forgot|transformed|became|thought|knew|believed|doubted|worried|hoped|wished|dreamed|resolved|wondered|ached|suffered|longed|yearned|mourned|grieved)\b/i;
+
+/**
+ * Infer beat type from prose content using heuristic patterns.
+ * Priority: dialogue > setting > relation > state > action (default).
+ */
+function inferBeatType(prose: string): BeatType {
+  // Dialogue: contains quoted speech or "Character: text" patterns
+  if (DIALOGUE_PATTERN.test(prose) || QUOTED_SPEECH_PATTERN.test(prose)) {
+    return 'dialogue';
+  }
+
+  // Setting: prose is dominated by location/environment description
+  const settingMatches = prose.match(new RegExp(SETTING_KEYWORDS.source, 'gi'));
+  const wordCount = prose.split(/\s+/).length;
+  if (settingMatches && settingMatches.length >= 2 && settingMatches.length / wordCount > 0.03) {
+    return 'setting';
+  }
+
+  // Relation: mentions relationship dynamics
+  if (RELATION_KEYWORDS.test(prose)) {
+    return 'relation';
+  }
+
+  // State: internal experience, emotion, cognition
+  if (STATE_KEYWORDS.test(prose)) {
+    return 'state';
+  }
+
+  // Default: action
+  return 'action';
+}
+
+/**
+ * Extract the primary subject (item) from beat prose.
+ * Returns the first capitalized proper noun or character-like name found.
+ */
+function extractItemText(prose: string): string {
+  // Try "Character: dialogue" format first
+  const dialogueMatch = prose.match(/^([A-Z][a-z]+(?:\s[A-Z][a-z]+)*)\s*:/m);
+  if (dialogueMatch) return dialogueMatch[1];
+
+  // Try first proper noun (capitalized word not at sentence start)
+  // Look for names: sequences of capitalized words
+  const namePattern = /(?:^|\.\s+|!\s+|\?\s+)([A-Z][a-z]+(?:\s[A-Z][a-z]+)*)\b/;
+  const nameMatch = prose.match(namePattern);
+  if (nameMatch) return nameMatch[1];
+
+  // Fallback: first capitalized word that isn't a common sentence starter
+  const COMMON_STARTERS = new Set(['The', 'A', 'An', 'It', 'He', 'She', 'They', 'We', 'This', 'That', 'There', 'Here', 'But', 'And', 'Or', 'So', 'Yet', 'For', 'As', 'In', 'On', 'At', 'To', 'By', 'Of', 'With', 'From', 'Into', 'When', 'Where', 'While', 'If', 'After', 'Before', 'Once', 'No', 'Not', 'All', 'Every', 'Each', 'Some', 'His', 'Her', 'Its', 'Their', 'Our', 'My', 'Your']);
+  const words = prose.split(/\s+/);
+  for (const word of words) {
+    const cleaned = word.replace(/[^A-Za-z]/g, '');
+    if (cleaned.length >= 2 && /^[A-Z]/.test(cleaned) && !COMMON_STARTERS.has(cleaned)) {
+      return cleaned;
+    }
+  }
+
+  // Last resort: first few words
+  return prose.split(/\s+/).slice(0, 3).join(' ');
+}
+
+/**
+ * Extract an object/target text from beat prose if present.
+ * Looks for a second entity or object of an action.
+ */
+function extractObjectText(prose: string, itemText: string): string | null {
+  // Look for "ITEM verb OBJECT" patterns — find capitalized names after the item
+  const afterItem = prose.split(itemText).slice(1).join(itemText);
+  if (!afterItem) return null;
+
+  const COMMON_STARTERS = new Set(['The', 'A', 'An', 'It', 'He', 'She', 'They', 'We', 'This', 'That', 'There', 'Here', 'But', 'And', 'Or', 'So', 'Yet']);
+  const nameMatch = afterItem.match(/\b([A-Z][a-z]+(?:\s[A-Z][a-z]+)*)\b/);
+  if (nameMatch && !COMMON_STARTERS.has(nameMatch[1])) {
+    return nameMatch[1];
+  }
+
+  return null;
+}
+
+/**
+ * Try to find a verb in the prose and map it to a canonical verb.
+ * Extracts words, checks each against the verb dictionary.
+ */
+function findVerbInProse(prose: string): { verbCanonical: string; verbOriginal: string; beatType: BeatType } | null {
+  // Extract candidate verbs: lowercase words from the prose
+  const words = prose
+    .replace(/[""\u201C\u201D]/g, ' ')
+    .split(/\s+/)
+    .map(w => w.replace(/[^a-zA-Z'-]/g, '').toLowerCase())
+    .filter(w => w.length >= 2);
+
+  for (const word of words) {
+    const result = lookupVerbWithType(word);
+    if (result) {
+      return {
+        verbCanonical: result.verb,
+        verbOriginal: word,
+        beatType: result.type,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Create a beat record in the `beats` table for an imported GP2 point.
+ *
+ * Called after each GP2 beat point is inserted during bootstrap.
+ * Sets beatOrigin='import', isConfirmed=true, confidence=0.8, confidenceTier='high'.
+ *
+ * @param pointId       - UUID of the GP2 point record
+ * @param ordinal       - Beat ordinal within the scene
+ * @param prose         - The beat's prose text
+ * @param entityNameToId - Map of entity names → IDs for entity resolution
+ */
+async function createBeatFromPoint(
+  pointId: string,
+  ordinal: number,
+  prose: string,
+  entityNameToId: Record<string, string>,
+): Promise<void> {
+  // 1. Try verb-dictionary lookup first — it gives us both verb and beat type
+  const verbResult = findVerbInProse(prose);
+
+  // 2. Infer beat type from content heuristics (verb type takes priority if found)
+  const beatType: BeatType = verbResult?.beatType ?? inferBeatType(prose);
+
+  // 3. Extract item (subject) text
+  const itemText = extractItemText(prose);
+
+  // 4. Resolve item entity ID if the item matches a known entity
+  let itemEntityId: string | null = null;
+  const itemLower = itemText.toLowerCase();
+  for (const [name, entId] of Object.entries(entityNameToId)) {
+    if (name.toLowerCase() === itemLower) {
+      itemEntityId = entId;
+      break;
+    }
+  }
+
+  // 5. Extract object text and resolve entity ID
+  const objectText = extractObjectText(prose, itemText);
+  let objectEntityId: string | null = null;
+  if (objectText) {
+    const objLower = objectText.toLowerCase();
+    for (const [name, entId] of Object.entries(entityNameToId)) {
+      if (name.toLowerCase() === objLower) {
+        objectEntityId = entId;
+        break;
+      }
+    }
+  }
+
+  // 6. Build shorthand line preview
+  const verbDisplay = verbResult?.verbCanonical ?? beatType.toUpperCase();
+  const shorthandLine = objectText
+    ? `${itemText} ${verbDisplay} ${objectText}`
+    : `${itemText} ${verbDisplay}`;
+
+  // 7. Detect attempted/failed actions
+  const isAttempted = /\b(?:tried to|failed to|attempted to|couldn't|could not|unable to)\b/i.test(prose);
+
+  // 8. Insert the beat record (upsert on pointId + ordinal)
+  await db
+    .insert(beats)
+    .values({
+      pointId,
+      ordinal,
+      beatType,
+      itemEntityId,
+      itemText,
+      verbCanonical: verbResult?.verbCanonical ?? null,
+      verbOriginal: verbResult?.verbOriginal ?? null,
+      objectEntityId,
+      objectText,
+      proseSpan: prose,
+      confidence: 0.8,
+      confidenceTier: 'high',
+      shorthandLine,
+      isConfirmed: true,
+      beatOrigin: 'import',
+      isAttempted,
+    })
+    .onConflictDoNothing();
 }
 
 // ─── Stage 4: World Context ──────────────────────────────────────────────────
@@ -1516,6 +1740,8 @@ async function stageWorldContext(
       .where(eq(entityFields.entityId, entityId));
     const existingKeys = new Set(existingRows.map(r => r.fieldName));
 
+    // TODO: Remove v1 entityFields writes in favor of v2 entity_sub_entries only.
+    // This enrichment dual-write should be consolidated once all readers migrate to v2.
     for (const [fieldName, fieldValue] of Object.entries(fields)) {
       if (!fieldValue) continue;
       if (existingKeys.has(fieldName)) continue; // preserve seed data
@@ -1581,6 +1807,7 @@ async function stageWorldContext(
   logger.debug('world_context', 'Faction links created', { factionLinkCount });
 
   // Map enriched fields to glyphs
+  // SPEC NOTE: Glyphs are acceptable for image prompt generation only. Not for beat representation.
   const glyphMap = enricher.mapGlyphsWithSourceFields(structuredFields);
   for (const [name, glyphTuples] of Object.entries(glyphMap)) {
     const entityId = entityNameToId[name];
@@ -1779,6 +2006,9 @@ export async function stageThreading(
   for (let ti = 0; ti < sortedChars.length; ti++) {
     const [charName, totalAppearances] = sortedChars[ti];
 
+    // TODO: Queue for user confirmation instead of auto-creating.
+    // The spec requires a confirmation step before persisting narrative threads.
+    // Threads should be proposed to the user and only created upon approval.
     const [thread] = await db
       .insert(narrativeThreads)
       .values({
@@ -1889,6 +2119,8 @@ export async function stageThreading(
 
 /**
  * Stage 6: Glyphing — maps enriched entity fields and scene signals to glyph tokens.
+ *
+ * SPEC NOTE: Glyphs are acceptable for image prompt generation only. Not for beat representation.
  *
  * Resolves field values to glyph IDs using the glyph library matcher.
  * Persists entity_glyphs and point_glyphs junction rows.
@@ -2444,7 +2676,7 @@ export async function handleBootstrap(bullJob: BullJob<BootstrapData>): Promise<
             break;
           }
           case 'extract_entities': {
-            entityRecords = await stageExtractEntities(sourceId, scenes, rawText, projectTitle, logger, behaviorHints);
+            entityRecords = await stageExtractEntities(sourceId, scenes, rawText, projectTitle, logger, behaviorHints, false, projectId);
             break;
           }
           case 'extract_points': {
@@ -2569,7 +2801,7 @@ export async function handleBootstrapPhase1(bullJob: BullJob<BootstrapData>): Pr
     let entityRecords: EntityDbRecord[];
 
     try {
-      entityRecords = await stageExtractEntities(sourceId, scenes, rawText, projectTitle, logger, behaviorHints);
+      entityRecords = await stageExtractEntities(sourceId, scenes, rawText, projectTitle, logger, behaviorHints, false, projectId);
       await logger.flush();
     } catch (stageErr) {
       const err = stageErr instanceof Error ? stageErr : new Error(String(stageErr));
@@ -2915,7 +3147,7 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
             const { scenes: s, rawText: rt, behaviorHints: bh } = await ensureIngest();
             const [src] = await db.select({ projectId: sources.projectId }).from(sources).where(eq(sources.id, sourceId)).limit(1);
             const [proj] = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, src.projectId)).limit(1);
-            await stageExtractEntities(sourceId, s, rt, proj?.name, logger, bh, true);
+            await stageExtractEntities(sourceId, s, rt, proj?.name, logger, bh, true, src.projectId);
             break;
           }
           case 'enrich':
@@ -3032,7 +3264,7 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
                     .values({
                       pointId: newPointId,
                       entityId: saved.entityId,
-                      entityType: saved.entityType as 'character' | 'location' | 'faction' | 'prop' | 'world',
+                      entityType: saved.entityType as V2EntityType,
                       role: saved.role,
                       origin: 'user',
                     })

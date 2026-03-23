@@ -129,8 +129,8 @@ export default function MorpheusModal({ pointId, sourceId, onInsert, onClose }: 
       : `GP${ancestor.grainLevel}`
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-      <div className="bg-[#111] border border-[#2a2a2a] rounded-xl w-full max-w-2xl mx-4 shadow-2xl flex flex-col max-h-[85vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+      <div className="bg-[#111] border border-[#2a2a2a] rounded-xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[calc(100vh-2rem)]">
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#2a2a2a] shrink-0">

@@ -32,6 +32,14 @@ import { chatRoutes } from './routes/chat.js';
 import { boardRoutes } from './routes/boards.js';
 import { agentContextRoutes } from './routes/agent-context.js';
 import { morpheusRoutes } from './routes/morpheus.js';
+import { beatRoutes } from './routes/beats.js';
+import { entitySubEntryRoutes } from './routes/entity-sub-entries.js';
+import { sceneRoutes } from './routes/scenes.js';
+import { taggerRoutes } from './routes/tagger.js';
+import { threadRoutes } from './routes/threads.js';
+import { outlineBlockRoutes } from './routes/outline-blocks.js';
+import { contextChainRoutes } from './routes/context-chain.js';
+import { projectionRoutes } from './routes/projection.js';
 import { startWorkers, shutdownWorkers } from './jobs/queue.js';
 import { startBoardWorker, shutdownBoardWorker } from './jobs/board-worker.js';
 import { ensureBuckets } from './services/image-storage.js';
@@ -131,6 +139,14 @@ await app.register(chatRoutes);
   await app.register(boardRoutes);
   await app.register(agentContextRoutes);
   await app.register(morpheusRoutes);
+  await app.register(beatRoutes);
+  await app.register(entitySubEntryRoutes);
+  await app.register(sceneRoutes);
+  await app.register(taggerRoutes);
+  await app.register(threadRoutes);
+  await app.register(outlineBlockRoutes);
+  await app.register(contextChainRoutes);
+  await app.register(projectionRoutes);
 
   // --- Agent test routes (dev/test only) ---
   if (process.env.NODE_ENV !== 'production') {

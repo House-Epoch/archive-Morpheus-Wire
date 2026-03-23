@@ -78,9 +78,10 @@ export async function imageRoutes(app: FastifyInstance): Promise<void> {
         const [inserted] = await db
           .insert(entities)
           .values({
+            projectId: source.projectId,
             sourceId: id,
             name: profile.name,
-            entityType: profile.entityType as 'character' | 'location' | 'prop' | 'faction',
+            entityType: profile.entityType as 'character' | 'location' | 'prop' | 'world' | 'world_detail',
             mentionCount: profile.mentions.length,
             confidence: profile.lowConfidence ? 0.3 : 0.8,
           })

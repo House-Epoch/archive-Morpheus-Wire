@@ -19,6 +19,7 @@ import {
   sources,
   projects,
 } from '../db/schema.js';
+// SPEC NOTE: Glyphs are acceptable for image prompt generation only. Not for beat representation.
 import { set_media_type } from '../context_engine/glyphs/auto-prompter.js';
 import { PROMPT_SUFFIX } from '../context_engine/glyphs/library.js';
 import { inferMood, inferShotType } from './prompt-utils.js';

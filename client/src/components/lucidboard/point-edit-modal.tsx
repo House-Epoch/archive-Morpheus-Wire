@@ -153,10 +153,10 @@ export function PointEditModal({ card, sourceId, onClose, onSaved }: PointEditMo
       <div
         ref={overlayRef}
         onClick={handleOverlayClick}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
       >
         {/* Modal panel */}
-        <div className="relative w-full max-w-3xl max-h-[90vh] mx-4 flex flex-col bg-[#111] border border-[#2a2a2a] rounded-xl shadow-2xl overflow-hidden">
+        <div className="relative w-full max-w-3xl max-h-[calc(100vh-2rem)] flex flex-col bg-[#111] border border-[#2a2a2a] rounded-xl shadow-2xl overflow-hidden">
 
           {/* Header */}
           <div className="shrink-0 flex items-start justify-between gap-3 px-6 py-4 border-b border-[#1e1e1e]">

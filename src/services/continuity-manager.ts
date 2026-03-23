@@ -15,7 +15,7 @@ import { db } from '../db/index.js';
 import { beatShots, points, entities, pointEntityPresence, entityFields, entityImages } from '../db/schema.js';
 import { eq, and, inArray, asc, lt, isNotNull, desc } from 'drizzle-orm';
 import { chat } from '../api/grok.js';
-import { loadImageAsDataUri } from './image-generator.js';
+import { loadImageAsDataUri } from './image-storage.js';
 import type { ChatCompletionMessageParam, ChatCompletionContentPart } from 'openai/resources/chat/completions';
 
 // ── Types ────────────────────────────────────────────────────────────────
