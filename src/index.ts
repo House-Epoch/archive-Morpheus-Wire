@@ -62,7 +62,7 @@ async function runMigrations() {
 }
 
 async function main() {
-  await runMigrations();
+  // await runMigrations(); // Skipping - schema handled by drizzle-kit push
 
   const app = Fastify({
     bodyLimit: 50 * 1024 * 1024, // 50 MB — large scripts sent as JSON
