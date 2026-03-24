@@ -296,8 +296,8 @@ const ScriptView = forwardRef<ScriptViewRef, ScriptViewProps>(
       const blockBg = globalIndex % 2 === 0 ? 'bg-[#0a0a0a]' : 'bg-[#0e0e0e]'
 
       const lineBreaks = (beatProse.match(/\n/g) ?? []).length
-      const wrapLines = Math.ceil(beatProse.length / 72)
-      const rows = Math.max(3, lineBreaks + wrapLines)
+      const wrapLines = Math.ceil(beatProse.length / 60)
+      const rows = Math.max(6, lineBreaks + wrapLines)
 
       return (
         <div
@@ -313,7 +313,7 @@ const ScriptView = forwardRef<ScriptViewRef, ScriptViewProps>(
           ].join(' ')}
         >
           {/* Beat header */}
-          <div className="flex items-center justify-between px-6 pt-4 pb-1.5">
+          <div className="flex items-center justify-between px-6 pt-5 pb-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-[10px] font-mono text-gray-700 tabular-nums shrink-0">
                 {String(globalIndex + 1).padStart(2, '0')}
@@ -358,7 +358,7 @@ const ScriptView = forwardRef<ScriptViewRef, ScriptViewProps>(
           </div>
 
           {/* Editable prose area */}
-          <div className="px-6 pb-5">
+          <div className="px-6 pb-6">
             <textarea
               ref={(el) => { textareaRefs.current[beat.id] = el }}
               value={beatProse}
@@ -367,7 +367,7 @@ const ScriptView = forwardRef<ScriptViewRef, ScriptViewProps>(
               onBlur={() => handleBlur(beat.id)}
               onKeyDown={(e) => handleKeyDown(e, beat.id)}
               placeholder={`Write beat ${globalIndex + 1}…`}
-              className="w-full bg-transparent text-sm text-gray-300 leading-relaxed resize-none outline-none placeholder:text-gray-700 focus:text-white transition-colors font-normal"
+              className="w-full bg-transparent text-base text-gray-200 leading-relaxed resize-y outline-none placeholder:text-gray-500 focus:text-white transition-colors font-normal"
               spellCheck
             />
           </div>

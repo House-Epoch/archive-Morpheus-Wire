@@ -73,6 +73,33 @@ body {
   animation: spin-green 1s linear infinite;
 }
 
+/* ProseMirror editor content */
+.ProseMirror {
+  font-size: 1.0625rem; /* 17px - slightly larger than 16px for better readability */
+  line-height: 1.75;
+  color: #d1d5db;
+  outline: none;
+  min-height: 100%;
+}
+
+.ProseMirror p {
+  margin: 0 0 0.75em 0;
+}
+
+.ProseMirror p:last-child {
+  margin-bottom: 0;
+}
+
+.ProseMirror strong {
+  font-weight: 600;
+  color: #e5e7eb;
+}
+
+.ProseMirror em {
+  font-style: italic;
+  color: #d1d5db;
+}
+
 /* Chronograph gradient background */
 .chrono-bg {
   background: linear-gradient(

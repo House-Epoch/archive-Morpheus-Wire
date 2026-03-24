@@ -305,7 +305,7 @@ export default function ScriptView({
           {/* ProseMirror editor mount point */}
           <div
             ref={editorRef}
-            className="h-full overflow-y-auto px-8 py-6 prose prose-invert max-w-none"
+            className="h-full overflow-y-auto px-8 py-6 max-w-none"
           />
 
           {/* Floating toolbar for Ask Actor */}
