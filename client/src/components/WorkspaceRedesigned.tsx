@@ -418,6 +418,7 @@ export default function WorkspaceRedesigned() {
         <main className="flex-1 overflow-hidden">
           {workspace.activeView === 'writer' && (
             <WriterStage
+              activeView={workspace.activeView}
               writerSubView={workspace.writerSubView}
               onChangeSubView={workspace.setWriterSubView}
               cp1Id={workspace.scope.cp1Id}

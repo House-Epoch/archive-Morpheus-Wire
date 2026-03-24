@@ -18,11 +18,11 @@ import {
   PointerSensor,
   useSensor,
   useSensors,
-  DragStartEvent,
-  DragOverEvent,
-  DragEndEvent,
   defaultDropAnimationSideEffects,
-  DropAnimation,
+  type DragStartEvent,
+  type DragOverEvent,
+  type DragEndEvent,
+  type DropAnimation,
 } from '@dnd-kit/core'
 import {
   arrayMove,

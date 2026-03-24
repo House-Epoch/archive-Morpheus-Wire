@@ -327,13 +327,13 @@ export function sendAskActorMessage(
   })
 }
 
-export function getInlineOpinion(request: InlineOpinionRequest) {
-  return request<InlineOpinionResponse>(`/ask-actor/${request.characterId}/opinion`, {
+export function getInlineOpinion(req: InlineOpinionRequest) {
+  return request<InlineOpinionResponse>(`/ask-actor/${req.characterId}/opinion`, {
     method: 'POST',
     body: JSON.stringify({
-      beatIds: request.beatIds,
-      highlightedProse: request.highlightedProse,
-      previousBeats: request.previousBeats,
+      beatIds: req.beatIds,
+      highlightedProse: req.highlightedProse,
+      previousBeats: req.previousBeats,
     }),
   })
 }

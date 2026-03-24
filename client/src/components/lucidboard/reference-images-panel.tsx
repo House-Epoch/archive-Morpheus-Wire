@@ -46,7 +46,7 @@ export function ReferenceImagesPanel({ card, projectId, sourceId }: ReferenceIma
     c => c.pointId === card.pointId && 
          c.imageUrl && 
          c.id !== card.id &&
-         c.id.startsWith('draft-') || c.generationMode === 'draft'
+         c.id.startsWith('draft-')
   );
   const draftImage = draftCard?.imageUrl || card.imageUrl;
   const hasDraft = !!draftImage;

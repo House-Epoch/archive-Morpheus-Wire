@@ -74,7 +74,7 @@ export function ReferencePanel({ card, sourceId }: ReferencePanelProps) {
         {hasDraft ? (
           <div className="relative rounded-lg overflow-hidden border border-primary/30 bg-primary/5">
             <img
-              src={card.imageUrl}
+              src={card.imageUrl ?? ''}
               alt="Draft reference"
               className="w-full aspect-video object-cover"
             />

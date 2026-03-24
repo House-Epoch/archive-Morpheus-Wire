@@ -882,6 +882,7 @@ export const outlineBlockStatusEnum = pgEnum('outline_block_status', [
   'outline',
   'committed',
   'stale',
+  'suggested',
 ]);
 
 export const outlineBlocks = pgTable('outline_blocks', {
@@ -907,6 +908,10 @@ export const outlineBlocks = pgTable('outline_blocks', {
   committedAt: timestamp('committed_at', { withTimezone: true }),
   /** Drift score (0.0–1.0) when stale */
   driftScore: real('drift_score'),
+  /** Tension target on the Chronograph Y-axis (0.0 = low/setup, 1.0 = high/climax) */
+  tensionTarget: real('tension_target').notNull().default(0.5),
+  /** When status='suggested', links to projection analysis that spawned this block */
+  projectionResultId: uuid('projection_result_id'),
   /** Source ID for multi-project support */
   sourceId: uuid('source_id')
     .notNull()
@@ -918,6 +923,7 @@ export const outlineBlocks = pgTable('outline_blocks', {
   index('outline_blocks_target_idx').on(table.targetPointId),
   index('outline_blocks_status_idx').on(table.status),
   index('outline_blocks_committed_scene_idx').on(table.committedSceneId),
+  index('outline_blocks_projection_idx').on(table.projectionResultId),
 ]);
 
 // ============================================================

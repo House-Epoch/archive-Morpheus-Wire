@@ -956,8 +956,7 @@ export default function Workspace() {
             />
           ) : (
             <>
-              {/* Center tabs — hidden when in Boards view */}
-              {centerTab !== 'board' && (
+              {/* Center tabs */}
               <div className="flex items-center justify-between px-6 py-3 border-b border-[#1a1a1a] shrink-0">
                 <div className="flex items-center gap-6">
                   {centerTabs.map((t, i) => (
@@ -977,11 +976,13 @@ export default function Workspace() {
                   ))}
                 </div>
                 <div className="flex items-center gap-2">
-                  <button className="flex items-center gap-2 px-5 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-medium text-white transition-colors">
-                    <Plus className="w-4 h-4" />
-                    Add Segment
-                  </button>
-                  {centerTab === 'board' ? (
+                  {centerTab !== 'board' && (
+                    <button className="flex items-center gap-2 px-5 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-medium text-white transition-colors">
+                      <Plus className="w-4 h-4" />
+                      Add Segment
+                    </button>
+                  )}
+                  {centerTab === 'board' && (
                     <button
                       onClick={handleGenerateFrames}
                       disabled={generatingFrames || !boardCards.length}
@@ -1000,7 +1001,8 @@ export default function Workspace() {
                         ? 'Generate'
                         : `Generate All (${boardCards.filter((c) => !c.imageUrl).length})`}
                     </button>
-                  ) : (
+                  )}
+                  {centerTab !== 'board' && (
                     <button
                       onClick={handleSummarize}
                       disabled={summarizing || !scopePoints.length}
@@ -1016,21 +1018,22 @@ export default function Workspace() {
                   )}
                 </div>
               </div>
-              )}
 
               {/* Scope breadcrumb — hidden on board tab */}
-              {centerTab !== 'board' && <div className="px-6 py-2 border-b border-[#1a1a1a] shrink-0">
-                <ScopeBreadcrumb
-                  scope={scope}
-                  projectName={projectName}
-                  labels={labels}
-                  onBackToCP3={backToCP3}
-                  onBackToCP2={backToCP2}
-                  onBackToCP1={backToCP1}
-                  onBackToScenes={backToScenes}
-                  onBackToBeats={backToBeats}
-                />
-              </div>}
+              {centerTab !== 'board' && (
+                <div className="px-6 py-2 border-b border-[#1a1a1a] shrink-0">
+                  <ScopeBreadcrumb
+                    scope={scope}
+                    projectName={projectName}
+                    labels={labels}
+                    onBackToCP3={backToCP3}
+                    onBackToCP2={backToCP2}
+                    onBackToCP1={backToCP1}
+                    onBackToScenes={backToScenes}
+                    onBackToBeats={backToBeats}
+                  />
+                </div>
+              )}
 
               {/* System messenger */}
               {id && unseenChanges.length > 0 && (
@@ -1324,13 +1327,13 @@ export default function Workspace() {
                         outlineBlocks={outlineBlocks.map((b) => ({
                           id: b.id,
                           threadId: b.threadId,
-                          episodeId: b.targetPointId,
+                          columnId: b.targetPointId,
                           status: b.status as 'outline' | 'committed' | 'stale' | 'suggested',
                           blockText: b.blockText,
-                          tensionTarget: 0.5,
+                          tensionTarget: (b as any).tensionTarget ?? 0.5,
                           sortOrder: b.sortOrder,
                         }))}
-                        activeThreads={threads.map(t => t.name)}
+                        activeThreads={new Set(threads.map(t => t.name))}
                         onThreadToggle={(threadId) => setActiveThread(
                           activeThread === threadId ? null : threadId
                         )}
@@ -1349,13 +1352,13 @@ export default function Workspace() {
                           }
                           loadOutlineBlocks()
                         }}
-                        onNodeExecute={async (blockId, forceHeavy) => {
-                          await executeOutlineBlock(blockId, forceHeavy)
+                        onNodeExecute={async (blockId, engine) => {
+                          await executeOutlineBlock(blockId, engine === 'opus')
                           loadOutlineBlocks()
                         }}
                         breadcrumbPath={[
-                          { label: labels.cp3, id: 'cp3' },
-                          { label: labels.cp2, id: 'cp2' },
+                          { label: labels.cp3, id: 'cp3', level: 'series' as const },
+                          { label: labels.cp2, id: 'cp2', level: 'season' as const },
                         ]}
                         onBreadcrumbClick={() => {}}
                       />
@@ -2785,7 +2788,7 @@ function WorldRightPanel({
       while (attempts < maxAttempts) {
         await new Promise(r => setTimeout(r, 2000))
         const status = await getJobStatus(job.id)
-        if (status.status === 'complete' || status.status === 'completed') {
+        if (status.status === 'completed') {
           setBuildProgress('Build complete!')
           await onBuildComplete()
           setTimeout(() => {
@@ -2794,16 +2797,16 @@ function WorldRightPanel({
           }, 1500)
           return
         }
-        if (status.status === 'failed' || status.status === 'error') {
+        if (status.status === 'failed') {
           throw new Error(status.error || 'Build failed')
         }
         if (status.status === 'awaiting_confirmation') {
           setBuildProgress('Entities extracted — confirming…')
-          await confirmEntities(job.id)
+          await confirmEntities(job.id, [])
           // Continue polling for phase 2
         }
         // Update progress text from job stage
-        const stage = status.currentStage || status.stage
+        const stage = status.stage
         if (stage) {
           const labels: Record<string, string> = {
             ingest: 'Parsing document…',

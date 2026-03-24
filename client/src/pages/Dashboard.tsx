@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, X, Trash2, AlertTriangle, Bell, Sparkles, BookOpen, Film, Pen } from 'lucide-react'
+import { Plus, X, Trash2, AlertTriangle, Bell, Sparkles, BookOpen, Film, Pen, Image } from 'lucide-react'
 import { getProjects, createProject, deleteProject, getUnreadNewsCount, type Project, type ProjectType } from '../lib/api'
 
 type DashTab = 'project' | 'gallery' | 'journeys'

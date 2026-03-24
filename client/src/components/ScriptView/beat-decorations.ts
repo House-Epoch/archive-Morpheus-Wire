@@ -44,26 +44,31 @@ export interface BeatDecoration {
 // BEAT TYPE COLORS
 // ============================================================
 
-export const BEAT_TYPE_COLORS: Record<string, { bg: string; text: string }> = {
+export const BEAT_TYPE_COLORS: Record<string, { bg: string; text: string; border: string }> = {
   action: {
     bg: 'rgba(59, 130, 246, 0.10)',   // blue-500/10%
     text: '#3b82f6',
+    border: 'rgba(59, 130, 246, 0.30)',
   },
   dialogue: {
     bg: 'rgba(34, 197, 94, 0.10)',    // green-500/10%
     text: '#22c55e',
+    border: 'rgba(34, 197, 94, 0.30)',
   },
   setting: {
     bg: 'rgba(245, 158, 11, 0.10)',   // amber-500/10%
     text: '#f59e0b',
+    border: 'rgba(245, 158, 11, 0.30)',
   },
   relation: {
     bg: 'rgba(168, 85, 247, 0.10)',   // purple-500/10%
     text: '#a855f7',
+    border: 'rgba(168, 85, 247, 0.30)',
   },
   state: {
     bg: 'rgba(239, 68, 68, 0.10)',    // red-500/10%
     text: '#ef4444',
+    border: 'rgba(239, 68, 68, 0.30)',
   },
 };
 

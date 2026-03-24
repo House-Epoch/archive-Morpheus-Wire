@@ -105,7 +105,7 @@ export default function ScriptView({
     }
 
     setIsLoading(true);
-    getPointsByScope(sourceId, cp1PointId)
+    getPointsByScope(sourceId, 'grain', undefined, cp1PointId)
       .then((points: ScopePoint[]) => {
         // Concatenate all scene prose into a single document
         const prose = points
@@ -131,7 +131,7 @@ export default function ScriptView({
     const text = view.state.doc.textContent;
 
     try {
-      await updateSource(sourceId, { currentText: text });
+      await updateSource(sourceId, text);
       setLastSaved(new Date());
       setIsDirty(false);
     } catch (err) {
