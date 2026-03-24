@@ -236,11 +236,21 @@ export function validateSceneMove(data: MoveSceneRequest) {
 // BEAT OPERATIONS (GP2)
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/**
+ * Get beats for a scene (point).
+ * Route: GET /points/:id/beats
+ * Note: sceneId is actually a pointId (scenes are stored as points in DB)
+ */
 export function getBeats(sceneId: string) {
-  return request<Beat[]>(`/scenes/${sceneId}/beats`)
+  return request<Beat[]>(`/points/${sceneId}/beats`)
 }
 
-export function getBeat(beatId: string) {
+/**
+ * @deprecated No GET /beats/:id route exists.
+ * Beats are fetched via getBeats(sceneId) using /points/:id/beats.
+ */
+export function getBeat(beatId: string): Promise<Beat> {
+  console.warn('getBeat is deprecated - no GET /beats/:id route exists')
   return request<Beat>(`/beats/${beatId}`)
 }
 
@@ -458,7 +468,12 @@ export function selectFrameIteration(frameId: string, iterationId: string): Prom
 // BOARD OPERATIONS - DIALOGUE/ AUDIO
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export function getBoardDialogue(cp1Id: string) {
+/**
+ * @deprecated Route /cp1/:cp1Id/board/dialogue does not exist.
+ * Dialogue data is fetched via the board frames endpoint or frame components.
+ */
+export function getBoardDialogue(cp1Id: string): Promise<BoardDialogue[]> {
+  console.warn('getBoardDialogue is deprecated - route does not exist')
   return request<BoardDialogue[]>(`/cp1/${cp1Id}/board/dialogue`)
 }
 
