@@ -127,6 +127,13 @@
       "when": 1774249402188,
       "tag": "0017_plain_elektra",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1774316051984,
+      "tag": "0018_eager_satana",
+      "breakpoints": true
     }
   ]
 }
