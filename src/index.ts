@@ -152,6 +152,9 @@ await app.register(chatRoutes);
   if (process.env.NODE_ENV !== 'production') {
     const { agentTestRoutes } = await import('./routes/agent-test.js');
     await app.register(agentTestRoutes);
+
+    const { agentOpsRoutes } = await import('./routes/agent-ops.js');
+    await app.register(agentOpsRoutes);
     app.log.info('Agent test routes registered at /agent-test/*');
   }
 

@@ -25,6 +25,8 @@ import {
   Mic,
   Pause,
   FileText,
+  AlertCircle,
+  Inbox,
 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 
@@ -119,9 +121,12 @@ import type { TimelineCard } from '../lib/lucidboard-types'
 
 import EntityProfileModal from '../components/EntityProfileModal'
 import ScriptView from '../components/ScriptView'
+import type { ScriptViewRef } from '../components/ScriptView'
 import SystemMessenger from '../components/SystemMessenger'
+import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts'
 import { getUnseenChanges } from '../lib/changelog'
 import { logger } from '../lib/logger'
+import { useToast } from '../hooks/useToast'
 
 const ENTITY_TAG_COLORS: Record<string, string> = {
   character: 'border-green-500 text-green-500',
@@ -149,6 +154,7 @@ interface ScopeState {
 export default function Workspace() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const { addToast } = useToast()
 
   // Layout state — persisted across refresh via sessionStorage
   const SIDEBAR_VIEWS: SidebarView[] = ['world', 'writer', 'boards']
@@ -244,6 +250,27 @@ export default function Workspace() {
   >(null)
   const [activePointContext, setActivePointContext] = useState<{ entities: Entity[]; threads: ChronoThread[] } | null>(null)
   const [activeEntityContext, setActiveEntityContext] = useState<{ entity: Entity; threads: ChronoThread[] } | null>(null)
+
+  // ScriptView ref for imperative access (e.g., force-save on Cmd+S)
+  const scriptViewRef = useRef<ScriptViewRef>(null)
+
+  // ── Keyboard shortcuts ──────────────────────────────────────────────────────
+  useKeyboardShortcuts([
+    {
+      key: 's',
+      meta: true,
+      action: () => scriptViewRef.current?.flushAll(),
+      description: 'Force save all beats (Cmd+S)',
+    },
+    {
+      key: 'Escape',
+      action: () => {
+        if (showTypeMenu) setShowTypeMenu(false)
+        if (showJobError) setShowJobError(false)
+      },
+      description: 'Close open modals (Escape)',
+    },
+  ])
 
   // Logger instance
   const workspaceLogger = logger
@@ -1061,6 +1088,7 @@ export default function Workspace() {
               {centerTab === 'scripts' && (scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose') && (
                 <div className="flex-1 overflow-hidden flex flex-col min-h-0">
                   <ScriptView
+                    ref={scriptViewRef}
                     sourceId={sources[0]?.id}
                     cp1PointId={scope.cp1Point?.id}
                     focusBeatId={scriptFocusBeatId}
