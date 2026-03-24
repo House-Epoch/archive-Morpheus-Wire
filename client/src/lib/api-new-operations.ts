@@ -367,41 +367,88 @@ export function rejectStagedProse(stagedProseId: string) {
 // BOARD OPERATIONS - FRAMES (Section 22)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export function getBoardFrames(cp1Id: string) {
-  return request<BoardFrame[]>(`/cp1/${cp1Id}/board/frames`)
+/**
+ * @deprecated Use getBoardFrames(projectId, sourceId) instead
+ * Board frames are scoped by projectId and sourceId, not cp1Id directly.
+ */
+export function getBoardFrames(cp1Id: string): Promise<unknown[]> {
+  // cp1Id is a pointId. We need projectId+sourceId to call the actual route.
+  // This function is deprecated - callers should use getBoardFrames(projectId, sourceId)
+  console.warn('getBoardFrames(cp1Id) is deprecated. Use getBoardFrames(projectId, sourceId)')
+  return request<unknown[]>(`/cp1/${cp1Id}/board/frames`)
 }
 
-export function generateFrame(beatId: string, data: {
-  prompt: string
+/**
+ * Get board frames for a project/source.
+ * Route: GET /projects/:projectId/boards/frames?sourceId=xxx
+ */
+export function getProjectBoardFrames(projectId: string, sourceId: string) {
+  return request<Array<{
+    id: string
+    title: string | null
+    ordinal: number
+    pointType: string | null
+    grainLevel: number | null
+    boardImageUrl: string | null
+    draftImageUrl: string | null
+  }>>(`/projects/${projectId}/boards/frames?sourceId=${sourceId}`)
+}
+
+/**
+ * Generate a frame for a scene point.
+ * Route: POST /points/:id/generate-frame
+ * @param pointId - The scene/point id (beat.sceneId in client types)
+ * @param data - Generation options
+ */
+export function generateFrame(pointId: string, data: {
+  prompt?: string
+  sceneIndex?: number
   useContinuity?: boolean
 }) {
-  return request<BoardFrame>(`/beats/${beatId}/generate-frame`, {
+  return request<{
+    imageUrl: string
+    prompt: string
+    glyphCount: number
+  }>(`/points/${pointId}/generate-frame`, {
     method: 'POST',
     body: JSON.stringify(data),
   })
 }
 
-export function regenerateFrame(frameId: string, data?: {
-  promptAdjustment?: string
+/**
+ * Regenerate a frame via board worker queue.
+ * Route: POST /projects/:projectId/boards/points/:pointId/regenerate
+ */
+export function regenerateBoardFrame(projectId: string, pointId: string, data?: {
+  model?: 'flux_2_pro' | 'nano_banana_2'
 }) {
-  return request<BoardFrame>(`/frames/${frameId}/regenerate`, {
+  return request<{ success: boolean }>(`/projects/${projectId}/boards/points/${pointId}/regenerate`, {
     method: 'POST',
-    body: JSON.stringify(data),
+    body: JSON.stringify(data || {}),
   })
 }
 
+/**
+ * @deprecated No equivalent route exists for direct frame inpaint.
+ * Use regenerateBoardFrame(projectId, pointId) instead.
+ */
 export function inpaintFrame(frameId: string, data: {
   maskDescription: string
   modification: string
-}) {
-  return request<BoardFrame>(`/frames/${frameId}/inpaint`, {
+}): Promise<unknown> {
+  console.warn('inpaintFrame is deprecated - no equivalent route exists')
+  return request<unknown>(`/frames/${frameId}/inpaint`, {
     method: 'POST',
     body: JSON.stringify(data),
   })
 }
 
-export function selectFrameIteration(frameId: string, iterationId: string) {
-  return request<BoardFrame>(`/frames/${frameId}/select-iteration`, {
+/**
+ * @deprecated No equivalent route exists for frame iteration selection.
+ */
+export function selectFrameIteration(frameId: string, iterationId: string): Promise<unknown> {
+  console.warn('selectFrameIteration is deprecated - no equivalent route exists')
+  return request<unknown>(`/frames/${frameId}/select-iteration`, {
     method: 'POST',
     body: JSON.stringify({ iterationId }),
   })

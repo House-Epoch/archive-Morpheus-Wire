@@ -26,12 +26,16 @@ interface FloatingToolbarProps {
   }
   characters: string[]
   onAskActor: (characterId: string) => void
+  onBold: () => void
+  onItalic: () => void
 }
 
 export default function FloatingToolbar({
   position,
   characters,
   onAskActor,
+  onBold,
+  onItalic,
 }: FloatingToolbarProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [showCharacterMenu, setShowCharacterMenu] = useState(false)
@@ -101,12 +105,14 @@ export default function FloatingToolbar({
       <div className="flex items-center gap-1 px-2 py-1.5 bg-[#1a1a1a] border border-[#2a2a2a] rounded-lg shadow-xl">
         {/* Formatting buttons */}
         <button
+          onMouseDown={(e) => { e.preventDefault(); onBold() }}
           className="p-1.5 rounded hover:bg-[#2a2a2a] text-gray-400 hover:text-white transition-colors"
           title="Bold"
         >
           <Bold className="w-4 h-4" />
         </button>
         <button
+          onMouseDown={(e) => { e.preventDefault(); onItalic() }}
           className="p-1.5 rounded hover:bg-[#2a2a2a] text-gray-400 hover:text-white transition-colors"
           title="Italic"
         >

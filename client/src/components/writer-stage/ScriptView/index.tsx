@@ -20,7 +20,7 @@ import type { Beat, StagedProse } from '../../../lib/types/new-operations'
 // ProseMirror imports
 import { EditorState } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
-import { Schema, DOMParser } from 'prosemirror-model'
+import { Schema, DOMParser, Text } from 'prosemirror-model'
 import { schema as basicSchema } from 'prosemirror-schema-basic'
 import { addListNodes } from 'prosemirror-schema-list'
 import { exampleSetup } from 'prosemirror-example-setup'
@@ -184,12 +184,42 @@ export default function ScriptView({
     }
   }, [selectedBeatId, onProseGenerate])
 
+  // ProseMirror formatting helpers
+  const handleBold = useCallback(() => {
+    if (!viewRef.current) return
+    const view = viewRef.current
+    const { from, to } = view.state.selection
+    if (from === to) return // no selection
+    const tr = view.state.tr
+    const mark = view.state.schema.marks.strong.create()
+    view.dispatch(tr.addMark(from, to, mark))
+  }, [])
+
+  const handleItalic = useCallback(() => {
+    if (!viewRef.current) return
+    const view = viewRef.current
+    const { from, to } = view.state.selection
+    if (from === to) return // no selection
+    const tr = view.state.tr
+    const mark = view.state.schema.marks.em.create()
+    view.dispatch(tr.addMark(from, to, mark))
+  }, [])
+
   // Handle staged prose actions
   const handleAcceptStaged = useCallback(() => {
-    if (stagedProse) {
-      onProseAccept(stagedProse.id)
-      setStagedProse(null)
-    }
+    if (!stagedProse || !viewRef.current) return
+
+    // Insert staged prose at end of document via ProseMirror transaction
+    const view = viewRef.current
+    const { doc, schema } = view.state
+    const textNode = Text.create(stagedProse.content)
+    const paragraph = schema.nodes.paragraph.create({}, textNode)
+    const tr = view.state.tr.insert(doc.content.size, paragraph)
+    view.dispatch(tr)
+
+    // Notify parent and clear staging area
+    onProseAccept(stagedProse.id)
+    setStagedProse(null)
   }, [stagedProse, onProseAccept])
 
   const handleRejectStaged = useCallback(() => {
@@ -286,6 +316,8 @@ export default function ScriptView({
               onAskActor={(characterId) => {
                 onOpenAskActor(characterId, selection.beatIds)
               }}
+              onBold={handleBold}
+              onItalic={handleItalic}
             />
           )}
 
@@ -314,7 +346,16 @@ export default function ScriptView({
                 onBeatUpdate(beatId, updates)
               }}
               onDismiss={(beatId) => {
-                // Remove from pending queue
+                // Mark beat as rejected so it doesn't appear in pending queue
+                onBeatUpdate(beatId, { isConfirmed: false, confidence: 0 })
+              }}
+              onReassign={(beatId) => {
+                // Trigger edit mode for this beat to reassign entity
+                onBeatSelect(beatId)
+              }}
+              onNavigate={(beatId) => {
+                // Scroll to and select the beat in the editor
+                onBeatSelect(beatId)
               }}
             />
           </div>

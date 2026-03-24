@@ -53,6 +53,7 @@ interface WriterStageProps {
 
   // Operations
   onSceneMove: (sceneId: string, targetCp1Id: string, targetOrdinal: number) => void
+  onSceneSelect: (sceneId: string) => void
   onBeatUpdate: (beatId: string, updates: Partial<Beat>) => void
   onProseGenerate: (beatId: string) => void
   onProseAccept: (stagedProseId: string) => void
@@ -82,6 +83,7 @@ export default function WriterStage({
   activeThreadId,
   onThreadSelect,
   onSceneMove,
+  onSceneSelect,
   onBeatUpdate,
   onProseGenerate,
   onProseAccept,
@@ -179,7 +181,8 @@ export default function WriterStage({
             onThreadSelect={onThreadSelect}
             onSceneMove={onSceneMove}
             onSceneSelect={(sceneId) => {
-              // Navigate to scene
+              onSceneSelect(sceneId)
+              onChangeSubView('script')
             }}
           />
         )}

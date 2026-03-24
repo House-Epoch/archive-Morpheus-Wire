@@ -26,6 +26,8 @@ interface PendingQueueProps {
   onConfirm: (beatId: string) => void
   onEdit: (beatId: string, updates: Partial<Beat>) => void
   onDismiss: (beatId: string) => void
+  onReassign: (beatId: string) => void
+  onNavigate: (beatId: string) => void
 }
 
 const BEAT_TYPE_CONFIG: Record<BeatType, { label: string; color: string; icon: React.ReactNode }> = {
@@ -71,6 +73,8 @@ export default function PendingQueue({
   onConfirm,
   onEdit,
   onDismiss,
+  onReassign,
+  onNavigate,
 }: PendingQueueProps) {
   const [expandedBeatId, setExpandedBeatId] = useState<string | null>(null)
   const [editingBeatId, setEditingBeatId] = useState<string | null>(null)
@@ -259,6 +263,22 @@ export default function PendingQueue({
                       {/* Actions */}
                       <div className="flex items-center gap-2 pt-2">
                         <button
+                          onClick={() => onNavigate(beat.id)}
+                          className="flex items-center justify-center gap-1 px-2 py-1.5 bg-[#2a2a2a] hover:bg-[#333] text-gray-400 hover:text-gray-300 rounded text-xs transition-colors"
+                          title="Navigate to beat"
+                        >
+                          <ChevronRight className="w-3 h-3" />
+                          Go
+                        </button>
+                        <button
+                          onClick={() => onReassign(beat.id)}
+                          className="flex items-center justify-center gap-1 px-2 py-1.5 bg-[#2a2a2a] hover:bg-[#333] text-gray-400 hover:text-gray-300 rounded text-xs transition-colors"
+                          title="Reassign entity"
+                        >
+                          <User className="w-3 h-3" />
+                          Reassign
+                        </button>
+                        <button
                           onClick={() => onConfirm(beat.id)}
                           className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 bg-green-600/20 hover:bg-green-600/30 text-green-400 border border-green-600/30 rounded text-sm transition-colors"
                         >
@@ -267,14 +287,15 @@ export default function PendingQueue({
                         </button>
                         <button
                           onClick={() => startEditing(beat)}
-                          className="flex-1 flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#2a2a2a] hover:bg-[#333] text-gray-300 rounded text-sm transition-colors"
+                          className="flex items-center justify-center px-2 py-1.5 bg-[#2a2a2a] hover:bg-[#333] text-gray-300 rounded text-xs transition-colors"
+                          title="Edit"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
-                          Edit
                         </button>
                         <button
                           onClick={() => onDismiss(beat.id)}
-                          className="px-3 py-1.5 bg-red-600/20 hover:bg-red-600/30 text-red-400 border border-red-600/30 rounded text-sm transition-colors"
+                          className="px-2 py-1.5 bg-red-600/20 hover:bg-red-600/30 text-red-400 border border-red-600/30 rounded text-xs transition-colors"
+                          title="Dismiss"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
