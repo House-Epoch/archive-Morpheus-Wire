@@ -370,6 +370,90 @@ export async function agentOpsRoutes(app: FastifyInstance): Promise<void> {
     return reply.send({ success: true, data: { results } });
   });
 
+  /**
+   * Dispatch operation name to its handler function.
+   * Used by batch endpoint and CLI wrapper.
+   */
+async function execOperation(operation: string, params: Record<string, any>): Promise<any> {
+    // Create a mock reply object that captures .send() arguments
+    let captured: any = null;
+    const mockReply = {
+      send: (data: any) => { captured = data; return mockReply; },
+      status: (code: number) => ({ send: (data: any) => { captured = { ...data, _status: code }; return mockReply; } }),
+    } as any;
+
+    switch (operation) {
+      // Project operations
+    case 'create_project': await handleCreateProject(mockReply, params); break;
+    case 'list_projects': await handleListProjects(mockReply); break;
+    case 'get_project': await handleGetProject(mockReply, params); break;
+
+    // Entity operations
+    case 'create_entity': await handleCreateEntity(mockReply, params); break;
+    case 'list_entities': await handleListEntities(mockReply, params); break;
+
+    // Point/Beat operations
+    case 'create_point': await handleCreatePoint(mockReply, params); break;
+    case 'create_beat': await handleCreateBeat(mockReply, params); break;
+
+    // Thread operations
+    case 'create_thread': await handleCreateThread(mockReply, params); break;
+
+    // Source operations
+    case 'upload_source': await handleUploadSource(mockReply, params); break;
+
+    // World/Outline operations
+    case 'set_world_details': await handleSetWorldDetails(mockReply, params); break;
+    case 'generate_outline': await handleGenerateOutline(mockReply, params); break;
+    case 'create_structure': await handleCreateStructure(mockReply, params); break;
+    case 'write_prose': await handleWriteProse(mockReply, params); break;
+    case 'list_worlds': await handleListWorlds(mockReply); break;
+    case 'get_world': await handleGetWorld(mockReply, params); break;
+
+    // Chronograph
+    case 'get_chronograph': await handleGetChronograph(mockReply, params); break;
+
+    // Inference
+    case 'infer_from_points': await handleInferFromPoints(mockReply, params); break;
+
+    // Route 2 - LLM-powered
+    case 'ingest_source': await handleIngestSource(mockReply, params); break;
+    case 'generate_world_bible': await handleGenerateWorldBible(mockReply, params); break;
+
+    // Inference Engine V2
+    case 'infer_llm': await handleInferLLM(mockReply, params); break;
+
+    // Enrichment
+    case 'enrich_entity': await handleEnrichEntity(mockReply, params); break;
+    case 'enrich_point': await handleEnrichPoint(mockReply, params); break;
+    case 'enrich_world': await handleEnrichWorld(mockReply, params); break;
+    case 'bulk_enrich': await handleBulkEnrich(mockReply, params); break;
+    case 'enrich_world_from_prose': await handleEnrichWorldFromProse(mockReply, params); break;
+
+    // Legacy inference
+    case 'infer_all': await handleInferAll(mockReply, params); break;
+    case 'infer_entity': await handleInferEntityFromContext(mockReply, params); break;
+    case 'infer_point': await handleInferPointFromSeed(mockReply, params); break;
+    case 'infer_thread': await handleInferThreadFromGraph(mockReply, params); break;
+    case 'weave': await handleWeave(mockReply, params); break;
+
+    // Inline entity
+    case 'inline_entity_create': await handleInlineEntityCreate(mockReply, params); break;
+
+    // Field audit
+    case 'audit_fields': await handleAuditFields(mockReply, params); break;
+
+    default:
+      throw new Error(`Unknown operation: ${operation}`);
+    }
+
+    // Return the captured response
+    if (captured && captured._status && captured._status >= 400) {
+      throw new Error(captured.error || `Operation failed with status ${captured._status}`);
+    }
+    return captured?.data ?? captured;
+  }
+
   // Status/health check
   app.get('/agent-ops/status', async (_request, reply) => {
     return reply.send({

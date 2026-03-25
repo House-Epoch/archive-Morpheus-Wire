@@ -547,6 +547,12 @@ export const entities = pgTable('entities', {
   voiceDescription: text('voice_description'),
   elevenLabsVoiceId: varchar('eleven_labs_voice_id', { length: 255 }),
 
+  // --- Extended character fields ---
+  traits: text('traits'),
+  backstory: text('backstory'),
+  roleTag: varchar('role_tag', { length: 255 }),
+  imageUrl: text('image_url'),
+
   // --- Universal metadata ---
   /**
    * Content hash for optimistic concurrency, entity-graph sync drift
