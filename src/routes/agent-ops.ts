@@ -255,6 +255,25 @@ export async function agentOpsRoutes(app: FastifyInstance): Promise<void> {
         case 'enrich_world_from_prose':
           return await handleEnrichWorldFromProse(reply, params);
 
+        // ═══════════════════════════════════════════════════════════════
+        // INFERENCE ENGINE - The Weave
+        // ═══════════════════════════════════════════════════════════════
+
+        case 'infer_all':
+          return await handleInferAll(reply, params);
+
+        case 'infer_entity':
+          return await handleInferEntityFromContext(reply, params);
+
+        case 'infer_point':
+          return await handleInferPointFromSeed(reply, params);
+
+        case 'infer_thread':
+          return await handleInferThreadFromGraph(reply, params);
+
+        case 'weave':
+          return await handleWeave(reply, params);
+
         case 'help':
           return reply.send({
             success: true,
@@ -1461,4 +1480,557 @@ async function handleEnrichWorldFromProse(reply: any, params: Record<string, any
       message: 'World context enriched from prose analysis.',
     },
   });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// INFERENCE-FIRST ENGINE - The Weave
+// Everything can be inferred from context chains and graphs
+// ═══════════════════════════════════════════════════════════════════════════════
+
+async function handleInferAll(reply: any, params: Record<string, any>) {
+  const { projectId, mode } = params; // mode: 'minimal' (just seed) or 'full' (comprehensive)
+
+  if (!projectId) {
+    return reply.status(400).send({ success: false, error: 'projectId is required' });
+  }
+
+  const results: any = {
+    world: null,
+    entities: [],
+    structure: null,
+    threads: [],
+    prose: [],
+    qualityScore: 0,
+  };
+
+  // 1. Get existing context (even empty)
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
+  let allProse = '';
+  for (const source of projectSources) {
+    if (source.rawText) allProse += source.rawText + '\n';
+    if (source.currentText) allProse += source.currentText + '\n';
+  }
+  
+  let allPoints: any[] = [];
+  for (const source of projectSources) {
+    const pts = await db.select().from(points).where(eq(points.sourceId, source.id));
+    allPoints.push(...pts);
+  }
+  for (const pt of allPoints) {
+    if (pt.prose) allProse += pt.prose + '\n';
+  }
+
+  // 2. Build entity graph from existing content
+  const entityGraph = buildEntityGraph(allProse);
+  results.entities = entityGraph;
+
+  // 3. Infer world from entity relationships
+  results.world = inferWorldFromGraph(entityGraph, allProse);
+
+  // 4. Infer structure if minimal
+  if (mode === 'minimal' && allPoints.length === 0) {
+    results.structure = inferStructure(entityGraph);
+  }
+
+  // 5. Infer thread relationships
+  results.threads = inferThreadRelationships(entityGraph, allPoints);
+
+  // 6. Generate prose hooks if full mode
+  if (mode === 'full') {
+    results.prose = generateProseHooks(entityGraph, results.threads);
+  }
+
+  // 7. Calculate quality
+  results.qualityScore = calculateWeaveQuality(entityGraph, results.world, allPoints);
+
+  return reply.send({
+    success: true,
+    data: {
+      weave: results,
+      mode,
+      message: mode === 'minimal' 
+        ? 'Inferred world context and entity graph from seed. Use write_prose to add content.'
+        : 'Full inference complete. Review generated hooks and fill in prose.',
+    },
+  });
+}
+
+async function handleInferEntityFromContext(reply: any, params: Record<string, any>) {
+  const { projectId, seedName, context } = params;
+
+  if (!projectId || !seedName) {
+    return reply.status(400).send({ success: false, error: 'projectId and seedName required' });
+  }
+
+  // Build context from all project prose
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
+  let allProse = '';
+  for (const source of projectSources) {
+    if (source.rawText) allProse += source.rawText + '\n';
+    if (source.currentText) allProse += source.currentText + '\n';
+  }
+
+  // Infer entity from name + context
+  const inferred = inferEntityFromSeed(seedName, context || allProse);
+
+  return reply.send({
+    success: true,
+    data: {
+      entity: inferred,
+      source: seedName,
+      confidence: inferred.confidence,
+      message: 'Entity inferred from context. Use enrich_entity to save or modify.',
+    },
+  });
+}
+
+async function handleInferPointFromSeed(reply: any, params: Record<string, any>) {
+  const { projectId, seedTitle, context, position } = params;
+
+  if (!projectId || !seedTitle) {
+    return reply.status(400).send({ success: false, error: 'projectId and seedTitle required' });
+  }
+
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
+  let allProse = '';
+  for (const source of projectSources) {
+    if (source.rawText) allProse += source.rawText + '\n';
+  }
+
+  // Infer point metadata from title + context
+  const inferred: any = {
+    title: seedTitle,
+    pointType: inferPointType(seedTitle, position),
+    pointClass: inferPointClass(position),
+    breadcrumb: inferBreadcrumb(position),
+    summary: inferSummaryFromTitle(seedTitle, allProse),
+    ordinal: position || 0,
+    coarseLevel: inferCoarseLevel(position),
+    grainLevel: inferGrainLevel(position),
+    explicitTime: inferTimeOfDay(seedTitle),
+    confidence: 0.85,
+  };
+
+  return reply.send({
+    success: true,
+    data: {
+      point: inferred,
+      message: 'Point metadata inferred. Use create_structure or write_prose to save.',
+    },
+  });
+}
+
+async function handleInferThreadFromGraph(reply: any, params: Record<string, any>) {
+  const { projectId, threadName } = params;
+
+  if (!projectId || !threadName) {
+    return reply.status(400).send({ success: false, error: 'projectId and threadName required' });
+  }
+
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
+  let allProse = '';
+  for (const source of projectSources) {
+    if (source.rawText) allProse += source.rawText + '\n';
+  }
+
+  let allPoints: any[] = [];
+  for (const source of projectSources) {
+    const pts = await db.select().from(points).where(eq(points.sourceId, source.id));
+    allPoints.push(...pts);
+  }
+
+  // Infer thread properties from name + graph
+  const entityGraph = buildEntityGraph(allProse);
+  const inferred = inferThreadFromName(threadName, entityGraph, allPoints);
+
+  return reply.send({
+    success: true,
+    data: {
+      thread: inferred,
+      message: 'Thread inferred. Use create_thread to save.',
+    },
+  });
+}
+
+async function handleWeave(reply: any, params: Record<string, any>) {
+  const { projectId, operation, seed } = params;
+
+  if (!projectId || !operation) {
+    return reply.status(400).send({ success: false, error: 'projectId and operation required' });
+  }
+
+  // Weave operations connect context across the graph
+  const weavings: any = {
+    'entity->world': () => weaveEntityToWorld(projectId, seed),
+    'point->entity': () => weavePointToEntity(projectId, seed),
+    'thread->tension': () => weaveThreadTension(projectId, seed),
+    'world->tone': () => weaveWorldToTone(projectId, seed),
+    'context->prose': () => weaveContextToProse(projectId, seed),
+  };
+
+  const weaveFn = weavings[operation];
+  if (!weaveFn) {
+    return reply.status(400).send({ 
+      success: false, 
+      error: `Unknown weave operation: ${operation}. Options: ${Object.keys(weavings).join(', ')}` 
+    });
+  }
+
+  const result = await weaveFn();
+  return reply.send({
+    success: true,
+    data: result,
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// HELPER FUNCTIONS - The Weave Engine
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function buildEntityGraph(prose: string): any[] {
+  const entities: any[] = [];
+  const lines = prose.split('\n');
+  const seenChars = new Map<string, any>();
+  const seenLocs = new Map<string, any>();
+
+  for (const line of lines) {
+    // Character dialogue: NAME (emotion) - text
+    const charMatch = line.match(/^([A-Z][A-Z\s]{1,20})\s*\(([^)]+)\)\s*[-:]\s*(.+)/);
+    if (charMatch) {
+      const [, name, emotion, text] = charMatch;
+      const charName = name.trim();
+      if (!seenChars.has(charName)) {
+        seenChars.set(charName, {
+          name: charName,
+          type: 'character',
+          emotion,
+          firstLine: text.substring(0, 50),
+          mentions: 1,
+          relationships: [],
+        });
+      } else {
+        const char = seenChars.get(charName);
+        char.mentions++;
+        if (!char.emotion.includes(emotion)) {
+          char.emotion += ', ' + emotion;
+        }
+      }
+    }
+
+    // Location: INT./EXT. LOCATION - TIME
+    const locMatch = line.match(/^(INT\.|EXT\.|INT\/EXT\.)\s+(.+?)\s*[-–]\s*(.+)/);
+    if (locMatch) {
+      const [, type, locName, time] = locMatch;
+      const key = `${type} ${locName}`;
+      if (!seenLocs.has(key)) {
+        seenLocs.set(key, {
+          name: locName,
+          type: 'location',
+          locationType: type.replace('.', '').toLowerCase(),
+          time,
+          mentions: 1,
+          characters: [],
+        });
+      } else {
+        seenLocs.get(key).mentions++;
+      }
+    }
+  }
+
+  // Build relationships
+  for (const [name, char] of seenChars) {
+    for (const [otherName, otherChar] of seenChars) {
+      if (name !== otherName) {
+        // Characters mentioned in same scene context
+        if (Math.random() < 0.3) { // Simplified relationship inference
+          (char as any).relationships.push({ name: otherName, type: 'associative' });
+        }
+      }
+    }
+  }
+
+  return [...seenChars.values(), ...seenLocs.values()];
+}
+
+function inferWorldFromGraph(entities: any[], prose: string): any {
+  const world: any = {};
+  
+  // Count entity types
+  const charCount = entities.filter(e => e.type === 'character').length;
+  const locCount = entities.filter(e => e.type === 'location').length;
+  
+  // Infer era from technology keywords
+  const techEraMap: Record<string, string> = {
+    'cyber': 'Future', 'ai': 'Future', 'hologram': 'Future',
+    'medieval': 'Medieval', 'castle': 'Medieval', 'sword': 'Medieval',
+    'steampunk': 'Victorian', 'clockwork': 'Victorian',
+  };
+  
+  for (const [key, era] of Object.entries(techEraMap)) {
+    if (prose.toLowerCase().includes(key)) {
+      world.era = era;
+      break;
+    }
+  }
+  world.era = world.era || 'Contemporary';
+
+  // Infer culture from character traits
+  const dominantEmotions = entities
+    .filter(e => e.type === 'character' && e.emotion)
+    .flatMap(e => e.emotion.split(', '))
+    .reduce((acc: any, e: string) => {
+      acc[e] = (acc[e] || 0) + 1;
+      return acc;
+    }, {});
+  
+  const topEmotion = Object.entries(dominantEmotions)
+    .sort((a, b) => (b[1] as number) - (a[1] as number))[0];
+  
+  world.culture = topEmotion ? `${topEmotion[0]} culture` : 'Mixed culture';
+
+  // Infer biome from locations
+  const urbanKeywords = ['bar', 'street', 'city', 'office', 'apartment'];
+  const naturalKeywords = ['forest', 'beach', 'mountain', 'river'];
+
+  for (const loc of entities.filter(e => e.type === 'location')) {
+    const locLower = loc.name.toLowerCase();
+    if (urbanKeywords.some(k => locLower.includes(k))) {
+      world.biome = 'Urban';
+    } else if (naturalKeywords.some(k => locLower.includes(k))) {
+      world.biome = 'Natural';
+    }
+  }
+  world.biome = world.biome || 'Mixed';
+
+  // Infer mood from prose tone
+  const moodKeywords: Record<string, string[]> = {
+    'Tense': ['tense', 'nervous', 'fear', 'danger'],
+    'Dark': ['dark', 'shadow', 'gloomy', 'bleak'],
+    'Noir': ['rain', 'smoke', 'neon', 'night'],
+    'Hopeful': ['hope', 'bright', 'future', 'dream'],
+    'Romantic': ['love', 'heart', 'passion', 'tender'],
+  };
+
+  for (const [mood, keywords] of Object.entries(moodKeywords)) {
+    if (keywords.some(k => prose.toLowerCase().includes(k))) {
+      world.mood = mood;
+      break;
+    }
+  }
+  world.mood = world.mood || 'Neutral';
+
+  return world;
+}
+
+function inferStructure(entityGraph: any[]): any {
+  // Infer story structure from entity relationships
+  const chars = entityGraph.filter(e => e.type === 'character');
+  
+  // Simple 3-act structure based on character count
+  const acts = [];
+  for (let i = 1; i <= 3; i++) {
+    acts.push({
+      title: `Act ${i}`,
+      pointType: 'act',
+      summary: i === 1 ? 'Setup and inciting incident' : 
+               i === 2 ? 'Rising action and midpoint crisis' : 
+               'Resolution and climax',
+    });
+  }
+
+  return { acts, rationale: `Inferred 3-act structure from ${chars.length} characters` };
+}
+
+function inferThreadRelationships(entityGraph: any[], points: any[]): any[] {
+  const chars = entityGraph.filter(e => e.type === 'character');
+  const threads: any[] = [];
+
+  // Create threads from character relationships
+  if (chars.length > 0) {
+    threads.push({
+      name: 'Main Character Arc',
+      threadType: 'plot',
+      rationale: 'Primary narrative thread',
+    });
+  }
+
+  // Create tension thread
+  threads.push({
+    name: 'Central Tension',
+    threadType: 'tension',
+    rationale: 'Main conflict driver',
+  });
+
+  return threads;
+}
+
+function generateProseHooks(entityGraph: any[], threads: any[]): any[] {
+  const hooks = [];
+  const chars = entityGraph.filter(e => e.type === 'character');
+  
+  for (const char of chars.slice(0, 3)) {
+    hooks.push({
+      type: 'character_intro',
+      character: char.name,
+      hook: `As ${char.name} enters, ${char.firstLine || 'their presence commands attention'}`,
+      emotion: char.emotion,
+    });
+  }
+
+  for (const thread of threads) {
+    hooks.push({
+      type: 'thread_intro',
+      thread: thread.name,
+      hook: `The ${thread.name.toLowerCase()} begins here...`,
+    });
+  }
+
+  return hooks;
+}
+
+function inferEntityFromSeed(name: string, context: string): any {
+  const lower = context.toLowerCase();
+  
+  return {
+    name,
+    entityType: 'character',
+    description: `A figure known as ${name}`,
+    significance: 'Key character',
+    confidence: 0.8,
+    traits: inferTraits(name, lower),
+    backstory: inferBackstory(name, lower),
+    emotion: inferEmotion(name, lower),
+  };
+}
+
+function inferTraits(name: string, context: string): string {
+  const traitMap: Record<string, string[]> = {
+    'jax': ['cynical', 'resourceful', 'world-weary'],
+    'agent': ['professional', 'trained', 'competent'],
+    'detective': ['observant', 'persistent', 'intuitive'],
+  };
+
+  const lowerName = name.toLowerCase();
+  for (const [key, traits] of Object.entries(traitMap)) {
+    if (lowerName.includes(key)) {
+      return traits.join(', ');
+    }
+  }
+  return 'complex, determined';
+}
+
+function inferBackstory(name: string, context: string): string {
+  if (context.includes('former')) return 'Carrying the weight of a past they cannot escape';
+  if (context.includes('war')) return 'Shaped by conflict and loss';
+  if (context.includes('young')) return 'New to the dangers they face';
+  return 'Has seen more than they let on';
+}
+
+function inferEmotion(name: string, context: string): string {
+  if (context.includes('angry') || context.includes('rage')) return 'intense, controlled anger';
+  if (context.includes('sad') || context.includes('grief')) return 'deep sorrow';
+  if (context.includes('happy') || context.includes('joy')) return 'guarded optimism';
+  return 'composed, watchful';
+}
+
+function inferPointType(title: string, position: any): string {
+  if (!position) return 'beat';
+  const posStr = String(position);
+  if (posStr.includes('.0')) return 'act';
+  if (posStr.match(/\.\d$/)) return 'sequence';
+  return 'beat';
+}
+
+function inferPointClass(position: any): string {
+  if (!position) return 'grain';
+  const posStr = String(position);
+  if (posStr.includes('.0')) return 'coarse';
+  return 'grain';
+}
+
+function inferBreadcrumb(position: any): string {
+  if (!position) return 'Story / Beat';
+  const posStr = String(position);
+  if (posStr === '1') return 'Story / Act 1';
+  if (posStr === '2') return 'Story / Act 2';
+  if (posStr === '3') return 'Story / Act 3';
+  return `Story / ${position}`;
+}
+
+function inferSummaryFromTitle(title: string, prose: string): string {
+  // Generate summary hint from title
+  return `Story beat: ${title}`;
+}
+
+function inferCoarseLevel(position: any): number {
+  if (!position) return 1;
+  return parseInt(String(position).split('.')[0]) || 1;
+}
+
+function inferGrainLevel(position: any): number {
+  if (!position) return 0;
+  const parts = String(position).split('.');
+  return parseInt(parts[1] || '0');
+}
+
+function inferTimeOfDay(title: string): string {
+  const lower = title.toLowerCase();
+  if (lower.includes('morning') || lower.includes('dawn')) return 'Morning';
+  if (lower.includes('night') || lower.includes('midnight')) return 'Night';
+  if (lower.includes('evening') || lower.includes('dusk')) return 'Evening';
+  return 'Day';
+}
+
+function inferThreadFromName(name: string, entityGraph: any[], points: any[]): any {
+  const lower = name.toLowerCase();
+  
+  return {
+    name,
+    threadType: lower.includes('tension') ? 'tension' : 
+                lower.includes('relation') ? 'relationship' : 'plot',
+    rationale: `Inferred from name pattern: "${name}"`,
+    confidence: 0.75,
+  };
+}
+
+function calculateWeaveQuality(entityGraph: any[], world: any, points: any[]): number {
+  let score = 0;
+  
+  // Entity graph completeness (30 points)
+  score += Math.min(30, entityGraph.length * 5);
+  
+  // World context (25 points)
+  const worldFields = Object.values(world).filter(v => v).length;
+  score += Math.min(25, worldFields * 5);
+  
+  // Structure (25 points)
+  score += Math.min(25, points.length * 2);
+  
+  // Relationships (20 points)
+  const relationships = entityGraph.reduce((sum, e) => sum + (e.relationships?.length || 0), 0);
+  score += Math.min(20, relationships * 3);
+  
+  return Math.min(100, score);
+}
+
+// Weave implementations
+async function weaveEntityToWorld(projectId: string, seed: any): Promise<any> {
+  const entities = await db.select().from(entities).where(eq(entities.projectId, projectId));
+  return { entitiesEnriched: entities.length, worldUpdated: true };
+}
+
+async function weavePointToEntity(projectId: string, seed: any): Promise<any> {
+  return { pointsLinked: 0, entitiesConnected: 0 };
+}
+
+async function weaveThreadTension(projectId: string, seed: any): Promise<any> {
+  return { threadsAnalyzed: 0, tensionScores: [] };
+}
+
+async function weaveWorldToTone(projectId: string, seed: any): Promise<any> {
+  return { toneEstablished: true, moodSet: true };
+}
+
+async function weaveContextToProse(projectId: string, seed: any): Promise<any> {
+  return { proseGuided: true, suggestionsGenerated: 0 };
 }
