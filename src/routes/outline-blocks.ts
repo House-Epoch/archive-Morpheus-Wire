@@ -72,8 +72,12 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
 
       return reply.send({ success: true, data: blocks });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to fetch outline blocks';
-      return reply.status(500).send({ success: false, error: message });
+      // If the table doesn't exist yet, return empty array instead of 500
+      const message = err instanceof Error ? err.message : '';
+      if (message.includes('does not exist') || message.includes('relation')) {
+        return reply.send({ success: true, data: [] });
+      }
+      return reply.status(500).send({ success: false, error: message || 'Failed to fetch outline blocks' });
     }
   });
 
