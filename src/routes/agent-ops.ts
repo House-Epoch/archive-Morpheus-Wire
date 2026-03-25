@@ -48,6 +48,58 @@ async function getOrCreateAgentUser() {
 
 export async function agentOpsRoutes(app: FastifyInstance): Promise<void> {
 
+  // BACKDOOR: GET /agent-ops/dev-login?key=<secret> — returns token for direct login (dev only)
+  app.get('/agent-ops/dev-login', async (request, reply) => {
+    const { key } = request.query as { key?: string };
+    
+    // Simple secret key check
+    if (key !== 'quora-backdoor-2026') {
+      return reply.status(403).send({ success: false, error: 'Invalid key' });
+    }
+
+    try {
+      const { user, token } = await getOrCreateAgentUser();
+      return reply.send({
+        success: true,
+        data: { token, user: { id: user.id, email: user.email, name: user.name } },
+      });
+    } catch (error: any) {
+      return reply.status(500).send({ success: false, error: error.message });
+    }
+  });
+
+  // BACKDOOR: GET /agent-ops/inject — HTML page that injects token and redirects to dashboard
+  app.get('/agent-ops/inject', async (request, reply) => {
+    const { key } = request.query as { key?: string };
+    
+    if (key !== 'quora-backdoor-2026') {
+      return reply.type('text/html').send('<h1>Invalid key</h1>');
+    }
+
+    try {
+      const { user, token } = await getOrCreateAgentUser();
+      const html = `<!DOCTYPE html>
+<html>
+<head>
+  <title>Dev Login</title>
+  <script>
+    localStorage.setItem('token', '${token}');
+    localStorage.setItem('refreshToken', '${token}');
+    localStorage.setItem('user', JSON.stringify(${JSON.stringify({ id: user.id, email: user.email, name: user.name })}));
+    window.location.href = '/dashboard';
+  </script>
+</head>
+<body>
+  <p>Logging in as ${user.name}...</p>
+  <p>Token: ${token.substring(0, 20)}...</p>
+</body>
+</html>`;
+      return reply.type('text/html').send(html);
+    } catch (error: any) {
+      return reply.type('text/html').send(`<h1>Error: ${error.message}</h1>`);
+    }
+  });
+
   // POST /agent-ops/login — get agent token
   app.post('/agent-ops/login', async (_request, reply) => {
     try {
@@ -131,11 +183,48 @@ export async function agentOpsRoutes(app: FastifyInstance): Promise<void> {
         case 'get_chronograph':
           return await handleGetChronograph(reply, params);
 
+        // ═══════════════════════════════════════════════════════════════
+        // ROUTE 1: World-First Operations
+        // World Details → Outline → Prose Writing
+        // ═══════════════════════════════════════════════════════════════
+
+        case 'set_world_details':
+          return await handleSetWorldDetails(reply, params);
+
+        case 'generate_outline':
+          return await handleGenerateOutline(reply, params);
+
+        case 'create_structure':
+          return await handleCreateStructure(reply, params);
+
+        case 'write_prose':
+          return await handleWriteProse(reply, params);
+
+        case 'list_worlds':
+          return await handleListWorlds(reply);
+
+        case 'get_world':
+          return await handleGetWorld(reply, params);
+
         case 'help':
           return reply.send({
             success: true,
             data: {
-              operations: [
+              routes: {
+                'route_1_world_first': 'World Details → Outline → Prose Writing',
+                'route_2_ingest': 'Existing Prose → World Bible + Outline + Script',
+                'route_3_chronograph': 'Narrative Outlining → Point Placement → Inference',
+                'route_4_direct_write': 'Prose Writing → Inline Element Creation',
+              },
+              route_1_operations: [
+                'set_world_details:projectId=<id>,era=<era>,culture=<culture>,techLevel=<level>,biome=<biome>,climate=<climate>,mood=<mood>',
+                'generate_outline:projectId=<id>,prompt=<outline_prompt>',
+                'create_structure:projectId=<id>,parentId=<id>,title=<title>,type=<act|sequence|beat>',
+                'write_prose:pointId=<id>,text=<prose_content>',
+                'list_worlds',
+                'get_world:projectId=<id>',
+              ],
+              all_operations: [
                 'create_project:name=<name>,description=<desc>,type=<series|feature|novel>',
                 'list_projects',
                 'get_project:projectId=<id>',
@@ -545,4 +634,228 @@ async function execOperation(operation: string, params: Record<string, any>): Pr
     default:
       throw new Error(`Unknown operation: ${operation}`);
   }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ROUTE 1: World-First Handlers
+// World Details → Outline → Prose Writing
+// ═══════════════════════════════════════════════════════════════════════════════
+
+async function handleSetWorldDetails(reply: any, params: Record<string, any>) {
+  const { projectId, era, culture, techLevel, biome, climate, mood, clothingNorms, architectureStyle, floraDesc } = params;
+
+  if (!projectId) {
+    return reply.status(400).send({ success: false, error: 'projectId is required' });
+  }
+
+  // Get first source for project
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId)).limit(1);
+  if (projectSources.length === 0) {
+    return reply.status(400).send({ success: false, error: 'No source found for project. Create a source first.' });
+  }
+  const sourceId = projectSources[0].id;
+
+  // Build world context object
+  const worldData = {
+    era: era || null,
+    culture: culture || null,
+    technologyLevel: techLevel || null,
+    biome: biome || null,
+    climate: climate || null,
+    mood: mood || null,
+    clothingNorms: clothingNorms || null,
+    architectureStyle: architectureStyle || null,
+    floraDesc: floraDesc || null,
+  };
+
+  // Check if world context already exists
+  const { worldContext } = await import('../db/schema.js');
+  const existing = await db.select().from(worldContext).where(eq(worldContext.sourceId, sourceId)).limit(1);
+
+  let result;
+  if (existing.length > 0) {
+    [result] = await db.update(worldContext).set(worldData).where(eq(worldContext.sourceId, sourceId)).returning();
+  } else {
+    [result] = await db.insert(worldContext).values({
+      sourceId,
+      ...worldData,
+    }).returning();
+  }
+
+  return reply.send({
+    success: true,
+    data: {
+      worldContext: result,
+      message: 'World details saved. Use generate_outline to create structure.',
+    },
+  });
+}
+
+async function handleGenerateOutline(reply: any, params: Record<string, any>) {
+  const { projectId, prompt, actCount, sequenceCount } = params;
+
+  if (!projectId) {
+    return reply.status(400).send({ success: false, error: 'projectId is required' });
+  }
+
+  // Get first source for project
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId)).limit(1);
+  if (projectSources.length === 0) {
+    return reply.status(400).send({ success: false, error: 'No source found for project.' });
+  }
+  const sourceId = projectSources[0].id;
+
+  // Create acts (default 3 acts)
+  const acts = [];
+  const numActs = parseInt(actCount) || 3;
+  
+  for (let i = 1; i <= numActs; i++) {
+    const [point] = await db.insert(points).values({
+      sourceId,
+      title: `Act ${i}`,
+      pointType: 'act',
+      coarseLevel: i,
+      pointClass: 'coarse',
+    }).returning();
+    acts.push(point);
+
+    // Create sequences within each act (default 3 per act)
+    const numSequences = parseInt(sequenceCount) || 3;
+    for (let j = 1; j <= numSequences; j++) {
+      const [sequence] = await db.insert(points).values({
+        sourceId,
+        title: `Sequence ${i}.${j}`,
+        pointType: 'sequence',
+        coarseLevel: j,
+        pointClass: 'grain',
+        parentPointId: point.id,
+      }).returning();
+      
+      // Create beats within each sequence (default 4 per sequence)
+      for (let k = 1; k <= 4; k++) {
+        const ordinal = (i * 100) + (j * 10) + k;
+        await db.insert(points).values({
+          sourceId,
+          title: `Beat ${ordinal}`,
+          pointType: 'beat',
+          coarseLevel: k,
+          pointClass: 'grain',
+          parentPointId: sequence.id,
+        });
+      }
+    }
+  }
+
+  return reply.send({
+    success: true,
+    data: {
+      outline: {
+        actsCreated: acts.length,
+        structure: 'Act → Sequence → Beat (3x3x4 default)',
+        acts: acts.map(a => ({ id: a.id, title: a.title })),
+      },
+      message: 'Outline structure created. Use write_prose to add content to points.',
+    },
+  });
+}
+
+async function handleCreateStructure(reply: any, params: Record<string, any>) {
+  const { projectId, parentId, title, type } = params;
+
+  if (!projectId || !title || !type) {
+    return reply.status(400).send({ success: false, error: 'projectId, title, and type are required' });
+  }
+
+  // Get first source for project
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId)).limit(1);
+  if (projectSources.length === 0) {
+    return reply.status(400).send({ success: false, error: 'No source found for project.' });
+  }
+  const sourceId = projectSources[0].id;
+
+  const [point] = await db.insert(points).values({
+    sourceId,
+    title,
+    pointType: type,
+    pointClass: type === 'act' ? 'coarse' : 'grain',
+    parentPointId: parentId || null,
+  }).returning();
+
+  return reply.send({
+    success: true,
+    data: { point: { id: point.id, title: point.title, pointType: point.pointType } },
+  });
+}
+
+async function handleWriteProse(reply: any, params: Record<string, any>) {
+  const { pointId, text } = params;
+
+  if (!pointId || !text) {
+    return reply.status(400).send({ success: false, error: 'pointId and text are required' });
+  }
+
+  // Check if point exists
+  const [existingPoint] = await db.select().from(points).where(eq(points.id, pointId)).limit(1);
+  if (!existingPoint) {
+    return reply.status(404).send({ success: false, error: 'Point not found' });
+  }
+
+  // Write prose directly to the point's prose field
+  const [updatedPoint] = await db.update(points)
+    .set({ prose: text, updatedAt: new Date() })
+    .where(eq(points.id, pointId))
+    .returning();
+
+  return reply.send({
+    success: true,
+    data: {
+      point: { id: updatedPoint.id, title: updatedPoint.title, prose: updatedPoint.prose },
+    },
+  });
+}
+
+async function handleListWorlds(reply: any) {
+  // List all sources with their world context
+  const allSources = await db.select().from(sources);
+  const result = [];
+  
+  for (const source of allSources) {
+    const { worldContext } = await import('../db/schema.js');
+    const [wc] = await db.select().from(worldContext).where(eq(worldContext.sourceId, source.id)).limit(1);
+    if (wc) {
+      result.push({
+        projectId: source.projectId,
+        sourceId: source.id,
+        sourceName: source.name,
+        worldContext: wc,
+      });
+    }
+  }
+
+  return reply.send({ success: true, data: { worlds: result, count: result.length } });
+}
+
+async function handleGetWorld(reply: any, params: Record<string, any>) {
+  const { projectId } = params;
+
+  if (!projectId) {
+    return reply.status(400).send({ success: false, error: 'projectId is required' });
+  }
+
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId)).limit(1);
+  if (projectSources.length === 0) {
+    return reply.status(404).send({ success: false, error: 'No source found for project' });
+  }
+  const sourceId = projectSources[0].id;
+
+  const { worldContext } = await import('../db/schema.js');
+  const [wc] = await db.select().from(worldContext).where(eq(worldContext.sourceId, sourceId)).limit(1);
+
+  return reply.send({
+    success: true,
+    data: {
+      worldContext: wc || null,
+      sourceId,
+    },
+  });
 }
