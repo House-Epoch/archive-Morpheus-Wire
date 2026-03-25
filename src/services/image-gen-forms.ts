@@ -25,7 +25,7 @@ import {
 } from '../db/schema.js';
 import { set_media_type } from '../context_engine/glyphs/auto-prompter.js';
 import { inferMood, inferShotType } from './prompt-utils.js';
-import { callPImageEdit, callNanoBanana2, callReferenceModel, type ReplicateResult } from './replicate.js';
+import { callPImage, callPImageEdit, callNanoBanana2, type ReplicateResult } from './replicate.js';
 import { loadImageAsDataUri } from './image-storage.js';
 import { resolveReferencesForPoint } from './reference-resolver.js';
 import { buildBoardPrompt } from './board-prompt-builder.js';
@@ -179,7 +179,7 @@ export async function genReference(
     + ', no text, no watermark, no words, no writing visible in image';
 
   // PImage (prunaai/p-image) — 3:4 vertical (840×1120, scaled 3× from 280×373 dossier card)
-  const result = await callReferenceModel(prompt, 840, 1120);
+  const result = await callPImage({ prompt, width: 840, height: 1120 });
 
   if (!result.success || !result.outputUrl) {
     return { success: false, outputUrl: null, prompt, error: result.error ?? 'PImage reference generation failed' };
@@ -389,7 +389,7 @@ export async function genDraftFrame(
   logger.info({ pointId, promptLen: prompt.length, charCount: fp.characters.length, mood: inferredMood }, '[DraftFrame] Prompt ready → PImage');
 
   // 3. Send to PImage — 1344×768 (16:9 landscape for storyboard)
-  const result = await callReferenceModel(prompt, 1344, 768);
+  const result = await callPImage({ prompt, width: 1344, height: 768 });
 
   if (!result.success || !result.outputUrl) {
     return { success: false, outputUrl: null, prompt, error: result.error ?? 'PImage draft generation failed' };

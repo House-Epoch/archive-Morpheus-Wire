@@ -222,7 +222,7 @@ export default function DevPanel() {
     const emailEl = document.querySelector('input[type="email"]') as HTMLInputElement | null
     const passEl = document.querySelector('input[type="password"]') as HTMLInputElement | null
     if (!emailEl || !passEl) { flash('Login form inputs not found'); return }
-    reactSetValue(emailEl, 'test@test.com')
+    reactSetValue(emailEl, 'quora-agent@lucidlines.test')
     reactSetValue(passEl, 'password123')
     const submitBtn = document.querySelector('button[type="submit"]') as HTMLButtonElement | null
     submitBtn?.click()
@@ -346,7 +346,7 @@ export default function DevPanel() {
     let testProjectId: string | null = null
 
     await run(0, async () => {
-      const res = await apiLogin('test@test.com', 'password123')
+      const res = await apiLogin('quora-agent@lucidlines.test', 'password123')
       localStorage.setItem('token', res.token)
     })
 

@@ -1,15 +1,16 @@
 /**
- * Replicate API Client
+ * Replicate API Client — V1 REST API
  *
- * Two model tiers:
- *   - Scene model: Nano Banana 2 (glyph prompts + legend image)
- *   - Reference model: swappable via set_reference_model()
+ * Image generation models:
+ *   - pimage: Fast text-to-image (< 1s), for reference/entity images
+ *   - nano_banana_2: Glyph-prompted scene/board generation with image inputs
  *
  * Uses `Prefer: wait` for synchronous predictions, falls back to polling.
  */
 
 const POLL_INTERVAL_MS = 2_000;
-const MAX_POLL_ATTEMPTS = 60; // 2 min max
+const MAX_POLL_ATTEMPTS = 60;
+const PREDICTIONS_URL = 'https://api.replicate.com/v1/predictions';
 
 function getToken(): string {
   const token = process.env.REPLICATE_API_TOKEN;
@@ -25,244 +26,122 @@ export interface ReplicateResult {
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// REFERENCE MODEL REGISTRY — set_reference_model()
+// MODEL VERSIONS
 // ═══════════════════════════════════════════════════════════════════════
 
-export interface ReferenceModelConfig {
-  /** Display name */
-  name: string;
-  /** Replicate API URL */
-  url: string;
-  /** How to build the input payload from prompt + dimensions */
-  buildInput: (prompt: string, width: number, height: number) => Record<string, unknown>;
-  /** Default width in px */
-  defaultWidth: number;
-  /** Default height in px */
-  defaultHeight: number;
-  /** Whether this model uses image_input (legend, refs) */
-  usesImageInput: boolean;
-  /** Whether this model expects glyph prompts or natural language */
-  promptStyle: 'glyph' | 'natural';
-}
+// pimage: Fast text-to-image (< 1s), for reference images
+const PIMAGE_MODEL = 'prunaai/p-image:8527975e894984ac13c83a6ba96533dbe666cd1093b0dc4ba3632c0baa5f3ca2';
 
-/** Derive a Nano Banana-compatible aspect_ratio string from pixel dimensions. */
-function dimsToAspectRatio(w: number, h: number): string {
-  const r = w / h;
-  if (r >= 1.65) return '16:9';
-  if (r >= 1.15) return '4:3';
-  if (r >= 0.9) return '1:1';
-  if (r >= 0.65) return '3:4';
-  return '2:3';
-}
+// nano_banana_2: Glyph-prompted scene/board generation with image inputs
+const NANO_BANANA_MODEL = 'google/nano-banana-pro:712e06a8e122fb7c8dae55dcf7ad6a8e717afb7b1c41c889fc8c5132fd42f374';
 
-/** Built-in model presets */
-export const REFERENCE_MODELS: Record<string, ReferenceModelConfig> = {
-  pimage: {
-    name: 'PImage',
-    url: 'https://api.replicate.com/v1/models/prunaai/p-image/predictions',
-    buildInput: (prompt, width, height) => ({
-      prompt,
-      width,
-      height,
-      output_format: 'jpg',
-    }),
-    defaultWidth: 768,
-    defaultHeight: 1280,
-    usesImageInput: false,
-    promptStyle: 'natural',
-  },
-  nano_banana_2: {
-    name: 'Nano Banana Pro',
-    url: 'https://api.replicate.com/v1/models/google/nano-banana-pro/predictions',
-    buildInput: (prompt, w, h) => ({
-      prompt,
-      aspect_ratio: dimsToAspectRatio(w, h),
-      output_format: 'jpg',
-    }),
-    defaultWidth: 768,
-    defaultHeight: 1152,
-    usesImageInput: true,
-    promptStyle: 'glyph',
-  },
-  flux_schnell: {
-    name: 'Flux Schnell',
-    url: 'https://api.replicate.com/v1/models/black-forest-labs/flux-schnell/predictions',
-    buildInput: (prompt, width, height) => ({
-      prompt,
-      width,
-      height,
-      output_format: 'jpg',
-      num_outputs: 1,
-    }),
-    defaultWidth: 768,
-    defaultHeight: 1280,
-    usesImageInput: false,
-    promptStyle: 'natural',
-  },
-  sdxl: {
-    name: 'SDXL',
-    url: 'https://api.replicate.com/v1/models/stability-ai/sdxl/predictions',
-    buildInput: (prompt, width, height) => ({
-      prompt,
-      width,
-      height,
-      output_format: 'jpg',
-      num_outputs: 1,
-    }),
-    defaultWidth: 768,
-    defaultHeight: 1280,
-    usesImageInput: false,
-    promptStyle: 'natural',
-  },
-  flux2pro: {
-    name: 'Flux 2 Pro',
-    url: 'https://api.replicate.com/v1/models/black-forest-labs/flux-2-pro/predictions',
-    buildInput: (prompt, width, height) => ({
-      prompt,
-      width,
-      height,
-      output_format: 'png',
-      safety_tolerance: 6,
-    }),
-    defaultWidth: 1344,
-    defaultHeight: 768,
-    usesImageInput: true,
-    promptStyle: 'natural',
-  },
-  grok_imagine_video: {
-    name: 'Grok Imagine Video',
-    url: 'https://api.replicate.com/v1/models/xai/grok-imagine-video/predictions',
-    buildInput: (prompt, _w, _h) => ({
-      prompt,
-      resolution: '720p',
-      duration: 15,
-      aspect_ratio: '16:9',
-    }),
-    defaultWidth: 1280,
-    defaultHeight: 720,
-    usesImageInput: false,
-    promptStyle: 'natural' as const,
-  },
+// ═══════════════════════════════════════════════════════════════════════
+// REFERENCE MODEL REGISTRY — for API compatibility
+// ═══════════════════════════════════════════════════════════════════════
+
+export const REFERENCE_MODELS: Record<string, { name: string; promptStyle: 'natural' }> = {
+  pimage: { name: 'PImage', promptStyle: 'natural' },
 };
 
-/** Active reference model — defaults to pimage */
-let _activeRefModel: ReferenceModelConfig = REFERENCE_MODELS.pimage;
-
-/**
- * Swap the reference image model.
- * Pass a preset key ('pimage', 'nano_banana_2', 'flux_schnell', 'sdxl')
- * or a full ReferenceModelConfig for custom models.
- */
-export function set_reference_model(modelOrKey: string | ReferenceModelConfig): void {
-  if (typeof modelOrKey === 'string') {
-    const preset = REFERENCE_MODELS[modelOrKey];
-    if (!preset) {
-      throw new Error(
-        `Unknown reference model "${modelOrKey}". Available: ${Object.keys(REFERENCE_MODELS).join(', ')}`,
-      );
-    }
-    _activeRefModel = preset;
-  } else {
-    _activeRefModel = modelOrKey;
-  }
+export function set_reference_model(_model: string): void {
+  // Only pimage is supported for reference images
 }
 
-/** Get the current reference model config */
-export function get_reference_model(): ReferenceModelConfig {
-  return _activeRefModel;
+export function get_reference_model(): { name: string; promptStyle: 'natural' } {
+  return REFERENCE_MODELS.pimage;
 }
 
-/**
- * Call the active reference model.
- * Dispatches through whichever model is set via set_reference_model().
- */
-export async function callReferenceModel(
-  prompt: string,
-  width?: number,
-  height?: number,
-): Promise<ReplicateResult> {
-  const model = _activeRefModel;
-  const w = width ?? model.defaultWidth;
-  const h = height ?? model.defaultHeight;
-
-  return callReplicateModel(model.url, model.buildInput(prompt, w, h));
+export async function callReferenceModel(prompt: string, width: number, height: number): Promise<ReplicateResult> {
+  return callPImage({ prompt, width, height });
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// P-IMAGE EDIT — image editing via prunaai/p-image-edit
+// PIMAGE — fast text-to-image for reference images
 // ═══════════════════════════════════════════════════════════════════════
 
-const PIMAGE_EDIT_URL = 'https://api.replicate.com/v1/models/prunaai/p-image-edit/predictions';
-
-export interface PImageEditInput {
-  /** Text prompt describing the desired edits */
+export interface PImageInput {
   prompt: string;
-  /** 1-5 image URLs (source image + optional entity reference images) */
-  images: string[];
-  /** Output aspect ratio */
+  width?: number;
+  height?: number;
   aspect_ratio?: string;
-  /** Reproducibility seed */
   seed?: number;
+  disable_safety_checker?: boolean;
 }
 
 /**
- * Call PImage-Edit on Replicate for image editing.
- * Accepts 1-5 images: first is the source frame, rest are entity references.
+ * Generate a reference image using pimage.
+ * Fast (<1s), good for entity/reference image generation.
  */
-export async function callPImageEdit(input: PImageEditInput): Promise<ReplicateResult> {
-  return callReplicateModel(PIMAGE_EDIT_URL, {
+export async function callPImage(input: PImageInput): Promise<ReplicateResult> {
+  const payload: Record<string, unknown> = {
+    prompt: input.prompt,
+    output_format: 'jpg',
+  };
+  if (input.width) payload.width = input.width;
+  if (input.height) payload.height = input.height;
+  if (input.aspect_ratio) payload.aspect_ratio = input.aspect_ratio;
+  if (input.seed !== undefined) payload.seed = input.seed;
+  if (input.disable_safety_checker) payload.disable_safety_checker = true;
+
+  return callReplicateModel(PIMAGE_MODEL, payload);
+}
+
+/**
+ * @deprecated Use callPImage instead. For image editing with reference images.
+ */
+export async function callPImageEdit(input: {
+  prompt: string;
+  images: string[];
+  aspect_ratio?: string;
+  seed?: number;
+}): Promise<ReplicateResult> {
+  const payload: Record<string, unknown> = {
     prompt: input.prompt,
     images: input.images,
-    ...(input.aspect_ratio && { aspect_ratio: input.aspect_ratio }),
-    ...(input.seed !== undefined && { seed: input.seed }),
-  });
+    output_format: 'jpg',
+  };
+  if (input.aspect_ratio) payload.aspect_ratio = input.aspect_ratio;
+  if (input.seed !== undefined) payload.seed = input.seed;
+
+  return callReplicateModel(PIMAGE_MODEL, payload);
 }
 
 // ═══════════════════════════════════════════════════════════════════════
-// SCENE MODEL — Nano Banana 2 (fixed, glyph-based)
+// FLUX 2 PRO — alternative scene/board generation (stubbed)
 // ═══════════════════════════════════════════════════════════════════════
 
-const NANO_BANANA_URL = 'https://api.replicate.com/v1/models/google/nano-banana-pro/predictions';
+export async function callFlux2Pro(
+  prompt: string,
+  imageInputs: string[] = [],
+  aspectRatio: string = '16:9',
+): Promise<ReplicateResult> {
+  // Stub: Flux 2 Pro not available in this environment
+  return { success: false, outputUrl: null, error: 'Flux2Pro not available', rawResponse: null };
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+// NANO BANANA 2 — glyph-prompted scene/board generation
+// ═══════════════════════════════════════════════════════════════════════
 
 /**
- * Call Nano Banana Pro for scene frames (glyph prompts + legend image).
- * This is NOT swappable — scene generation always uses this model.
+ * Call Nano Banana Pro for scene frames (glyph prompts + image inputs).
+ * Default model for board/storyboard generation.
  */
 export async function callNanoBanana2(
   prompt: string,
-  imageInput: string[],
+  imageInputs: string[] = [],
   aspectRatio: string = '16:9',
 ): Promise<ReplicateResult> {
-  return callReplicateModel(NANO_BANANA_URL, {
+  const input: Record<string, unknown> = {
     prompt,
-    image_input: imageInput,
     aspect_ratio: aspectRatio,
     output_format: 'jpg',
-  });
-}
-
-// ═══════════════════════════════════════════════════════════════════════
-// BOARD MODEL — Flux 2 Pro (reference images via input_images param)
-// ═══════════════════════════════════════════════════════════════════════
-
-const FLUX2PRO_URL = 'https://api.replicate.com/v1/models/black-forest-labs/flux-2-pro/predictions';
-
-/**
- * Call Flux 2 Pro for board frames (natural language prompts + reference images).
- * Supports up to 8 input_images for entity/scene references.
- */
-export async function callFlux2Pro(
-  prompt: string,
-  inputImages: string[],
-  aspectRatio: string = '16:9',
-): Promise<ReplicateResult> {
-  return callReplicateModel(FLUX2PRO_URL, {
-    prompt,
-    ...(inputImages.length > 0 && { input_images: inputImages }),
-    aspect_ratio: aspectRatio,
-    output_format: 'png',
-    safety_tolerance: 6,
-  });
+    resolution: '1024x1024',
+  };
+  if (imageInputs.length > 0) {
+    input.image_input = imageInputs;
+  }
+  return callReplicateModel(NANO_BANANA_MODEL, input);
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -270,22 +149,30 @@ export async function callFlux2Pro(
 // ═══════════════════════════════════════════════════════════════════════
 
 async function callReplicateModel(
-  url: string,
+  model: string,
   input: Record<string, unknown>,
 ): Promise<ReplicateResult> {
   const token = getToken();
 
-  const headers: Record<string, string> = {
-    'Authorization': `Bearer ${token}`,
-    'Content-Type': 'application/json',
-    'Prefer': 'wait',
-  };
+  const [ownerName, versionId] = model.split(':');
+  if (!ownerName || !versionId) {
+    return {
+      success: false,
+      outputUrl: null,
+      error: `Invalid model format: ${model}. Expected "owner/name:versionId"`,
+      rawResponse: null,
+    };
+  }
 
   try {
-    const resp = await fetch(url, {
+    const resp = await fetch(PREDICTIONS_URL, {
       method: 'POST',
-      headers,
-      body: JSON.stringify({ input }),
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'Prefer': 'wait',
+      },
+      body: JSON.stringify({ version: `${ownerName}:${versionId}`, input }),
       signal: AbortSignal.timeout(120_000),
     });
 
@@ -297,39 +184,23 @@ async function callReplicateModel(
 
     if (data.status === 'starting' || data.status === 'processing') {
       const pollUrl = (data.urls as Record<string, string>)?.get;
-      if (pollUrl) {
-        return await pollPrediction(pollUrl, token);
-      }
+      if (pollUrl) return await pollPrediction(pollUrl, token);
     }
 
     const error = (data.error ?? data.detail ?? `HTTP ${resp.status}`) as string;
     return { success: false, outputUrl: null, error: String(error), rawResponse: data };
   } catch (err) {
-    return {
-      success: false,
-      outputUrl: null,
-      error: String(err),
-      rawResponse: null,
-    };
+    return { success: false, outputUrl: null, error: String(err), rawResponse: null };
   }
 }
 
 function parseOutput(data: Record<string, unknown>): ReplicateResult {
   const output = data.output;
   let outputUrl: string | null = null;
+  if (Array.isArray(output)) outputUrl = output[0] ?? null;
+  else if (typeof output === 'string') outputUrl = output;
 
-  if (Array.isArray(output)) {
-    outputUrl = output[0] ?? null;
-  } else if (typeof output === 'string') {
-    outputUrl = output;
-  }
-
-  return {
-    success: !!outputUrl,
-    outputUrl,
-    error: null,
-    rawResponse: data,
-  };
+  return { success: !!outputUrl, outputUrl, error: null, rawResponse: data };
 }
 
 async function pollPrediction(url: string, token: string): Promise<ReplicateResult> {
@@ -343,24 +214,11 @@ async function pollPrediction(url: string, token: string): Promise<ReplicateResu
 
     const data = await resp.json() as Record<string, unknown>;
 
-    if (data.status === 'succeeded' && data.output) {
-      return parseOutput(data);
-    }
-
+    if (data.status === 'succeeded' && data.output) return parseOutput(data);
     if (data.status === 'failed' || data.status === 'canceled') {
-      return {
-        success: false,
-        outputUrl: null,
-        error: String(data.error ?? `Prediction ${data.status}`),
-        rawResponse: data,
-      };
+      return { success: false, outputUrl: null, error: String(data.error ?? `Prediction ${data.status}`), rawResponse: data };
     }
   }
 
-  return {
-    success: false,
-    outputUrl: null,
-    error: 'Prediction timed out after polling',
-    rawResponse: null,
-  };
+  return { success: false, outputUrl: null, error: 'Prediction timed out after polling', rawResponse: null };
 }

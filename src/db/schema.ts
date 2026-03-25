@@ -623,11 +623,11 @@ export const entitySubEntries = pgTable('entity_sub_entries', {
     .notNull()
     .references(() => entities.id, { onDelete: 'cascade' }),
   /** Grouping category (e.g., 'appearance', 'personality', 'physical') */
-  category: varchar('category', { length: 100 }).notNull(),
+  fieldCategory: varchar('field_category', { length: 100 }).notNull(),
   /** Specific field within category (e.g., 'hair', 'build', 'goal') */
   fieldName: varchar('field_name', { length: 255 }).notNull(),
   /** The value — free text, individually editable */
-  fieldValue: text('field_value'),
+  value: text('value'),
   /** Source of this sub-entry: 'user', 'opus_import', 'tagger', 'enrichment' */
   origin: varchar('origin', { length: 50 }).notNull().default('user'),
   /** Confidence score (0.0–1.0) for auto-extracted entries */
@@ -639,7 +639,7 @@ export const entitySubEntries = pgTable('entity_sub_entries', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
   index('entity_sub_entries_entity_id_idx').on(table.entityId),
-  index('entity_sub_entries_category_idx').on(table.entityId, table.category),
+  index('entity_sub_entries_category_idx').on(table.entityId, table.fieldCategory),
 ]);
 
 /**

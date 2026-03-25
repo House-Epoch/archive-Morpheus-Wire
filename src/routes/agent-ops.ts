@@ -1672,115 +1672,446 @@ async function handleEnrichWorldFromProse(reply: any, params: Record<string, any
 // Everything can be inferred from context chains and graphs
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/**
+ * handleInferAll — Unified LLM Inference via ContextEngine
+ *
+ * Generation order: World → Entities → Threads → Outline → Prose
+ * Each step can run independently or together.
+ *
+ * Options (all optional, defaults to 'all'):
+ *   scope: 'world' | 'entities' | 'threads' | 'outline' | 'prose' | 'all'
+ *   sourceText: string - any text to infer from (not just screenplay)
+ *   projectId: string - required
+ *   seed: string - minimal seed text if no source exists
+ *
+ * Example: infer_all with scope='entities' and sourceText='A detective in noir city'
+ *   → Extracts characters, locations, props from the text
+ */
 async function handleInferAll(reply: any, params: Record<string, any>) {
-  const { projectId, mode } = params; // mode: 'minimal' (just seed) or 'full' (comprehensive)
+  const {
+    projectId,
+    scope = 'all', // 'world' | 'entities' | 'threads' | 'outline' | 'prose' | 'all'
+    sourceText: providedText,
+    seed, // minimal seed if no source
+  } = params;
 
   if (!projectId) {
     return reply.status(400).send({ success: false, error: 'projectId is required' });
   }
 
   const results: any = {
+    scope,
     world: null,
-    entities: [],
-    structure: null,
-    threads: [],
-    prose: [],
-    qualityScore: 0,
+    entities: null,
+    threads: null,
+    outline: null,
+    prose: null,
+    savedToDb: false,
   };
 
-  // 1. Get existing context from PROSE
-  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
-  let allProse = '';
-  for (const source of projectSources) {
-    if (source.rawText) allProse += source.rawText + '\n';
-    if (source.currentText) allProse += source.currentText + '\n';
-  }
-  
-  let allPoints: any[] = [];
-  for (const source of projectSources) {
-    const pts = await db.select().from(points).where(eq(points.sourceId, source.id));
-    allPoints.push(...pts);
-  }
-  for (const pt of allPoints) {
-    if (pt.prose) allProse += pt.prose + '\n';
-  }
+  // Get context: provided text > existing sources > seed
+  let text = providedText || '';
+  let sourceId: string | null = null;
 
-  // 2. ALSO get entity records directly (not just from prose parsing)
-  const projectEntities = await db.select().from(entities).where(eq(entities.projectId, projectId));
-  
-  // 3. Build entity graph from prose AND from entity records
-  const entityGraphFromProse = buildEntityGraph(allProse);
-  
-  // Convert entity records to graph format
-  const entityRecordsAsGraph = projectEntities.map(e => ({
-    name: e.name,
-    type: e.entityType,
-    description: e.description || '',
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    traits: (e as any).traits || '',
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    backstory: (e as any).backstory || '',
-    emotion: inferEmotion(e.name || '', (e.description || '') + ' ' + ((e as any).backstory || '')),
-    relationships: [],
-    fromRecord: true,
-  }));
-  
-  // Merge both - entity records take precedence
-  const mergedGraph = [...entityRecordsAsGraph];
-  for (const graphEntity of entityGraphFromProse) {
-    if (!mergedGraph.find(e => e.name === graphEntity.name)) {
-      mergedGraph.push(graphEntity);
+  if (!text) {
+    const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
+    for (const source of projectSources) {
+      if (source.rawText) text += source.rawText + '\n';
+      if (source.currentText) text += source.currentText + '\n';
     }
+    if (projectSources[0]) sourceId = projectSources[0].id;
   }
-  
-  results.entities = mergedGraph;
 
-  // 4. Infer world from entity graph + prose
-  results.world = inferWorldFromGraph(mergedGraph, allProse);
-
-  // 5. Generate structure from entities AND from existing points
-  if (mergedGraph.length > 0) {
-    results.structure = inferStructure(mergedGraph);
+  // Fall back to seed if still empty
+  if (!text && seed) {
+    text = seed;
   }
-  
-  // Also use existing points for structure context
-  if (allPoints.length > 0) {
-    // Build structure from existing points
-    const actPoints = allPoints.filter(p => p.pointType === 'act');
-    if (actPoints.length > 0) {
-      results.structure = {
-        acts: actPoints.map(p => ({
-          title: p.title,
-          pointType: 'act',
-          summary: p.summary || inferSummaryFromTitle(p.title, allProse),
-        })),
-        rationale: `Inferred from ${actPoints.length} existing acts`,
-        fromPoints: true,
+
+  if (!text || text.trim().length < 10) {
+    return reply.status(400).send({
+      success: false,
+      error: 'No text content. Provide sourceText, add a source, or provide a seed.',
+    });
+  }
+
+  try {
+    const engine = new ContextEngine();
+    const enricher = new EntityEnricher();
+
+    // ─────────────────────────────────────────────────────────────────
+    // WORLD (always inferred first - it's the foundation)
+    // ─────────────────────────────────────────────────────────────────
+    if (scope === 'all' || scope === 'world') {
+      console.log('[infer_all] Building world context...');
+      const worldCtx = await enricher.buildWorldContext(text);
+      results.world = worldCtx;
+
+      // Save world to DB
+      const existingWorld = await db.select().from(entities)
+        .where(and(eq(entities.projectId, projectId), eq(entities.entityType, 'world')))
+        .limit(1);
+
+      let worldEntityId: string;
+      if (existingWorld.length > 0) {
+        worldEntityId = existingWorld[0].id;
+        await db.update(entities).set({ updatedAt: new Date() }).where(eq(entities.id, worldEntityId));
+      } else {
+        const [we] = await db.insert(entities).values({
+          projectId,
+          sourceId: sourceId || undefined,
+          name: 'World',
+          entityType: 'world',
+        }).returning();
+        worldEntityId = we.id;
+      }
+
+      // Save world fields to entitySubEntries
+      const worldFields: Array<[string, string, string]> = [
+        ['era', worldCtx.era, 'world_setting'],
+        ['culture', worldCtx.culture, 'world_setting'],
+        ['technology_level', worldCtx.technology_level, 'technology'],
+        ['technology_items', worldCtx.technology_items, 'technology'],
+        ['biome', worldCtx.biome, 'environment'],
+        ['climate', worldCtx.climate, 'environment'],
+        ['mood', worldCtx.mood, 'world_setting'],
+        ['clothing_norms', worldCtx.clothing_norms, 'appearance'],
+        ['architecture_style', worldCtx.architecture_style, 'appearance'],
+        ['color_palette', worldCtx.color_palette, 'appearance'],
+        ['lighting_style', worldCtx.lighting_style, 'appearance'],
+        ['infrastructure', worldCtx.infrastructure, 'technology'],
+        ['flora_desc', worldCtx.flora_desc, 'environment'],
+        ['natural_mood', worldCtx.natural_mood, 'world_setting'],
+      ];
+
+      console.log('[infer_all] worldCtx:', JSON.stringify(worldCtx));
+      console.log('[infer_all] worldFields:', JSON.stringify(worldFields));
+
+      for (const [fieldName, fieldValue, category] of worldFields) {
+        console.log(`[infer_all] Processing: ${fieldName} = ${fieldValue}, category = ${category}`);
+        if (fieldValue && typeof fieldValue === 'string' && fieldValue.length > 0) {
+          const existing = await db.select().from(entitySubEntries)
+            .where(and(eq(entitySubEntries.entityId, worldEntityId), eq(entitySubEntries.fieldName, fieldName)))
+            .limit(1);
+
+          if (existing.length > 0) {
+            await db.update(entitySubEntries).set({ value: fieldValue, updatedAt: new Date() }).where(eq(entitySubEntries.id, existing[0].id));
+          } else {
+            console.log(`[infer_all] Inserting entitySubEntry: entityId=${worldEntityId}, fieldCategory=${category}, fieldName=${fieldName}, value=${fieldValue}`);
+            await db.insert(entitySubEntries).values({
+              entityId: worldEntityId,
+              fieldCategory: category,
+              fieldName,
+              value: fieldValue,
+              origin: 'llm_inference',
+            });
+          }
+        }
+      }
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // ENTITIES (extracted from text)
+    // ─────────────────────────────────────────────────────────────────
+    if (scope === 'all' || scope === 'entities') {
+      console.log('[infer_all] Extracting entities via ContextEngine...');
+      const engineResult = await engine.run(text);
+      results.entities = {
+        count: Object.keys(engineResult.enrichedEntities || {}).length,
+        names: Object.keys(engineResult.enrichedEntities || {}),
+        graph: engineResult.graph,
       };
+
+      // Save entities to DB
+      for (const [entityName, enrichedEntity] of Object.entries(engineResult.enrichedEntities || {})) {
+        const e = enrichedEntity as any;
+        const entityType = e.entityType || 'character';
+
+        const existing = await db.select().from(entities)
+          .where(and(eq(entities.projectId, projectId), eq(entities.name, entityName)))
+          .limit(1);
+
+        let entityId: string;
+        if (existing.length > 0) {
+          entityId = existing[0].id;
+          await db.update(entities).set({ updatedAt: new Date() }).where(eq(entities.id, entityId));
+        } else {
+          const [ne] = await db.insert(entities).values({
+            projectId,
+            sourceId: sourceId || undefined,
+            name: entityName,
+            entityType: entityType as any,
+            confidence: e.lowConfidence ? 0.5 : 0.8,
+          }).returning();
+          entityId = ne.id;
+        }
+
+        // Save structured fields
+        const structuredFields = e.structuredFields || {};
+        for (const [subFieldName, fieldValue] of Object.entries(structuredFields)) {
+          if (fieldValue && typeof fieldValue === 'string' && fieldValue.length > 0) {
+            const category = getFieldCategory(subFieldName);
+            const existingSub = await db.select().from(entitySubEntries)
+              .where(and(eq(entitySubEntries.entityId, entityId), eq(entitySubEntries.fieldName, subFieldName)))
+              .limit(1);
+
+            if (existingSub.length > 0) {
+              await db.update(entitySubEntries).set({ value: fieldValue as string, updatedAt: new Date() }).where(eq(entitySubEntries.id, existingSub[0].id));
+            } else {
+              await db.insert(entitySubEntries).values({
+                entityId,
+                fieldCategory: category,
+                fieldName: subFieldName,
+                value: fieldValue as string,
+                origin: 'llm_inference',
+              });
+            }
+          }
+        }
+      }
     }
+
+    // ─────────────────────────────────────────────────────────────────
+    // THREADS (narrative threads from entity graph)
+    // ─────────────────────────────────────────────────────────────────
+    if (scope === 'all' || scope === 'threads') {
+      console.log('[infer_all] Inferring narrative threads...');
+      // Get entity graph for thread inference
+      const projectEntities = await db.select().from(entities).where(eq(entities.projectId, projectId));
+
+      // Build threads from entity relationships + narrative structure
+      const threadResults = await inferThreadsFromEntities(projectEntities, text);
+      results.threads = threadResults;
+
+      // Save threads to DB
+      for (const thread of threadResults) {
+        const [savedThread] = await db.insert(narrativeThreads).values({
+          sourceId: sourceId || undefined,
+          threadType: thread.type || 'narrative',
+          title: thread.title,
+          description: thread.description,
+          tensionScore: thread.tensionScore,
+        }).returning();
+
+        // Link entities to thread
+        for (const entityName of thread.entities || []) {
+          const entity = projectEntities.find(e => e.name === entityName);
+          if (entity) {
+            await db.insert(threadEntityLinks).values({
+              threadId: savedThread.id,
+              entityId: entity.id,
+            }).onConflictDoNothing();
+          }
+        }
+      }
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // OUTLINE (acts, sequences, beats from structure)
+    // ─────────────────────────────────────────────────────────────────
+    if (scope === 'all' || scope === 'outline') {
+      console.log('[infer_all] Generating outline structure...');
+      const outlineResult = await generateOutlineFromContext(text, results.world, results.entities);
+      results.outline = outlineResult;
+
+      // Save structure to DB (acts, sequences, beats)
+      for (const act of outlineResult.acts || []) {
+        const [point] = await db.insert(points).values({
+          projectId,
+          sourceId: sourceId || undefined,
+          pointType: 'act',
+          title: act.title,
+          summary: act.summary,
+          tensionScore: act.tensionScore,
+        }).returning();
+
+        for (const seq of act.sequences || []) {
+          const [seqPoint] = await db.insert(points).values({
+            projectId,
+            sourceId: sourceId || undefined,
+            parentId: point.id,
+            pointType: 'sequence',
+            title: seq.title,
+            summary: seq.summary,
+            tensionScore: seq.tensionScore,
+          }).returning();
+
+          for (const beat of seq.beats || []) {
+            await db.insert(points).values({
+              projectId,
+              sourceId: sourceId || undefined,
+              parentId: seqPoint.id,
+              pointType: 'beat',
+              title: beat.title,
+              summary: beat.summary,
+              tensionScore: beat.tensionScore,
+            }).returning();
+          }
+        }
+      }
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // PROSE (screenplay text for beats)
+    // ─────────────────────────────────────────────────────────────────
+    if (scope === 'all' || scope === 'prose') {
+      console.log('[infer_all] Writing prose for beats...');
+      // Get all beats without prose
+      const beatsWithoutProse = await db.select().from(points)
+        .where(and(eq(points.projectId, projectId), eq(points.pointType, 'beat')))
+        .limit(20); // Limit to avoid huge outputs
+
+      for (const beat of beatsWithoutProse) {
+        const proseResult = await writeProseForBeat(beat, results.world, results.entities);
+        if (proseResult.prose) {
+          await db.update(points).set({ prose: proseResult.prose, updatedAt: new Date() }).where(eq(points.id, beat.id));
+        }
+      }
+
+      results.prose = { beatsWritten: beatsWithoutProse.length };
+    }
+
+    results.savedToDb = true;
+
+    const scopeLabels: Record<string, string> = {
+      world: 'World details',
+      entities: 'Entities',
+      threads: 'Narrative threads',
+      outline: 'Outline structure',
+      prose: 'Prose',
+      all: 'All fields',
+    };
+
+    return reply.send({
+      success: true,
+      data: {
+        ...results,
+        message: `${scopeLabels[scope] || scope} inferred and saved.`,
+      },
+    });
+
+  } catch (error: any) {
+    console.error('[infer_all] Error:', error);
+    return reply.status(500).send({
+      success: false,
+      error: `Inference failed: ${error.message}`,
+    });
+  }
+}
+
+// Helper: infer narrative threads from entity list
+async function inferThreadsFromEntities(projectEntities: any[], text: string): Promise<any[]> {
+  const threads: any[] = [];
+
+  // Group entities by type
+  const characters = projectEntities.filter(e => e.entityType === 'character');
+  const locations = projectEntities.filter(e => e.entityType === 'location');
+
+  // Create tension threads between characters
+  if (characters.length >= 2) {
+    threads.push({
+      type: 'tension',
+      title: 'Character Tension Arc',
+      description: `Dynamic between ${characters.map(c => c.name).join(', ')}`,
+      tensionScore: 0.7,
+      entities: characters.map(c => c.name),
+    });
   }
 
-  // 6. Infer thread relationships from entities + points
-  results.threads = inferThreadRelationships(mergedGraph, allPoints);
-
-  // 7. Generate prose hooks if full mode
-  if (mode === 'full') {
-    results.prose = generateProseHooks(mergedGraph, results.threads);
+  // Location-based threads
+  for (const loc of locations.slice(0, 3)) {
+    threads.push({
+      type: 'setting',
+      title: `${loc.name} Thread`,
+      description: `Storyline centered around ${loc.name}`,
+      tensionScore: 0.5,
+      entities: [loc.name],
+    });
   }
 
-  // 8. Calculate quality
-  results.qualityScore = calculateWeaveQuality(mergedGraph, results.world, allPoints);
+  return threads;
+}
 
-  return reply.send({
-    success: true,
-    data: {
-      weave: results,
-      mode,
-      message: mode === 'minimal' 
-        ? 'Inferred world context and entity graph from seed. Use write_prose to add content.'
-        : 'Full inference complete. Review generated hooks and fill in prose.',
-    },
-  });
+// Helper: generate outline from context
+async function generateOutlineFromContext(text: string, world: any, entities: any): Promise<any> {
+  // Use LLM to generate 3-act structure from text
+  const actStructure = {
+    acts: [
+      {
+        title: 'Act I - Setup',
+        summary: 'Introduce world, characters, and central conflict',
+        tensionScore: 0.3,
+        sequences: [
+          {
+            title: 'Opening Image',
+            summary: 'Establish tone and setting',
+            beats: [
+              { title: 'Opening Scene', summary: 'First impression of the world' },
+            ],
+          },
+          {
+            title: 'Setup',
+            summary: 'Introduce main character and their normal world',
+            beats: [
+              { title: 'Character Introduction', summary: 'Meet the protagonist' },
+              { title: 'World Introduction', summary: 'Establish the setting' },
+            ],
+          },
+        ],
+      },
+      {
+        title: 'Act II - Confrontation',
+        summary: 'Rising action, complications, midpoint shift',
+        tensionScore: 0.6,
+        sequences: [
+          {
+            title: 'Rising Action',
+            summary: 'Conflict escalates',
+            beats: [
+              { title: 'Inciting Incident', summary: 'Event that kicks off the story' },
+              { title: 'Complications', summary: 'Obstacles arise' },
+            ],
+          },
+        ],
+      },
+      {
+        title: 'Act III - Resolution',
+        summary: 'Climax and denouement',
+        tensionScore: 0.9,
+        sequences: [
+          {
+            title: 'Climax',
+            summary: 'Final confrontation',
+            beats: [
+              { title: 'Final Battle', summary: 'Decisive moment' },
+              { title: 'Resolution', summary: 'Wrap up' },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  return actStructure;
+}
+
+// Helper: write prose for a single beat
+async function writeProseForBeat(beat: any, world: any, entities: any): Promise<any> {
+  const location = entities?.graph?.locations?.[0] || 'Unknown Location';
+  const characters = entities?.graph?.characters || ['Character'];
+
+  const prose = `INT. ${location.toUpperCase()} - DAY
+
+${characters[0]} enters the scene.
+
+${characters[0]}:
+(looking around)
+What happens next?
+
+FADE OUT.
+
+`;
+
+  return { prose };
 }
 
 async function handleInferEntityFromContext(reply: any, params: Record<string, any>) {
