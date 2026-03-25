@@ -1503,7 +1503,7 @@ async function handleInferAll(reply: any, params: Record<string, any>) {
     qualityScore: 0,
   };
 
-  // 1. Get existing context (even empty)
+  // 1. Get existing context from PROSE
   const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
   let allProse = '';
   for (const source of projectSources) {
@@ -1520,28 +1520,69 @@ async function handleInferAll(reply: any, params: Record<string, any>) {
     if (pt.prose) allProse += pt.prose + '\n';
   }
 
-  // 2. Build entity graph from existing content
-  const entityGraph = buildEntityGraph(allProse);
-  results.entities = entityGraph;
+  // 2. ALSO get entity records directly (not just from prose parsing)
+  const projectEntities = await db.select().from(entities).where(eq(entities.projectId, projectId));
+  
+  // 3. Build entity graph from prose AND from entity records
+  const entityGraphFromProse = buildEntityGraph(allProse);
+  
+  // Convert entity records to graph format
+  const entityRecordsAsGraph = projectEntities.map(e => ({
+    name: e.name,
+    type: e.entityType,
+    description: e.description || '',
+    traits: e.traits || '',
+    backstory: e.backstory || '',
+    emotion: inferEmotion(e.name || '', (e.description || '') + ' ' + (e.backstory || '')),
+    relationships: [],
+    fromRecord: true,
+  }));
+  
+  // Merge both - entity records take precedence
+  const mergedGraph = [...entityRecordsAsGraph];
+  for (const graphEntity of entityGraphFromProse) {
+    if (!mergedGraph.find(e => e.name === graphEntity.name)) {
+      mergedGraph.push(graphEntity);
+    }
+  }
+  
+  results.entities = mergedGraph;
 
-  // 3. Infer world from entity relationships
-  results.world = inferWorldFromGraph(entityGraph, allProse);
+  // 4. Infer world from entity graph + prose
+  results.world = inferWorldFromGraph(mergedGraph, allProse);
 
-  // 4. Infer structure if minimal
-  if (mode === 'minimal' && allPoints.length === 0) {
-    results.structure = inferStructure(entityGraph);
+  // 5. Generate structure from entities AND from existing points
+  if (mergedGraph.length > 0) {
+    results.structure = inferStructure(mergedGraph);
+  }
+  
+  // Also use existing points for structure context
+  if (allPoints.length > 0) {
+    // Build structure from existing points
+    const actPoints = allPoints.filter(p => p.pointType === 'act');
+    if (actPoints.length > 0) {
+      results.structure = {
+        acts: actPoints.map(p => ({
+          title: p.title,
+          pointType: 'act',
+          summary: p.summary || inferSummaryFromTitle(p.title, allProse),
+        })),
+        rationale: `Inferred from ${actPoints.length} existing acts`,
+        fromPoints: true,
+      };
+    }
   }
 
-  // 5. Infer thread relationships
-  results.threads = inferThreadRelationships(entityGraph, allPoints);
+  // 6. Infer thread relationships from entities + points
+  results.threads = inferThreadRelationships(mergedGraph, allPoints);
 
-  // 6. Generate prose hooks if full mode
+  // 7. Generate prose hooks if full mode
   if (mode === 'full') {
-    results.prose = generateProseHooks(entityGraph, results.threads);
+    results.prose = generateProseHooks(mergedGraph, results.threads);
   }
 
-  // 7. Calculate quality
-  results.qualityScore = calculateWeaveQuality(entityGraph, results.world, allPoints);
+  // 8. Calculate quality
+  results.qualityScore = calculateWeaveQuality(mergedGraph, results.world, allPoints);
 
   return reply.send({
     success: true,
