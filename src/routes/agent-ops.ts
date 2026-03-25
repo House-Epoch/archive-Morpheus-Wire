@@ -1,8 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { users, projects, sources, entities, points, beats, scenes, narrativeThreads } from '../db/schema.js';
+import { users, projects, sources, entities, points, beats, scenes, narrativeThreads, entitySubEntries } from '../db/schema.js';
 import { supabase } from '../services/supabase.js';
+import { ContextEngine } from '../context_engine/index.js';
+import { EntityEnricher } from '../context_engine/enrichment/entity-enricher.js';
 
 const AGENT_EMAIL = 'agent-ops@lucidlines.internal';
 const AGENT_PASSWORD = 'agent-ops-pw-1234';
@@ -274,6 +276,24 @@ export async function agentOpsRoutes(app: FastifyInstance): Promise<void> {
         case 'weave':
           return await handleWeave(reply, params);
 
+        // ═══════════════════════════════════════════════════════════════
+        // ROUTE 2: Ingest — LLM-Powered Source Processing
+        // Existing Prose → World Bible + Entities + Outline
+        // ═══════════════════════════════════════════════════════════════
+
+        case 'ingest_source':
+          return await handleIngestSource(reply, params);
+
+        case 'generate_world_bible':
+          return await handleGenerateWorldBible(reply, params);
+
+        // ═══════════════════════════════════════════════════════════════
+        // INFERENCE ENGINE V2 — Real LLM Inference via ContextEngine
+        // ═══════════════════════════════════════════════════════════════
+
+        case 'infer_llm':
+          return await handleInferLLM(reply, params);
+
         case 'help':
           return reply.send({
             success: true,
@@ -291,6 +311,14 @@ export async function agentOpsRoutes(app: FastifyInstance): Promise<void> {
                 'write_prose:pointId=<id>,text=<prose_content>',
                 'list_worlds',
                 'get_world:projectId=<id>',
+              ],
+              route_2_operations: [
+                'ingest_source:projectId=<id>,content=<script_text>,name=<name> — Parse source with ContextEngine (LLM)',
+                'generate_world_bible:projectId=<id> — Generate full world details from source (LLM)',
+                'infer_llm:projectId=<id> — Run full LLM inference via ContextEngine (replaces regex infer_all)',
+              ],
+              inference_v2_operations: [
+                'infer_llm:projectId=<id>,mode=<minimal|full> — Real LLM inference via ContextEngine',
               ],
               all_operations: [
                 'create_project:name=<name>,description=<desc>,type=<series|feature|novel>',
@@ -609,7 +637,9 @@ async function handleSetWorldDetails(reply: any, params: Record<string, any>) {
     floraDesc: floraDesc || null,
   };
 
-  // Check if world context already exists
+  // ─────────────────────────────────────────────────────────────────────────
+  // 1. Write to deprecated worldContext table (backward compat)
+  // ─────────────────────────────────────────────────────────────────────────
   const { worldContext } = await import('../db/schema.js');
   const existing = await db.select().from(worldContext).where(eq(worldContext.sourceId, sourceId)).limit(1);
 
@@ -623,11 +653,71 @@ async function handleSetWorldDetails(reply: any, params: Record<string, any>) {
     }).returning();
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // 2. Write to entitySubEntries under [wld] entity (new model)
+  // ─────────────────────────────────────────────────────────────────────────
+
+  // Find or create world entity
+  const existingWorld = await db.select().from(entities)
+    .where(and(eq(entities.projectId, projectId), eq(entities.entityType, 'world')))
+    .limit(1);
+
+  let worldEntityId: string;
+  if (existingWorld.length > 0) {
+    worldEntityId = existingWorld[0].id;
+  } else {
+    const [worldEntity] = await db.insert(entities).values({
+      projectId,
+      sourceId,
+      name: 'World',
+      entityType: 'world',
+    }).returning();
+    worldEntityId = worldEntity.id;
+  }
+
+  // Map world detail fields to entitySubEntries
+  const worldSubEntries: Array<{ fieldName: string; value: string | null; category: string }> = [
+    { fieldName: 'era', value: era || null, category: 'world_setting' },
+    { fieldName: 'culture', value: culture || null, category: 'world_setting' },
+    { fieldName: 'technology_level', value: techLevel || null, category: 'technology' },
+    { fieldName: 'biome', value: biome || null, category: 'environment' },
+    { fieldName: 'climate', value: climate || null, category: 'environment' },
+    { fieldName: 'mood', value: mood || null, category: 'world_setting' },
+    { fieldName: 'clothing_norms', value: clothingNorms || null, category: 'appearance' },
+    { fieldName: 'architecture_style', value: architectureStyle || null, category: 'appearance' },
+    { fieldName: 'flora_desc', value: floraDesc || null, category: 'environment' },
+  ];
+
+  for (const entry of worldSubEntries) {
+    if (entry.value) {
+      const existingEntry = await db.select().from(entitySubEntries)
+        .where(eq(entitySubEntries.entityId, worldEntityId))
+        .where(eq(entitySubEntries.fieldName, entry.fieldName))
+        .limit(1);
+
+      if (existingEntry.length > 0) {
+        await db.update(entitySubEntries)
+          .set({ fieldValue: entry.value, updatedAt: new Date() })
+          .where(eq(entitySubEntries.id, existingEntry[0].id));
+      } else {
+        await db.insert(entitySubEntries).values({
+          entityId: worldEntityId,
+          category: entry.category,
+          fieldName: entry.fieldName,
+          fieldValue: entry.value,
+          origin: 'user',
+          confidence: 1.0,
+        });
+      }
+    }
+  }
+
   return reply.send({
     success: true,
     data: {
       worldContext: result,
-      message: 'World details saved. Use generate_outline to create structure.',
+      worldEntityId,
+      message: 'World details saved to both worldContext (legacy) and entitySubEntries (new model). Use generate_outline to create structure.',
     },
   });
 }
@@ -1170,7 +1260,7 @@ function calculateQualityScore(entities: any[], points: any[], worldCtx: any): n
 // ═══════════════════════════════════════════════════════════════════════════════
 
 async function handleEnrichEntity(reply: any, params: Record<string, any>) {
-  const { entityId, description, significance, confidence, tag, voiceDescription, traits, backstory, roleTag } = params;
+  const { entityId, description, significance, confidence, tag, voiceDescription, detailType, elevenLabsVoiceId, userTags } = params;
 
   if (!entityId) {
     return reply.status(400).send({ success: false, error: 'entityId is required' });
@@ -1182,9 +1272,9 @@ async function handleEnrichEntity(reply: any, params: Record<string, any>) {
   if (confidence !== undefined) updateData.confidence = confidence;
   if (tag !== undefined) updateData.tag = tag;
   if (voiceDescription !== undefined) updateData.voiceDescription = voiceDescription;
-  if (traits !== undefined) updateData.traits = traits;
-  if (backstory !== undefined) updateData.backstory = backstory;
-  if (roleTag !== undefined) updateData.roleTag = roleTag;
+  if (detailType !== undefined) updateData.detailType = detailType;
+  if (elevenLabsVoiceId !== undefined) updateData.elevenLabsVoiceId = elevenLabsVoiceId;
+  if (userTags !== undefined) updateData.userTags = userTags;
 
   const [updated] = await db.update(entities)
     .set({ ...updateData, updatedAt: new Date() })
@@ -1205,9 +1295,10 @@ async function handleEnrichEntity(reply: any, params: Record<string, any>) {
         significance: updated.significance,
         confidence: updated.confidence,
         tag: updated.tag,
-        traits: updated.traits,
-        backstory: updated.backstory,
-        roleTag: updated.roleTag,
+        voiceDescription: updated.voiceDescription,
+        detailType: updated.detailType,
+        elevenLabsVoiceId: updated.elevenLabsVoiceId,
+        userTags: updated.userTags,
       },
       populatedFields: Object.keys(updateData).length,
     },
@@ -1215,7 +1306,7 @@ async function handleEnrichEntity(reply: any, params: Record<string, any>) {
 }
 
 async function handleEnrichPoint(reply: any, params: Record<string, any>) {
-  const { pointId, summary, breadcrumb, ordinal, coarseLevel, grainLevel, tensionScore, explicitTime, timeOfDay } = params;
+  const { pointId, summary, breadcrumb, ordinal, coarseLevel, grainLevel, tensionScore, explicitTime, timeOfDay, prose, draftImageUrl, boardImageUrl, boardModel } = params;
 
   if (!pointId) {
     return reply.status(400).send({ success: false, error: 'pointId is required' });
@@ -1229,6 +1320,10 @@ async function handleEnrichPoint(reply: any, params: Record<string, any>) {
   if (grainLevel !== undefined) updateData.grainLevel = grainLevel;
   if (explicitTime !== undefined) updateData.explicitTime = explicitTime;
   if (timeOfDay !== undefined) updateData.timeOfDay = timeOfDay;
+  if (prose !== undefined) updateData.prose = prose;
+  if (draftImageUrl !== undefined) updateData.draftImageUrl = draftImageUrl;
+  if (boardImageUrl !== undefined) updateData.boardImageUrl = boardImageUrl;
+  if (boardModel !== undefined) updateData.boardModel = boardModel;
 
   const [updated] = await db.update(points)
     .set({ ...updateData, updatedAt: new Date() })
@@ -1252,6 +1347,10 @@ async function handleEnrichPoint(reply: any, params: Record<string, any>) {
         grainLevel: updated.grainLevel,
         explicitTime: updated.explicitTime,
         timeOfDay: updated.timeOfDay,
+        prose: updated.prose,
+        draftImageUrl: updated.draftImageUrl,
+        boardImageUrl: updated.boardImageUrl,
+        boardModel: updated.boardModel,
       },
       populatedFields: Object.keys(updateData).length,
     },
@@ -1259,7 +1358,7 @@ async function handleEnrichPoint(reply: any, params: Record<string, any>) {
 }
 
 async function handleEnrichWorld(reply: any, params: Record<string, any>) {
-  const { projectId, clothingNorms, architectureStyle, colorPalette, lightingStyle, technologyItems, infrastructure, floraDesc, naturalMood, timeDistribution, rawJson } = params;
+  const { projectId, era, culture, technologyLevel, biome, climate, mood, clothingNorms, architectureStyle, colorPalette, lightingStyle, technologyItems, infrastructure, floraDesc, naturalMood, timeDistribution, rawJson } = params;
 
   if (!projectId) {
     return reply.status(400).send({ success: false, error: 'projectId is required' });
@@ -1274,6 +1373,12 @@ async function handleEnrichWorld(reply: any, params: Record<string, any>) {
   const { worldContext } = await import('../db/schema.js');
   
   const updateData: any = {};
+  if (era !== undefined) updateData.era = era;
+  if (culture !== undefined) updateData.culture = culture;
+  if (technologyLevel !== undefined) updateData.technologyLevel = technologyLevel;
+  if (biome !== undefined) updateData.biome = biome;
+  if (climate !== undefined) updateData.climate = climate;
+  if (mood !== undefined) updateData.mood = mood;
   if (clothingNorms !== undefined) updateData.clothingNorms = clothingNorms;
   if (architectureStyle !== undefined) updateData.architectureStyle = architectureStyle;
   if (colorPalette !== undefined) updateData.colorPalette = colorPalette;
@@ -1328,10 +1433,6 @@ async function handleBulkEnrich(reply: any, params: Record<string, any>) {
     
     if (!entity.description && entity.name) {
       updateData.description = `A ${entity.entityType} named ${entity.name}.`;
-    }
-    if (!entity.traits && entity.name) {
-      const defaultTraits = entity.entityType === 'character' ? 'complex, motivated' : 'distinctive, atmospheric';
-      updateData.traits = defaultTraits;
     }
     if (!entity.confidence) {
       updateData.confidence = 0.8;
@@ -1531,9 +1632,11 @@ async function handleInferAll(reply: any, params: Record<string, any>) {
     name: e.name,
     type: e.entityType,
     description: e.description || '',
-    traits: e.traits || '',
-    backstory: e.backstory || '',
-    emotion: inferEmotion(e.name || '', (e.description || '') + ' ' + (e.backstory || '')),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    traits: (e as any).traits || '',
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    backstory: (e as any).backstory || '',
+    emotion: inferEmotion(e.name || '', (e.description || '') + ' ' + ((e as any).backstory || '')),
     relationships: [],
     fromRecord: true,
   }));
@@ -2074,4 +2177,687 @@ async function weaveWorldToTone(projectId: string, seed: any): Promise<any> {
 
 async function weaveContextToProse(projectId: string, seed: any): Promise<any> {
   return { proseGuided: true, suggestionsGenerated: 0 };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ROUTE 2: INGEST — LLM-Powered Source Processing via ContextEngine
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * handleIngestSource — Route 2 Ingest Operation
+ *
+ * Upload source text (or use existing) and process it with ContextEngine
+ * for real LLM inference. Parses script → extracts entities + world context
+ * → saves to database using entitySubEntries.
+ *
+ * This replaces the fake regex-based entity extraction with real LLM-powered parsing.
+ */
+async function handleIngestSource(reply: any, params: Record<string, any>): Promise<any> {
+  const { projectId, content, name, sourceType } = params;
+
+  if (!projectId) {
+    return reply.status(400).send({ success: false, error: 'projectId is required' });
+  }
+
+  // Get project sources
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
+
+  let sourceId: string;
+  let sourceText: string;
+
+  if (content) {
+    // Create new source with provided content
+    const [source] = await db.insert(sources).values({
+      projectId,
+      name: name || 'Ingested Source',
+      format: sourceType || 'screenplay',
+      rawText: content,
+      currentText: content,
+    }).returning();
+    sourceId = source.id;
+    sourceText = content;
+  } else if (projectSources.length > 0) {
+    // Use first existing source
+    sourceId = projectSources[0].id;
+    sourceText = projectSources[0].rawText || projectSources[0].currentText || '';
+  } else {
+    return reply.status(400).send({ success: false, error: 'No content provided and no existing source found' });
+  }
+
+  if (!sourceText || sourceText.trim().length === 0) {
+    return reply.status(400).send({ success: false, error: 'Source has no text content' });
+  }
+
+  try {
+    // Call ContextEngine for real LLM inference
+    const engine = new ContextEngine();
+    const result = await engine.run(sourceText);
+
+    const savedEntities: any[] = [];
+    const errors: string[] = [];
+
+    // Save each enriched entity
+    for (const [entityName, enrichedEntity] of Object.entries(result.enrichedEntities || {})) {
+      try {
+        const e = enrichedEntity as any;
+        const entityType = e.entityType || 'character';
+
+        // Upsert entity record
+        const existingEntities = await db.select().from(entities)
+          .where(and(
+            eq(entities.projectId, projectId),
+            eq(entities.name, entityName),
+            eq(entities.entityType, entityType as any)
+          ))
+          .limit(1);
+
+        let entityId: string;
+
+        if (existingEntities.length > 0) {
+          entityId = existingEntities[0].id;
+          await db.update(entities).set({ updatedAt: new Date() }).where(eq(entities.id, entityId));
+        } else {
+          const [newEntity] = await db.insert(entities).values({
+            projectId,
+            sourceId,
+            name: entityName,
+            entityType: entityType as any,
+            confidence: e.lowConfidence ? 0.5 : 0.8,
+          }).returning();
+          entityId = newEntity.id;
+        }
+
+        // Save structured fields as entitySubEntries
+        const structuredFields = e.structuredFields || {};
+        for (const [subFieldName, fieldValue] of Object.entries(structuredFields)) {
+          if (fieldValue && typeof fieldValue === 'string' && fieldValue.length > 0) {
+            const category = getFieldCategory(subFieldName);
+
+            // Check if sub-entry exists
+            const existing = await db.select().from(entitySubEntries)
+              .where(and(
+                eq(entitySubEntries.entityId, entityId),
+                eq(entitySubEntries.fieldName, subFieldName)
+              ))
+              .limit(1);
+
+            if (existing.length > 0) {
+              await db.update(entitySubEntries)
+                .set({ fieldValue, updatedAt: new Date() })
+                .where(eq(entitySubEntries.id, existing[0].id));
+            } else {
+              await db.insert(entitySubEntries).values({
+                entityId,
+                category,
+                fieldName: subFieldName,
+                fieldValue,
+                origin: 'opus_import',
+                confidence: 0.8,
+              });
+            }
+          }
+        }
+
+        savedEntities.push({
+          id: entityId,
+          name: entityName,
+          entityType,
+          subEntryCount: Object.keys(structuredFields).length,
+          glyphChain: e.glyphChain || [],
+        });
+      } catch (err: any) {
+        errors.push(`Failed to save entity ${entityName}: ${err.message}`);
+      }
+    }
+
+    // Save world context as entitySubEntries under [wld] entity
+    // Note: worldContext is NOT in ContextEngineResult - call buildWorldContext separately
+    let worldEntityId: string | null = null;
+    try {
+      const enricher = new EntityEnricher();
+      const worldContextResult = await enricher.buildWorldContext(sourceText);
+      const wc = worldContextResult as any;
+
+      // Find or create world entity for this project
+      const existingWorld = await db.select().from(entities)
+        .where(and(eq(entities.projectId, projectId), eq(entities.entityType, 'world')))
+        .limit(1);
+
+      if (existingWorld.length > 0) {
+        worldEntityId = existingWorld[0].id;
+      } else {
+        const [worldEntity] = await db.insert(entities).values({
+          projectId,
+          sourceId,
+          name: 'World',
+          entityType: 'world',
+        }).returning();
+        worldEntityId = worldEntity.id;
+      }
+
+      // Map WorldContext fields to entitySubEntries
+      const worldFieldMap: Array<[string, string, string]> = [
+        ['era', 'era', 'world_setting'],
+        ['culture', 'culture', 'world_setting'],
+        ['technology_level', 'technologyLevel', 'technology'],
+        ['technology_items', 'technologyItems', 'technology'],
+        ['biome', 'biome', 'environment'],
+        ['climate', 'climate', 'environment'],
+        ['mood', 'mood', 'world_setting'],
+        ['clothing_norms', 'clothingNorms', 'appearance'],
+        ['architecture_style', 'architectureStyle', 'appearance'],
+        ['color_palette', 'colorPalette', 'appearance'],
+        ['lighting_style', 'lightingStyle', 'appearance'],
+        ['infrastructure', 'infrastructure', 'technology'],
+        ['flora_desc', 'floraDesc', 'environment'],
+        ['natural_mood', 'naturalMood', 'world_setting'],
+      ];
+
+      for (const [fieldName, wcKey, category] of worldFieldMap) {
+        const value = (wc as any)[wcKey];
+        if (value && typeof value === 'string' && value.length > 0) {
+          const existing = await db.select().from(entitySubEntries)
+            .where(and(
+              eq(entitySubEntries.entityId, worldEntityId!),
+              eq(entitySubEntries.fieldName, fieldName)
+            ))
+            .limit(1);
+
+          if (existing.length > 0) {
+            await db.update(entitySubEntries)
+              .set({ fieldValue: value, updatedAt: new Date() })
+              .where(eq(entitySubEntries.id, existing[0].id));
+          } else {
+            await db.insert(entitySubEntries).values({
+              entityId: worldEntityId!,
+              category,
+              fieldName,
+              fieldValue: value,
+              origin: 'opus_import',
+              confidence: 0.8,
+            });
+          }
+        }
+      }
+    } catch (err: any) {
+      errors.push(`World context extraction failed: ${err.message}`);
+    }
+
+    return reply.send({
+      success: true,
+      data: {
+        sourceId,
+        entitiesSaved: savedEntities.length,
+        entities: savedEntities,
+        worldEntityId,
+        graph: result.graph ? {
+          nodeCount: Object.keys(result.graph.nodes || {}).length,
+          edgeCount: result.graph.edges?.length || 0,
+        } : null,
+        errors: errors.length > 0 ? errors : undefined,
+        message: `Ingested ${savedEntities.length} entities from source using ContextEngine (LLM inference)`,
+      },
+    });
+  } catch (error: any) {
+    return reply.status(500).send({
+      success: false,
+      error: `ContextEngine.run() failed: ${error.message}`,
+    });
+  }
+}
+
+/**
+ * handleGenerateWorldBible — Route 2 World Bible Generation
+ *
+ * Given a project, extract world details from source using ContextEngine
+ * and generate a comprehensive world bible. Uses real LLM inference to
+ * synthesize era, culture, technology, environment, politics, and more.
+ */
+async function handleGenerateWorldBible(reply: any, params: Record<string, any>): Promise<any> {
+  const { projectId } = params;
+
+  if (!projectId) {
+    return reply.status(400).send({ success: false, error: 'projectId is required' });
+  }
+
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
+  if (projectSources.length === 0) {
+    return reply.status(404).send({ success: false, error: 'No source found for project' });
+  }
+
+  const source = projectSources[0];
+  const sourceText = source.rawText || source.currentText || '';
+  if (!sourceText || sourceText.trim().length === 0) {
+    return reply.status(400).send({ success: false, error: 'Source has no text content' });
+  }
+
+  try {
+    // Use EntityEnricher's buildWorldContext directly for world bible generation
+    const enricher = new EntityEnricher();
+    const worldContext = await enricher.buildWorldContext(sourceText);
+
+    // Find or create world entity
+    const existingWorld = await db.select().from(entities)
+      .where(and(eq(entities.projectId, projectId), eq(entities.entityType, 'world')))
+      .limit(1);
+
+    let worldEntityId: string;
+    if (existingWorld.length > 0) {
+      worldEntityId = existingWorld[0].id;
+    } else {
+      const [worldEntity] = await db.insert(entities).values({
+        projectId,
+        sourceId: source.id,
+        name: 'World',
+        entityType: 'world',
+      }).returning();
+      worldEntityId = worldEntity.id;
+    }
+
+    const wc = worldContext as any;
+
+    // World bible categories and their fields
+    const worldBibleCategories = [
+      {
+        category: 'world_setting',
+        fields: {
+          era: wc.era,
+          culture: wc.culture,
+          mood: wc.mood,
+          natural_mood: wc.natural_mood,
+        },
+      },
+      {
+        category: 'technology',
+        fields: {
+          technology_level: wc.technology_level,
+          technology_items: wc.technology_items,
+          infrastructure: wc.infrastructure,
+        },
+      },
+      {
+        category: 'environment',
+        fields: {
+          biome: wc.biome,
+          climate: wc.climate,
+          flora_desc: wc.flora_desc,
+        },
+      },
+      {
+        category: 'appearance',
+        fields: {
+          clothing_norms: wc.clothing_norms,
+          architecture_style: wc.architecture_style,
+          color_palette: wc.color_palette,
+          lighting_style: wc.lighting_style,
+        },
+      },
+    ];
+
+    let fieldsSaved = 0;
+    for (const cat of worldBibleCategories) {
+      for (const [fieldName, fieldValue] of Object.entries(cat.fields)) {
+        if (fieldValue && typeof fieldValue === 'string' && fieldValue.length > 0) {
+          const existing = await db.select().from(entitySubEntries)
+            .where(and(
+              eq(entitySubEntries.entityId, worldEntityId),
+              eq(entitySubEntries.fieldName, fieldName)
+            ))
+            .limit(1);
+
+          if (existing.length > 0) {
+            await db.update(entitySubEntries)
+              .set({ fieldValue, updatedAt: new Date() })
+              .where(eq(entitySubEntries.id, existing[0].id));
+          } else {
+            await db.insert(entitySubEntries).values({
+              entityId: worldEntityId,
+              category: cat.category,
+              fieldName,
+              fieldValue,
+              origin: 'opus_import',
+              confidence: 0.8,
+            });
+          }
+          fieldsSaved++;
+        }
+      }
+    }
+
+    return reply.send({
+      success: true,
+      data: {
+        worldEntityId,
+        worldContext: wc,
+        fieldsSaved,
+        message: `World bible generated with ${fieldsSaved} fields via ContextEngine (LLM)`,
+      },
+    });
+  } catch (error: any) {
+    return reply.status(500).send({
+      success: false,
+      error: `World bible generation failed: ${error.message}`,
+    });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// INFERENCE ENGINE V2 — Real LLM Inference via ContextEngine
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * handleInferLLM — Real LLM Inference via ContextEngine
+ *
+ * Replaces the fake regex-based handleInferAll with real LLM-powered inference.
+ * Calls ContextEngine.run() to get:
+ *   - Enriched entities (characters, locations, props)
+ *   - World context (era, culture, technology, etc.)
+ *   - Entity graph (relationships, co-occurrence)
+ *   - Scene frames with glyph chains
+ *
+ * Saves results to entitySubEntries under proper entity records.
+ */
+async function handleInferLLM(reply: any, params: Record<string, any>): Promise<any> {
+  const { projectId, mode } = params;
+
+  if (!projectId) {
+    return reply.status(400).send({ success: false, error: 'projectId is required' });
+  }
+
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
+  if (projectSources.length === 0) {
+    return reply.status(404).send({ success: false, error: 'No source found for project' });
+  }
+
+  const source = projectSources[0];
+  const sourceText = source.rawText || source.currentText || '';
+  if (!sourceText || sourceText.trim().length === 0) {
+    return reply.status(400).send({ success: false, error: 'Source has no text content' });
+  }
+
+  try {
+    // Run ContextEngine for real LLM inference
+    const engine = new ContextEngine();
+    const result = await engine.run(sourceText);
+
+    const savedEntities: any[] = [];
+
+    // Process enriched entities
+    for (const [entityName, enrichedEntity] of Object.entries(result.enrichedEntities || {})) {
+      const e = enrichedEntity as any;
+      const entityType = e.entityType || 'character';
+
+      // Upsert entity
+      const existingEntities = await db.select().from(entities)
+        .where(and(
+          eq(entities.projectId, projectId),
+          eq(entities.name, entityName),
+          eq(entities.entityType, entityType as any)
+        ))
+        .limit(1);
+
+      let entityId: string;
+      if (existingEntities.length > 0) {
+        entityId = existingEntities[0].id;
+        await db.update(entities).set({ updatedAt: new Date() }).where(eq(entities.id, entityId));
+      } else {
+        const [newEntity] = await db.insert(entities).values({
+          projectId,
+          sourceId: source.id,
+          name: entityName,
+          entityType: entityType as any,
+          confidence: e.lowConfidence ? 0.5 : 0.8,
+        }).returning();
+        entityId = newEntity.id;
+      }
+
+      // Save sub-entries for structured fields
+      const structuredFields = e.structuredFields || {};
+      for (const [subFieldName, fieldValue] of Object.entries(structuredFields)) {
+        if (fieldValue && typeof fieldValue === 'string' && fieldValue.length > 0) {
+          const category = getFieldCategory(subFieldName);
+
+          const existing = await db.select().from(entitySubEntries)
+            .where(and(
+              eq(entitySubEntries.entityId, entityId),
+              eq(entitySubEntries.fieldName, subFieldName)
+            ))
+            .limit(1);
+
+          if (existing.length > 0) {
+            await db.update(entitySubEntries)
+              .set({ fieldValue, updatedAt: new Date() })
+              .where(eq(entitySubEntries.id, existing[0].id));
+          } else {
+            await db.insert(entitySubEntries).values({
+              entityId,
+              category,
+              fieldName: subFieldName,
+              fieldValue,
+              origin: 'opus_import',
+              confidence: 0.8,
+            });
+          }
+        }
+      }
+
+      savedEntities.push({
+        id: entityId,
+        name: entityName,
+        entityType,
+        fieldsCount: Object.keys(structuredFields).length,
+        glyphCount: (e.glyphChain || []).length,
+        lowConfidence: e.lowConfidence || false,
+      });
+    }
+
+    // Process world context via EntityEnricher.buildWorldContext
+    // Note: worldContext is NOT in ContextEngineResult - call buildWorldContext separately
+    let worldEntityIdFinal: string | null = null;
+    let worldContextResult: any = null;
+    try {
+      const enricher = new EntityEnricher();
+      worldContextResult = await enricher.buildWorldContext(sourceText);
+      const wc = worldContextResult as any;
+
+      const existingWorld = await db.select().from(entities)
+        .where(and(eq(entities.projectId, projectId), eq(entities.entityType, 'world')))
+        .limit(1);
+
+      if (existingWorld.length > 0) {
+        worldEntityIdFinal = existingWorld[0].id;
+      } else {
+        const [worldEntity] = await db.insert(entities).values({
+          projectId,
+          sourceId: source.id,
+          name: 'World',
+          entityType: 'world',
+        }).returning();
+        worldEntityIdFinal = worldEntity.id;
+      }
+
+      const worldFields: Array<[string, string, string]> = [
+        ['era', wc.era, 'world_setting'],
+        ['culture', wc.culture, 'world_setting'],
+        ['technology_level', wc.technology_level, 'technology'],
+        ['technology_items', wc.technology_items, 'technology'],
+        ['biome', wc.biome, 'environment'],
+        ['climate', wc.climate, 'environment'],
+        ['mood', wc.mood, 'world_setting'],
+        ['clothing_norms', wc.clothing_norms, 'appearance'],
+        ['architecture_style', wc.architecture_style, 'appearance'],
+        ['color_palette', wc.color_palette, 'appearance'],
+        ['lighting_style', wc.lighting_style, 'appearance'],
+        ['infrastructure', wc.infrastructure, 'technology'],
+        ['flora_desc', wc.flora_desc, 'environment'],
+        ['natural_mood', wc.natural_mood, 'world_setting'],
+      ];
+
+      for (const [fieldName, fieldValue, category] of worldFields) {
+        if (fieldValue && typeof fieldValue === 'string' && fieldValue.length > 0) {
+          const existing = await db.select().from(entitySubEntries)
+            .where(and(
+              eq(entitySubEntries.entityId, worldEntityIdFinal!),
+              eq(entitySubEntries.fieldName, fieldName)
+            ))
+            .limit(1);
+
+          if (existing.length > 0) {
+            await db.update(entitySubEntries)
+              .set({ fieldValue, updatedAt: new Date() })
+              .where(eq(entitySubEntries.id, existing[0].id));
+          } else {
+            await db.insert(entitySubEntries).values({
+              entityId: worldEntityIdFinal!,
+              category,
+              fieldName,
+              fieldValue,
+              origin: 'opus_import',
+              confidence: 0.8,
+            });
+          }
+        }
+      }
+    } catch (worldErr: any) {
+      // World context extraction is best-effort; continue even if it fails
+      console.error(`World context extraction failed: ${worldErr.message}`);
+    }
+
+    // Get graph summary
+    const graphSummary = result.graph ? {
+      characters: Object.values(result.graph.nodes || {})
+        .filter((n: any) => n.entityType === 'character').length,
+      locations: Object.values(result.graph.nodes || {})
+        .filter((n: any) => n.entityType === 'location').length,
+      edges: result.graph.edges?.length || 0,
+      sceneTransitions: result.graph.sceneTransitions?.length || 0,
+    } : null;
+
+    return reply.send({
+      success: true,
+      data: {
+        mode: mode || 'full',
+        sourceId: source.id,
+        entitiesSaved: savedEntities.length,
+        entities: savedEntities,
+        worldEntityId: worldEntityIdFinal,
+        worldContext: worldContextResult,
+        graph: graphSummary,
+        scenes: result.scenes?.length || 0,
+        format: result.format,
+        qualityScore: calculateLLMInferenceQuality(result),
+        message: `LLM inference complete via ContextEngine. Saved ${savedEntities.length} entities.`,
+      },
+    });
+  } catch (error: any) {
+    return reply.status(500).send({
+      success: false,
+      error: `ContextEngine.run() failed: ${error.message}`,
+    });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// HELPER FUNCTIONS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/**
+ * Map field name to category for entitySubEntries.
+ * Used when saving enriched entity fields and world context.
+ */
+function getFieldCategory(fieldName: string): string {
+  const categoryMap: Record<string, string> = {
+    // Character fields
+    body: 'appearance',
+    head_face: 'appearance',
+    hair: 'appearance',
+    clothing: 'appearance',
+    posture: 'behavior',
+    summary: 'identity',
+    appearance: 'appearance',
+    psychology: 'personality',
+    tendencies: 'behavior',
+    language: 'speech',
+    voice_description: 'voice',
+    faction_affiliation: 'affiliation',
+    role: 'identity',
+    race: 'identity',
+    age: 'identity',
+    personality: 'personality',
+    skills: 'abilities',
+    speech_pattern: 'speech',
+    arc_start: 'arc',
+    arc_end: 'arc',
+
+    // Location fields
+    atmosphere: 'environment',
+    architecture: 'environment',
+    props: 'environment',
+    type: 'identity',
+    visual: 'appearance',
+    significance: 'identity',
+
+    // Faction fields
+    uniform: 'appearance',
+    insignia: 'appearance',
+    equipment: 'equipment',
+    hierarchy_look: 'appearance',
+    color_scheme: 'appearance',
+    goals_public: 'goals',
+    goals_hidden: 'goals',
+    structure: 'organization',
+
+    // Prop fields
+    material: 'physical',
+    function: 'identity',
+
+    // World fields
+    era: 'world_setting',
+    culture: 'world_setting',
+    technology_level: 'technology',
+    technology_items: 'technology',
+    biome: 'environment',
+    climate: 'environment',
+    mood: 'world_setting',
+    clothing_norms: 'appearance',
+    architecture_style: 'appearance',
+    color_palette: 'appearance',
+    lighting_style: 'appearance',
+    infrastructure: 'technology',
+    flora_desc: 'environment',
+    natural_mood: 'world_setting',
+  };
+
+  return categoryMap[fieldName] || 'general';
+}
+
+/**
+ * Calculate quality score for LLM inference result.
+ */
+function calculateLLMInferenceQuality(result: any): number {
+  let score = 0;
+  const maxScore = 100;
+
+  // Entity coverage (40 points)
+  const entityCount = Object.keys(result.enrichedEntities || {}).length;
+  score += Math.min(40, entityCount * 4);
+
+  // World context coverage (30 points)
+  const wc = result.worldContext || {};
+  const worldFields = Object.values(wc).filter(v => v && typeof v === 'string' && v.length > 0).length;
+  score += Math.min(30, worldFields * 5);
+
+  // Graph completeness (20 points)
+  if (result.graph) {
+    const edges = result.graph.edges?.length || 0;
+    const nodes = Object.keys(result.graph.nodes || {}).length;
+    score += Math.min(20, edges * 0.5 + nodes * 0.5);
+  }
+
+  // Scene parsing (10 points)
+  if (result.scenes && result.scenes.length > 0) {
+    score += Math.min(10, result.scenes.length);
+  }
+
+  return Math.min(maxScore, Math.round(score));
 }
