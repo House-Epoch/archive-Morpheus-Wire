@@ -753,8 +753,15 @@ export default function Chronograph({
 
   if (threads.length === 0 && viewMode === 'chart') {
     return (
-      <div className="flex items-center justify-center h-80 text-gray-500">
-        No chronograph data yet. Run the pipeline to generate threads.
+      <div className="flex flex-col items-center justify-center h-80 gap-3 text-center">
+        <span className="text-4xl">📜</span>
+        <p className="text-gray-400 text-sm font-medium">No narrative threads yet</p>
+        <p className="text-gray-600 text-xs max-w-xs">
+          Upload a source and run the pipeline to extract story structure, character arcs, and plot threads.
+        </p>
+        <p className="text-gray-700 text-[11px]">
+          Switch to Timeline view above to manually chart your story's events.
+        </p>
       </div>
     )
   }

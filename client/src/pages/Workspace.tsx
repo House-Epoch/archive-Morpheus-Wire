@@ -150,6 +150,14 @@ interface ScopeState {
   beatPoint?: ScopePoint   // selected GP2 beat
 }
 
+// Workflow route types — used by both Workspace and NewWorldEmptyState
+type WorkflowRoute = 'world-first' | 'chronograph-first' | 'direct-write' | 'board-first'
+const WORKFLOW_LABELS: Record<WorkflowRoute, { label: string; emoji: string; description: string }> = {
+  'world-first': { label: 'World-First', emoji: '🌱', description: 'Building world before writing' },
+  'chronograph-first': { label: 'Chronograph-First', emoji: '📜', description: 'Structuring narrative timeline first' },
+  'direct-write': { label: 'Direct-Write', emoji: '✍️', description: 'Writing script directly' },
+  'board-first': { label: 'Board-First', emoji: '🎨', description: 'Visual storyboarding first' },
+}
 
 export default function Workspace() {
   const { id } = useParams<{ id: string }>()
@@ -161,6 +169,17 @@ export default function Workspace() {
   const CENTER_TABS: CenterTab[] = ['chronograph', 'scripts', 'table-read', 'board']
   const WORLD_SUBTABS: WorldSubTab[] = ['world', 'characters', 'locations', 'factions', 'props', 'technology', 'events', 'flora', 'clocks']
 
+  // ── Workflow route detection ──────────────────────────────────────────────
+  function getCurrentWorkflow(): WorkflowRoute {
+    if (sidebarView === 'boards' || centerTab === 'board') return 'board-first'
+    if (sidebarView === 'writer' || centerTab === 'scripts') return 'direct-write'
+    if (sidebarView === 'world' && centerTab === 'chronograph') return 'chronograph-first'
+    return 'world-first'
+  }
+
+  const currentWorkflow = getCurrentWorkflow()
+  const workflow = WORKFLOW_LABELS[currentWorkflow]
+
   const readStorage = <T extends string>(key: string, valid: T[], fallback: T): T => {
     const v = sessionStorage.getItem(key) as T | null
     return v && valid.includes(v) ? v : fallback
@@ -170,7 +189,7 @@ export default function Workspace() {
     readStorage(`ws-${id}-sidebar`, SIDEBAR_VIEWS, 'world')
   )
   const [centerTab, setCenterTab] = useState<CenterTab>(() =>
-    readStorage(`ws-${id}-center`, CENTER_TABS, 'chronograph')
+    readStorage(`ws-${id}-center`, CENTER_TABS, 'scripts')
   )
   const [worldSubTab, setWorldSubTab] = useState<WorldSubTab>(() =>
     readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world')
@@ -180,7 +199,7 @@ export default function Workspace() {
   // Restore tabs when navigating between projects (id changes without remount)
   useEffect(() => {
     setSidebarView(readStorage(`ws-${id}-sidebar`, SIDEBAR_VIEWS, 'world'))
-    setCenterTab(readStorage(`ws-${id}-center`, CENTER_TABS, 'chronograph'))
+    setCenterTab(readStorage(`ws-${id}-center`, CENTER_TABS, 'scripts'))
     setWorldSubTab(readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world'))
   }, [id])
 
@@ -914,7 +933,13 @@ export default function Workspace() {
             <>
               {/* Center tabs */}
               <div className="flex items-center justify-between px-6 py-3 border-b border-[#1a1a1a] shrink-0">
-                <div className="flex items-center gap-6">
+                <div className="flex items-center gap-4">
+                  {/* Workflow route indicator */}
+                  <span className="text-xs text-gray-600 flex items-center gap-1.5 shrink-0" title={workflow.description}>
+                    <span>{workflow.emoji}</span>
+                    <span className="hidden sm:inline text-gray-500">{workflow.label}</span>
+                  </span>
+                  <span className="text-gray-700">|</span>
                   {centerTabs.map((t, i) => (
                     <div key={t.key} className="flex items-center gap-6">
                       {i > 0 && <span className="text-gray-700">|</span>}
@@ -933,7 +958,10 @@ export default function Workspace() {
                 </div>
                 <div className="flex items-center gap-2">
                   {centerTab !== 'board' && (
-                    <button className="flex items-center gap-2 px-5 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-medium text-white transition-colors">
+                    <button
+                      title="Add a new segment at the current scope level"
+                      className="flex items-center gap-2 px-5 py-2 bg-green-600 hover:bg-green-500 rounded-lg text-sm font-medium text-white transition-colors"
+                    >
                       <Plus className="w-4 h-4" />
                       Add Segment
                     </button>
@@ -1098,8 +1126,29 @@ export default function Workspace() {
 
               {/* Tab content — scrollable, for non-board tabs */}
               <div className={`flex-1 overflow-y-auto p-6 ${centerTab === 'board' || (centerTab === 'scripts' && (scope.level === 'scenes' || scope.level === 'beats' || scope.level === 'prose')) ? 'hidden' : ''}`}>
+                {/* New World / Start From Scratch — shown when no sources exist yet */}
+                {sources.length === 0 && (
+                  <NewWorldEmptyState
+                    currentWorkflow={currentWorkflow}
+                    onSelectWorkflow={(route) => {
+                      // Switch to the appropriate view for the selected workflow
+                      if (route === 'world-first') {
+                        setSidebarView('world')
+                      } else if (route === 'chronograph-first') {
+                        setSidebarView('world')
+                        setCenterTab('chronograph')
+                      } else if (route === 'direct-write') {
+                        setSidebarView('writer')
+                        setCenterTab('scripts')
+                      } else if (route === 'board-first') {
+                        setSidebarView('boards')
+                      }
+                    }}
+                  />
+                )}
+
                 {/* Level cp3 — Project overview */}
-                {centerTab === 'scripts' && scope.level === 'cp3' && (
+                {sources.length > 0 && centerTab === 'scripts' && scope.level === 'cp3' && (
                   <ProjectOverviewCard
                     projectName={projectName}
                     source={sources[0]}
@@ -1110,7 +1159,7 @@ export default function Workspace() {
                 )}
 
                 {/* Level cp2 — CP2 containers */}
-                {centerTab === 'scripts' && scope.level === 'cp2' && (
+                {sources.length > 0 && centerTab === 'scripts' && scope.level === 'cp2' && (
                   <ScopeGridView
                     points={scopePoints}
                     loading={loadingScopePoints}
@@ -1128,7 +1177,7 @@ export default function Workspace() {
                 )}
 
                 {/* Level cp1 — CP1 units within a CP2 */}
-                {centerTab === 'scripts' && scope.level === 'cp1' && (
+                {sources.length > 0 && centerTab === 'scripts' && scope.level === 'cp1' && (
                   <ScopeGridView
                     points={scopePoints}
                     loading={loadingScopePoints}
@@ -1146,7 +1195,7 @@ export default function Workspace() {
                 )}
 
                 {/* scenes, beats, and prose scope levels are handled by ScriptView above the scrollable div */}
-                {centerTab === 'chronograph' && (
+                {sources.length > 0 && centerTab === 'chronograph' && (
                   <div className="flex flex-col h-full">
                     {/* Sub-view toggle: Timeline vs Thread Matrix */}
                     <div className="flex items-center gap-1 px-4 py-1.5 border-b border-[#1a1a1a] bg-[#0e0e0e] shrink-0">
@@ -1336,7 +1385,7 @@ export default function Workspace() {
                     )}
                   </div>
                 )}
-                {centerTab === 'table-read' && (
+                {sources.length > 0 && centerTab === 'table-read' && (
                   <TableReadView sourceId={sources[0]?.id ?? null} />
                 )}
                 {/* Swimlanes moved into Chronograph as a view mode toggle */}
@@ -2899,6 +2948,193 @@ function WorldRightPanel({
   )
 }
 
+/* ════════════════════════════════════
+   New World Empty State — Start from scratch with a workflow route
+   Shown when sources.length === 0 in the center content area.
+   ════════════════════════════════════ */
+function NewWorldEmptyState({
+  currentWorkflow,
+  onSelectWorkflow,
+}: {
+  currentWorkflow: WorkflowRoute
+  onSelectWorkflow: (route: WorkflowRoute) => void
+}) {
+  const routes: { key: WorkflowRoute; emoji: string; title: string; description: string; accent: string }[] = [
+    {
+      key: 'world-first',
+      emoji: '🌱',
+      title: 'World-First',
+      description: 'Build your world bible — characters, locations, lore — before writing a single scene.',
+      accent: 'border-green-600 hover:border-green-500',
+    },
+    {
+      key: 'chronograph-first',
+      emoji: '📜',
+      title: 'Chronograph-First',
+      description: 'Map your narrative timeline and story structure first, then fill in the scenes.',
+      accent: 'border-yellow-600 hover:border-yellow-500',
+    },
+    {
+      key: 'direct-write',
+      emoji: '✍️',
+      title: 'Direct-Write',
+      description: 'Start writing script pages directly. Lucid Lines structures your prose as you go.',
+      accent: 'border-blue-600 hover:border-blue-500',
+    },
+    {
+      key: 'board-first',
+      emoji: '🎨',
+      title: 'Board-First',
+      description: 'Board your story visually with beat shots and scene cards before writing.',
+      accent: 'border-purple-600 hover:border-purple-500',
+    },
+  ]
+
+  return (
+    <div className="max-w-4xl mx-auto w-full py-8">
+      {/* Header */}
+      <div className="text-center mb-10">
+        <h2 className="text-2xl font-semibold text-white mb-2">Start Building Your World</h2>
+        <p className="text-gray-500 text-sm">
+          Choose a workflow to begin — or switch between them anytime.
+        </p>
+        {currentWorkflow && (
+          <div className="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#111] border border-[#2a2a2a] text-xs text-gray-400">
+            <span>Currently in</span>
+            <span className="text-white font-medium">
+              {WORKFLOW_LABELS[currentWorkflow]?.emoji} {WORKFLOW_LABELS[currentWorkflow]?.label}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Workflow route cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {routes.map((route) => {
+          const isActive = route.key === currentWorkflow
+          return (
+            <button
+              key={route.key}
+              onClick={() => onSelectWorkflow(route.key)}
+              className={`bg-[#111] border rounded-xl p-5 text-left transition-all group hover:scale-[1.02] hover:bg-[#141414] ${route.accent} ${isActive ? 'ring-1 ring-green-500/40' : 'border-[#2a2a2a]'}`}
+            >
+              <div className="flex items-start gap-3">
+                <span className="text-3xl shrink-0 mt-0.5">{route.emoji}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <h3 className="font-semibold text-white text-sm">{route.title}</h3>
+                    {isActive && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-green-600/20 text-green-400 border border-green-600/30">
+                        Current
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-500 leading-relaxed">{route.description}</p>
+                </div>
+                <ChevronRight className="w-4 h-4 text-gray-600 group-hover:text-gray-400 transition-colors shrink-0 mt-1" />
+              </div>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Bottom hint */}
+      <p className="text-center text-[11px] text-gray-700 mt-8">
+        You can also upload a source document in the World panel to get started
+      </p>
+    </div>
+  )
+}
+
+/* ════════════════════════════════════
+   World Level Detail — Technology / Events / Flora / Clocks tabs
+   ════════════════════════════════════ */
+function WorldLevelDetail({
+  worldSubTab,
+  worldContext,
+}: {
+  worldSubTab: WorldSubTab
+  worldContext: WorldContext | null
+}) {
+  const tabConfig: Record<string, { title: string; icon: string; fields: { key: string; label: string }[] }> = {
+    technology: {
+      title: 'Technology',
+      icon: '⚙️',
+      fields: [
+        { key: 'technologyLevel', label: 'Technology Level' },
+        { key: 'technologyItems', label: 'Key Technologies' },
+        { key: 'infrastructure', label: 'Infrastructure' },
+      ],
+    },
+    events: {
+      title: 'Events',
+      icon: '📅',
+      fields: [
+        { key: 'keyEvents', label: 'Key Events' },
+        { key: 'historicalEvents', label: 'Historical Events' },
+        { key: 'majorConflicts', label: 'Major Conflicts' },
+      ],
+    },
+    flora: {
+      title: 'Flora',
+      icon: '🌿',
+      fields: [
+        { key: 'floraDesc', label: 'Flora Description' },
+        { key: 'biome', label: 'Biome' },
+        { key: 'naturalMood', label: 'Natural Mood' },
+      ],
+    },
+    clocks: {
+      title: 'Clocks',
+      icon: '🕐',
+      fields: [
+        { key: 'temporalRules', label: 'Temporal Rules' },
+        { key: 'calendarSystem', label: 'Calendar System' },
+        { key: 'timePeriods', label: 'Time Periods' },
+      ],
+    },
+  }
+
+  const config = tabConfig[worldSubTab]
+  if (!config) return null
+
+  const hasAnyData = config.fields.some(
+    (f) => worldContext && (worldContext as any)[f.key]
+  )
+
+  if (!hasAnyData) {
+    return (
+      <div className="flex flex-col items-center justify-center py-24 text-center">
+        <span className="text-4xl mb-4">{config.icon}</span>
+        <h3 className="text-lg font-semibold text-white mb-2">{config.title}</h3>
+        <p className="text-gray-500 text-sm mb-1">No {config.title.toLowerCase()} data yet.</p>
+        <p className="text-gray-700 text-xs">Build your world to populate {config.title.toLowerCase()} details.</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="max-w-3xl mx-auto w-full space-y-6">
+      <div className="flex items-center gap-3 mb-2">
+        <span className="text-2xl">{config.icon}</span>
+        <h3 className="text-lg font-semibold text-white">{config.title}</h3>
+      </div>
+      <div className="space-y-4">
+        {config.fields.map((f) => {
+          const value = worldContext ? (worldContext as any)[f.key] : null
+          if (!value) return null
+          return (
+            <div key={f.key} className="bg-[#111] border border-[#2a2a2a] rounded-lg p-4">
+              <p className="text-xs text-green-600 font-mono uppercase tracking-widest mb-2">{f.label}</p>
+              <p className="text-sm text-gray-300 leading-relaxed">{value}</p>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function WorldView({
   entities,
   entityGroups,
@@ -2951,6 +3187,7 @@ function WorldView({
   onRegeneratePortraits: () => void
 }) {
   const isEntityTab = ENTITY_TABS.includes(worldSubTab)
+  const isWorldLevelTab = WORLD_LEVEL_TABS.includes(worldSubTab)
   // entity type key = tab name without trailing 's' (characters→character, etc.)
   const currentEntities = isEntityTab ? (entityGroups[worldSubTab.slice(0, -1)] || []) : []
 
@@ -2988,7 +3225,22 @@ function WorldView({
             </button>
           )
         })}
-        {/* Technology/Events/Flora/Clocks are now fields under the World sub-tab */}
+        <span className="text-gray-700 mx-1 shrink-0">|</span>
+        {/* World-level detail tabs */}
+        {WORLD_LEVEL_TABS.map((key) => {
+          const t = worldSubTabs.find((x) => x.key === key)!
+          return (
+            <button
+              key={key}
+              onClick={() => switchTab(key)}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors shrink-0 ${
+                worldSubTab === key ? 'bg-green-600 text-white' : 'text-gray-500 hover:text-white hover:bg-[#1a1a1a]'
+              }`}
+            >
+              {t.label}
+            </button>
+          )
+        })}
       </div>
 
       {/* ── Entity tag quick-select row (entity tabs only) ── */}
@@ -3034,7 +3286,13 @@ function WorldView({
           />
         )}
 
-        {/* Technology/Events/Flora/Clocks are now sections inside WorldEntityView */}
+        {/* Technology/Events/Flora/Clocks — dedicated tab views */}
+        {isWorldLevelTab && (
+          <WorldLevelDetail
+            worldSubTab={worldSubTab}
+            worldContext={worldContext}
+          />
+        )}
 
         {/* Entity tabs */}
         {isEntityTab && (
