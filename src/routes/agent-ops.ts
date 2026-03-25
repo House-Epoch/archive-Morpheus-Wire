@@ -206,6 +206,36 @@ export async function agentOpsRoutes(app: FastifyInstance): Promise<void> {
         case 'get_world':
           return await handleGetWorld(reply, params);
 
+        // ═══════════════════════════════════════════════════════════════
+        // ROUTE 3: Chronograph-First Operations
+        // ═══════════════════════════════════════════════════════════════
+
+        case 'create_thread':
+          return await handleCreateThread(reply, params);
+
+        case 'link_point_to_thread':
+          return await handleLinkPointToThread(reply, params);
+
+        case 'infer_from_points':
+          return await handleInferFromPoints(reply, params);
+
+        // ═══════════════════════════════════════════════════════════════
+        // ROUTE 4: Direct-Write Operations
+        // ═══════════════════════════════════════════════════════════════
+
+        case 'direct_write':
+          return await handleDirectWrite(reply, params);
+
+        case 'inline_entity_create':
+          return await handleInlineEntityCreate(reply, params);
+
+        // ═══════════════════════════════════════════════════════════════
+        // Field Audit
+        // ═══════════════════════════════════════════════════════════════
+
+        case 'audit_fields':
+          return await handleAuditFields(reply, params);
+
         case 'help':
           return reply.send({
             success: true,
@@ -463,14 +493,25 @@ async function handleCreateBeat(reply: any, params: Record<string, any>) {
 }
 
 async function handleCreateThread(reply: any, params: Record<string, any>) {
-  const { name, threadType, sourceId } = params;
+  const { projectId, name, threadType, sourceId } = params;
 
-  if (!sourceId || !name) {
-    return reply.status(400).send({ success: false, error: 'sourceId and name are required for threads' });
+  let threadSourceId = sourceId;
+  
+  // If projectId provided, get source from project
+  if (!threadSourceId && projectId) {
+    const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId)).limit(1);
+    if (projectSources.length === 0) {
+      return reply.status(400).send({ success: false, error: 'No source found for project.' });
+    }
+    threadSourceId = projectSources[0].id;
+  }
+
+  if (!threadSourceId || !name) {
+    return reply.status(400).send({ success: false, error: 'sourceId (or projectId) and name are required' });
   }
 
   const [thread] = await db.insert(narrativeThreads).values({
-    sourceId,
+    sourceId: threadSourceId,
     name,
     threadType: threadType || 'plot',
   }).returning();
@@ -502,144 +543,6 @@ async function handleUploadSource(reply: any, params: Record<string, any>) {
   });
 }
 
-async function handleGetChronograph(reply: any, params: Record<string, any>) {
-  const { projectId } = params;
-
-  if (!projectId) {
-    return reply.status(400).send({ success: false, error: 'projectId is required' });
-  }
-
-  // Get all sources for project
-  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
-  const sourceIds = projectSources.map(s => s.id);
-
-  // Get all points through sources
-  const projectPoints = sourceIds.length > 0 
-    ? await db.select().from(points).where(eq(points.sourceId, sourceIds[0]))
-    : [];
-
-  // Get all threads through sources
-  const projectThreads = sourceIds.length > 0
-    ? await db.select().from(narrativeThreads).where(eq(narrativeThreads.sourceId, sourceIds[0]))
-    : [];
-
-  return reply.send({
-    success: true,
-    data: {
-      chronograph: {
-        projectId,
-        sources: projectSources.map(s => ({ id: s.id, name: s.name, format: s.format })),
-        points: projectPoints.map(p => ({
-          id: p.id,
-          title: p.title,
-          pointType: p.pointType,
-          pointClass: p.pointClass,
-        })),
-        threads: projectThreads.map(t => ({
-          id: t.id,
-          name: t.name,
-          threadType: t.threadType,
-        })),
-        totalSources: projectSources.length,
-        totalPoints: projectPoints.length,
-        totalThreads: projectThreads.length,
-      },
-    },
-  });
-}
-
-async function execOperation(operation: string, params: Record<string, any>): Promise<any> {
-  // Helper for batch operations - returns raw data without HTTP wrapper
-  const op = operation.toLowerCase();
-  const { user } = await getOrCreateAgentUser();
-
-  switch (op) {
-    case 'create_project': {
-      if (!params.name) throw new Error('name is required');
-      const [project] = await db.insert(projects).values({
-        name: params.name,
-        description: params.description || '',
-        projectType: params.projectType || 'series',
-        userId: user.id,
-      }).returning();
-      return { project };
-    }
-
-    case 'list_projects': {
-      const allProjects = await db.select().from(projects).where(eq(projects.userId, user.id));
-      return { projects: allProjects, count: allProjects.length };
-    }
-
-    case 'get_project': {
-      if (!params.projectId) throw new Error('projectId is required');
-      const [project] = await db.select().from(projects).where(eq(projects.id, params.projectId)).limit(1);
-      return { project };
-    }
-
-    case 'create_entity': {
-      if (!params.projectId || !params.name) throw new Error('projectId and name are required');
-      const [entity] = await db.insert(entities).values({
-        projectId: params.projectId,
-        name: params.name,
-        entityType: params.entityType || 'character',
-      }).returning();
-      return { entity };
-    }
-
-    case 'list_entities': {
-      if (!params.projectId) throw new Error('projectId is required');
-      const allEntities = await db.select().from(entities).where(eq(entities.projectId, params.projectId));
-      return { entities: allEntities, count: allEntities.length };
-    }
-
-    case 'create_thread': {
-      if (!params.sourceId || !params.name) throw new Error('sourceId and name are required');
-      const [thread] = await db.insert(narrativeThreads).values({
-        sourceId: params.sourceId,
-        name: params.name,
-        threadType: params.threadType || 'plot',
-      }).returning();
-      return { thread };
-    }
-
-    case 'upload_source': {
-      if (!params.projectId || !params.content) throw new Error('projectId and content are required');
-      const [source] = await db.insert(sources).values({
-        projectId: params.projectId,
-        name: params.name || 'Untitled Source',
-        format: params.sourceType || 'screenplay',
-        rawText: params.content,
-        currentText: params.content,
-      }).returning();
-      return { source };
-    }
-
-    case 'get_chronograph': {
-      if (!params.projectId) throw new Error('projectId is required');
-      const projectSources = await db.select().from(sources).where(eq(sources.projectId, params.projectId));
-      const sourceIds = projectSources.map(s => s.id);
-      const projectPoints = sourceIds.length > 0 
-        ? await db.select().from(points).where(eq(points.sourceId, sourceIds[0]))
-        : [];
-      const projectThreads = sourceIds.length > 0
-        ? await db.select().from(narrativeThreads).where(eq(narrativeThreads.sourceId, sourceIds[0]))
-        : [];
-      return { sources: projectSources, points: projectPoints, threads: projectThreads, totalSources: projectSources.length, totalPoints: projectPoints.length, totalThreads: projectThreads.length };
-    }
-
-    case 'help': {
-      return { operations: ['create_project', 'list_projects', 'get_project', 'create_entity', 'list_entities', 'create_thread', 'upload_source', 'get_chronograph', 'help'] };
-    }
-
-    default:
-      throw new Error(`Unknown operation: ${operation}`);
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// ROUTE 1: World-First Handlers
-// World Details → Outline → Prose Writing
-// ═══════════════════════════════════════════════════════════════════════════════
 
 async function handleSetWorldDetails(reply: any, params: Record<string, any>) {
   const { projectId, era, culture, techLevel, biome, climate, mood, clothingNorms, architectureStyle, floraDesc } = params;
@@ -858,4 +761,368 @@ async function handleGetWorld(reply: any, params: Record<string, any>) {
       sourceId,
     },
   });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ROUTE 3: Chronograph-First Operations
+// Narrative Outlining → Point Placement → Inference
+// ═══════════════════════════════════════════════════════════════════════════════
+
+async function handleGetChronograph(reply: any, params: Record<string, any>) {
+  const { projectId } = params;
+
+  if (!projectId) {
+    return reply.status(400).send({ success: false, error: 'projectId is required' });
+  }
+
+  // Get all sources for project
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
+  const sourceIds = projectSources.map(s => s.id);
+
+  // Get all points through sources
+  let projectPoints: any[] = [];
+  if (sourceIds.length > 0) {
+    for (const sid of sourceIds) {
+      const pts = await db.select().from(points).where(eq(points.sourceId, sid));
+      projectPoints.push(...pts);
+    }
+  }
+
+  // Get all threads through sources
+  let projectThreads: any[] = [];
+  if (sourceIds.length > 0) {
+    for (const sid of sourceIds) {
+      const thrds = await db.select().from(narrativeThreads).where(eq(narrativeThreads.sourceId, sid));
+      projectThreads.push(...thrds);
+    }
+  }
+
+  // Get thread_point links
+  const { threadPoints } = await import('../db/schema.js');
+  const pointIds = projectPoints.map(p => p.id);
+  let threadLinks: any[] = [];
+  if (pointIds.length > 0) {
+    for (const tid of projectThreads.map(t => t.id)) {
+      const links = await db.select().from(threadPoints).where(eq(threadPoints.threadId, tid));
+      threadLinks.push(...links);
+    }
+  }
+
+  return reply.send({
+    success: true,
+    data: {
+      chronograph: {
+        projectId,
+        sources: projectSources.map(s => ({ id: s.id, name: s.name, format: s.format })),
+        points: projectPoints.map(p => ({
+          id: p.id,
+          title: p.title,
+          pointType: p.pointType,
+          pointClass: p.pointClass,
+          prose: p.prose?.substring(0, 100),
+          tension: 50, // Default
+        })),
+        threads: projectThreads.map(t => ({
+          id: t.id,
+          name: t.name,
+          threadType: t.threadType,
+        })),
+        threadPointLinks: threadLinks,
+        stats: {
+          totalSources: projectSources.length,
+          totalPoints: projectPoints.length,
+          totalThreads: projectThreads.length,
+          totalLinks: threadLinks.length,
+        },
+      },
+    },
+  });
+}
+
+async function handleInferFromPoints(reply: any, params: Record<string, any>) {
+  const { projectId } = params;
+
+  if (!projectId) {
+    return reply.status(400).send({ success: false, error: 'projectId is required' });
+  }
+
+  // Get all points with prose for the project
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId)).limit(1);
+  if (projectSources.length === 0) {
+    return reply.status(404).send({ success: false, error: 'No source found' });
+  }
+
+  const projectPoints = await db.select().from(points).where(eq(points.sourceId, projectSources[0].id));
+
+  // Extract entities from prose content
+  const entityMap = new Map<string, any>();
+  const locationMap = new Map<string, any>();
+
+  for (const point of projectPoints) {
+    if (point.prose && point.prose.length > 0) {
+      // Simple extraction - in real impl would use LLM
+      const lines = point.prose.split('\n');
+      for (const line of lines) {
+        // Extract dialogue
+        const dialogueMatch = line.match(/^([A-Z\s]+)\s*\(([^)]+)\)\s*[-:]\s*(.+)/);
+        if (dialogueMatch) {
+          const [, character, emotion, text] = dialogueMatch;
+          const charName = character.trim();
+          if (charName && !entityMap.has(charName)) {
+            entityMap.set(charName, {
+              name: charName,
+              entityType: 'character',
+              description: `${emotion}: ${text.substring(0, 50)}...`,
+            });
+          }
+        }
+        // Extract locations (INT./EXT. lines)
+        const locationMatch = line.match(/^(INT\.|EXT\.|INT\/EXT\.)\s+(.+?)\s*[-–]\s*(.+)/);
+        if (locationMatch) {
+          const [, type, location, time] = locationMatch;
+          const locName = location.trim();
+          if (!locationMap.has(locName)) {
+            locationMap.set(locName, {
+              name: locName,
+              entityType: 'location',
+              description: `${type} ${time}`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return reply.send({
+    success: true,
+    data: {
+      inferred: {
+        characters: Array.from(entityMap.values()),
+        locations: Array.from(locationMap.values()),
+        totalPointsWithProse: projectPoints.filter(p => p.prose).length,
+      },
+      message: 'Inference complete. Use create_entity to save these.',
+    },
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ROUTE 4: Direct-Write Operations
+// Prose Writing → Inline Element Creation
+// ═══════════════════════════════════════════════════════════════════════════════
+
+async function handleDirectWrite(reply: any, params: Record<string, any>) {
+  const { pointId, prose } = params;
+
+  if (!pointId || !prose) {
+    return reply.status(400).send({ success: false, error: 'pointId and prose are required' });
+  }
+
+  // Update point with prose
+  const [updatedPoint] = await db.update(points)
+    .set({ prose, updatedAt: new Date() })
+    .where(eq(points.id, pointId))
+    .returning();
+
+  // Inline entity extraction from prose
+  const extractedEntities = extractInlineEntities(prose);
+
+  return reply.send({
+    success: true,
+    data: {
+      point: {
+        id: updatedPoint.id,
+        title: updatedPoint.title,
+        prose: updatedPoint.prose,
+      },
+      extractedEntities,
+      message: 'Prose written. Extracted entities shown (not saved).',
+    },
+  });
+}
+
+async function handleInlineEntityCreate(reply: any, params: Record<string, any>) {
+  const { projectId, name, entityType, description, context } = params;
+
+  if (!projectId || !name) {
+    return reply.status(400).send({ success: false, error: 'projectId and name are required' });
+  }
+
+  // Get first source for project
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId)).limit(1);
+  if (projectSources.length === 0) {
+    return reply.status(400).send({ success: false, error: 'No source found for project.' });
+  }
+  const sourceId = projectSources[0].id;
+
+  const [entity] = await db.insert(entities).values({
+    projectId,
+    sourceId,
+    name,
+    entityType: entityType || 'character',
+    description: description || '',
+    backstory: context || '',
+  }).returning();
+
+  return reply.send({
+    success: true,
+    data: { entity: { id: entity.id, name: entity.name, entityType: entity.entityType, description: entity.description } },
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Field Audit & Quality Evaluation
+// ═══════════════════════════════════════════════════════════════════════════════
+
+async function handleAuditFields(reply: any, params: Record<string, any>) {
+  const { projectId } = params;
+
+  if (!projectId) {
+    return reply.status(400).send({ success: false, error: 'projectId is required' });
+  }
+
+  const projectSources = await db.select().from(sources).where(eq(sources.projectId, projectId));
+  const sourceIds = projectSources.map(s => s.id);
+
+  // Get all related data
+  const projectEntities = sourceIds.length > 0 
+    ? await db.select().from(entities).where(eq(entities.projectId, projectId))
+    : [];
+
+  let projectPoints: any[] = [];
+  for (const sid of sourceIds) {
+    const pts = await db.select().from(points).where(eq(points.sourceId, sid));
+    projectPoints.push(...pts);
+  }
+
+  let projectThreads: any[] = [];
+  for (const sid of sourceIds) {
+    const thrds = await db.select().from(narrativeThreads).where(eq(narrativeThreads.sourceId, sid));
+    projectThreads.push(...thrds);
+  }
+
+  const [worldCtx] = sourceIds.length > 0 
+    ? await db.select().from((await import('../db/schema.js')).worldContext).where(eq((await import('../db/schema.js')).worldContext.sourceId, sourceIds[0])).limit(1)
+    : [null];
+
+  // Evaluate field population
+  const audit = {
+    project: {
+      id: projectId,
+      fieldCount: 5,
+      populated: { id: true, name: true, projectType: true, description: true, status: true },
+    },
+    sources: {
+      count: projectSources.length,
+      totalFields: 8,
+      populated: projectSources.length > 0 ? {
+        id: true,
+        projectId: true,
+        name: !!projectSources[0].name,
+        format: !!projectSources[0].format,
+        rawText: !!projectSources[0].rawText,
+        currentText: !!projectSources[0].currentText,
+      } : {},
+    },
+    entities: {
+      count: projectEntities.length,
+      totalFields: 22,
+      populatedFields: projectEntities.length > 0 ? countPopulatedFields(projectEntities[0]) : 0,
+      sample: projectEntities[0] || null,
+    },
+    points: {
+      count: projectPoints.length,
+      totalFields: 30,
+      populatedFields: projectPoints.length > 0 ? countPopulatedFields(projectPoints[0]) : 0,
+      sample: projectPoints[0] ? {
+        id: projectPoints[0].id,
+        title: projectPoints[0].title,
+        pointType: projectPoints[0].pointType,
+        pointClass: projectPoints[0].pointClass,
+        prose: !!projectPoints[0].prose,
+        summary: !!projectPoints[0].summary,
+        breadcrumb: !!projectPoints[0].breadcrumb,
+      } : null,
+    },
+    threads: {
+      count: projectThreads.length,
+      totalFields: 8,
+      populatedFields: projectThreads.length > 0 ? countPopulatedFields(projectThreads[0]) : 0,
+    },
+    worldContext: {
+      count: worldCtx ? 1 : 0,
+      totalFields: 18,
+      populatedFields: worldCtx ? countPopulatedFields(worldCtx) : 0,
+      sample: worldCtx,
+    },
+    qualityScore: calculateQualityScore(projectEntities, projectPoints, worldCtx),
+  };
+
+  return reply.send({ success: true, data: { audit } });
+}
+
+// Helper functions
+function extractInlineEntities(prose: string): any[] {
+  const entities: any[] = [];
+  const lines = prose.split('\n');
+
+  for (const line of lines) {
+    // Character dialogue
+    const dialogueMatch = line.match(/^([A-Z][A-Z\s]+)\s*\(([^)]+)\)\s*[-:]\s*(.+)/);
+    if (dialogueMatch) {
+      const [, character, emotion, text] = dialogueMatch;
+      entities.push({
+        type: 'character',
+        name: character.trim(),
+        detailType: 'speaker',
+        context: `${emotion}: ${text.substring(0, 80)}...`,
+      });
+    }
+
+    // Location headers
+    const locationMatch = line.match(/^(INT\.|EXT\.|INT\/EXT\.)\s+(.+?)\s*[-–]\s*(.+)/);
+    if (locationMatch) {
+      const [, type, location, time] = locationMatch;
+      entities.push({
+        type: 'location',
+        name: location.trim(),
+        detailType: type.replace('.', '').toLowerCase(),
+        context: time.trim(),
+      });
+    }
+  }
+
+  return entities;
+}
+
+function countPopulatedFields(obj: any): number {
+  if (!obj) return 0;
+  return Object.values(obj).filter(v => v !== null && v !== undefined && v !== '').length;
+}
+
+function calculateQualityScore(entities: any[], points: any[], worldCtx: any): number {
+  let score = 0;
+  let maxScore = 100;
+
+  // World context coverage (25 points max)
+  if (worldCtx) {
+    const wcFields = countPopulatedFields(worldCtx);
+    score += Math.min(25, (wcFields / 18) * 25);
+  }
+
+  // Entity richness (25 points max)
+  if (entities.length > 0) {
+    const avgEntityFields = entities.reduce((sum, e) => sum + countPopulatedFields(e), 0) / entities.length;
+    score += Math.min(25, (avgEntityFields / 22) * 25);
+  }
+
+  // Point structure (25 points max)
+  const structuredPoints = points.filter(p => p.pointType && p.pointClass);
+  score += (structuredPoints.length / Math.max(points.length, 1)) * 25;
+
+  // Prose coverage (25 points max)
+  const pointsWithProse = points.filter(p => p.prose && p.prose.length > 50);
+  score += (pointsWithProse.length / Math.max(points.length, 1)) * 25;
+
+  return Math.round(score);
 }
