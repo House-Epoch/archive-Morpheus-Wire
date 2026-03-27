@@ -52,7 +52,7 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
   }>('/projects/:projectId/outline-blocks', async (request, reply) => {
     const { projectId } = request.params;
     const { threadId, targetPointId } = request.query;
-    const userId = (request as any).userId as string;
+    const userId = request.jwtUser.id;
 
     try {
       const sourceId = await getSourceIdForProject(projectId, userId);
@@ -119,13 +119,14 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
       threadId: string;
       targetPointId: string;
       sortOrder?: number;
+      tensionTarget?: number;
     };
   }>('/projects/:projectId/outline-blocks', async (request, reply) => {
     const { projectId } = request.params;
-    const { blockText, threadId, targetPointId, sortOrder } = request.body;
-    const userId = (request as any).userId as string;
+    const { blockText, threadId, targetPointId, sortOrder, tensionTarget } = request.body;
+    const userId = request.jwtUser.id;
 
-    if (!blockText || !threadId || !targetPointId) {
+    if (blockText === undefined || !threadId || !targetPointId) {
       return reply.status(400).send({
         success: false,
         error: 'Missing required fields: blockText, threadId, targetPointId',
@@ -162,6 +163,7 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
         targetPointId,
         blockText,
         sortOrder: finalSortOrder,
+        tensionTarget,
         sourceId,
       }).returning();
 
@@ -183,7 +185,8 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
       blockText: string;
       targetPointId: string;
       sortOrder: number;
-      status: 'outline' | 'committed' | 'stale';
+      status: 'outline' | 'committed' | 'stale' | 'suggested';
+      tensionTarget: number;
     }>;
   }>('/outline-blocks/:id', async (request, reply) => {
     const { id } = request.params;
@@ -246,16 +249,17 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
     Params: { id: string };
     Body: {
       targetPointId: string;
-      sortOrder: number;
+      sortOrder?: number;
+      tensionTarget?: number;
     };
   }>('/outline-blocks/:id/move', async (request, reply) => {
     const { id } = request.params;
-    const { targetPointId, sortOrder } = request.body;
+    const { targetPointId, sortOrder, tensionTarget } = request.body;
 
-    if (!targetPointId || sortOrder === undefined) {
+    if (!targetPointId) {
       return reply.status(400).send({
         success: false,
-        error: 'Missing required fields: targetPointId, sortOrder',
+        error: 'Missing required field: targetPointId',
       });
     }
 
@@ -273,13 +277,35 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
 
       const oldTargetPointId = existing.targetPointId;
       const oldThreadId = existing.threadId;
+      let finalSortOrder = sortOrder;
+
+      if (finalSortOrder === undefined) {
+        if (targetPointId === oldTargetPointId) {
+          finalSortOrder = existing.sortOrder;
+        } else {
+          const destinationSiblings = await db
+            .select({ sortOrder: outlineBlocks.sortOrder })
+            .from(outlineBlocks)
+            .where(
+              and(
+                eq(outlineBlocks.threadId, oldThreadId),
+                eq(outlineBlocks.targetPointId, targetPointId),
+              ),
+            )
+            .orderBy(asc(outlineBlocks.sortOrder));
+
+          const lastSibling = destinationSiblings.at(-1);
+          finalSortOrder = lastSibling ? lastSibling.sortOrder + 1 : 0;
+        }
+      }
 
       // Move block to new cell
       const [moved] = await db
         .update(outlineBlocks)
         .set({
           targetPointId,
-          sortOrder,
+          sortOrder: finalSortOrder,
+          tensionTarget,
           updatedAt: new Date(),
         })
         .where(eq(outlineBlocks.id, id))
@@ -298,10 +324,12 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
         .orderBy(asc(outlineBlocks.sortOrder));
 
       for (let i = 0; i < oldSiblings.length; i++) {
+        const sibling = oldSiblings[i];
+        if (!sibling) continue;
         await db
           .update(outlineBlocks)
           .set({ sortOrder: i, updatedAt: new Date() })
-          .where(eq(outlineBlocks.id, oldSiblings[i].id));
+          .where(eq(outlineBlocks.id, sibling.id));
       }
 
       // Reindex siblings in the NEW cell (incorporate moved block)
@@ -317,10 +345,12 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
         .orderBy(asc(outlineBlocks.sortOrder));
 
       for (let i = 0; i < newSiblings.length; i++) {
+        const sibling = newSiblings[i];
+        if (!sibling) continue;
         await db
           .update(outlineBlocks)
           .set({ sortOrder: i, updatedAt: new Date() })
-          .where(eq(outlineBlocks.id, newSiblings[i].id));
+          .where(eq(outlineBlocks.id, sibling.id));
       }
 
       return reply.send({ success: true, data: moved });

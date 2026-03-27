@@ -46,6 +46,10 @@ export interface TensionGraphProps {
   onNodeDrag: (blockId: string, newTension: number, newColumnId: string) => void;
   onNodeCreate: (threadId: string, columnId: string, tension: number) => void;
   onNodeExecute: (blockId: string, engine: 'grok' | 'opus') => void;
+  onAcceptSuggested?: (blockId: string) => void;
+  onDismissSuggested?: (blockId: string, projectionResultId?: string | null) => void;
+  onRunProjection?: () => void;
+  projectionBusy?: boolean;
   activeThreads: Set<string>;
   onThreadToggle: (threadId: string) => void;
   breadcrumbPath: BreadcrumbSegment[];
@@ -113,6 +117,10 @@ export default function TensionGraph({
   onNodeDrag,
   onNodeCreate,
   onNodeExecute,
+  onAcceptSuggested,
+  onDismissSuggested,
+  onRunProjection,
+  projectionBusy = false,
   activeThreads,
   onThreadToggle,
   breadcrumbPath,
@@ -232,25 +240,37 @@ export default function TensionGraph({
   return (
     <div className="flex flex-col h-full bg-[#0a0a0a]">
       {/* Breadcrumb bar */}
-      <div className="flex items-center gap-1 px-4 py-2 border-b border-[#1a1a1a] bg-[#0e0e0e]">
-        <Activity className="w-4 h-4 text-green-500 mr-2" />
-        <span className="text-sm font-medium text-gray-300 mr-3">Tension Graph</span>
+      <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-[#1a1a1a] bg-[#0e0e0e]">
+        <div className="flex items-center gap-1 min-w-0">
+          <Activity className="w-4 h-4 text-green-500 mr-2" />
+          <span className="text-sm font-medium text-gray-300 mr-3">Chronograph</span>
 
-        {breadcrumbPath.map((segment, i) => (
-          <React.Fragment key={segment.id}>
-            {i > 0 && <ChevronRight className="w-3 h-3 text-gray-600 mx-0.5" />}
-            <button
-              onClick={() => onBreadcrumbClick(segment)}
-              className={`text-xs px-1.5 py-0.5 rounded transition-colors ${
-                i === breadcrumbPath.length - 1
-                  ? 'text-gray-200 bg-[#1a1a1a]'
-                  : 'text-gray-500 hover:text-gray-300 hover:bg-[#151515]'
-              }`}
-            >
-              {segment.label}
-            </button>
-          </React.Fragment>
-        ))}
+          {breadcrumbPath.map((segment, i) => (
+            <React.Fragment key={segment.id}>
+              {i > 0 && <ChevronRight className="w-3 h-3 text-gray-600 mx-0.5" />}
+              <button
+                onClick={() => onBreadcrumbClick(segment)}
+                className={`text-xs px-1.5 py-0.5 rounded transition-colors ${
+                  i === breadcrumbPath.length - 1
+                    ? 'text-gray-200 bg-[#1a1a1a]'
+                    : 'text-gray-500 hover:text-gray-300 hover:bg-[#151515]'
+                }`}
+              >
+                {segment.label}
+              </button>
+            </React.Fragment>
+          ))}
+        </div>
+
+        {onRunProjection && (
+          <button
+            onClick={onRunProjection}
+            disabled={projectionBusy}
+            className="px-3 py-1.5 text-xs font-medium rounded-md border border-green-500/20 text-green-400 bg-green-500/10 hover:bg-green-500/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {projectionBusy ? 'Projecting...' : 'Run Projection'}
+          </button>
+        )}
       </div>
 
       {/* Main body: graph + thread filter */}
@@ -469,6 +489,8 @@ export default function TensionGraph({
           onBlockTextChange={onBlockTextChange ?? (() => {})}
           onExecute={onNodeExecute}
           onWriteManually={onWriteManually ?? (() => {})}
+          onAcceptSuggested={onAcceptSuggested}
+          onDismissSuggested={onDismissSuggested}
           onClose={handleCloseDetails}
         />
       )}

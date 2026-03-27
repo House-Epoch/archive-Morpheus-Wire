@@ -556,7 +556,7 @@ export interface ChronoPoint {
 }
 
 export interface ChronoThread {
-  threadId?: string
+  threadId: string
   name: string
   color: string
   threadType?: string
@@ -1294,7 +1294,10 @@ export interface OutlineBlock {
   threadId: string
   targetPointId: string
   sortOrder: number
-  status: 'outline' | 'committed' | 'stale'
+  status: 'outline' | 'committed' | 'stale' | 'suggested'
+  tensionTarget: number
+  committedSceneId?: string | null
+  projectionResultId?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -1312,6 +1315,7 @@ export function createOutlineBlock(projectId: string, data: {
   threadId: string
   targetPointId: string
   sortOrder?: number
+  tensionTarget?: number
 }) {
   return request<OutlineBlock>(`/projects/${projectId}/outline-blocks`, {
     method: 'POST',
@@ -1323,7 +1327,8 @@ export function updateOutlineBlock(blockId: string, data: Partial<{
   blockText: string
   targetPointId: string
   sortOrder: number
-  status: 'outline' | 'committed' | 'stale'
+  status: 'outline' | 'committed' | 'stale' | 'suggested'
+  tensionTarget: number
 }>) {
   return request<OutlineBlock>(`/outline-blocks/${blockId}`, {
     method: 'PUT',
@@ -1335,10 +1340,14 @@ export function deleteOutlineBlock(blockId: string) {
   return request<void>(`/outline-blocks/${blockId}`, { method: 'DELETE' })
 }
 
-export function moveOutlineBlock(blockId: string, targetPointId: string, sortOrder?: number) {
+export function moveOutlineBlock(blockId: string, data: {
+  targetPointId: string
+  sortOrder?: number
+  tensionTarget?: number
+}) {
   return request<OutlineBlock>(`/outline-blocks/${blockId}/move`, {
     method: 'PUT',
-    body: JSON.stringify({ targetPointId, sortOrder }),
+    body: JSON.stringify(data),
   })
 }
 

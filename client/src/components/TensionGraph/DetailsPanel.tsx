@@ -16,6 +16,8 @@ interface DetailsPanelProps {
   onBlockTextChange: (blockId: string, text: string) => void;
   onExecute: (blockId: string, engine: 'grok' | 'opus') => void;
   onWriteManually: (blockId: string) => void;
+  onAcceptSuggested?: (blockId: string) => void;
+  onDismissSuggested?: (blockId: string, projectionResultId?: string | null) => void;
   onClose: () => void;
 }
 
@@ -32,6 +34,8 @@ export default function DetailsPanel({
   onBlockTextChange,
   onExecute,
   onWriteManually,
+  onAcceptSuggested,
+  onDismissSuggested,
   onClose,
 }: DetailsPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -50,7 +54,8 @@ export default function DetailsPanel({
   }, [block.id, onBlockTextChange]);
 
   const statusInfo = STATUS_LABEL[block.status] ?? STATUS_LABEL.outline;
-  const isOutline = block.status === 'outline' || block.status === 'suggested';
+  const isOutline = block.status === 'outline';
+  const isSuggested = block.status === 'suggested';
 
   return (
     <div className="border-t border-[#1a1a1a] bg-[#0e0e0e] flex flex-col">
@@ -130,6 +135,23 @@ export default function DetailsPanel({
             >
               <Pencil className="w-3.5 h-3.5" />
               Write Manually
+            </button>
+          </>
+        )}
+
+        {isSuggested && (
+          <>
+            <button
+              onClick={() => onAcceptSuggested?.(block.id)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-green-400 bg-green-500/10 border border-green-500/20 rounded-md hover:bg-green-500/20 transition-colors"
+            >
+              Accept Suggestion
+            </button>
+            <button
+              onClick={() => onDismissSuggested?.(block.id, block.projectionResultId)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-400 bg-gray-500/10 border border-gray-500/20 rounded-md hover:bg-gray-500/20 transition-colors"
+            >
+              Dismiss
             </button>
           </>
         )}

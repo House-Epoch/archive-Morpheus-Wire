@@ -99,6 +99,9 @@ import {
   updateOutlineBlock,
   moveOutlineBlock,
   executeOutlineBlock,
+  runProjection,
+  acceptProjection,
+  dismissProjection,
 } from '../lib/api'
 import {
   BarChart,
@@ -109,7 +112,6 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from 'recharts'
-import Chronograph from '../components/Chronograph'
 import WorkspaceHeader from '../components/WorkspaceHeader'
 import TensionGraph from '../components/TensionGraph'
 import type { TensionBlock } from '../components/TensionGraph/TensionNode'
@@ -252,13 +254,10 @@ export default function Workspace() {
 
   // Outline blocks state (for ThreadMatrix)
   const [outlineBlocks, setOutlineBlocks] = useState<OutlineBlock[]>([])
-  // Sub-view toggle inside chronograph tab: 'timeline' = Chronograph, 'tension' = TensionGraph
-  const [chronoSubView, setChronoSubView] = useState<'timeline' | 'tension'>('tension')
+  const [projectionBusy, setProjectionBusy] = useState(false)
 
   // Chronograph state (lifted from component so sidebar can share it)
   const [activeThread, setActiveThread] = useState<string | null>(null)
-  const [playhead, setPlayhead] = useState(1)
-  const [hoveredPosition, setHoveredPosition] = useState<number | null>(null)
   const [chronoPointSummary, setChronoPointSummary] = useState<{ title: string; summary: string } | null>(null)
 
   // Unified selection state — shared between Chronograph and right-sidebar panels
@@ -272,6 +271,7 @@ export default function Workspace() {
 
   // ScriptView ref for imperative access (e.g., force-save on Cmd+S)
   const scriptViewRef = useRef<ScriptViewRef>(null)
+  const outlineSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
   // ── Keyboard shortcuts ──────────────────────────────────────────────────────
   useKeyboardShortcuts([
@@ -309,6 +309,12 @@ export default function Workspace() {
     loadProject()
     loadSources()
   }, [id])
+
+  useEffect(() => {
+    return () => {
+      Object.values(outlineSaveTimersRef.current).forEach(clearTimeout)
+    }
+  }, [])
 
   // Reload scope grid points when scope level/selection changes
   useEffect(() => {
@@ -688,6 +694,69 @@ export default function Workspace() {
       setOutlineBlocks(blocks)
     } catch {
       setOutlineBlocks([])
+    }
+  }
+
+  function queueOutlineBlockTextSave(blockId: string, blockText: string) {
+    setOutlineBlocks((prev) =>
+      prev.map((block) => (
+        block.id === blockId
+          ? { ...block, blockText }
+          : block
+      )),
+    )
+
+    const existingTimer = outlineSaveTimersRef.current[blockId]
+    if (existingTimer) clearTimeout(existingTimer)
+
+    outlineSaveTimersRef.current[blockId] = setTimeout(async () => {
+      try {
+        await updateOutlineBlock(blockId, { blockText })
+      } catch (err) {
+        console.error('Failed to save outline block text:', err)
+      } finally {
+        delete outlineSaveTimersRef.current[blockId]
+      }
+    }, 300)
+  }
+
+  async function handleRunProjection() {
+    const sourceId = sources[0]?.id
+    if (!sourceId) return
+
+    setProjectionBusy(true)
+    try {
+      const result = await runProjection(sourceId)
+      await loadOutlineBlocks()
+      addToast(
+        `${result.seeding.seededCount} suggested block${result.seeding.seededCount === 1 ? '' : 's'} seeded into the Chronograph.`,
+        'success',
+      )
+    } catch (err) {
+      console.error('Projection run failed:', err)
+      addToast(err instanceof Error ? err.message : 'Failed to run projection.', 'error')
+    } finally {
+      setProjectionBusy(false)
+    }
+  }
+
+  async function handleAcceptSuggestedBlock(blockId: string) {
+    try {
+      await acceptProjection(blockId)
+      await loadOutlineBlocks()
+    } catch (err) {
+      console.error('Accept suggested block failed:', err)
+    }
+  }
+
+  async function handleDismissSuggestedBlock(_blockId: string, projectionResultId?: string | null) {
+    if (!projectionResultId) return
+
+    try {
+      await dismissProjection(projectionResultId)
+      await loadOutlineBlocks()
+    } catch (err) {
+      console.error('Dismiss suggested block failed:', err)
     }
   }
 
@@ -1197,192 +1266,66 @@ export default function Workspace() {
                 {/* scenes, beats, and prose scope levels are handled by ScriptView above the scrollable div */}
                 {sources.length > 0 && centerTab === 'chronograph' && (
                   <div className="flex flex-col h-full">
-                    {/* Sub-view toggle: Timeline vs Thread Matrix */}
-                    <div className="flex items-center gap-1 px-4 py-1.5 border-b border-[#1a1a1a] bg-[#0e0e0e] shrink-0">
-                      <button
-                        onClick={() => setChronoSubView('timeline')}
-                        className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors ${
-                          chronoSubView === 'timeline'
-                            ? 'bg-[#1a1a1a] text-white'
-                            : 'text-gray-500 hover:text-gray-300'
-                        }`}
-                      >
-                        Timeline
-                      </button>
-                      <button
-                        onClick={() => setChronoSubView('tension')}
-                        className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors ${
-                          chronoSubView === 'tension'
-                            ? 'bg-[#1a1a1a] text-white'
-                            : 'text-gray-500 hover:text-gray-300'
-                        }`}
-                      >
-                        Tension Graph
-                      </button>
-                    </div>
-
-                    {/* Timeline (legacy Chronograph) */}
-                    {chronoSubView === 'timeline' && (
-                      <Chronograph
-                        threads={threads}
-                        cp2Containers={cp2Containers}
-                        scopePath={scopePath}
-                        scopeLevel="beat"
-                        activeThread={activeThread}
-                        onActiveThreadChange={(name) => setActiveThread(name === activeThread ? null : name)}
-                        playhead={playhead}
-                        onPlayheadChange={setPlayhead}
-                        onPointHover={setHoveredPosition}
-                        pointSummary={chronoPointSummary}
-                        sourceId={sources[0]?.id}
-                        projectType={projectType}
-                        labels={labels}
-                        onDrillDown={(pos) => {
-                          // Find the point at this position across all threads by pointId
-                          let resolvedPointId: string | undefined
-                          for (const thread of threads) {
-                            const match = thread.data.find((p) => p.position === pos)
-                            if (match?.pointId) { resolvedPointId = match.pointId; break }
-                          }
-                          if (resolvedPointId) {
-                            const pid = resolvedPointId
-                            getPointDetail(pid)
-                              .then((pt) => {
-                                setChronoPointSummary({
-                                  title: pt.title ?? `Point ${pos}`,
-                                  summary: pt.summary ?? '',
-                                })
-                                // If this is a GP1 scene, resolve its CP1 parent and drill into ScriptView
-                                if (pt.pointClass === 'grain' && pt.grainLevel === 1 && pt.parentId) {
-                                  getPointDetail(pt.parentId).then((cp1Pt) => {
-                                    setScope((prev) => ({
-                                      ...prev,
-                                      level: 'scenes',
-                                      cp1Point: {
-                                        id: cp1Pt.id,
-                                        title: cp1Pt.title ?? null,
-                                        summary: cp1Pt.summary ?? null,
-                                        prose: cp1Pt.prose ?? null,
-                                        ordinal: cp1Pt.ordinal ?? null,
-                                        coarseLevel: cp1Pt.coarseLevel ?? null,
-                                        grainLevel: cp1Pt.grainLevel ?? null,
-                                        parentId: cp1Pt.parentId ?? null,
-                                        pointClass: cp1Pt.pointClass,
-                                        pointType: cp1Pt.pointType ?? null,
-                                        breadcrumb: cp1Pt.breadcrumb ?? null,
-                                      },
-                                    }))
-                                    setCenterTab('scripts')
-                                  }).catch(() => {})
-                                }
-                              })
-                              .catch(() => setChronoPointSummary(null))
-                            setActiveSelection({ type: 'point', pointId: pid, position: pos })
-                            setActiveEntityContext(null)
-                            getPointContext(pid)
-                              .then(setActivePointContext)
-                              .catch(() => setActivePointContext(null))
-                            return
-                          }
-                          // Fallback: fetch by grain level inferred from position type
-                          const sourceId = sources[0]?.id
-                          if (!sourceId) return
-                          const grainLevel = Number.isInteger(pos) ? 1 : 2
-                          getPointsByScope(sourceId, 'grain', grainLevel).then((pts) => {
-                            const match = pts.find((p) => p.ordinal === pos)
-                            if (match) {
-                              setChronoPointSummary({
-                                title: match.title ?? `Point ${pos}`,
-                                summary: match.summary ?? '',
-                              })
-                              setActiveSelection({ type: 'point', pointId: match.id, position: pos })
-                              setActiveEntityContext(null)
-                              getPointContext(match.id)
-                                .then(setActivePointContext)
-                                .catch(() => setActivePointContext(null))
-                              // If this is a GP1 scene, resolve its CP1 parent and drill into ScriptView
-                              if (match.grainLevel === 1 && match.parentId) {
-                                getPointDetail(match.parentId).then((cp1Pt) => {
-                                  setScope((prev) => ({
-                                    ...prev,
-                                    level: 'scenes',
-                                    cp1Point: {
-                                      id: cp1Pt.id,
-                                      title: cp1Pt.title ?? null,
-                                      summary: cp1Pt.summary ?? null,
-                                      prose: cp1Pt.prose ?? null,
-                                      ordinal: cp1Pt.ordinal ?? null,
-                                      coarseLevel: cp1Pt.coarseLevel ?? null,
-                                      grainLevel: cp1Pt.grainLevel ?? null,
-                                      parentId: cp1Pt.parentId ?? null,
-                                      pointClass: cp1Pt.pointClass,
-                                      pointType: cp1Pt.pointType ?? null,
-                                      breadcrumb: cp1Pt.breadcrumb ?? null,
-                                    },
-                                  }))
-                                  setCenterTab('scripts')
-                                }).catch(() => {})
-                              }
-                            } else {
-                              setChronoPointSummary(null)
-                            }
-                          }).catch(() => setChronoPointSummary(null))
-                        }}
-                      />
-                    )}
-
-                    {/* Tension Graph (SVG-based narrative tension visualization) */}
-                    {chronoSubView === 'tension' && (
-                      <TensionGraph
-                        threads={threads.map((t) => ({
-                          id: t.name,
-                          name: t.name,
-                          color: t.color ?? '#888',
-                        }))}
-                        episodes={cp2Containers.map((c) => ({
-                          id: c.id,
-                          title: c.label,
-                          ordinal: c.ordinal,
-                        }))}
-                        outlineBlocks={outlineBlocks.map((b) => ({
-                          id: b.id,
-                          threadId: b.threadId,
-                          columnId: b.targetPointId,
-                          status: b.status as 'outline' | 'committed' | 'stale' | 'suggested',
-                          blockText: b.blockText,
-                          tensionTarget: (b as any).tensionTarget ?? 0.5,
-                          sortOrder: b.sortOrder,
-                        }))}
-                        activeThreads={new Set(threads.map(t => t.name))}
-                        onThreadToggle={(threadId) => setActiveThread(
-                          activeThread === threadId ? null : threadId
-                        )}
-                        onNodeCreate={async (threadId, episodeId, tensionTarget) => {
-                          if (!id) return
-                          await createOutlineBlock(id, {
-                            blockText: '',
-                            threadId,
-                            targetPointId: episodeId,
-                          })
-                          loadOutlineBlocks()
-                        }}
-                        onNodeDrag={async (blockId, tensionTarget, episodeId) => {
-                          if (episodeId) {
-                            await moveOutlineBlock(blockId, episodeId)
-                          }
-                          loadOutlineBlocks()
-                        }}
-                        onNodeExecute={async (blockId, engine) => {
-                          await executeOutlineBlock(blockId, engine === 'opus')
-                          loadOutlineBlocks()
-                        }}
-                        breadcrumbPath={[
-                          { label: labels.cp3, id: 'cp3', level: 'series' as const },
-                          { label: labels.cp2, id: 'cp2', level: 'season' as const },
-                        ]}
-                        onBreadcrumbClick={() => {}}
-                      />
-                    )}
+                    <TensionGraph
+                      threads={threads.map((t) => ({
+                        id: t.threadId,
+                        name: t.name,
+                        color: t.color ?? '#888',
+                      }))}
+                      episodes={cp2Containers.map((c) => ({
+                        id: c.id,
+                        title: c.label,
+                        ordinal: c.ordinal,
+                      }))}
+                      outlineBlocks={outlineBlocks.map((b) => ({
+                        id: b.id,
+                        threadId: b.threadId,
+                        columnId: b.targetPointId,
+                        status: b.status as 'outline' | 'committed' | 'stale' | 'suggested',
+                        blockText: b.blockText,
+                        tensionTarget: b.tensionTarget ?? 0.5,
+                        sortOrder: b.sortOrder,
+                        projectionResultId: b.projectionResultId ?? null,
+                      }))}
+                      activeThreads={activeThread ? new Set([activeThread]) : new Set()}
+                      onThreadToggle={(threadId) => setActiveThread(
+                        activeThread === threadId ? null : threadId
+                      )}
+                      onNodeCreate={async (threadId, episodeId, tensionTarget) => {
+                        if (!id) return
+                        await createOutlineBlock(id, {
+                          blockText: '',
+                          threadId,
+                          targetPointId: episodeId,
+                          tensionTarget,
+                        })
+                        loadOutlineBlocks()
+                      }}
+                      onNodeDrag={async (blockId, tensionTarget, episodeId) => {
+                        await moveOutlineBlock(blockId, {
+                          targetPointId: episodeId,
+                          tensionTarget,
+                        })
+                        loadOutlineBlocks()
+                      }}
+                      onNodeExecute={async (blockId, engine) => {
+                        await executeOutlineBlock(blockId, engine === 'opus')
+                        loadOutlineBlocks()
+                      }}
+                      onAcceptSuggested={handleAcceptSuggestedBlock}
+                      onDismissSuggested={handleDismissSuggestedBlock}
+                      onRunProjection={handleRunProjection}
+                      projectionBusy={projectionBusy}
+                      onBlockTextChange={queueOutlineBlockTextSave}
+                      onWriteManually={() => {
+                        setCenterTab('scripts')
+                      }}
+                      breadcrumbPath={[
+                        { label: labels.cp3, id: 'cp3', level: 'series' as const },
+                        { label: labels.cp2, id: 'cp2', level: 'season' as const },
+                      ]}
+                      onBreadcrumbClick={() => {}}
+                    />
                   </div>
                 )}
                 {sources.length > 0 && centerTab === 'table-read' && (
@@ -1443,11 +1386,11 @@ export default function Workspace() {
                   }
 
                   const renderThread = (t: typeof allThreads[0]) => {
-                    const isActive = activeThread === t.name
+                    const isActive = activeThread === t.threadId
                     return (
                       <button
-                        key={t.name}
-                        onClick={() => setActiveThread(isActive ? null : t.name)}
+                        key={t.threadId}
+                        onClick={() => setActiveThread(isActive ? null : t.threadId)}
                         className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-semibold transition-all"
                         style={{
                           borderColor: isActive ? t.color : '#2a2a2a',
@@ -1473,11 +1416,11 @@ export default function Workspace() {
                       {mainPlot.length > 0 && (
                         <div className="space-y-2">
                           {mainPlot.map((t) => {
-                            const isActive = activeThread === t.name
+                            const isActive = activeThread === t.threadId
                             return (
                               <button
-                                key={t.name}
-                                onClick={() => setActiveThread(isActive ? null : t.name)}
+                                key={t.threadId}
+                                onClick={() => setActiveThread(isActive ? null : t.threadId)}
                                 className="w-full flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-semibold transition-all"
                                 style={{
                                   borderColor: t.color,
@@ -1532,7 +1475,7 @@ export default function Workspace() {
               {/* Narrative Detail Card — shown when a thread is active */}
               {activeThread && (() => {
                 const thread = threads.find(
-                  (t) => t.name === activeThread,
+                  (t) => t.threadId === activeThread,
                 )
                 if (!thread) return null
                 return (
@@ -1568,10 +1511,7 @@ export default function Workspace() {
                             <div
                               key={i}
                               className="flex items-center justify-between text-[11px] px-2 py-1 rounded"
-                              style={{
-                                backgroundColor:
-                                  dp.position === playhead ? `${thread.color}15` : 'transparent',
-                              }}
+                              style={{ backgroundColor: 'transparent' }}
                             >
                               <span className="text-gray-300 truncate mr-2">
                                 {dp.label || `Point ${dp.position}`}
@@ -1621,11 +1561,6 @@ export default function Workspace() {
                   }
                   return (
                     <div className="space-y-2">
-                      {hoveredPosition != null && (
-                        <p className="text-[10px] text-gray-600 mb-2">
-                          at {hoveredPosition === playhead ? 'selected' : 'hovered'} point {hoveredPosition ?? playhead}
-                        </p>
-                      )}
                       {chars.slice(0, 6).map((e) => (
                         <span key={e.id} className="px-3 py-1.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-xs font-medium text-orange-300">{e.name}</span>
                       ))}

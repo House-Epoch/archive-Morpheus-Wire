@@ -27,6 +27,7 @@ export interface TensionBlock {
   beatCount?: number;
   wordCount?: number;
   ordinal?: number;
+  projectionResultId?: string | null;
   tensionTarget: number; // 0.0 - 1.0
 }
 
