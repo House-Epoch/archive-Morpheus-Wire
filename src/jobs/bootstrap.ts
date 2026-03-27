@@ -55,6 +55,12 @@ import {
   serializeSubEntryValue,
   WORLD_ENTITY_NAME,
 } from '../lib/narrative-model.js';
+import {
+  matchBeatEntityMentions,
+  selectBeatEntitiesFromMentions,
+  type BeatEntitySelection,
+  type BeatSelectableEntity,
+} from '../lib/beat-entity-selection.js';
 import { chat as grokChat } from '../api/grok.js';
 import { lookupVerbWithType } from '../modules/compiler/verb-dictionary.js';
 import { formatBeatLine, formatEntityRef, type BeatType } from '../types/v2/beats.js';
@@ -90,6 +96,7 @@ import { normalizeSourceText } from '../context_engine/extraction/script-linter.
 import { normalizePronouns } from '../context_engine/extraction/pronoun-normalizer.js';
 import type { BehaviorHints } from '../context_engine/types.js';
 import { fastExtractEntities } from '../context_engine/extraction/fast-extract.js';
+import { verifyEntitiesWithGrok } from '../context_engine/extraction/grok-entity-verifier.js';
 import { runResolve } from '../context_engine/extraction/resolve-pipeline.js';
 
 // Context engine imports
@@ -701,6 +708,69 @@ async function stageExtractEntities(
     });
   }
 
+  let finalSeeds = effectiveSeeds;
+  if (effectiveSeeds.length > 0) {
+    logger.info('extract_entities', 'Starting Grok entity validation pass', {
+      candidateCount: effectiveSeeds.length,
+      sampleWindowTokens: 20,
+      maxSamplesPerEntity: 10,
+    });
+
+    const verificationDecisions = await verifyEntitiesWithGrok(
+      rawText,
+      effectiveSeeds.map((seed) => ({
+        name: seed.name,
+        entityType: seed.entityType,
+        mentionCount: seed.mentionCount,
+        confidence: seed.confidence,
+        aliases: seed.aliases,
+      })),
+    );
+
+    const verificationByName = new Map(
+      verificationDecisions.map((decision) => [decision.name.toLowerCase(), decision]),
+    );
+
+    const verifiedSeeds = effectiveSeeds.flatMap((seed) => {
+      const decision = verificationByName.get(seed.name.toLowerCase());
+      if (!decision) return [seed];
+      if (!decision.valid && decision.confidence >= 0.6) return [];
+
+      const correctedType = decision.correctedType !== 'noise' && decision.confidence >= 0.55
+        ? decision.correctedType
+        : seed.entityType;
+
+      return [{
+        ...seed,
+        entityType: correctedType,
+        confidence: Math.max(seed.confidence, decision.confidence),
+      }];
+    });
+
+    if (verifiedSeeds.length > 0) {
+      finalSeeds = verifiedSeeds;
+    }
+
+    logger.info('extract_entities', 'Completed Grok entity validation pass', {
+      keptCount: finalSeeds.length,
+      droppedCount: Math.max(0, effectiveSeeds.length - finalSeeds.length),
+      corrections: verificationDecisions
+        .filter((decision) => {
+          const original = effectiveSeeds.find((seed) => seed.name.toLowerCase() === decision.name.toLowerCase());
+          if (!original) return false;
+          if (!decision.valid && decision.confidence >= 0.6) return true;
+          return decision.correctedType !== 'noise' && decision.correctedType !== original.entityType && decision.confidence >= 0.55;
+        })
+        .map((decision) => ({
+          name: decision.name,
+          valid: decision.valid,
+          correctedType: decision.correctedType,
+          confidence: decision.confidence,
+          sampledMentions: decision.sampledMentions,
+        })),
+    });
+  }
+
   const entityRecords: EntityDbRecord[] = [];
   const entityNameToId: Record<string, string> = {};
   const insertedTags = new Set<string>();
@@ -815,7 +885,7 @@ async function stageExtractEntities(
     return inserted.id;
   }
 
-  for (const seed of effectiveSeeds) {
+  for (const seed of finalSeeds) {
     await seedEntity(seed.name, seed.entityType, seed.confidence, seed.aliases, seed.mentionCount);
   }
 
@@ -1033,6 +1103,11 @@ export async function stageExtractPoints(
   });
 
   let beatCount = 0;
+  const beatEntityCandidates: BeatSelectableEntity[] = entityRecords.map((record) => ({
+    id: record.id,
+    name: record.name,
+    entityType: record.entityType,
+  }));
 
   // Create scene-level grain points (G1)
   for (let i = 0; i < scenes.length; i++) {
@@ -1201,76 +1276,26 @@ export async function stageExtractPoints(
 
       // Create a corresponding row in the `beats` table with canonical verb,
       // beat type, shorthand line, and import metadata.
-      await createBeatFromPoint(beatPoint.id, b, prosText, entityRecords, entityNameToId);
+      const beatSelection = await createBeatFromPoint(
+        beatPoint.id,
+        b,
+        prosText,
+        entityRecords,
+        beatEntityCandidates,
+        sceneLocId ?? null,
+        scene.location || null,
+      );
 
-      // Link entities mentioned in this beat's prose to both legacy + modern tables
-      const beatProseLower = prosText.toLowerCase();
-      const beatEntityMatches: { name: string; entId: string }[] = [];
-
-      for (const [name, entId] of Object.entries(entityNameToId)) {
-        const nameLower = name.toLowerCase();
-        // Check full name match first
-        if (beatProseLower.includes(nameLower)) {
-          beatEntityMatches.push({ name, entId });
-          continue;
-        }
-        // Fallback: check individual name parts (first/last name) for multi-word names
-        const parts = nameLower.split(/\s+/).filter(p => p.length >= 3);
-        if (parts.length >= 2 && parts.some(part => {
-          // Ensure the part matches as a whole word, not a substring
-          const wordBoundary = new RegExp(`\\b${part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
-          return wordBoundary.test(beatProseLower);
-        })) {
-          beatEntityMatches.push({ name, entId });
-        }
-      }
-
-      for (const { name, entId } of beatEntityMatches) {
-        const entityRecord = entityRecords.find(e => e.id === entId);
-        const entityType = (entityRecord?.entityType ?? 'character') as V2EntityType;
-
+      for (const participant of beatSelection.participants) {
+        const entityType = participant.entityType as V2EntityType;
         await db.insert(pointEntityPresence).values({
           pointId: beatPoint.id,
-          entityId: entId,
+          entityId: participant.entityId,
           entityType,
-          characterName: entityType === 'character' ? name : undefined,
+          role: participant.role,
+          characterName: entityType === 'character' ? participant.name : undefined,
           origin: 'pipeline',
         }).onConflictDoNothing();
-      }
-
-      // Inherit scene-level entities that belong to every beat in this scene:
-      // - Location: every beat inherits the parent scene's location
-      // - Characters from scene.characters_present that weren't found in prose
-      const matchedEntIds = new Set(beatEntityMatches.map(m => m.entId));
-
-      // Inherit scene location (case-insensitive lookup)
-      if (scene.location) {
-        const locId = findEntityId(entityNameToId, scene.location);
-        if (locId && !matchedEntIds.has(locId)) {
-          await db.insert(pointEntityPresence).values({
-            pointId: beatPoint.id,
-            entityId: locId,
-            entityType: 'location',
-            origin: 'pipeline',
-          }).onConflictDoNothing();
-        }
-      }
-
-      // Inherit scene characters not already matched in beat prose (case-insensitive)
-      for (const charName of scene.characters_present) {
-        const charId = findEntityId(entityNameToId, charName);
-        if (charId && !matchedEntIds.has(charId)) {
-          const entityRecord = entityRecords.find(e => e.id === charId);
-          if (entityRecord?.entityType === 'character') {
-            await db.insert(pointEntityPresence).values({
-              pointId: beatPoint.id,
-              entityId: charId,
-              entityType: 'character',
-              characterName: charName,
-              origin: 'pipeline',
-            }).onConflictDoNothing();
-          }
-        }
       }
     }
 
@@ -1788,39 +1813,31 @@ async function createBeatFromPoint(
   ordinal: number,
   prose: string,
   entityRecords: EntityDbRecord[],
-  entityNameToId: Record<string, string>,
-): Promise<void> {
+  beatEntityCandidates: BeatSelectableEntity[],
+  sceneLocationId: string | null,
+  sceneLocationName: string | null,
+): Promise<BeatEntitySelection> {
   // 1. Try verb-dictionary lookup first ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â it gives us both verb and beat type
   const verbResult = findVerbInProse(prose);
 
   // 2. Infer beat type from content heuristics (verb type takes priority if found)
   const beatType: BeatType = verbResult?.beatType ?? inferBeatType(prose);
 
-  // 3. Extract item (subject) text
-  const itemText = extractItemText(prose);
+  const beatSelection = selectBeatEntitiesFromMentions({
+    prose,
+    mentions: matchBeatEntityMentions(prose, beatEntityCandidates),
+    beatType,
+    sceneLocationId,
+    sceneLocationName,
+  });
 
-  // 4. Resolve item entity ID if the item matches a known entity
-  let itemEntityId: string | null = null;
-  const itemLower = itemText.toLowerCase();
-  for (const [name, entId] of Object.entries(entityNameToId)) {
-    if (name.toLowerCase() === itemLower) {
-      itemEntityId = entId;
-      break;
-    }
-  }
+  // 3. Extract item (subject) text
+  const itemText = beatSelection.item?.name ?? extractItemText(prose);
+  const itemEntityId = beatSelection.item?.entityId ?? null;
 
   // 5. Extract object text and resolve entity ID
-  const objectText = extractObjectText(prose, itemText);
-  let objectEntityId: string | null = null;
-  if (objectText) {
-    const objLower = objectText.toLowerCase();
-    for (const [name, entId] of Object.entries(entityNameToId)) {
-      if (name.toLowerCase() === objLower) {
-        objectEntityId = entId;
-        break;
-      }
-    }
-  }
+  const objectText = beatSelection.object?.name ?? extractObjectText(prose, itemText);
+  const objectEntityId = beatSelection.object?.entityId ?? null;
 
   // 6. Detect attempted/failed actions
   const isAttempted = /\b(?:tried to|failed to|attempted to|couldn't|could not|unable to)\b/i.test(prose);
@@ -1862,6 +1879,8 @@ async function createBeatFromPoint(
       isAttempted,
     })
     .onConflictDoNothing();
+
+  return beatSelection;
 }
 
 // ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ Stage 4: World Context ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
@@ -1900,11 +1919,12 @@ async function stageWorldContext(
     sceneCount: scenes.length,
   });
   logger.startTimer('world_context');
+  const sourceText = rawText ?? '';
 
   const enricher = new EntityEnricher(apiKey);
 
   // Step 1: Extract entity profiles (pure TS, no LLM call)
-  const allProfiles = enricher.extractEntities(rawText, scenes);
+  const allProfiles = enricher.extractEntities(sourceText, scenes);
 
   // Filter to only confirmed entities ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â skip enriching noise/removed entities.
   // Case-insensitive + partial word match to handle name format differences
@@ -1959,7 +1979,7 @@ async function stageWorldContext(
   // Step 2: Build world context ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â single LLM call
   logger.info('world_context', 'Calling Grok: buildWorldContext');
   const t0 = Date.now();
-  const wc = await enricher.buildWorldContext(rawText);
+  const wc = await enricher.buildWorldContext(sourceText);
   logger.debug('world_context', 'Grok buildWorldContext returned', {
     responseTimeMs: Date.now() - t0,
     fields: Object.keys(wc as unknown as Record<string, unknown>).filter((k) => (wc as unknown as Record<string, unknown>)[k]),
@@ -1973,7 +1993,7 @@ async function stageWorldContext(
     entityCount: Object.keys(entityProfiles).length,
   });
   const t1 = Date.now();
-  const structuredFields = await enricher.synthesizeFields(entityProfiles, wc, rawText, scenes);
+  const structuredFields = await enricher.synthesizeFields(entityProfiles, wc, sourceText, scenes);
   logger.debug('world_context', 'Grok synthesizeFields returned', {
     responseTimeMs: Date.now() - t1,
     synthesizedCount: Object.keys(structuredFields).length,
@@ -2974,12 +2994,12 @@ async function stageImageGeneration(
     await updateJobProgress(jobId, progressPct, 'image_generation');
 
     try {
-      // Use '2:3' as closest supported tall portrait ratio (2:5 not standard on Replicate)
-      const result = await generateEntityPortrait(entity.id, sourceId, '2:3');
+      // Character portraits use 3:5 (768×1280 custom) in genReference; hint kept for logs/API evolution
+      const result = await generateEntityPortrait(entity.id, sourceId, '3:5');
       results.push({ name: entity.name, status: 'success', imageUrl: result.imageUrl });
       logger.info('image_generation', `Portrait generated for ${entity.name}`, {
         entityId: entity.id,
-        aspectRatio: '2:3',
+        aspectRatio: '3:5',
         glyphCount: result.glyphCount,
       });
     } catch (err) {
@@ -3641,6 +3661,7 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
                 `Restored ${restoredCount}/${savedUserPresence.length} user-curated entity presence records`,
               );
             }
+            await seedCurrentTextFromRawTextIfMissing(sourceId, logger);
             break;
           }
           case 'threads': {
