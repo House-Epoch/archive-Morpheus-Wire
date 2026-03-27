@@ -88,6 +88,8 @@ import { normalizeSourceText } from '../context_engine/extraction/script-linter.
 import { normalizePronouns } from '../context_engine/extraction/pronoun-normalizer.js';
 import type { BehaviorHints } from '../context_engine/types.js';
 import { extractEntitiesClaude } from '../context_engine/extraction/claude-entity-extract.js';
+import { fastExtractEntities } from '../context_engine/extraction/fast-extract.js';
+import { runResolve } from '../context_engine/extraction/resolve-pipeline.js';
 
 // Context engine imports
 import {
@@ -137,7 +139,6 @@ import {
   resolveCharacterFactionGlyphs,
 } from '../context_engine/index.js';
 import type { SceneFrame, ScriptFormat, EntityProfile } from '../context_engine/index.js';
-// fastExtractEntities replaced by claude-entity-extract
 import { generateEntityPortrait, generateProjectCover } from '../services/image-generator.js';
 import { fullSync } from '../services/enrichment-sync.js';
 
@@ -427,7 +428,7 @@ async function getOrCreateWorldEntity(sourceId: string): Promise<string | null> 
  * @param behaviorHints - Optional behavior hints from the linter (possessives, dialogue counts)
  * @returns Array of persisted entity records (id, name, entityType)
  */
-async function stageExtractEntities(
+async function stageExtractEntitiesLegacy(
   sourceId: string,
   scenes: SceneFrame[],
   rawText: string,
@@ -733,6 +734,453 @@ async function stageExtractEntities(
 }
 
 // ─── Stage 3: Extract Points ─────────────────────────────────────────────────
+
+async function stageExtractEntities(
+  sourceId: string,
+  scenes: SceneFrame[],
+  rawText: string,
+  projectTitle: string | undefined,
+  logger: PipelineLogger,
+  behaviorHints?: Map<string, BehaviorHints> | null,
+  additiveOnly?: boolean,
+  projectId?: string,
+): Promise<EntityDbRecord[]> {
+  logger.info('extract_entities', 'Starting fast extraction (SP1 path)', {
+    sceneCount: scenes.length,
+    projectTitle,
+    hasBehaviorHints: !!behaviorHints,
+  });
+  logger.startTimer('extract_entities');
+
+  const [sourceRow] = await db
+    .select({ projectId: sources.projectId })
+    .from(sources)
+    .where(eq(sources.id, sourceId))
+    .limit(1);
+
+  const effectiveProjectId = projectId ?? sourceRow?.projectId;
+  if (!effectiveProjectId) {
+    throw new Error(`Source ${sourceId} is missing projectId`);
+  }
+
+  if (!additiveOnly) {
+    const existingEnts = await db.select({ id: entities.id }).from(entities).where(eq(entities.sourceId, sourceId));
+    if (existingEnts.length > 0) {
+      const entIds = existingEnts.map((entity) => entity.id);
+      await db.delete(entityFields).where(inArray(entityFields.entityId, entIds));
+      await db.delete(entityEvidence).where(inArray(entityEvidence.entityId, entIds));
+      await db.delete(entityAliases).where(inArray(entityAliases.entityId, entIds));
+      await db.delete(entityRelationships).where(inArray(entityRelationships.sourceEntityId, entIds));
+      await db.delete(entityFactions).where(inArray(entityFactions.entityId, entIds));
+      await db.delete(entityGlyphs).where(inArray(entityGlyphs.entityId, entIds));
+      await db.delete(entityImages).where(inArray(entityImages.entityId, entIds));
+      await db.delete(entities).where(eq(entities.sourceId, sourceId));
+      logger.info('extract_entities', `Wiped ${entIds.length} existing entities before rebuild`);
+    }
+  } else {
+    logger.info('extract_entities', 'Additive mode: existing entities preserved as baseline');
+  }
+
+  const countMentions = (name: string) => {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return (rawText.match(new RegExp(escaped, 'gi')) || []).length || 1;
+  };
+
+  const findSceneEvidence = (name: string, aliases: string[] = []) => {
+    const names = [name, ...aliases]
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean);
+    const evidence: { sceneNumber: number; contextWindow: string }[] = [];
+    for (const scene of scenes) {
+      const haystack = [
+        ...scene.characters_present,
+        scene.location,
+        scene.action_description,
+        scene.raw_text,
+      ].join(' ').toLowerCase();
+      if (names.some((candidate) => haystack.includes(candidate))) {
+        evidence.push({
+          sceneNumber: scene.scene_number,
+          contextWindow: scene.action_description.slice(0, 300),
+        });
+      }
+    }
+    return evidence;
+  };
+
+  const fastEntities = fastExtractEntities(scenes, rawText, projectTitle);
+  logger.info('extract_entities', 'Fast extract complete', {
+    candidateCount: fastEntities.length,
+    candidates: fastEntities.map((entity) => ({
+      name: entity.name,
+      type: entity.suggestedType,
+      mentions: entity.mentionCount,
+    })),
+  });
+
+  type ExtractedEntity = (typeof fastEntities)[number];
+  const extractedByName = new Map<string, ExtractedEntity>();
+  const mergeExtractedEntity = (entity: ExtractedEntity) => {
+    const key = entity.name.toLowerCase();
+    const existing = extractedByName.get(key);
+    if (!existing) {
+      extractedByName.set(key, {
+        ...entity,
+        scenes: [...new Set(entity.scenes)],
+        aliases: [...new Set(entity.aliases ?? [])],
+      });
+      return;
+    }
+
+    existing.mentionCount = Math.max(existing.mentionCount, entity.mentionCount);
+    existing.confidence = Math.max(existing.confidence, entity.confidence);
+    existing.scenes = [...new Set([...existing.scenes, ...entity.scenes])];
+    existing.aliases = [...new Set([...(existing.aliases ?? []), ...(entity.aliases ?? [])])];
+    if (existing.suggestedType === 'unknown' && entity.suggestedType !== 'unknown') {
+      existing.suggestedType = entity.suggestedType;
+    }
+  };
+
+  for (const entity of fastEntities) {
+    mergeExtractedEntity(entity);
+  }
+
+  if (behaviorHints) {
+    const lintIgnoreBase = [
+      'He', 'She', 'It', 'They', 'We', 'You', 'I', 'Me', 'My', 'His', 'Her',
+      'Him', 'Us', 'Them', 'Your', 'Our', 'Their', 'Its',
+      'Mine', 'Yours', 'Hers', 'Ours', 'Theirs',
+      'Myself', 'Yourself', 'Himself', 'Herself', 'Itself', 'Ourselves', 'Yourselves', 'Themselves',
+      'But', 'And', 'The', 'This', 'That', 'For', 'Not', 'All', 'How', 'What',
+      'Do', 'Did', 'Let', 'Come', 'Look', 'See', 'Well', 'Why', 'Are', 'Was',
+      'Should', 'Does', 'Sir', 'One', 'As', 'If', 'So', 'Or', 'No', 'Yes',
+      'Stay', 'Listen', 'Wait', 'Big', 'Deep', 'Class', 'Smaller', 'Dad',
+      'Seriously', 'Patience', 'Schedule', 'Destination', 'Confinement',
+    ];
+    const lintIgnore = new Set([
+      ...lintIgnoreBase,
+      ...lintIgnoreBase.map((value) => value.toUpperCase()),
+    ]);
+
+    for (const [name, hints] of behaviorHints) {
+      const key = name.toLowerCase();
+      if (extractedByName.has(key)) continue;
+      if (lintIgnore.has(name)) continue;
+      if (name.includes(' ') && lintIgnore.has(name.split(' ')[0])) continue;
+      if (hints.dialogueCount <= 0 && hints.actionSubject < 3) continue;
+
+      const mentionCount = countMentions(name);
+      if (mentionCount < 2) continue;
+
+      const evidence = findSceneEvidence(name);
+      mergeExtractedEntity({
+        name,
+        suggestedType: 'character',
+        mentionCount,
+        confidence: 0.7,
+        scenes: evidence.map((item) => item.sceneNumber),
+      });
+      logger.info('extract_entities', `Linter supplemented entity "${name}"`, {
+        dialogueCount: hints.dialogueCount,
+        actionSubject: hints.actionSubject,
+        mentionCount,
+      });
+    }
+  }
+
+  const extractedEntities = [...extractedByName.values()];
+  const graph = buildGraph(scenes);
+  const graphEdges: Record<string, Set<string>> = {};
+  for (const edge of graph.edges) {
+    if (!graphEdges[edge.source]) graphEdges[edge.source] = new Set();
+    if (!graphEdges[edge.target]) graphEdges[edge.target] = new Set();
+    graphEdges[edge.source].add(edge.target);
+    graphEdges[edge.target].add(edge.source);
+  }
+
+  const resolveResult = runResolve(
+    extractedEntities.map((entity) => ({
+      name: entity.name,
+      mentionCount: entity.mentionCount,
+      contexts: [] as string[],
+      entityType: entity.suggestedType === 'unknown' ? 'character' : entity.suggestedType,
+    })),
+    rawText,
+    {
+      minMentions: 2,
+      confirmThreshold: 0.65,
+      graphEdges,
+      behaviorHints,
+    },
+  );
+
+  logger.info('extract_entities', 'Resolve pipeline complete', {
+    confirmed: resolveResult.confirmed.length,
+    noiseRemoved: resolveResult.noise.length,
+    aliasesMerged: resolveResult.stats.aliases_merged,
+    noise: resolveResult.noise.map((entity) => ({ name: entity.name, reason: entity.reasoning })),
+  });
+
+  const fastByName = new Map(extractedEntities.map((entity) => [entity.name.toLowerCase(), entity]));
+  const aliasesByCanonical = new Map<string, Set<string>>();
+  for (const aliasGroup of resolveResult.aliases) {
+    const key = aliasGroup.canonical.toLowerCase();
+    if (!aliasesByCanonical.has(key)) aliasesByCanonical.set(key, new Set());
+    const aliases = aliasesByCanonical.get(key)!;
+    for (const alias of aliasGroup.aliases) {
+      if (alias.toLowerCase() !== key) aliases.add(alias);
+    }
+  }
+
+  const resolveEntityType = (deducedType: string, fallbackType?: string): V1EntityType | null => {
+    if (deducedType === 'noise' || deducedType === 'partial') return null;
+    if (deducedType === 'character' || deducedType === 'location' || deducedType === 'faction' || deducedType === 'prop' || deducedType === 'world') {
+      return deducedType;
+    }
+    if (fallbackType === 'character' || fallbackType === 'location' || fallbackType === 'faction' || fallbackType === 'prop') {
+      return fallbackType;
+    }
+    return 'character';
+  };
+
+  const confirmedSeeds = resolveResult.confirmed
+    .map((scored) => {
+      const extracted = fastByName.get(scored.name.toLowerCase());
+      const entityType = resolveEntityType(scored.deducedType, extracted?.suggestedType);
+      if (!entityType) return null;
+      const aliasSet = new Set<string>([
+        ...(extracted?.aliases ?? []),
+        ...(aliasesByCanonical.get(scored.name.toLowerCase()) ?? []),
+      ]);
+      aliasSet.delete(scored.name);
+      return {
+        name: scored.name,
+        entityType,
+        confidence: scored.confidence,
+        mentionCount: scored.mentionCount,
+        aliases: [...aliasSet],
+      };
+    })
+    .filter((seed): seed is { name: string; entityType: V1EntityType; confidence: number; mentionCount: number; aliases: string[] } => Boolean(seed));
+
+  const fallbackSeeds = extractedEntities
+    .filter((entity) => entity.mentionCount >= 2 && entity.suggestedType !== 'unknown')
+    .sort((a, b) => {
+      if (b.mentionCount !== a.mentionCount) return b.mentionCount - a.mentionCount;
+      return b.confidence - a.confidence;
+    })
+    .map((entity) => ({
+      name: entity.name,
+      entityType: resolveEntityType(entity.suggestedType, entity.suggestedType) ?? 'character',
+      confidence: entity.confidence,
+      mentionCount: entity.mentionCount,
+      aliases: [...new Set([...(entity.aliases ?? []), ...(aliasesByCanonical.get(entity.name.toLowerCase()) ?? [])])],
+    }));
+
+  const effectiveSeeds = confirmedSeeds.length > 0 ? confirmedSeeds : fallbackSeeds;
+  if (confirmedSeeds.length === 0) {
+    logger.warn('extract_entities', 'Resolve confirmed no entities; falling back to fast-extract candidates', {
+      fallbackCount: effectiveSeeds.length,
+      candidates: effectiveSeeds.map((entity) => ({
+        name: entity.name,
+        type: entity.entityType,
+        mentions: entity.mentionCount,
+      })),
+    });
+  }
+
+  const entityRecords: EntityDbRecord[] = [];
+  const entityNameToId: Record<string, string> = {};
+  const insertedTags = new Set<string>();
+  if (additiveOnly) {
+    const existingTags = await db
+      .select({ tag: entities.tag })
+      .from(entities)
+      .where(eq(entities.projectId, effectiveProjectId));
+    for (const row of existingTags) {
+      if (row.tag) insertedTags.add(row.tag);
+    }
+  }
+
+  async function seedEntity(
+    name: string,
+    entityTypeRaw: V1EntityType,
+    confidence: number,
+    aliases: string[],
+    mentionCountOverride?: number,
+  ): Promise<string | null> {
+    const entityType = mapEntityType(entityTypeRaw);
+    let tag = createTag(entityTypeRaw, name);
+    if (insertedTags.has(tag)) {
+      let suffix = 2;
+      while (insertedTags.has(`${tag}_${suffix}`)) suffix++;
+      tag = `${tag}_${suffix}`;
+      logger.info('extract_entities', `Tag collision for "${name}", using "${tag}"`);
+    }
+    insertedTags.add(tag);
+
+    const mentionCount = mentionCountOverride ?? countMentions(name);
+    const [existingByTag] = await db
+      .select({ id: entities.id })
+      .from(entities)
+      .where(and(eq(entities.sourceId, sourceId), eq(entities.tag, tag)))
+      .limit(1);
+
+    let inserted: { id: string } | undefined;
+    if (existingByTag) {
+      if (additiveOnly) return null;
+      await db.update(entities).set({
+        name,
+        entityType,
+        detailType: entityTypeRaw === 'faction' ? 'faction' : null,
+        mentionCount,
+        confidence,
+        isNoise: false,
+      }).where(eq(entities.id, existingByTag.id));
+      inserted = existingByTag;
+    } else {
+      const [existingByIdentity] = await db
+        .select({ id: entities.id })
+        .from(entities)
+        .where(and(
+          eq(entities.projectId, effectiveProjectId),
+          eq(entities.name, name),
+          eq(entities.entityType, entityType),
+        ))
+        .limit(1);
+
+      if (existingByIdentity) {
+        if (additiveOnly) return null;
+        await db.update(entities).set({
+          mentionCount,
+          confidence,
+          isNoise: false,
+          tag,
+          sourceId,
+          detailType: entityTypeRaw === 'faction' ? 'faction' : null,
+        }).where(eq(entities.id, existingByIdentity.id));
+        inserted = existingByIdentity;
+      } else {
+        const [result] = await db.insert(entities).values({
+          sourceId,
+          projectId: effectiveProjectId,
+          name,
+          entityType,
+          detailType: entityTypeRaw === 'faction' ? 'faction' : null,
+          mentionCount,
+          confidence,
+          isNoise: false,
+          tag,
+        }).returning({ id: entities.id });
+        inserted = result;
+      }
+    }
+
+    if (!inserted) return null;
+
+    entityNameToId[name] = inserted.id;
+    entityRecords.push({ id: inserted.id, name, entityType });
+
+    for (const alias of new Set(aliases.map((value) => value.trim()).filter((value) => value && value !== name))) {
+      entityNameToId[alias] = inserted.id;
+      await db.insert(entityAliases).values({
+        entityId: inserted.id,
+        aliasName: alias,
+        origin: 'opus_import',
+      }).onConflictDoNothing();
+    }
+
+    const evidence = findSceneEvidence(name, aliases);
+    for (const item of evidence) {
+      await db.insert(entityEvidence).values({
+        entityId: inserted.id,
+        sceneNumber: item.sceneNumber,
+        mentionText: name,
+        contextWindow: item.contextWindow,
+      });
+    }
+
+    return inserted.id;
+  }
+
+  for (const seed of effectiveSeeds) {
+    await seedEntity(seed.name, seed.entityType, seed.confidence, seed.aliases, seed.mentionCount);
+  }
+
+  if (additiveOnly) {
+    const allCurrentEntities = await db
+      .select({ id: entities.id, name: entities.name })
+      .from(entities)
+      .where(eq(entities.sourceId, sourceId));
+    for (const entity of allCurrentEntities) {
+      if (!entityNameToId[entity.name]) entityNameToId[entity.name] = entity.id;
+    }
+    logger.info('extract_entities', `Additive mode: ${entityRecords.length} new entities added; ${allCurrentEntities.length} total in source`);
+  }
+
+  if (behaviorHints) {
+    const propOwners = new Map<string, Set<string>>();
+    for (const [name, hints] of behaviorHints) {
+      if (!hints.possessedObjects?.length) continue;
+      const ownerId = findEntityId(entityNameToId, name);
+      if (!ownerId) continue;
+
+      for (const propName of [...new Set(hints.possessedObjects.map((value) => value.trim()).filter(Boolean))]) {
+        if (!propOwners.has(propName)) propOwners.set(propName, new Set());
+        propOwners.get(propName)!.add(name);
+      }
+    }
+
+    for (const [propName, owners] of propOwners) {
+      if (findEntityId(entityNameToId, propName)) continue;
+      const propId = await seedEntity(propName, 'prop', 0.6, [], owners.size);
+      if (!propId) continue;
+
+      for (const ownerName of owners) {
+        const ownerId = findEntityId(entityNameToId, ownerName);
+        if (!ownerId) continue;
+        await db.insert(entityRelationships).values({
+          sourceEntityId: ownerId,
+          targetEntityId: propId,
+          relationshipType: 'possession',
+          edgeType: normalizeRelationshipEdgeType('possession'),
+          weight: 1,
+        });
+      }
+    }
+
+    if (propOwners.size > 0) {
+      logger.info('extract_entities', `Extracted ${propOwners.size} props from possessive patterns`, {
+        props: [...propOwners.entries()].map(([prop, owners]) => ({ prop, owners: [...owners] })),
+      });
+    }
+  }
+
+  logger.debug('extract_entities', 'Graph built', { edgeCount: graph.edges.length });
+  for (const edge of graph.edges) {
+    const srcId = findEntityId(entityNameToId, edge.source);
+    const tgtId = findEntityId(entityNameToId, edge.target);
+    if (srcId && tgtId) {
+      await db.insert(entityRelationships).values({
+        sourceEntityId: srcId,
+        targetEntityId: tgtId,
+        relationshipType: edge.edgeType,
+        edgeType: normalizeRelationshipEdgeType(edge.edgeType),
+        weight: edge.weight,
+      });
+    }
+  }
+
+  const durationMs = logger.endTimer('extract_entities');
+  logger.info('extract_entities', 'Entities persisted to DB', {
+    entityCount: entityRecords.length,
+    relationshipCount: graph.edges.length,
+    durationMs,
+    entities: entityRecords.map((entity) => ({ name: entity.name, type: entity.entityType })),
+  });
+
+  return entityRecords;
+}
 
 /**
  * Compute act/season boundaries for a source based on scene count and project type.
