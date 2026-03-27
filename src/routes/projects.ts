@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { db } from '../db/index.js';
 import { projects, sources, jobs } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
-import { getBootstrapQueue } from '../jobs/queue.js';
+import { enqueueBootstrapJob } from '../jobs/queue.js';
 
 const createProjectSchema = z.object({
   name: z.string().min(1).max(255),
@@ -106,8 +106,7 @@ export async function projectRoutes(app: FastifyInstance): Promise<void> {
       .values({ projectId: project.id, jobType: 'bootstrap', status: 'pending' })
       .returning();
 
-    const queue = getBootstrapQueue();
-    await queue.add('bootstrap-phase1', {
+    await enqueueBootstrapJob('bootstrap-phase1', {
       sourceId: source.id,
       jobId: job.id,
       projectId: project.id,

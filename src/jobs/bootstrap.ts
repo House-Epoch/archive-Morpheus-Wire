@@ -1976,8 +1976,7 @@ async function stageWorldContext(
 
   const worldEntityId = await getOrCreateWorldEntity(sourceId);
 
-  // Persist world context
-  await db.insert(worldContext).values({
+  const worldContextValues = {
     sourceId,
     era: wc.era || null,
     culture: wc.culture || null,
@@ -1995,7 +1994,22 @@ async function stageWorldContext(
     naturalMood: wc.natural_mood || null,
     timeDistribution: timeCounts,
     rawJson: wc as unknown as Record<string, unknown>,
-  });
+  };
+
+  const [existingWorldContext] = await db
+    .select({ id: worldContext.id })
+    .from(worldContext)
+    .where(eq(worldContext.sourceId, sourceId))
+    .limit(1);
+
+  if (existingWorldContext) {
+    await db
+      .update(worldContext)
+      .set(worldContextValues)
+      .where(eq(worldContext.sourceId, sourceId));
+  } else {
+    await db.insert(worldContext).values(worldContextValues);
+  }
 
   if (worldEntityId) {
     for (const entry of buildWorldSubEntries({
@@ -2022,6 +2036,7 @@ async function stageWorldContext(
 
   // Update entity fields with structured fields from synthesis
   const entityNameToId = await buildEntityNameMap(entityRecords);
+  const entityIds = entityRecords.map((entity) => entity.id);
 
   let fieldCount = 0;
   let glyphCount = 0;
@@ -2074,6 +2089,17 @@ async function stageWorldContext(
     }
   }
 
+  const existingFactionLinks = entityIds.length > 0
+    ? await db
+        .select({
+          entityId: entityFactions.entityId,
+          factionId: entityFactions.factionId,
+        })
+        .from(entityFactions)
+        .where(inArray(entityFactions.entityId, entityIds))
+    : [];
+  const factionLinkKeys = new Set(existingFactionLinks.map((row) => `${row.entityId}:${row.factionId}`));
+
   let factionLinkCount = 0;
   for (const [name, fields] of Object.entries(structuredFields)) {
     const affiliation = (fields.faction_affiliation ?? '').trim();
@@ -2093,11 +2119,14 @@ async function stageWorldContext(
 
     const entityId = entityNameToId[name];
     if (matchedFactionId && entityId) {
+      const key = `${entityId}:${matchedFactionId}`;
+      if (factionLinkKeys.has(key)) continue;
       await db.insert(entityFactions).values({
         entityId,
         factionId: matchedFactionId,
         role: '',
       });
+      factionLinkKeys.add(key);
       factionLinkCount++;
     }
   }
@@ -2107,16 +2136,33 @@ async function stageWorldContext(
   // Map enriched fields to glyphs
   // SPEC NOTE: Glyphs are acceptable for image prompt generation only. Not for beat representation.
   const glyphMap = enricher.mapGlyphsWithSourceFields(structuredFields);
+  const existingGlyphRows = entityIds.length > 0
+    ? await db
+        .select({
+          entityId: entityGlyphs.entityId,
+          glyphId: entityGlyphs.glyphId,
+          glyphDomain: entityGlyphs.glyphDomain,
+          sourceField: entityGlyphs.sourceField,
+        })
+        .from(entityGlyphs)
+        .where(inArray(entityGlyphs.entityId, entityIds))
+    : [];
+  const glyphKeys = new Set(
+    existingGlyphRows.map((row) => `${row.entityId}:${row.glyphId ?? ''}:${row.glyphDomain ?? ''}:${row.sourceField ?? ''}`),
+  );
   for (const [name, glyphTuples] of Object.entries(glyphMap)) {
     const entityId = entityNameToId[name];
     if (!entityId) continue;
     for (const [glyphId, sourceField] of glyphTuples) {
+      const glyphKey = `${entityId}:${glyphId ?? ''}:enriched:${sourceField ?? ''}`;
+      if (glyphKeys.has(glyphKey)) continue;
       await db.insert(entityGlyphs).values({
         entityId,
         glyphId,
         glyphDomain: 'enriched',
         sourceField,
       });
+      glyphKeys.add(glyphKey);
       glyphCount++;
     }
   }
@@ -3474,27 +3520,12 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
           }
           case 'enrich':
           case 'world': {
-            // Wipe world context data for this source to prevent duplicates on re-run
-            const worldEntityRows = await db
-              .select({ id: entities.id })
-              .from(entities)
-              .where(eq(entities.sourceId, sourceId));
-            const worldEntityIds = worldEntityRows.map((e) => e.id);
-            await db.delete(worldContext).where(eq(worldContext.sourceId, sourceId));
-            if (worldEntityIds.length > 0) {
-              await db.delete(entityFields).where(inArray(entityFields.entityId, worldEntityIds));
-              await db.delete(entityFactions).where(inArray(entityFactions.entityId, worldEntityIds));
-              // Only wipe enriched-domain glyphs; glyphing stage owns all other domains
-              await db.delete(entityGlyphs).where(
-                and(
-                  inArray(entityGlyphs.entityId, worldEntityIds),
-                  eq(entityGlyphs.glyphDomain, 'enriched'),
-                ),
-              );
-              logger.info('world_context', `Wiped existing world context data for ${worldEntityIds.length} entities`);
-            }
             const { scenes: s, rawText: rt } = await ensureIngest();
             const entityRecords = await loadEntitiesForSource(sourceId);
+            logger.info('world_context', 'Running additive world rebuild from existing entities', {
+              sourceId,
+              entityCount: entityRecords.length,
+            });
             await stageWorldContext(sourceId, s, rt, entityRecords, logger);
             break;
           }

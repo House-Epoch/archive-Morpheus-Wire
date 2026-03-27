@@ -1020,15 +1020,18 @@ export default function Workspace() {
                 setSources(srcs)
               }}
               onBuildComplete={async () => {
-                const [ents, srcs] = await Promise.all([
-                  getEntities(id!),
-                  getSources(id!),
-                ])
-                setEntities(ents)
+                const srcs = await getSources(id!)
                 setSources(srcs)
                 if (srcs.length > 0) {
-                  const wc = await getWorldContext(srcs[0].id).catch(() => null)
+                  const [ents, wc] = await Promise.all([
+                    getEntities(srcs[0].id),
+                    getWorldContext(srcs[0].id).catch(() => null),
+                  ])
+                  setEntities(ents)
                   setWorldContext(wc)
+                } else {
+                  setEntities([])
+                  setWorldContext(null)
                 }
               }}
               onProjectTypeChange={handleChangeProjectType}
@@ -2695,6 +2698,8 @@ const WORLD_LEVEL_TABS: WorldSubTab[] = ['technology', 'events', 'flora', 'clock
 function WorldRightPanel({
   projectId,
   sources,
+  entityCount,
+  hasWorldContext,
   job,
   setJob,
   onSourceCreated,
@@ -2702,6 +2707,8 @@ function WorldRightPanel({
 }: {
   projectId: string
   sources: Source[]
+  entityCount: number
+  hasWorldContext: boolean
   job: Job | null
   setJob: React.Dispatch<React.SetStateAction<Job | null>>
   onSourceCreated: () => Promise<void>
@@ -2773,12 +2780,20 @@ function WorldRightPanel({
   async function handleBuild() {
     if (sources.length === 0) return
     setBuilding(true)
+    if (additiveWorldBuild) {
+      setBuildProgress('Rebuilding world...')
+    }
     setBuildProgress('Starting extraction…')
     setError('')
+    if (additiveWorldBuild) {
+      setBuildProgress('Rebuilding world...')
+    }
 
     try {
       const source = sources[0]
-      const job = await bootstrapSource(source.id)
+      const job = additiveWorldBuild
+        ? await rerunStages(source.id, ['world'])
+        : await bootstrapSource(source.id)
       setJob(job)
 
       // Poll job status
@@ -2816,7 +2831,7 @@ function WorldRightPanel({
         if (status.status === 'failed') {
           throw new Error(status.error || 'Build failed')
         }
-        if (status.status === 'awaiting_confirmation' && !confirmedPhase1) {
+        if (!additiveWorldBuild && status.status === 'awaiting_confirmation' && !confirmedPhase1) {
           confirmedPhase1 = true
           setBuildProgress('Entities extracted — confirming…')
           const extracted = await getJobEntities(job.id)
@@ -2862,6 +2877,7 @@ function WorldRightPanel({
   }
 
   const hasSources = sources.length > 0
+  const additiveWorldBuild = hasWorldContext || entityCount > 0
 
   return (
     <>
@@ -2944,7 +2960,7 @@ function WorldRightPanel({
           ) : (
             <>
               <Sparkles className="w-3.5 h-3.5" />
-              Build World
+              {additiveWorldBuild ? 'Refresh World' : 'Build World'}
             </>
           )}
         </button>
@@ -3286,6 +3302,7 @@ function WorldView({
         {/* World entity view */}
         {worldSubTab === 'world' && (
           <WorldEntityView
+            entityCount={entities.length}
             worldContext={worldContext}
             projectName={projectName}
             project={project}
@@ -4407,6 +4424,7 @@ function EntitySection({ label, fieldKey, value, entityId, onSaved }: {
    World Entity View (world tab)
    ════════════════════════════════════ */
 function WorldEntityView({
+  entityCount,
   worldContext,
   projectName,
   project,
@@ -4423,6 +4441,7 @@ function WorldEntityView({
   regeneratingPortraits,
   onRegeneratePortraits,
 }: {
+  entityCount: number
   worldContext: WorldContext | null
   projectName: string
   project: Project | null
@@ -4568,6 +4587,8 @@ function WorldEntityView({
         <WorldRightPanel
           projectId={projectId}
           sources={wSources}
+          entityCount={entityCount}
+          hasWorldContext={hasData}
           job={job}
           setJob={setJob}
           onSourceCreated={onSourceCreated}

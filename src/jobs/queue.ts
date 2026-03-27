@@ -3,6 +3,8 @@ import { handleBootstrap, handleBootstrapPhase1, handleBootstrapPhase2, handleRe
 import { failAllStaleRunningJobs, failOrphanedRunningJobs } from './stale-jobs.js';
 
 const JOB_TIMEOUT_MS = 15 * 60 * 1000;
+type BootstrapJobName = 'bootstrap-phase1' | 'bootstrap-phase2' | 'rerun';
+type BootstrapJobData = { jobId: string } & Record<string, unknown>;
 
 function getRedisOpts() {
   const url = process.env.REDIS_URL || 'redis://localhost:6379';
@@ -16,6 +18,10 @@ function getRedisOpts() {
 }
 
 export const BOOTSTRAP_QUEUE = process.env.NODE_ENV === 'production' ? 'bootstrap' : 'bootstrap-dev';
+
+function useInlineBootstrapJobs(): boolean {
+  return process.env.NODE_ENV !== 'production' && process.env.LUCID_INLINE_JOBS !== '0';
+}
 
 async function runWithJobTimeout<T>(task: () => Promise<T>, timeoutMs = JOB_TIMEOUT_MS): Promise<T> {
   return await Promise.race([
@@ -45,25 +51,67 @@ export function getBootstrapQueue(): Queue {
 
 let bootstrapWorker: Worker | null = null;
 
+async function dispatchBootstrapJob(name: BootstrapJobName, job: BullJob): Promise<unknown> {
+  switch (name) {
+    case 'bootstrap-phase1':
+      return runWithJobTimeout(() => handleBootstrapPhase1(job));
+    case 'bootstrap-phase2':
+      return runWithJobTimeout(() => handleBootstrapPhase2(job));
+    case 'rerun':
+      return runWithJobTimeout(() => handleRerun(job));
+    default:
+      return runWithJobTimeout(() => handleBootstrap(job));
+  }
+}
+
+function createInlineJob(name: BootstrapJobName, data: BootstrapJobData): BullJob {
+  return {
+    id: data.jobId,
+    name,
+    data,
+    async updateProgress() {},
+  } as unknown as BullJob;
+}
+
+function scheduleInlineBootstrapJob(name: BootstrapJobName, data: BootstrapJobData): void {
+  setImmediate(() => {
+    const inlineJob = createInlineJob(name, data);
+    void dispatchBootstrapJob(name, inlineJob).catch((err) => {
+      console.error(`[InlineWorker] Job ${data.jobId} failed:`, err);
+    });
+  });
+}
+
+export async function enqueueBootstrapJob(name: BootstrapJobName, data: BootstrapJobData): Promise<void> {
+  if (useInlineBootstrapJobs()) {
+    scheduleInlineBootstrapJob(name, data);
+    return;
+  }
+
+  await getBootstrapQueue().add(name, data);
+}
+
 export function startWorkers(): void {
+  if (useInlineBootstrapJobs()) {
+    void failAllStaleRunningJobs()
+      .then((failedCount) => {
+        if (failedCount > 0) {
+          console.warn(`[InlineWorker] Marked ${failedCount} stale running job(s) as failed during startup recovery`);
+        }
+      })
+      .catch((err) => {
+        console.error('[InlineWorker] Failed stale job recovery:', err);
+      });
+
+    console.log('[InlineWorker] Inline bootstrap jobs enabled; skipping BullMQ worker startup');
+    return;
+  }
+
   bootstrapWorker = new Worker(
     BOOTSTRAP_QUEUE,
     async (job: BullJob) => {
       console.log(`[Worker] Processing job name="${job.name}" id="${job.id}"`);
-      switch (job.name) {
-        case 'bootstrap-phase1':
-          console.log('[Worker] → Routing to handleBootstrapPhase1');
-          return runWithJobTimeout(() => handleBootstrapPhase1(job));
-        case 'bootstrap-phase2':
-          console.log('[Worker] → Routing to handleBootstrapPhase2');
-          return runWithJobTimeout(() => handleBootstrapPhase2(job));
-        case 'rerun':
-          console.log('[Worker] → Routing to handleRerun');
-          return runWithJobTimeout(() => handleRerun(job));
-        default:
-          console.warn(`[Worker] → WARNING: Unknown job name "${job.name}", falling back to legacy handleBootstrap`);
-          return runWithJobTimeout(() => handleBootstrap(job));
-      }
+      return dispatchBootstrapJob(job.name as BootstrapJobName, job);
     },
     {
       connection: getRedisOpts(),

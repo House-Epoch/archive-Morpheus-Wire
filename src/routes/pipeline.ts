@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { db } from '../db/index.js';
 import { jobs, sources, projects, entities, entityAliases } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
-import { getBootstrapQueue } from '../jobs/queue.js';
+import { enqueueBootstrapJob } from '../jobs/queue.js';
 import { failStaleJobIfNeeded } from '../jobs/stale-jobs.js';
 import { getJobLogs, getAllRecentLogs } from '../lib/pipeline-logger.js';
 import type { WebSocket } from 'ws';
@@ -47,9 +47,7 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
       })
       .returning();
 
-    // Enqueue BullMQ job
-    const queue = getBootstrapQueue();
-    await queue.add('bootstrap-phase1', {
+    await enqueueBootstrapJob('bootstrap-phase1', {
       sourceId,
       jobId: job.id,
       projectId: source.projectId,
@@ -107,9 +105,7 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
       })
       .returning();
 
-    // Enqueue rerun job
-    const queue = getBootstrapQueue();
-    await queue.add('rerun', {
+    await enqueueBootstrapJob('rerun', {
       sourceId,
       jobId: job.id,
       projectId: source.projectId,
@@ -307,8 +303,7 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
     }
 
     // Trigger phase2
-    const queue = getBootstrapQueue();
-    await queue.add('bootstrap-phase2', {
+    await enqueueBootstrapJob('bootstrap-phase2', {
       sourceId,
       jobId: job.id,
       projectId: job.projectId,

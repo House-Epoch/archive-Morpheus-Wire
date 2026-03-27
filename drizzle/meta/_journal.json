@@ -134,6 +134,20 @@
       "when": 1774316051984,
       "tag": "0018_eager_satana",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1774407840000,
+      "tag": "0019_reconcile_outline_blocks_and_entities",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1774637600000,
+      "tag": "0020_align_runtime_narrative_tables",
+      "breakpoints": true
     }
   ]
 }

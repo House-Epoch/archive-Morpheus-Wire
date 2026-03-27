@@ -12,7 +12,7 @@ import {
   narrativeThreads,
   entityGlyphs,
 } from '../db/schema.js';
-import { getBootstrapQueue } from '../jobs/queue.js';
+import { enqueueBootstrapJob } from '../jobs/queue.js';
 import { readInterKnottedFixture } from '../lib/dev-fixtures.js';
 import { supabase } from '../services/supabase.js';
 
@@ -114,8 +114,7 @@ export async function agentTestRoutes(app: FastifyInstance): Promise<void> {
       .values({ projectId: project.id, jobType: 'bootstrap', status: 'pending' })
       .returning();
 
-    const queue = getBootstrapQueue();
-    await queue.add('bootstrap-phase1', {
+    await enqueueBootstrapJob('bootstrap-phase1', {
       sourceId: source.id,
       jobId: job.id,
       projectId: project.id,
@@ -161,8 +160,7 @@ export async function agentTestRoutes(app: FastifyInstance): Promise<void> {
 
     const confirmedIds = entityList.map((e) => e.id);
 
-    const queue = getBootstrapQueue();
-    await queue.add('bootstrap-phase2', {
+    await enqueueBootstrapJob('bootstrap-phase2', {
       sourceId,
       jobId: job.id,
       projectId: job.projectId,
