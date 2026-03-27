@@ -53,6 +53,15 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     }
   }
 
+  if (res.status === 401) {
+    localStorage.removeItem('token')
+    localStorage.removeItem('refreshToken')
+    if (window.location.pathname !== '/login') {
+      window.location.href = '/login'
+    }
+    throw new Error('Session expired')
+  }
+
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     throw new Error(body.error || `Request failed: ${res.status}`)

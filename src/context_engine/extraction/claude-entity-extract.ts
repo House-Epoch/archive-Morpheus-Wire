@@ -68,6 +68,7 @@ const MAX_SINGLE_CALL_TOKENS = 30_000;
 const CHUNK_TARGET_TOKENS = 25_000;
 const CHARS_PER_TOKEN = 4;
 const MAX_RETRY_ATTEMPTS = 3;
+const CLAUDE_CALL_TIMEOUT_MS = 180_000;
 
 const SYSTEM_PROMPT = `You are a cinematic pre-production analyst. Given a screenplay or script, extract every named element with rich visual/behavioral detail. Your output is the MASTER SEED for a production bible graph — be thorough.
 
@@ -164,6 +165,9 @@ function isRetryableClaudeError(err: unknown): boolean {
   return (
     message.includes('529') ||
     message.includes('429') ||
+    /\b50\d\b/.test(message) ||
+    /api_error/i.test(message) ||
+    /internal server error/i.test(message) ||
     /overloaded/i.test(message) ||
     /rate[_ -]?limit/i.test(message) ||
     /timeout/i.test(message) ||
@@ -251,24 +255,39 @@ async function callClaude(
         messages: [{ role: 'user', content: userMessage }],
       });
 
-      const message = await stream.finalMessage();
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      try {
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => {
+            stream.abort();
+            reject(new Error(`Claude entity extraction timed out after ${CLAUDE_CALL_TIMEOUT_MS}ms`));
+          }, CLAUDE_CALL_TIMEOUT_MS);
+        });
 
-      // Extract text from response content blocks
-      let text = '';
-      for (const block of message.content) {
-        if (block.type === 'text') {
-          text += block.text;
+        const message = await Promise.race([
+          stream.finalMessage(),
+          timeoutPromise,
+        ]) as Awaited<ReturnType<typeof stream.finalMessage>>;
+
+        // Extract text from response content blocks
+        let text = '';
+        for (const block of message.content) {
+          if (block.type === 'text') {
+            text += block.text;
+          }
         }
+
+        logger.info('claude_extract', 'Claude API call complete', {
+          inputTokens: message.usage?.input_tokens,
+          outputTokens: message.usage?.output_tokens,
+          model: MODEL,
+          attempt,
+        });
+
+        return text;
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
       }
-
-      logger.info('claude_extract', 'Claude API call complete', {
-        inputTokens: message.usage?.input_tokens,
-        outputTokens: message.usage?.output_tokens,
-        model: MODEL,
-        attempt,
-      });
-
-      return text;
     } catch (err) {
       if (attempt >= MAX_RETRY_ATTEMPTS || !isRetryableClaudeError(err)) {
         throw err;

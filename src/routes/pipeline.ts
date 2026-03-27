@@ -5,6 +5,7 @@ import { db } from '../db/index.js';
 import { jobs, sources, projects, entities, entityAliases } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
 import { getBootstrapQueue } from '../jobs/queue.js';
+import { failStaleJobIfNeeded } from '../jobs/stale-jobs.js';
 import { getJobLogs, getAllRecentLogs } from '../lib/pipeline-logger.js';
 import type { WebSocket } from 'ws';
 
@@ -144,7 +145,8 @@ export async function pipelineRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ success: false, error: 'Job not found' });
     }
 
-    return reply.send({ success: true, data: job });
+    const hydratedJob = await failStaleJobIfNeeded(job);
+    return reply.send({ success: true, data: hydratedJob });
   });
 
   // GET /jobs/:id/entities — return extracted entities from phase1

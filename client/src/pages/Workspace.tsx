@@ -371,14 +371,29 @@ export default function Workspace() {
 
   useEffect(() => {
     if (!job || !id || job.status === 'completed' || job.status === 'failed') return
-    const interval = setInterval(async () => {
+    let pollErrors = 0
+    let cancelled = false
+    let interval: ReturnType<typeof setInterval> | null = null
+
+    const stopPolling = () => {
+      if (interval) {
+        clearInterval(interval)
+        interval = null
+      }
+    }
+
+    const poll = async () => {
       try {
         const updated = await getJobStatus(job.id)
+        if (cancelled) return
+        pollErrors = 0
         setJob(updated)
         if (updated.status === 'failed') {
+          stopPolling()
           console.error('[Pipeline] job failed — id:', updated.id, '| error:', updated.error ?? '(no error field)')
         }
         if (updated.status === 'awaiting_confirmation') {
+          stopPolling()
           // Phase 1 done — load extracted entities and show profile modal
           try {
             const ents = await getJobEntities(updated.id)
@@ -389,6 +404,7 @@ export default function Workspace() {
           }
         }
         if (updated.status === 'completed') {
+          stopPolling()
           const sourceId = sources[0]?.id
           if (sourceId) {
             loadEntities(sourceId)
@@ -397,10 +413,27 @@ export default function Workspace() {
           loadOutlineBlocks()
         }
       } catch (err) {
+        if (cancelled) return
+        pollErrors += 1
+        const message = err instanceof Error ? err.message : String(err)
         console.error('[Pipeline] getJobStatus poll error:', err)
+        if (/session expired|401|unauthorized/i.test(message) || pollErrors >= 3) {
+          stopPolling()
+          setJob((current) => current ? {
+            ...current,
+            status: 'failed',
+            error: message || 'Polling failed',
+          } : current)
+        }
       }
-    }, 2000)
-    return () => clearInterval(interval)
+    }
+
+    void poll()
+    interval = setInterval(poll, 2000)
+    return () => {
+      cancelled = true
+      stopPolling()
+    }
   }, [job, id, sources])
 
   async function loadProject() {
@@ -873,7 +906,13 @@ export default function Workspace() {
     }))
     await confirmEntities(job.id, confirmed)
     setShowEntityProfileModal(false)
-    // Job will transition to running (Phase 2) — polling will pick it up
+    setJob((current) => current ? {
+      ...current,
+      status: 'running',
+      stage: 'extract_points',
+      progress: 0,
+      error: undefined,
+    } : current)
   }
 
   const scopePath = buildScopePath(scope, labels, projectName)
@@ -959,6 +998,8 @@ export default function Workspace() {
             <WorldView
               entities={entities}
               entityGroups={entityGroups}
+              job={job}
+              setJob={setJob}
               worldSubTab={worldSubTab}
               setWorldSubTab={setWorldSubTab}
               worldSubTabs={worldSubTabs}
@@ -2654,11 +2695,15 @@ const WORLD_LEVEL_TABS: WorldSubTab[] = ['technology', 'events', 'flora', 'clock
 function WorldRightPanel({
   projectId,
   sources,
+  job,
+  setJob,
   onSourceCreated,
   onBuildComplete,
 }: {
   projectId: string
   sources: Source[]
+  job: Job | null
+  setJob: React.Dispatch<React.SetStateAction<Job | null>>
   onSourceCreated: () => Promise<void>
   onBuildComplete: () => Promise<void>
 }) {
@@ -2734,14 +2779,30 @@ function WorldRightPanel({
     try {
       const source = sources[0]
       const job = await bootstrapSource(source.id)
+      setJob(job)
 
       // Poll job status
       let attempts = 0
-      const maxAttempts = 600
+      let pollErrors = 0
+      const maxAttempts = 180
       let lastStage: string | undefined
+      let confirmedPhase1 = false
       while (attempts < maxAttempts) {
         await new Promise(r => setTimeout(r, 2000))
-        const status = await getJobStatus(job.id)
+        let status
+        try {
+          status = await getJobStatus(job.id)
+          pollErrors = 0
+        } catch (err) {
+          pollErrors += 1
+          const message = err instanceof Error ? err.message : String(err)
+          if (/session expired|401|unauthorized/i.test(message) || pollErrors >= 3) {
+            throw new Error(message || 'Failed to poll build status')
+          }
+          continue
+        }
+
+        setJob(status)
         lastStage = status.stage
         if (status.status === 'completed') {
           setBuildProgress('Build complete!')
@@ -2755,7 +2816,8 @@ function WorldRightPanel({
         if (status.status === 'failed') {
           throw new Error(status.error || 'Build failed')
         }
-        if (status.status === 'awaiting_confirmation') {
+        if (status.status === 'awaiting_confirmation' && !confirmedPhase1) {
+          confirmedPhase1 = true
           setBuildProgress('Entities extracted — confirming…')
           const extracted = await getJobEntities(job.id)
           await confirmEntities(job.id, extracted.map((entity) => ({
@@ -2764,6 +2826,12 @@ function WorldRightPanel({
             entityType: entity.entityType,
             action: 'keep' as const,
           })))
+          setJob((current) => current ? {
+            ...current,
+            status: 'running',
+            stage: 'extract_points',
+            progress: current.progress ?? 40,
+          } : current)
           // Continue polling for phase 2
         }
         // Update progress text from job stage
@@ -2771,11 +2839,14 @@ function WorldRightPanel({
         if (stage) {
           const labels: Record<string, string> = {
             ingest: 'Parsing document…',
+            extract_entities: 'Extracting entities…',
             extract: 'Extracting entities…',
+            extract_points: 'Building narrative points…',
             enrich: 'Enriching world data…',
             points: 'Building narrative points…',
             world: 'Generating world context…',
             threads: 'Threading narratives…',
+            glyphs: 'Mapping glyphs…',
             summarize: 'Summarizing…',
           }
           setBuildProgress(labels[stage] || `Processing: ${stage}…`)
@@ -3079,6 +3150,8 @@ function WorldLevelDetail({
 function WorldView({
   entities,
   entityGroups,
+  job,
+  setJob,
   worldSubTab,
   setWorldSubTab,
   worldSubTabs,
@@ -3104,6 +3177,8 @@ function WorldView({
 }: {
   entities: Entity[]
   entityGroups: Record<string, Entity[]>
+  job: Job | null
+  setJob: React.Dispatch<React.SetStateAction<Job | null>>
   worldSubTab: WorldSubTab
   setWorldSubTab: (t: WorldSubTab) => void
   worldSubTabs: { key: WorldSubTab; label: string }[]
@@ -3216,6 +3291,8 @@ function WorldView({
             project={project}
             projectId={projectId}
             sources={sources}
+            job={job}
+            setJob={setJob}
             scenePoints={scenePoints}
             onSourceCreated={onSourceCreated}
             onBuildComplete={onBuildComplete}
@@ -4335,6 +4412,8 @@ function WorldEntityView({
   project,
   projectId,
   sources: wSources,
+  job,
+  setJob,
   scenePoints,
   onSourceCreated,
   onBuildComplete,
@@ -4349,6 +4428,8 @@ function WorldEntityView({
   project: Project | null
   projectId: string
   sources: Source[]
+  job: Job | null
+  setJob: React.Dispatch<React.SetStateAction<Job | null>>
   scenePoints: ScopePoint[]
   onSourceCreated: () => Promise<void>
   onBuildComplete: () => Promise<void>
@@ -4487,6 +4568,8 @@ function WorldEntityView({
         <WorldRightPanel
           projectId={projectId}
           sources={wSources}
+          job={job}
+          setJob={setJob}
           onSourceCreated={onSourceCreated}
           onBuildComplete={onBuildComplete}
         />

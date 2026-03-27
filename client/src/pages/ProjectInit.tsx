@@ -213,10 +213,12 @@ export default function ProjectInit() {
       navigate(`/project/${id}`, { replace: true })
       return
     }
+    let pollErrors = 0
 
     async function poll() {
       try {
         const job = await getJobStatus(jobId!)
+        pollErrors = 0
         console.log(`[ProjectInit:poll] status=${job.status} progress=${job.progress} stage=${job.stage} flowState=${flowState}`, { result: job.result })
         setProgress(job.progress ?? 0)
         setStatus(job.status)
@@ -240,8 +242,13 @@ export default function ProjectInit() {
           setFailedStage(lastStage)
           setFailedLogs(logs)
         }
-      } catch {
-        // transient error — keep polling
+      } catch (err) {
+        pollErrors += 1
+        const message = err instanceof Error ? err.message : String(err)
+        if (/session expired|401|unauthorized/i.test(message) || pollErrors >= 3) {
+          clearPoll()
+          setError(message || 'Failed to poll bootstrap status')
+        }
       }
     }
 
@@ -256,10 +263,12 @@ export default function ProjectInit() {
     setFlowState('phase2')
     setProgress(0)
     setStatus('running')
+    let pollErrors = 0
 
     async function poll() {
       try {
         const job = await getJobStatus(jobId!)
+        pollErrors = 0
         console.log(`[ProjectInit:phase2:poll] status=${job.status} progress=${job.progress} stage=${job.stage}`, { result: job.result })
         setProgress(job.progress ?? 0)
         setStatus(job.status)
@@ -278,8 +287,13 @@ export default function ProjectInit() {
           setFailedStage(lastStage)
           setFailedLogs(logs)
         }
-      } catch {
-        // keep polling
+      } catch (err) {
+        pollErrors += 1
+        const message = err instanceof Error ? err.message : String(err)
+        if (/session expired|401|unauthorized/i.test(message) || pollErrors >= 3) {
+          clearPoll()
+          setError(message || 'Failed to poll phase 2 status')
+        }
       }
     }
 
