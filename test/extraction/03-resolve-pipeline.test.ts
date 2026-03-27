@@ -12,6 +12,7 @@ import { dirname, join } from 'path';
 
 import {
   runResolve,
+  detectAliases,
 } from '../../src/context_engine/extraction/resolve-pipeline.js';
 import { readInterKnottedFixture } from '../../src/lib/dev-fixtures.js';
 import type {
@@ -207,6 +208,21 @@ describe('03 — Resolve Pipeline: inter-knotted-s1', () => {
         expect(true).toBe(true); // non-blocking
       }
     });
+
+    it('respects location hints when there is no character behavior', () => {
+      const hinted = runResolve([
+        {
+          name: 'Earth',
+          mentionCount: 12,
+          contexts: getContexts(SCRIPT_TEXT, 'Earth'),
+          entityType: 'location',
+        },
+      ], SCRIPT_TEXT, { minMentions: 1 });
+
+      const earth = hinted.confirmed.find((e) => e.name === 'Earth');
+      expect(earth).toBeDefined();
+      expect(earth?.deducedType).toBe('location');
+    });
   });
 
   // ── Noise Filtering ─────────────────────────────────────────────────────────
@@ -270,6 +286,39 @@ describe('03 — Resolve Pipeline: inter-knotted-s1', () => {
         console.log('\n  ℹ No alias groups detected (expected for distinct character names)');
       }
       expect(true).toBe(true); // informational
+    });
+
+    it('does not merge protagonist-style stem variants as aliases', () => {
+      const [confirmedAliases, aliasCandidates] = detectAliases([
+        {
+          name: 'Lyra',
+          mentionCount: 18,
+          deducedType: 'character',
+          confidence: 0.9,
+          scores: {},
+          reasoning: 'test',
+        },
+        {
+          name: 'Lyran',
+          mentionCount: 14,
+          deducedType: 'character',
+          confidence: 0.8,
+          scores: {},
+          reasoning: 'test',
+        },
+        {
+          name: 'Lyrans',
+          mentionCount: 22,
+          deducedType: 'character',
+          confidence: 0.8,
+          scores: {},
+          reasoning: 'test',
+        },
+      ], SCRIPT_TEXT, null, 0.7);
+
+      const groups = [...confirmedAliases, ...aliasCandidates];
+      expect(groups.some((group) => group.canonical === 'Lyra' && group.aliases.includes('Lyran'))).toBe(false);
+      expect(groups.some((group) => group.canonical === 'Lyrans' && group.aliases.includes('Lyra'))).toBe(false);
     });
   });
 

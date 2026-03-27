@@ -98,6 +98,12 @@ const COMMON_SINGLES = new Set([
   "merely", "barely", "hardly", "nearly", "roughly", "likely",
 ]);
 
+const HEADING_WORDS = new Set([
+  "season", "episode", "outline", "summary", "reference", "quick", "political",
+  "entities", "entity", "profile", "profiles", "psychology", "ritual", "rituals",
+  "work", "notes", "themes", "theme", "prop", "props", "series", "appendix",
+]);
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // HELPER: find occurrences of a name in text
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -261,6 +267,14 @@ function scoreNoise(name: string): number {
     score += 0.5;
   }
 
+  const words = nameLower.split(/\s+/).filter(Boolean);
+  if (words.length > 0 && words.length <= 4 && words.every((word) => HEADING_WORDS.has(word))) {
+    score += 0.7;
+  }
+  if (words.some((word) => HEADING_WORDS.has(word)) && !FACTION_KEYWORDS.test(name) && !TITLE_PREFIXES.test(name)) {
+    score += 0.35;
+  }
+
   return score;
 }
 
@@ -346,7 +360,8 @@ interface DeductionResult {
 function deduceType(
   name: string,
   scores: Record<string, unknown>,
-  mentionCount: number
+  mentionCount: number,
+  typeHint?: string,
 ): DeductionResult {
   const dialogue = (scores["dialogue"] as number) ?? 0;
   const capsCue = (scores["caps_cue"] as number) ?? 0;
@@ -356,8 +371,23 @@ function deduceType(
   const noiseScore = (scores["noise"] as number) ?? 0;
   const structure = (scores["structure"] as Record<string, number>) ?? {};
   const behavior = (scores["behavior"] as number) ?? 0;  // signal #8
+  const normalizedTypeHint = (typeHint ?? '').toLowerCase();
 
   const highMention = mentionCount >= 10;
+
+  if (
+    normalizedTypeHint === "location" &&
+    dialogue === 0 &&
+    capsCue === 0 &&
+    actionVerbs === 0 &&
+    noiseScore < 0.4
+  ) {
+    return {
+      type: "location",
+      confidence: 0.82,
+      reasoning: "Extractor hinted location and text does not show character behavior",
+    };
+  }
 
   // ── BEHAVIOR OVERRIDE (highest priority for prose text) ─────────────────
   // Linter behavioral evidence is the most reliable signal. If an entity has
@@ -374,6 +404,26 @@ function deduceType(
       type: "character",
       confidence: 0.8,
       reasoning: `Behavioral evidence: action or dialogue (behavior_score=${behavior.toFixed(2)})`,
+    };
+  }
+
+  // Preserve strong extractor priors when there is no conflicting evidence.
+  if (normalizedTypeHint === "faction" && (structure["faction_keyword"] ?? 0) > 0) {
+    return {
+      type: "faction",
+      confidence: 0.92,
+      reasoning: "Extractor and structure both indicate faction",
+    };
+  }
+  if (
+    normalizedTypeHint === "location" &&
+    dialogue === 0 &&
+    ((sceneHeader >= 0.2) || (prepositions >= 0.1) || (structure["location_keyword"] ?? 0) > 0)
+  ) {
+    return {
+      type: "location",
+      confidence: 0.82,
+      reasoning: "Extractor hinted location and text does not show character behavior",
     };
   }
 
@@ -475,6 +525,19 @@ function deduceType(
       type: "character",
       confidence: 0.7,
       reasoning: "ALL-CAPS character cue present",
+    };
+  }
+  if (
+    normalizedTypeHint === "character" &&
+    mentionCount >= 4 &&
+    noiseScore < 0.4 &&
+    sceneHeader === 0 &&
+    (structure["faction_keyword"] ?? 0) === 0
+  ) {
+    return {
+      type: "character",
+      confidence: 0.72,
+      reasoning: `Extractor hinted character and ${mentionCount} mentions support keeping it`,
     };
   }
 
@@ -626,7 +689,8 @@ export function scoreEntityTypes(
     const { type: deducedType, confidence, reasoning } = deduceType(
       name,
       scores,
-      candidate.mentionCount
+      candidate.mentionCount,
+      candidate.entityType,
     );
 
     const scored: ScoredEntity = {
@@ -716,6 +780,38 @@ function isAgeVariantPair(a: string, b: string): boolean {
   return false;
 }
 
+function isHeadingLikeName(name: string): boolean {
+  const words = name.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  if (words.length <= 4 && words.every((word) => HEADING_WORDS.has(word))) {
+    return true;
+  }
+  return words.some((word) => HEADING_WORDS.has(word)) && !FACTION_KEYWORDS.test(name) && !TITLE_PREFIXES.test(name);
+}
+
+function isSingleWordStemVariantPair(a: string, b: string): boolean {
+  const aWords = a.toLowerCase().split(/\s+/).filter(Boolean);
+  const bWords = b.toLowerCase().split(/\s+/).filter(Boolean);
+  if (aWords.length !== 1 || bWords.length !== 1) return false;
+
+  const [shorter, longer] = a.length <= b.length
+    ? [a.toLowerCase(), b.toLowerCase()]
+    : [b.toLowerCase(), a.toLowerCase()];
+  if (longer.length - shorter.length < 1 || longer.length - shorter.length > 3) return false;
+  if (!longer.startsWith(shorter)) return false;
+
+  const suffix = longer.slice(shorter.length);
+  return /^[a-z]{1,3}$/.test(suffix);
+}
+
+function shouldBlockAliasMerge(a: ScoredEntity, b: ScoredEntity): boolean {
+  if (a.deducedType !== b.deducedType) return true;
+  if (isHeadingLikeName(a.name) !== isHeadingLikeName(b.name)) return true;
+  if (Boolean(FACTION_KEYWORDS.test(a.name)) !== Boolean(FACTION_KEYWORDS.test(b.name))) return true;
+  if (a.deducedType === "character" && isSingleWordStemVariantPair(a.name, b.name)) return true;
+  return false;
+}
+
 /** Jaccard similarity of graph neighborhoods. */
 function neighborOverlap(
   nameA: string,
@@ -790,14 +886,17 @@ export function detectAliases(
 
       // BLOCK: never merge age variants
       if (isAgeVariantPair(a.name, b.name)) continue;
+      if (shouldBlockAliasMerge(a, b)) continue;
 
       const signals: string[] = [];
       const signalStrengths: number[] = [];
+      let hasNameSignal = false;
 
       // Signal 1: Fragment match
       if (isFragmentOf(b.name, a.name)) {
         signals.push(`"${b.name}" is a fragment of "${a.name}"`);
         signalStrengths.push(0.6);
+        hasNameSignal = true;
       }
 
       // Signal 2: Shared name components
@@ -815,11 +914,12 @@ export function detectAliases(
         if (shareRatio >= 0.5) {
           signals.push(`Shared components: ${Array.from(shared).join(", ")}`);
           signalStrengths.push(shareRatio * 0.7);
+          hasNameSignal = true;
         }
       }
 
       // Signal 3: Graph neighbor overlap
-      if (graphEdges) {
+      if (graphEdges && hasNameSignal) {
         const overlap = neighborOverlap(a.name, b.name, graphEdges);
         if (overlap >= 0.3) {
           signals.push(`${(overlap * 100).toFixed(0)}% neighbor overlap`);
@@ -827,7 +927,7 @@ export function detectAliases(
         }
       }
 
-      if (signals.length === 0) continue;
+      if (!hasNameSignal) continue;
 
       // Compute confidence
       const maxSignal = Math.max(...signalStrengths);

@@ -56,6 +56,52 @@ const STOPLIST = new Set([
   'Inter', 'Knotted', 'Aqua', 'Topia',
 ]);
 
+const HEADING_WORDS = new Set([
+  'season', 'episode', 'outline', 'summary', 'reference', 'quick', 'political',
+  'entities', 'entity', 'profile', 'profiles', 'psychology', 'ritual', 'rituals',
+  'work', 'notes', 'themes', 'theme', 'prop', 'props', 'world', 'threads',
+  'thread', 'beats', 'beat', 'script', 'series', 'chapter', 'part', 'appendix',
+]);
+
+const NOISE_PHRASES = new Set([
+  'quick reference',
+  'political entities',
+  'character profile',
+  'character profiles',
+  'work rituals',
+  'season outline',
+  'season 1 outline',
+  'season one outline',
+  'psychology',
+  'profile',
+  'profiles',
+  'prop',
+  'props',
+  'theme',
+  'themes',
+]);
+
+const SINGLE_WORD_DOCUMENT_NOISE = new Set([
+  'voice',
+  'fears',
+  'attention',
+  'consent',
+  'tone',
+  'needs',
+  'public',
+  'mid',
+]);
+
+const LEADING_FACTION_NOISE = new Set([
+  'joined',
+  'major',
+  'minor',
+  'advanced',
+  'main',
+  'key',
+  'political',
+]);
+
 // ─── Dedup Stopwords ──────────────────────────────────────────────────────────
 // Generic words that should NOT trigger shared-component merges in dedup passes.
 
@@ -160,6 +206,8 @@ const FACTION_KEYWORDS = [
 
 const FACTION_KEYWORDS_SET = new Set(FACTION_KEYWORDS);
 
+const TITLE_PREFIX_RE = /^(?:Dr\.|Mr\.|Mrs\.|Ms\.|Captain|Professor|King|Queen|Prince|Princess|Lord|Lady|Sir|Agent|General|Colonel|Major|Sergeant|Detective|Inspector|Chief|Commander|Admiral)\b/i;
+
 // ─── Known Locations ──────────────────────────────────────────────────────────
 
 const KNOWN_LOCATIONS = new Set([
@@ -184,16 +232,10 @@ const FACTION_RE = new RegExp(
 
 /** Count case-insensitive occurrences of needle in haystack. */
 function countMentions(haystack: string, needle: string): number {
-  const lower = needle.toLowerCase();
-  let count = 0;
-  let pos = 0;
-  while (true) {
-    const idx = haystack.indexOf(lower, pos);
-    if (idx === -1) break;
-    count++;
-    pos = idx + lower.length;
-  }
-  return count;
+  if (!needle.trim()) return 0;
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`(^|[^a-z0-9])${escaped}(?=$|[^a-z0-9])`, 'gi');
+  return Array.from(haystack.matchAll(pattern)).length;
 }
 
 /** Reject if the name (case-insensitive) is in the stoplist. */
@@ -230,6 +272,107 @@ function lastWord(name: string): string {
   return parts[parts.length - 1];
 }
 
+function normalizeCandidateWhitespace(name: string): string {
+  return name
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizePhrase(name: string): string {
+  return normalizeCandidateWhitespace(name)
+    .toLowerCase()
+    .replace(/[^\w\s'-]/g, '')
+    .trim();
+}
+
+function hasFactionKeyword(name: string): boolean {
+  return name
+    .split(/\s+/)
+    .some((token) => FACTION_KEYWORDS_SET.has(token));
+}
+
+function isHeadingLikeName(name: string): boolean {
+  const normalized = normalizePhrase(name);
+  if (!normalized) return true;
+  if (NOISE_PHRASES.has(normalized)) return true;
+
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+  if (tokens.length <= 4 && tokens.every((token) => HEADING_WORDS.has(token))) {
+    return true;
+  }
+
+  if (tokens.some((token) => HEADING_WORDS.has(token)) && !hasFactionKeyword(name) && !TITLE_PREFIX_RE.test(name)) {
+    const nonHeading = tokens.filter((token) => !HEADING_WORDS.has(token));
+    if (nonHeading.length <= 1) return true;
+  }
+
+  return false;
+}
+
+function sanitizeCandidateName(name: string): string {
+  const lines = name
+    .split(/\r?\n+/)
+    .map((line) => normalizeCandidateWhitespace(line))
+    .filter(Boolean);
+
+  if (lines.length === 0) return '';
+  if (lines.length === 1) return lines[0];
+
+  const preferred = [...lines].reverse().find((line) => !isHeadingLikeName(line));
+  return preferred ?? lines[lines.length - 1];
+}
+
+function sanitizeFactionName(name: string): string {
+  const cleaned = sanitizeCandidateName(name);
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
+  while (tokens.length > 2 && LEADING_FACTION_NOISE.has(tokens[0].toLowerCase())) {
+    tokens.shift();
+  }
+  return tokens.join(' ');
+}
+
+function isSingleWordStemVariantPair(a: string, b: string): boolean {
+  const na = normalizeForDedup(a);
+  const nb = normalizeForDedup(b);
+  const aWords = na.split(' ').filter(Boolean);
+  const bWords = nb.split(' ').filter(Boolean);
+  if (aWords.length !== 1 || bWords.length !== 1) return false;
+
+  const [shorter, longer] = na.length <= nb.length ? [na, nb] : [nb, na];
+  if (longer.length - shorter.length < 1 || longer.length - shorter.length > 3) return false;
+  if (!longer.startsWith(shorter)) return false;
+
+  const suffix = longer.slice(shorter.length);
+  return /^[a-z]{1,3}$/.test(suffix);
+}
+
+function canonicalQuality(candidate: { name: string; suggestedType: FastEntity['suggestedType']; sceneNums: Set<number> }): number {
+  let score = 0;
+  if (!isHeadingLikeName(candidate.name)) score += 2;
+  if (candidate.suggestedType === 'character') score += 1;
+  if (TITLE_PREFIX_RE.test(candidate.name)) score += 1;
+  if (hasFactionKeyword(candidate.name) && candidate.suggestedType !== 'faction') score -= 2;
+  if (candidate.sceneNums.size >= 3) score += 1;
+  if (candidate.name.split(/\s+/).length === 1) score += 0.5;
+  return score;
+}
+
+function shouldBlockAutoMerge(
+  a: { name: string; suggestedType: FastEntity['suggestedType'] },
+  b: { name: string; suggestedType: FastEntity['suggestedType'] },
+): boolean {
+  if (isHeadingLikeName(a.name) !== isHeadingLikeName(b.name)) return true;
+  if (hasFactionKeyword(a.name) !== hasFactionKeyword(b.name)) return true;
+
+  if (a.suggestedType === 'character' && b.suggestedType === 'character') {
+    if (isSingleWordStemVariantPair(a.name, b.name)) return true;
+  }
+
+  return false;
+}
+
 // ─── Main Export ──────────────────────────────────────────────────────────────
 
 /**
@@ -257,13 +400,13 @@ export function fastExtractEntities(
     const sn = scene.scene_number;
 
     for (const charName of scene.characters_present) {
-      const trimmed = charName.trim();
+      const trimmed = sanitizeCandidateName(charName);
       if (!trimmed) continue;
       if (!charScenes.has(trimmed)) charScenes.set(trimmed, new Set());
       charScenes.get(trimmed)!.add(sn);
     }
 
-    const loc = scene.location?.trim();
+    const loc = sanitizeCandidateName(scene.location ?? '');
     if (loc) {
       if (!locScenes.has(loc)) locScenes.set(loc, new Set());
       locScenes.get(loc)!.add(sn);
@@ -275,7 +418,7 @@ export function fastExtractEntities(
   let m: RegExpExecArray | null;
   FACTION_RE.lastIndex = 0;
   while ((m = FACTION_RE.exec(rawText)) !== null) {
-    const full = m[0].trim();
+    const full = sanitizeFactionName(m[0]);
     if (!factionNames.has(full)) factionNames.set(full, new Set());
   }
 
@@ -321,7 +464,9 @@ export function fastExtractEntities(
     if (name.length < 2) return true;
     if (isNumericNoise(name)) return true;
     if (isStopword(name)) return true;
+    if (isHeadingLikeName(name)) return true;
     const tokens = name.split(/\s+/);
+    if (tokens.length === 1 && SINGLE_WORD_DOCUMENT_NOISE.has(name.toLowerCase())) return true;
     // Single-word project title filter
     if (tokens.length === 1 && titleWords.has(name.toLowerCase())) return true;
     // Standalone faction keyword word = noise (e.g. just "Industries")
@@ -431,6 +576,8 @@ export function fastExtractEntities(
    *  Prefer highest mention count first (the name the script actually uses),
    *  then longest name as tiebreaker (more specific). */
   function pickCanonical(a: AliasedCandidate, b: AliasedCandidate): AliasedCandidate {
+    const qualityDelta = canonicalQuality(a) - canonicalQuality(b);
+    if (qualityDelta !== 0) return qualityDelta > 0 ? a : b;
     if (a.mentionCount !== b.mentionCount) return a.mentionCount > b.mentionCount ? a : b;
     if (a.name.length !== b.name.length) return a.name.length > b.name.length ? a : b;
     return a.name < b.name ? a : b;
@@ -442,6 +589,9 @@ export function fastExtractEntities(
     if (!entityMap.has(a)) continue;
     for (const b of [...entityMap.keys()]) {
       if (a === b || !entityMap.has(b)) continue;
+      const ca = entityMap.get(a)!;
+      const cb = entityMap.get(b)!;
+      if (shouldBlockAutoMerge(ca, cb)) continue;
       if (isFragmentOf(a, b)) {
         // a is a fragment of b — absorb a into b
         absorb(a, b);
@@ -465,6 +615,7 @@ export function fastExtractEntities(
       const ca = entityMap.get(aName)!;
       const cb = entityMap.get(bName)!;
       if (ca.suggestedType !== cb.suggestedType) continue;
+      if (shouldBlockAutoMerge(ca, cb)) continue;
 
       const shared = sharedSignificantComponents(aName, bName);
       if (shared.length === 0) continue;
@@ -492,6 +643,7 @@ export function fastExtractEntities(
       const ca = entityMap.get(aName)!;
       const cb = entityMap.get(bName)!;
       if (ca.suggestedType !== cb.suggestedType) continue;
+      if (shouldBlockAutoMerge(ca, cb)) continue;
       if (isTypo(aName, bName)) {
         const canonical = pickCanonical(ca, cb);
         const other = canonical === ca ? cb : ca;
@@ -513,8 +665,20 @@ export function fastExtractEntities(
     aliases: c._aliases,
   }));
 
-  // Final sort: by mentionCount descending
-  result.sort((a, b) => b.mentionCount - a.mentionCount);
+  // Final sort: cleaner, scene-linked entities first; mention count is a tiebreaker.
+  result.sort((a, b) => {
+    const qualityDelta = canonicalQuality({
+      name: a.name,
+      suggestedType: a.suggestedType,
+      sceneNums: new Set(a.scenes),
+    }) - canonicalQuality({
+      name: b.name,
+      suggestedType: b.suggestedType,
+      sceneNums: new Set(b.scenes),
+    });
+    if (qualityDelta !== 0) return qualityDelta > 0 ? -1 : 1;
+    return b.mentionCount - a.mentionCount;
+  });
 
   return result;
 }

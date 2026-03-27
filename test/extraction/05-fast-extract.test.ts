@@ -17,6 +17,7 @@ import { parseScriptAuto } from '../../src/context_engine/extraction/scene-parse
 import { fastExtractEntities } from '../../src/context_engine/extraction/fast-extract.js';
 import { readInterKnottedFixture } from '../../src/lib/dev-fixtures.js';
 import type { FastEntity } from '../../src/context_engine/extraction/fast-extract.js';
+import type { SceneFrame } from '../../src/context_engine/types.js';
 
 // ─── Fixture ──────────────────────────────────────────────────────────────────
 
@@ -177,6 +178,94 @@ describe('05 — Fast Entity Extractor: inter-knotted-s1', () => {
   it('has mentionCount > 0 for all entities', () => {
     const zeroes = entities.filter((e) => e.mentionCount <= 0);
     expect(zeroes).toHaveLength(0);
+  });
+
+  it('does not collapse a protagonist into single-word stem variants', () => {
+    const scenes: SceneFrame[] = [
+      {
+        scene_number: 1,
+        location: 'Earth',
+        time_of_day: 'Day',
+        int_ext: 'INT',
+        characters_present: ['Lyra', 'Lyrans', 'Lyran'],
+        action_description: 'Lyra meets the Lyrans while another Lyran watches.',
+        mood_keywords: [],
+        dialogue_lines: [],
+        scene_heading: 'INT. EARTH - DAY',
+        raw_text: 'Lyra meets the Lyrans while another Lyran watches.',
+        offset: 0,
+      },
+    ];
+
+    const sample = fastExtractEntities(
+      scenes,
+      'Lyra meets the Lyrans while another Lyran watches. Lyra returns to Earth.',
+      PROJECT_TITLE,
+    );
+
+    const lyra = sample.find((entity) => entity.name === 'Lyra');
+    const lyrans = sample.find((entity) => entity.name === 'Lyrans');
+    const lyran = sample.find((entity) => entity.name === 'Lyran');
+
+    expect(lyra).toBeDefined();
+    expect(lyrans).toBeDefined();
+    expect(lyran).toBeDefined();
+    expect(lyra?.aliases ?? []).not.toContain('Lyrans');
+    expect(lyra?.aliases ?? []).not.toContain('Lyran');
+  });
+
+  it('strips heading-contaminated names down to the actual entity line', () => {
+    const scenes: SceneFrame[] = [
+      {
+        scene_number: 1,
+        location: 'Japan',
+        time_of_day: 'Night',
+        int_ext: 'EXT',
+        characters_present: ['Political Entities\nThe Magla Coalition'],
+        action_description: 'The Magla Coalition debates a response.',
+        mood_keywords: [],
+        dialogue_lines: [],
+        scene_heading: 'EXT. JAPAN - NIGHT',
+        raw_text: 'Political Entities\nThe Magla Coalition debates a response.',
+        offset: 0,
+      },
+    ];
+
+    const sample = fastExtractEntities(
+      scenes,
+      'Political Entities\nThe Magla Coalition debates a response.',
+      PROJECT_TITLE,
+    );
+
+    expect(sample.find((entity) => entity.name === 'The Magla Coalition')).toBeDefined();
+    expect(sample.find((entity) => entity.name.includes('Political Entities'))).toBeUndefined();
+  });
+
+  it('removes leading verb noise from faction names', () => {
+    const scenes: SceneFrame[] = [
+      {
+        scene_number: 1,
+        location: 'Earth',
+        time_of_day: 'Day',
+        int_ext: 'INT',
+        characters_present: ['Lyra'],
+        action_description: 'Lyra joined Magla Coalition leadership.',
+        mood_keywords: [],
+        dialogue_lines: [],
+        scene_heading: 'INT. EARTH - DAY',
+        raw_text: 'Lyra joined Magla Coalition leadership.',
+        offset: 0,
+      },
+    ];
+
+    const sample = fastExtractEntities(
+      scenes,
+      'Lyra joined Magla Coalition leadership.',
+      PROJECT_TITLE,
+    );
+
+    expect(sample.find((entity) => entity.name === 'Magla Coalition')).toBeDefined();
+    expect(sample.find((entity) => entity.name === 'Joined Magla Coalition')).toBeUndefined();
   });
 
   it('Lyra has the highest mentionCount', () => {
