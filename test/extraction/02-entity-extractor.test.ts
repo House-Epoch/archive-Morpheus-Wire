@@ -15,16 +15,12 @@ import {
   extractLocationFields,
   extractAllEntities,
 } from '../../src/context_engine/extraction/entity-extractor.js';
+import { readInterKnottedFixture } from '../../src/lib/dev-fixtures.js';
 import type { EntityFields } from '../../src/context_engine/types.js';
 
 // ─── Fixture ──────────────────────────────────────────────────────────────────
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const SCRIPT_PATH = join(
-  __dirname,
-  '../../Test Scripts/scripts/inter-knotted-s1.linted.txt'
-);
-const SCRIPT_TEXT = readFileSync(SCRIPT_PATH, 'utf-8');
+const SCRIPT_TEXT = readInterKnottedFixture('linted');
 
 // Key characters from the inter-knotted narrative
 const KEY_CHARACTERS = ['Lyra', 'Petey', 'Lucy', 'Lyron', 'Suzu', 'Hitoshi', 'Guillian', 'Masles'];

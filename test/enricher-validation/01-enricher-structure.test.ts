@@ -19,15 +19,13 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { EntityEnricher } from '../../src/context_engine/enrichment/entity-enricher.js';
+import { resolveInterKnottedFixturePath } from '../../src/lib/dev-fixtures.js';
 import type { EnrichedEntity } from '../../src/context_engine/types.js';
 import { parseScriptAuto } from '../../src/context_engine/extraction/scene-parser.js';
 
 // ─── Paths ────────────────────────────────────────────────────────────────────
 
-const SCRIPT_PATH = join(
-  import.meta.dirname,
-  '../../Test Scripts/scripts/inter-knotted-s1.linted.txt'
-);
+const SCRIPT_PATH = resolveInterKnottedFixturePath('linted');
 
 // ─── A) STRUCTURAL VALIDATION ─────────────────────────────────────────────────
 

@@ -1,8 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 import { eq, and, inArray } from 'drizzle-orm';
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { db } from '../db/index.js';
 import {
   users,
@@ -16,10 +13,8 @@ import {
   entityGlyphs,
 } from '../db/schema.js';
 import { getBootstrapQueue } from '../jobs/queue.js';
+import { readInterKnottedFixture } from '../lib/dev-fixtures.js';
 import { supabase } from '../services/supabase.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
 
 const TEST_USER_EMAIL = 'agent-test@lucidlines.internal';
 const TEST_USER_PASSWORD = 'test-agent-pw-1234';
@@ -30,8 +25,7 @@ let testScriptCache: string | null = null;
 function getTestScript(): string {
   if (testScriptCache) return testScriptCache;
   try {
-    const scriptPath = join(__dirname, '..', '..', 'archived', 'poc', 'testscripts', 'inter-knotted-s1.txt');
-    const content = readFileSync(scriptPath, 'utf-8');
+    const content = readInterKnottedFixture('raw');
     testScriptCache = content.slice(0, 10000);
     return testScriptCache;
   } catch {

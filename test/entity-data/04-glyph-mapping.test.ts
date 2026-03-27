@@ -20,6 +20,7 @@ import {
   extractCharacterFields,
 } from '../../src/context_engine/extraction/entity-extractor.js';
 import { runResolve } from '../../src/context_engine/extraction/resolve-pipeline.js';
+import { resolveInterKnottedFixturePath } from '../../src/lib/dev-fixtures.js';
 import type { EntityCandidate } from '../../src/context_engine/types.js';
 import type { SceneFrame } from '../../src/context_engine/types.js';
 
@@ -45,12 +46,7 @@ import {
   ERA_GLYPH,
 } from '../../src/context_engine/glyphs/auto-prompter.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const FIXTURE_PATH = path.resolve(
-  __dirname,
-  '../../Test Scripts/scripts/inter-knotted-s1.linted.txt',
-);
+const FIXTURE_PATH = resolveInterKnottedFixturePath('linted');
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 

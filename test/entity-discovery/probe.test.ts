@@ -31,12 +31,13 @@ import {
   buildDialogueInfo,
   runResolve,
 } from '../../src/context_engine/extraction/resolve-pipeline.js';
+import { resolveInterKnottedFixturePath } from '../../src/lib/dev-fixtures.js';
 import type { SceneFrame, EntityCandidate, ScoredEntity, AliasGroup } from '../../src/context_engine/types.js';
 
 // ─── Paths ────────────────────────────────────────────────────────────────────
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const SCRIPT_PATH = join(__dirname, '../../Test Scripts/scripts/inter-knotted-s1.linted.txt');
+const SCRIPT_PATH = resolveInterKnottedFixturePath('linted');
 const OUTPUT_DIR = join(__dirname, 'output');
 const REPORT_JSON_PATH = join(OUTPUT_DIR, 'discovery-report.json');
 const REPORT_MD_PATH = join(__dirname, '../../docs/entity-discovery-report.md');

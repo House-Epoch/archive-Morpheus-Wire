@@ -33,6 +33,7 @@ import {
   COARSE_TYPES,
   GRAIN_TYPES,
 } from '../../src/context_engine/structure/point-engine.js';
+import { resolveInterKnottedFixturePath } from '../../src/lib/dev-fixtures.js';
 
 import type {
   SceneFrame,
@@ -49,10 +50,7 @@ import type {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const FIXTURE_PATH = join(
-  __dirname,
-  '../../Test Scripts/scripts/inter-knotted-s1.linted.txt',
-);
+const FIXTURE_PATH = resolveInterKnottedFixturePath('linted');
 const OUTPUT_DIR = join(__dirname, 'output');
 const REPORT_JSON = join(OUTPUT_DIR, 'point-report.json');
 const DOCS_DIR = join(__dirname, '../../docs');
@@ -1190,7 +1188,7 @@ describe('Point Discovery Probe — Inter Knotted S1', () => {
     const md = `# Point Discovery Report — Inter Knotted S1
 
 Generated: ${new Date().toISOString()}
-Fixture: \`Test Scripts/scripts/inter-knotted-s1.linted.txt\`
+Fixture: \`${FIXTURE_PATH}\`
 
 ---
 

@@ -13,6 +13,7 @@ import { dirname, join } from 'path';
 import {
   runResolve,
 } from '../../src/context_engine/extraction/resolve-pipeline.js';
+import { readInterKnottedFixture } from '../../src/lib/dev-fixtures.js';
 import type {
   EntityCandidate,
   ScoredEntity,
@@ -21,12 +22,7 @@ import type {
 
 // ─── Fixture ──────────────────────────────────────────────────────────────────
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const SCRIPT_PATH = join(
-  __dirname,
-  '../../Test Scripts/scripts/inter-knotted-s1.linted.txt'
-);
-const SCRIPT_TEXT = readFileSync(SCRIPT_PATH, 'utf-8');
+const SCRIPT_TEXT = readInterKnottedFixture('linted');
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 

@@ -17,9 +17,7 @@
  * Requirements: Node 18+ (native fetch), tsx or ts-node
  */
 
-import { readFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readInterKnottedFixture } from '../src/lib/dev-fixtures.js';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -27,9 +25,6 @@ import { fileURLToPath } from 'node:url';
 const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
 const MAX_POLL_MS = 5 * 60 * 1000; // 5 minutes
 const POLL_INTERVAL_MS = 5_000;    // 5 seconds between polls
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const TEST_CONTENT_PATH = join(__dirname, '..', 'Test Scripts', 'scripts', 'inter-knotted-s1.txt');
 
 // ---------------------------------------------------------------------------
 // Logging helpers
@@ -175,12 +170,7 @@ async function run() {
   // Load test content
   // -------------------------------------------------------------------------
   step('Loading test content');
-  let rawText: string;
-  try {
-    rawText = readFileSync(TEST_CONTENT_PATH, 'utf-8');
-  } catch {
-    fail(`Test content not found at: ${TEST_CONTENT_PATH}`);
-  }
+  const rawText = readInterKnottedFixture('raw');
   ok(`Loaded ${rawText.length.toLocaleString()} chars (~${Math.ceil(rawText.length / 4).toLocaleString()} tokens)`);
 
   // -------------------------------------------------------------------------

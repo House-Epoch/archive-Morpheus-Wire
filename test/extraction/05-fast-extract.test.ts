@@ -15,13 +15,14 @@ import { dirname, join } from 'path';
 
 import { parseScriptAuto } from '../../src/context_engine/extraction/scene-parser.js';
 import { fastExtractEntities } from '../../src/context_engine/extraction/fast-extract.js';
+import { readInterKnottedFixture } from '../../src/lib/dev-fixtures.js';
 import type { FastEntity } from '../../src/context_engine/extraction/fast-extract.js';
 
 // ─── Fixture ──────────────────────────────────────────────────────────────────
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const SCRIPT_PATH = join(__dirname, '../../Test Scripts/scripts/inter-knotted-s1.linted.txt');
 const PROJECT_TITLE = 'Inter Knotted';
+const WRITE_REPORTS = process.env.WRITE_EXTRACTION_REPORTS === '1';
 
 // ─── Ground Truth ─────────────────────────────────────────────────────────────
 
@@ -50,20 +51,21 @@ describe('05 — Fast Entity Extractor: inter-knotted-s1', () => {
   let entities: FastEntity[];
 
   beforeAll(() => {
-    rawText = readFileSync(SCRIPT_PATH, 'utf-8');
+    rawText = readInterKnottedFixture('linted');
     const [, scenes] = parseScriptAuto(rawText);
     const start = Date.now();
     entities = fastExtractEntities(scenes, rawText, PROJECT_TITLE);
     const elapsed = Date.now() - start;
     console.log(`\n  ► fastExtractEntities: ${entities.length} entities in ${elapsed}ms`);
 
-    // Write output for inspection
-    const outDir = join(__dirname, 'output');
-    mkdirSync(outDir, { recursive: true });
-    writeFileSync(
-      join(outDir, 'fast-extract-report.json'),
-      JSON.stringify({ elapsed, count: entities.length, entities }, null, 2),
-    );
+    if (WRITE_REPORTS) {
+      const outDir = join(__dirname, 'output');
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(
+        join(outDir, 'fast-extract-report.json'),
+        JSON.stringify({ elapsed, count: entities.length, entities }, null, 2),
+      );
+    }
   });
 
   // ── Performance ─────────────────────────────────────────────────────────────

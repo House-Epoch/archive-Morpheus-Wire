@@ -13,15 +13,11 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 
 import { parseScriptAuto } from '../../src/context_engine/extraction/scene-parser.js';
+import { resolveInterKnottedFixturePath } from '../../src/lib/dev-fixtures.js';
 import type { SceneFrame } from '../../src/context_engine/types.js';
 import type { EnrichedEntity } from '../../src/pipeline/entity-enricher.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const FIXTURE_PATH = path.resolve(
-  __dirname,
-  '../../Test Scripts/scripts/inter-knotted-s1.linted.txt',
-);
+const FIXTURE_PATH = resolveInterKnottedFixturePath('linted');
 
 const HAS_API_KEY = !!process.env.XAI_API_KEY;
 

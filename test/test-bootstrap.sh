@@ -23,7 +23,13 @@ set -euo pipefail
 BASE_URL="${BASE_URL:-http://localhost:3000}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-TEST_CONTENT_FILE="$REPO_ROOT/Test Scripts/scripts/inter-knotted-s1.txt"
+TEST_CONTENT_FILE="$REPO_ROOT/archived/poc/scripts/inter-knotted-s1.txt"
+if [[ ! -f "$TEST_CONTENT_FILE" ]]; then
+  TEST_CONTENT_FILE="$REPO_ROOT/test-scripts/inter-knotted-s1.txt"
+fi
+if [[ ! -f "$TEST_CONTENT_FILE" ]]; then
+  TEST_CONTENT_FILE="$REPO_ROOT/Test Scripts/scripts/inter-knotted-s1.txt"
+fi
 
 # Colors for output
 RED='\033[0;31m'
