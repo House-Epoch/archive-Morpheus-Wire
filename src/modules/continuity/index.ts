@@ -87,11 +87,13 @@ export async function getEntityAppearanceForGeneration(
 
   for (const entity of entitiesData) {
     const appearance: Record<string, string> = {};
-    const entries = allSubEntries.filter(s => s.entityId === entity.id && s.category === 'appearance');
+    const entries = allSubEntries.filter(
+      (s) => s.entityId === entity.id && s.fieldCategory === 'appearance',
+    );
 
     for (const entry of entries) {
-      if (entry.fieldValue) {
-        appearance[entry.fieldName] = entry.fieldValue;
+      if (entry.value) {
+        appearance[entry.fieldName] = entry.value;
       }
     }
 

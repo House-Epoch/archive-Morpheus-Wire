@@ -51,7 +51,7 @@ export async function entitySubEntryRoutes(app: FastifyInstance): Promise<void> 
       if (!entity) return reply.status(404).send({ success: false, error: 'Not found' });
 
       const [subEntries, aliases, images, evidence, relationships, states] = await Promise.all([
-        db.select().from(entitySubEntries).where(eq(entitySubEntries.entityId, id)).orderBy(asc(entitySubEntries.category), asc(entitySubEntries.ordinal)),
+        db.select().from(entitySubEntries).where(eq(entitySubEntries.entityId, id)).orderBy(asc(entitySubEntries.fieldCategory), asc(entitySubEntries.ordinal)),
         db.select().from(entityAliases).where(eq(entityAliases.entityId, id)),
         db.select().from(entityImages).where(eq(entityImages.entityId, id)),
         db.select().from(entityEvidence).where(eq(entityEvidence.entityId, id)),
@@ -64,8 +64,8 @@ export async function entitySubEntryRoutes(app: FastifyInstance): Promise<void> 
       // Group sub-entries by category
       const grouped: Record<string, typeof subEntries> = {};
       for (const entry of subEntries) {
-        if (!grouped[entry.category]) grouped[entry.category] = [];
-        grouped[entry.category].push(entry);
+        if (!grouped[entry.fieldCategory]) grouped[entry.fieldCategory] = [];
+        grouped[entry.fieldCategory].push(entry);
       }
 
       return reply.send({
@@ -104,15 +104,15 @@ export async function entitySubEntryRoutes(app: FastifyInstance): Promise<void> 
       // Get max ordinal for this category
       const existing = await db.select({ ordinal: entitySubEntries.ordinal })
         .from(entitySubEntries)
-        .where(and(eq(entitySubEntries.entityId, id), eq(entitySubEntries.category, category)))
+        .where(and(eq(entitySubEntries.entityId, id), eq(entitySubEntries.fieldCategory, category)))
         .orderBy(asc(entitySubEntries.ordinal));
       const nextOrdinal = existing.length > 0 ? Math.max(...existing.map(e => e.ordinal ?? 0)) + 1 : 0;
 
       const [entry] = await db.insert(entitySubEntries).values({
         entityId: id,
-        category,
+        fieldCategory: category,
         fieldName,
-        fieldValue,
+        value: fieldValue,
         origin,
         confidence: confidence ?? null,
         ordinal: nextOrdinal,
@@ -136,10 +136,18 @@ export async function entitySubEntryRoutes(app: FastifyInstance): Promise<void> 
     Body: Partial<{ fieldName: string; fieldValue: string; category: string; ordinal: number }>;
   }>('/api/entities/sub-entries/:subId', async (request, reply) => {
     const { subId } = request.params;
+    const updatePayload: Partial<typeof entitySubEntries.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+
+    if (request.body.fieldName !== undefined) updatePayload.fieldName = request.body.fieldName;
+    if (request.body.fieldValue !== undefined) updatePayload.value = request.body.fieldValue;
+    if (request.body.category !== undefined) updatePayload.fieldCategory = request.body.category;
+    if (request.body.ordinal !== undefined) updatePayload.ordinal = request.body.ordinal;
 
     try {
       const [updated] = await db.update(entitySubEntries)
-        .set({ ...request.body, updatedAt: new Date() })
+        .set(updatePayload)
         .where(eq(entitySubEntries.id, subId))
         .returning();
 

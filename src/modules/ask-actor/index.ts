@@ -59,12 +59,21 @@ async function buildSystemPrompt(entityId: string, scenePointId: string): Promis
   const subEntries = await db.select().from(entitySubEntries)
     .where(and(
       eq(entitySubEntries.entityId, entityId),
-      inArray(entitySubEntries.category, ['personality', 'voice', 'identity', 'backstory']),
+      inArray(entitySubEntries.fieldCategory, ['personality', 'voice', 'vocal', 'identity', 'backstory']),
     ));
 
-  const personality = subEntries.filter((s: any) => s.category === 'personality').map((s: any) => `${s.fieldName}: ${s.fieldValue}`).join('\n');
-  const vocal = subEntries.filter((s: any) => s.category === 'voice').map((s: any) => `${s.fieldName}: ${s.fieldValue}`).join('\n');
-  const identity = subEntries.filter((s: any) => s.category === 'identity').map((s: any) => `${s.fieldName}: ${s.fieldValue}`).join('\n');
+  const personality = subEntries
+    .filter((s) => s.fieldCategory === 'personality')
+    .map((s) => `${s.fieldName}: ${s.value}`)
+    .join('\n');
+  const vocal = subEntries
+    .filter((s) => s.fieldCategory === 'voice' || s.fieldCategory === 'vocal')
+    .map((s) => `${s.fieldName}: ${s.value}`)
+    .join('\n');
+  const identity = subEntries
+    .filter((s) => s.fieldCategory === 'identity')
+    .map((s) => `${s.fieldName}: ${s.value}`)
+    .join('\n');
 
   // Get active states at this scene
   const states = await db.select().from(characterStates).where(eq(characterStates.entityId, entityId));

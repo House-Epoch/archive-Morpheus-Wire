@@ -13,11 +13,18 @@ import {
   entityAliases,
   pendingIRRecords,
   beats,
+  points,
+  sources,
 } from '../db/schema.js';
 import { taggerIgnoreList } from '../db/schema-v2.js';
 import { authenticate } from '../middleware/auth.js';
 import { AutoTagger, type EntityEntry } from '../modules/tagger/index.js';
-import { compile, createInMemoryEntityStore } from '../modules/compiler/index.js';
+import { compile, createInMemoryEntityStore, type CompilerResult } from '../modules/compiler/index.js';
+import { hashProse } from '../modules/compiler/confidence-router.js';
+import { formatBeatLine, formatEntityRef, type BeatType } from '../types/v2/beats.js';
+
+type BeatInsert = typeof beats.$inferInsert;
+type PendingIRInsert = typeof pendingIRRecords.$inferInsert;
 
 export async function taggerRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authenticate);
@@ -30,7 +37,7 @@ export async function taggerRoutes(app: FastifyInstance): Promise<void> {
    */
   app.post<{
     Body: {
-      projectId: string;
+      projectId?: string;
       sceneId: string;
       text: string;
       offset?: number;
@@ -40,16 +47,24 @@ export async function taggerRoutes(app: FastifyInstance): Promise<void> {
   }>('/api/tagger/analyze', async (request, reply) => {
     const { projectId, sceneId, text, offset = 0, currentLocationId, dirtyRegion } = request.body;
 
-    if (!text || !projectId) {
+    if (!text || !sceneId) {
       return reply.status(400).send({
         success: false,
-        error: 'Missing required fields: projectId, text',
+        error: 'Missing required fields: sceneId, text',
       });
     }
 
     try {
+      const resolvedProjectId = await resolveProjectId(projectId, sceneId);
+      if (!resolvedProjectId) {
+        return reply.status(400).send({
+          success: false,
+          error: 'Unable to resolve project for tagger analysis',
+        });
+      }
+
       // Load entities for this project
-      const entityEntries = await loadProjectEntities(projectId);
+      const entityEntries = await loadProjectEntities(resolvedProjectId);
 
       // Create tagger instance
       const tagger = new AutoTagger(entityEntries, sceneId, currentLocationId ?? null);
@@ -69,6 +84,15 @@ export async function taggerRoutes(app: FastifyInstance): Promise<void> {
         entityEntries.map(e => ({ id: e.id, type: e.type, name: e.name }))
       );
       const compilerResult = compile(result.records, entityStore);
+      const persistence = dirtyRegion
+        ? {
+            skipped: true,
+            reason: 'partial_analysis',
+            committed_count: 0,
+            pending_count: 0,
+            queued_count: 0,
+          }
+        : await persistCompilerResult(sceneId, compilerResult, result.records);
 
       return reply.send({
         success: true,
@@ -82,6 +106,7 @@ export async function taggerRoutes(app: FastifyInstance): Promise<void> {
             queued_count: compilerResult.routing.queued.length,
             lexer_errors: compilerResult.lexer_errors,
             parser_rejections: compilerResult.parser_rejections,
+            persistence,
           },
         },
       });
@@ -123,26 +148,8 @@ export async function taggerRoutes(app: FastifyInstance): Promise<void> {
           .set({ isReviewed: true })
           .where(eq(pendingIRRecords.id, pendingId));
 
-        // Create beat from IR payload
-        const ir = pending.irPayload as any;
-        await db.insert(beats).values({
-          pointId: pending.pointId,
-          ordinal: ir.sequence || 0,
-          beatType: ir.type || 'action',
-          itemEntityId: ir.item?.entity_id || null,
-          itemText: ir.item?.name || 'Unknown',
-          verbCanonical: ir.verb_hint,
-          verbOriginal: ir.verb_original,
-          objectEntityId: ir.object?.entity_id || null,
-          objectText: ir.object?.text || null,
-          proseSpan: ir.raw_text,
-          proseOffsetStart: ir.prose_span?.start,
-          proseOffsetEnd: ir.prose_span?.end,
-          confidence: pending.confidence,
-          confidenceTier: pending.confidenceTier,
-          isConfirmed: true,
-          beatOrigin: 'user',
-        });
+        const beatValues = await buildBeatValuesFromPending(pending);
+        await db.insert(beats).values(beatValues);
 
         return reply.send({ success: true, data: { action: 'confirmed' } });
       }
@@ -163,25 +170,12 @@ export async function taggerRoutes(app: FastifyInstance): Promise<void> {
           .set({ isReviewed: true })
           .where(eq(pendingIRRecords.id, pendingId));
 
-        const ir = pending.irPayload as any;
-        await db.insert(beats).values({
-          pointId: pending.pointId,
-          ordinal: ir.sequence || 0,
-          beatType: ir.type || 'action',
+        const beatValues = await buildBeatValuesFromPending(pending, {
           itemEntityId: entityId,
-          itemText: ir.item?.name || 'Unknown',
-          verbCanonical: ir.verb_hint,
-          verbOriginal: ir.verb_original,
-          objectEntityId: ir.object?.entity_id || null,
-          objectText: ir.object?.text || null,
-          proseSpan: ir.raw_text,
-          proseOffsetStart: ir.prose_span?.start,
-          proseOffsetEnd: ir.prose_span?.end,
           confidence: 1.0,
           confidenceTier: 'high',
-          isConfirmed: true,
-          beatOrigin: 'user',
         });
+        await db.insert(beats).values(beatValues);
 
         return reply.send({ success: true, data: { action: 'reassigned', entityId } });
       }
@@ -356,4 +350,235 @@ async function loadProjectEntities(projectId: string): Promise<EntityEntry[]> {
     type: e.type,
     aliases: aliasesByEntity.get(e.id) || [],
   }));
+}
+
+async function resolveProjectId(projectId: string | undefined, sceneId: string): Promise<string | null> {
+  const trimmed = projectId?.trim();
+  if (trimmed) return trimmed;
+
+  const [row] = await db
+    .select({ projectId: sources.projectId })
+    .from(points)
+    .innerJoin(sources, eq(points.sourceId, sources.id))
+    .where(eq(points.id, sceneId))
+    .limit(1);
+
+  return row?.projectId ?? null;
+}
+
+async function persistCompilerResult(
+  sceneId: string,
+  compilerResult: CompilerResult,
+  irRecords: Array<Record<string, any>>,
+): Promise<{
+  skipped: boolean;
+  reason?: string;
+  committed_count: number;
+  pending_count: number;
+  queued_count: number;
+}> {
+  if (!(await isScenePoint(sceneId))) {
+    return {
+      skipped: true,
+      reason: 'non_scene_scope',
+      committed_count: 0,
+      pending_count: 0,
+      queued_count: 0,
+    };
+  }
+
+  const irByBeatId = new Map<string, Record<string, any>>();
+  for (const ir of irRecords) {
+    if (ir?.beat_id) {
+      irByBeatId.set(ir.beat_id, ir);
+    }
+  }
+
+  await db.transaction(async (tx) => {
+    await tx
+      .delete(beats)
+      .where(and(eq(beats.pointId, sceneId), eq(beats.beatOrigin, 'tagger')));
+
+    await tx
+      .delete(pendingIRRecords)
+      .where(and(eq(pendingIRRecords.pointId, sceneId), eq(pendingIRRecords.isReviewed, false)));
+
+    const committedRows: BeatInsert[] = compilerResult.routing.committed.map(({ beat }) => ({
+      pointId: sceneId,
+      ordinal: beat.ordinal,
+      beatType: beat.beat_type,
+      itemEntityId: beat.item_entity_id,
+      itemText: beat.item_text,
+      verbCanonical: beat.verb_canonical,
+      verbOriginal: beat.verb_original,
+      objectEntityId: beat.object_entity_id,
+      objectText: beat.object_text,
+      proseSpan: beat.prose_span,
+      proseOffsetStart: beat.prose_offset_start,
+      proseOffsetEnd: beat.prose_offset_end,
+      confidence: beat.confidence,
+      confidenceTier: 'high',
+      shorthandLine: beat.shorthand_line,
+      isConfirmed: true,
+      beatOrigin: 'tagger',
+      isAttempted: beat.is_attempted,
+    }));
+
+    if (committedRows.length > 0) {
+      await tx.insert(beats).values(committedRows);
+    }
+
+    const pendingRows: PendingIRInsert[] = compilerResult.routing.pending
+      .map(({ beat }): PendingIRInsert | null => {
+        const ir = irByBeatId.get(beat.beat_id);
+        if (!ir) return null;
+        return {
+          pointId: sceneId,
+          irPayload: {
+            ...ir,
+            compiled_beat: beat,
+          },
+          confidence: beat.confidence,
+          confidenceTier: 'low' as const,
+          proseHash: hashProse(beat.prose_span),
+        };
+      })
+      .filter((row): row is PendingIRInsert => row !== null);
+
+    if (pendingRows.length > 0) {
+      await tx.insert(pendingIRRecords).values(pendingRows);
+    }
+
+    const queuedRows: PendingIRInsert[] = compilerResult.routing.queued.map(({ ir, prose_hash }) => ({
+      pointId: sceneId,
+      irPayload: ir,
+      confidence: ir.item?.confidence ?? 0,
+      confidenceTier: 'unknown' as const,
+      proseHash: prose_hash,
+    }));
+
+    if (queuedRows.length > 0) {
+      await tx.insert(pendingIRRecords).values(queuedRows);
+    }
+  });
+
+  return {
+    skipped: false,
+    committed_count: compilerResult.routing.committed.length,
+    pending_count: compilerResult.routing.pending.length,
+    queued_count: compilerResult.routing.queued.length,
+  };
+}
+
+async function isScenePoint(pointId: string): Promise<boolean> {
+  const [point] = await db
+    .select({
+      pointClass: points.pointClass,
+      grainLevel: points.grainLevel,
+    })
+    .from(points)
+    .where(eq(points.id, pointId))
+    .limit(1);
+
+  return point?.pointClass === 'grain' && point?.grainLevel === 1;
+}
+
+async function buildBeatValuesFromPending(
+  pending: typeof pendingIRRecords.$inferSelect,
+  overrides: Partial<{
+    itemEntityId: string | null;
+    confidence: number;
+    confidenceTier: 'high' | 'low' | 'unknown';
+  }> = {},
+) {
+  const ir = pending.irPayload as Record<string, any>;
+  const compiled = ir.compiled_beat as Record<string, any> | undefined;
+
+  const beatType = (compiled?.beat_type ?? ir.type ?? 'action') as BeatType;
+  const itemEntityId = overrides.itemEntityId ?? compiled?.item_entity_id ?? ir.item?.entity_id ?? null;
+  const itemText = compiled?.item_text ?? ir.item?.name ?? 'Unknown';
+  const verbCanonical = compiled?.verb_canonical ?? ir.verb_hint ?? null;
+  const verbOriginal = compiled?.verb_original ?? ir.verb_original ?? null;
+  const objectEntityId = compiled?.object_entity_id ?? ir.object?.entity_id ?? null;
+  const objectText = compiled?.object_text ?? ir.object?.text ?? null;
+  const isAttempted = Boolean(compiled?.is_attempted ?? ir.attempted ?? false);
+
+  return {
+    pointId: pending.pointId,
+    ordinal: compiled?.ordinal ?? ir.sequence ?? 0,
+    beatType,
+    itemEntityId,
+    itemText,
+    verbCanonical,
+    verbOriginal,
+    objectEntityId,
+    objectText,
+    proseSpan: compiled?.prose_span ?? ir.raw_text ?? null,
+    proseOffsetStart: compiled?.prose_offset_start ?? ir.prose_span?.start ?? null,
+    proseOffsetEnd: compiled?.prose_offset_end ?? ir.prose_span?.end ?? null,
+    confidence: overrides.confidence ?? pending.confidence,
+    confidenceTier: overrides.confidenceTier ?? pending.confidenceTier,
+    shorthandLine: await buildCanonicalShorthandLine({
+      beatType,
+      itemEntityId,
+      itemText,
+      verbCanonical,
+      objectEntityId,
+      objectText,
+      isAttempted,
+    }),
+    isConfirmed: true,
+    beatOrigin: 'user' as const,
+    isAttempted,
+  };
+}
+
+async function buildCanonicalShorthandLine(input: {
+  beatType: BeatType;
+  itemEntityId: string | null;
+  itemText: string;
+  verbCanonical: string | null;
+  objectEntityId: string | null;
+  objectText: string | null;
+  isAttempted: boolean;
+}): Promise<string | null> {
+  if (!input.verbCanonical) return null;
+
+  const entityIds = [input.itemEntityId, input.objectEntityId].filter(
+    (value): value is string => Boolean(value),
+  );
+
+  const entityRows = entityIds.length > 0
+    ? await db
+        .select({
+          id: entities.id,
+          name: entities.name,
+          entityType: entities.entityType,
+        })
+        .from(entities)
+        .where(inArray(entities.id, entityIds))
+    : [];
+
+  const entityMap = new Map(entityRows.map((row) => [row.id, row]));
+
+  const itemEntity = input.itemEntityId ? entityMap.get(input.itemEntityId) : null;
+  const itemRef = itemEntity
+    ? formatEntityRef(itemEntity.entityType, itemEntity.id, itemEntity.name)
+    : input.itemText;
+
+  let objectRef: string | undefined;
+  if (input.objectText) {
+    const objectEntity = input.objectEntityId ? entityMap.get(input.objectEntityId) : null;
+    objectRef = objectEntity
+      ? formatEntityRef(objectEntity.entityType, objectEntity.id, objectEntity.name)
+      : input.objectText;
+  }
+
+  return formatBeatLine(
+    input.beatType,
+    itemRef,
+    input.verbCanonical,
+    objectRef,
+    input.isAttempted,
+  );
 }

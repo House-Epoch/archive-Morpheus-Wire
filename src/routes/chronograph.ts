@@ -4,10 +4,12 @@ import { db } from '../db/index.js';
 import {
   narrativeThreads,
   threadPoints,
+  sceneTags,
   points,
   sources,
   projects,
   pointEntityPresence,
+  sceneEntityPresence,
   entities,
 } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
@@ -60,18 +62,31 @@ export async function chronographRoutes(app: FastifyInstance): Promise<void> {
     const threadTracks: ThreadTrack[] = [];
 
     for (const thread of threads) {
-      const tpRows = await db
+      const sceneTagRows = await db
         .select({
-          threadPointId: threadPoints.id,
-          pointId: threadPoints.pointId,
-          intensity: threadPoints.intensity,
-          position: threadPoints.position,
+          pointId: sceneTags.pointId,
+          intensity: sceneTags.intensity,
+          position: points.ordinal,
           pointTitle: points.title,
         })
-        .from(threadPoints)
-        .innerJoin(points, eq(threadPoints.pointId, points.id))
-        .where(eq(threadPoints.threadId, thread.id))
-        .orderBy(asc(threadPoints.position));
+        .from(sceneTags)
+        .innerJoin(points, eq(sceneTags.pointId, points.id))
+        .where(eq(sceneTags.threadId, thread.id))
+        .orderBy(asc(points.ordinal));
+
+      const tpRows = sceneTagRows.length > 0
+        ? sceneTagRows
+        : await db
+            .select({
+              pointId: threadPoints.pointId,
+              intensity: threadPoints.intensity,
+              position: threadPoints.position,
+              pointTitle: points.title,
+            })
+            .from(threadPoints)
+            .innerJoin(points, eq(threadPoints.pointId, points.id))
+            .where(eq(threadPoints.threadId, thread.id))
+            .orderBy(asc(threadPoints.position));
 
       const dataPoints: ChronographDataPoint[] = tpRows.map((row) => ({
         pointId: row.pointId,
@@ -100,6 +115,18 @@ export async function chronographRoutes(app: FastifyInstance): Promise<void> {
     const entityPresenceRows = allPointIds.length > 0
       ? await db
           .select({
+            pointId: sceneEntityPresence.pointId,
+            entityName: entities.name,
+            entityType: sceneEntityPresence.entityType,
+          })
+          .from(sceneEntityPresence)
+          .innerJoin(entities, eq(sceneEntityPresence.entityId, entities.id))
+          .where(inArray(sceneEntityPresence.pointId, allPointIds))
+      : [];
+
+    const fallbackPresenceRows = allPointIds.length > 0 && entityPresenceRows.length === 0
+      ? await db
+          .select({
             pointId: pointEntityPresence.pointId,
             entityName: entities.name,
             entityType: pointEntityPresence.entityType,
@@ -108,6 +135,10 @@ export async function chronographRoutes(app: FastifyInstance): Promise<void> {
           .innerJoin(entities, eq(pointEntityPresence.entityId, entities.id))
           .where(inArray(pointEntityPresence.pointId, allPointIds))
       : [];
+
+    const effectivePresenceRows = entityPresenceRows.length > 0
+      ? entityPresenceRows
+      : fallbackPresenceRows;
 
     // Batch query point summaries
     const pointSummaryRows = allPointIds.length > 0
@@ -122,7 +153,7 @@ export async function chronographRoutes(app: FastifyInstance): Promise<void> {
 
     // Build lookup maps
     const entityMap = new Map<string, string[]>();
-    entityPresenceRows.forEach((row) => {
+    effectivePresenceRows.forEach((row) => {
       if (!entityMap.has(row.pointId)) {
         entityMap.set(row.pointId, []);
       }

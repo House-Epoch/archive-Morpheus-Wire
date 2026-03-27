@@ -482,6 +482,10 @@ export interface ScopePoint {
   pointClass: 'coarse' | 'grain'
   pointType: string | null
   breadcrumb: string | null
+  locationId?: string | null
+  locationText?: string | null
+  timeOfDay?: string | null
+  explicitTime?: string | null
   entityPresence?: Array<{ entityId: string; name: string; entityType: string; role: string | null }>
 }
 
@@ -1239,6 +1243,91 @@ export function splitScene(sceneId: string, splitAtOrdinal: number) {
     method: 'POST',
     body: JSON.stringify({ sceneId, splitAtOrdinal }),
   })
+}
+
+// ============================================================
+// TAGGER
+// ============================================================
+
+export interface TaggerIrRecord {
+  beat_id?: string
+  scene_id?: string
+  type?: string
+  raw_text?: string
+  verb_hint?: string
+  verb_original?: string
+  prose_span?: { start?: number; end?: number }
+  item?: { name?: string; confidence?: number; entity_id?: string }
+  object?: { text?: string; entity_id?: string }
+}
+
+export interface TaggerAnalyzeResult {
+  ir_records: TaggerIrRecord[]
+  scene_boundaries: Array<{ position: number; reason: string }>
+  processing_time_ms: number
+  compiler?: {
+    committed_count: number
+    pending_count: number
+    queued_count: number
+    lexer_errors?: string[]
+    parser_rejections?: string[]
+    persistence?: {
+      skipped: boolean
+      reason?: string
+      committed_count: number
+      pending_count: number
+      queued_count: number
+    }
+  }
+}
+
+export interface PendingTaggerRecord {
+  id: string
+  pointId: string
+  irPayload: Record<string, unknown>
+  confidence: number
+  confidenceTier: 'high' | 'low' | 'unknown'
+  proseHash: string
+  isStale: boolean
+  isReviewed: boolean
+  createdAt: string
+}
+
+export function analyzeTaggerScene(
+  data: {
+    projectId?: string
+    sceneId: string
+    text: string
+    offset?: number
+    currentLocationId?: string | null
+    dirtyRegion?: { start: number; end: number }
+  },
+  signal?: AbortSignal,
+) {
+  return request<TaggerAnalyzeResult>('/tagger/analyze', {
+    method: 'POST',
+    body: JSON.stringify(data),
+    signal,
+  })
+}
+
+export function getPendingTaggerRecords(sourceId: string) {
+  return request<PendingTaggerRecord[]>(`/tagger/pending/${sourceId}`)
+}
+
+export function confirmPendingTaggerRecord(
+  pendingId: string,
+  action: 'confirm' | 'reject' | 'reassign',
+  entityId?: string,
+) {
+  return request<{ action: string; entityId?: string }>('/tagger/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ pendingId, action, entityId }),
+  })
+}
+
+export function dismissPendingTaggerRecord(id: string) {
+  return request<void>(`/tagger/pending/${id}`, { method: 'DELETE' })
 }
 
 // ============================================================

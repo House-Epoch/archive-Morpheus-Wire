@@ -12,9 +12,10 @@
  * Uses Lite LLM (Grok) via model router.
  */
 
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { worldContext, points, sources } from '../db/schema.js';
+import { worldContext, points, sources, entities, entitySubEntries } from '../db/schema.js';
+import { buildWorldSubEntries, WORLD_ENTITY_NAME } from '../lib/narrative-model.js';
 import { routeModel, Operation } from './model-router.js';
 
 // ============================================================
@@ -118,6 +119,11 @@ export async function runWorldResynthesis(sourceId: string): Promise<Resynthesis
       .values({ sourceId, ...updates } as any);
   }
 
+  await syncWorldEntitySubEntries(sourceId, {
+    ...(existing as Record<string, unknown> | undefined),
+    ...newParams,
+  });
+
   return {
     sourceId,
     changedFields,
@@ -152,6 +158,80 @@ async function gatherWorldContext(sourceId: string): Promise<string | null> {
   return relevantSummaries
     .map((p) => `[${p.pointType || `CP${p.coarseLevel}`}] ${p.title || 'Untitled'}\n${p.summary}`)
     .join('\n\n---\n\n');
+}
+
+async function syncWorldEntitySubEntries(
+  sourceId: string,
+  worldData: Record<string, unknown>,
+): Promise<void> {
+  const [sourceRow] = await db
+    .select({ projectId: sources.projectId })
+    .from(sources)
+    .where(eq(sources.id, sourceId))
+    .limit(1);
+
+  if (!sourceRow?.projectId) return;
+
+  let [worldEntity] = await db
+    .select({ id: entities.id })
+    .from(entities)
+    .where(
+      and(
+        eq(entities.projectId, sourceRow.projectId),
+        eq(entities.entityType, 'world'),
+        eq(entities.name, WORLD_ENTITY_NAME),
+      ),
+    )
+    .limit(1);
+
+  if (!worldEntity) {
+    [worldEntity] = await db
+      .insert(entities)
+      .values({
+        projectId: sourceRow.projectId,
+        sourceId,
+        name: WORLD_ENTITY_NAME,
+        entityType: 'world',
+        tag: 'wld_world',
+        isNoise: false,
+      })
+      .returning({ id: entities.id });
+  }
+
+  if (!worldEntity) return;
+
+  for (const entry of buildWorldSubEntries(worldData)) {
+    const [existingEntry] = await db
+      .select({ id: entitySubEntries.id })
+      .from(entitySubEntries)
+      .where(
+        and(
+          eq(entitySubEntries.entityId, worldEntity.id),
+          eq(entitySubEntries.fieldName, entry.fieldName),
+        ),
+      )
+      .limit(1);
+
+    if (existingEntry) {
+      await db
+        .update(entitySubEntries)
+        .set({
+          fieldCategory: entry.category,
+          value: entry.value,
+          origin: 'enrichment',
+          updatedAt: new Date(),
+        })
+        .where(eq(entitySubEntries.id, existingEntry.id));
+    } else {
+      await db.insert(entitySubEntries).values({
+        entityId: worldEntity.id,
+        fieldCategory: entry.category,
+        fieldName: entry.fieldName,
+        value: entry.value,
+        origin: 'enrichment',
+      });
+    }
+  }
 }
 
 // ============================================================

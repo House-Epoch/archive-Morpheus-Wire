@@ -176,11 +176,13 @@ async function buildEntityProfile(
       .from(entitySubEntries)
       .where(and(
         eq(entitySubEntries.entityId, entityId),
-        inArray(entitySubEntries.category, ['personality', 'voice']),
+        inArray(entitySubEntries.fieldCategory, ['personality', 'voice', 'vocal']),
       ));
 
-    profile.personality = subEntries.find(s => s.category === 'personality')?.fieldValue || undefined;
-    profile.vocal = subEntries.find(s => s.category === 'voice')?.fieldValue || undefined;
+    profile.personality = subEntries.find(s => s.fieldCategory === 'personality')?.value || undefined;
+    profile.vocal = subEntries.find(
+      s => s.fieldCategory === 'voice' || s.fieldCategory === 'vocal',
+    )?.value || undefined;
 
     // Active states at this scene
     const states = await db.select()

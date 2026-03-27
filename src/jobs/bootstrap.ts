@@ -24,6 +24,7 @@ import {
   projects,
   entities,
   entityFields,
+  entitySubEntries,
   entityEvidence,
   entityAliases,
   entityRelationships,
@@ -32,20 +33,29 @@ import {
   entityImages,
   points,
   pointEntityPresence,
+  sceneEntityPresence,
   frameComponents,
   pointGlyphs,
   worldContext,
   narrativeThreads,
   threadPoints,
+  sceneTags,
   beats,
 } from '../db/schema.js';
 import type { BootstrapStage } from '../types/index.js';
 import { runAftereffects } from './aftereffects.js';
 import { PipelineLogger } from '../lib/pipeline-logger.js';
 import { createTag } from '../lib/tags.js';
+import {
+  buildWorldSubEntries,
+  getFieldCategory,
+  normalizeRelationshipEdgeType,
+  serializeSubEntryValue,
+  WORLD_ENTITY_NAME,
+} from '../lib/narrative-model.js';
 import { chat as grokChat } from '../api/grok.js';
 import { lookupVerbWithType } from '../modules/compiler/verb-dictionary.js';
-import type { BeatType } from '../types/v2/beats.js';
+import { formatBeatLine, formatEntityRef, type BeatType } from '../types/v2/beats.js';
 
 // ─── V1→V2 entity type mapping ──────────────────────────────────────────────
 // The v1 pipeline uses 'faction' as an entity type, but v2 replaced it with
@@ -325,6 +335,84 @@ interface EntityDbRecord {
   entityType: string;
 }
 
+async function upsertEntitySubEntry(
+  entityId: string,
+  fieldName: string,
+  rawValue: unknown,
+  origin: string,
+  categoryOverride?: string,
+): Promise<boolean> {
+  const value = serializeSubEntryValue(rawValue);
+  if (!value) return false;
+
+  const category = categoryOverride ?? getFieldCategory(fieldName);
+  const [existing] = await db
+    .select({ id: entitySubEntries.id })
+    .from(entitySubEntries)
+    .where(and(eq(entitySubEntries.entityId, entityId), eq(entitySubEntries.fieldName, fieldName)))
+    .limit(1);
+
+  if (existing) {
+    await db
+      .update(entitySubEntries)
+      .set({
+        fieldCategory: category,
+        value,
+        origin,
+        updatedAt: new Date(),
+      })
+      .where(eq(entitySubEntries.id, existing.id));
+  } else {
+    await db.insert(entitySubEntries).values({
+      entityId,
+      fieldCategory: category,
+      fieldName,
+      value,
+      origin,
+    });
+  }
+
+  return true;
+}
+
+async function getOrCreateWorldEntity(sourceId: string): Promise<string | null> {
+  const [sourceRow] = await db
+    .select({ projectId: sources.projectId })
+    .from(sources)
+    .where(eq(sources.id, sourceId))
+    .limit(1);
+
+  if (!sourceRow?.projectId) return null;
+
+  const [existingWorld] = await db
+    .select({ id: entities.id })
+    .from(entities)
+    .where(
+      and(
+        eq(entities.projectId, sourceRow.projectId),
+        eq(entities.entityType, 'world'),
+        eq(entities.name, WORLD_ENTITY_NAME),
+      ),
+    )
+    .limit(1);
+
+  if (existingWorld) return existingWorld.id;
+
+  const [createdWorld] = await db
+    .insert(entities)
+    .values({
+      projectId: sourceRow.projectId,
+      sourceId,
+      name: WORLD_ENTITY_NAME,
+      entityType: 'world',
+      tag: 'wld_world',
+      isNoise: false,
+    })
+    .returning({ id: entities.id });
+
+  return createdWorld?.id ?? null;
+}
+
 /**
  * Stage 2: Extract Entities — identifies characters, locations, factions, and props from parsed scenes.
  *
@@ -495,26 +583,29 @@ async function stageExtractEntities(
     // TODO: Remove v1 entityFields writes in favor of v2 entity_sub_entries only.
     // This is a dual-write that should be consolidated once all readers migrate to v2.
     for (const [fieldName, fieldValue] of Object.entries(fields)) {
-      if (fieldValue != null && fieldValue !== '') {
-        const [existingField] = await db
-          .select({ id: entityFields.id })
-          .from(entityFields)
-          .where(and(eq(entityFields.entityId, inserted.id), eq(entityFields.fieldName, fieldName)))
-          .limit(1);
+      const serializedValue = serializeSubEntryValue(fieldValue);
+      if (!serializedValue) continue;
 
-        if (existingField) {
-          await db
-            .update(entityFields)
-            .set({ fieldValue })
-            .where(eq(entityFields.id, existingField.id));
-        } else {
-          await db.insert(entityFields).values({
-            entityId: inserted.id,
-            fieldName,
-            fieldValue,
-          });
-        }
+      const [existingField] = await db
+        .select({ id: entityFields.id })
+        .from(entityFields)
+        .where(and(eq(entityFields.entityId, inserted.id), eq(entityFields.fieldName, fieldName)))
+        .limit(1);
+
+      if (existingField) {
+        await db
+          .update(entityFields)
+          .set({ fieldValue: serializedValue })
+          .where(eq(entityFields.id, existingField.id));
+      } else {
+        await db.insert(entityFields).values({
+          entityId: inserted.id,
+          fieldName,
+          fieldValue: serializedValue,
+        });
       }
+
+      await upsertEntitySubEntry(inserted.id, fieldName, serializedValue, 'opus_import');
     }
 
     // Persist aliases
@@ -609,6 +700,7 @@ async function stageExtractEntities(
         sourceEntityId: srcId,
         targetEntityId: tgtId,
         relationshipType: edge.edgeType,
+        edgeType: normalizeRelationshipEdgeType(edge.edgeType),
         weight: edge.weight,
       });
     }
@@ -823,6 +915,14 @@ export async function stageExtractPoints(
       if (entId) {
         const entityRecord = entityRecords.find(e => e.id === entId);
         const entityType = (entityRecord?.entityType ?? 'character') as V2EntityType;
+        await db.insert(sceneEntityPresence).values({
+          pointId: scenePoint.id,
+          entityId: entId,
+          entityType,
+          role: entityType === 'character' ? 'supporting' : undefined,
+          characterName: charName,
+          origin: 'pipeline',
+        }).onConflictDoNothing();
         await db.insert(pointEntityPresence).values({
           pointId: scenePoint.id,
           entityId: entId,
@@ -837,6 +937,13 @@ export async function stageExtractPoints(
     if (scene.location) {
       const locId = findEntityId(entityNameToId, scene.location);
       if (locId) {
+        await db.insert(sceneEntityPresence).values({
+          pointId: scenePoint.id,
+          entityId: locId,
+          entityType: 'location',
+          role: 'mentioned',
+          origin: 'pipeline',
+        }).onConflictDoNothing();
         await db.insert(pointEntityPresence).values({
           pointId: scenePoint.id,
           entityId: locId,
@@ -919,7 +1026,7 @@ export async function stageExtractPoints(
 
       // Create a corresponding row in the `beats` table with canonical verb,
       // beat type, shorthand line, and import metadata.
-      await createBeatFromPoint(beatPoint.id, b, prosText, entityNameToId);
+      await createBeatFromPoint(beatPoint.id, b, prosText, entityRecords, entityNameToId);
 
       // Link entities mentioned in this beat's prose to both legacy + modern tables
       const beatProseLower = prosText.toLowerCase();
@@ -1505,6 +1612,7 @@ async function createBeatFromPoint(
   pointId: string,
   ordinal: number,
   prose: string,
+  entityRecords: EntityDbRecord[],
   entityNameToId: Record<string, string>,
 ): Promise<void> {
   // 1. Try verb-dictionary lookup first — it gives us both verb and beat type
@@ -1539,16 +1647,25 @@ async function createBeatFromPoint(
     }
   }
 
-  // 6. Build shorthand line preview
-  const verbDisplay = verbResult?.verbCanonical ?? beatType.toUpperCase();
-  const shorthandLine = objectText
-    ? `${itemText} ${verbDisplay} ${objectText}`
-    : `${itemText} ${verbDisplay}`;
-
-  // 7. Detect attempted/failed actions
+  // 6. Detect attempted/failed actions
   const isAttempted = /\b(?:tried to|failed to|attempted to|couldn't|could not|unable to)\b/i.test(prose);
 
-  // 8. Insert the beat record (upsert on pointId + ordinal)
+  const entityById = new Map(entityRecords.map((record) => [record.id, record]));
+  const itemEntity = itemEntityId ? entityById.get(itemEntityId) : null;
+  const objectEntity = objectEntityId ? entityById.get(objectEntityId) : null;
+  const itemRef = itemEntity
+    ? formatEntityRef(itemEntity.entityType, itemEntity.id, itemEntity.name)
+    : itemText;
+  const objectRef = objectText
+    ? objectEntity
+      ? formatEntityRef(objectEntity.entityType, objectEntity.id, objectEntity.name)
+      : objectText
+    : undefined;
+  const shorthandLine = verbResult?.verbCanonical
+    ? formatBeatLine(beatType, itemRef, verbResult.verbCanonical, objectRef, isAttempted)
+    : null;
+
+  // 7. Insert the beat record (upsert on pointId + ordinal)
   await db
     .insert(beats)
     .values({
@@ -1697,6 +1814,8 @@ async function stageWorldContext(
     timeCounts[tod] = (timeCounts[tod] || 0) + 1;
   }
 
+  const worldEntityId = await getOrCreateWorldEntity(sourceId);
+
   // Persist world context
   await db.insert(worldContext).values({
     sourceId,
@@ -1717,6 +1836,22 @@ async function stageWorldContext(
     timeDistribution: timeCounts,
     rawJson: wc as unknown as Record<string, unknown>,
   });
+
+  if (worldEntityId) {
+    for (const entry of buildWorldSubEntries({
+      ...wc,
+      time_distribution: timeCounts,
+      timeDistribution: timeCounts,
+    } as Record<string, unknown>)) {
+      await upsertEntitySubEntry(
+        worldEntityId,
+        entry.fieldName,
+        entry.value,
+        'enrichment',
+        entry.category,
+      );
+    }
+  }
 
   logger.info('world_context', 'World context persisted to DB', {
     era: wc.era,
@@ -1744,6 +1879,7 @@ async function stageWorldContext(
     // This enrichment dual-write should be consolidated once all readers migrate to v2.
     for (const [fieldName, fieldValue] of Object.entries(fields)) {
       if (!fieldValue) continue;
+      await upsertEntitySubEntry(entityId, fieldName, fieldValue, 'enrichment');
       if (existingKeys.has(fieldName)) continue; // preserve seed data
       await db.insert(entityFields).values({
         entityId,
@@ -1768,7 +1904,7 @@ async function stageWorldContext(
   // Link characters to factions via faction_affiliation field
   const factionNameToId: Record<string, string> = {};
   for (const e of entityRecords) {
-    if (e.entityType === 'faction') {
+    if (e.entityType === 'world_detail') {
       factionNameToId[e.name.toUpperCase()] = e.id;
       if (e.name.toUpperCase().startsWith('THE ')) {
         factionNameToId[e.name.toUpperCase().slice(4)] = e.id;
@@ -1924,8 +2060,7 @@ export async function stageThreading(
   }
 
   // ── Determine character → scene presence from DB (locked entities + points) ──
-  // Uses pointEntityPresence exclusively (pointCharacters is deprecated).
-  // This avoids re-parsing source text and honours user-curated entity state.
+  // Prefer the scene-anchored v2 table and fall back to legacy point presence.
   const charEntities = entityRecords.filter((e) => e.entityType === 'character');
   const scenePointIds = scenePoints.map((p) => p.id);
 
@@ -1933,13 +2068,23 @@ export async function stageThreading(
   const charScenePresence = new Map<string, Set<string>>(); // entityName → Set<scenePointId>
 
   if (scenePointIds.length > 0) {
-    const presenceRows = await db
+    const scenePresenceRows = await db
       .select({
-        pointId: pointEntityPresence.pointId,
-        entityId: pointEntityPresence.entityId,
+        pointId: sceneEntityPresence.pointId,
+        entityId: sceneEntityPresence.entityId,
       })
-      .from(pointEntityPresence)
-      .where(inArray(pointEntityPresence.pointId, scenePointIds));
+      .from(sceneEntityPresence)
+      .where(inArray(sceneEntityPresence.pointId, scenePointIds));
+
+    const presenceRows = scenePresenceRows.length > 0
+      ? scenePresenceRows
+      : await db
+          .select({
+            pointId: pointEntityPresence.pointId,
+            entityId: pointEntityPresence.entityId,
+          })
+          .from(pointEntityPresence)
+          .where(inArray(pointEntityPresence.pointId, scenePointIds));
 
     if (presenceRows.length > 0) {
       const entityIdToName = new Map(charEntities.map((e) => [e.id, e.name]));
@@ -1949,7 +2094,7 @@ export async function stageThreading(
         if (!charScenePresence.has(name)) charScenePresence.set(name, new Set());
         charScenePresence.get(name)!.add(row.pointId);
       }
-      logger.info('threading', `Loaded ${presenceRows.length} entity-point links from pointEntityPresence`);
+      logger.info('threading', `Loaded ${presenceRows.length} scene presence links from ${scenePresenceRows.length > 0 ? 'sceneEntityPresence' : 'pointEntityPresence'}`);
     }
   }
 
@@ -2081,6 +2226,21 @@ export async function stageThreading(
         intensity,
         position: si,
       });
+      await db
+        .insert(sceneTags)
+        .values({
+          pointId: scenePoint.id,
+          threadId: thread.id,
+          addedBy: 'auto',
+          intensity,
+        })
+        .onConflictDoUpdate({
+          target: [sceneTags.pointId, sceneTags.threadId],
+          set: {
+            addedBy: 'auto',
+            intensity,
+          },
+        });
       totalThreadPoints++;
 
       // Beat-level thread points (G2 fine-grained resolution)

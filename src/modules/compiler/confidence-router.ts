@@ -147,7 +147,7 @@ function buildSuggestionMessage(beat: CompiledBeat): string {
  * Simple hash of prose text for staleness detection.
  * When the prose changes, the hash changes, and the pending record is invalidated.
  */
-function hashProse(text: string): string {
+export function hashProse(text: string): string {
   // Simple FNV-1a 32-bit hash — fast and sufficient for change detection
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
