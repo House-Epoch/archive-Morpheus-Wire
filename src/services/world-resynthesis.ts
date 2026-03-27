@@ -15,7 +15,11 @@
 import { eq, and } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { worldContext, points, sources, entities, entitySubEntries } from '../db/schema.js';
-import { buildWorldSubEntries, WORLD_ENTITY_NAME } from '../lib/narrative-model.js';
+import {
+  buildWorldSubEntries,
+  normalizeNarrativeFieldInput,
+  WORLD_ENTITY_NAME,
+} from '../lib/narrative-model.js';
 import { routeModel, Operation } from './model-router.js';
 
 // ============================================================
@@ -201,13 +205,19 @@ async function syncWorldEntitySubEntries(
   if (!worldEntity) return;
 
   for (const entry of buildWorldSubEntries(worldData)) {
+    const normalized = normalizeNarrativeFieldInput(entry.fieldName, entry.value, {
+      scopeHint: 'world',
+      categoryHint: entry.category,
+    });
+    if (!normalized || normalized.temporal) continue;
+
     const [existingEntry] = await db
       .select({ id: entitySubEntries.id })
       .from(entitySubEntries)
       .where(
         and(
           eq(entitySubEntries.entityId, worldEntity.id),
-          eq(entitySubEntries.fieldName, entry.fieldName),
+          eq(entitySubEntries.fieldName, normalized.fieldName),
         ),
       )
       .limit(1);
@@ -216,8 +226,8 @@ async function syncWorldEntitySubEntries(
       await db
         .update(entitySubEntries)
         .set({
-          fieldCategory: entry.category,
-          value: entry.value,
+          fieldCategory: normalized.category,
+          value: normalized.value,
           origin: 'enrichment',
           updatedAt: new Date(),
         })
@@ -225,9 +235,9 @@ async function syncWorldEntitySubEntries(
     } else {
       await db.insert(entitySubEntries).values({
         entityId: worldEntity.id,
-        fieldCategory: entry.category,
-        fieldName: entry.fieldName,
-        value: entry.value,
+        fieldCategory: normalized.category,
+        fieldName: normalized.fieldName,
+        value: normalized.value,
         origin: 'enrichment',
       });
     }

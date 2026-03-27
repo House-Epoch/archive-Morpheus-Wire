@@ -22,6 +22,10 @@ import {
 } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
 import * as crypto from 'crypto';
+import {
+  normalizeNarrativeFieldInput,
+  type NarrativeFieldScope,
+} from '../lib/narrative-model.js';
 
 async function verifyEntityAccess(entityId: string, userId: string): Promise<boolean> {
   const result = await db
@@ -31,6 +35,55 @@ async function verifyEntityAccess(entityId: string, userId: string): Promise<boo
     .where(and(eq(entities.id, entityId), eq(projects.userId, userId)))
     .limit(1);
   return result.length > 0;
+}
+
+async function getEntityAccessRecord(entityId: string, userId: string): Promise<{
+  id: string;
+  entityType: string;
+} | null> {
+  const [entity] = await db
+    .select({
+      id: entities.id,
+      entityType: entities.entityType,
+    })
+    .from(entities)
+    .innerJoin(projects, eq(entities.projectId, projects.id))
+    .where(and(eq(entities.id, entityId), eq(projects.userId, userId)))
+    .limit(1);
+
+  return entity ?? null;
+}
+
+async function getSubEntryAccessRecord(subId: string, userId: string): Promise<{
+  subId: string;
+  entityId: string;
+  entityType: string;
+  fieldName: string;
+  fieldCategory: string;
+  value: string | null;
+  ordinal: number | null;
+} | null> {
+  const [row] = await db
+    .select({
+      subId: entitySubEntries.id,
+      entityId: entitySubEntries.entityId,
+      entityType: entities.entityType,
+      fieldName: entitySubEntries.fieldName,
+      fieldCategory: entitySubEntries.fieldCategory,
+      value: entitySubEntries.value,
+      ordinal: entitySubEntries.ordinal,
+    })
+    .from(entitySubEntries)
+    .innerJoin(entities, eq(entitySubEntries.entityId, entities.id))
+    .innerJoin(projects, eq(entities.projectId, projects.id))
+    .where(and(eq(entitySubEntries.id, subId), eq(projects.userId, userId)))
+    .limit(1);
+
+  return row ?? null;
+}
+
+function getSubEntryScope(entityType: string): NarrativeFieldScope {
+  return entityType === 'world' ? 'world' : 'entity';
 }
 
 export async function entitySubEntryRoutes(app: FastifyInstance): Promise<void> {
@@ -101,18 +154,38 @@ export async function entitySubEntryRoutes(app: FastifyInstance): Promise<void> 
     }
 
     try {
+      const entity = await getEntityAccessRecord(id, request.jwtUser.id);
+      if (!entity) {
+        return reply.status(404).send({ success: false, error: 'Entity not found' });
+      }
+
+      const normalized = normalizeNarrativeFieldInput(fieldName, fieldValue, {
+        scopeHint: getSubEntryScope(entity.entityType),
+        categoryHint: category,
+      });
+
+      if (!normalized) {
+        return reply.status(400).send({ success: false, error: 'Missing field value' });
+      }
+      if (normalized.temporal) {
+        return reply.status(400).send({
+          success: false,
+          error: `Field "${normalized.fieldName}" is temporal and must be tracked through character states or beats, not entity sub-entries.`,
+        });
+      }
+
       // Get max ordinal for this category
       const existing = await db.select({ ordinal: entitySubEntries.ordinal })
         .from(entitySubEntries)
-        .where(and(eq(entitySubEntries.entityId, id), eq(entitySubEntries.fieldCategory, category)))
+        .where(and(eq(entitySubEntries.entityId, id), eq(entitySubEntries.fieldCategory, normalized.category)))
         .orderBy(asc(entitySubEntries.ordinal));
       const nextOrdinal = existing.length > 0 ? Math.max(...existing.map(e => e.ordinal ?? 0)) + 1 : 0;
 
       const [entry] = await db.insert(entitySubEntries).values({
         entityId: id,
-        fieldCategory: category,
-        fieldName,
-        value: fieldValue,
+        fieldCategory: normalized.category,
+        fieldName: normalized.fieldName,
+        value: normalized.value,
         origin,
         confidence: confidence ?? null,
         ordinal: nextOrdinal,
@@ -136,16 +209,37 @@ export async function entitySubEntryRoutes(app: FastifyInstance): Promise<void> 
     Body: Partial<{ fieldName: string; fieldValue: string; category: string; ordinal: number }>;
   }>('/api/entities/sub-entries/:subId', async (request, reply) => {
     const { subId } = request.params;
-    const updatePayload: Partial<typeof entitySubEntries.$inferInsert> = {
-      updatedAt: new Date(),
-    };
-
-    if (request.body.fieldName !== undefined) updatePayload.fieldName = request.body.fieldName;
-    if (request.body.fieldValue !== undefined) updatePayload.value = request.body.fieldValue;
-    if (request.body.category !== undefined) updatePayload.fieldCategory = request.body.category;
-    if (request.body.ordinal !== undefined) updatePayload.ordinal = request.body.ordinal;
 
     try {
+      const existing = await getSubEntryAccessRecord(subId, request.jwtUser.id);
+      if (!existing) return reply.status(404).send({ success: false, error: 'Not found' });
+
+      const nextFieldName = request.body.fieldName ?? existing.fieldName;
+      const nextFieldValue = request.body.fieldValue ?? existing.value;
+      const nextCategory = request.body.category ?? existing.fieldCategory;
+      const normalized = normalizeNarrativeFieldInput(nextFieldName, nextFieldValue, {
+        scopeHint: getSubEntryScope(existing.entityType),
+        categoryHint: nextCategory,
+      });
+
+      if (!normalized) {
+        return reply.status(400).send({ success: false, error: 'Missing field value' });
+      }
+      if (normalized.temporal) {
+        return reply.status(400).send({
+          success: false,
+          error: `Field "${normalized.fieldName}" is temporal and must be tracked through character states or beats, not entity sub-entries.`,
+        });
+      }
+
+      const updatePayload: Partial<typeof entitySubEntries.$inferInsert> = {
+        updatedAt: new Date(),
+        fieldName: normalized.fieldName,
+        value: normalized.value,
+        fieldCategory: normalized.category,
+      };
+      if (request.body.ordinal !== undefined) updatePayload.ordinal = request.body.ordinal;
+
       const [updated] = await db.update(entitySubEntries)
         .set(updatePayload)
         .where(eq(entitySubEntries.id, subId))
@@ -168,6 +262,9 @@ export async function entitySubEntryRoutes(app: FastifyInstance): Promise<void> 
     const { subId } = request.params;
 
     try {
+      const existing = await getSubEntryAccessRecord(subId, request.jwtUser.id);
+      if (!existing) return reply.status(404).send({ success: false, error: 'Not found' });
+
       const [deleted] = await db.delete(entitySubEntries).where(eq(entitySubEntries.id, subId)).returning();
       if (!deleted) return reply.status(404).send({ success: false, error: 'Not found' });
 

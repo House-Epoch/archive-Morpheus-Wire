@@ -49,7 +49,9 @@ import { createTag } from '../lib/tags.js';
 import {
   buildWorldSubEntries,
   getFieldCategory,
+  normalizeNarrativeFieldInput,
   normalizeRelationshipEdgeType,
+  type NarrativeFieldScope,
   serializeSubEntryValue,
   WORLD_ENTITY_NAME,
 } from '../lib/narrative-model.js';
@@ -341,23 +343,26 @@ async function upsertEntitySubEntry(
   rawValue: unknown,
   origin: string,
   categoryOverride?: string,
+  scopeHint: NarrativeFieldScope = 'entity',
 ): Promise<boolean> {
-  const value = serializeSubEntryValue(rawValue);
-  if (!value) return false;
+  const normalized = normalizeNarrativeFieldInput(fieldName, rawValue, {
+    scopeHint,
+    categoryHint: categoryOverride,
+  });
+  if (!normalized || normalized.temporal) return false;
 
-  const category = categoryOverride ?? getFieldCategory(fieldName);
   const [existing] = await db
     .select({ id: entitySubEntries.id })
     .from(entitySubEntries)
-    .where(and(eq(entitySubEntries.entityId, entityId), eq(entitySubEntries.fieldName, fieldName)))
+    .where(and(eq(entitySubEntries.entityId, entityId), eq(entitySubEntries.fieldName, normalized.fieldName)))
     .limit(1);
 
   if (existing) {
     await db
       .update(entitySubEntries)
       .set({
-        fieldCategory: category,
-        value,
+        fieldCategory: normalized.category,
+        value: normalized.value,
         origin,
         updatedAt: new Date(),
       })
@@ -365,9 +370,9 @@ async function upsertEntitySubEntry(
   } else {
     await db.insert(entitySubEntries).values({
       entityId,
-      fieldCategory: category,
-      fieldName,
-      value,
+      fieldCategory: normalized.category,
+      fieldName: normalized.fieldName,
+      value: normalized.value,
       origin,
     });
   }
@@ -2004,6 +2009,7 @@ async function stageWorldContext(
         entry.value,
         'enrichment',
         entry.category,
+        'world',
       );
     }
   }
@@ -2023,6 +2029,7 @@ async function stageWorldContext(
   for (const [name, fields] of Object.entries(structuredFields)) {
     const entityId = entityNameToId[name];
     if (!entityId) continue;
+    const rec = entityRecords.find((entity) => entity.id === entityId);
 
     // Load existing fields so enrichment doesn't duplicate seed data (age, gender, summary)
     const existingRows = await db.select({ fieldName: entityFields.fieldName })
@@ -2034,7 +2041,7 @@ async function stageWorldContext(
     // This enrichment dual-write should be consolidated once all readers migrate to v2.
     for (const [fieldName, fieldValue] of Object.entries(fields)) {
       if (!fieldValue) continue;
-      await upsertEntitySubEntry(entityId, fieldName, fieldValue, 'enrichment');
+      await upsertEntitySubEntry(entityId, fieldName, fieldValue, 'enrichment', undefined, rec?.entityType === 'world' ? 'world' : 'entity');
       if (existingKeys.has(fieldName)) continue; // preserve seed data
       await db.insert(entityFields).values({
         entityId,
