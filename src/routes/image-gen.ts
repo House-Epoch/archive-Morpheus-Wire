@@ -163,9 +163,6 @@ export async function imageGenRoutes(app: FastifyInstance): Promise<void> {
       data: {
         active: model.name,
         promptStyle: model.promptStyle,
-        usesImageInput: model.usesImageInput,
-        defaultWidth: model.defaultWidth,
-        defaultHeight: model.defaultHeight,
       },
       available: Object.keys(REFERENCE_MODELS),
     });

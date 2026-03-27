@@ -20,7 +20,7 @@ import type { Beat, StagedProse } from '../../../lib/types/new-operations'
 // ProseMirror imports
 import { EditorState } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
-import { Schema, DOMParser, Text } from 'prosemirror-model'
+import { Schema, DOMParser } from 'prosemirror-model'
 import { schema as basicSchema } from 'prosemirror-schema-basic'
 import { addListNodes } from 'prosemirror-schema-list'
 import { exampleSetup } from 'prosemirror-example-setup'
@@ -212,7 +212,7 @@ export default function ScriptView({
     // Insert staged prose at end of document via ProseMirror transaction
     const view = viewRef.current
     const { doc, schema } = view.state
-    const textNode = Text.create(stagedProse.content)
+    const textNode = schema.text(stagedProse.content)
     const paragraph = schema.nodes.paragraph.create({}, textNode)
     const tr = view.state.tr.insert(doc.content.size, paragraph)
     view.dispatch(tr)

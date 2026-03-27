@@ -536,6 +536,7 @@ async function stageExtractEntities(
       .limit(1);
 
     let inserted: { id: string } | undefined;
+    const effectiveProjectId = projectId || sourceId;
 
     if (existingByTag) {
       // Update existing entity matched by tag
@@ -548,29 +549,43 @@ async function stageExtractEntities(
       }).where(eq(entities.id, existingByTag.id));
       inserted = existingByTag;
     } else {
-      const insertQuery = db.insert(entities).values({
-        sourceId,
-        projectId: projectId || sourceId, // projectId required by schema
-        name,
-        entityType,
-        mentionCount,
-        confidence,
-        isNoise: false,
-        tag,
-      });
-      const [result] = additiveOnly
-        ? await insertQuery.onConflictDoNothing().returning({ id: entities.id })
-        : await insertQuery.onConflictDoUpdate({
-            target: [entities.projectId, entities.name, entities.entityType],
-            set: {
-              mentionCount: sql`EXCLUDED.mention_count`,
-              confidence: sql`EXCLUDED.confidence`,
-              isNoise: sql`EXCLUDED.is_noise`,
-              tag: sql`EXCLUDED.tag`,
-              sourceId: sql`EXCLUDED.source_id`,
-            },
-          }).returning({ id: entities.id });
-      inserted = result;
+      // The deployed DB does not currently enforce a unique constraint on
+      // (project_id, name, entity_type), so use an explicit lookup/update
+      // instead of ON CONFLICT to keep extraction stable across environments.
+      const [existingByIdentity] = await db
+        .select({ id: entities.id })
+        .from(entities)
+        .where(and(
+          eq(entities.projectId, effectiveProjectId),
+          eq(entities.name, name),
+          eq(entities.entityType, entityType),
+        ))
+        .limit(1);
+
+      if (existingByIdentity) {
+        if (!additiveOnly) {
+          await db.update(entities).set({
+            mentionCount,
+            confidence,
+            isNoise: false,
+            tag,
+            sourceId,
+          }).where(eq(entities.id, existingByIdentity.id));
+        }
+        inserted = existingByIdentity;
+      } else {
+        const [result] = await db.insert(entities).values({
+          sourceId,
+          projectId: effectiveProjectId, // projectId required by schema
+          name,
+          entityType,
+          mentionCount,
+          confidence,
+          isNoise: false,
+          tag,
+        }).returning({ id: entities.id });
+        inserted = result;
+      }
     }
 
     if (!inserted) return;
@@ -2810,7 +2825,7 @@ export async function handleBootstrap(bullJob: BullJob<BootstrapData>): Promise<
 
   await db
     .update(jobs)
-    .set({ status: 'running', updatedAt: new Date() })
+    .set({ status: 'running', progress: 0, error: null, updatedAt: new Date() })
     .where(eq(jobs.id, jobId));
 
   let cumulativeProgress = 0;
@@ -2925,7 +2940,7 @@ export async function handleBootstrapPhase1(bullJob: BullJob<BootstrapData>): Pr
 
   await db
     .update(jobs)
-    .set({ status: 'running', updatedAt: new Date() })
+    .set({ status: 'running', progress: 0, error: null, updatedAt: new Date() })
     .where(eq(jobs.id, jobId));
 
   let cumulativeProgress = 0;
@@ -3040,7 +3055,7 @@ export async function handleBootstrapPhase2(bullJob: BullJob<BootstrapPhase2Data
 
   await db
     .update(jobs)
-    .set({ status: 'running', progress: 0, updatedAt: new Date() })
+    .set({ status: 'running', progress: 0, error: null, updatedAt: new Date() })
     .where(eq(jobs.id, jobId));
 
   let cumulativeProgress = 0;
@@ -3255,7 +3270,7 @@ export async function handleRerun(bullJob: BullJob<RerunData>): Promise<void> {
 
   await db
     .update(jobs)
-    .set({ status: 'running', progress: 0, updatedAt: new Date() })
+    .set({ status: 'running', progress: 0, error: null, updatedAt: new Date() })
     .where(eq(jobs.id, jobId));
 
   const stageList: RerunStage[] = runAll

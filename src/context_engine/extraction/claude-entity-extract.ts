@@ -64,9 +64,10 @@ export interface ClaudeExtractionResult {
 // ---------------------------------------------------------------------------
 
 const MODEL = 'claude-opus-4-6';
-const MAX_SINGLE_CALL_TOKENS = 45_000;
-const CHUNK_TARGET_TOKENS = 35_000;
+const MAX_SINGLE_CALL_TOKENS = 30_000;
+const CHUNK_TARGET_TOKENS = 25_000;
 const CHARS_PER_TOKEN = 4;
+const MAX_RETRY_ATTEMPTS = 3;
 
 const SYSTEM_PROMPT = `You are a cinematic pre-production analyst. Given a screenplay or script, extract every named element with rich visual/behavioral detail. Your output is the MASTER SEED for a production bible graph — be thorough.
 
@@ -154,6 +155,23 @@ function parseJsonResponse(raw: string): ClaudeExtractionResult {
   return JSON.parse(s);
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableClaudeError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return (
+    message.includes('529') ||
+    message.includes('429') ||
+    /overloaded/i.test(message) ||
+    /rate[_ -]?limit/i.test(message) ||
+    /timeout/i.test(message) ||
+    /ECONNRESET/i.test(message) ||
+    /network/i.test(message)
+  );
+}
+
 /**
  * Find scene heading positions (INT./EXT.) for smart splitting.
  */
@@ -222,32 +240,50 @@ async function callClaude(
 ): Promise<string> {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-  // Use streaming to avoid SDK timeout on large max_tokens
-  const stream = client.messages.stream({
-    model: MODEL,
-    max_tokens: 32768,
-    thinking: { type: 'adaptive' },
-    system: systemPrompt,
-    messages: [{ role: 'user', content: userMessage }],
-  });
+  for (let attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
+    try {
+      // Use streaming to avoid SDK timeout on large max_tokens
+      const stream = client.messages.stream({
+        model: MODEL,
+        max_tokens: 32768,
+        thinking: { type: 'adaptive' },
+        system: systemPrompt,
+        messages: [{ role: 'user', content: userMessage }],
+      });
 
-  const message = await stream.finalMessage();
+      const message = await stream.finalMessage();
 
-  // Extract text from response content blocks
-  let text = '';
-  for (const block of message.content) {
-    if (block.type === 'text') {
-      text += block.text;
+      // Extract text from response content blocks
+      let text = '';
+      for (const block of message.content) {
+        if (block.type === 'text') {
+          text += block.text;
+        }
+      }
+
+      logger.info('claude_extract', 'Claude API call complete', {
+        inputTokens: message.usage?.input_tokens,
+        outputTokens: message.usage?.output_tokens,
+        model: MODEL,
+        attempt,
+      });
+
+      return text;
+    } catch (err) {
+      if (attempt >= MAX_RETRY_ATTEMPTS || !isRetryableClaudeError(err)) {
+        throw err;
+      }
+
+      const delayMs = 3000 * attempt * attempt;
+      logger.warn('claude_extract', `Claude call failed on attempt ${attempt}; retrying in ${delayMs}ms`, {
+        error: err instanceof Error ? err.message : String(err),
+        model: MODEL,
+      });
+      await sleep(delayMs);
     }
   }
 
-  logger.info('claude_extract', 'Claude API call complete', {
-    inputTokens: message.usage?.input_tokens,
-    outputTokens: message.usage?.output_tokens,
-    model: MODEL,
-  });
-
-  return text;
+  throw new Error('Claude entity extraction failed after retries');
 }
 
 // ---------------------------------------------------------------------------

@@ -34,7 +34,7 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
         .limit(1);
 
       if (!wc) {
-        return reply.status(404).send({ success: false, error: 'World context not found' });
+        return reply.send({ success: true, data: null });
       }
 
       return reply.send({ success: true, data: wc });

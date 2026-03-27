@@ -435,6 +435,7 @@ export default function WorkspaceRedesigned() {
               activeThreadId={workspace.activeThreadId}
               onThreadSelect={handleThreadSelect}
               onSceneMove={handleSceneMove}
+              onSceneSelect={handleSceneSelect}
               onBeatUpdate={handleBeatUpdate}
               onProseGenerate={handleProseGenerate}
               onProseAccept={handleProseAccept}

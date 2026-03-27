@@ -21,18 +21,30 @@ import { authenticate } from '../middleware/auth.js';
 
 // ── Helpers ──────────────────────────────────────────────────
 
-/** Look up the source ID for a project, and verify the user owns it. */
-async function getSourceIdForProject(
+/** Look up the project and first source, and verify the user owns it. */
+async function getProjectState(
   projectId: string,
   userId: string,
-): Promise<string | null> {
-  const [source] = await db
-    .select({ id: sources.id })
-    .from(sources)
-    .innerJoin(projects, eq(sources.projectId, projects.id))
+): Promise<{ exists: boolean; sourceId: string | null }> {
+  const [row] = await db
+    .select({
+      projectId: projects.id,
+      sourceId: sources.id,
+    })
+    .from(projects)
+    .leftJoin(sources, eq(sources.projectId, projects.id))
     .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
+    .orderBy(asc(sources.createdAt))
     .limit(1);
-  return source?.id ?? null;
+
+  if (!row) {
+    return { exists: false, sourceId: null };
+  }
+
+  return {
+    exists: true,
+    sourceId: row.sourceId ?? null,
+  };
 }
 
 // ── Route plugin ─────────────────────────────────────────────
@@ -55,12 +67,15 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
     const userId = request.jwtUser.id;
 
     try {
-      const sourceId = await getSourceIdForProject(projectId, userId);
-      if (!sourceId) {
+      const projectState = await getProjectState(projectId, userId);
+      if (!projectState.exists) {
         return reply.status(404).send({ success: false, error: 'Project not found' });
       }
+      if (!projectState.sourceId) {
+        return reply.send({ success: true, data: [] });
+      }
 
-      const conditions = [eq(outlineBlocks.sourceId, sourceId)];
+      const conditions = [eq(outlineBlocks.sourceId, projectState.sourceId)];
       if (threadId) conditions.push(eq(outlineBlocks.threadId, threadId));
       if (targetPointId) conditions.push(eq(outlineBlocks.targetPointId, targetPointId));
 
@@ -134,9 +149,12 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
     }
 
     try {
-      const sourceId = await getSourceIdForProject(projectId, userId);
-      if (!sourceId) {
+      const projectState = await getProjectState(projectId, userId);
+      if (!projectState.exists) {
         return reply.status(404).send({ success: false, error: 'Project not found' });
+      }
+      if (!projectState.sourceId) {
+        return reply.status(409).send({ success: false, error: 'Project has no source yet' });
       }
 
       // Auto-assign sortOrder if not provided
@@ -164,7 +182,7 @@ export async function outlineBlockRoutes(app: FastifyInstance): Promise<void> {
         blockText,
         sortOrder: finalSortOrder,
         tensionTarget,
-        sourceId,
+        sourceId: projectState.sourceId,
       }).returning();
 
       return reply.status(201).send({ success: true, data: newBlock });

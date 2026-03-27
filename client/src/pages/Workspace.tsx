@@ -172,16 +172,6 @@ export default function Workspace() {
   const WORLD_SUBTABS: WorldSubTab[] = ['world', 'characters', 'locations', 'factions', 'props', 'technology', 'events', 'flora', 'clocks']
 
   // ── Workflow route detection ──────────────────────────────────────────────
-  function getCurrentWorkflow(): WorkflowRoute {
-    if (sidebarView === 'boards' || centerTab === 'board') return 'board-first'
-    if (sidebarView === 'writer' || centerTab === 'scripts') return 'direct-write'
-    if (sidebarView === 'world' && centerTab === 'chronograph') return 'chronograph-first'
-    return 'world-first'
-  }
-
-  const currentWorkflow = getCurrentWorkflow()
-  const workflow = WORKFLOW_LABELS[currentWorkflow]
-
   const readStorage = <T extends string>(key: string, valid: T[], fallback: T): T => {
     const v = sessionStorage.getItem(key) as T | null
     return v && valid.includes(v) ? v : fallback
@@ -197,6 +187,14 @@ export default function Workspace() {
     readStorage(`ws-${id}-worldTab`, WORLD_SUBTABS, 'world')
   )
   const [scriptFocusBeatId, setScriptFocusBeatId] = useState<string | undefined>()
+
+  const currentWorkflow = useMemo<WorkflowRoute>(() => {
+    if (sidebarView === 'boards' || centerTab === 'board') return 'board-first'
+    if (sidebarView === 'writer' || centerTab === 'scripts') return 'direct-write'
+    if (sidebarView === 'world' && centerTab === 'chronograph') return 'chronograph-first'
+    return 'world-first'
+  }, [centerTab, sidebarView])
+  const workflow = WORKFLOW_LABELS[currentWorkflow]
 
   // Restore tabs when navigating between projects (id changes without remount)
   useEffect(() => {
@@ -2739,10 +2737,12 @@ function WorldRightPanel({
 
       // Poll job status
       let attempts = 0
-      const maxAttempts = 120
+      const maxAttempts = 600
+      let lastStage: string | undefined
       while (attempts < maxAttempts) {
         await new Promise(r => setTimeout(r, 2000))
         const status = await getJobStatus(job.id)
+        lastStage = status.stage
         if (status.status === 'completed') {
           setBuildProgress('Build complete!')
           await onBuildComplete()
@@ -2757,7 +2757,13 @@ function WorldRightPanel({
         }
         if (status.status === 'awaiting_confirmation') {
           setBuildProgress('Entities extracted — confirming…')
-          await confirmEntities(job.id, [])
+          const extracted = await getJobEntities(job.id)
+          await confirmEntities(job.id, extracted.map((entity) => ({
+            id: entity.id,
+            name: entity.name,
+            entityType: entity.entityType,
+            action: 'keep' as const,
+          })))
           // Continue polling for phase 2
         }
         // Update progress text from job stage
@@ -2776,7 +2782,7 @@ function WorldRightPanel({
         }
         attempts++
       }
-      throw new Error('Build timed out')
+      throw new Error(lastStage ? `Build timed out during ${lastStage}` : 'Build timed out')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Build failed')
       setBuilding(false)

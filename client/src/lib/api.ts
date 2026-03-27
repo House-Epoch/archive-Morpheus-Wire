@@ -189,7 +189,7 @@ export function getEntity(entityId: string) {
 
 // World Context
 export function getWorldContext(sourceId: string) {
-  return request<WorldContext>(`/sources/${sourceId}/world`)
+  return request<WorldContext | null>(`/sources/${sourceId}/world`)
 }
 
 // Points — backend route: GET /sources/:id/points

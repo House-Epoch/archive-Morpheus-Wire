@@ -456,7 +456,7 @@ export async function generateReferenceImage(params: {
     if (!customPrompt) throw new Error('standalone context requires customPrompt');
     prompt = customPrompt;
     modelId = get_reference_model().name;
-    const result = await callReferenceModel(prompt);
+    const result = await callReferenceModel(prompt, 1024, 1024);
     if (!result.success || !result.outputUrl) {
       throw new Error(`Standalone reference image generation failed: ${result.error}`);
     }
