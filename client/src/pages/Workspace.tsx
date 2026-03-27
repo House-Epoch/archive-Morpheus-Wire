@@ -161,6 +161,8 @@ const WORKFLOW_LABELS: Record<WorkflowRoute, { label: string; emoji: string; des
   'board-first': { label: 'Board-First', emoji: '🎨', description: 'Visual storyboarding first' },
 }
 
+const ADDITIVE_WORLD_BUILD_STAGES: RerunStage[] = ['points', 'world', 'threads']
+
 export default function Workspace() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
@@ -566,17 +568,27 @@ export default function Workspace() {
     setScope((prev) => ({ level: 'beats', cp2Point: prev.cp2Point, cp1Point: prev.cp1Point, scenePoint: prev.scenePoint }))
   }
 
-  async function loadSources() {
+  async function loadSources(): Promise<Source[]> {
     try {
       const srcs = await getSources(id!)
       setSources(srcs)
       if (srcs.length > 0) {
-        loadEntities(srcs[0].id)
-        loadChronograph(srcs[0].id)
+        await Promise.all([
+          loadEntities(srcs[0].id),
+          loadChronograph(srcs[0].id),
+          loadOutlineBlocks(),
+        ])
+      } else {
+        setEntities([])
+        setThreads([])
+        setCp2Containers([])
+        setWorldContext(null)
+        setScenePoints([])
+        await loadOutlineBlocks()
       }
-      loadOutlineBlocks()
+      return srcs
     } catch {
-      /* no sources */
+      return []
     }
   }
 
@@ -1020,18 +1032,17 @@ export default function Workspace() {
                 setSources(srcs)
               }}
               onBuildComplete={async () => {
-                const srcs = await getSources(id!)
-                setSources(srcs)
+                const srcs = await loadSources()
                 if (srcs.length > 0) {
-                  const [ents, wc] = await Promise.all([
-                    getEntities(srcs[0].id),
+                  const [wc] = await Promise.all([
                     getWorldContext(srcs[0].id).catch(() => null),
+                    loadScenePoints(srcs[0].id),
+                    centerTab === 'board' ? loadBoardCards(srcs[0].id) : Promise.resolve(),
                   ])
-                  setEntities(ents)
                   setWorldContext(wc)
                 } else {
-                  setEntities([])
                   setWorldContext(null)
+                  setScenePoints([])
                 }
               }}
               onProjectTypeChange={handleChangeProjectType}
@@ -2780,19 +2791,16 @@ function WorldRightPanel({
   async function handleBuild() {
     if (sources.length === 0) return
     setBuilding(true)
-    if (additiveWorldBuild) {
-      setBuildProgress('Rebuilding world...')
-    }
     setBuildProgress('Starting extraction…')
     setError('')
     if (additiveWorldBuild) {
-      setBuildProgress('Rebuilding world...')
+      setBuildProgress('Refreshing world, script, and chronograph...')
     }
 
     try {
       const source = sources[0]
       const job = additiveWorldBuild
-        ? await rerunStages(source.id, ['world'])
+        ? await rerunStages(source.id, ADDITIVE_WORLD_BUILD_STAGES)
         : await bootstrapSource(source.id)
       setJob(job)
 
@@ -2960,7 +2968,7 @@ function WorldRightPanel({
           ) : (
             <>
               <Sparkles className="w-3.5 h-3.5" />
-              {additiveWorldBuild ? 'Refresh World' : 'Build World'}
+              {additiveWorldBuild ? 'Refresh World + Structure' : 'Build World'}
             </>
           )}
         </button>

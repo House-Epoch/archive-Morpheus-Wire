@@ -21,8 +21,8 @@ import {
   sceneTags,
   sceneEntityPresence,
   outlineBlocks,
+  projectionResults,
 } from '../db/schema.js';
-import { projectionResults } from '../db/schema-v2.js';
 
 // ============================================================
 // TYPES

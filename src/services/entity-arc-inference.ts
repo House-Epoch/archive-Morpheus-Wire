@@ -23,8 +23,8 @@ import {
   points,
   sceneEntityPresence,
   sources,
+  entityArcTrajectories,
 } from '../db/schema.js';
-import { entityArcTrajectories } from '../db/schema-v2.js';
 import { routeModel, Operation } from './model-router.js';
 
 // ============================================================

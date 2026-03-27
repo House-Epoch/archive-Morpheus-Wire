@@ -18,8 +18,8 @@ import {
   outlineBlocks,
   narrativeThreads,
   points,
+  projectionResults,
 } from '../db/schema.js';
-import { projectionResults } from '../db/schema-v2.js';
 import { routeModel, Operation } from './model-router.js';
 
 // ============================================================

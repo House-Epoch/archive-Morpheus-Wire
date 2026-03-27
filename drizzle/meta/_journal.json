@@ -148,6 +148,13 @@
       "when": 1774637600000,
       "tag": "0020_align_runtime_narrative_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1774641000000,
+      "tag": "0021_projection_runtime_tables",
+      "breakpoints": true
     }
   ]
 }

@@ -940,6 +940,50 @@ export const outlineBlocks = pgTable('outline_blocks', {
 // in the pending queue UI. DOM MutationObserver invalidates stale
 // records when underlying text is mutated/deleted.
 
+export const projectionAnalysisTypeEnum = pgEnum('projection_analysis_type', [
+  'thread_gap',
+  'unfulfilled_promise',
+  'pacing_domination',
+  'pacing_dead_zone',
+  'thread_convergence',
+]);
+
+export const projectionResults = pgTable('projection_results', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  sourceId: uuid('source_id')
+    .notNull()
+    .references(() => sources.id, { onDelete: 'cascade' }),
+  analysisType: projectionAnalysisTypeEnum('analysis_type').notNull(),
+  payload: jsonb('payload').notNull(),
+  isDismissed: boolean('is_dismissed').notNull().default(false),
+  seededBlockId: uuid('seeded_block_id')
+    .references(() => outlineBlocks.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('projection_results_source_idx').on(table.sourceId),
+  index('projection_results_type_idx').on(table.analysisType),
+]);
+
+export const entityArcTrajectories = pgTable('entity_arc_trajectories', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  entityId: uuid('entity_id')
+    .notNull()
+    .references(() => entities.id, { onDelete: 'cascade' }),
+  sourceId: uuid('source_id')
+    .notNull()
+    .references(() => sources.id, { onDelete: 'cascade' }),
+  arcLabel: varchar('arc_label', { length: 255 }).notNull(),
+  phases: jsonb('phases').notNull(),
+  currentTrajectory: text('current_trajectory').notNull(),
+  tensionPeak: varchar('tension_peak', { length: 255 }),
+  episodeCount: integer('episode_count').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  unique('arc_trajectory_unique').on(table.entityId, table.sourceId),
+  index('arc_trajectory_entity_idx').on(table.entityId),
+]);
+
 export const pendingIRRecords = pgTable('pending_ir_records', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** GP1 (scene) point ID */
@@ -1357,6 +1401,16 @@ export const narrativeThreadsRelations = relations(narrativeThreads, ({ one, man
 export const sceneTagsRelations = relations(sceneTags, ({ one }) => ({
   point: one(points, { fields: [sceneTags.pointId], references: [points.id] }),
   thread: one(narrativeThreads, { fields: [sceneTags.threadId], references: [narrativeThreads.id] }),
+}));
+
+export const projectionResultsRelations = relations(projectionResults, ({ one }) => ({
+  source: one(sources, { fields: [projectionResults.sourceId], references: [sources.id] }),
+  seededBlock: one(outlineBlocks, { fields: [projectionResults.seededBlockId], references: [outlineBlocks.id] }),
+}));
+
+export const entityArcTrajectoriesRelations = relations(entityArcTrajectories, ({ one }) => ({
+  entity: one(entities, { fields: [entityArcTrajectories.entityId], references: [entities.id] }),
+  source: one(sources, { fields: [entityArcTrajectories.sourceId], references: [sources.id] }),
 }));
 
 // --- Pending IR relations ---

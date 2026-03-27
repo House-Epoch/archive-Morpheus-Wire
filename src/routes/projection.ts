@@ -10,8 +10,7 @@
 import type { FastifyInstance } from 'fastify';
 import { eq, and } from 'drizzle-orm';
 import { db } from '../db/index.js';
-import { sources, projects, outlineBlocks } from '../db/schema.js';
-import { projectionResults } from '../db/schema-v2.js';
+import { sources, projects, outlineBlocks, projectionResults } from '../db/schema.js';
 import { authenticate } from '../middleware/auth.js';
 import { runStoryProjection } from '../services/story-projection.js';
 import { runOutlineSeeding, acceptSuggestedBlock, dismissProjectionResult } from '../services/outline-seeding.js';
@@ -56,15 +55,27 @@ export async function projectionRoutes(app: FastifyInstance): Promise<void> {
     }
 
     try {
-      // Run all analyses in parallel where possible
-      const [projectionResult, worldResult, arcResult] = await Promise.all([
-        runStoryProjection(sourceId),
-        runWorldResynthesis(sourceId),
-        runEntityArcInference(sourceId),
-      ]);
-
-      // Outline seeding depends on projection results being written first
+      // Chronograph population depends on story projection + outline seeding.
+      // World resynthesis and arc inference are additive and should not block suggestions.
+      const projectionResult = await runStoryProjection(sourceId);
       const seedingResult = await runOutlineSeeding(sourceId);
+      const warnings: string[] = [];
+
+      let worldResult: Awaited<ReturnType<typeof runWorldResynthesis>> | null = null;
+      try {
+        worldResult = await runWorldResynthesis(sourceId);
+      } catch (err: any) {
+        app.log.error(err, '[Projection] World resynthesis failed (non-fatal)');
+        warnings.push(err?.message || 'World resynthesis failed');
+      }
+
+      let arcResult: Awaited<ReturnType<typeof runEntityArcInference>> | null = null;
+      try {
+        arcResult = await runEntityArcInference(sourceId);
+      } catch (err: any) {
+        app.log.error(err, '[Projection] Entity arc inference failed (non-fatal)');
+        warnings.push(err?.message || 'Entity arc inference failed');
+      }
 
       return reply.send({
         success: true,
@@ -73,6 +84,7 @@ export async function projectionRoutes(app: FastifyInstance): Promise<void> {
           seeding: seedingResult,
           world: worldResult,
           arcs: arcResult,
+          warnings,
         },
       });
     } catch (err: any) {
