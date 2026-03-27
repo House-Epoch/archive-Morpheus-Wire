@@ -749,6 +749,18 @@ function isFragmentOf(shorter: string, longer: string): boolean {
   return sc.length > 0 && sc.every((c) => lc.includes(c));
 }
 
+function stripTitlePrefix(name: string): string {
+  return name.replace(TITLE_PREFIXES, '').trim();
+}
+
+function isTitledVariantPair(a: string, b: string): boolean {
+  const strippedA = stripTitlePrefix(a);
+  const strippedB = stripTitlePrefix(b);
+  if (strippedA === a && strippedB === b) return false;
+
+  return strippedA.toLowerCase() === b.toLowerCase() || strippedB.toLowerCase() === a.toLowerCase();
+}
+
 /** Check if name starts with an age variant prefix. */
 function hasAgeVariantPrefix(name: string): boolean {
   const parts = name.toUpperCase().split(/\s+/);
@@ -891,6 +903,20 @@ export function detectAliases(
       const signals: string[] = [];
       const signalStrengths: number[] = [];
       let hasNameSignal = false;
+
+      if (isTitledVariantPair(a.name, b.name)) {
+        const canonical = TITLE_PREFIXES.test(a.name) ? b : a;
+        const alias = canonical === a ? b : a;
+        const group: AliasGroup = {
+          canonical: canonical.name,
+          aliases: [alias.name],
+          confidence: 0.92,
+          signals: ['Title-prefixed variant of the same base name'],
+        };
+        confirmed.push(group);
+        merged.add(alias.name);
+        continue;
+      }
 
       // Signal 1: Fragment match
       if (isFragmentOf(b.name, a.name)) {

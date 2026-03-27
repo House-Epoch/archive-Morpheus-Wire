@@ -3,6 +3,8 @@ import { eq, and, asc, isNull, isNotNull, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.js';
 import {
+  beatAttachments,
+  beats as beatRecords,
   points,
   pointGlyphs,
   frameComponents,
@@ -19,6 +21,7 @@ import {
 import { authenticate } from '../middleware/auth.js';
 import { SCOPE_LABELS, type ProjectType } from '../types/scope-labels.js';
 import { chat } from '../api/grok.js';
+import { projectSceneProse } from '../services/beat-projection.js';
 
 type PointEntityPresence = {
   id: string;
@@ -70,6 +73,78 @@ async function verifySourceAccess(sourceId: string, userId: string): Promise<boo
   return result.length > 0;
 }
 
+async function loadProjectedSceneProseMap(sceneIds: string[]): Promise<Map<string, string>> {
+  if (sceneIds.length === 0) {
+    return new Map();
+  }
+
+  const sceneBeatRows = await db
+    .select({
+      id: beatRecords.id,
+      pointId: beatRecords.pointId,
+      ordinal: beatRecords.ordinal,
+      beatType: beatRecords.beatType,
+      itemText: beatRecords.itemText,
+      verbCanonical: beatRecords.verbCanonical,
+      objectText: beatRecords.objectText,
+      shorthandLine: beatRecords.shorthandLine,
+      isAttempted: beatRecords.isAttempted,
+    })
+    .from(beatRecords)
+    .where(inArray(beatRecords.pointId, sceneIds))
+    .orderBy(asc(beatRecords.pointId), asc(beatRecords.ordinal));
+
+  const beatIds = sceneBeatRows.map((row) => row.id);
+  const attachmentRows = beatIds.length > 0
+    ? await db
+        .select({
+          beatId: beatAttachments.beatId,
+          attachmentType: beatAttachments.attachmentType,
+          content: beatAttachments.content,
+          signalType: beatAttachments.signalType,
+          signalContent: beatAttachments.signalContent,
+        })
+        .from(beatAttachments)
+        .where(inArray(beatAttachments.beatId, beatIds))
+        .orderBy(asc(beatAttachments.beatId), asc(beatAttachments.ordinal))
+    : [];
+
+  const attachmentsByBeat = new Map<string, typeof attachmentRows>();
+  for (const row of attachmentRows) {
+    const bucket = attachmentsByBeat.get(row.beatId) ?? [];
+    bucket.push(row);
+    attachmentsByBeat.set(row.beatId, bucket);
+  }
+
+  const beatsByScene = new Map<string, typeof sceneBeatRows>();
+  for (const row of sceneBeatRows) {
+    const bucket = beatsByScene.get(row.pointId) ?? [];
+    bucket.push(row);
+    beatsByScene.set(row.pointId, bucket);
+  }
+
+  const projectedByScene = new Map<string, string>();
+  for (const [sceneId, rows] of beatsByScene) {
+    const projected = projectSceneProse(rows.map((row) => ({
+      beatId: row.id,
+      ordinal: row.ordinal,
+      beatType: row.beatType,
+      itemText: row.itemText,
+      verbCanonical: row.verbCanonical,
+      objectText: row.objectText,
+      shorthandLine: row.shorthandLine,
+      isAttempted: row.isAttempted,
+      attachments: attachmentsByBeat.get(row.id) ?? [],
+    })));
+
+    if (projected.trim()) {
+      projectedByScene.set(sceneId, projected);
+    }
+  }
+
+  return projectedByScene;
+}
+
 export async function pointRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('preHandler', authenticate);
 
@@ -107,6 +182,12 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
       .where(and(...conditions))
       .orderBy(asc(points.ordinal));
 
+    const projectedSceneProse = await loadProjectedSceneProseMap(
+      sourcePoints
+        .filter((point) => point.pointClass === 'grain' && point.grainLevel === 1)
+        .map((point) => point.id),
+    );
+
     // Batch-fetch entity presence for all returned points
     const pointIds = sourcePoints.map((p) => p.id);
 
@@ -140,6 +221,7 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
 
     const data = sourcePoints.map((pt) => ({
       ...pt,
+      projectedProse: projectedSceneProse.get(pt.id) ?? null,
       entityPresence: [...(presenceByPoint.get(pt.id)?.values() ?? [])].map((r) => ({
         entityId: r.entityId,
         name: r.name,
@@ -172,6 +254,7 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
         eq(points.grainLevel, 2),
       )).orderBy(asc(points.ordinal)),
     ]);
+    const projectedSceneProse = await loadProjectedSceneProseMap(scenes.map((scene) => scene.id));
 
     // Batch-fetch entity presence for all scenes + beats (merge both tables for robustness)
     const allIds = [...scenes.map((s) => s.id), ...beats.map((b) => b.id)];
@@ -221,7 +304,11 @@ export async function pointRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const result = scenes.map((scene) => ({
-      scene: { ...scene, entityPresence: toPresence(scene.id) },
+      scene: {
+        ...scene,
+        projectedProse: projectedSceneProse.get(scene.id) ?? null,
+        entityPresence: toPresence(scene.id),
+      },
       beats: beatsByScene.get(scene.id) ?? [],
     }));
 

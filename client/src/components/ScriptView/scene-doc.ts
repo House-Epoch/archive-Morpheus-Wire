@@ -5,6 +5,7 @@ export interface SceneDocSource {
   title?: string | null
   summary?: string | null
   prose?: string | null
+  projectedProse?: string | null
   ordinal?: number | null
   locationId?: string | null
   locationText?: string | null
@@ -37,7 +38,7 @@ export function createDocFromScenes(scenes: SceneDocSource[], schema: Schema): P
     .slice()
     .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
     .map((scene, index) => {
-      const prose = scene.prose ?? scene.summary ?? ''
+      const prose = scene.prose ?? scene.projectedProse ?? scene.summary ?? ''
       const paragraphs = prose.split(/\n\s*\n/)
       const paragraphNodes = (paragraphs.length > 0 ? paragraphs : ['']).map((paragraph) =>
         schema.node('paragraph', null, paragraph.trim() ? [schema.text(paragraph.trim())] : []),

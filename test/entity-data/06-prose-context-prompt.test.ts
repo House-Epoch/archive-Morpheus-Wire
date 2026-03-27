@@ -67,6 +67,11 @@ describe('06 - Prose execution context shaping', () => {
             { entityId: 'petey', name: 'Petey', entityType: 'character', role: 'supporting' },
           ],
           beatSummaries: ['@Lyra > approaches > @Saber Station', '@Petey > warns > @Lyra'],
+          projectedParagraphs: [
+            'Saber Station is described as scorched and unstable. Lyra moves toward the dock doors.',
+            'Petey says, "The sabotage cell is still inside."',
+          ],
+          projectedProse: 'Saber Station is described as scorched and unstable. Lyra moves toward the dock doors.\n\nPetey says, "The sabotage cell is still inside."',
         },
         beat: {
           beatId: 'beat-1',
@@ -114,6 +119,7 @@ describe('06 - Prose execution context shaping', () => {
     expect(prompt).toContain('WORLD CANON');
     expect(prompt).toContain('ACTIVE THREADS');
     expect(prompt).toContain('SCENE CONTEXT');
+    expect(prompt).toContain('SCENE BEAT PROJECTION');
     expect(prompt).toContain('BEAT CONTEXT');
     expect(prompt).toContain('FOCUS ENTITIES');
     expect(prompt).toContain('WRITING STYLE REFERENCE');

@@ -58,6 +58,10 @@ export function renderNarrativeContextPacketSections(packet: NarrativeContextPac
     ].filter((line): line is string => Boolean(line));
 
     sections.push(`SCENE CONTEXT:\n${sceneLines.join('\n')}`);
+
+    if (packet.scene.projectedParagraphs && packet.scene.projectedParagraphs.length > 0) {
+      sections.push(`SCENE BEAT PROJECTION:\n${packet.scene.projectedParagraphs.join('\n\n')}`);
+    }
   }
   if (packet.beat) {
     const beatLines = [

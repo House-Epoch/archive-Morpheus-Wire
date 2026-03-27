@@ -13,9 +13,10 @@ import { eq, and, asc, inArray } from 'drizzle-orm';
 import { db } from '../../db/index.js';
 import {
   entities, entitySubEntries, characterStates,
-  beats, points, sceneEntityPresence,
+  beats, points,
 } from '../../db/schema.js';
-import { assembleContextChain } from '../context-chain/index.js';
+import { assembleNarrativeContextPacket } from '../../services/context-packets.js';
+import { buildActorContextBlock } from './prompt-context.js';
 
 // ============================================================
 // TYPES
@@ -116,15 +117,10 @@ export async function sidebarChat(
   const client = new Anthropic({ apiKey: config.apiKey });
   const systemPrompt = await buildSystemPrompt(request.entityId, request.scenePointId);
 
-  // Get context chain for scene context
-  const contextChain = await assembleContextChain(request.scenePointId);
-
-  const contextBlock = [
-    contextChain.series_summary && `SERIES: ${contextChain.series_summary}`,
-    contextChain.season_summary && `SEASON: ${contextChain.season_summary}`,
-    contextChain.episode_outline && `EPISODE: ${contextChain.episode_outline}`,
-    contextChain.scene_context && `SCENE: ${contextChain.scene_context.location} (${contextChain.scene_context.time_of_day})`,
-  ].filter(Boolean).join('\n');
+  const contextPacket = await assembleNarrativeContextPacket({
+    pointId: request.scenePointId,
+  });
+  const contextBlock = buildActorContextBlock(contextPacket);
 
   const messages = [
     ...(contextBlock ? [{ role: 'user' as const, content: `[Context: ${contextBlock}]` }] : []),
@@ -162,6 +158,11 @@ export async function inlineOpinion(
 ): Promise<ActorResponse> {
   const client = new Anthropic({ apiKey: config.apiKey });
   const systemPrompt = await buildSystemPrompt(request.entityId, request.scenePointId);
+  const contextPacket = await assembleNarrativeContextPacket({
+    pointId: request.scenePointId,
+    beatId: request.highlightedBeatIds[0],
+  });
+  const contextBlock = buildActorContextBlock(contextPacket);
 
   // Get shorthand for highlighted beats
   const highlightedBeats = request.highlightedBeatIds.length > 0
@@ -183,7 +184,7 @@ export async function inlineOpinion(
     system: systemPrompt,
     messages: [{
       role: 'user',
-      content: `Previous beats for context:\n${previousContext}\n\nThe writer has highlighted this passage and wants your raw, unfiltered internal reaction:\n\n"${request.highlightedProse}"\n\nParsed beats: ${highlightedShorthand}\n\nProvide your raw, unfiltered internal reaction. If this is action: How do you feel? Did it surprise you? If dialogue directed at you: What's your emotional response before you speak? Do you believe them? If setting: How does this environment make you feel right now?\n\nStay entirely in character. Concise paragraph.`,
+      content: `${contextBlock ? `[Context]\n${contextBlock}\n\n` : ''}Previous beats for context:\n${previousContext}\n\nThe writer has highlighted this passage and wants your raw, unfiltered internal reaction:\n\n"${request.highlightedProse}"\n\nParsed beats: ${highlightedShorthand}\n\nProvide your raw, unfiltered internal reaction. If this is action: How do you feel? Did it surprise you? If dialogue directed at you: What's your emotional response before you speak? Do you believe them? If setting: How does this environment make you feel right now?\n\nStay entirely in character. Concise paragraph.`,
     }],
   });
 

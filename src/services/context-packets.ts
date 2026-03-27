@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
+  beatAttachments,
   beats,
   characterStates,
   entities,
@@ -12,6 +13,7 @@ import {
 } from '../db/schema.js';
 import { WORLD_ENTITY_NAME, resolveNarrativeFieldDefinition } from '../lib/narrative-model.js';
 import { assembleContextChain } from '../modules/context-chain/index.js';
+import { projectSceneParagraphs } from './beat-projection.js';
 
 export interface ContextPacketField {
   fieldName: string;
@@ -75,6 +77,8 @@ export interface NarrativeContextPacket {
       role: string | null;
     }>;
     beatSummaries: string[];
+    projectedParagraphs?: string[];
+    projectedProse?: string | null;
   };
   beat: null | {
     beatId: string;
@@ -236,10 +240,12 @@ export async function assembleNarrativeContextPacket(
       ? db
           .select({
             id: beats.id,
+            ordinal: beats.ordinal,
             beatType: beats.beatType,
             shorthandLine: beats.shorthandLine,
             itemText: beats.itemText,
             verbCanonical: beats.verbCanonical,
+            objectText: beats.objectText,
           })
           .from(beats)
           .where(eq(beats.pointId, options.pointId))
@@ -253,6 +259,21 @@ export async function assembleNarrativeContextPacket(
         .from(entitySubEntries)
         .where(eq(entitySubEntries.entityId, worldEntity.id))
         .orderBy(asc(entitySubEntries.fieldCategory), asc(entitySubEntries.ordinal))
+    : [];
+
+  const sceneBeatIds = sceneBeatRows.map((row) => row.id);
+  const sceneBeatAttachmentRows = sceneBeatIds.length > 0
+    ? await db
+        .select({
+          beatId: beatAttachments.beatId,
+          attachmentType: beatAttachments.attachmentType,
+          content: beatAttachments.content,
+          signalType: beatAttachments.signalType,
+          signalContent: beatAttachments.signalContent,
+        })
+        .from(beatAttachments)
+        .where(inArray(beatAttachments.beatId, sceneBeatIds))
+        .orderBy(asc(beatAttachments.ordinal))
     : [];
 
   const focusEntityIds = new Set<string>();
@@ -292,6 +313,27 @@ export async function assembleNarrativeContextPacket(
     bucket.push(`${row.stateType}: ${row.stateValue}`);
     activeStatesByEntity.set(row.entityId, bucket);
   }
+
+  const attachmentsByBeat = new Map<string, typeof sceneBeatAttachmentRows>();
+  for (const row of sceneBeatAttachmentRows) {
+    const bucket = attachmentsByBeat.get(row.beatId) ?? [];
+    bucket.push(row);
+    attachmentsByBeat.set(row.beatId, bucket);
+  }
+
+  const projectedSceneParagraphs = projectSceneParagraphs(sceneBeatRows.map((row) => ({
+    beatId: row.id,
+    ordinal: row.ordinal,
+    beatType: row.beatType,
+    itemText: row.itemText,
+    verbCanonical: row.verbCanonical,
+    objectText: row.objectText,
+    shorthandLine: row.shorthandLine,
+    attachments: attachmentsByBeat.get(row.id) ?? [],
+  })));
+  const projectedSceneProse = projectedSceneParagraphs.length > 0
+    ? projectedSceneParagraphs.join('\n\n')
+    : null;
 
   const activeThreads = sceneTagRows.map((row) => ({
     threadId: row.threadId,
@@ -366,6 +408,8 @@ export async function assembleNarrativeContextPacket(
       beatSummaries: sceneBeatRows
         .map((row) => row.shorthandLine || `${row.itemText} ${row.verbCanonical}`.trim())
         .filter(Boolean),
+      projectedParagraphs: projectedSceneParagraphs,
+      projectedProse: projectedSceneProse,
     } : null,
     beat: beatRow ? {
       beatId: beatRow.id,
@@ -412,6 +456,10 @@ export function renderNarrativeContextPacketSections(packet: NarrativeContextPac
     ].filter((line): line is string => Boolean(line));
 
     sections.push(`SCENE CONTEXT:\n${sceneLines.join('\n')}`);
+
+    if (packet.scene.projectedParagraphs && packet.scene.projectedParagraphs.length > 0) {
+      sections.push(`SCENE BEAT PROJECTION:\n${packet.scene.projectedParagraphs.join('\n\n')}`);
+    }
   }
   if (packet.beat) {
     const beatLines = [

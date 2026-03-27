@@ -484,6 +484,7 @@ export interface ScopePoint {
   title: string | null
   summary: string | null
   prose: string | null
+  projectedProse?: string | null
   ordinal: number | null
   coarseLevel: number | null
   grainLevel: number | null

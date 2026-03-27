@@ -268,6 +268,65 @@ describe('05 — Fast Entity Extractor: inter-knotted-s1', () => {
     expect(sample.find((entity) => entity.name === 'Joined Magla Coalition')).toBeUndefined();
   });
 
+  it('keeps the bare character name canonical when a titled variant also appears', () => {
+    const scenes: SceneFrame[] = [
+      {
+        scene_number: 1,
+        location: 'Earth',
+        time_of_day: 'Day',
+        int_ext: 'INT',
+        characters_present: ['Captain Lyron', 'Lyron'],
+        action_description: 'Captain Lyron briefs the crew while Lyron checks the relay.',
+        mood_keywords: [],
+        dialogue_lines: [],
+        scene_heading: 'INT. EARTH - DAY',
+        raw_text: 'Captain Lyron briefs the crew while Lyron checks the relay.',
+        offset: 0,
+      },
+    ];
+
+    const sample = fastExtractEntities(
+      scenes,
+      'Captain Lyron briefs the crew. Lyron checks the relay. Lyron turns back to Earth.',
+      PROJECT_TITLE,
+    );
+
+    const lyron = sample.find((entity) => entity.name === 'Lyron');
+    const titled = sample.find((entity) => entity.name === 'Captain Lyron');
+
+    expect(lyron).toBeDefined();
+    expect(lyron?.aliases ?? []).toContain('Captain Lyron');
+    expect(titled).toBeUndefined();
+  });
+
+  it('rejects long document fragments that are not stable entity names', () => {
+    const scenes: SceneFrame[] = [
+      {
+        scene_number: 1,
+        location: 'Inside the Mikasa Radio Observatory',
+        time_of_day: 'Night',
+        int_ext: 'INT',
+        characters_present: ['Lyra'],
+        action_description: 'Police help her to an airport while Lyra watches from the bridge.',
+        mood_keywords: [],
+        dialogue_lines: [],
+        scene_heading: 'INT. OBSERVATORY - NIGHT',
+        raw_text: 'Inside the Mikasa Radio Observatory. Police help her to an airport while Lyra watches from the bridge.',
+        offset: 0,
+      },
+    ];
+
+    const sample = fastExtractEntities(
+      scenes,
+      'Inside the Mikasa Radio Observatory. Police help her to an airport while Lyra watches from the bridge.',
+      PROJECT_TITLE,
+    );
+
+    expect(sample.find((entity) => entity.name === 'Inside the Mikasa Radio Observatory')).toBeUndefined();
+    expect(sample.find((entity) => entity.name === 'Police help her to an airport')).toBeUndefined();
+    expect(sample.find((entity) => entity.name === 'Lyra')).toBeDefined();
+  });
+
   it('Lyra has the highest mentionCount', () => {
     const sorted = [...entities].sort((a, b) => b.mentionCount - a.mentionCount);
     console.log(`\n  ► Top 5 by mentions: ${sorted.slice(0, 5).map((e) => `${e.name}(${e.mentionCount})`).join(', ')}`);

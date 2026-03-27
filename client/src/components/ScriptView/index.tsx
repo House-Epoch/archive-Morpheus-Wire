@@ -127,9 +127,9 @@ const ScriptView = forwardRef<ScriptViewRef, ScriptViewProps>(function ScriptVie
         const orderedScenes = (points as ScenePoint[]).sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0))
         setScenes(orderedScenes)
         sceneTextRef.current = Object.fromEntries(
-          orderedScenes.map((scene) => [scene.id, scene.prose ?? scene.summary ?? '']),
+          orderedScenes.map((scene) => [scene.id, scene.prose ?? scene.projectedProse ?? scene.summary ?? '']),
         )
-        setWordCount(countWords(orderedScenes.map((scene) => scene.prose ?? scene.summary ?? '').join('\n\n')))
+        setWordCount(countWords(orderedScenes.map((scene) => scene.prose ?? scene.projectedProse ?? scene.summary ?? '').join('\n\n')))
       })
       .catch((err) => {
         console.error('[ScriptView] Failed to load scenes:', err)

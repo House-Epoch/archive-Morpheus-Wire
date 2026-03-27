@@ -102,6 +102,16 @@ const LEADING_FACTION_NOISE = new Set([
   'political',
 ]);
 
+const LOWERCASE_FRAGMENT_WORDS = new Set([
+  'a', 'an', 'the', 'and', 'or', 'but', 'to', 'from', 'of', 'for', 'with', 'without',
+  'inside', 'outside', 'into', 'onto', 'toward', 'towards', 'through', 'throughout',
+  'across', 'around', 'before', 'after', 'beyond', 'under', 'over', 'between', 'against',
+  'in', 'at', 'by', 'past', 'near', 'within', 'along', 'during', 'as', 'while', 'if',
+  'then', 'already', 'still', 'just', 'help', 'helps', 'helped', 'walks', 'walked',
+  'moves', 'moved', 'steps', 'stepped', 'entered', 'enters', 'left', 'leaves', 'leave',
+  'show', 'shows', 'showed', 'give', 'gives', 'gave', 'caught', 'begin', 'began',
+]);
+
 // ─── Dedup Stopwords ──────────────────────────────────────────────────────────
 // Generic words that should NOT trigger shared-component merges in dedup passes.
 
@@ -333,6 +343,43 @@ function sanitizeFactionName(name: string): string {
   return tokens.join(' ');
 }
 
+function stripTitlePrefix(name: string): string {
+  return name.replace(TITLE_PREFIX_RE, '').trim();
+}
+
+function isTitledVariantPair(a: string, b: string): boolean {
+  const strippedA = stripTitlePrefix(a);
+  const strippedB = stripTitlePrefix(b);
+  if (strippedA === a && strippedB === b) return false;
+
+  const normalizedA = normalizeForDedup(a);
+  const normalizedB = normalizeForDedup(b);
+  const normalizedStrippedA = normalizeForDedup(strippedA);
+  const normalizedStrippedB = normalizeForDedup(strippedB);
+
+  return normalizedStrippedA === normalizedB || normalizedStrippedB === normalizedA;
+}
+
+function isDocumentFragmentNoise(name: string): boolean {
+  const normalized = normalizeCandidateWhitespace(name);
+  if (!normalized) return true;
+
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  if (tokens.length <= 3) return false;
+  if (TITLE_PREFIX_RE.test(normalized) || hasFactionKeyword(normalized)) return false;
+
+  const lowercaseNoiseCount = tokens.filter((token) => {
+    const plain = token.replace(/[^\w'-]/g, '');
+    if (!plain) return false;
+    if (LOWERCASE_FRAGMENT_WORDS.has(plain.toLowerCase())) return true;
+    return plain === plain.toLowerCase();
+  }).length;
+
+  if (tokens.length >= 5 && lowercaseNoiseCount >= 2) return true;
+  if (tokens.length >= 4 && lowercaseNoiseCount >= 3) return true;
+  return false;
+}
+
 function isSingleWordStemVariantPair(a: string, b: string): boolean {
   const na = normalizeForDedup(a);
   const nb = normalizeForDedup(b);
@@ -352,7 +399,7 @@ function canonicalQuality(candidate: { name: string; suggestedType: FastEntity['
   let score = 0;
   if (!isHeadingLikeName(candidate.name)) score += 2;
   if (candidate.suggestedType === 'character') score += 1;
-  if (TITLE_PREFIX_RE.test(candidate.name)) score += 1;
+  if (TITLE_PREFIX_RE.test(candidate.name)) score -= 0.5;
   if (hasFactionKeyword(candidate.name) && candidate.suggestedType !== 'faction') score -= 2;
   if (candidate.sceneNums.size >= 3) score += 1;
   if (candidate.name.split(/\s+/).length === 1) score += 0.5;
@@ -465,6 +512,7 @@ export function fastExtractEntities(
     if (isNumericNoise(name)) return true;
     if (isStopword(name)) return true;
     if (isHeadingLikeName(name)) return true;
+    if (isDocumentFragmentNoise(name)) return true;
     const tokens = name.split(/\s+/);
     if (tokens.length === 1 && SINGLE_WORD_DOCUMENT_NOISE.has(name.toLowerCase())) return true;
     // Single-word project title filter
@@ -576,6 +624,9 @@ export function fastExtractEntities(
    *  Prefer highest mention count first (the name the script actually uses),
    *  then longest name as tiebreaker (more specific). */
   function pickCanonical(a: AliasedCandidate, b: AliasedCandidate): AliasedCandidate {
+    if (isTitledVariantPair(a.name, b.name)) {
+      return TITLE_PREFIX_RE.test(a.name) ? b : a;
+    }
     const qualityDelta = canonicalQuality(a) - canonicalQuality(b);
     if (qualityDelta !== 0) return qualityDelta > 0 ? a : b;
     if (a.mentionCount !== b.mentionCount) return a.mentionCount > b.mentionCount ? a : b;
@@ -592,6 +643,13 @@ export function fastExtractEntities(
       const ca = entityMap.get(a)!;
       const cb = entityMap.get(b)!;
       if (shouldBlockAutoMerge(ca, cb)) continue;
+      if (isTitledVariantPair(a, b)) {
+        const canonical = TITLE_PREFIX_RE.test(a) ? b : a;
+        const other = canonical === a ? b : a;
+        absorb(other, canonical);
+        if (!entityMap.has(a)) break;
+        continue;
+      }
       if (isFragmentOf(a, b)) {
         // a is a fragment of b — absorb a into b
         absorb(a, b);
