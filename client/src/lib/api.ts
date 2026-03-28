@@ -264,21 +264,49 @@ export function getEntityContext(entityId: string) {
 }
 
 // Chronograph — backend route: GET /sources/:id/chronograph
-// Maps backend ThreadTrack shape to frontend ChronoThread + CP2Container sections
-// Optional narrativeType param filters threads server-side (character_arc | story_narrative | main_plot)
+// Maps backend ThreadTrack shape to frontend ChronoThread + scoped columns
 export async function getChronograph(
   sourceId: string,
-  narrativeType?: string,
-): Promise<{ threads: ChronoThread[]; cp2Containers: CP2Container[] }> {
-  const params = narrativeType ? `?narrativeType=${encodeURIComponent(narrativeType)}` : ''
+  options?: {
+    narrativeType?: string
+    scopeLevel?: 'cp2' | 'cp1'
+    parentPointId?: string
+  },
+): Promise<{ threads: ChronoThread[]; columns: ChronographColumn[] }> {
+  const params = new URLSearchParams()
+  if (options?.narrativeType) params.set('narrativeType', options.narrativeType)
+  if (options?.scopeLevel) params.set('scopeLevel', options.scopeLevel)
+  if (options?.parentPointId) params.set('parentPointId', options.parentPointId)
+  const query = params.toString()
   const data = await request<{
     threadTracks: Array<{
       threadId: string
       threadName: string
       color: string
-      dataPoints: Array<{ pointId: string; position: number; intensity: number; title: string }>
+      threadType?: string
+      description?: string
+      dataPoints: Array<{
+        pointId: string
+        position: number
+        intensity: number
+        title: string
+        summary?: string
+        entityNames?: string[]
+        pointClass?: 'coarse' | 'grain'
+        coarseLevel?: number | null
+        grainLevel?: number | null
+      }>
       narrativeType?: string
       isMainPlot?: boolean
+    }>
+    columns?: Array<{
+      id: string
+      label: string
+      ordinal: number
+      scopeLevel: 'cp2' | 'cp1' | 'gp1'
+      parentPointId?: string | null
+      startPosition?: number
+      endPosition?: number
     }>
     cp2Containers?: Array<{
       id: string
@@ -288,11 +316,13 @@ export async function getChronograph(
       endPosition: number
     }>
     pointCount: number
-  }>(`/sources/${sourceId}/chronograph${params}`)
+  }>(`/sources/${sourceId}/chronograph${query ? `?${query}` : ''}`)
   const threads: ChronoThread[] = data.threadTracks.map((track) => ({
     threadId: track.threadId,
     name: track.threadName,
     color: track.color,
+    threadType: track.threadType,
+    description: track.description,
     narrativeType: track.narrativeType,
     isMainPlot: track.isMainPlot,
     data: track.dataPoints.map((dp) => ({
@@ -300,16 +330,23 @@ export async function getChronograph(
       position: dp.position,
       intensity: dp.intensity,
       label: dp.title,
+      summary: dp.summary,
+      entityNames: dp.entityNames,
+      pointClass: dp.pointClass,
+      coarseLevel: dp.coarseLevel ?? undefined,
+      grainLevel: dp.grainLevel ?? undefined,
     })),
   }))
-  const cp2Containers: CP2Container[] = (data.cp2Containers ?? []).map((c) => ({
-    id: c.id,
-    label: c.label,
-    ordinal: c.ordinal,
-    startPosition: c.startPosition,
-    endPosition: c.endPosition,
+  const columns: ChronographColumn[] = (data.columns ?? data.cp2Containers ?? []).map((column) => ({
+    id: column.id,
+    label: column.label,
+    ordinal: column.ordinal,
+    scopeLevel: 'scopeLevel' in column ? column.scopeLevel : 'cp2',
+    parentPointId: 'parentPointId' in column ? (column.parentPointId ?? null) : null,
+    startPosition: 'startPosition' in column ? column.startPosition : undefined,
+    endPosition: 'endPosition' in column ? column.endPosition : undefined,
   }))
-  return { threads, cp2Containers }
+  return { threads, columns }
 }
 
 // Source auto-save and versions
@@ -567,6 +604,9 @@ export interface ChronoPoint {
   pointId?: string
   entityNames?: string[]
   summary?: string
+  pointClass?: 'coarse' | 'grain'
+  coarseLevel?: number | null
+  grainLevel?: number | null
 }
 
 export interface ChronoThread {
@@ -588,19 +628,30 @@ export interface CP2Container {
   endPosition: number
 }
 
+export interface ChronographColumn {
+  id: string
+  label: string
+  ordinal: number
+  scopeLevel: 'cp2' | 'cp1' | 'gp1'
+  parentPointId?: string | null
+  startPosition?: number
+  endPosition?: number
+}
+
 // Entity Confirmation
 export interface ExtractedEntity {
   id: string
   name: string
-  entityType: 'character' | 'location' | 'faction' | 'prop' | 'world'
+  entityType: 'character' | 'location' | 'faction' | 'prop' | 'world' | 'world_detail'
   mentionCount: number | null
   confidence: number | null
+  images?: EntityImage[]
 }
 
 export interface EntityEdit {
   id?: string
   name: string
-  entityType: 'character' | 'location' | 'faction' | 'prop' | 'world'
+  entityType: 'character' | 'location' | 'faction' | 'prop' | 'world' | 'world_detail'
   action: 'keep' | 'remove' | 'add' | 'merge'
   mergeIntoId?: string  // target entity when action='merge'
 }

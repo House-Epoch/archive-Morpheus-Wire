@@ -129,6 +129,8 @@ export interface ThreadTrack {
   threadId: string;
   threadName: string;
   color: string;
+  threadType?: string;
+  description?: string;
   dataPoints: ChronographDataPoint[];
   narrativeType?: 'character_arc' | 'story_narrative' | 'main_plot';
   isMainPlot?: boolean;
@@ -141,6 +143,19 @@ export interface ChronographDataPoint {
   title: string;
   entityNames?: string[];
   summary?: string;
+  pointClass?: 'coarse' | 'grain';
+  coarseLevel?: number | null;
+  grainLevel?: number | null;
+}
+
+export interface ChronographColumn {
+  id: string;
+  label: string;
+  ordinal: number;
+  scopeLevel: 'cp2' | 'cp1' | 'gp1';
+  parentPointId?: string | null;
+  startPosition?: number;
+  endPosition?: number;
 }
 
 export interface CP2Container {
@@ -155,5 +170,6 @@ export interface CP2Container {
 export interface ChronographResponse {
   threadTracks: ThreadTrack[];
   pointCount: number;
+  columns?: ChronographColumn[];
   cp2Containers?: CP2Container[];
 }

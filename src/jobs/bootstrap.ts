@@ -1,3 +1,500 @@
+export async function stageThreading(
+  sourceId: string,
+  scenes: SceneFrame[] | null,
+  entityRecords: EntityDbRecord[],
+  pointRecords: PointDbRecord[],
+  logger: PipelineLogger,
+): Promise<void> {
+  void scenes;
+
+  logger.info('threading', 'Building narrative threads', {
+    entityCount: entityRecords.length,
+    pointCount: pointRecords.length,
+    mode: 'story-evidence',
+  });
+  logger.startTimer('threading');
+
+  const scenePoints = pointRecords.filter((point) => point.pointType === 'scene' && point.grainLevel === 1);
+  const beatPoints = pointRecords.filter((point) => point.pointType === 'beat' && point.grainLevel === 2);
+
+  if (scenePoints.length === 0 || entityRecords.length === 0) {
+    logger.warn('threading', 'Skipping threading - no scenes or entities available');
+    logger.endTimer('threading');
+    return;
+  }
+
+  const scenePointIds = scenePoints.map((point) => point.id);
+  const beatPointIds = beatPoints.map((point) => point.id);
+  const entityById = new Map(entityRecords.map((record) => [record.id, record]));
+  const entityIdByName = new Map(entityRecords.map((record) => [record.name.toLowerCase(), record.id]));
+
+  const sceneRows = await db
+    .select({
+      id: points.id,
+      title: points.title,
+      summary: points.summary,
+      ordinal: points.ordinal,
+      prose: points.prose,
+      parentId: points.parentId,
+    })
+    .from(points)
+    .where(inArray(points.id, scenePointIds));
+
+  const sceneRowMap = new Map(sceneRows.map((row) => [row.id, row]));
+  const beatPointMap = new Map(beatPoints.map((point) => [point.id, point]));
+
+  const beatsBySceneId = new Map<string, ThreadingBeatRecord[]>();
+  for (const beatPoint of beatPoints) {
+    if (!beatPoint.parentId) continue;
+    const record: ThreadingBeatRecord = {
+      beatPointId: beatPoint.id,
+      scenePointId: beatPoint.parentId,
+      ordinal: beatPoint.ordinal ?? 0,
+      prose: beatPoint.prose ?? '',
+      shorthandLine: null,
+      beatType: null,
+      itemEntityId: null,
+      objectEntityId: null,
+      itemText: null,
+      objectText: null,
+      verbCanonical: null,
+    };
+    if (!beatsBySceneId.has(beatPoint.parentId)) beatsBySceneId.set(beatPoint.parentId, []);
+    beatsBySceneId.get(beatPoint.parentId)!.push(record);
+  }
+
+  if (beatPointIds.length > 0) {
+    const beatRows = await db
+      .select({
+        pointId: beats.pointId,
+        ordinal: beats.ordinal,
+        beatType: beats.beatType,
+        itemEntityId: beats.itemEntityId,
+        objectEntityId: beats.objectEntityId,
+        itemText: beats.itemText,
+        objectText: beats.objectText,
+        verbCanonical: beats.verbCanonical,
+        shorthandLine: beats.shorthandLine,
+        proseSpan: beats.proseSpan,
+      })
+      .from(beats)
+      .where(inArray(beats.pointId, beatPointIds));
+
+    const beatRecordById = new Map<string, ThreadingBeatRecord>();
+    for (const beatList of beatsBySceneId.values()) {
+      for (const beat of beatList) beatRecordById.set(beat.beatPointId, beat);
+    }
+
+    for (const row of beatRows) {
+      const beat = beatRecordById.get(row.pointId);
+      if (!beat) continue;
+      beat.ordinal = row.ordinal ?? beat.ordinal;
+      beat.beatType = row.beatType ?? null;
+      beat.itemEntityId = row.itemEntityId ?? null;
+      beat.objectEntityId = row.objectEntityId ?? null;
+      beat.itemText = row.itemText ?? null;
+      beat.objectText = row.objectText ?? null;
+      beat.verbCanonical = row.verbCanonical ?? null;
+      beat.shorthandLine = row.shorthandLine ?? null;
+      beat.prose = row.proseSpan ?? beat.prose;
+    }
+  }
+
+  for (const beatList of beatsBySceneId.values()) {
+    beatList.sort((left, right) => left.ordinal - right.ordinal);
+  }
+
+  const scenePresenceRows = await db
+    .select({
+      pointId: sceneEntityPresence.pointId,
+      entityId: sceneEntityPresence.entityId,
+      entityType: sceneEntityPresence.entityType,
+    })
+    .from(sceneEntityPresence)
+    .where(inArray(sceneEntityPresence.pointId, scenePointIds));
+
+  const legacyScenePresenceRows = await db
+    .select({
+      pointId: pointEntityPresence.pointId,
+      entityId: pointEntityPresence.entityId,
+      entityType: pointEntityPresence.entityType,
+    })
+    .from(pointEntityPresence)
+    .where(inArray(pointEntityPresence.pointId, scenePointIds));
+
+  const beatPresenceRows = beatPointIds.length === 0
+    ? []
+    : await db
+        .select({
+          pointId: pointEntityPresence.pointId,
+          entityId: pointEntityPresence.entityId,
+          entityType: pointEntityPresence.entityType,
+        })
+        .from(pointEntityPresence)
+        .where(inArray(pointEntityPresence.pointId, beatPointIds));
+
+  const scenePresenceBySceneId = new Map<string, Map<string, EntityDbRecord>>();
+  const beatPresenceIdsByBeatId = new Map<string, Set<string>>();
+
+  const addScenePresence = (scenePointId: string, entityId: string) => {
+    const entity = entityById.get(entityId);
+    if (!entity) return;
+    if (!scenePresenceBySceneId.has(scenePointId)) {
+      scenePresenceBySceneId.set(scenePointId, new Map());
+    }
+    scenePresenceBySceneId.get(scenePointId)!.set(entityId, entity);
+  };
+
+  const addBeatPresence = (beatPointId: string, entityId: string) => {
+    if (!beatPresenceIdsByBeatId.has(beatPointId)) {
+      beatPresenceIdsByBeatId.set(beatPointId, new Set());
+    }
+    beatPresenceIdsByBeatId.get(beatPointId)!.add(entityId);
+  };
+
+  for (const row of [...scenePresenceRows, ...legacyScenePresenceRows]) {
+    addScenePresence(row.pointId, row.entityId);
+  }
+
+  for (const row of beatPresenceRows) {
+    addBeatPresence(row.pointId, row.entityId);
+    const beatPoint = beatPointMap.get(row.pointId);
+    if (beatPoint?.parentId) addScenePresence(beatPoint.parentId, row.entityId);
+  }
+
+  for (const beatList of beatsBySceneId.values()) {
+    for (const beat of beatList) {
+      if (beat.itemEntityId) {
+        addBeatPresence(beat.beatPointId, beat.itemEntityId);
+        addScenePresence(beat.scenePointId, beat.itemEntityId);
+      }
+      if (beat.objectEntityId) {
+        addBeatPresence(beat.beatPointId, beat.objectEntityId);
+        addScenePresence(beat.scenePointId, beat.objectEntityId);
+      }
+    }
+  }
+
+  const sceneEvidence: ThreadSynthesisScene[] = scenePoints
+    .map((scenePoint, index) => {
+      const sceneRow = sceneRowMap.get(scenePoint.id);
+      const sceneEntities = [...(scenePresenceBySceneId.get(scenePoint.id)?.values() ?? [])];
+      const characterNames = sceneEntities
+        .filter((entity) => entity.entityType === 'character')
+        .map((entity) => entity.name)
+        .sort((left, right) => left.localeCompare(right));
+      const locationNames = sceneEntities
+        .filter((entity) => entity.entityType === 'location')
+        .map((entity) => entity.name)
+        .sort((left, right) => left.localeCompare(right));
+      const nonCharacterNames = sceneEntities
+        .filter((entity) => entity.entityType !== 'character' && entity.entityType !== 'world')
+        .map((entity) => entity.name)
+        .sort((left, right) => left.localeCompare(right));
+      const entityNames = sceneEntities
+        .filter((entity) => entity.entityType !== 'world')
+        .map((entity) => entity.name)
+        .sort((left, right) => left.localeCompare(right));
+      const beatLines = (beatsBySceneId.get(scenePoint.id) ?? [])
+        .map((beat) => fallbackBeatLine(beat))
+        .filter(Boolean);
+
+      return {
+        scenePointId: scenePoint.id,
+        sceneNumber: (sceneRow?.ordinal ?? scenePoint.ordinal ?? index) + 1,
+        title: sceneRow?.title ?? scenePoint.title ?? `Scene ${index + 1}`,
+        summary: sceneRow?.summary ?? sceneRow?.prose?.slice(0, 240) ?? null,
+        locationNames,
+        characterNames,
+        nonCharacterNames,
+        entityNames,
+        beatLines,
+      } satisfies ThreadSynthesisScene;
+    })
+    .sort((left, right) => left.sceneNumber - right.sceneNumber);
+
+  const synthesisEntities = entityRecords.filter((entity) => entity.entityType !== 'world');
+  const deterministicStoryCandidates = buildDeterministicStoryThreadCandidates(
+    sceneEvidence,
+    synthesisEntities,
+    10,
+  );
+
+  const [storyThreads, arcRun] = await Promise.all([
+    refineStoryThreadsWithGrok(sceneEvidence, synthesisEntities, deterministicStoryCandidates),
+    runEntityArcInference(sourceId).catch(() => ({
+      sourceId,
+      processed: 0,
+      skipped: 0,
+      results: [],
+    })),
+  ]);
+
+  const sceneNumberToSceneId = new Map(sceneEvidence.map((scene) => [scene.sceneNumber, scene.scenePointId]));
+  const sceneOrdinalById = new Map(
+    sceneEvidence.map((scene, index) => [scene.scenePointId, (sceneRowMap.get(scene.scenePointId)?.ordinal ?? index)]),
+  );
+  const arcByEntityId = new Map(arcRun.results.map((result) => [result.entityId, result]));
+
+  let totalThreadPoints = 0;
+  let totalSceneTags = 0;
+  let threadCount = 0;
+
+  const activeCharacters = entityRecords
+    .filter((entity) => entity.entityType === 'character')
+    .map((entity) => ({
+      entity,
+      sceneIds: sceneEvidence
+        .filter((scene) => scene.characterNames.some((name) => name.toLowerCase() === entity.name.toLowerCase()))
+        .map((scene) => scene.scenePointId),
+    }))
+    .filter((entry) => entry.sceneIds.length > 0)
+    .sort((left, right) => {
+      if (right.sceneIds.length !== left.sceneIds.length) return right.sceneIds.length - left.sceneIds.length;
+      return left.entity.name.localeCompare(right.entity.name);
+    });
+
+  logger.info('threading', 'Synthesized candidate thread evidence', {
+    characterArcCandidates: activeCharacters.length,
+    deterministicStoryCandidates: deterministicStoryCandidates.length,
+    refinedStoryThreads: storyThreads.length,
+  });
+
+  for (let index = 0; index < activeCharacters.length; index += 1) {
+    const { entity, sceneIds } = activeCharacters[index];
+    const arc = arcByEntityId.get(entity.id);
+    const description = arc
+      ? `${arc.arcLabel}. ${arc.currentTrajectory}`.trim()
+      : `${entity.name} remains active across ${sceneIds.length} scenes in the current source.`;
+
+    const [thread] = await db
+      .insert(narrativeThreads)
+      .values({
+        sourceId,
+        name: `${entity.name}'s Arc`,
+        description,
+        threadType: 'character_arc',
+        narrativeType: 'character_arc',
+        isMainPlot: false,
+        color: getColor(CHARACTER_THREAD_COLORS, index),
+      })
+      .returning();
+
+    const sceneTagPayload: Array<{
+      pointId: string;
+      threadId: string;
+      addedBy: 'auto';
+      intensity: number;
+    }> = [];
+    const threadPointPayload: Array<{
+      threadId: string;
+      pointId: string;
+      intensity: number;
+      position: number;
+    }> = [];
+
+    for (const sceneId of sceneIds) {
+      const sceneOrdinal = sceneOrdinalById.get(sceneId) ?? 0;
+      const sceneBeats = beatsBySceneId.get(sceneId) ?? [];
+      const sceneIntensity = getCharacterSceneIntensity(
+        sceneOrdinal,
+        sceneEvidence.length,
+        sceneBeats,
+        entity.id,
+        entity.name,
+        beatPresenceIdsByBeatId,
+      );
+
+      sceneTagPayload.push({
+        pointId: sceneId,
+        threadId: thread.id,
+        addedBy: 'auto',
+        intensity: sceneIntensity,
+      });
+      threadPointPayload.push({
+        threadId: thread.id,
+        pointId: sceneId,
+        intensity: sceneIntensity,
+        position: sceneOrdinal,
+      });
+
+      const beatCount = Math.max(1, sceneBeats.length);
+      for (let beatIndex = 0; beatIndex < sceneBeats.length; beatIndex += 1) {
+        const beat = sceneBeats[beatIndex];
+        const beatPresenceIds = beatPresenceIdsByBeatId.get(beat.beatPointId) ?? new Set<string>();
+        const beatScore = getBeatMatchScore(beat, [entity.name], new Set([entity.id]), beatPresenceIds);
+        if (beatScore < 0.24) continue;
+
+        threadPointPayload.push({
+          threadId: thread.id,
+          pointId: beat.beatPointId,
+          intensity: Math.min(1, Math.max(0.22, beatScore)),
+          position: sceneOrdinal + (beatIndex + 1) / (beatCount + 1),
+        });
+      }
+    }
+
+    if (sceneTagPayload.length > 0) {
+      await db
+        .insert(sceneTags)
+        .values(sceneTagPayload)
+        .onConflictDoUpdate({
+          target: [sceneTags.pointId, sceneTags.threadId],
+          set: {
+            addedBy: 'auto',
+            intensity: sql`EXCLUDED.intensity`,
+          },
+        });
+      totalSceneTags += sceneTagPayload.length;
+    }
+
+    if (threadPointPayload.length > 0) {
+      await db.insert(threadPoints).values(threadPointPayload);
+      totalThreadPoints += threadPointPayload.length;
+    }
+
+    threadCount += 1;
+  }
+
+  const orderedStoryThreads = storyThreads
+    .slice()
+    .sort((left, right) => {
+      if (left.isMainPlot !== right.isMainPlot) return left.isMainPlot ? -1 : 1;
+      if (right.sceneNumbers.length !== left.sceneNumbers.length) {
+        return right.sceneNumbers.length - left.sceneNumbers.length;
+      }
+      return left.name.localeCompare(right.name);
+    });
+
+  for (let index = 0; index < orderedStoryThreads.length; index += 1) {
+    const threadSeed = orderedStoryThreads[index];
+    const relatedEntityNames = [...new Set(threadSeed.relatedEntityNames)]
+      .filter((name) => entityIdByName.has(name.toLowerCase()));
+    if (relatedEntityNames.length === 0 || threadSeed.sceneNumbers.length === 0) continue;
+    const relatedEntityIds = new Set(
+      relatedEntityNames
+        .map((name) => entityIdByName.get(name.toLowerCase()))
+        .filter((value): value is string => Boolean(value)),
+    );
+    const sceneWeightByNumber = new Map(
+      threadSeed.sceneWeights.map((weight) => [weight.sceneNumber, weight.intensity]),
+    );
+
+    const [thread] = await db
+      .insert(narrativeThreads)
+      .values({
+        sourceId,
+        name: threadSeed.name,
+        description: threadSeed.description,
+        threadType: 'story_thread',
+        narrativeType: threadSeed.narrativeType,
+        isMainPlot: threadSeed.isMainPlot,
+        color: getColor(STORY_THREAD_COLORS, index),
+      })
+      .returning();
+
+    const sceneTagPayload: Array<{
+      pointId: string;
+      threadId: string;
+      addedBy: 'auto';
+      intensity: number;
+    }> = [];
+    const threadPointPayload: Array<{
+      threadId: string;
+      pointId: string;
+      intensity: number;
+      position: number;
+    }> = [];
+
+    for (const sceneNumber of threadSeed.sceneNumbers) {
+      const sceneId = sceneNumberToSceneId.get(sceneNumber);
+      if (!sceneId) continue;
+
+      const sceneOrdinal = sceneOrdinalById.get(sceneId) ?? sceneNumber - 1;
+      const sceneEvidenceRow = sceneEvidence.find((scene) => scene.scenePointId === sceneId);
+      const sceneBeats = beatsBySceneId.get(sceneId) ?? [];
+      const baseIntensity = sceneWeightByNumber.get(sceneNumber) ?? 0.45;
+      const presentCount = sceneEvidenceRow
+        ? relatedEntityNames.filter((name) => sceneEvidenceRow.entityNames.some((sceneName) => sceneName.toLowerCase() === name.toLowerCase())).length
+        : 0;
+      const sceneBoost = relatedEntityNames.length > 0
+        ? Math.min(0.25, (presentCount / relatedEntityNames.length) * 0.25)
+        : 0;
+      const beatBoost = sceneBeats.length === 0
+        ? 0
+        : Math.min(
+            0.25,
+            Math.max(
+              ...sceneBeats.map((beat) => {
+                const beatPresenceIds = beatPresenceIdsByBeatId.get(beat.beatPointId) ?? new Set<string>();
+                return getBeatMatchScore(beat, relatedEntityNames, relatedEntityIds, beatPresenceIds);
+              }),
+            ) * 0.25,
+          );
+      const sceneIntensity = Math.min(1, Math.max(0.2, baseIntensity + sceneBoost + beatBoost));
+
+      sceneTagPayload.push({
+        pointId: sceneId,
+        threadId: thread.id,
+        addedBy: 'auto',
+        intensity: sceneIntensity,
+      });
+      threadPointPayload.push({
+        threadId: thread.id,
+        pointId: sceneId,
+        intensity: sceneIntensity,
+        position: sceneOrdinal,
+      });
+
+      const beatCount = Math.max(1, sceneBeats.length);
+      for (let beatIndex = 0; beatIndex < sceneBeats.length; beatIndex += 1) {
+        const beat = sceneBeats[beatIndex];
+        const beatPresenceIds = beatPresenceIdsByBeatId.get(beat.beatPointId) ?? new Set<string>();
+        const beatScore = getBeatMatchScore(beat, relatedEntityNames, relatedEntityIds, beatPresenceIds);
+        if (beatScore < 0.24) continue;
+
+        threadPointPayload.push({
+          threadId: thread.id,
+          pointId: beat.beatPointId,
+          intensity: Math.min(1, Math.max(0.22, beatScore)),
+          position: sceneOrdinal + (beatIndex + 1) / (beatCount + 1),
+        });
+      }
+    }
+
+    if (sceneTagPayload.length > 0) {
+      await db
+        .insert(sceneTags)
+        .values(sceneTagPayload)
+        .onConflictDoUpdate({
+          target: [sceneTags.pointId, sceneTags.threadId],
+          set: {
+            addedBy: 'auto',
+            intensity: sql`EXCLUDED.intensity`,
+          },
+        });
+      totalSceneTags += sceneTagPayload.length;
+    }
+
+    if (threadPointPayload.length > 0) {
+      await db.insert(threadPoints).values(threadPointPayload);
+      totalThreadPoints += threadPointPayload.length;
+    }
+
+    threadCount += 1;
+  }
+
+  const durationMs = logger.endTimer('threading');
+  logger.info('threading', 'Narrative threads created', {
+    threadCount,
+    characterArcCount: activeCharacters.length,
+    storyThreadCount: orderedStoryThreads.length,
+    totalSceneTags,
+    totalThreadPoints,
+    durationMs,
+  });
+}
+
 /**
  * Bootstrap Pipeline ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â the core ingestion + enrichment engine for Lucid Lines.
  *
@@ -149,6 +646,12 @@ import {
 import type { SceneFrame, ScriptFormat, EntityProfile } from '../context_engine/index.js';
 import { generateEntityPortrait, generateProjectCover } from '../services/image-generator.js';
 import { fullSync } from '../services/enrichment-sync.js';
+import { runEntityArcInference } from '../services/entity-arc-inference.js';
+import {
+  buildDeterministicStoryThreadCandidates,
+  refineStoryThreadsWithGrok,
+  type ThreadSynthesisScene,
+} from '../services/thread-synthesis.js';
 
 /** Job payload for Phase 1 (ingest + entity extraction) and legacy bootstrap. */
 interface BootstrapData {
@@ -2225,7 +2728,115 @@ async function stageWorldContext(
  * @param pointRecords  - Point records from stageExtractPoints
  * @param logger        - Pipeline logger
  */
-export async function stageThreading(
+interface ThreadingBeatRecord {
+  beatPointId: string;
+  scenePointId: string;
+  ordinal: number;
+  prose: string;
+  shorthandLine: string | null;
+  beatType: string | null;
+  itemEntityId: string | null;
+  objectEntityId: string | null;
+  itemText: string | null;
+  objectText: string | null;
+  verbCanonical: string | null;
+}
+
+const CHARACTER_THREAD_COLORS = [
+  '#E63946', '#457B9D', '#2A9D8F', '#E9C46A',
+  '#F4A261', '#264653', '#A8DADC', '#6D6875',
+];
+
+const STORY_THREAD_COLORS = [
+  '#EF476F', '#118AB2', '#06D6A0', '#FFD166',
+  '#8338EC', '#FB5607', '#3A86FF', '#5C677D',
+];
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasWholeWord(text: string, value: string): boolean {
+  if (!text || !value) return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  return new RegExp(`\\b${escapeRegExp(trimmed)}\\b`, 'i').test(text);
+}
+
+function fallbackBeatLine(beat: ThreadingBeatRecord): string {
+  if (beat.shorthandLine?.trim()) return beat.shorthandLine.trim();
+
+  const canonical = [
+    beat.itemText?.trim(),
+    beat.verbCanonical?.trim(),
+    beat.objectText?.trim(),
+  ].filter(Boolean).join(' ');
+
+  if (canonical) return canonical;
+  return beat.prose.trim().slice(0, 160);
+}
+
+function getColor(colors: string[], index: number): string {
+  return colors[index % colors.length];
+}
+
+function getBeatMatchScore(
+  beat: ThreadingBeatRecord,
+  relatedNames: string[],
+  relatedEntityIds: Set<string>,
+  beatPresenceIds: Set<string>,
+): number {
+  const text = `${fallbackBeatLine(beat)} ${beat.prose}`.toLowerCase();
+  let score = 0;
+
+  if (beat.itemEntityId && relatedEntityIds.has(beat.itemEntityId)) score += 0.45;
+  if (beat.objectEntityId && relatedEntityIds.has(beat.objectEntityId)) score += 0.45;
+
+  let matchedPresenceCount = 0;
+  for (const entityId of beatPresenceIds) {
+    if (relatedEntityIds.has(entityId)) matchedPresenceCount += 1;
+  }
+  score += Math.min(0.3, matchedPresenceCount * 0.15);
+
+  let matchedNameCount = 0;
+  for (const name of relatedNames) {
+    if (hasWholeWord(text, name.toLowerCase())) matchedNameCount += 1;
+  }
+  score += Math.min(0.35, matchedNameCount * 0.18);
+
+  return Math.min(1, score);
+}
+
+function getCharacterSceneIntensity(
+  sceneOrdinal: number,
+  totalSceneCount: number,
+  sceneBeats: ThreadingBeatRecord[],
+  entityId: string,
+  entityName: string,
+  beatPresenceIdsByBeatId: Map<string, Set<string>>,
+): number {
+  const relatedNames = [entityName];
+  const relatedEntityIds = new Set([entityId]);
+
+  let strongestBeat = 0;
+  for (const beat of sceneBeats) {
+    const beatPresenceIds = beatPresenceIdsByBeatId.get(beat.beatPointId) ?? new Set<string>();
+    strongestBeat = Math.max(
+      strongestBeat,
+      getBeatMatchScore(beat, relatedNames, relatedEntityIds, beatPresenceIds),
+    );
+  }
+
+  const positionBias = totalSceneCount <= 1
+    ? 0.1
+    : sceneOrdinal === 0 || sceneOrdinal === totalSceneCount - 1
+      ? 0.12
+      : 0;
+
+  return Math.min(1, Math.max(0.25, 0.42 + strongestBeat * 0.45 + positionBias));
+}
+
+async function stageThreadingLegacy(
   sourceId: string,
   scenes: SceneFrame[] | null,
   entityRecords: EntityDbRecord[],
