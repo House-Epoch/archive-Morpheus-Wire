@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""sw_generate_video — POST to /internal/generate-video to generate a video clip."""
+
+import argparse
+import os
+import sys
+import httpx
+
+
+PROJECT_DIR_DEFAULT = "/home/nikoles16/Documents/ScreenWire AI/app/test_project/sw_test001_greenhouse-letter"
+
+API_MAP = {
+    "p-video": "prunaai/p-video",
+    "grok-video": "xai/grok-imagine-video",
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate a video via the ScreenWire internal API.")
+    parser.add_argument("--api", required=True, choices=list(API_MAP.keys()), help="Video API to use")
+    parser.add_argument("--image", default=None, help="Input image path (relative or absolute)")
+    parser.add_argument("--prompt", required=True, help="Video generation prompt")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--audio", default=None, help="Optional audio file path (relative or absolute)")
+    parser.add_argument("--duration", type=int, default=None, help="Optional duration in seconds")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+
+    def resolve(p):
+        return p if os.path.isabs(p) else os.path.join(project_dir, p)
+
+    out_abs = resolve(args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    body = {
+        "model": API_MAP[args.api],
+        "prompt": args.prompt,
+        "output_path": out_abs,
+        "duration": min(max(args.duration, 3), 15) if args.duration is not None else 5,
+    }
+
+    if args.image is not None:
+        body["image_path"] = resolve(args.image)
+    if args.audio is not None:
+        body["audio_path"] = resolve(args.audio)
+
+    try:
+        resp = httpx.post("http://localhost:8000/internal/generate-video", json=body, timeout=300)
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        print(f"ERROR: HTTP request failed: {e}")
+        sys.exit(1)
+    except Exception as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    print(f"SUCCESS: Video generated → {out_abs}")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k != "output_path":
+                print(f"  {k}: {v}")
+
+
+if __name__ == "__main__":
+    main()

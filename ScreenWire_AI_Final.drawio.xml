@@ -1,0 +1,1206 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="draw.io" modified="2026-04-01T00:00:00" version="1.0" type="device">
+  <diagram id="ScreenWire_Pipeline" name="ScreenWire AI Pipeline">
+    <mxGraphModel dx="0" dy="0" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="6000" pageHeight="5000" background="#ffffff" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- LANDING PAGE HEADER -->
+        <mxCell id="landing_header" value="LANDING PAGE" style="text;html=1;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="-700" y="20" width="700" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- PHASE HEADERS (Top) -->
+        <mxCell id="phase_header_0" value="PHASE 0: ONBOARDING" style="text;html=1;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="0" y="20" width="900" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="phase_header_1" value="PHASE 1: NARRATIVE" style="text;html=1;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="900" y="20" width="900" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="phase_header_2_staging" value="PHASE 2: STAGING" style="text;html=1;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="1800" y="20" width="400" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="phase_header_3" value="PHASE 3: VISUAL &amp; VOICE ASSET GENERATION" style="text;html=1;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="2200" y="20" width="750" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="phase_header_4" value="PHASE 4: PRODUCTION COORDINATION" style="text;html=1;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="2960" y="20" width="600" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="phase_header_5_6" value="PHASE 5: VIDEO (Prompts + Generation)" style="text;html=1;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="3600" y="20" width="900" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="phase_header_7_8" value="PHASE 6: EXPORT (Stitch + Render + Close)" style="text;html=1;fontSize=12;fontStyle=1;align=center;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="4500" y="20" width="1500" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- SWIMLANES -->
+        <mxCell id="lane_user" value="USER / UI" style="swimlane;html=1;startSize=40;horizontal=0;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="0" y="60" width="6000" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_director" value="DIRECTOR" style="swimlane;html=1;startSize=40;horizontal=0;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="0" y="560" width="6000" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_cc" value="CREATIVE COORDINATOR" style="swimlane;html=1;startSize=40;horizontal=0;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="0" y="1060" width="6000" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_sc" value="SCENE COORDINATOR" style="swimlane;html=1;startSize=40;horizontal=0;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="0" y="1560" width="6000" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_vd" value="VOICE DIRECTOR" style="swimlane;html=1;startSize=40;horizontal=0;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="0" y="2060" width="6000" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_video" value="VIDEO AGENT" style="swimlane;html=1;startSize=40;horizontal=0;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="0" y="2560" width="6000" height="500" as="geometry" />
+        </mxCell>
+        <mxCell id="lane_postfx" value="BACKEND (EXPORT)" style="swimlane;html=1;startSize=40;horizontal=0;fontSize=12;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="0" y="3060" width="6000" height="500" as="geometry" />
+        </mxCell>
+
+        <!-- ========== LANDING PAGE ========== -->
+
+        <!-- LANDING PAGE — USER LANE -->
+        <mxCell id="lp_app_launch" value="User Launches&#10;ScreenWire AI" style="shape=ellipse;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontStyle=1;" vertex="1" parent="lane_user">
+          <mxGeometry x="-680" y="60" width="130" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lp_landing" value="LANDING PAGE&#10;&#10;App Title / Branding&#10;Two Primary Actions" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="-520" y="50" width="160" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lp_decision" value="New or&#10;Existing?" style="shape=rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;fontStyle=1;" vertex="1" parent="lane_user">
+          <mxGeometry x="-330" y="45" width="110" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lp_new_project" value="&quot;New Project&quot;&#10;Button" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;fontStyle=1;" vertex="1" parent="lane_user">
+          <mxGeometry x="-180" y="30" width="120" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lp_existing_project" value="&quot;Continue Project&quot;&#10;Select from List" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10;fontStyle=1;" vertex="1" parent="lane_user">
+          <mxGeometry x="-180" y="110" width="120" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- PROJECT LIST DETAIL -->
+        <mxCell id="lp_project_list" value="Project List Card:&#10;• Name + ID&#10;• Pipeline type icon&#10;• Current phase + status&#10;• Last modified date&#10;• Thumbnail (if assets exist)&#10;• &quot;...&quot; menu → Delete" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_user">
+          <mxGeometry x="-180" y="180" width="170" height="110" as="geometry" />
+        </mxCell>
+
+        <!-- CONTINUE PROJECT — LOAD FLOW -->
+        <mxCell id="lp_load_manifest" value="Load Project:&#10;Read manifest →&#10;Find active phase →&#10;Load phase UI" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="-180" y="310" width="140" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lp_resume_decision" value="Phase&#10;status?" style="shape=rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="-10" y="310" width="90" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lp_resume_ready" value="Status: ready&#10;→ Show &quot;Begin&#10;Phase X&quot; prompt" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;" vertex="1" parent="lane_user">
+          <mxGeometry x="-90" y="410" width="120" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lp_resume_inprogress" value="Status: in_progress&#10;→ Show last state +&#10;&quot;Resume&quot; button" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;" vertex="1" parent="lane_user">
+          <mxGeometry x="50" y="410" width="120" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lp_incomplete_onboarding" value="phase_0_in_progress:&#10;→ Re-enter wizard&#10;at Modal 2 (tree&#10;already exists)" style="shape=note;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_user">
+          <mxGeometry x="-350" y="180" width="140" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- LANDING PAGE — BACKEND LANE -->
+        <mxCell id="lp_backend_scan" value="Backend: Scan&#10;projects/ dir →&#10;Read each manifest&#10;→ Build project list" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="-520" y="80" width="150" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lp_backend_delete" value="Backend: Delete&#10;Project → Remove&#10;entire project dir" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="-330" y="80" width="130" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="lp_backend_load" value="Backend: Load&#10;Manifest → Return&#10;active phase + state" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="-160" y="80" width="130" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- LANDING PAGE EDGES -->
+        <mxCell id="edge_lp_launch_landing" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="lp_app_launch" target="lp_landing">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_landing_decision" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="lp_landing" target="lp_decision">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_decision_new" value="New" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontStyle=1;fontSize=9;" edge="1" parent="1" source="lp_decision" target="lp_new_project">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_decision_existing" value="Existing" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontStyle=1;fontSize=9;" edge="1" parent="1" source="lp_decision" target="lp_existing_project">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_new_to_phase0" value="→ Phase 0 Modal 1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#009900;fontStyle=1;fontSize=8;" edge="1" parent="1" source="lp_new_project" target="p0_modal1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_existing_list" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="lp_existing_project" target="lp_project_list">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_existing_load" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="lp_existing_project" target="lp_load_manifest">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_load_resume" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="lp_load_manifest" target="lp_resume_decision">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_resume_ready" value="ready" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=8;" edge="1" parent="1" source="lp_resume_decision" target="lp_resume_ready">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_resume_inprog" value="in_progress" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=8;" edge="1" parent="1" source="lp_resume_decision" target="lp_resume_inprogress">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_landing_scan" value="On app launch" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=8;" edge="1" parent="1" source="lp_landing" target="lp_backend_scan">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_lp_existing_backend_load" value="On select" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=8;" edge="1" parent="1" source="lp_load_manifest" target="lp_backend_load">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ========== PHASE 0: ONBOARDING ========== -->
+
+        <!-- USER LANE PHASE 0 — 7 Modals -->
+        <mxCell id="p0_modal1" value="Modal 1:&#10;Project Name +&#10;Type + Source Upload" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="50" y="60" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_modal1_note" value="→ Scaffolds full&#10;project tree on Next" style="text;html=1;fontSize=8;fontStyle=2;align=left;verticalAlign=top;" vertex="1" parent="lane_user">
+          <mxGeometry x="50" y="145" width="130" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_modal2" value="Modal 2:&#10;Media Type +&#10;Aspect Ratio" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="200" y="60" width="110" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_modal3" value="Modal 3:&#10;Output Size&#10;(story/pitch only)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="330" y="60" width="110" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_modal4" value="Modal 4:&#10;Stickiness (1-5)&#10;Permission Slider" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="460" y="60" width="110" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_modal5" value="Modal 5:&#10;Style, Genre&#10;&amp; Mood Tags" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="590" y="60" width="110" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_modal6" value="Modal 6:&#10;Extra Details&#10;(open text)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="720" y="60" width="110" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_modal7" value="Modal 7:&#10;Review &amp;&#10;Confirm" style="shape=rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="840" y="55" width="100" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- STICKINESS REFERENCE (attached to Modal 4) -->
+        <mxCell id="p0_stickiness_ref" value="1 Preserve: Do not alter; format only&#10;2 Polish: Preserve content; smooth &amp; tighten&#10;3 Enhance: Follow direction; add &amp; flesh out&#10;4 Expand: Use as foundation; add &amp; restructure&#10;5 Create: Full creative freedom from seed" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_user">
+          <mxGeometry x="420" y="180" width="200" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- BACKEND LANE PHASE 0 (FastAPI, no agent) -->
+        <mxCell id="p0_backend_scaffold" value="Backend: Scaffold&#10;Full Project Tree&#10;+ Init Manifest" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="lane_director">
+          <mxGeometry x="50" y="80" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_backend_scaffold_note" value="Triggered on Modal 1 Next" style="text;html=1;fontSize=8;fontStyle=2;align=left;" vertex="1" parent="lane_director">
+          <mxGeometry x="50" y="165" width="130" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_backend_copy" value="Backend: Copy&#10;Uploads to&#10;source_files/" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="lane_director">
+          <mxGeometry x="220" y="80" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_backend_finalize" value="Backend: Write&#10;onboarding_config.json&#10;to source_files/" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="lane_director">
+          <mxGeometry x="380" y="80" width="140" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_backend_update_manifest" value="Backend: Update&#10;Manifest → &#10;phase_0_complete" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="lane_director">
+          <mxGeometry x="560" y="80" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_backend_emit" value="Emit:&#10;phase_complete&#10;(project_id, 0)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;" vertex="1" parent="lane_director">
+          <mxGeometry x="730" y="80" width="110" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- FILES PHASE 0 -->
+        <mxCell id="p0_file_manifest" value="project_manifest.json" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="50" y="220" width="120" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_file_onboarding" value="source_files/&#10;onboarding_config.json" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="200" y="220" width="130" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p0_file_uploads" value="source_files/&#10;{user uploads}" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="360" y="220" width="120" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- EDGES PHASE 0 -->
+        <mxCell id="edge_p0_m1_m2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p0_modal1" target="p0_modal2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_m2_m3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p0_modal2" target="p0_modal3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_m3_m4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p0_modal3" target="p0_modal4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_m4_m5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p0_modal4" target="p0_modal5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_m5_m6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p0_modal5" target="p0_modal6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_m6_m7" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p0_modal6" target="p0_modal7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_m1_scaffold" value="On Next" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p0_modal1" target="p0_backend_scaffold">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_m1_copy" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p0_modal1" target="p0_backend_copy">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_scaffold_copy" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p0_backend_scaffold" target="p0_backend_copy">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_m7_finalize" value="On Confirm" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p0_modal7" target="p0_backend_finalize">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_finalize_update" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p0_backend_finalize" target="p0_backend_update_manifest">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p0_update_emit" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p0_backend_update_manifest" target="p0_backend_emit">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ========== PHASE 1: NARRATIVE ========== -->
+
+        <!-- USER LANE PHASE 1 -->
+        <mxCell id="p1_ui_brief_gate" value="UI: Project Brief&#10;Approval Gate&#10;(Approve / Edit)" style="shape=rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="960" y="55" width="110" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_ui_clarification" value="UI: Clarification&#10;Questions&#10;(if needed)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="960" y="180" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_ui_waiting" value="UI: Writing in&#10;Progress&#10;(status updates)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="1100" y="70" width="110" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_ui_viewer" value="UI: Creative&#10;Output Viewer&#10;(screenplay/novel)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="1500" y="60" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_ui_approve" value="Approve&#10;Creative&#10;Output?" style="shape=rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="1650" y="55" width="100" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_ui_feedback" value="UI: Feedback&#10;(revision notes)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="1650" y="180" width="110" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- DIRECTOR LANE PHASE 1 -->
+        <mxCell id="p1_dir_init" value="Director Init:&#10;Read source_files/&#10;Write project_brief.md" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="950" y="70" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_dir_spawn_cc" value="Spawn CC CLI&#10;(persistent,&#10;0 timeout)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="1100" y="70" width="110" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_dir_ckpt1" value="Checkpoint 1:&#10;Review Skeleton&#10;(consistency,&#10;plot, stickiness)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="1230" y="70" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_dir_ckpt2" value="Checkpoint 2:&#10;Review Scene&#10;Outlines&#10;(continuity, pacing)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="1370" y="70" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_dir_ckpt3" value="Checkpoint 3:&#10;Final QA&#10;(full read,&#10;quality check)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="1510" y="70" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_dir_present" value="Trigger UI&#10;Approval Gate&#10;→ User" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="1650" y="70" width="110" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- DIRECTIVE PATTERN NOTE -->
+        <mxCell id="p1_directive_note" value="Gating Mechanic:&#10;CC writes state.json → awaiting_review → stops&#10;Director reads output → reviews → writes directive.json&#10;Backend pipes message into CC session → CC resumes&#10;&#10;All sessions: --dangerously-skip-permissions, 0 timeout&#10;CC stays alive across all 3 sub-phases" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_director">
+          <mxGeometry x="950" y="200" width="280" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- STATE FILES NOTE -->
+        <mxCell id="p1_state_files_note" value="Agent State Files:&#10;logs/director/ → state.json, project_brief.md,&#10;  user_messages.json, agent_comms.json, events.jsonl&#10;logs/creative_coordinator/ → state.json, directive.json,&#10;  context.json, agent_comms.json, events.jsonl" style="shape=note;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_director">
+          <mxGeometry x="1260" y="200" width="260" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- CC LANE PHASE 1 -->
+        <mxCell id="p1_cc_skeleton" value="CC Sub-Phase 1:&#10;SKELETON&#10;Characters, scenes,&#10;full action outlines" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1100" y="70" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_cc_outlines" value="CC Sub-Phase 2:&#10;SCENE OUTLINES&#10;Sequential, full&#10;accumulated context" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1260" y="70" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_cc_prose" value="CC Sub-Phase 3:&#10;PARALLEL PROSE&#10;CC spawns workers&#10;(1 per scene)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1420" y="70" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_cc_assembly" value="CC Assembly:&#10;Stitch scenes,&#10;continuity pass,&#10;write final .md" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1580" y="70" width="120" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- CC PARALLEL WORKERS DETAIL -->
+        <mxCell id="p1_cc_worker_box" value="Prose Workers (parallel CLI sessions):&#10;Worker 1 → scene_01_draft.md&#10;Worker 2 → scene_02_draft.md&#10;Worker N → scene_N_draft.md&#10;Each reads: skeleton + ALL outlines + assignment&#10;Format: screenplay/novel hybrid&#10;Workers exit on completion" style="shape=note;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1380" y="180" width="230" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- CC OUTPUT FILES -->
+        <mxCell id="p1_file_skeleton" value="creative_output/&#10;outline_skeleton.md" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=8;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1100" y="200" width="110" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_file_scene_outlines" value="creative_output/&#10;scene_outlines/&#10;scene_{id}_outline.md" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=8;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1230" y="200" width="120" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p1_file_creative_output" value="creative_output/&#10;creative_output.md&#10;(THE narrative)" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;fontStyle=1;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1630" y="180" width="120" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- FORMAT EXAMPLE NOTE -->
+        <mxCell id="p1_format_note" value="Output Format: Screenplay/Novel Hybrid&#10;• Scene markers: SCENE 1 — TITLE&#10;• Location headers: INT. PLACE — TIME&#10;• Novelistic prose for description&#10;• Screenplay dialogue: NAME / (direction) / line&#10;• Cinematic direction woven in prose&#10;• NOT structured data — a creative document&#10;• Later decomposed by separate agent" style="shape=note;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1100" y="310" width="250" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- EDGES PHASE 1 -->
+
+        <!-- Phase 0 → Phase 1 handoff -->
+        <mxCell id="edge_p0_to_p1" value="Spawn Director CLI&#10;--dangerously-skip-permissions&#10;0 timeout" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#FF0000;fontStyle=1;fontSize=8;" edge="1" parent="1" source="p0_backend_emit" target="p1_dir_init">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director init → brief gate (user) -->
+        <mxCell id="edge_p1_init_brief_gate" value="Present brief" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=8;" edge="1" parent="1" source="p1_dir_init" target="p1_ui_brief_gate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Brief gate → clarification (if needed) -->
+        <mxCell id="edge_p1_brief_clarify" value="Questions?" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=8;strokeColor=#FF9900;" edge="1" parent="1" source="p1_ui_brief_gate" target="p1_ui_clarification">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Brief gate approved → Director spawns CC -->
+        <mxCell id="edge_p1_brief_approved" value="Approved" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=8;strokeColor=#009900;fontStyle=1;" edge="1" parent="1" source="p1_ui_brief_gate" target="p1_dir_spawn_cc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director spawns CC → CC skeleton -->
+        <mxCell id="edge_p1_spawn_cc" value="Spawn CC CLI&#10;(persistent)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#FF0000;fontSize=8;" edge="1" parent="1" source="p1_dir_spawn_cc" target="p1_cc_skeleton">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- CC skeleton → file -->
+        <mxCell id="edge_p1_cc_skeleton_file" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p1_cc_skeleton" target="p1_file_skeleton">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- CC skeleton → Director checkpoint 1 (awaiting_review) -->
+        <mxCell id="edge_p1_cc_skel_ckpt1" value="state: awaiting_review" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;strokeColor=#666666;" edge="1" parent="1" source="p1_cc_skeleton" target="p1_dir_ckpt1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director ckpt1 approve → message to CC → scene outlines -->
+        <mxCell id="edge_p1_ckpt1_proceed" value="directive: proceed&#10;→ msg to CC session" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=7;strokeColor=#009900;" edge="1" parent="1" source="p1_dir_ckpt1" target="p1_cc_outlines">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director ckpt1 reject → back to CC skeleton -->
+        <mxCell id="edge_p1_ckpt1_revise" value="directive:&#10;revise" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;strokeColor=#FF0000;" edge="1" parent="1" source="p1_dir_ckpt1" target="p1_cc_skeleton">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- CC outlines → file -->
+        <mxCell id="edge_p1_cc_outlines_file" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p1_cc_outlines" target="p1_file_scene_outlines">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- CC outlines → Director checkpoint 2 -->
+        <mxCell id="edge_p1_cc_out_ckpt2" value="state: awaiting_review" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;strokeColor=#666666;" edge="1" parent="1" source="p1_cc_outlines" target="p1_dir_ckpt2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director ckpt2 approve → CC prose -->
+        <mxCell id="edge_p1_ckpt2_proceed" value="directive: proceed&#10;→ msg to CC session" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=7;strokeColor=#009900;" edge="1" parent="1" source="p1_dir_ckpt2" target="p1_cc_prose">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director ckpt2 reject → back to CC outlines -->
+        <mxCell id="edge_p1_ckpt2_revise" value="directive:&#10;revise" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;strokeColor=#FF0000;" edge="1" parent="1" source="p1_dir_ckpt2" target="p1_cc_outlines">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- CC prose → CC assembly -->
+        <mxCell id="edge_p1_prose_assembly" value="Workers done →&#10;CC assembles" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=7;" edge="1" parent="1" source="p1_cc_prose" target="p1_cc_assembly">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- CC prose → workers note -->
+        <mxCell id="edge_p1_prose_workers" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p1_cc_prose" target="p1_cc_worker_box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- CC assembly → final output file -->
+        <mxCell id="edge_p1_assembly_output" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p1_cc_assembly" target="p1_file_creative_output">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- CC assembly → Director checkpoint 3 -->
+        <mxCell id="edge_p1_assembly_ckpt3" value="state: awaiting_review" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;strokeColor=#666666;" edge="1" parent="1" source="p1_cc_assembly" target="p1_dir_ckpt3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director ckpt3 → present to user -->
+        <mxCell id="edge_p1_ckpt3_present" value="QA passed" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=8;strokeColor=#009900;" edge="1" parent="1" source="p1_dir_ckpt3" target="p1_dir_present">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director ckpt3 reject → back to CC -->
+        <mxCell id="edge_p1_ckpt3_revise" value="directive: revise" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;strokeColor=#FF0000;" edge="1" parent="1" source="p1_dir_ckpt3" target="p1_cc_assembly">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director present → UI viewer -->
+        <mxCell id="edge_p1_present_viewer" value="Trigger gate file&#10;→ UI displays" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;" edge="1" parent="1" source="p1_dir_present" target="p1_ui_viewer">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- UI viewer → approval diamond -->
+        <mxCell id="edge_p1_viewer_approve" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p1_ui_viewer" target="p1_ui_approve">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- UI reject → feedback -->
+        <mxCell id="edge_p1_reject_feedback" value="Request Changes" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#FF0000;fontSize=8;" edge="1" parent="1" source="p1_ui_approve" target="p1_ui_feedback">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- UI feedback → Director (revision loop) -->
+        <mxCell id="edge_p1_feedback_director" value="Feedback → Director&#10;interprets → CC revises" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#FF0000;fontSize=7;" edge="1" parent="1" source="p1_ui_feedback" target="p1_dir_ckpt3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- UI approve → Phase 2 Staging -->
+        <mxCell id="edge_p1_approve_next" value="Approved →&#10;Phase 2: Staging" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#009900;fontStyle=1;fontSize=8;" edge="1" parent="1" source="p1_ui_approve" target="p2_dir_spawn_decomposer">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ========== PHASE 2: STAGING (Decomposition) ========== -->
+
+        <!-- USER LANE PHASE 2 — Background spinner, no gate -->
+        <mxCell id="p2_ui_spinner" value="UI: Processing Spinner&#10;Rotating tidbits:&#10;&quot;Analyzing story...&quot;&#10;&quot;Mapping characters...&quot;&#10;&quot;Crafting dialogue...&quot;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="1830" y="60" width="150" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_ui_no_gate" value="No user gate —&#10;background process" style="text;html=1;fontSize=8;fontStyle=2;align=center;" vertex="1" parent="lane_user">
+          <mxGeometry x="1830" y="170" width="150" height="25" as="geometry" />
+        </mxCell>
+
+        <!-- DIRECTOR LANE PHASE 2 -->
+        <mxCell id="p2_dir_spawn_decomposer" value="Director: Spawn&#10;Decomposer CLI&#10;(0 timeout)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="1810" y="70" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_dir_verify" value="Director: Verify&#10;all outputs exist&#10;→ phase_2_complete" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="1960" y="70" width="130" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- DECOMPOSER (in CC lane — reusing space) -->
+        <mxCell id="p2_decomp_read" value="Decomposer:&#10;Read creative_output.md&#10;+ skeleton + config" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5dc;strokeColor=#8B7D3C;fontSize=9;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1800" y="60" width="140" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_decomp_frames" value="Decomposer:&#10;Segment into frames&#10;(F01-F18 rules)&#10;Tag cast/loc/props" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5dc;strokeColor=#8B7D3C;fontSize=9;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1800" y="150" width="140" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_decomp_dialogue" value="Decomposer:&#10;Extract dialogue&#10;+ craft ElevenLabs&#10;[bracket] directions" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5dc;strokeColor=#8B7D3C;fontSize=9;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1960" y="60" width="140" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_decomp_profiles" value="Decomposer:&#10;Extract cast,&#10;location &amp; prop&#10;profiles → JSON" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5dc;strokeColor=#8B7D3C;fontSize=9;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1960" y="150" width="140" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- PHASE 2 OUTPUT FILES -->
+        <mxCell id="p2_file_manifest" value="project_manifest.json&#10;(frames[], cast[],&#10;locations[], props[])" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;fontStyle=1;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1800" y="260" width="130" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_file_dialogue" value="dialogue.json&#10;(all lines with&#10;[bracket] directions)" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;fontStyle=1;" vertex="1" parent="lane_cc">
+          <mxGeometry x="1950" y="260" width="130" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p2_file_profiles" value="cast/*.json&#10;locations/*.json&#10;props/*.json" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=8;" vertex="1" parent="lane_cc">
+          <mxGeometry x="2100" y="260" width="100" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- ELEVENLABS BRACKET NOTE -->
+        <mxCell id="p2_elevenlabs_note" value="ElevenLabs v3 Bracket Format:&#10;[mood, emotion, delivery, weight, acting cues]&#10;Freeform natural language inside []&#10;Inline with dialogue text — ready to send&#10;rawLine kept clean for UI/subtitles" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_cc">
+          <mxGeometry x="2100" y="60" width="220" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- PHASE 2 EDGES -->
+        <mxCell id="edge_p2_dir_spawn" value="Spawn" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#FF0000;fontSize=8;" edge="1" parent="1" source="p2_dir_spawn_decomposer" target="p2_decomp_read">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p2_read_frames" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p2_decomp_read" target="p2_decomp_frames">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p2_read_dialogue" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p2_decomp_read" target="p2_decomp_dialogue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p2_frames_profiles" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p2_decomp_frames" target="p2_decomp_profiles">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p2_frames_manifest" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p2_decomp_frames" target="p2_file_manifest">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p2_dialogue_file" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p2_decomp_dialogue" target="p2_file_dialogue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p2_profiles_file" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p2_decomp_profiles" target="p2_file_profiles">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p2_decomp_done" value="Exit" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#666666;fontSize=8;" edge="1" parent="1" source="p2_decomp_profiles" target="p2_dir_verify">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p2_to_p3" value="Phase 2 Complete →&#10;Phase 3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#009900;fontStyle=1;fontSize=8;" edge="1" parent="1" source="p2_dir_verify" target="p3_ui_debrief">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ========== PHASE 3: VISUAL &amp; VOICE ASSET GENERATION ========== -->
+
+        <!-- USER LANE PHASE 3 — Pre-Generation Review -->
+        <mxCell id="p3_ui_debrief" value="UI: Director Debrief&#10;Message — explains&#10;what Decomposer produced&#10;+ upload instructions" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="2220" y="40" width="150" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_ui_text_cards" value="UI: Text-Only Cards&#10;Cast + Locations + Props&#10;(editable fields)&#10;+ Image Drop Zones&#10;+ Dialogue Tab" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="2390" y="40" width="140" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_ui_begin_gen" value="Begin&#10;Generation" style="shape=rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;fontStyle=1;" vertex="1" parent="lane_user">
+          <mxGeometry x="2550" y="45" width="100" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- USER LANE PHASE 3 — Live Results -->
+        <mxCell id="p3_ui_live_cards" value="UI: Live-Updating Cards&#10;Images populate as SC&#10;generates. Voice previews&#10;appear per character (3&#10;options + select button)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=8;" vertex="1" parent="lane_user">
+          <mxGeometry x="2670" y="40" width="155" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_ui_voice_pick" value="UI: Voice Selection&#10;3 previews per character&#10;Pick one / Regenerate&#10;with feedback text" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=8;" vertex="1" parent="lane_user">
+          <mxGeometry x="2670" y="145" width="155" height="75" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_ui_approve" value="Approve&#10;All&#10;Assets?" style="shape=rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=9;fontStyle=1;" vertex="1" parent="lane_user">
+          <mxGeometry x="2845" y="45" width="95" height="85" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_ui_regen" value="UI: Per-Card&#10;Regen / Upload&#10;Replacement" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=8;" vertex="1" parent="lane_user">
+          <mxGeometry x="2845" y="155" width="100" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- UPLOAD FILE ROUTING NOTE -->
+        <mxCell id="p3_upload_note" value="Upload File Routing:&#10;Cast image → cast/user_references/{castId}_user.png&#10;Location image → locations/user_references/{locationId}_user.png&#10;Prop image → props/user_references/{propId}_user.png&#10;Backend renames on upload. Hot-inserts to card.&#10;Manifest: userReferencePath set, status=user_uploaded" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=7;align=left;spacingLeft=4;" vertex="1" parent="lane_user">
+          <mxGeometry x="2390" y="155" width="240" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- DIRECTOR LANE PHASE 3 -->
+        <mxCell id="p3_dir_debrief" value="Director: Write&#10;Debrief Message&#10;(counts from manifest)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="2220" y="70" width="130" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_dir_dispatch" value="Director: Spawn&#10;SC + VD in Parallel&#10;(0 timeout each)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="2550" y="70" width="120" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_dir_aggregate" value="Director: Aggregate&#10;SC + VD completion&#10;→ Trigger approval gate" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_director">
+          <mxGeometry x="2845" y="70" width="130" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- DIRECTOR LANE — NOTES -->
+        <mxCell id="p3_dir_session_note" value="All sessions: --dangerously-skip-permissions&#10;0 timeout, full project read/write access&#10;SC + VD are full CLI sessions with terminal capabilities&#10;Director re-reads profiles before dispatch (user may have edited)" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=7;align=left;spacingLeft=4;" vertex="1" parent="lane_director">
+          <mxGeometry x="2220" y="170" width="280" height="65" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_dir_archival_note" value="Archival: Regen moves prior asset to&#10;{dir}/archive/{id}_v{n}.{ext}&#10;New gen writes to canonical path.&#10;Version tracked in manifest." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=7;align=left;spacingLeft=4;" vertex="1" parent="lane_director">
+          <mxGeometry x="2550" y="170" width="220" height="55" as="geometry" />
+        </mxCell>
+
+        <!-- SC LANE PHASE 3 -->
+        <mxCell id="p3_sc_analysis" value="SC: Visual Analysis&#10;Read all profiles +&#10;creative_output.md +&#10;onboarding_config.json" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=8;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2220" y="60" width="130" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_sc_api_mood" value="Flux 2 Pro:&#10;Mood Boards" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=8;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2370" y="60" width="90" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_sc_api_cast" value="Flux 2 Pro:&#10;Cast Composites&#10;(skip if user ref)" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=8;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2480" y="60" width="100" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_sc_api_loc" value="Flux 2 Pro:&#10;Locations&#10;(skip if user ref)" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=8;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2600" y="60" width="100" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_sc_api_props" value="Flux 2 Pro:&#10;Props&#10;(skip if user ref)" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=8;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2720" y="60" width="100" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_sc_evaluate" value="SC: Evaluate &amp;&#10;Promote to&#10;canonical paths" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=8;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2840" y="60" width="110" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- SC OUTPUT FILES -->
+        <mxCell id="p3_file_mood" value="assets/active/mood/&#10;mood_{nnn}.png" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=7;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2220" y="160" width="90" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_file_cast_comp" value="cast/composites/&#10;{castId}_ref.png" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=7;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2330" y="160" width="90" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_file_loc_img" value="locations/primary/&#10;{locationId}.png" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=7;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2440" y="160" width="90" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_file_prop_img" value="props/generated/&#10;{propId}.png" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=7;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2550" y="160" width="90" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_file_sc_log" value="logs/scene_coordinator/&#10;visual_analysis.json" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=7;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2660" y="160" width="100" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- SC HOT INSERT NOTE -->
+        <mxCell id="p3_sc_hot_note" value="Hot Insertion: Each image writes&#10;to disk → backend detects via&#10;manifest update → pushes to UI&#10;via WebSocket → card updates live" style="shape=note;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=7;align=left;spacingLeft=4;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2780" y="160" width="180" height="55" as="geometry" />
+        </mxCell>
+
+        <!-- VD LANE PHASE 3 -->
+        <mxCell id="p3_vd_craft_desc" value="VD: Craft voice_description&#10;per speaking character&#10;Quality prefix + traits&#10;from cast profile" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=8;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2220" y="60" width="140" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_vd_api_design" value="ElevenLabs API:&#10;POST /v1/text-to-voice/design&#10;→ 3 voice previews&#10;(temp generated_voice_id)" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=7;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2380" y="60" width="140" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_vd_present" value="VD: Save 3 preview&#10;MP3s to disk →&#10;Hot-insert to UI&#10;User picks / regens" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=8;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2540" y="60" width="120" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_vd_api_save" value="ElevenLabs API:&#10;POST /v1/text-to-voice&#10;→ Permanent voice_id&#10;(on user select)" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=7;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2680" y="60" width="130" height="70" as="geometry" />
+        </mxCell>
+
+        <mxCell id="p3_vd_api_tts" value="ElevenLabs API:&#10;POST /v1/text-to-speech/{id}&#10;model_id=eleven_v3&#10;[bracket] directions&#10;→ Test dialogue MP3" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=7;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2830" y="60" width="140" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- VD OUTPUT FILES -->
+        <mxCell id="p3_file_previews" value="logs/voice_director/&#10;previews/{castId}_&#10;preview_{1-3}.mp3" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=7;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2220" y="170" width="110" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_file_voice_profile" value="logs/voice_director/&#10;voice_profiles/&#10;{castId}_voice.json&#10;(voiceId, settings)" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=7;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2350" y="170" width="110" height="65" as="geometry" />
+        </mxCell>
+        <mxCell id="p3_file_test_audio" value="audio/dialogue/&#10;{dialogueId}.mp3&#10;(real production file)" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=7;fontStyle=1;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2480" y="170" width="110" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- VD QUALITY PREFIX NOTE -->
+        <mxCell id="p3_vd_quality_note" value="Voice Quality Prefix (by mediaType):&#10;anime/2d_cartoon/3d_animation: &quot;Studio-quality&#10;  voice-over booth, clean, isolated, no room ambience...&quot;&#10;live_action/realistic_3d: &quot;Clean studio with subtle&#10;  natural room presence, consistent acoustic space...&quot;&#10;mixed_reality: &quot;Neutral acoustic, balanced...&quot;&#10;&#10;Prefix prepended to ALL voice_descriptions for consistency" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=7;align=left;spacingLeft=4;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2610" y="160" width="250" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- VD API FLOW NOTE -->
+        <mxCell id="p3_vd_api_note" value="ElevenLabs v3 API Flow:&#10;1. /design → 3 previews (temp IDs) → save to disk&#10;2. User picks one → /text-to-voice → permanent voice_id&#10;3. /text-to-speech/{voice_id} with [brackets] → test MP3&#10;&#10;[bracket] = stage directions, NOT spoken&#10;model_id MUST be &quot;eleven_v3&quot; for brackets&#10;voice_id stored in manifest + voice profile JSON" style="shape=note;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=7;align=left;spacingLeft=4;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2610" y="270" width="250" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- PHASE 3 EDGES -->
+
+        <!-- Debrief → text cards -->
+        <mxCell id="edge_p3_debrief_cards" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p3_ui_debrief" target="p3_ui_text_cards">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Text cards → begin gen gate -->
+        <mxCell id="edge_p3_cards_begin" value="User uploads refs&#10;(optional) → click" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=7;" edge="1" parent="1" source="p3_ui_text_cards" target="p3_ui_begin_gen">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director debrief node → UI debrief -->
+        <mxCell id="edge_p3_dir_debrief_ui" value="Debrief msg" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;" edge="1" parent="1" source="p3_dir_debrief" target="p3_ui_debrief">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Begin gen → Director dispatch -->
+        <mxCell id="edge_p3_begin_dispatch" value="Gate: begin" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#009900;fontSize=7;fontStyle=1;" edge="1" parent="1" source="p3_ui_begin_gen" target="p3_dir_dispatch">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director dispatch → SC -->
+        <mxCell id="edge_p3_dispatch_sc" value="Spawn SC" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#FF0000;fontSize=7;" edge="1" parent="1" source="p3_dir_dispatch" target="p3_sc_analysis">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director dispatch → VD -->
+        <mxCell id="edge_p3_dispatch_vd" value="Spawn VD" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#FF0000;fontSize=7;" edge="1" parent="1" source="p3_dir_dispatch" target="p3_vd_craft_desc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- SC flow -->
+        <mxCell id="edge_p3_sc_mood" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p3_sc_analysis" target="p3_sc_api_mood">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_sc_cast" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p3_sc_api_mood" target="p3_sc_api_cast">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_sc_loc" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p3_sc_api_cast" target="p3_sc_api_loc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_sc_props" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p3_sc_api_loc" target="p3_sc_api_props">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_sc_evaluate" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p3_sc_api_props" target="p3_sc_evaluate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- SC → output files -->
+        <mxCell id="edge_p3_sc_out_mood" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p3_sc_api_mood" target="p3_file_mood">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_sc_out_cast" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p3_sc_api_cast" target="p3_file_cast_comp">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_sc_out_loc" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p3_sc_api_loc" target="p3_file_loc_img">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_sc_out_props" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p3_sc_api_props" target="p3_file_prop_img">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- SC evaluate → live cards -->
+        <mxCell id="edge_p3_sc_live" value="Images populate&#10;live via WebSocket" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;strokeColor=#009900;" edge="1" parent="1" source="p3_sc_evaluate" target="p3_ui_live_cards">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- VD flow -->
+        <mxCell id="edge_p3_vd_design" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p3_vd_craft_desc" target="p3_vd_api_design">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_vd_present" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p3_vd_api_design" target="p3_vd_present">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_vd_save" value="User selects" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=7;" edge="1" parent="1" source="p3_vd_present" target="p3_vd_api_save">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_vd_tts" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p3_vd_api_save" target="p3_vd_api_tts">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- VD → output files -->
+        <mxCell id="edge_p3_vd_out_previews" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p3_vd_present" target="p3_file_previews">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_vd_out_profile" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p3_vd_api_save" target="p3_file_voice_profile">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_vd_out_audio" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p3_vd_api_tts" target="p3_file_test_audio">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- VD previews → UI voice selection -->
+        <mxCell id="edge_p3_vd_ui" value="3 previews&#10;hot-insert" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;strokeColor=#009900;" edge="1" parent="1" source="p3_vd_present" target="p3_ui_voice_pick">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- VD regen loop (user feedback) -->
+        <mxCell id="edge_p3_vd_regen" value="Regen with&#10;feedback" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#FF0000;fontSize=7;" edge="1" parent="1" source="p3_ui_voice_pick" target="p3_vd_craft_desc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- SC + VD → Director aggregate -->
+        <mxCell id="edge_p3_sc_done" value="SC done" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;strokeColor=#666666;" edge="1" parent="1" source="p3_sc_evaluate" target="p3_dir_aggregate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p3_vd_done" value="VD done" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;fontSize=7;strokeColor=#666666;" edge="1" parent="1" source="p3_vd_api_tts" target="p3_dir_aggregate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Director aggregate → UI approval -->
+        <mxCell id="edge_p3_aggregate_approve" value="All ready" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=7;" edge="1" parent="1" source="p3_dir_aggregate" target="p3_ui_approve">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- UI approval reject → regen -->
+        <mxCell id="edge_p3_reject_regen" value="Reject" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#FF0000;fontSize=7;" edge="1" parent="1" source="p3_ui_approve" target="p3_ui_regen">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- UI approval → next phase -->
+        <mxCell id="edge_p3_approve_next" value="Approved →&#10;Phase 4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#009900;fontStyle=1;fontSize=8;" edge="1" parent="1" source="p3_ui_approve" target="p4_dir_kill_sc_vd">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ========== PHASE 4: PRODUCTION COORDINATION ========== -->
+
+        <!-- DIRECTOR LANE PHASE 4 -->
+        <mxCell id="p4_dir_kill_sc_vd" value="Kill SC + VD&#10;Sessions" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=10;" vertex="1" parent="lane_director">
+          <mxGeometry x="2990" y="80" width="100" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_dir_spawn_pc" value="Spawn Production&#10;Coordinator CLI" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=10;fontStyle=1;" vertex="1" parent="lane_director">
+          <mxGeometry x="3110" y="80" width="130" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_dir_aggregate" value="Aggregate&#10;Completion" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=10;" vertex="1" parent="lane_director">
+          <mxGeometry x="3260" y="80" width="100" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_dir_gate" value="Write&#10;Approval Gate" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=10;" vertex="1" parent="lane_director">
+          <mxGeometry x="3380" y="80" width="100" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- PRODUCTION COORDINATOR LANE (uses SC lane position since SC is dead) -->
+        <!-- Workstream A: Scene-Batched TTS -->
+        <mxCell id="p4_pc_tts_plan" value="Build TTS&#10;Work Plan&#10;(group by scene)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2990" y="60" width="110" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_pc_tts_api" value="ElevenLabs&#10;/text-to-dialogue&#10;/with-timestamps&#10;(1 call per scene)" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=8;" vertex="1" parent="lane_sc">
+          <mxGeometry x="3120" y="55" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_pc_tts_slice" value="ffmpeg Slice&#10;Combined Audio&#10;→ per-line files" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_sc">
+          <mxGeometry x="3260" y="60" width="110" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_file_scene_audio" value="audio/dialogue/scenes/&#10;{sceneId}_dialogue.mp3" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;" vertex="1" parent="lane_sc">
+          <mxGeometry x="3120" y="160" width="120" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_file_line_audio" value="audio/dialogue/&#10;{dialogueId}.mp3&#10;+timestamps.json" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;" vertex="1" parent="lane_sc">
+          <mxGeometry x="3260" y="160" width="120" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Workstream B: Frame Composition (parallel, uses VD lane since VD is dead) -->
+        <mxCell id="p4_pc_comp_plan" value="Build Composition&#10;Work Plan&#10;(resolve assets)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2990" y="60" width="110" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_pc_comp_prompt" value="Craft Composition&#10;Prompt per Frame&#10;(formula-driven)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_vd">
+          <mxGeometry x="3120" y="60" width="120" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_pc_comp_api" value="Flux 2 Pro&#10;(prompt: cast +&#10;location + props)" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=9;" vertex="1" parent="lane_vd">
+          <mxGeometry x="3260" y="60" width="110" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_file_composed" value="frames/composed/&#10;{frameId}_gen.png" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=9;" vertex="1" parent="lane_vd">
+          <mxGeometry x="3260" y="160" width="120" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Alignment (after both workstreams) -->
+        <mxCell id="p4_pc_alignment" value="Frame-Audio&#10;Alignment&#10;(build timeline)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;fontStyle=1;" vertex="1" parent="lane_sc">
+          <mxGeometry x="3400" y="60" width="110" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_file_timeline" value="logs/production_coordinator/&#10;timeline.json" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=8;" vertex="1" parent="lane_sc">
+          <mxGeometry x="3400" y="160" width="120" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- USER LANE PHASE 4 -->
+        <mxCell id="p4_ui_progress" value="UI: Progress Dashboard&#10;TTS (by scene) +&#10;Composition (by frame)&#10;Hot insertion live" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="2990" y="70" width="140" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_ui_gallery" value="UI: Frame Preview&#10;Gallery + Audio&#10;Player + Timeline Bar" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="3150" y="70" width="140" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_ui_approve" value="Approve&#10;Production?" style="shape=rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;fontStyle=1;" vertex="1" parent="lane_user">
+          <mxGeometry x="3310" y="70" width="100" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_ui_regen" value="Regen Image or&#10;Scene/Line Audio" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="3430" y="80" width="110" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- NOTES PHASE 4 -->
+        <mxCell id="p4_note_tts" value="Scene-batched TTS: one /text-to-dialogue call per scene.&#10;Combined audio sliced into per-line files via ffmpeg.&#10;Conversational flow automatic within scene.&#10;Max 10 unique voices per scene call.&#10;stability set per-scene, bracket notation per-line." style="shape=note;whiteSpace=wrap;html=1;fillColor=#ffffcc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_sc">
+          <mxGeometry x="2990" y="260" width="250" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_note_comp" value="Frame composition: Flux 2 Pro text-to-image.&#10;Prompt includes frame's present cast, location, props.&#10;Formula tag drives shot structure (F01-F18).&#10;Redux endpoint for character consistency in tight shots.&#10;Parallel with TTS — independent workstreams." style="shape=note;whiteSpace=wrap;html=1;fillColor=#ffffcc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_vd">
+          <mxGeometry x="2990" y="260" width="250" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Phase 4 architecture notes -->
+        <mxCell id="p4_note_manifest" value="ManifestReconciler Pattern:&#10;PC writes micro-update JSONs to dispatch/manifest_queue/&#10;Backend (ManifestReconciler) is sole writer to&#10;project_manifest.json — prevents write contention.&#10;Backend also pushes WebSocket events on each update." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=7;align=left;spacingLeft=4;" vertex="1" parent="lane_director">
+          <mxGeometry x="2990" y="170" width="260" height="75" as="geometry" />
+        </mxCell>
+        <mxCell id="p4_note_lane_reuse" value="NOTE: SC + VD are killed at Phase 4 start.&#10;Their swimlanes are reused by the Production&#10;Coordinator (single agent, two parallel workstreams).&#10;SC lane = Workstream A (TTS)&#10;VD lane = Workstream B (Composition)" style="shape=note;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=7;align=left;spacingLeft=4;" vertex="1" parent="lane_director">
+          <mxGeometry x="3270" y="170" width="220" height="75" as="geometry" />
+        </mxCell>
+
+        <!-- EDGES PHASE 4 -->
+        <mxCell id="edge_p4_kill_to_spawn" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_dir_kill_sc_vd" target="p4_dir_spawn_pc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_spawn_to_tts" value="Workstream A" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_dir_spawn_pc" target="p4_pc_tts_plan">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_spawn_to_comp" value="Workstream B" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_dir_spawn_pc" target="p4_pc_comp_plan">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_tts_plan_api" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_tts_plan" target="p4_pc_tts_api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_tts_api_scene" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_tts_api" target="p4_file_scene_audio">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_tts_api_slice" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_tts_api" target="p4_pc_tts_slice">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_slice_lines" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_tts_slice" target="p4_file_line_audio">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_comp_plan_prompt" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_comp_plan" target="p4_pc_comp_prompt">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_comp_prompt_api" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_comp_prompt" target="p4_pc_comp_api">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_comp_api_file" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_comp_api" target="p4_file_composed">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_tts_to_alignment" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_tts_slice" target="p4_pc_alignment">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_comp_to_alignment" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_comp_api" target="p4_pc_alignment">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_alignment_timeline" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_alignment" target="p4_file_timeline">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_alignment_to_dir" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_pc_alignment" target="p4_dir_aggregate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_dir_aggregate_gate" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_dir_aggregate" target="p4_dir_gate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_dir_gate_gallery" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_dir_gate" target="p4_ui_gallery">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_gallery_approve" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_ui_gallery" target="p4_ui_approve">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p4_reject" value="Reject" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#ff0000;" edge="1" parent="1" source="p4_ui_approve" target="p4_ui_regen">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ========== PHASE 5: VIDEO (Prompts + Generation) ========== -->
+
+        <!-- DIRECTOR LANE PHASE 5 -->
+        <mxCell id="p5_dir_dispatch_va" value="Dispatch Video&#10;Agent" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=10;" vertex="1" parent="lane_director">
+          <mxGeometry x="3700" y="80" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_dir_note_queue" value="Max 3 concurrent&#10;Replicate predictions.&#10;Queue pattern for rest.&#10;Audio chunking when&#10;dialogue &gt; 20s." style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_director">
+          <mxGeometry x="3700" y="180" width="130" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- VIDEO AGENT LANE PHASE 5 -->
+        <mxCell id="p5_va_build_queue" value="Build Generation&#10;Queue (timeline order)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=10;" vertex="1" parent="lane_video">
+          <mxGeometry x="3700" y="80" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_va_craft_prompts" value="Craft Video Prompts&#10;(STYLE→SHOT→CAM→&#10;SUBJECT→BG→ENV→AUDIO)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_video">
+          <mxGeometry x="3850" y="80" width="140" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_va_api_pvideo" value="p-video API&#10;(Replicate)&#10;Dialogue: frame +&#10;audio + prompt" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=8;" vertex="1" parent="lane_video">
+          <mxGeometry x="3850" y="200" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_va_api_grok" value="grok-video API&#10;(Replicate)&#10;Non-dialogue: frame +&#10;prompt w/ AUDIO: section" style="shape=hexagon;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=8;" vertex="1" parent="lane_video">
+          <mxGeometry x="4000" y="200" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_va_evaluate" value="Evaluate Clips&#10;Retry / Ken Burns&#10;Fallback" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=10;" vertex="1" parent="lane_video">
+          <mxGeometry x="4020" y="80" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_file_prompts" value="video/prompts/&#10;{seq}_{frameId}_prompt.json" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=8;" vertex="1" parent="lane_video">
+          <mxGeometry x="3700" y="200" width="120" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_file_clips" value="video/clips/&#10;{seq}_{frameId}.mp4&#10;(chunked: _c{nnn}.mp4)" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;" vertex="1" parent="lane_video">
+          <mxGeometry x="4020" y="310" width="120" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- USER LANE PHASE 5 -->
+        <mxCell id="p5_ui_preview" value="UI: Video Player&#10;Clip-by-Clip Preview" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;" vertex="1" parent="lane_user">
+          <mxGeometry x="3700" y="80" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_ui_approve" value="Approve&#10;Video?" style="shape=rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;fontStyle=1;" vertex="1" parent="lane_user">
+          <mxGeometry x="3860" y="80" width="110" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="p5_ui_regen" value="UI: Regen&#10;Selected Clips" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="4000" y="90" width="100" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- EDGES PHASE 5 -->
+        <mxCell id="edge_p5_from_p4_approve" value="Approve" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p4_ui_approve" target="p5_dir_dispatch_va">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_dir_dispatch_va" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p5_dir_dispatch_va" target="p5_va_build_queue">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_va_queue_prompts" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p5_va_build_queue" target="p5_va_craft_prompts">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_va_prompts_pvideo" value="F04-F06&#10;(dialogue)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=8;" edge="1" parent="1" source="p5_va_craft_prompts" target="p5_va_api_pvideo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_va_prompts_grok" value="All others&#10;(non-dialogue)" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;fontSize=8;" edge="1" parent="1" source="p5_va_craft_prompts" target="p5_va_api_grok">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_va_pvideo_evaluate" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p5_va_api_pvideo" target="p5_va_evaluate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_va_grok_evaluate" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p5_va_api_grok" target="p5_va_evaluate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_va_prompts_file" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p5_va_craft_prompts" target="p5_file_prompts">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_va_evaluate_clips" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p5_va_evaluate" target="p5_file_clips">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_va_evaluate_ui" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p5_va_evaluate" target="p5_ui_preview">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_ui_preview_approve" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p5_ui_preview" target="p5_ui_approve">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p5_reject" value="Reject" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;strokeColor=#ff0000;" edge="1" parent="1" source="p5_ui_approve" target="p5_ui_regen">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ========== PHASE 6: EXPORT (Programmatic — No Agent) ========== -->
+
+        <!-- DIRECTOR LANE PHASE 6 -->
+        <mxCell id="p6_dir_manifest_close" value="Manifest Close&#10;+ Cost Summary" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=10;" vertex="1" parent="lane_director">
+          <mxGeometry x="4650" y="80" width="120" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- BACKEND (EXPORT) LANE PHASE 6 — programmatic, no agent -->
+        <mxCell id="p6_backend_concat" value="ffmpeg concat&#10;(timeline order)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=10;" vertex="1" parent="lane_postfx">
+          <mxGeometry x="4300" y="80" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p6_backend_loudnorm" value="ffmpeg loudnorm&#10;I=-16 TP=-1.5 LRA=11" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_postfx">
+          <mxGeometry x="4450" y="80" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p6_backend_verify" value="ffprobe verify&#10;(duration, codec,&#10;resolution)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#333333;fontSize=9;" vertex="1" parent="lane_postfx">
+          <mxGeometry x="4600" y="80" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p6_file_draft" value="video/assembled/&#10;project_{slug}_draft.mp4" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=8;" vertex="1" parent="lane_postfx">
+          <mxGeometry x="4350" y="200" width="120" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p6_file_final" value="video/export/&#10;project_{slug}_final.mp4" style="shape=cylinder;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;" vertex="1" parent="lane_postfx">
+          <mxGeometry x="4600" y="200" width="120" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p6_note_programmatic" value="Phase 6 is PROGRAMMATIC.&#10;No agent — backend runs&#10;ffmpeg pipeline directly.&#10;No approval gate.&#10;Deterministic output." style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=4;" vertex="1" parent="lane_postfx">
+          <mxGeometry x="4300" y="300" width="150" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- USER LANE PHASE 6 -->
+        <mxCell id="p6_ui_player" value="UI: Final Video Player&#10;Playback + Download" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=9;" vertex="1" parent="lane_user">
+          <mxGeometry x="4400" y="80" width="130" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p6_ui_export_complete" value="EXPORT COMPLETE&#10;Stats + Download" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=10;fontStyle=1;" vertex="1" parent="lane_user">
+          <mxGeometry x="4600" y="80" width="130" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- EDGES PHASE 6 -->
+        <mxCell id="edge_p6_from_p5_approve" value="Approve" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p5_ui_approve" target="p6_backend_concat">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p6_concat_loudnorm" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p6_backend_concat" target="p6_backend_loudnorm">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p6_loudnorm_verify" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p6_backend_loudnorm" target="p6_backend_verify">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p6_concat_draft" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p6_backend_concat" target="p6_file_draft">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p6_verify_final" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;" edge="1" parent="1" source="p6_backend_verify" target="p6_file_final">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p6_verify_manifest" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p6_backend_verify" target="p6_dir_manifest_close">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p6_verify_ui" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p6_backend_verify" target="p6_ui_player">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge_p6_ui_complete" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;" edge="1" parent="1" source="p6_ui_player" target="p6_ui_export_complete">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ========== CANONICAL ID, TAGGING & NAMING REFERENCE ========== -->
+
+        <mxCell id="ref_header" value="CANONICAL ID, TAGGING &amp; NAMING SYSTEM — REFERENCE" style="text;html=1;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="50" y="3600" width="1800" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 1: ENTITY ID SYSTEM -->
+        <mxCell id="ref_entity_ids" value="ENTITY ID SYSTEM&#10;&#10;Format: {prefix}_{zero_padded}_{optional_slug}&#10;&#10;Entity          Prefix    Digits  Example&#10;──────────────────────────────────────────&#10;Project          sw        8(uuid) sw_a3f8c1e9_the-last-garden&#10;Scene            scene     2       scene_01&#10;Frame            f         3       f_001&#10;Cast Member      cast      3+slug  cast_001_sarah&#10;Location         loc       3+slug  loc_001_greenhouse&#10;Prop             prop      3+slug  prop_001_leather_journal&#10;Dialogue Line    d         3       d_001&#10;Mood Board       mood      3       mood_001&#10;Formula Tag      F         2       F07&#10;Gate             gate      —       gate_phase1_creative&#10;Directive        dir       —       dir_cc_proceed_skeleton&#10;Batch            batch     3       batch_001&#10;Section (music)  section   2+slug  section_01_verse1&#10;&#10;ID PARSING: prefix determines entity type.&#10;sw_* → project | scene_* → scene | f_* → frame&#10;cast_* → cast | loc_* → location | prop_* → prop&#10;d_* → dialogue | F* → formula tag | gate_* → gate" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="50" y="3640" width="380" height="420" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 2: STATUS TAGS -->
+        <mxCell id="ref_status_tags" value="STATUS TAGS — CANONICAL VALUES&#10;&#10;PHASE STATUS (project_manifest → phases.phase_N.status):&#10;  pending → ready → in_progress → awaiting_review → complete&#10;                                      ↓ (revision)&#10;                                 in_progress&#10;  Any → failed&#10;&#10;FRAME STATUS (manifest → frames[].status):&#10;  pending → image_composing → image_composed →&#10;  audio_aligned → video_prompting → video_prompted →&#10;  video_generating → video_complete&#10;  Any → failed&#10;&#10;CAST/LOCATION/PROP STATUS:&#10;  profile_only → generating → generated → approved&#10;  generated → regenerating → generated&#10;  user_uploaded → approved&#10;&#10;DIALOGUE STATUS:&#10;  pending → generating → generated → approved&#10;  generated → regenerating → generated&#10;&#10;UI STATUS BADGE COLORS:&#10;  pending=gray | ready=blue | in_progress=amber&#10;  awaiting_review=purple | complete=green | failed=red&#10;  generating=amber | generated=green | approved=green-bold&#10;  regenerating=orange | user_uploaded=blue | profile_only=gray" style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="450" y="3640" width="400" height="420" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 3: FILE PATH DERIVATION -->
+        <mxCell id="ref_file_paths" value="FILE PATH DERIVATION — ID → Path (deterministic)&#10;&#10;PROFILES (JSON):&#10;  cast_001_sarah        → cast/cast_001_sarah.json&#10;  loc_001_greenhouse    → locations/loc_001_greenhouse.json&#10;  prop_001_journal      → props/prop_001_journal.json&#10;&#10;IMAGES:&#10;  cast_001_sarah        → cast/composites/cast_001_sarah_ref.png&#10;  loc_001_greenhouse    → locations/primary/loc_001_greenhouse.png&#10;  prop_001_journal      → props/generated/prop_001_journal.png&#10;  f_001                 → frames/composed/f_001_gen.png&#10;  mood_001              → assets/active/mood/mood_001.png&#10;&#10;VIDEO:&#10;  f_001 (seq 001)       → video/clips/001_f_001.mp4&#10;  f_005 chunked         → video/clips/005_f_005_c001.mp4&#10;  project slug          → video/assembled/project_{slug}_draft.mp4&#10;  project slug          → video/export/project_{slug}_final.mp4&#10;&#10;AUDIO:&#10;  d_001                 → audio/dialogue/d_001.mp3&#10;  d_001 timestamps      → audio/dialogue/d_001_timestamps.json&#10;  scene_01 dialogue     → audio/dialogue/scenes/scene_01_dialogue.mp3&#10;  scene_01 narration    → audio/narration/scene_01_narration.mp3&#10;  f_001                 → audio/segments/f_001_audio.mp3&#10;&#10;PROMPTS:&#10;  f_001 (seq 001)       → video/prompts/001_f_001_prompt.json&#10;&#10;AGENT STATE:&#10;  {agent_id}            → logs/{agent_id}/state.json&#10;                        → logs/{agent_id}/events.jsonl&#10;                        → logs/{agent_id}/context.json" style="shape=note;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="870" y="3640" width="410" height="420" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 4: FORMULA TAGS F01-F18 -->
+        <mxCell id="ref_formula_tags" value="FORMULA TAGS F01–F18&#10;&#10;Tag  Type         Description                    Duration&#10;────────────────────────────────────────────────────────&#10;F01  Character    Single char focus, portrait     Fixed 2-4s&#10;F02  Character    Two-char interaction            Fixed 3-5s&#10;F03  Character    Group scene (3+)                Fixed 3-6s&#10;F04  Dialogue     Close-up speaking (single)      Audio-driven&#10;F05  Dialogue     Over-shoulder exchange           Audio-driven&#10;F06  Dialogue     Wide dialogue (chars+env)       Audio-driven&#10;F07  Environment  Establishing shot (full loc)    Fixed 3-5s&#10;F08  Environment  Detail/atmosphere shot           Fixed 2-3s&#10;F09  Environment  Transition (between spaces)     Fixed 1-2s&#10;F10  Action       Character in motion              Fixed 2-4s&#10;F11  Action       Interact with prop/object        Fixed 2-4s&#10;F12  Time         Time passage montage frame       Fixed 1-3s&#10;F13  Time         Flashback/memory frame           Fixed 2-4s&#10;F14  Music Vid    Beat-synced visual               Beat-driven&#10;F15  Music Vid    Lyric visualization              Lyric-driven&#10;F16  Music Vid    Performance shot                 Fixed 2-5s&#10;F17  Transition   Narrative transition (bridge)    Fixed 1-2s&#10;F18  Cinematic    Emphasis (slow push, reveal)     Fixed 2-5s&#10;&#10;ROUTING: F04-F06 → p-video (audio+image)&#10;         All others → grok-video (image only)" style="shape=note;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1300" y="3640" width="420" height="420" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 5: AGENT SESSION REGISTRY -->
+        <mxCell id="ref_agent_registry" value="AGENT SESSION REGISTRY&#10;&#10;Agent ID                 Role                     Persistence&#10;────────────────────────────────────────────────────────────&#10;director                 Orchestrator, QA         Project lifetime&#10;creative_coordinator     Narrative writing         Phase 1 (persistent)&#10;decomposer               Prose → structured data   Phase 2 (exits on done)&#10;scene_coordinator        Entity image generation   Phase 3 (killed at P4)&#10;voice_director           Voice profiling, TTS      Phase 3 (killed at P4)&#10;production_coordinator   Bulk TTS + composition   Phase 4 (exits on done)&#10;video_agent              Prompts + video gen       Phase 5&#10;(Phase 6 is programmatic — no agent)&#10;&#10;ALL agents: --dangerously-skip-permissions, 0 timeout&#10;ALL agents: claude-opus-4-6 (sub-agents: claude-sonnet-4-6)&#10;Sessions managed by Agent Process Manager (Module C)&#10;All agents use CLI Skills (Toolbelt) — never raw APIs&#10;&#10;CROSS-REFERENCES: Always use full canonical ID.&#10;  Frame → castIds[], locationId, propIds[], dialogueRef&#10;  Dialogue → sceneId, frameId, castId&#10;  Cast → scenesPresent[], relationships[{castId}]&#10;  Location → scenesUsed[], moodPerScene{}" style="shape=note;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1740" y="3640" width="410" height="340" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 6: NAMING CONVENTION SUMMARY -->
+        <mxCell id="ref_naming_summary" value="NAMING CONVENTION SUMMARY&#10;&#10;Entity IDs        {prefix}_{zero_padded}_{slug}    cast_001_sarah&#10;File paths        snake_case                        cast/composites/&#10;TS/JSON fields    camelCase                         castIds, frameId&#10;Agent IDs         snake_case                        scene_coordinator&#10;Agent names       Title Case                        Scene Coordinator&#10;Status values     snake_case                        awaiting_review&#10;Formula tags      F + 2-digit zero-padded           F07&#10;Gate IDs          gate_{phase}_{name}               gate_phase1_creative&#10;Phase refs        phase_{n}                         phase_2&#10;Section IDs       section_{nn}_{slug}               section_01_verse1&#10;&#10;MUSIC VIDEO DIFFERENCES:&#10;  • scene_ prefix → section_ (e.g. section_01_verse1)&#10;  • F14/F15/F16 heavily used; F04-F06 only if spoken lines&#10;  • dialogue.json entries: type=&quot;lyric&quot; (not &quot;dialogue&quot;)&#10;  • Frame timing is beat-driven, not narrative-driven" style="shape=note;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="1740" y="4000" width="410" height="280" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 7: API ENDPOINT MAPPING -->
+        <mxCell id="ref_api_endpoints" value="API ENDPOINT MAPPING&#10;&#10;GET  /api/project/{projectId}                  → manifest&#10;GET  /api/project/{projectId}/frames             → all frames&#10;GET  /api/project/{projectId}/frames/{frameId}   → single frame&#10;GET  /api/project/{projectId}/cast               → all cast&#10;GET  /api/project/{projectId}/cast/{castId}      → single cast&#10;GET  /api/project/{projectId}/locations           → all locations&#10;GET  /api/project/{projectId}/locations/{locId}  → single loc&#10;GET  /api/project/{projectId}/props              → all props&#10;GET  /api/project/{projectId}/props/{propId}     → single prop&#10;GET  /api/project/{projectId}/dialogue           → dialogue.json&#10;GET  /api/project/{projectId}/dialogue/{dId}     → single line&#10;GET  /api/project/{projectId}/gates              → all gates&#10;POST /api/project/{projectId}/gates/{gateId}    → approve/reject&#10;PUT  /api/project/{projectId}/cast/{castId}      → update cast&#10;PUT  /api/project/{projectId}/locations/{locId}  → update loc&#10;PUT  /api/project/{projectId}/props/{propId}     → update prop&#10;&#10;All endpoints accept/return JSON. Entity IDs in URLs = manifest IDs." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f0f0f0;strokeColor=#999999;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="50" y="4080" width="430" height="340" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 8: GATE & DIRECTIVE FILE PATHS -->
+        <mxCell id="ref_gate_files" value="GATE &amp; DIRECTIVE FILES&#10;&#10;Gate file:                dispatch/updates/gate_{phase}_{name}.json&#10;Directive file:           logs/{agent_id}/directive.json&#10;User feedback:            dispatch/updates/user_feedback_{phase}.json&#10;Clarification:            dispatch/updates/director_clarification.json&#10;Clarification response:   dispatch/updates/director_clarification_response.json&#10;&#10;GATING MECHANIC:&#10;  1. Agent completes work → writes state.json (status: awaiting_review)&#10;  2. Agent stops responding (session stays alive, 0 timeout)&#10;  3. Director/Orchestrator reads output → reviews → writes directive.json&#10;  4. Backend pipes follow-up message into agent's stdin&#10;  5. Agent resumes work from directive&#10;&#10;All sessions: --dangerously-skip-permissions, 0 timeout&#10;No polling by agents. Orchestrator agents kill failed processes." style="shape=note;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;" vertex="1" parent="1">
+          <mxGeometry x="500" y="4080" width="430" height="280" as="geometry" />
+        </mxCell>
+
+        <!-- ========== CORE ARCHITECTURE REFERENCE PANELS ========== -->
+
+        <mxCell id="arch_header" value="CORE ARCHITECTURE &amp; IMPLEMENTATION DIRECTIVE — REFERENCE" style="text;html=1;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;fontColor=#e0e0e0;fillColor=#0d1117;" vertex="1" parent="1">
+          <mxGeometry x="50" y="4440" width="1850" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 9: SYSTEM TRIAD & GOLDEN RULES -->
+        <mxCell id="arch_triad" value="SYSTEM TRIAD &amp; GOLDEN RULES&#10;&#10;THE TRIAD:&#10;  [Electron/React UI]&#10;      ↕ WebSocket (ws://localhost:8000/ws/events)&#10;  [FastAPI App Server — localhost:8000]&#10;      ↕ stdin/stdout pipes&#10;  [Agent Pool (Claude CLI — Opus 4.6)]&#10;&#10;GOLDEN RULES:&#10;  1. Manifest is Truth&#10;     project_manifest.json = sole source of truth&#10;  2. Single Writer&#10;     Only ManifestReconciler writes to manifest&#10;  3. Dumb Frontend&#10;     UI holds no state logic — paints WebSocket data&#10;  4. Decoupled Agents&#10;     Agents use CLI Skills only — never raw APIs/network&#10;&#10;FILE-SYSTEM-AS-DATABASE:&#10;  No SQL. No Postgres. No Redis.&#10;  State = files on disk (presence, content, metadata)" style="shape=note;whiteSpace=wrap;html=1;fillColor=#1a1a2e;strokeColor=#4a4a6a;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;fontColor=#e0e0e0;" vertex="1" parent="1">
+          <mxGeometry x="50" y="4480" width="430" height="360" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 10: BACKEND MODULES -->
+        <mxCell id="arch_modules" value="BACKEND MODULES (FastAPI Engine)&#10;&#10;MODULE A: MANIFEST RECONCILER&#10;  asyncio.Queue ← watchdog monitors dispatch/manifest_queue/&#10;  Ingestor: read micro-update_{ts}.json → Queue → delete file&#10;  Writer: pop → patch in-memory → version++ → .tmp → os.replace()&#10;  Dead letters: malformed JSON → manifest_queue/dead_letters/&#10;&#10;MODULE B: SENTINEL &amp; EVENT HUB&#10;  File Watcher: video/clips/, frames/composed/, audio/dialogue/&#10;  Zero-Byte Trap: 0KB file → delete + IO_CORRUPTION_FLAG&#10;  Stall Detector: state.json mtime &gt;5min → kill PID + flag&#10;  Dual signal: also monitors events.jsonl write gap &gt;5min&#10;  WebSocket: /ws/events → typed JSON to all UI connections&#10;  Event: {event_id, timestamp, phase, level, context, message}&#10;  Atomic Write Rule: all assets write to .tmp first → os.replace()&#10;&#10;MODULE C: AGENT PROCESS MANAGER&#10;  Registry: dict[agent_id → asyncio.subprocess.Process]&#10;  stdin pipe held open → send_directive(agent_id, msg)&#10;  Death Detection: await proc.wait() → respawn from context.json&#10;  Shutdown hook: atexit/SIGINT/SIGTERM → terminate all PIDs" style="shape=note;whiteSpace=wrap;html=1;fillColor=#16213e;strokeColor=#4a6a8a;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;fontColor=#e0e0e0;" vertex="1" parent="1">
+          <mxGeometry x="500" y="4480" width="460" height="360" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 11: DUAL-LAYER EXECUTION & SKILL TOOLBELT -->
+        <mxCell id="arch_skills" value="DUAL-LAYER EXECUTION MODEL&#10;&#10;LAYER 1: PROGRAMMATIC GATEWAYS (FastAPI)&#10;  • Key management (.env — agents NEVER see keys)&#10;  • tenacity: exponential backoff, HTTP 429/503 retry (3x)&#10;  • Async polling for Replicate predictions&#10;  • File upload: local PNG/MP3 → Replicate temp storage&#10;  • Cost tracking interception per API call&#10;  • Atomic writes: .tmp → verify → os.replace()&#10;&#10;LAYER 2: AGENT CLI SKILLS (The Toolbelt)&#10;  sw_read_manifest                    → condensed manifest&#10;  sw_queue_update --target --payload   → manifest micro-update&#10;  sw_update_state --status --file      → state.json + notify&#10;  sw_generate_image --prompt --out     → Flux 2 Pro (fal.ai)&#10;  sw_generate_tts --voice_id --text    → ElevenLabs TTS&#10;  sw_generate_video --api --image --out → Replicate&#10;  skill_slice_audio --input --start    → ffmpeg slice&#10;  skill_generate_silence --duration    → ffmpeg silence&#10;  skill_extract_last_frame --video     → ffprobe last frame&#10;  skill_verify_media --file            → ffprobe verify&#10;  sw_write_gate --phase --name         → UI approval gate&#10;  sw_dispatch_agent --agent --directive → agent stdin pipe&#10;  sw_ask_user --questions              → UI clarification&#10;&#10;FLOW: Agent → Skill → FastAPI Gateway → External API → disk" style="shape=note;whiteSpace=wrap;html=1;fillColor=#1a1a2e;strokeColor=#6a4a8a;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;fontColor=#e0e0e0;" vertex="1" parent="1">
+          <mxGeometry x="980" y="4480" width="470" height="360" as="geometry" />
+        </mxCell>
+
+        <!-- PANEL 12: TELEMETRY & FLAG PROTOCOL -->
+        <mxCell id="arch_telemetry" value="TELEMETRY &amp; FLAG PROTOCOL&#10;&#10;JSONL TELEMETRY (events.jsonl per agent):&#10;  {&quot;timestamp&quot;:&quot;...&quot;, &quot;agent&quot;:&quot;...&quot;,&#10;   &quot;level&quot;:&quot;INFO|WARN|FATAL&quot;,&#10;   &quot;code&quot;:&quot;API_429|API_TIMEOUT|IO_CORRUPTION|...&quot;,&#10;   &quot;target&quot;:&quot;f_005&quot;, &quot;message&quot;:&quot;...&quot;}&#10;&#10;ERROR CODES: API_429, API_TIMEOUT, API_500,&#10;  IO_CORRUPTION, LLM_PARSE_ERR, AGENT_STALL,&#10;  AGENT_CRASH, MANIFEST_PARSE, BUDGET_WARNING&#10;&#10;FLAG PROTOCOL (Circuit Breakers):&#10;  Location: dispatch/flags/flag_{entity}_{type}.json&#10;  Schema: {flag_id, severity, source, entity_id,&#10;           error_code, message, timestamp, context}&#10;  Severity: WARNING | CRITICAL | FATAL&#10;&#10;  Flow:&#10;  1. Sentinel/Gateway → drops flag file&#10;  2. Backend pauses phase queue for entity&#10;  3. WebSocket {level:&quot;error&quot;} → UI viewport turns red&#10;  4. Director piped: &quot;CRITICAL FLAG — read flag file&quot;&#10;  5. Director resolves: fallback / user gate / retry&#10;&#10;OPERATIONS VIEWPORT (Electron):&#10;  Floating bottom-right, glassmorphism&#10;  (backdrop-blur-md, bg-white/10, rounded-2xl)&#10;  WebSocket: ws://localhost:8000/ws/events&#10;  Last 5 events, color: green/amber/red" style="shape=note;whiteSpace=wrap;html=1;fillColor=#2d1b2e;strokeColor=#6a4a6a;fontSize=8;align=left;spacingLeft=6;spacingTop=4;fontFamily=Courier New;fontColor=#e0e0e0;" vertex="1" parent="1">
+          <mxGeometry x="1470" y="4480" width="430" height="360" as="geometry" />
+        </mxCell>
+
+        <!-- ========== FOOTER NOTES ========== -->
+
+        <mxCell id="footer_state" value="STATE: project_manifest.json updated at every approval gate and phase transition. ManifestReconciler = single writer (asyncio.Queue + atomic os.replace)." style="text;html=1;fontSize=8;align=left;verticalAlign=top;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="50" y="4880" width="600" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="footer_errors" value="ERRORS: Sentinel monitors I/O (zero-byte trap, stall detector). Flag Protocol: dispatch/flags/ → backend pauses queue → Director resolves. Agents resume from context.json checkpoint." style="text;html=1;fontSize=8;align=left;verticalAlign=top;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="50" y="4920" width="700" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="footer_naming" value="NAMING: All paths snake_case. Agent IDs: director, creative_coordinator, decomposer, scene_coordinator, voice_director, production_coordinator, video_agent. Phase 6 = programmatic (no agent). All Opus 4.6." style="text;html=1;fontSize=8;align=left;verticalAlign=top;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="50" y="4960" width="700" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="footer_ui_rule" value="UI RULE: Blue = what user sees. Users ONLY interact at yellow approval gates. Everything else is automatic. Operations Viewport: floating glassmorphism ticker (last 5 events)." style="text;html=1;fontSize=8;align=left;verticalAlign=top;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="800" y="4880" width="600" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="footer_cost" value="COST: Layer 1 Gateways intercept all API calls for cost tracking. Director alerts at 80%/100% of estimate. User can set hard budget cap." style="text;html=1;fontSize=8;align=left;verticalAlign=top;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="800" y="4920" width="600" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="footer_music_video" value="MUSIC VIDEO: Phase 1 produces visual screenplay (not prose). Phase 2 uses section_ prefix. VD does beat/lyric analysis. Frame timing is beat-driven." style="text;html=1;fontSize=8;align=left;verticalAlign=top;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="800" y="4960" width="600" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="footer_architecture" value="ARCHITECTURE: File-System-as-Database. Agents use CLI Skills (Layer 2) → FastAPI Gateways (Layer 1) → External APIs. Keys never leave Layer 1. All asset writes atomic (.tmp → os.replace). Phase 6 normalizes clips before concat." style="text;html=1;fontSize=8;align=left;verticalAlign=top;fontStyle=0;fontColor=#666666;" vertex="1" parent="1">
+          <mxGeometry x="50" y="5000" width="900" height="40" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

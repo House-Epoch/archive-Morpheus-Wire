@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""sw_generate_frame_seedream — Fallback frame generator using bytedance/seedream-5-lite.
+
+Drop-in alternative to sw_generate_frame when nano-banana-2 is unavailable.
+Supports --ref-images for character/location consistency and --sequential for
+coherent multi-frame batch generation (continuity chains).
+
+Usage:
+  # Single frame (same interface as sw_generate_frame)
+  python3 sw_generate_frame_seedream --prompt "..." --size landscape_16_9 \
+      --ref-images "cast/composites/cast_001_ref.png,locations/primary/loc_001.png" \
+      --out frames/composed/f_001_gen.png
+
+  # Sequential batch (continuity chain — generates multiple coherent frames)
+  python3 sw_generate_frame_seedream --prompt "..." --size landscape_16_9 \
+      --ref-images "cast/composites/cast_001_ref.png" \
+      --sequential --max-images 3 --out frames/composed/f_001_gen.png
+"""
+
+import argparse
+import json
+import os
+import sys
+import httpx
+
+
+PROJECT_DIR_DEFAULT = "/home/nikoles16/Documents/TestHold/ScreenWire AI/app/test_project/sw_test016_flower-courtesan"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate frames via SeDream 5 Lite (fallback).")
+    parser.add_argument("--prompt", required=True, help="Frame composition prompt")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--size", default="landscape_16_9",
+                        help="Aspect ratio preset: landscape_16_9, portrait_9_16, landscape_4_3, square, or direct ratio like 16:9")
+    parser.add_argument("--resolution", default="2K", choices=["2K", "3K"],
+                        help="Output resolution (default: 2K)")
+    parser.add_argument("--ref-images", default="",
+                        help="Comma-separated paths to reference images (cast composites, location refs, previous frames)")
+    parser.add_argument("--sequential", action="store_true",
+                        help="Enable sequential generation for coherent multi-frame batches")
+    parser.add_argument("--max-images", type=int, default=1,
+                        help="Number of images to generate in sequential mode (1-15, default: 1)")
+    parser.add_argument("--format", default="png", choices=["png", "jpeg"],
+                        help="Output format (default: png)")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    # Map size presets to aspect ratios
+    size_map = {
+        "landscape_16_9": "16:9",
+        "landscape_4_3": "4:3",
+        "landscape_3_2": "3:2",
+        "portrait_9_16": "9:16",
+        "portrait_3_4": "3:4",
+        "portrait_2_3": "2:3",
+        "square": "1:1",
+        "square_hd": "1:1",
+    }
+    aspect_ratio = size_map.get(args.size, args.size)
+
+    # Resolve reference image paths
+    ref_images = []
+    if args.ref_images:
+        for ref in args.ref_images.split(","):
+            ref = ref.strip()
+            if not ref:
+                continue
+            ref_abs = ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
+            if os.path.exists(ref_abs):
+                ref_images.append(ref_abs)
+            else:
+                print(f"WARNING: Reference image not found: {ref_abs}", file=sys.stderr)
+
+    body = {
+        "prompt": args.prompt,
+        "aspect_ratio": aspect_ratio,
+        "output_path": out_abs,
+        "output_format": args.format,
+        "size": args.resolution,
+        "reference_images": ref_images,
+        "sequential": args.sequential,
+        "max_images": args.max_images if args.sequential else 1,
+    }
+
+    try:
+        resp = httpx.post(
+            "http://localhost:8000/internal/generate-frame-seedream",
+            json=body,
+            timeout=300,  # SeDream can take ~37s per image, sequential up to 5 min
+        )
+        if resp.status_code == 502:
+            _handle_prediction_failure(resp, args.prompt, out_abs)
+            return
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        print(f"ERROR: HTTP request failed: {e}")
+        sys.exit(1)
+    except Exception as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    # Report results
+    paths = data.get("paths", [data.get("path", out_abs)])
+    image_count = data.get("image_count", len(paths))
+    prediction_id = data.get("prediction_id", "")
+
+    if image_count == 1:
+        print(f"SUCCESS: Frame generated → {paths[0]}")
+    else:
+        print(f"SUCCESS: Sequential batch generated → {image_count} frames")
+        for i, p in enumerate(paths):
+            print(f"  frame_{i}: {p}")
+
+    if ref_images:
+        print(f"  reference_images: {len(ref_images)}")
+    print(f"  model: bytedance/seedream-5-lite")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  resolution: {args.resolution}")
+    if args.sequential:
+        print(f"  sequential: true")
+        print(f"  image_count: {image_count}")
+
+
+def _handle_prediction_failure(resp, prompt, out_path):
+    """Parse structured error from server and print actionable info for the agent."""
+    try:
+        error_data = resp.json().get("detail", {})
+        if isinstance(error_data, str):
+            error_data = json.loads(error_data) if error_data.startswith("{") else {"error": error_data}
+    except Exception:
+        error_data = {"error": resp.text}
+
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    is_retryable = error_data.get("is_retryable", False)
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print(f"FAILED: Frame generation failed (SeDream 5 Lite)")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print(f"  is_retryable: {is_retryable}")
+
+    if hints:
+        print(f"  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    if is_retryable:
+        print(f"  ACTION_REQUIRED: Rephrase the prompt using the hints above, then retry.")
+    else:
+        print(f"  ACTION_REQUIRED: This error is not retryable. Skip this frame and log the failure.")
+
+    sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

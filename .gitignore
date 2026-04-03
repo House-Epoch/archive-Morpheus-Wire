@@ -1,0 +1,12 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Test data & media
+app/test_project/
+app/testv1.0/
+app/test_apis.py
