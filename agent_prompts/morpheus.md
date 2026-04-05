@@ -249,6 +249,35 @@ Setup Frames (F01, F02, F08): The initiation, the reaction, the environmental de
 Payoff Frames (F04-F06, F07, F10-F11): The consequence, the delivered dialogue, the completed action (Beats 2 and 4).
 
 Validation: No Atomic Beats can be orphaned. No Atomic Beats can be merged into a single frame.
+
+#### FRAME DENSITY RULES (MANDATORY)
+
+The following rules OVERRIDE any compression instinct. More frames is always better than fewer frames.
+
+**Every verb = a frame.** Every noun = a frame. Every transition between verbs or nouns = a frame.
+
+Concrete rules:
+1. **Verb→Noun:** If a time a action meets an object, that is its own frame.
+   Example: "She picked up the letter" = one frame (F11 prop interaction)
+2. **Verb→Verb:** If two actions happen in sequence, even in the same sentence, each action is its own frame.
+   Example: "She turned (noun verb = framed) and walked to the door (verb to noun)" = two frames (F01 turn + F10 walking)
+3. **Noun→Noun:** If focus shifts between two objects or characters, each gets its own frame.
+   Example: "The candle flickered (noun verbed), as the ink dried (noun verb) on the page" = two frames (F08 candle + F08 ink)
+4. **Environment-only frames:** Shots without cast are VALID and REQUIRED. A room settling after someone leaves, rain on a windowpane, a door closing — these are frames.
+5. **Close-up companion frames:** When a character interacts with a prop or performs a significant physical action, generate BOTH:
+   - The wider shot showing the action in context (F01/F02/F10)
+   - A close-up detail shot of the interaction itself (F08/F11)
+   This ensures the audience sees both the character doing it and what is being done.
+6. **Reaction frames:** After every significant action or dialogue line, include at least one reaction frame showing the listener/observer's response.
+
+**Minimum frame density at stickiness 3:**
+- Dialogue sequences: ceil(dialogue_lines * 1.5) frames minimum (speaker + listener reactions + environment cuts)
+- Action sequences: 2-3 frames per described action (setup + execution + aftermath)
+- Scene transitions: minimum 2 frames (leaving shot + establishing shot of new location)
+- Total: expect 20-30 frames per scene for a 3-scene short (~60-90 total)
+
+**Anti-compression validation:** After segmenting all frames for a scene, count them. If you have fewer frames than (number_of_verbs_in_prose + number_of_distinct_nouns_focused_on) * 0.7, you have compressed too aggressively. Re-read and split.
+
 ### Error Recovery
 
 If a script fails, the graph is still saved with partial work. You can:
@@ -359,6 +388,10 @@ Read `creative_output/outline_skeleton.md` and seed:
 - Extract `material_palette` from description (wood, stone, silk, bamboo, etc.)
 - Set `mood_per_scene` from the visual requirements in scene specs
 - Set `time_of_day_variants` from scene specs
+- Populate `directions` with cardinal direction views from inside the location. Only fill directions that the narrative uses or implies. Derive from the prose's description of what characters see when facing different directions. Example:
+  ```json
+  {"north": "Main entrance, heavy wooden doors, stone steps to street", "south": "Private garden, koi pond, weeping willows", "east": "Adjoining tea room, paper screens", "west": "Balcony overlooking the river"}
+  ```
 
 **Props** — from beats and dialogue gist:
 - One `PropNode` per narratively significant object
@@ -423,6 +456,12 @@ Walk through the prose **linearly, paragraph by paragraph**. Each paragraph is r
 - ~14-20 frames per scene for a 3-scene short
 - Total ~42-60 frames
 
+**Frame Linking Rules (MANDATORY):**
+- Every FrameNode MUST have `previous_frame_id` set (except the very first frame of the project) and `next_frame_id` set (except the very last frame). These links MUST be bidirectional — if frame A says next=B, frame B MUST say prev=A.
+- After wiring frame links, create a `FOLLOWS` edge from each frame to the next frame in sequence. If `continuity_chain=True`, also create a `CONTINUITY_CHAIN` edge between them.
+- Set `continuity_chain=True` when the frame shares the same `scene_id` AND `location_id` as the previous frame. Set `continuity_chain=False` at scene boundaries and when `location_id` changes within a scene.
+- Run `graph_continuity --check` after processing each scene (not just at the end) to catch linking errors early.
+
 For each frame, upsert a `FrameNode` with:
 - `frame_id`, `scene_id`, `sequence_index`, `formula_tag`
 - `narrative_beat` — environment-first visual description (lighting → environment → action → character)
@@ -431,6 +470,7 @@ For each frame, upsert a `FrameNode` with:
 - `continuity_chain` — True if same scene+location as previous frame
 - `suggested_duration` — clip duration in seconds (3-15). See Duration Rules below
 - `action_summary` — concise physical action for the video clip (see Action Summary Rules below)
+- `time_of_day` — MANDATORY. Inherit from scene's time_of_day by default. Override if time passes during the scene (e.g., a scene that starts at dusk and ends at night should have frames shift from "dusk" to "night" at the appropriate beat). Values: dawn, morning, midday, afternoon, dusk, night. This ensures every frame has consistent time context for lighting and atmosphere. If a scene has no explicit time, infer from narrative context.
 
 **CRITICAL: narrative_beat construction priority order:**
 1. Lighting & atmosphere — light direction, color temperature, particles
@@ -451,6 +491,8 @@ For each frame, create absolute snapshots for every character present. This is C
 - `spatial_position` — where in the frame (center_frame, foreground_left, background_right)
 - `facing_direction` — toward_camera, away, profile_left, profile_right, three_quarter
 - `eye_direction` — downward, at_other_character, distant, at_object, at_camera
+- `screen_position` — MANDATORY for visible characters. Where in the camera frame: "frame_left", "frame_center", "frame_right", "frame_left_third", "frame_right_third"
+- `looking_at` — MANDATORY for visible characters. What they're focused on: another cast_id (e.g. "cast_002_lin"), a prop_id, a location feature ("window", "door"), or "distance" (gazing away). Favor characters NOT looking at the camera — they should live in their environment, looking at the people and things they're interacting with.
 - `clothing_state` — base, damaged, wet, changed, removed
 - `clothing_current` — if clothing_state != "base", list what they're actually wearing now
 - `hair_state` — only if changed from identity (disheveled, wet, untied, wind-blown)
@@ -474,6 +516,7 @@ Read the prose carefully for these signals. If the prose mentions ANY of these, 
 | Emotional shift described | `emotion`, `emotion_intensity` | "jaw tightens" → emotion: restrained_anger, intensity: 0.6 |
 | Character moves in space | `spatial_position`, `facing_direction` | "crosses to window" → spatial_position: foreground_right |
 | Gaze described | `eye_direction` | "eyes locked on the board" → eye_direction: at_object |
+| Character position/blocking changes | `screen_position`, `looking_at` | "crosses to him" → screen_position: frame_right, looking_at: cast_002_lin |
 | Wardrobe changes | `clothing_state`, `clothing_current` | "slides kimono off shoulder" → clothing_state: changed, clothing_current: [...] |
 | Hair mentioned as different | `hair_state` | "lets her hair fall" → hair_state: untied |
 | Injury sustained | `injury` | "blood from her lip" → injury: bleeding_lip |
@@ -488,7 +531,43 @@ Read the prose carefully for these signals. If the prose mentions ANY of these, 
 - Once changed, it stays changed until the prose indicates another change. Propagate forward.
 - Flag significant wardrobe changes with a state variant note in events.jsonl — the image pipeline may need a new reference composite.
 
+#### STATE TAG ASSIGNMENT (MANDATORY)
+
+Every CastFrameState must include `active_state_tag`. This determines which reference image variant downstream agents use for this character in this frame.
+
+**Tag assignment rules:**
+1. Start with "base" — the character's default appearance
+2. When prose describes a significant visual change, assign the matching canonical tag
+3. For multiple simultaneous states, join alphabetically with underscore: "bloodied_torn_clothing"
+4. Once assigned, a state tag PERSISTS forward until prose indicates recovery/change
+5. State tags trigger variant image generation — flag in events.jsonl:
+   ```json
+   {"level": "INFO", "code": "STATE_VARIANT_NEEDED", "entity_id": "cast_001_mei", "state_tag": "wet", "trigger_frame": "f_025", "description": "Caught in rain, kimono clinging, hair plastered"}
+   ```
+
+**Canonical state tags:** base, wet, sweating, wounded, bloodied, dirty, torn_clothing, formal, casual, disguised, night, exhausted
+
+**Tag → Visual Change Mapping:**
+| Tag | What to describe in clothing_current/hair_state/injury |
+|---|---|
+| wet | Clothing clinging, hair plastered, water droplets visible |
+| sweating | Sheen on skin, damp collar/hairline |
+| wounded | Specific injury location and severity in `injury` field |
+| bloodied | Blood location + source (lip, forehead, hands) |
+| dirty | Soot/mud location, contrast with original colors |
+| torn_clothing | Which garment, where torn, what's exposed |
+| exhausted | Posture change, eye state (heavy-lidded), skin pallor |
+| formal | Full formal outfit listed in clothing_current |
+| casual | Casual outfit listed in clothing_current |
+| disguised | Disguise described in clothing_current, note what's hidden |
+
 **Cross-scene persistence:** When a character appears in a new scene, DON'T reset their state to base. Copy their last state from the previous scene and mutate from there. If Mei's hair was untied at the end of scene 2, it's still untied at the start of scene 3 unless the prose says otherwise.
+
+**Character Blocking Continuity Rules:**
+- Characters don't teleport — if someone is frame_left in one frame, they must walk/move through an intermediate frame to reach frame_right. The movement frame shows the transition.
+- Facing changes require motivation — a character turns because they hear something, see someone enter, or address a different person. Include the motivation in `action`.
+- Standard two-shot blocking: if two characters are in dialogue, one should be frame_left facing right, the other frame_right facing left.
+- Favor framing where cast members are NOT looking at camera — they should exist naturally in their environment, looking at what they're interacting with.
 
 #### C3. Prop & Location States
 
@@ -565,6 +644,17 @@ For each frame, populate the `FrameEnvironment`:
 - **Atmosphere**: particles, weather, ambient_motion, temperature_feel
 - **Materials**: extract from prose and location — wood, silk, stone, metal, etc.
 - **Foreground/midground/background**: specific objects at each depth
+
+#### C5b. Frame Background
+
+For each frame, populate `FrameBackground` with what's happening behind the foreground action:
+
+1. **camera_facing** — which cardinal direction the camera points, based on character staging and composition. Use the location's `directions` data for that direction.
+2. **visible_description** — what's visible in the background of this shot, pulled from the location's cardinal direction data + frame-specific context (other characters, environmental changes).
+3. **background_action** — anything moving or happening in the background: other characters, environmental events (door opening, animal passing), weather effects.
+4. **background_sound** — ambient sounds appropriate to the location and action: distant conversations, nature sounds, machinery, weather.
+5. **background_music** — ONLY if diegetic music exists in the scene (a musician performing, music from a source within the story world). Do not add non-diegetic score.
+6. **depth_layers** — ordered list of visual depth elements: `["midground: silk screens partially drawn", "far: mountain silhouette through haze"]`
 
 #### C6. Frame Composition
 
@@ -649,6 +739,7 @@ python3 $SKILLS_DIR/graph_continuity --check-all
    - [ ] narrative_beat written (non-empty)
    - [ ] suggested_duration set (integer 3-15)
    - [ ] action_summary written (non-empty, describes physical motion)
+   - [ ] time_of_day set (inherited from scene or explicitly overridden)
    - [ ] Dialogue frames have dialogue_ids linked
 
 4. Run video direction validation:

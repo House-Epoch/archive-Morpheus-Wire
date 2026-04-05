@@ -180,7 +180,9 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
     )
 
     # ── Segment 1: Scene description (场景描述)
-    time_cn = TIME_CHINESE.get(scene.get("time_of_day", ""), "")
+    # Prefer frame-level time_of_day, fall back to scene
+    frame_tod = frame.get("time_of_day") or scene.get("time_of_day", "")
+    time_cn = TIME_CHINESE.get(frame_tod, "")
     location = ctx["location"] or {}
     loc_desc = location.get("description", "")
     loc_atmosphere = location.get("atmosphere", "")
@@ -265,6 +267,14 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
     if ambient:
         env_parts.append(ambient)
 
+    # Background enrichment from FrameBackground
+    bg_data = frame.get("background", {})
+    if bg_data.get("visible_description"):
+        env_parts.append(f"背景：{bg_data['visible_description']}")
+    if bg_data.get("depth_layers"):
+        for layer in bg_data["depth_layers"][:2]:
+            env_parts.append(layer)
+
     env_desc = "。".join(env_parts) if env_parts else ""
 
     # ── Segment 4: Lighting (光影描述)
@@ -323,7 +333,7 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
     # ── Assemble full prompt
     segments = [s for s in [scene_desc, char_desc, env_desc, light_desc] if s]
     chinese_body = "。".join(segments)
-    full_prompt = f"{continuity_prefix}{chinese_body}。{camera_suffix} {anti_cg}"
+    full_prompt = f"{style_prefix}{continuity_prefix}{chinese_body}。{camera_suffix} {anti_cg}"
 
     # ── Reference images
     ref_images = resolve_ref_images(graph, frame_id)
@@ -396,7 +406,15 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
 
     # ── Background
     bg = env.get("background_depth", "")
-    bg_section = f"Background: {bg}." if bg else ""
+    bg_data = frame.get("background", {})
+    bg_parts = []
+    if bg:
+        bg_parts.append(bg)
+    if bg_data.get("visible_description"):
+        bg_parts.append(bg_data["visible_description"])
+    if bg_data.get("background_action"):
+        bg_parts.append(bg_data["background_action"])
+    bg_section = f"Background: {'. '.join(bg_parts)}." if bg_parts else ""
 
     # ── Camera motion
     comp = frame.get("composition", {})
@@ -409,13 +427,15 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
         if cs.get("frame_role") in ("referenced", None):
             continue
         name = _get_cast_name(ctx["cast"], cs["cast_id"])
+        # Build physical appearance descriptor for video model identification
+        appearance = _get_cast_appearance(ctx["cast"], cs)
         action = cs.get("action", "")
         emotion = cs.get("emotion", "")
         posture = cs.get("posture", "")
         eye_dir = cs.get("eye_direction", "")
         intensity = cs.get("emotion_intensity", "")
 
-        desc = name or "Character"
+        desc = f"{name} ({appearance})" if appearance else (name or "Character")
         if action:
             desc += f" {action}"
         if emotion:
@@ -432,6 +452,37 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
     # If Morpheus provided an action_summary, prepend it — it's the directorial intent
     if action_summary:
         perf_section = f"{action_summary}. {perf_section}" if perf_section else action_summary
+
+    # ── Blocking transition (current frame → next frame)
+    blocking_parts = []
+    if frame.get("next_frame_id"):
+        try:
+            next_ctx = get_frame_context(graph, frame["next_frame_id"])
+            for cs in ctx.get("cast_states", []):
+                if cs.get("frame_role") in ("referenced", None):
+                    continue
+                name = _get_cast_name(ctx["cast"], cs["cast_id"])
+                next_cs = None
+                for ncs in next_ctx.get("cast_states", []):
+                    if ncs.get("cast_id") == cs.get("cast_id"):
+                        next_cs = ncs
+                        break
+                if next_cs:
+                    transitions = []
+                    if cs.get("facing_direction") != next_cs.get("facing_direction") and next_cs.get("facing_direction"):
+                        transitions.append(f"turns from {cs.get('facing_direction', 'current position')} to face {next_cs['facing_direction']}")
+                    if cs.get("screen_position") != next_cs.get("screen_position") and next_cs.get("screen_position"):
+                        transitions.append(f"moves from {cs.get('screen_position', 'current position')} to {next_cs['screen_position']}")
+                    if cs.get("posture") != next_cs.get("posture") and next_cs.get("posture"):
+                        transitions.append(f"shifts from {cs.get('posture', 'current posture')} to {next_cs['posture']}")
+                    if transitions:
+                        blocking_parts.append(f"{name}: {'; '.join(transitions)}")
+        except Exception:
+            pass  # Next frame not found — skip blocking transition
+
+    blocking_section = ""
+    if blocking_parts:
+        blocking_section = "Character blocking: " + ". ".join(blocking_parts) + "."
 
     # ── Emotional beat
     arc = frame.get("emotional_arc", "")
@@ -474,6 +525,9 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
         if atmo.get("ambient_motion"):
             audio_layers.append(atmo["ambient_motion"])
 
+    if bg_data.get("background_sound"):
+        audio_layers.append(bg_data["background_sound"])
+
     # Dialogue frames: dialogue text leads the AUDIO section
     if dialogue_text:
         env_audio = ", ".join(audio_layers) if audio_layers else ""
@@ -506,6 +560,8 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
         parts.append(perf_section)
     if dialogue_text:
         parts.append(dialogue_text)
+    if blocking_section:
+        parts.append(blocking_section)
     if beat_section:
         parts.append(beat_section)
     if audio_section:
@@ -673,6 +729,11 @@ def resolve_ref_images(graph: NarrativeGraph, frame_id: str) -> list[str]:
 
     refs = []
 
+    # 0. Scene storyboard reference (if frame has a scene)
+    if frame.scene_id:
+        storyboard_path = f"frames/storyboards/{frame.scene_id}_storyboard.png"
+        refs.append(storyboard_path)
+
     # 1. Continuity chain: previous composed frame FIRST
     if frame.continuity_chain and frame.previous_frame_id:
         prev = graph.frames.get(frame.previous_frame_id)
@@ -684,8 +745,22 @@ def resolve_ref_images(graph: NarrativeGraph, frame_id: str) -> list[str]:
                          if cs.frame_role not in ("referenced",)]
     for cid in cast_ids_in_frame[:5]:
         cast = graph.cast.get(cid)
-        if cast and cast.composite_path:
-            refs.append(cast.composite_path)
+        if cast:
+            # Check if frame has an active state variant with its own image
+            frame_cs = None
+            for cs in frame.cast_states:
+                if cs.cast_id == cid:
+                    frame_cs = cs
+                    break
+            variant_path = None
+            if frame_cs and frame_cs.active_state_tag != "base":
+                variant = cast.state_variants.get(frame_cs.active_state_tag)
+                if variant and variant.image_path:
+                    variant_path = variant.image_path
+            if variant_path:
+                refs.append(variant_path)
+            elif cast.composite_path:
+                refs.append(cast.composite_path)
 
     # 3. Location primary image
     if frame.location_id:
@@ -708,6 +783,113 @@ def resolve_ref_images(graph: NarrativeGraph, frame_id: str) -> list[str]:
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
+def assemble_sceneboard_prompt(graph: NarrativeGraph, scene_id: str) -> dict:
+    """Build a multi-panel storyboard prompt for a scene.
+
+    Returns dict with:
+        prompt: str — multi-panel storyboard instruction
+        ref_images: list[str] — all cast/location/prop references for the scene
+        size: str — always landscape_16_9 at max resolution
+        out_path: str — storyboard output path
+        frame_ids: list[str] — frames included
+    """
+    scene = graph.scenes.get(scene_id)
+    if not scene:
+        raise KeyError(f"Scene {scene_id} not found")
+
+    visual = graph.project.visual
+    style_prefix = visual.style_prefix or MEDIA_STYLE_PREFIX.get(
+        visual.media_type, MEDIA_STYLE_PREFIX["live_action"]
+    )
+
+    # Gather all frames for this scene in order
+    frame_ids = [fid for fid in graph.frame_order if graph.frames.get(fid) and graph.frames[fid].scene_id == scene_id]
+
+    # Build panel descriptions
+    panels = []
+    for i, fid in enumerate(frame_ids):
+        frame = graph.frames[fid]
+        tag = frame.formula_tag or "F01"
+        tag_label = {
+            "F01": "Character Focus", "F02": "Two-Shot", "F03": "Group",
+            "F04": "Close-Up Dialogue", "F05": "Over-Shoulder", "F06": "Wide Dialogue",
+            "F07": "Establishing", "F08": "Detail", "F09": "Transition",
+            "F10": "Motion", "F11": "Prop Interaction", "F12": "Time Passage",
+            "F13": "Flashback", "F17": "Scene Bridge", "F18": "Dramatic Emphasis",
+        }.get(tag, "Shot")
+        beat = frame.narrative_beat or frame.action_summary or "Visual beat"
+        panels.append(f"Panel {i + 1} ({tag} {tag_label}): {beat}")
+
+    panel_text = "\n".join(panels)
+
+    # Gather cast descriptions for the scene
+    cast_descs = []
+    for cid in scene.cast_present[:6]:
+        cast = graph.cast.get(cid)
+        if cast:
+            identity = cast.identity
+            parts = [cast.name]
+            if identity.age_descriptor:
+                parts.append(identity.age_descriptor)
+            if identity.ethnicity:
+                parts.append(identity.ethnicity)
+            if identity.gender:
+                parts.append(identity.gender)
+            if identity.build:
+                parts.append(f"{identity.build} build")
+            if identity.wardrobe_description:
+                parts.append(f"wearing {identity.wardrobe_description}")
+            cast_descs.append(", ".join(parts))
+
+    cast_text = "; ".join(cast_descs) if cast_descs else ""
+
+    # Location description
+    loc = graph.locations.get(scene.location_id) if scene.location_id else None
+    loc_text = f"{loc.name}: {loc.description}" if loc else ""
+
+    # Mood
+    mood_text = ", ".join(scene.mood_keywords) if scene.mood_keywords else ""
+
+    # Assemble prompt
+    prompt_parts = [
+        f"{style_prefix}Multi-panel cinematic storyboard, sequential scene panels flowing left to right, top to bottom.",
+        "Professional storyboard art, clear panel borders, consistent character appearance across panels.",
+        "",
+        panel_text,
+    ]
+    if cast_text:
+        prompt_parts.append(f"\nCharacters: {cast_text}")
+    if loc_text:
+        prompt_parts.append(f"Location: {loc_text}")
+    if mood_text:
+        prompt_parts.append(f"Mood: {mood_text}")
+
+    full_prompt = "\n".join(prompt_parts)
+
+    # Gather reference images (cast composites, location, props)
+    ref_images = []
+    for cid in scene.cast_present[:5]:
+        cast = graph.cast.get(cid)
+        if cast and cast.composite_path:
+            ref_images.append(cast.composite_path)
+    if loc and loc.primary_image_path:
+        ref_images.append(loc.primary_image_path)
+    for pid in scene.props_present[:3]:
+        prop = graph.props.get(pid)
+        if prop and prop.image_path:
+            ref_images.append(prop.image_path)
+
+    return {
+        "scene_id": scene_id,
+        "prompt": full_prompt,
+        "ref_images": ref_images,
+        "size": "landscape_16_9",
+        "out_path": f"frames/storyboards/{scene_id}_storyboard.png",
+        "frame_ids": frame_ids,
+        "frame_count": len(frame_ids),
+    }
+
+
 def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict:
     """Assemble all image + video prompts and write to disk.
 
@@ -726,12 +908,13 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
     cast_prompt_dir = project_dir / "cast" / "prompts"
     loc_prompt_dir = project_dir / "locations" / "prompts"
     prop_prompt_dir = project_dir / "props" / "prompts"
+    storyboard_prompt_dir = project_dir / "frames" / "storyboard_prompts"
 
-    for d in [frame_prompt_dir, video_prompt_dir, cast_prompt_dir, loc_prompt_dir, prop_prompt_dir]:
+    for d in [frame_prompt_dir, video_prompt_dir, cast_prompt_dir, loc_prompt_dir, prop_prompt_dir, storyboard_prompt_dir]:
         d.mkdir(parents=True, exist_ok=True)
 
     counts = {"image_prompts": 0, "video_prompts": 0, "composite_prompts": 0,
-              "location_prompts": 0, "prop_prompts": 0}
+              "location_prompts": 0, "prop_prompts": 0, "storyboard_prompts": 0}
 
     # Frame prompts
     for frame_id in graph.frame_order:
@@ -783,6 +966,17 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
         except Exception as e:
             print(f"WARNING: Failed to assemble prop for {prop_id}: {e}")
 
+    # Scene storyboard prompts
+    for scene_id in graph.scene_order:
+        try:
+            sb = assemble_sceneboard_prompt(graph, scene_id)
+            (storyboard_prompt_dir / f"{scene_id}_storyboard.json").write_text(
+                json.dumps(sb, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            counts["storyboard_prompts"] += 1
+        except Exception as e:
+            print(f"WARNING: Failed to assemble storyboard for {scene_id}: {e}")
+
     return counts
 
 
@@ -795,4 +989,34 @@ def _get_cast_name(cast_list: list[dict], cast_id: str) -> str:
     for c in cast_list:
         if c.get("cast_id") == cast_id:
             return c.get("name", "")
+    return ""
+
+
+def _get_cast_appearance(cast_list: list[dict], cast_state: dict) -> str:
+    """Build a brief physical appearance descriptor for video model identification."""
+    for c in cast_list:
+        if c.get("cast_id") == cast_state.get("cast_id"):
+            identity = c.get("identity", {})
+            parts = []
+            if identity.get("age_descriptor"):
+                parts.append(identity["age_descriptor"])
+            if identity.get("ethnicity"):
+                parts.append(identity["ethnicity"])
+            if identity.get("gender"):
+                parts.append(identity["gender"])
+            if identity.get("build"):
+                parts.append(f"{identity['build']} build")
+            if identity.get("hair_color") and identity.get("hair_length"):
+                parts.append(f"{identity['hair_color']} {identity['hair_length']} hair")
+            elif identity.get("hair_color"):
+                parts.append(f"{identity['hair_color']} hair")
+            if identity.get("skin"):
+                parts.append(f"{identity['skin']} skin")
+            # Use current clothing from frame state if available, else identity wardrobe
+            clothing = cast_state.get("clothing_current", [])
+            if not clothing and identity.get("wardrobe_description"):
+                parts.append(f"wearing {identity['wardrobe_description']}")
+            elif clothing:
+                parts.append(f"wearing {', '.join(clothing[:2])}")
+            return ", ".join(parts)
     return ""

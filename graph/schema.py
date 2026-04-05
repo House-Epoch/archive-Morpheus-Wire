@@ -173,6 +173,23 @@ class EmotionalArc(str, Enum):
     RELEASE = "release"
 
 
+class CastStateTag(str, Enum):
+    """Canonical state tags for character appearance variants.
+    Each tag maps to a reference image variant generated via sw_edit_image."""
+    BASE = "base"
+    WET = "wet"
+    SWEATING = "sweating"
+    WOUNDED = "wounded"
+    BLOODIED = "bloodied"
+    DIRTY = "dirty"
+    TORN_CLOTHING = "torn_clothing"
+    FORMAL = "formal"
+    CASUAL = "casual"
+    DISGUISED = "disguised"
+    NIGHT = "night"
+    EXHAUSTED = "exhausted"
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # PROVENANCE — Attached to every node and edge for error tracing
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -191,6 +208,16 @@ class Provenance(BaseModel):
     last_modified_at: Optional[str] = None  # Updated on mutation
     last_modified_by: Optional[str] = None  # Which agent last touched this
     supersedes: Optional[str] = None        # ID of the node/edge this replaced (for corrections)
+
+
+class CastStateVariant(BaseModel):
+    """A named visual state variant for a cast member."""
+    state_tag: str = ""
+    description: str = ""
+    derived_from: str = "base"
+    image_path: Optional[str] = None
+    trigger_frame: Optional[str] = None
+    active_through: Optional[str] = None
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -357,6 +384,9 @@ class CastNode(BaseModel):
     voice_profile_path: Optional[str] = None
     voice_status: Optional[str] = None
 
+    # State variant tracking
+    state_variants: dict[str, CastStateVariant] = Field(default_factory=dict)
+
     provenance: Provenance = Field(default_factory=Provenance)
 
 
@@ -385,6 +415,8 @@ class CastFrameState(BaseModel):
     facing_direction: Optional[str] = None  # "toward_camera", "away", "profile_left"
     spatial_position: Optional[str] = None  # "center_frame", "foreground_left", "background"
     eye_direction: Optional[str] = None     # "downward", "at_other_character", "distant"
+    screen_position: Optional[str] = None       # "frame_left", "frame_center", "frame_right", "frame_left_third", "frame_right_third"
+    looking_at: Optional[str] = None            # cast_id, prop_id, location feature, "camera", or "distance"
 
     # Emotional state at this moment
     emotion: Optional[str] = None           # "contemplative", "fearful", "controlled_fury"
@@ -397,6 +429,9 @@ class CastFrameState(BaseModel):
     # If anything else, clothing_current is the authoritative wardrobe.
     injury: Optional[str] = None            # "wounded_left_arm", "bruised_face", None = uninjured
     hair_state: Optional[str] = None        # "disheveled", "wet", "tied_back" — if changed from identity
+
+    # Active state tag — determines which reference image variant to use
+    active_state_tag: str = "base"
 
     # Props (absolute — what they hold RIGHT NOW)
     props_held: list[str] = Field(default_factory=list)         # prop_ids currently in hand
@@ -483,6 +518,16 @@ class LocationFrameState(BaseModel):
 
 # ─── Location ───────────────────────────────────────────────────────────────
 
+class LocationDirections(BaseModel):
+    """Cardinal direction views from within a location.
+    Only populated for directions used in frames."""
+    north: Optional[str] = None
+    south: Optional[str] = None
+    east: Optional[str] = None
+    west: Optional[str] = None
+    exterior: Optional[str] = None
+
+
 class LocationNode(BaseModel):
     """A location in the story. May have child variants (INT/EXT, sub-areas).
     This is the BASE description — pristine, as first established.
@@ -503,6 +548,9 @@ class LocationNode(BaseModel):
     architecture_keywords: list[str] = Field(default_factory=list)
     flora: Optional[str] = None
     location_type: Optional[str] = None     # from Lucid Lines EntityFields
+
+    # Cardinal direction views
+    directions: LocationDirections = Field(default_factory=LocationDirections)
 
     # Per-scene mood
     mood_per_scene: dict[str, str] = Field(default_factory=dict)
@@ -614,6 +662,16 @@ class FrameEnvironment(BaseModel):
     background_depth: Optional[str] = None  # "courtyard_through_window", "jungle_canopy"
 
 
+class FrameBackground(BaseModel):
+    """Structured background information for a frame."""
+    visible_description: str = ""
+    camera_facing: Optional[str] = None         # "north", "south", "east", "west"
+    background_action: Optional[str] = None     # "Servants clearing dishes in the distance"
+    background_sound: Optional[str] = None      # "Distant market chatter"
+    background_music: Optional[str] = None      # "Faint erhu melody" (diegetic only)
+    depth_layers: list[str] = Field(default_factory=list)
+
+
 class FrameComposition(BaseModel):
     """Camera and composition data for a frame.
     Sourced from Lucid Lines CompositionEngine + ScreenWire formula-to-lens mapping."""
@@ -649,6 +707,10 @@ class FrameNode(BaseModel):
     location_state: Optional[LocationFrameState] = None  # None = pristine location state
     prop_states: list[PropFrameState] = Field(default_factory=list)
 
+    # Time of day — explicit per frame for consistency
+    # Inherited from scene by default, but overridable for time-passage sequences
+    time_of_day: Optional[TimeOfDay] = None
+
     # Dialogue — which dialogue nodes are AUDIBLE during this frame
     # (not 1:1 — a dialogue line may span multiple frames via J/L cuts)
     is_dialogue: bool = False
@@ -659,6 +721,9 @@ class FrameNode(BaseModel):
 
     # Composition
     composition: FrameComposition = Field(default_factory=FrameComposition)
+
+    # Background data (structured, beyond FrameEnvironment)
+    background: FrameBackground = Field(default_factory=FrameBackground)
 
     # Narrative flow
     emotional_arc: Optional[EmotionalArc] = None  # Relative to previous frame

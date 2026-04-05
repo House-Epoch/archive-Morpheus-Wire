@@ -57,6 +57,10 @@ def materialize_cast_profiles(graph: NarrativeGraph, project_dir: Path) -> int:
             "scenesPresent": cast.scenes_present,
             "dialogueLineCount": cast.dialogue_line_count,
             "voiceNotes": cast.voice_notes,
+            "stateVariants": {k: {"stateTag": v.state_tag, "description": v.description,
+                                  "derivedFrom": v.derived_from, "imagePath": v.image_path,
+                                  "triggerFrame": v.trigger_frame}
+                              for k, v in cast.state_variants.items()},
         }
         path = cast_dir / f"{cast_id}.json"
         path.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -81,6 +85,13 @@ def materialize_location_profiles(graph: NarrativeGraph, project_dir: Path) -> i
             "scenesUsed": loc.scenes_used,
             "timeOfDayVariants": loc.time_of_day_variants,
             "moodPerScene": loc.mood_per_scene,
+            "directions": {
+                "north": loc.directions.north,
+                "south": loc.directions.south,
+                "east": loc.directions.east,
+                "west": loc.directions.west,
+                "exterior": loc.directions.exterior,
+            } if loc.directions else {},
         }
         path = loc_dir / f"{loc_id}.json"
         path.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")

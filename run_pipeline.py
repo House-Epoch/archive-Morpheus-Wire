@@ -48,13 +48,13 @@ PIPELINE_LOGS_DIR = LOGS_DIR / "pipeline"
 
 # Phase names for reporting
 PHASE_NAMES = {
-    0: "Scaffold Verification",
-    1: "Narrative (Creative Writing)",
-    2: "Morpheus (Graph Build + Prompt Assembly)",
-    3: "Image Verification + Voice",
-    4: "Composition Verification",
-    5: "Video Verification",
-    6: "Export (ffmpeg)",
+    0: "Project Scaffold",
+    1: "Narrative Writing",
+    2: "Graph Construction",
+    3: "Asset Generation & Verification",
+    4: "Frame Composition",
+    5: "Video Generation",
+    6: "Final Export",
 }
 
 # ---------------------------------------------------------------------------

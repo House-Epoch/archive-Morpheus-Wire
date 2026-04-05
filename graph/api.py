@@ -396,9 +396,15 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
        have the prop held by same cast or transferred?
     2. Cast presence: if cast is SUBJECT in this frame, were they in
        the scene at all?
-    3. Location consistency: is the frame's location_id valid for its scene?
-    4. Temporal coherence: does time_of_day flow logically from prev scene?
-    5. Dialogue speaker: is the dialogue speaker present in the frame?
+    3. Dialogue speaker: is the dialogue speaker present in the frame?
+    4. Bidirectional link consistency: previous_frame_id / next_frame_id
+       must be reciprocal (A.next=B ↔ B.prev=A).
+    5. Continuity chain validation: if continuity_chain is True, same
+       scene_id and location_id as previous frame.
+    6. Sequence index ordering: sequence_index must be monotonically
+       increasing along the chain.
+    7. FOLLOWS edge existence: a FOLLOWS edge must exist between
+       linked frames.
     """
     conflicts: list[ContinuityConflict] = []
     frame = graph.frames.get(frame_id)
@@ -474,6 +480,148 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
                         frame_id=frame_id,
                         severity="critical",
                     ))
+
+    # 4. Bidirectional frame link consistency
+    #    If this frame points backward via previous_frame_id, the previous
+    #    frame's next_frame_id must point back here.  And vice-versa.
+    if frame.previous_frame_id:
+        if prev_frame is None:
+            conflicts.append(ContinuityConflict(
+                conflict_type="broken_link",
+                node_id=frame_id,
+                conflicting_node_id=frame.previous_frame_id,
+                reason=(
+                    f"{frame_id} has previous_frame_id={frame.previous_frame_id} "
+                    f"but that frame does not exist in the graph"
+                ),
+                frame_id=frame_id,
+                severity="error",
+            ))
+        elif prev_frame.next_frame_id != frame_id:
+            conflicts.append(ContinuityConflict(
+                conflict_type="bidirectional_link_mismatch",
+                node_id=frame_id,
+                conflicting_node_id=frame.previous_frame_id,
+                reason=(
+                    f"{frame_id}.previous_frame_id={frame.previous_frame_id} but "
+                    f"{frame.previous_frame_id}.next_frame_id="
+                    f"{prev_frame.next_frame_id} (expected {frame_id})"
+                ),
+                frame_id=frame_id,
+                severity="warning",
+            ))
+
+    if frame.next_frame_id:
+        next_frame = graph.frames.get(frame.next_frame_id)
+        if next_frame is None:
+            conflicts.append(ContinuityConflict(
+                conflict_type="broken_link",
+                node_id=frame_id,
+                conflicting_node_id=frame.next_frame_id,
+                reason=(
+                    f"{frame_id} has next_frame_id={frame.next_frame_id} "
+                    f"but that frame does not exist in the graph"
+                ),
+                frame_id=frame_id,
+                severity="error",
+            ))
+        elif next_frame.previous_frame_id != frame_id:
+            conflicts.append(ContinuityConflict(
+                conflict_type="bidirectional_link_mismatch",
+                node_id=frame_id,
+                conflicting_node_id=frame.next_frame_id,
+                reason=(
+                    f"{frame_id}.next_frame_id={frame.next_frame_id} but "
+                    f"{frame.next_frame_id}.previous_frame_id="
+                    f"{next_frame.previous_frame_id} (expected {frame_id})"
+                ),
+                frame_id=frame_id,
+                severity="warning",
+            ))
+
+    # 5. Continuity chain validation
+    #    If continuity_chain is True, the frame must share the same scene_id
+    #    and location_id as its predecessor.
+    if frame.continuity_chain and prev_frame:
+        if frame.scene_id != prev_frame.scene_id:
+            conflicts.append(ContinuityConflict(
+                conflict_type="continuity_chain_scene_mismatch",
+                node_id=frame_id,
+                conflicting_node_id=frame.previous_frame_id,
+                reason=(
+                    f"{frame_id} has continuity_chain=True but scene_id="
+                    f"{frame.scene_id} differs from previous frame "
+                    f"{frame.previous_frame_id} scene_id={prev_frame.scene_id}"
+                ),
+                frame_id=frame_id,
+                severity="error",
+            ))
+        if frame.location_id != prev_frame.location_id:
+            conflicts.append(ContinuityConflict(
+                conflict_type="continuity_chain_location_mismatch",
+                node_id=frame_id,
+                conflicting_node_id=frame.previous_frame_id,
+                reason=(
+                    f"{frame_id} has continuity_chain=True but location_id="
+                    f"{frame.location_id} differs from previous frame "
+                    f"{frame.previous_frame_id} location_id={prev_frame.location_id}"
+                ),
+                frame_id=frame_id,
+                severity="error",
+            ))
+    elif frame.continuity_chain and not frame.previous_frame_id:
+        conflicts.append(ContinuityConflict(
+            conflict_type="continuity_chain_no_predecessor",
+            node_id=frame_id,
+            conflicting_node_id=None,
+            reason=(
+                f"{frame_id} has continuity_chain=True but no "
+                f"previous_frame_id is set"
+            ),
+            frame_id=frame_id,
+            severity="warning",
+        ))
+
+    # 6. Sequence index ordering
+    #    If this frame has a predecessor, its sequence_index must be strictly
+    #    greater than the predecessor's.
+    if prev_frame:
+        if frame.sequence_index <= prev_frame.sequence_index:
+            conflicts.append(ContinuityConflict(
+                conflict_type="sequence_index_non_monotonic",
+                node_id=frame_id,
+                conflicting_node_id=frame.previous_frame_id,
+                reason=(
+                    f"{frame_id} sequence_index={frame.sequence_index} is not "
+                    f"greater than predecessor {frame.previous_frame_id} "
+                    f"sequence_index={prev_frame.sequence_index}"
+                ),
+                frame_id=frame_id,
+                severity="error",
+            ))
+
+    # 7. FOLLOWS edge existence
+    #    If this frame has a previous_frame_id, there should be a FOLLOWS
+    #    edge from the previous frame to this one.
+    if frame.previous_frame_id:
+        has_follows_edge = any(
+            e.source_id == frame.previous_frame_id
+            and e.target_id == frame_id
+            and e.edge_type == EdgeType.FOLLOWS
+            for e in graph.edges
+        )
+        if not has_follows_edge:
+            conflicts.append(ContinuityConflict(
+                conflict_type="missing_follows_edge",
+                node_id=frame_id,
+                conflicting_node_id=frame.previous_frame_id,
+                reason=(
+                    f"No FOLLOWS edge from {frame.previous_frame_id} → "
+                    f"{frame_id} despite previous_frame_id link"
+                ),
+                frame_id=frame_id,
+                severity="warning",
+            ))
 
     return conflicts
 
