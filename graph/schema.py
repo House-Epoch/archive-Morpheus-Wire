@@ -341,8 +341,8 @@ class CastIdentity(BaseModel):
 
 
 class CastVoice(BaseModel):
-    """Voice profile for TTS.
-    Sourced from ScreenWire voice_director output."""
+    """Voice and delivery profile for generated dialogue.
+    Used as a performance hint for native-audio video generation."""
 
     voice_description: str = ""
     quality_prefix: str = ""
@@ -350,6 +350,7 @@ class CastVoice(BaseModel):
     pitch: Optional[str] = None
     accent: Optional[str] = None
     delivery_style: Optional[str] = None
+    tempo: Optional[str] = None
     emotional_range: Optional[str] = None
     vocal_style: Optional[str] = None       # from Lucid Lines EntityFields
 
@@ -752,9 +753,10 @@ class FrameNode(BaseModel):
 class DialogueNode(BaseModel):
     """A single dialogue line with full performance metadata.
 
-    TEMPORAL SPAN: A dialogue line is an audio event that may span multiple
-    visual frames. The Voice Director generates a continuous audio track per
-    line. The Video Agent cuts visuals underneath it.
+    TEMPORAL SPAN: A dialogue line may span multiple visual frames.
+    The graph tracks where the spoken line begins, remains audible, and
+    becomes the primary on-camera sync frame so prompt assembly can size
+    native-audio video clips correctly.
 
     - start_frame: first frame where this audio is heard (may be a J-cut —
       audio starts before we see the speaker)
@@ -792,7 +794,7 @@ class DialogueNode(BaseModel):
     env_intensity: Optional[str] = None     # whisper, quiet, normal, loud, shouting
     env_atmosphere: list[str] = Field(default_factory=list)  # wind, rain, static
 
-    # Audio generation tracking
+    # Legacy audio tracking / optional derived metadata
     audio_path: Optional[str] = None
     audio_duration_seconds: Optional[float] = None
 

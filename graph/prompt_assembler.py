@@ -13,6 +13,8 @@ layered structure. Both are assembled from structured graph fields.
 from __future__ import annotations
 
 import json
+import math
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -497,19 +499,29 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
     dialogue_nodes = ctx.get("dialogue", [])
     dialogue_text = ""
     dialogue_line_raw = None
-    performance_dir = ""
+    dialogue_line_all = []
+    dialogue_delivery = ""
+    primary_voice_tempo = ""
     duration = 5  # default
 
     if frame.get("is_dialogue") and dialogue_nodes:
         primary = dialogue_nodes[0]  # First dialogue node audible in this frame
-        raw_line = primary.get("raw_line", "")
-        performance_dir = primary.get("performance_direction", "")
+        speaker_voice = _get_cast_voice_profile(ctx["cast"], primary.get("cast_id", ""))
+        dialogue_line_all = [
+            n.get("raw_line", "").strip()
+            for n in dialogue_nodes
+            if n.get("raw_line", "").strip()
+        ]
+        combined_line = " ".join(dialogue_line_all).strip()
 
-        if raw_line:
-            dialogue_line_raw = raw_line
-            dialogue_text = f'Speaking: "{raw_line}"'
-            if performance_dir:
-                dialogue_text += f" ({performance_dir})"
+        if combined_line:
+            dialogue_line_raw = combined_line
+            dialogue_text = f'Speaking: "{combined_line}"'
+
+        dialogue_delivery, primary_voice_tempo = _build_dialogue_delivery(
+            primary,
+            speaker_voice,
+        )
 
     # ── Audio section — always build for grok-video
     audio_section = ""
@@ -531,22 +543,33 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
     # Dialogue frames: dialogue text leads the AUDIO section
     if dialogue_text:
         env_audio = ", ".join(audio_layers) if audio_layers else ""
-        audio_section = f"AUDIO: {dialogue_text}"
+        audio_parts = [f"AUDIO: {dialogue_text}"]
+        if dialogue_delivery:
+            audio_parts.append(f"Voice delivery: {dialogue_delivery}")
         if env_audio:
-            audio_section += f". {env_audio}"
+            audio_parts.append(f"Ambient audio: {env_audio}")
+        audio_section = ". ".join(audio_parts)
     elif audio_layers:
         audio_section = "AUDIO: " + ", ".join(audio_layers)
 
-    # ── Duration: prefer Morpheus-authored, fall back to formula heuristics
-    morpheus_duration = frame.get("suggested_duration")
-    if morpheus_duration and 3 <= morpheus_duration <= 15:
-        duration = morpheus_duration
+    # ── Duration: dialogue length estimation → Morpheus-authored → formula heuristics
+    # grok-video generates audio natively — duration must fit the dialogue
+    if frame.get("is_dialogue") and dialogue_line_all:
+        duration = _estimate_dialogue_duration(
+            dialogue_line_all,
+            tempo=primary_voice_tempo,
+            env_intensity=dialogue_nodes[0].get("env_intensity", ""),
+        )
     else:
-        duration_map = {
-            "F07": 8, "F08": 4, "F18": 8, "F10": 5, "F12": 10, "F17": 10,
-            "F01": 5, "F04": 5, "F05": 5, "F11": 4, "F03": 6,
-        }
-        duration = duration_map.get(tag, 5)
+        morpheus_duration = frame.get("suggested_duration")
+        if morpheus_duration and 3 <= morpheus_duration <= 15:
+            duration = morpheus_duration
+        else:
+            duration_map = {
+                "F07": 8, "F08": 4, "F18": 8, "F10": 5, "F12": 10, "F17": 10,
+                "F01": 5, "F04": 5, "F05": 5, "F11": 4, "F03": 6,
+            }
+            duration = duration_map.get(tag, 5)
 
     # ── Assemble
     parts = [style_prefix.strip()]
@@ -558,8 +581,6 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
         parts.append(camera_section)
     if perf_section:
         parts.append(perf_section)
-    if dialogue_text:
-        parts.append(dialogue_text)
     if blocking_section:
         parts.append(blocking_section)
     if beat_section:
@@ -576,8 +597,10 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str) -> dict:
         "prompt": full_prompt,
         "duration": duration,
         "target_api": "grok-video",
-        "input_image_path": frame.get("composed_image_path", f"frames/composed/{frame_id}_gen.png"),
+        "input_image_path": frame.get("composed_image_path") or f"frames/composed/{frame_id}_gen.png",
         "dialogue_line": dialogue_line_raw,
+        "voice_delivery": dialogue_delivery,
+        "voice_tempo": primary_voice_tempo,
         "action_summary": action_summary,
         "formula_tag": tag,
         "shot_type": shot_type,
@@ -729,10 +752,11 @@ def resolve_ref_images(graph: NarrativeGraph, frame_id: str) -> list[str]:
 
     refs = []
 
-    # 0. Scene storyboard reference (if frame has a scene)
+    # 0. Scene storyboard reference (only include if file exists on disk)
     if frame.scene_id:
-        storyboard_path = f"frames/storyboards/{frame.scene_id}_storyboard.png"
-        refs.append(storyboard_path)
+        storyboard_path = Path(f"frames/storyboards/{frame.scene_id}_storyboard.png")
+        if storyboard_path.exists():
+            refs.append(str(storyboard_path))
 
     # 1. Continuity chain: previous composed frame FIRST
     if frame.continuity_chain and frame.previous_frame_id:
@@ -1020,3 +1044,158 @@ def _get_cast_appearance(cast_list: list[dict], cast_state: dict) -> str:
                 parts.append(f"wearing {', '.join(clothing[:2])}")
             return ", ".join(parts)
     return ""
+
+
+def _get_cast_voice_profile(cast_list: list[dict], cast_id: str) -> dict:
+    """Return structured voice metadata plus prose voice notes for a cast member."""
+    for c in cast_list:
+        if c.get("cast_id") == cast_id:
+            voice = c.get("voice") or {}
+            return {
+                "voice_description": voice.get("voice_description", ""),
+                "tone": voice.get("tone", ""),
+                "pitch": voice.get("pitch", ""),
+                "accent": voice.get("accent", ""),
+                "delivery_style": voice.get("delivery_style", ""),
+                "tempo": voice.get("tempo", ""),
+                "emotional_range": voice.get("emotional_range", ""),
+                "vocal_style": voice.get("vocal_style", ""),
+                "voice_notes": c.get("voice_notes", ""),
+            }
+    return {}
+
+
+def _build_dialogue_delivery(dialogue_node: dict, speaker_voice: dict) -> tuple[str, str]:
+    """Compose a concise delivery string for native-audio video generation."""
+    performance_direction = (dialogue_node.get("performance_direction") or "").strip()
+    delivery_style = (
+        speaker_voice.get("delivery_style")
+        or speaker_voice.get("vocal_style")
+        or _summarize_voice_notes(speaker_voice.get("voice_notes", ""))
+    )
+    tone = (speaker_voice.get("tone") or "").strip()
+    pitch = (speaker_voice.get("pitch") or "").strip()
+    accent = (speaker_voice.get("accent") or "").strip()
+    env_intensity = (dialogue_node.get("env_intensity") or "").strip()
+    env_distance = (dialogue_node.get("env_distance") or "").strip()
+    tempo = (
+        speaker_voice.get("tempo")
+        or _infer_voice_tempo(
+            performance_direction,
+            delivery_style,
+            speaker_voice.get("voice_notes", ""),
+            env_intensity,
+        )
+    ).strip()
+
+    parts: list[str] = []
+    for value in (
+        performance_direction,
+        delivery_style,
+        tone,
+        pitch,
+        accent,
+        f"{tempo} tempo" if tempo else "",
+        f"{env_intensity} projection" if env_intensity else "",
+        f"{env_distance} distance" if env_distance else "",
+    ):
+        cleaned = _normalize_ws(value)
+        if cleaned and not _delivery_fragment_redundant(cleaned, parts):
+            parts.append(cleaned)
+    return ", ".join(parts), tempo
+
+
+def _summarize_voice_notes(voice_notes: str) -> str:
+    """Trim freeform voice notes into a short prompt-safe phrase."""
+    cleaned = _normalize_ws(voice_notes)
+    if not cleaned:
+        return ""
+    first_clause = re.split(r"[.;:\n]+", cleaned, maxsplit=1)[0].strip()
+    words = first_clause.split()
+    if len(words) > 12:
+        first_clause = " ".join(words[:12])
+    return first_clause
+
+
+def _infer_voice_tempo(*signals: str) -> str:
+    """Infer broad tempo buckets from performance and voice hints."""
+    combined = " ".join(_normalize_ws(signal).lower() for signal in signals if signal)
+    if not combined:
+        return "measured"
+    if any(token in combined for token in ("rapid", "fast", "hurried", "urgent", "breathless", "rushed", "clipped", "shouting", "shout", "yelling", "energetic")):
+        return "fast"
+    if any(token in combined for token in ("slow", "measured", "deliberate", "careful", "whisper", "quiet", "soft")):
+        return "slow"
+    return "measured"
+
+
+def _estimate_dialogue_duration(lines: list[str], tempo: str = "", env_intensity: str = "") -> int:
+    """Estimate clip duration for native-audio video generation."""
+    cleaned_lines = [_normalize_ws(line) for line in lines if _normalize_ws(line)]
+    if not cleaned_lines:
+        return 5
+
+    combined = " ".join(cleaned_lines)
+    if _count_sentences(combined) > 1:
+        return 15
+
+    units = max(_count_dialogue_units(combined), 1)
+    tempo_lower = (tempo or "").lower()
+    env_lower = (env_intensity or "").lower()
+    units_per_second = 2.6
+
+    if "fast" in tempo_lower:
+        units_per_second = 3.4
+    elif any(token in tempo_lower for token in ("slow", "measured", "deliberate")):
+        units_per_second = 2.0
+
+    if any(token in env_lower for token in ("whisper", "quiet", "soft")):
+        units_per_second = min(units_per_second, 2.2)
+    elif any(token in env_lower for token in ("loud", "shouting", "shout", "yelling")):
+        units_per_second = max(units_per_second, 3.0)
+
+    return max(4, min(15, math.ceil(units / units_per_second) + 2))
+
+
+def _count_sentences(text: str) -> int:
+    """Count sentence-like segments in dialogue text."""
+    segments = [segment for segment in re.split(r"[.!?。！？]+", _normalize_ws(text)) if segment.strip()]
+    return len(segments)
+
+
+def _count_dialogue_units(text: str) -> int:
+    """Estimate spoken units across alphabetic and CJK dialogue."""
+    cleaned = _normalize_ws(text)
+    if not cleaned:
+        return 0
+    word_count = len(re.findall(r"\b[\w']+\b", cleaned))
+    cjk_count = len(re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", cleaned))
+    return word_count + math.ceil(cjk_count / 2)
+
+
+def _normalize_ws(text: str) -> str:
+    """Collapse repeated whitespace for prompt-safe fragments."""
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def _delivery_fragment_redundant(candidate: str, existing_parts: list[str]) -> bool:
+    """Skip delivery fragments that substantially repeat existing phrasing."""
+    candidate_lower = candidate.lower()
+    candidate_words = {
+        word for word in re.findall(r"[a-z']+", candidate_lower)
+        if len(word) > 2
+    }
+    for existing in existing_parts:
+        existing_lower = existing.lower()
+        if candidate_lower in existing_lower or existing_lower in candidate_lower:
+            return True
+        existing_words = {
+            word for word in re.findall(r"[a-z']+", existing_lower)
+            if len(word) > 2
+        }
+        if candidate_words and existing_words:
+            overlap = candidate_words & existing_words
+            overlap_ratio = len(overlap) / min(len(candidate_words), len(existing_words))
+            if len(overlap) >= 2 and overlap_ratio >= 0.5:
+                return True
+    return False

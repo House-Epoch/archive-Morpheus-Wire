@@ -71,10 +71,8 @@ class GraphStore:
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(g.model_dump_json(indent=2))
-            # On Windows, need to remove target first if it exists
-            if self.graph_path.exists():
-                self.graph_path.unlink()
-            Path(tmp_path).rename(self.graph_path)
+            # Atomic replace — safe on both Windows and POSIX
+            os.replace(tmp_path, str(self.graph_path))
         except Exception:
             # Clean up temp file on failure
             try:

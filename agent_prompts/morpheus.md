@@ -694,7 +694,7 @@ Also set `emotional_arc` (rising/falling/peak/static/release) and `visual_flow_e
 3. Does the camera move? Camera motion needs time — a slow crane needs 6-8s minimum.
 4. Set duration to the minimum needed. Don't pad. Don't rush.
 
-**Dialogue frames:** If a dialogue line has audio, the video agent uses audio duration. But you still set `suggested_duration` as a fallback and pacing guide. For dialogue frames, set duration to roughly match expected spoken length (estimate ~3 words/second).
+**Dialogue frames:** grok-video generates audio natively — there are no separate audio files. Set `suggested_duration` to fit the dialogue: estimate ~3 words/second at normal delivery tempo. If the line is over 1 sentence or 12+ words, use 15 seconds (max) to guarantee the full dialogue is captured without cutoff. Factor in delivery tempo from performance directions — slow/measured delivery needs more time, rapid/urgent needs less.
 
 **Action Summary Rules (action_summary, string):**
 
