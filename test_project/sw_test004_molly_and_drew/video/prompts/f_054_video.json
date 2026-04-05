@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_054",
+  "scene_id": "scene_03",
+  "sequence_index": 54,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: gray bedroom, blinds. Camera: static. Drew grabs his phone, texts Molly, tries FaceTime twice with no answer — his grip tightens, knuckles whitening. Drew grabs_phone_texts_tries_facetime_no_answer_grip_tightens, expression showing rising_desperation (0.75), sitting, eyes at_phone_screen Building tension.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew grabs his phone, texts Molly, tries FaceTime twice with no answer — his grip tightens, knuckles whitening",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,15 @@
+{
+  "frame_id": "f_013",
+  "prompt": "同一场景，保持环境光线一致。黄昏暮色，Mei's private chamber at Lu Xian. Polished mahogany surfaces catching lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low dark wood writing table, worn smooth. Carved vanity with hidden compartment. Mahogany Go table with lotus-stem leg carvings at room center.。Sandalwood and jasmine. Warm amber lantern light. Rich textures — silk, lacquered wood, bamboo mats. Intimate, refined, controlled.。Mei正在kneels at table, reflected in polished surface, staring at lone stone，表情calm before the storm, tremor of fear beneath。Lin正在closing shop, lantern flickering to life — does not look up，表情unaware, content。前景：Mei's reflection in polished table。中景：Go board with single stone, coin pouch beside。远景：terrace doors to night sky, Lin's lantern flickering below in flower shop。silk_curtains_lifting_and_falling。fading_daylight_through_terrace_plus_lantern_below的柔和的warm_amber_to_deep_blue光从身后照射，long_pull_back_shadows。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "frames/composed/f_012_gen.png",
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_002_lin_ref.png",
+    "locations/primary/loc_003_chamber.png",
+    "props/generated/prop_007_lantern_lin.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_013_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

@@ -1,0 +1,19 @@
+{
+  "locationId": "loc_012_hotel_room",
+  "name": "Lyra's Hotel Room",
+  "description": "Modest room. Single bed, stark white walls, small lamp. Functional. Empty. No personal items, no warmth, no sense of home.",
+  "atmosphere": "Sterile, cold, empty. A temporary cage for a stranger in a strange land.",
+  "narrativePurpose": "Visual embodiment of Lyra's isolation — the barrenness that motivates Petey's overnight work",
+  "scenesUsed": [
+    "scene_02",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "day",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "functional, empty",
+    "scene_03": "stark contrast to warmth of the evening — Lyra's aloneness"
+  }
+}

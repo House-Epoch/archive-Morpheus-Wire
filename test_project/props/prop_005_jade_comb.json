@@ -1,0 +1,13 @@
+{
+  "propId": "prop_005_jade_comb",
+  "name": "Jade Comb",
+  "description": "A jade comb anchoring Mei's hair coil, catching lamplight with green translucence.",
+  "narrativeSignificance": "Part of Mei's formal appearance. Dislodged when hair falls in Scene 2. Absent in Scene 3.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_mei"
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_059",
+  "prompt": "清晨，Soft light through frosted windows. Glass cases of jewelry catch and scatter light. Wedding dresses hang in rows like a forest of white and ivory. Bell over door jingles. Large mirrors multiply reflections.。Warm, soft, romantic — frosted light diffusing through white fabrics。Molly正在carries_dress_to_racks_passes_bride_flash_of_longing，表情wistful_longing，目光at_bride_in_mirror。前景：Molly carrying dress on hanger。中景：bride posing at full-length mirror。远景：rows of white dresses, fluorescent ceiling。overhead_fluorescents的散射的bright_fluorescent_white光环境光均匀照射，flat_even_lighting_mirror_reflections。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Dynamic action, motion energy. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_005_white_room.png",
+    "props/generated/prop_010_wedding_dress.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_059_gen.png",
+  "formula_tag": "F10",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

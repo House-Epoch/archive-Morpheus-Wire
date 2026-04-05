@@ -1,0 +1,13 @@
+{
+  "propId": "prop_003_bouquet",
+  "name": "Wild Bouquet",
+  "description": "Hand-picked wildflower bouquet with uneven stems and riot of colors. Clearly not from a florist — gathered with love and no expertise.",
+  "narrativeSignificance": "Drew's romantic gesture — imperfect and perfect",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "castId": "cast_003_greg",
+  "name": "Greg",
+  "physicalDescription": "Solid man in his mid-50s, graying brown hair, weathered face showing years of worry. Carries himself with paternal authority that crumbles under emotional pressure.",
+  "personality": "Protective, fearful, controlling",
+  "role": "antagonist",
+  "arcSummary": "Worried authority to cold ultimatum — driven by genuine fear for his daughter's future, not cruelty",
+  "relationships": [
+    {
+      "target": "cast_002_molly",
+      "type": "kinship",
+      "description": "Father — fiercely protective"
+    },
+    {
+      "target": "cast_004_julie",
+      "type": "kinship",
+      "description": "Wife — challenged by her defense of Molly"
+    }
+  ],
+  "wardrobe": "Plain t-shirt and pajama pants. Reading glasses perched on nose or removed during argument. Barefoot.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Deep, measured when calm. Escalates to sharp, jabbing delivery when arguing. Cracks into raw vulnerability when fear surfaces. Quiet devastation at the end."
+}

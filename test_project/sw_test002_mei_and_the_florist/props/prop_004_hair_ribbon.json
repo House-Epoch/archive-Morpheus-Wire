@@ -1,0 +1,13 @@
+{
+  "propId": "prop_004_hair_ribbon",
+  "name": "Hair Ribbon",
+  "description": "Silk ribbon binding Mei's hair arrangement with jade combs. When pulled loose, her hair cascades free.",
+  "narrativeSignificance": "Symbol of captivity. Left behind on the floor — she leaves it with her old life.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_mei"
+  ]
+}

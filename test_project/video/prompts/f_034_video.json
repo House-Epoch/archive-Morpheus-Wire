@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_034",
+  "scene_id": "scene_02",
+  "sequence_index": 34,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, lamplight_flickering_silk_screen_shadow_shifting Background: silk screen, flickering shadow. Camera: static_hold. Mei shoulders drop, chin dips, nameless sound escapes, grips table edge, knuckles white, arms tremble, expression showing composure breaking \u00e2\u20ac\u201d not shattering but folding, like paper crane unfolding to flat. Terror and joy of freedom., kneeling Resolution settling. AUDIO: lamplight_flickering_silk_screen_shadow_shifting",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_034_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static_hold"
+}

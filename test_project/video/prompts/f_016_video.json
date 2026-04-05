@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_016",
+  "scene_id": "scene_02",
+  "sequence_index": 16,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, floorboard_creak Background: lit chamber interior beyond. Camera: static. Min Zhu ducks through doorway, surveys room, eyes land on Go board, genuine smile, expression showing amused confidence, pleasantly surprised Building tension. AUDIO: Speaking: \"You play Go?\". AUDIO: floorboard_creak",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_016_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "static"
+}

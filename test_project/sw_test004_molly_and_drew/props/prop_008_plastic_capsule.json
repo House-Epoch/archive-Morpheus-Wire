@@ -1,0 +1,12 @@
+{
+  "propId": "prop_008_plastic_capsule",
+  "name": "Plastic Capsule",
+  "description": "Cheap plastic capsule from the claw machine that contained the ring. Drew holds it up before popping it open.",
+  "narrativeSignificance": "Container for the ring — the reveal moment",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_009",
+  "scene_id": "scene_01",
+  "sequence_index": 9,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting dust_motes_in_golden_light drifting in the air Background: arched windows with fading golden light. Camera: static. Petey reaches up and clicks off the TV, stands in weighted silence, then folds indigo broadcloth with careful reverent hands, placing it back on its bolt as if tucking it in for the night. Petey turns_off_tv_folds_broadcloth_with_reverence, expression showing contemplative_quiet (0.4), eyes at_tv_then_fabric Release, exhale.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Petey reaches up and clicks off the TV, stands in weighted silence, then folds indigo broadcloth with careful reverent hands, placing it back on its bolt as if tucking it in for the night",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

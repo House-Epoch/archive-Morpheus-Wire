@@ -1,0 +1,17 @@
+{
+  "locationId": "loc_005_dirt_road",
+  "name": "The Dirt Road Between",
+  "description": "A narrow, empty street of packed dirt between buildings. Paper lanterns strung between buildings cast pools of warm orange light separated by stretches of blue dark. Evening dust hangs in the air.",
+  "atmosphere": "Cool evening air carrying cooking fires and temple incense. Pools of lantern light like heartbeats. Urgency, freedom, pursuit.",
+  "narrativePurpose": "The threshold — the space between Mei's old life and her new one",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "evening",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_03": "kinetic, urgent, liberating — barefoot running through light and shadow"
+  }
+}

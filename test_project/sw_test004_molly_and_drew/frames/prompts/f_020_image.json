@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_020",
+  "prompt": "同一场景，保持环境光线一致。午后斜阳，Soft light through frosted windows. Glass cases of jewelry catch and scatter light. Wedding dresses hang in rows like a forest of white and ivory. Bell over door jingles. Large mirrors multiply reflections.。Warm, soft, romantic — frosted light diffusing through white fabrics。Drew正在steps_closer_voice_drops_to_reverence_tells_her_shes_perfect，表情reverent_adoration，目光at_molly。Molly正在takes_flowers_buries_face_inhaling_emerges_shining_giggles_teases_drew，表情overflowing_joy，目光at_drew。前景：Molly's face in flowers，wildflower colors on cheeks。中景：Drew stepping closer。远景：white dress forest soft-focused。frosted_windows_warming的柔和的warm_frosted_golden光环境光均匀照射，soft_glow_on_faces。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Two-shot, relationship staging. 皮肤毛孔与细纹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_005_white_room.png",
+    "props/generated/prop_003_bouquet.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_020_gen.png",
+  "formula_tag": "F02",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

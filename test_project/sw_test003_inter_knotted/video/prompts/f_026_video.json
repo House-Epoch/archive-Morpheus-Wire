@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_026",
+  "scene_id": "scene_02",
+  "sequence_index": 26,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: stark white walls, small lamp. Camera: push_into_detail. Lyra opens a package on the stark hotel bed — credit card, phone, handwritten note — her ears flatten then rise reading the press conference directive, then she looks down at her rumpled stained outfit. Lyra opens_package_reads_note_ears_flatten_rise_looks_at_outfit, expression showing mixed_determination_and_worry (0.5), sitting, eyes at_note Held breath.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Lyra opens a package on the stark hotel bed — credit card, phone, handwritten note — her ears flatten then rise reading the press conference directive, then she looks down at her rumpled stained outfit",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

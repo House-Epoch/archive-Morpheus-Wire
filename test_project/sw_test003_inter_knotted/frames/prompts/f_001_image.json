@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_001",
+  "prompt": "，Remote radio observatory nestled at the base of primeval mountains in Hokkaidō. Cavernous control room with banks of equipment, green phosphorescent oscilloscope displays, recycled air thick with ozone and old paper scent.。Isolated, dim, humming with electronics. Green glow from oscilloscopes casting the only light. Storm raging outside, rain hammering reinforced windows.。Dr. Watanabe正在implied_inside_observatory，表情obsessive_dedication。前景：rain-streaked window。中景：antenna array field。远景：primeval mountain landscape in lightning flash。空气中rain_droplets_on_glass在光线中漂浮。antenna_pulsing。oscilloscope_displays_and_lightning的摇曳的cool_blue_green光环境光均匀照射，harsh_intermittent_lightning_flashes。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 金属氧化痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_001_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

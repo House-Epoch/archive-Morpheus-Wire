@@ -1,0 +1,16 @@
+{
+  "castId": "cast_007_sushi_chef",
+  "name": "Sushi Chef",
+  "physicalDescription": "50s Japanese man, silver hair, stern weathered face that cracks into a warm grin, stocky build with strong precise hands, pristine white chef uniform",
+  "personality": "Stern, passionate, warm",
+  "role": "supporting",
+  "arcSummary": "Stern authority -> Delighted by Lyra's enthusiasm",
+  "relationships": [],
+  "wardrobe": "Pristine white sushi chef uniform with traditional headband — the mark of a dedicated craftsman",
+  "firstAppearance": "scene_03",
+  "scenesPresent": [
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Initially stern, cracks into warmth; passionate about craft"
+}

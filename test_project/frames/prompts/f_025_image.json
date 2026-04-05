@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_025",
+  "prompt": "同一场景，保持环境光线一致。夜色深沉，Mei's private chamber at Lu Xian. Polished mahogany surfaces catching lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low dark wood writing table, worn smooth. Carved vanity with hidden compartment. Mahogany Go table with lotus-stem leg carvings at room center.。Sandalwood and jasmine. Warm amber lantern light. Rich textures — silk, lacquered wood, bamboo mats. Intimate, refined, controlled.。Mei正在leans over Min Zhu's shoulder, pours tea in thin amber stream close to his ear，表情controlled seduction — intimate precision。Min Zhu正在watches Mei approach from behind, stone still in fingers，表情arrested attention — stone poised, brow furrowing。前景：tea cup, thin amber stream of tea。中景：Min Zhu's perspective looking up at Mei。远景：Mei backlit by lamplight, blue kimono catching gold。tea_pouring_thin_stream。lamps_behind_mei_silhouette的摇曳的warm_gold光从身后照射，mei_backlit_above_min_zhu。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Fujifilm Eterna 500T. Over-shoulder dialogue. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_003_min_zhu_ref.png",
+    "locations/primary/loc_003_chamber.png",
+    "props/generated/prop_006_tea_service.png",
+    "props/generated/prop_004_blue_ribbon.png",
+    "props/generated/prop_005_jade_comb.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_025_gen.png",
+  "formula_tag": "F05",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

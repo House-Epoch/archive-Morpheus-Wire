@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_038",
+  "scene_id": "scene_03",
+  "sequence_index": 38,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, flame_steady. damp_earth_scent drifting in the air Background: shop interior in soft shadow. Camera: static. Lin sits at worktable, picks up letter, holds to lantern light, expression showing curious, gentle \u00e2\u20ac\u201d does not know what to expect, sitting Building tension. AUDIO: flame_steady",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_038_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

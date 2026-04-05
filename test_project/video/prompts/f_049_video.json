@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_049",
+  "scene_id": "scene_03",
+  "sequence_index": 49,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, KNOCK_vibration Background: darkness. Camera: slow_push. Mei raises fist, three knocks \u00e2\u20ac\u201d each sharp, deliberate, final, knuckles white, expression showing deliberate finality \u00e2\u20ac\u201d every knock carries the weight of decision The moment everything changes. AUDIO: KNOCK_vibration",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_049_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

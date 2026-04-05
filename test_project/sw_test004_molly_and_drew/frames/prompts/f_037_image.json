@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_037",
+  "prompt": "同一场景，保持环境光线一致。午后斜阳，Backyard in blue moonlight wash. Grass, fence, shed with ladder leaning against it. Second-story window visible above.。Blue moonlight, romantic, quiet — Romeo and Juliet staging。Drew正在holds_up_turkey_sandwich_spots_ladder_celebrates_christmas，表情tender_vulnerability，目光at_molly_above。Molly正在laughs_beckons_drew_up_invites_him，表情playful_affection，目光at_drew_below。前景：turkey sandwich held up in moonlight。中景：Drew looking up, Molly leaning out。远景：house wall, moon overhead, ladder against siding。crickets。moon_above_warm_bedroom_light_from_window的柔和的cool_blue_moonlight_warm_window_spill光从头顶照射，blue_on_drew_warm_on_molly。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Over-shoulder dialogue. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_013_molly_backyard.png",
+    "props/generated/prop_007_turkey_sandwich.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_037_gen.png",
+  "formula_tag": "F05",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

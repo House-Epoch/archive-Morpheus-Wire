@@ -1,0 +1,511 @@
+{
+  "total": 72,
+  "generated": 71,
+  "skipped": 0,
+  "failed": 1,
+  "results": [
+    {
+      "frame_id": "f_001",
+      "sequence_index": 1,
+      "status": "ok",
+      "path": "video/clips/001_f_001.mp4",
+      "duration": 6
+    },
+    {
+      "frame_id": "f_002",
+      "sequence_index": 2,
+      "status": "ok",
+      "path": "video/clips/002_f_002.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_003",
+      "sequence_index": 3,
+      "status": "ok",
+      "path": "video/clips/003_f_003.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_004",
+      "sequence_index": 4,
+      "status": "ok",
+      "path": "video/clips/004_f_004.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_005",
+      "sequence_index": 5,
+      "status": "ok",
+      "path": "video/clips/005_f_005.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_006",
+      "sequence_index": 6,
+      "status": "ok",
+      "path": "video/clips/006_f_006.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_007",
+      "sequence_index": 7,
+      "status": "ok",
+      "path": "video/clips/007_f_007.mp4",
+      "duration": 12
+    },
+    {
+      "frame_id": "f_008",
+      "sequence_index": 8,
+      "status": "ok",
+      "path": "video/clips/008_f_008.mp4",
+      "duration": 4
+    },
+    {
+      "frame_id": "f_009",
+      "sequence_index": 9,
+      "status": "ok",
+      "path": "video/clips/009_f_009.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_010",
+      "sequence_index": 10,
+      "status": "ok",
+      "path": "video/clips/010_f_010.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_011",
+      "sequence_index": 11,
+      "status": "ok",
+      "path": "video/clips/011_f_011.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_012",
+      "sequence_index": 12,
+      "status": "ok",
+      "path": "video/clips/012_f_012.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_013",
+      "sequence_index": 13,
+      "status": "ok",
+      "path": "video/clips/013_f_013.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_014",
+      "sequence_index": 14,
+      "status": "ok",
+      "path": "video/clips/014_f_014.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_015",
+      "sequence_index": 15,
+      "status": "ok",
+      "path": "video/clips/015_f_015.mp4",
+      "duration": 12
+    },
+    {
+      "frame_id": "f_016",
+      "sequence_index": 16,
+      "status": "ok",
+      "path": "video/clips/016_f_016.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_017",
+      "sequence_index": 17,
+      "status": "ok",
+      "path": "video/clips/017_f_017.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_018",
+      "sequence_index": 18,
+      "status": "ok",
+      "path": "video/clips/018_f_018.mp4",
+      "duration": 12
+    },
+    {
+      "frame_id": "f_019",
+      "sequence_index": 19,
+      "status": "ok",
+      "path": "video/clips/019_f_019.mp4",
+      "duration": 12
+    },
+    {
+      "frame_id": "f_020",
+      "sequence_index": 20,
+      "status": "ok",
+      "path": "video/clips/020_f_020.mp4",
+      "duration": 15
+    },
+    {
+      "frame_id": "f_021",
+      "sequence_index": 21,
+      "status": "ok",
+      "path": "video/clips/021_f_021.mp4",
+      "duration": 6
+    },
+    {
+      "frame_id": "f_022",
+      "sequence_index": 22,
+      "status": "ok",
+      "path": "video/clips/022_f_022.mp4",
+      "duration": 4
+    },
+    {
+      "frame_id": "f_023",
+      "sequence_index": 23,
+      "status": "ok",
+      "path": "video/clips/023_f_023.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_024",
+      "sequence_index": 24,
+      "status": "ok",
+      "path": "video/clips/024_f_024.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_025",
+      "sequence_index": 25,
+      "status": "ok",
+      "path": "video/clips/025_f_025.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_026",
+      "sequence_index": 26,
+      "status": "ok",
+      "path": "video/clips/026_f_026.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_027",
+      "sequence_index": 27,
+      "status": "ok",
+      "path": "video/clips/027_f_027.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_028",
+      "sequence_index": 28,
+      "status": "ok",
+      "path": "video/clips/028_f_028.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_029",
+      "sequence_index": 29,
+      "status": "ok",
+      "path": "video/clips/029_f_029.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_030",
+      "sequence_index": 30,
+      "status": "ok",
+      "path": "video/clips/030_f_030.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_031",
+      "sequence_index": 31,
+      "status": "ok",
+      "path": "video/clips/031_f_031.mp4",
+      "duration": 6
+    },
+    {
+      "frame_id": "f_032",
+      "sequence_index": 32,
+      "status": "ok",
+      "path": "video/clips/032_f_032.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_033",
+      "sequence_index": 33,
+      "status": "ok",
+      "path": "video/clips/033_f_033.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_034",
+      "sequence_index": 34,
+      "status": "ok",
+      "path": "video/clips/034_f_034.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_035",
+      "sequence_index": 35,
+      "status": "ok",
+      "path": "video/clips/035_f_035.mp4",
+      "duration": 7
+    },
+    {
+      "frame_id": "f_036",
+      "sequence_index": 36,
+      "status": "ok",
+      "path": "video/clips/036_f_036.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_037",
+      "sequence_index": 37,
+      "status": "ok",
+      "path": "video/clips/037_f_037.mp4",
+      "duration": 12
+    },
+    {
+      "frame_id": "f_038",
+      "sequence_index": 38,
+      "status": "ok",
+      "path": "video/clips/038_f_038.mp4",
+      "duration": 6
+    },
+    {
+      "frame_id": "f_039",
+      "sequence_index": 39,
+      "status": "ok",
+      "path": "video/clips/039_f_039.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_040",
+      "sequence_index": 40,
+      "status": "ok",
+      "path": "video/clips/040_f_040.mp4",
+      "duration": 6
+    },
+    {
+      "frame_id": "f_041",
+      "sequence_index": 41,
+      "status": "ok",
+      "path": "video/clips/041_f_041.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_042",
+      "sequence_index": 42,
+      "status": "ok",
+      "path": "video/clips/042_f_042.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_043",
+      "sequence_index": 43,
+      "status": "failed",
+      "error": "Server error '502 Bad Gateway' for url 'http://localhost:8000/internal/generate-video'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502"
+    },
+    {
+      "frame_id": "f_044",
+      "sequence_index": 44,
+      "status": "ok",
+      "path": "video/clips/044_f_044.mp4",
+      "duration": 6
+    },
+    {
+      "frame_id": "f_045",
+      "sequence_index": 45,
+      "status": "ok",
+      "path": "video/clips/045_f_045.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_046",
+      "sequence_index": 46,
+      "status": "ok",
+      "path": "video/clips/046_f_046.mp4",
+      "duration": 12
+    },
+    {
+      "frame_id": "f_047",
+      "sequence_index": 47,
+      "status": "ok",
+      "path": "video/clips/047_f_047.mp4",
+      "duration": 7
+    },
+    {
+      "frame_id": "f_048",
+      "sequence_index": 48,
+      "status": "ok",
+      "path": "video/clips/048_f_048.mp4",
+      "duration": 12
+    },
+    {
+      "frame_id": "f_049",
+      "sequence_index": 49,
+      "status": "ok",
+      "path": "video/clips/049_f_049.mp4",
+      "duration": 15
+    },
+    {
+      "frame_id": "f_050",
+      "sequence_index": 50,
+      "status": "ok",
+      "path": "video/clips/050_f_050.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_051",
+      "sequence_index": 51,
+      "status": "ok",
+      "path": "video/clips/051_f_051.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_052",
+      "sequence_index": 52,
+      "status": "ok",
+      "path": "video/clips/052_f_052.mp4",
+      "duration": 15
+    },
+    {
+      "frame_id": "f_053",
+      "sequence_index": 53,
+      "status": "ok",
+      "path": "video/clips/053_f_053.mp4",
+      "duration": 6
+    },
+    {
+      "frame_id": "f_054",
+      "sequence_index": 54,
+      "status": "ok",
+      "path": "video/clips/054_f_054.mp4",
+      "duration": 7
+    },
+    {
+      "frame_id": "f_055",
+      "sequence_index": 55,
+      "status": "ok",
+      "path": "video/clips/055_f_055.mp4",
+      "duration": 4
+    },
+    {
+      "frame_id": "f_056",
+      "sequence_index": 56,
+      "status": "ok",
+      "path": "video/clips/056_f_056.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_057",
+      "sequence_index": 57,
+      "status": "ok",
+      "path": "video/clips/057_f_057.mp4",
+      "duration": 6
+    },
+    {
+      "frame_id": "f_058",
+      "sequence_index": 58,
+      "status": "ok",
+      "path": "video/clips/058_f_058.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_059",
+      "sequence_index": 59,
+      "status": "ok",
+      "path": "video/clips/059_f_059.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_060",
+      "sequence_index": 60,
+      "status": "ok",
+      "path": "video/clips/060_f_060.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_061",
+      "sequence_index": 61,
+      "status": "ok",
+      "path": "video/clips/061_f_061.mp4",
+      "duration": 7
+    },
+    {
+      "frame_id": "f_062",
+      "sequence_index": 62,
+      "status": "ok",
+      "path": "video/clips/062_f_062.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_063",
+      "sequence_index": 63,
+      "status": "ok",
+      "path": "video/clips/063_f_063.mp4",
+      "duration": 10
+    },
+    {
+      "frame_id": "f_064",
+      "sequence_index": 64,
+      "status": "ok",
+      "path": "video/clips/064_f_064.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_065",
+      "sequence_index": 65,
+      "status": "ok",
+      "path": "video/clips/065_f_065.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_066",
+      "sequence_index": 66,
+      "status": "ok",
+      "path": "video/clips/066_f_066.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_067",
+      "sequence_index": 67,
+      "status": "ok",
+      "path": "video/clips/067_f_067.mp4",
+      "duration": 7
+    },
+    {
+      "frame_id": "f_068",
+      "sequence_index": 68,
+      "status": "ok",
+      "path": "video/clips/068_f_068.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_069",
+      "sequence_index": 69,
+      "status": "ok",
+      "path": "video/clips/069_f_069.mp4",
+      "duration": 6
+    },
+    {
+      "frame_id": "f_070",
+      "sequence_index": 70,
+      "status": "ok",
+      "path": "video/clips/070_f_070.mp4",
+      "duration": 8
+    },
+    {
+      "frame_id": "f_071",
+      "sequence_index": 71,
+      "status": "ok",
+      "path": "video/clips/071_f_071.mp4",
+      "duration": 5
+    },
+    {
+      "frame_id": "f_072",
+      "sequence_index": 72,
+      "status": "ok",
+      "path": "video/clips/072_f_072.mp4",
+      "duration": 15
+    }
+  ]
+}

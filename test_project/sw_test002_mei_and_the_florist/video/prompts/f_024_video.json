@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_024",
+  "scene_id": "scene_02",
+  "sequence_index": 24,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition moth_circling_lantern_smoke_curling. incense_smoke drifting in the air Background: carved partition revealing red silk bedding, crimson folds. Camera: slow_pan. Mei, expression showing composed_waiting, sitting Held breath. AUDIO: moth_circling_lantern_smoke_curling",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

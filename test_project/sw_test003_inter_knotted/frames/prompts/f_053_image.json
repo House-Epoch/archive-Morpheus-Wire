@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_053",
+  "prompt": "同一场景，保持环境光线一致。，Elegant tailor shop nestled between a noodle bar and tea house in the old district. Large display window with mannequins in understated elegance. Interior: warm wood, cutting table scarred by generations of tailors, bolts of fabric standing sentinel along one wall — a rainbow from rough tweed to liquid charmeuse. Arched windows letting in afternoon light.。Warm, comforting — raw silk scent, crisp linen, aged wool, old paper and clean linen. Dust motes drifting in slanted golden light. Sanctuary of quiet order.。Petey身穿button-down shirt，vest (removed)，trousers，rolled sleeves正在spreads_pattern_paper_cuts_crimson_silk_with_precision，表情focused_intensity。前景：shears cutting crimson silk，pattern pieces。中景：cutting table under warm lamp。远景：dark shop interior, fabric bolts in shadow。worklamp_on_cutting_table的柔和的warm_yellow_lamp光从左侧照射，warm_pool_on_scarred_wood_and_crimson_silk。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Character-object interaction. 木纹裂缝，纸张泛黄褶皱，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_053_gen.png",
+  "formula_tag": "F11",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

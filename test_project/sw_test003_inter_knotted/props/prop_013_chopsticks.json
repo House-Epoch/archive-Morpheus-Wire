@@ -1,0 +1,13 @@
+{
+  "propId": "prop_013_chopsticks",
+  "name": "Chopsticks (Otoro Moment)",
+  "description": "Two pairs of chopsticks meeting in the space between two worlds — Lyra offering otoro to Petey.",
+  "narrativeSignificance": "The gesture of affection — Lyran custom of offering the last piece; intimate precision of two pairs meeting",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_003_lyra",
+    "cast_002_petey"
+  ]
+}

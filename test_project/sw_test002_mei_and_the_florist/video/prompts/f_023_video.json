@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_023",
+  "scene_id": "scene_01",
+  "sequence_index": 23,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition settling_dust drifting in the air Background: Lin's shop, warm lantern eye flickering in growing dark. Camera: static. Mei watching_lin_enter_shop_night_coming, expression showing terrified_hope. Lin carrying_letter_inside_shop, expression showing curious_contemplative, walking Resolution settling.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

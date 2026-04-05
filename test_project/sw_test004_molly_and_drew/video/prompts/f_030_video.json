@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_030",
+  "scene_id": "scene_02",
+  "sequence_index": 30,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: house exterior in dusk light. Camera: tracking_to_static. Drew skids his bike into the driveway, leaps off mid-roll letting it clatter, and sprints for the front door. Drew leaps_off_bike_sprints_for_door, expression showing buzzing_momentum (0.95) The moment everything changes.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew skids his bike into the driveway, leaps off mid-roll letting it clatter, and sprints for the front door",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "tracking_to_static"
+}

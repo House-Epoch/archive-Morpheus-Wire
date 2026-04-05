@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_010_molly_house_hallway",
+  "name": "Molly's House (Hallway/Stairs)",
+  "description": "Dim narrow hallway with staircase leading to second floor. Molly's closed door at the end. Faint giggling and music seeping through.",
+  "atmosphere": "Dim, narrow, tense — creeping approach",
+  "narrativePurpose": "Greg's approach to discovery — building dread",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "creeping tension, dread"
+  }
+}

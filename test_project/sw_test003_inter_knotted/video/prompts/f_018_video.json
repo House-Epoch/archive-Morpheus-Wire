@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_018",
+  "scene_id": "scene_01",
+  "sequence_index": 18,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: ship interior glowing blue as gyro core spins. Camera: tracking. Lyron yields with fond resigned smile — Lyra's eyes go wide, ears perk with disbelief then radiant triumph as she rushes past him aboard, ramp retracting behind her. Lyra eyes_wide_ears_perk_grins_rushes_past_lyron_aboard, expression showing disbelief_then_radiant_triumph (0.9), running. Commander Lyron yields_with_sigh_fond_smile_asks_about_outfit, expression showing fond_resignation (0.6) Speaking: \"Dad, really? Six months is forever. Let me.\" (softened, pleading) Resolution settling. AUDIO: Speaking: \"Dad, really? Six months is forever. Let me.\" (softened, pleading)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Dad, really? Six months is forever. Let me.",
+  "action_summary": "Lyron yields with fond resigned smile — Lyra's eyes go wide, ears perk with disbelief then radiant triumph as she rushes past him aboard, ramp retracting behind her",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "tracking"
+}

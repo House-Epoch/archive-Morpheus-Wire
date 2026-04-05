@@ -1,0 +1,14 @@
+{
+  "propId": "prop_008_credit_card_phone",
+  "name": "Credit Card and Phone",
+  "description": "Sleek black credit card, smartphone, and handwritten note in package. From Watanabe/Lyron, providing Lyra resources and the press conference directive.",
+  "narrativeSignificance": "Lyra's lifeline on Earth — resources and the mission that drives her to need a dress",
+  "scenesUsed": [
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_003_lyra",
+    "cast_001_watanabe"
+  ]
+}

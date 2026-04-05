@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_001",
+  "scene_id": "scene_01",
+  "sequence_index": 1,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, silk_curtains_lifting_and_falling. dust_motes_in_golden_light drifting in the air. clear falling Background: narrow street below — noodle vendor, children, dog. Camera: slow_descending_drift. Mei implied presence on terrace, expression showing unseen — establishing only, sitting Held breath. AUDIO: clear, silk_curtains_lifting_and_falling",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_001_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_descending_drift"
+}

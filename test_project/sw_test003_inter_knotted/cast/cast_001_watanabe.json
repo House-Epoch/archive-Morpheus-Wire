@@ -1,0 +1,28 @@
+{
+  "castId": "cast_001_watanabe",
+  "name": "Dr. Watanabe",
+  "physicalDescription": "Elderly Japanese man in his 60s, slim and slightly hunched, wire-frame glasses reflecting green oscilloscope light, thinning grey hair, weathered face lined with years of solitary dedication",
+  "personality": "Reverent, dedicated, solitary",
+  "role": "supporting",
+  "arcSummary": "Solitary scientist -> Witness to history, humanity's ambassador",
+  "relationships": [
+    {
+      "target": "cast_003_lyra",
+      "type": "authority",
+      "description": "Entrusted by Lyron to care for Lyra on Earth"
+    },
+    {
+      "target": "cast_004_lyron",
+      "type": "alliance",
+      "description": "Diplomatic contact with Lyran commander"
+    }
+  ],
+  "wardrobe": "Rumpled button-down shirt under a cardigan, the clothes of a man who forgets to take care of himself while chasing signals from the cosmos",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Hushed, reverent delivery; precise Japanese; voice breaks with emotion at the signal; measured calm when meeting Lyra"
+}

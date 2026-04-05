@@ -1,0 +1,15 @@
+{
+  "propId": "prop_001_letter",
+  "name": "Mei's Sealed Letter",
+  "description": "Folded rice paper sealed with red wax. Written in precise brush calligraphy. Contains Mei's confession of love to Lin. Fragments visible: 'I have seen you every day...'",
+  "narrativeSignificance": "Mei's declaration of love — her voice across the distance she has never crossed. The physical bridge between the two timelines.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_mei",
+    "cast_004_servant_girl",
+    "cast_003_lin"
+  ]
+}

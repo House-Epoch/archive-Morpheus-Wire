@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_005",
+  "prompt": "同一场景，保持环境光线一致。黄昏暮色，The upper terrace of the Lu Xian brothel, overlooking the narrow street below. Carved wooden railing draped with translucent silk curtains that lift and fall with afternoon wind. Overlooks Lin's flower shop.。Golden hour light filtered through bamboo slats. Evening jasmine. The gap between Mei's world above and Lin's world below.。Mei正在exhales, watches Lin leave, expression hardens with resolve，表情exhale of finality, then jaw-set resolve。Lin正在carries bundle of peonies inside shop，表情content。前景：Mei at railing。中景：terrace railing。远景：street below, Lin carrying peonies inside。light_shifting_gold_to_amber。dusk_light_shift的散射的warm_amber_transition光环境光均匀照射，lengthening_dusk_shadows。Camera: ARRI Alexa, Cooke S4 35mm T4.0, Kodak 5207 250D. Two-shot, relationship staging. 木纹裂缝，织物褶皱与磨损，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "frames/composed/f_004_gen.png",
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_002_lin_ref.png",
+    "locations/primary/loc_002_terrace.png",
+    "props/generated/prop_004_blue_ribbon.png",
+    "props/generated/prop_005_jade_comb.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_005_gen.png",
+  "formula_tag": "F02",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

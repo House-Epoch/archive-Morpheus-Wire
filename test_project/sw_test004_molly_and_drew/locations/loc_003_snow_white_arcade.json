@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_003_snow_white_arcade",
+  "name": "Snow White Drive-In (Arcade)",
+  "description": "Dim arcade room with vintage cabinets painting walls in shifting color. Toy capsule claw machine hums in corner, glass case glowing. Pile of empty capsules at Drew's feet.",
+  "atmosphere": "Dim, colorful shifting light from arcade cabinets, quiet intensity",
+  "narrativePurpose": "Where Drew wins the plastic ring — the catalyst for the entire story",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "focused, anticipatory, quiet determination"
+  }
+}

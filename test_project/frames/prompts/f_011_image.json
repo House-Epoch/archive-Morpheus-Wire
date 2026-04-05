@@ -1,0 +1,15 @@
+{
+  "frame_id": "f_011",
+  "prompt": "同一场景，保持环境光线一致。黄昏暮色，Mei's private chamber at Lu Xian. Polished mahogany surfaces catching lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low dark wood writing table, worn smooth. Carved vanity with hidden compartment. Mahogany Go table with lotus-stem leg carvings at room center.。Sandalwood and jasmine. Warm amber lantern light. Rich textures — silk, lacquered wood, bamboo mats. Intimate, refined, controlled.。Mei正在places Go board at table center, positions stone bowls, smooths bamboo mat，表情ritual precision masking fear。前景：Go board on table, stone bowls at N/S edges。中景：mahogany table with lotus-stem carved legs。远景：silk screen behind。hands_smoothing_bamboo_mat。oil_lamp_overhead_angle的柔和的warm_amber光从头顶照射，board_grid_shadows。Camera: ARRI Alexa, Cooke S4 35mm T4.0, Kodak 5207 250D. Character-object interaction. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "frames/composed/f_010_gen.png",
+    "cast/composites/cast_001_mei_ref.png",
+    "locations/primary/loc_003_chamber.png",
+    "props/generated/prop_001_coin_pouch.png",
+    "props/generated/prop_003_go_board.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_011_gen.png",
+  "formula_tag": "F11",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

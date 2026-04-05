@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_031",
+  "scene_id": "scene_02",
+  "sequence_index": 31,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting dust_motes drifting in the air Background: arched windows, golden light. Camera: tracking_along_fabric_wall. Lyra explores fabrics with sensory wonder — fingers ghosting over charmeuse and velvet — while Petey sketches her secretly, until her hand grips the crimson silk with certainty: 'It feels like courage'. Lyra ghosts_fingers_over_fabrics_murmurs_poetry_grips_crimson_silk, expression showing growing_wonder_and_delight (0.7). Petey watches_fascinated_hand_moves_to_sketchbook_draws_her_form, expression showing fascinated_wonder (0.7), eyes at_lyra Speaking: \"This one is like solidified moonlight. This feels like the deep quiet hum of a starship's engine room.\" (murmuring wonder) Building tension. AUDIO: Speaking: \"This one is like solidified moonlight. This feels like the deep quiet hum of a starship's engine room.\" (murmuring wonder)",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "This one is like solidified moonlight. This feels like the deep quiet hum of a starship's engine room.",
+  "action_summary": "Lyra explores fabrics with sensory wonder — fingers ghosting over charmeuse and velvet — while Petey sketches her secretly, until her hand grips the crimson silk with certainty: 'It feels like courage'",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "tracking_along_fabric_wall"
+}

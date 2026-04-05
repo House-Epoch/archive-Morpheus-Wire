@@ -1,0 +1,15 @@
+{
+  "frame_id": "f_021",
+  "prompt": "同一场景，保持环境光线一致。午后斜阳，Soft light through frosted windows. Glass cases of jewelry catch and scatter light. Wedding dresses hang in rows like a forest of white and ivory. Bell over door jingles. Large mirrors multiply reflections.。Warm, soft, romantic — frosted light diffusing through white fabrics。Drew正在fidgets_with_fanny_pack_announces_surprise，表情nervous_anticipation，目光at_other_character。Molly正在leans_in_curious，表情curious_expectation，目光at_other_character。前景：Drew's fanny pack，his fidgeting hands。中景：Molly facing Drew, flowers in hand。远景：rows of white wedding dresses in soft focus。shop_ambient_and_jewelry_case_lights的柔和的warm_golden光环境光均匀照射，gentle_fill。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_005_white_room.png",
+    "props/generated/prop_001_plastic_ring.png",
+    "props/generated/prop_002_fanny_pack.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_021_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

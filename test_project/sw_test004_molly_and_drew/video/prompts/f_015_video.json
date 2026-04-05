@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_015",
+  "scene_id": "scene_01",
+  "sequence_index": 15,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, arcade_hum Background: dark arcade fading to background. Camera: push_in. The claw rises with the prize — Drew cracks the capsule to reveal a plastic diamond ring, face transforming in pure joy, holds it to the light, then reverently zips it into his fanny pack with two pats. Drew cracks_capsule_sees_ring_face_transforms_holds_ring_to_light_zips_into_fanny_pack_pats_twice, expression showing disbelief_to_explosive_joy (1.0), eyes at_ring_in_palm Speaking: \"Whoohooo!!! I got it. I GOT IT!\" (breathless, then exploding) The moment everything changes. AUDIO: Speaking: \"Whoohooo!!! I got it. I GOT IT!\" (breathless, then exploding). arcade_hum",
+  "duration": 12,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Whoohooo!!! I got it. I GOT IT!",
+  "action_summary": "The claw rises with the prize — Drew cracks the capsule to reveal a plastic diamond ring, face transforming in pure joy, holds it to the light, then reverently zips it into his fanny pack with two pats",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_in"
+}

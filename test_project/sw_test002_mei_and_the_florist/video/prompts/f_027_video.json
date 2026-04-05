@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_027",
+  "scene_id": "scene_02",
+  "sequence_index": 27,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition incense_smoke drifting in the air Camera: static. Mei, sitting. Min Zhu fan_snapping_shut_speaking, expression showing amused_recovering Building tension. AUDIO: Speaking: \"I was told to expect an evening with the jewel of Lu Xian. Not a game of strategy.\". ",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

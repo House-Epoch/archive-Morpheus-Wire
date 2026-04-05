@@ -1,0 +1,22 @@
+{
+  "castId": "cast_003_min_zhu",
+  "name": "Min Zhu",
+  "physicalDescription": "A Chinese merchant in his 50s, heavy and imposing with a wide waist cinched by a gold-threaded belt. Weathered face, shrewd eyes that have assessed a thousand deals. Jade rings on three fingers.",
+  "personality": "Shrewd, indulgent, prideful — a merchant who reads faces and cannot resist a wager",
+  "role": "antagonist",
+  "arcSummary": "Confident buyer → outplayed and humbled by Mei's seduction gambit",
+  "relationships": [
+    {
+      "target": "cast_001_mei",
+      "type": "adversary",
+      "description": "Suitor turned opponent. Expects to purchase her; instead is outplayed."
+    }
+  ],
+  "wardrobe": "Embroidered robe in deep plum with gold-threaded belt. Jade rings on three fingers catching lantern light. A folding fan in his right hand — his prop of authority.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Amused, expansive, generous with his certainty. Testing, probing. A half-smile voice."
+}

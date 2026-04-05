@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_028",
+  "scene_id": "scene_01",
+  "sequence_index": 28,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: full wedding shop wide view, dress forest. Camera: slow_pull_back. The shop erupts in applause — Molly laughs and buries her face in Drew's chest as he holds her tight, eyes closing, lost in their own world. Drew holds_molly_tight_eyes_closed, expression showing pure_bliss (1.0), eyes closed. Molly laughs_hides_face_in_drews_chest, expression showing incandescent_joy (1.0), eyes closed Resolution settling.",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "The shop erupts in applause — Molly laughs and buries her face in Drew's chest as he holds her tight, eyes closing, lost in their own world",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pull_back"
+}

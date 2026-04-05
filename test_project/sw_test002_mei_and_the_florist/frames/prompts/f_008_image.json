@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_008",
+  "prompt": "黄昏暮色，Corner flower shop at street level. Wooden shelves lined with ceramic pots of orchids, jasmine cuttings in water jars, bundles of dried lavender from ceiling hooks. Single oil lantern on work table. Shuttered window. Pressed-dirt street visible through open door.。Warm, earthy, quiet. Oil lantern flame stretched tall in still air. The smell of soil and jasmine.。Lin正在tilting_watering_can_over_orchids，表情absorbed_content。中景：Lin kneeling among orchids, water arcing from brass can。远景：flower shop front, wooden awning。空气中pollen_and_dust在光线中漂浮。petals_shifting_in_breeze。low_dusk_sun的柔和的copper_gold光从左侧照射，long_warm_shadows。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Dramatic emphasis. 釉面细裂纹，木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_lin_ref.png",
+    "locations/primary/loc_003_lin_shop.png",
+    "props/generated/prop_009_orchid.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_008_gen.png",
+  "formula_tag": "F18",
+  "style_prefix_used": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition"
+}

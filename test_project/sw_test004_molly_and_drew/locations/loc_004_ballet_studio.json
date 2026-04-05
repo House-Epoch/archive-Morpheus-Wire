@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_004_ballet_studio",
+  "name": "Ballet Studio",
+  "description": "Sunlit dance studio. Floor-to-ceiling windows flood the space with light. Hardwood gleams. Brass barre runs the length of mirrored wall. Soft piano score carries the rhythm.",
+  "atmosphere": "Sunlit, warm, graceful — light floods through windows, hardwood gleams",
+  "narrativePurpose": "Molly's parallel world — her grace, joy, and determination",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "day"
+  ],
+  "moodPerScene": {
+    "scene_01": "graceful, luminous, joyful"
+  }
+}

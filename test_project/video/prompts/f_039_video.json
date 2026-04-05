@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_039",
+  "scene_id": "scene_03",
+  "sequence_index": 39,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, stillness_of_reading Background: shop blur. Camera: subtle_drift. Lin reads aloud, pauses, brow creases, looks up, expression showing quiet wonder \u00e2\u20ac\u201d sentence landing unexpectedly inside him, sitting Building tension. AUDIO: Speaking: \"I have seen you every day... and yet I know you have never seen me.\". AUDIO: stillness_of_reading",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_039_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_drift"
+}

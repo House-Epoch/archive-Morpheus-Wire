@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_053",
+  "prompt": "同一场景，保持环境光线一致。夜色深沉，A warm, intimate flower shop. Scarred wooden worktable at center. Clay pots of orchids on shelves, hanging baskets of dried lavender, bundles of pruning shears and twine. Peonies by the front door. Brass-frame lantern with glass panes. Rough wood door with iron ring handle.。Damp earth, cut stems, faint sweetness of sleeping flowers. Warm lantern gold against soft shadow. The unconscious neatness of a man who loves his tools.。Lin正在stands in doorway, hand on door, half gold half night on his face，表情stunned, awed — world changed。Mei正在framed by night, lit by lantern — the most beautiful frame in the film，表情radiant — everything given, nothing left to perform。前景：Lin's back, door frame surrounding him。中景：Mei in doorway, framed by night, lit by lantern。远景：the most beautiful frame: warm shop behind Lin, cool night behind Mei, flowers, lantern flame reaching。空气中lantern_flame_leaning_toward_door在光线中漂浮。flame_reaching。lantern_inside_reaching_out的柔和的warm_gold_versus_cool_night光从身后照射，two_figures_warm_and_cool。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5219 500T. Deep focus wide establishing shot. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_lin_ref.png",
+    "cast/composites/cast_001_mei_ref.png",
+    "locations/primary/loc_004_flower_shop.png",
+    "props/generated/prop_007_lantern_lin.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_053_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

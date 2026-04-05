@@ -1,0 +1,12 @@
+{
+  "propId": "prop_001_oscilloscope",
+  "name": "Oscilloscope Console",
+  "description": "Green phosphorescent oscilloscope display showing waveforms. Banks of equipment in dim control room. The instrument that captures the alien signal.",
+  "narrativeSignificance": "The instrument of first contact — where the prime number sequence appears",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_watanabe"
+  ]
+}

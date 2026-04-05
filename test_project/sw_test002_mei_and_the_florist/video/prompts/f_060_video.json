@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_060",
+  "scene_id": "scene_03",
+  "sequence_index": 60,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lantern_swaying_in_wind Camera: static. Mei knocking_two_beats, expression showing committed_terrified The moment everything changes. AUDIO: lantern_swaying_in_wind",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

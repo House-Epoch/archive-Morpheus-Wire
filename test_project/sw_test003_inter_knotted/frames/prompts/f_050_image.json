@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_050",
+  "prompt": "，Modest room. Single bed, stark white walls, small lamp. Functional. Empty. No personal items, no warmth, no sense of home.。Sterile, cold, empty. A temporary cage for a stranger in a strange land.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt正在turns_at_entrance_thanks_for_seeing_me_opens_door，表情grateful_soft_love。Petey身穿button-down shirt，vest，trousers，cardigan正在adjusts_glasses_genuine_smile_my_pleasure，表情genuine_warmth。前景：Lyra turning to Petey。中景：hotel entrance。远景：quiet night street。hotel_entrance_light的柔和的cool_night_with_warm_entrance_light光环境光均匀照射，warm_spill_from_doorway。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_050_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

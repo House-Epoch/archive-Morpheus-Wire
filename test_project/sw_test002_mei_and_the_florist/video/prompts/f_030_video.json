@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_030",
+  "scene_id": "scene_02",
+  "sequence_index": 30,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition smoke_shifting. incense_smoke_bending_in_draft drifting in the air Camera: static. Mei hands_in_lap_like_sleeping_birds, expression showing controlled_calm, sitting. Min Zhu studying_mei_searching_for_bluff, expression showing assessing_searching Building tension. AUDIO: smoke_shifting",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

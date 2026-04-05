@@ -1,0 +1,14 @@
+{
+  "propId": "prop_001_coin_pouch",
+  "name": "Coin Pouch",
+  "description": "Small embroidered coin pouch. Modest, finite — everything Mei has earned from years of dancing and hosting. Embroidered stitching on fabric.",
+  "narrativeSignificance": "Mei's entire savings — the physical weight of her life measured in a palm. Her wager stake.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_mei",
+    "cast_003_min_zhu"
+  ]
+}

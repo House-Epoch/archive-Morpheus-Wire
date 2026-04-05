@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_040",
+  "scene_id": "scene_03",
+  "sequence_index": 40,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting distant_market_sizzle_murmur Background: quieter market section, warm glow. Camera: static. Food montage through market — yakitori, mochi, taiyaki — then they sit on a bench under lanterns as Lyra thanks Petey for the first welcome she's felt on Earth, tail curling contentedly. Lyra sits_on_bench_holds_taiyaki_tail_curls_contentedly_thanks_petey, expression showing grateful_warmth (0.7), sitting. Petey adjusts_glasses_flustered_by_her_gratitude, expression showing flustered_gratitude (0.6), sitting Speaking: \"Thank you for this. This is the first time I've felt welcomed.\" (soft, grateful) Building tension. AUDIO: Speaking: \"Thank you for this. This is the first time I've felt welcomed.\" (soft, grateful). distant_market_sizzle_murmur",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Thank you for this. This is the first time I've felt welcomed.",
+  "action_summary": "Food montage through market — yakitori, mochi, taiyaki — then they sit on a bench under lanterns as Lyra thanks Petey for the first welcome she's felt on Earth, tail curling contentedly",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

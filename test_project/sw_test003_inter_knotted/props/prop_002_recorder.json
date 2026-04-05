@@ -1,0 +1,12 @@
+{
+  "propId": "prop_002_recorder",
+  "name": "Digital Recorder",
+  "description": "Small, antiquated digital recorder on desk. Watanabe's instrument for documenting the historic moment.",
+  "narrativeSignificance": "Watanabe's tool for recording the discovery — his personal testimony to history",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_watanabe"
+  ]
+}

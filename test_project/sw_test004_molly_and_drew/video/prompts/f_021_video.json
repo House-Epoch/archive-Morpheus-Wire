@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_021",
+  "scene_id": "scene_01",
+  "sequence_index": 21,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: rows of white wedding dresses in soft focus. Camera: static. Drew nervously fidgets with fanny pack zipper, weight shifting, then announces he won something special — voice catching with anticipation. Drew fidgets_with_fanny_pack_announces_surprise, expression showing nervous_anticipation (0.7), eyes at_other_character. Molly leans_in_curious, expression showing curious_expectation (0.5), eyes at_other_character Speaking: \"I...ah...won you something really special Molly.\" (nervous, voice catching with anticipation) Building tension. AUDIO: Speaking: \"I...ah...won you something really special Molly.\" (nervous, voice catching with anticipation)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "I...ah...won you something really special Molly.",
+  "action_summary": "Drew nervously fidgets with fanny pack zipper, weight shifting, then announces he won something special — voice catching with anticipation",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

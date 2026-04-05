@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_006",
+  "scene_id": "scene_01",
+  "sequence_index": 6,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: dark control room. Camera: slow_push. Watanabe rises from his chair, tears blurring the green monitor lines, hands surrendered at his sides before reaching for the small digital recorder on his desk. Dr. Watanabe rises_from_chair_reaches_for_recorder, expression showing surrendered_wonder (1.0), eyes at_monitor_through_tears The moment everything changes.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Watanabe rises from his chair, tears blurring the green monitor lines, hands surrendered at his sides before reaching for the small digital recorder on his desk",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

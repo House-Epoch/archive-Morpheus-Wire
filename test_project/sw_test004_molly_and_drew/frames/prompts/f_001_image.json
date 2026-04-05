@@ -1,0 +1,11 @@
+{
+  "frame_id": "f_001",
+  "prompt": "午后斜阳，Bustling small-town drive-in diner. Red-and-white picnic tables crowd the patio. Families lean over paper-lined trays, kids chase between benches, milkshakes sweat in the heat. Neon sign glows at night.。Bright Americana daylight, lively, crowded, wholesome。前景：red-and-white picnic tables，paper-lined trays。中景：families eating, kids running。远景：Snow White Drive-In facade with neon sign。afternoon_sun的强烈的warm_golden光从头顶照射，sharp_picnic_table_shadows。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 木纹裂缝，纸张泛黄褶皱，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "locations/primary/loc_001_snow_white_ext.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_001_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

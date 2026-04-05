@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_042",
+  "scene_id": "scene_02",
+  "sequence_index": 42,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, muffled_giggling_tinny_elvis_music Background: Molly's door with warm light bleeding underneath. Camera: slow_tracking_up. Greg pads barefoot up the dark stairs, each step deliberate — muffled giggling and tinny Elvis music grow louder as warm light bleeds from under Molly's door. Greg pads_barefoot_upstairs_deliberate_quiet_steps, expression showing suspicious_dread (0.7), walking, eyes at_mollys_door Building tension. AUDIO: muffled_giggling_tinny_elvis_music",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Greg pads barefoot up the dark stairs, each step deliberate — muffled giggling and tinny Elvis music grow louder as warm light bleeds from under Molly's door",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "slow_tracking_up"
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_036",
+  "scene_id": "scene_02",
+  "sequence_index": 36,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, kimono_flowing_in_motion Background: doorway to corridor. Camera: tracking_follow. Mei rises on unsteady legs, doesn't fix hair or find shoes, looks at board one last time, walks out barefoot, expression showing unsteady determination \u00e2\u20ac\u201d free, barefoot, wild, walking Building tension. AUDIO: kimono_flowing_in_motion",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_036_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "tracking_follow"
+}

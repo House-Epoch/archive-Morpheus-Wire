@@ -1,0 +1,26 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+
+# Media (generated frames, composites, video, audio)
+*.png
+*.jpg
+*.jpeg
+*.mp4
+*.mp3
+*.wav
+*.webm
+*.gif
+
+# Runtime artifacts
+logs/
+dispatch/
+video/assembled/
+video/clips/
+video/export/
+
+# Prompt verifier outputs (runtime generated)
+prompt_composition_verifier_*.md

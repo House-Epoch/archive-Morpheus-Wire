@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_029",
+  "scene_id": "scene_02",
+  "sequence_index": 29,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: old district street, noodle bar and tea house flanking. Camera: slow_pan. Lyra finds Petey's shop in the quiet old district — warm light glowing through the elegant display window as she takes a deep breath, trembling hand reaching for the handle, bell tinkling above. Lyra takes_deep_breath_trembling_hand_reaches_for_door_handle, expression showing cautious_hope (0.5). Petey working_at_cutting_table, expression showing routine_focus (0.3) Building tension.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Lyra finds Petey's shop in the quiet old district — warm light glowing through the elegant display window as she takes a deep breath, trembling hand reaching for the handle, bell tinkling above",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

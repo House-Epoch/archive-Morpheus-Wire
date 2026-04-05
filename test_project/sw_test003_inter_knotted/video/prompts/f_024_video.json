@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_024",
+  "scene_id": "scene_02",
+  "sequence_index": 24,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting laughter_birds. clear falling Background: towering canopy, blue sky glimpses. Camera: tracking_spin. Lyra throws her head back laughing, runs across the clearing with long legs springing off soft ground, spins with arms outstretched in pure joy — bare feet, golden fur, sunlight. Lyra throws_head_back_laughing_runs_spins_arms_outstretched, expression showing pure_unrestrained_joy (1.0), running The moment everything changes. AUDIO: clear, laughter_birds",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Lyra throws her head back laughing, runs across the clearing with long legs springing off soft ground, spins with arms outstretched in pure joy — bare feet, golden fur, sunlight",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_spin"
+}

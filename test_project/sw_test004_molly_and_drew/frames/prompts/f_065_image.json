@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_065",
+  "prompt": "同一场景，保持环境光线一致。清晨，Dense rows of wedding dresses on racks. White tulle and fabric forming curtain-like walls. Hidden alcove behind the racks.。Hushed, fabric-muffled whispers, white tulle filtering light。Drew正在promises_to_pick_molly_up_tomorrow_stares_into_her_eyes，表情fierce_promise，目光locked_on_molly。Molly正在stares_into_drews_eyes_hidden_among_wedding_gowns，表情hopeful_devotion，目光locked_on_drew。前景：Drew and Molly's faces, inches apart, locked eyes。中景：white gowns swaying around them。远景：soft white fabric blur。faint_fabric_rustling。fluorescents_through_swaying_gowns的柔和的warm_white_fabric_glow光环境光均匀照射，ethereal_diffusion_through_white。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Dramatic emphasis. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_018_white_room_racks.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_065_gen.png",
+  "formula_tag": "F18",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

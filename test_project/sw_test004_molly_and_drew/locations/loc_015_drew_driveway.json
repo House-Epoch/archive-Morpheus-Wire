@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_015_drew_driveway",
+  "name": "Drew's Driveway",
+  "description": "Suburban driveway. Dodge Charger under car cover. Portable speaker on hood. Trash can at curb. Bright morning sunlight.",
+  "atmosphere": "Bright morning sun, music blasting, car-polishing ritual",
+  "narrativePurpose": "Tyler's world disrupted — car waxing to car theft discovery",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "casual morning to comic horror"
+  }
+}

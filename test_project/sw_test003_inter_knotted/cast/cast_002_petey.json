@@ -1,0 +1,24 @@
+{
+  "castId": "cast_002_petey",
+  "name": "Petey",
+  "physicalDescription": "Late 20s Japanese man, lean build, wire-rimmed glasses catching afternoon light, neat dark brown hair, warm intelligent eyes, hands of a craftsman — precise and gentle",
+  "personality": "Meticulous, kind, introspective",
+  "role": "protagonist",
+  "arcSummary": "Content craftsman in ordered life -> Opened to cosmic wonder and human connection",
+  "relationships": [
+    {
+      "target": "cast_003_lyra",
+      "type": "alliance",
+      "description": "Growing from professional to personal connection, mutual recognition and affection"
+    }
+  ],
+  "wardrobe": "Neat button-down shirt under a vest, pressed trousers, cardigan grabbed from hook when going out — the uniform of a meticulous artisan",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Warm, gentle, measured speech; clears throat when flustered; spontaneous warmth when moved"
+}

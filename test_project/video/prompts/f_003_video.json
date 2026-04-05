@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_003",
+  "scene_id": "scene_01",
+  "sequence_index": 3,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, orchid_stems_swaying. pollen_and_soil_dust drifting in the air Background: flower shop interior, wooden shelves. Camera: static. Lin kneels among orchids, ties cloth strip around stem, speaks to flower, expression showing gentle absorption, tender focus, kneeling Held breath. AUDIO: orchid_stems_swaying",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_003_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

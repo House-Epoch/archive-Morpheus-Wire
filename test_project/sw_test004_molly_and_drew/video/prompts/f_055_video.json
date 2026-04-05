@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_055",
+  "scene_id": "scene_03",
+  "sequence_index": 55,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: bed where phone fell behind. Camera: handheld_reactive. Drew hurls the phone at the wall — it cracks on impact and tumbles behind the bed, leaving him standing with clenched fist. Drew hurls_phone_at_wall_phone_cracks_falls_behind_bed, expression showing explosive_rage (1.0), eyes at_impact_point The moment everything changes.",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew hurls the phone at the wall — it cracks on impact and tumbles behind the bed, leaving him standing with clenched fist",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "handheld_reactive"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_025",
+  "scene_id": "scene_01",
+  "sequence_index": 25,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: wedding shop soft focus. Camera: static. Molly's face crumbles from shock to tears to radiant joy as she cries 'Of course, you dummy!'. Molly tears_up_accepts_proposal, expression showing overwhelming_joy (1.0), eyes at_other_character. Drew kneeling_holding_ring_up, expression showing hopeful_trembling (0.9), kneeling, eyes at_other_character Speaking: \"Of course, you dummy!\" (tearing up, voice cracking, joy breaking through tears) The moment everything changes. AUDIO: Speaking: \"Of course, you dummy!\" (tearing up, voice cracking, joy breaking through tears)",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Of course, you dummy!",
+  "action_summary": "Molly's face crumbles from shock to tears to radiant joy as she cries 'Of course, you dummy!'",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

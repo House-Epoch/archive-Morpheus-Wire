@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_003_park_bench",
+  "name": "Park Bench Under Cherry Tree",
+  "description": "Simple wooden bench beneath a sprawling cherry tree in a small manicured park. Blossoms past — lush green leaves rustling in evening breeze. Tended hedges and artful flowerbeds. View opens to starfield above soft town lights.",
+  "atmosphere": "Contemplative, quiet night sounds — crickets, breeze. Stars emerging as pinpricks then brilliant diamonds. Cool smooth wood of bench.",
+  "narrativePurpose": "Petey's contemplative space — where the cosmos feels personal for the first time",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "contemplative, wonder, stars feeling closer"
+  }
+}

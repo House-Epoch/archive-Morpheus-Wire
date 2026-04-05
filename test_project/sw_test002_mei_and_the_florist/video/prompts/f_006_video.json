@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_006",
+  "scene_id": "scene_01",
+  "sequence_index": 6,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition dust_motes drifting in the air. clear falling Background: Lin's flower shop below, wooden awning, drying herbs, pressed-dirt street. Camera: slow_pan. Mei Building tension. AUDIO: clear",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

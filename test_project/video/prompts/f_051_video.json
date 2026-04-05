@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_051",
+  "scene_id": "scene_03",
+  "sequence_index": 51,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, orchid_petals_trembling_from_footsteps Background: door with iron ring, approaching. Camera: tracking_follow. Lin crosses shop past orchids, peonies, shears, twine \u00e2\u20ac\u201d every object evidence of who he is. Hand finds iron ring., expression showing approaching unknown \u00e2\u20ac\u201d hope mixed with disbelief, walking Building tension. AUDIO: orchid_petals_trembling_from_footsteps",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_051_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_follow"
+}

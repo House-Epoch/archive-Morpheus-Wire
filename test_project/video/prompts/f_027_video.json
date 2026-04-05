@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_027",
+  "scene_id": "scene_02",
+  "sequence_index": 27,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, candle_flame_steady Background: Go table, Min Zhu across. Camera: static. Mei returns to seat, smooths kimono, plays stone \u00e2\u20ac\u201d click, expression showing composed calm \u00e2\u20ac\u201d as if nothing happened, kneeling Release, exhale. AUDIO: candle_flame_steady",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_027_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

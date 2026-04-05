@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_005_shop_doorway",
+  "name": "Lin's Flower Shop Doorway",
+  "description": "Rough wooden door with iron ring handle. Crack of warm light at threshold. Frame-within-frame composition — flowers on either side, warm interior behind Lin, cool night behind Mei.",
+  "atmosphere": "The liminal space between two worlds — warm sanctuary interior and cool night exterior.",
+  "narrativePurpose": "The threshold. The final image. Where two worlds meet and the distance becomes nothing.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_03": "luminous, climactic, transcendent"
+  }
+}

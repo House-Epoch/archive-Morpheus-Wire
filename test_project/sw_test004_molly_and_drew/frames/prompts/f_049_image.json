@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_049",
+  "prompt": "同一场景，保持环境光线一致。午后斜阳，Family living room with couch, balcony overlook from second floor, staircase visible. Space for pacing. Hallway exit.。Dim, charged with argument — the family battleground。Greg正在stops_pacing_fires_back_about_window_and_pregnancy，表情defensive_fury，目光at_julie。Julie正在holds_gregs_gaze_calls_out_his_fear_argues_for_drew，表情unflinching_conviction，目光at_greg。前景：Julie's steady unflinching eyes。中景：Greg frozen mid-pace。远景：dark room, single warm pool。single_lamp的柔和的warm_single_lamp光从左侧照射，warm_on_julies_steady_face_shadow_on_gregs。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_003_greg_ref.png",
+    "cast/composites/cast_004_julie_ref.png",
+    "locations/primary/loc_012_molly_house_living.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_049_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

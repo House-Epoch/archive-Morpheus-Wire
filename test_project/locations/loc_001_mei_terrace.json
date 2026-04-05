@@ -1,0 +1,17 @@
+{
+  "locationId": "loc_001_mei_terrace",
+  "name": "Mei's Terrace at Lu Xian",
+  "description": "Upper floor terrace of the Lu Xian brothel, with carved wooden balustrade draped in translucent silk curtains. Overlooks narrow merchant street below. Hanging baskets of dried herbs, view down to Lin's flower shop. Evening jasmine scent carried on the wind.",
+  "atmosphere": "Golden hour light filtering through bamboo slats, silk curtains lifting and falling with the afternoon breeze. Intimate, elevated vantage point.",
+  "narrativePurpose": "Mei's watching post — the physical manifestation of the distance between her and Lin.",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "late_afternoon",
+    "dusk"
+  ],
+  "moodPerScene": {
+    "scene_01": "yearning, golden, contemplative"
+  }
+}

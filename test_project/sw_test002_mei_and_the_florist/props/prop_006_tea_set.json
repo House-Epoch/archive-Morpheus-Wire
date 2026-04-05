@@ -1,0 +1,13 @@
+{
+  "propId": "prop_006_tea_set",
+  "name": "Tea Set",
+  "description": "Ceramic tea set on a wooden tray. Teapot and cups. The vehicle of Mei's seduction.",
+  "narrativeSignificance": "Mei's excuse to rise, cross behind Min Zhu, lean close — the instrument of her tactical seduction.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_mei",
+    "cast_003_min_zhu"
+  ]
+}

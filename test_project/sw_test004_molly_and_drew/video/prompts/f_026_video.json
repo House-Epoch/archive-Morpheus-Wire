@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_026",
+  "scene_id": "scene_01",
+  "sequence_index": 26,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: blurred shop floor. Camera: push_into_detail. Drew gently takes Molly's hand and slides the plastic ring onto her finger — the ring catches shop light. Drew slides_ring_onto_mollys_finger, expression showing reverent_tenderness (0.9), kneeling, eyes at_object. Molly extends_hand_trembling, expression showing breathless_joy (0.9), eyes at_object The moment everything changes.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew gently takes Molly's hand and slides the plastic ring onto her finger — the ring catches shop light",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

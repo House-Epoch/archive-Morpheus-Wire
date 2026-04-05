@@ -1,0 +1,6 @@
+{
+  "location_id": "loc_001_observatory",
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lightingCinematic wide establishing shot. Mikasa Radio Observatory: Remote radio observatory nestled at the base of primeval mountains in Hokkaidō. Cavernous control room with banks of equipment, green phosphorescent oscilloscope displays, recycled air thick with ozone and old paper scent.. Isolated, dim, humming with electronics. Green glow from oscilloscopes casting the only light. Storm raging outside, rain hammering reinforced windows.. Mood: contemplative, reverent, warm, tense, defiant, exhilarating. No characters, environmental focus, professional cinematography composition.",
+  "size": "landscape_16_9",
+  "out_path": "locations/primary/loc_001_observatory.png"
+}

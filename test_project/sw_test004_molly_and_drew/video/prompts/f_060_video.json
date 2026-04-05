@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_060",
+  "scene_id": "scene_03",
+  "sequence_index": 60,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: white dresses on racks. Camera: static. Molly compliments the bride's dress, receives a thank you, winks, and turns toward the clothing racks. Molly compliments_brides_dress_winks_turns_toward_racks, expression showing brave_warmth (0.6), eyes at_bride Speaking: \"I'd say yes to that dress!\" (warm and wistful, maintaining her brave face) Held breath. AUDIO: Speaking: \"I'd say yes to that dress!\" (warm and wistful, maintaining her brave face)",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "I'd say yes to that dress!",
+  "action_summary": "Molly compliments the bride's dress, receives a thank you, winks, and turns toward the clothing racks",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

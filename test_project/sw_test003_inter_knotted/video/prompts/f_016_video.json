@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_016",
+  "scene_id": "scene_01",
+  "sequence_index": 16,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: portway where Lyron enters. Camera: static. Ssiwo's four arms dance across controls, Masles settles into co-pilot chair, Lyron fills the portway — then a red light blinks showing Lyra blocking the docking ramp on the video feed. Commander Lyron enters_portway_massive_frame_arms_crossed_in_robes, expression showing commanding_authority (0.6). Masles slides_into_copilot_chair, expression showing professional_calm (0.3), sitting. Ssiwo four_arms_working_controls_simultaneously, expression showing professional_efficiency (0.3), sitting Speaking: \"How are we looking?\" (low, gravelly purr) Building tension. AUDIO: Speaking: \"How are we looking?\" (low, gravelly purr). hum",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "How are we looking?",
+  "action_summary": "Ssiwo's four arms dance across controls, Masles settles into co-pilot chair, Lyron fills the portway — then a red light blinks showing Lyra blocking the docking ramp on the video feed",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

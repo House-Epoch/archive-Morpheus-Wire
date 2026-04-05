@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_005_lyra_quarters",
+  "name": "Lyra's Quarters (Starlight Weaver)",
+  "description": "Small cramped quarters aboard the Starlight Weaver. False window displaying looping sakura-lined road. Half-moon cushion, ceiling projector playing Earth novella. Earth magazines scattered messily across floor. Cold metal floor, monotonous engine drone.",
+  "atmosphere": "Cramped, restless energy. False comfort of holographic Earth imagery. Increasingly claustrophobic.",
+  "narrativePurpose": "Lyra's confinement — the tension between her need for open space and the reality of deep-space travel",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "artificial ship lighting"
+  ],
+  "moodPerScene": {
+    "scene_01": "restless, confined, yearning for freedom"
+  }
+}

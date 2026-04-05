@@ -1,0 +1,16 @@
+{
+  "propId": "prop_002_letter",
+  "name": "The Letter",
+  "description": "Folded rice paper letter with precise edges. Mei's declaration of love to Lin, written before the story begins.",
+  "narrativeSignificance": "The emotional core — carries Mei's love across distance. Read aloud by Lin as intercut counterpoint to the Go game.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_mei",
+    "cast_002_lin",
+    "cast_005_lian"
+  ]
+}

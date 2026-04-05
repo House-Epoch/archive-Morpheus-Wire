@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_006",
+  "scene_id": "scene_01",
+  "sequence_index": 6,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, fryer_basket_rattle. golden_fry_steam drifting in the air Background: kitchen line, grill in background. Camera: tracking. Shift Supervisor nods praise, dumps fries into a metal bowl with golden steam rising, grabs a ticket mid-stride, and calls for five more smashers. Drew listens_to_supervisor_orders, expression showing energized_ready (0.8). Shift Supervisor nods_dumps_fries_grabs_ticket_reads_without_breaking_stride_calls_orders, expression showing brisk_authority (0.6), eyes at_ticket Speaking: \"I can see that. Nice pace, Drew. Keep it moving.\" (nodding, moving past him) Building tension. AUDIO: Speaking: \"I can see that. Nice pace, Drew. Keep it moving.\" (nodding, moving past him). sizzle",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "I can see that. Nice pace, Drew. Keep it moving.",
+  "action_summary": "Shift Supervisor nods praise, dumps fries into a metal bowl with golden steam rising, grabs a ticket mid-stride, and calls for five more smashers",
+  "formula_tag": "F05",
+  "shot_type": "Over-shoulder",
+  "camera_motion": "tracking"
+}

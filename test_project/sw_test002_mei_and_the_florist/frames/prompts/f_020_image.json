@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_020",
+  "prompt": "黄昏暮色，Open balcony terrace on upper floor of Lu Xian, overlooking the merchant quarter. Weathered wooden railing. View directly down to Lin's flower shop on the corner. Rooftops stretch south in clay tile and curling eaves.。Open sky, copper dusk light fading to blue-dark, dust motes in air, paper lanterns igniting behind。Mei正在watching_lian_cross_street，表情anxious_hope。Lian正在crossing_street_toward_lin_shop，表情dutiful。Lin正在looking_up_wiping_hands_on_apron，表情curious。前景：wooden_railing。中景：Lian's small figure crossing the street。远景：Lin's shop, Lin standing from orchids。空气中dust在光线中漂浮。last_dusk_light的柔和的copper_fading_to_blue光从左侧照射，long_shadows_stretching。Camera: ARRI Alexa, Cooke S4 35mm T4.0, Kodak 5207 250D. Dramatic emphasis. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_005_lian_ref.png",
+    "cast/composites/cast_002_lin_ref.png",
+    "locations/primary/loc_002_mei_terrace.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_020_gen.png",
+  "formula_tag": "F18",
+  "style_prefix_used": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition"
+}

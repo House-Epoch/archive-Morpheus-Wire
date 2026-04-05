@@ -1,0 +1,12 @@
+{
+  "propId": "prop_007_fan",
+  "name": "Min Zhu's Fan",
+  "description": "Folding fan, carried in Min Zhu's right hand. His prop of authority and composure.",
+  "narrativeSignificance": "Indicator of Min Zhu's control — snaps shut when surprised, taps when testing, lies forgotten when he loses focus.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_003_min_zhu"
+  ]
+}

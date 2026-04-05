@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_053",
+  "scene_id": "scene_03",
+  "sequence_index": 53,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition silk_catching_air Background: corridor visible through opened door, silk lanterns amber and rose. Camera: tracking_follow. Mei standing_suddenly_moving_to_door, expression showing sudden_momentum_freedom Building tension. AUDIO: silk_catching_air",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_follow"
+}

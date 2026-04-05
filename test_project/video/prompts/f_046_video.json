@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_046",
+  "scene_id": "scene_03",
+  "sequence_index": 46,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, distant_cooking_fire_smell. evening_dust drifting in the air. clear falling Background: narrow street between buildings, temple at end. Camera: static. Release, exhale. AUDIO: clear, distant_cooking_fire_smell",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_046_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

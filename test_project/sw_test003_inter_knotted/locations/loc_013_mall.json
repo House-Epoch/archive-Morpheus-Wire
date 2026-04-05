@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_013_mall",
+  "name": "Mall Clothing Store",
+  "description": "Harsh fluorescent light. Bright sterile racks overflowing with garments in every style and color. Modern retail space.",
+  "atmosphere": "Harsh, sterile, impersonal. The antithesis of Petey's warm shop. Where standard clothing fails Lyra's unique form.",
+  "narrativePurpose": "Establishes that Lyra doesn't fit the human world literally — clothes won't fit. Bridge to Petey.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "day (interior, artificial light)"
+  ],
+  "moodPerScene": {
+    "scene_02": "frustrating, humiliating, sterile"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_016_white_room_parking",
+  "name": "The White Room Parking Lot",
+  "description": "Parking lot in late-morning sun. Dodge Charger gleaming, parked at angle taking up two spaces. Side door of dress shop visible.",
+  "atmosphere": "Golden sunlight on chrome and paint — triumphant staging",
+  "narrativePurpose": "The getaway — Drew as action hero, Molly emerging with wedding dress",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "late_morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "triumphant, cinematic, hopeful"
+  }
+}

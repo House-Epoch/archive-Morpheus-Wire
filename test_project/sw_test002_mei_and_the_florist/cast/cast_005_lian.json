@@ -1,0 +1,22 @@
+{
+  "castId": "cast_005_lian",
+  "name": "Lian",
+  "physicalDescription": "A Chinese teenage girl, petite with quick movements. Simple braid, earnest eyes that search for answers she knows she won't receive.",
+  "personality": "Loyal, nervous, quick — obedient servant becoming willing accomplice",
+  "role": "supporting",
+  "arcSummary": "Obedient servant → willing accomplice in Mei's gambit",
+  "relationships": [
+    {
+      "target": "cast_001_mei",
+      "type": "alliance",
+      "description": "Mei's attendant and confidante"
+    }
+  ],
+  "wardrobe": "Grey cotton servant's garment. Simple, unremarkable. She carries a lacquered tray of cosmetics.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Nervous, barely above a whisper. Searching, protective."
+}

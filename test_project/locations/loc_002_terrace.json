@@ -1,0 +1,17 @@
+{
+  "locationId": "loc_002_terrace",
+  "name": "Mei's Terrace at Lu Xian",
+  "description": "The upper terrace of the Lu Xian brothel, overlooking the narrow street below. Carved wooden railing draped with translucent silk curtains that lift and fall with afternoon wind. Overlooks Lin's flower shop.",
+  "atmosphere": "Golden hour light filtered through bamboo slats. Evening jasmine. The gap between Mei's world above and Lin's world below.",
+  "narrativePurpose": "The observation point — where Mei watches Lin; the visual bridge between their worlds",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "afternoon",
+    "dusk"
+  ],
+  "moodPerScene": {
+    "scene_01": "golden, contemplative, longing"
+  }
+}

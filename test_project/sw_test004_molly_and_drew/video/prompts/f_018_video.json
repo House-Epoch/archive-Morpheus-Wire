@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_018",
+  "scene_id": "scene_01",
+  "sequence_index": 18,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: rows of white wedding dresses. Camera: slow_drift. Molly pirouettes dreamily before the mirror while Drew watches captivated from the doorway — she catches his reflection in the glass, flowers clutched to his chest. Drew stands_in_doorway_watching_molly_spin_grin_growing, expression showing captivated_helpless_grin (0.85), eyes at_molly_dancing. Molly tiny_pirouettes_before_mirror_lost_in_daydream_catches_drew_in_reflection, expression showing dreamy_lost_then_startled (0.7), eyes at_reflection_then_drew_in_mirror Building tension.",
+  "duration": 12,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Molly pirouettes dreamily before the mirror while Drew watches captivated from the doorway — she catches his reflection in the glass, flowers clutched to his chest",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "slow_drift"
+}

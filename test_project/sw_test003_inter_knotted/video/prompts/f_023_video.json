@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_023",
+  "scene_id": "scene_02",
+  "sequence_index": 23,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting insects_birds_water. pollen drifting in the air. clear falling Background: towering forest canopy. Camera: rising_with_character. Lyra crawls from the pod onto grass for the first time — fingers digging into soil, standing on trembling legs, tilting face to the sun with eyes closed as four ears swivel to catch every sound. Lyra crawls_from_pod_fingers_dig_soil_stands_tilts_face_to_sun, expression showing sensory_ecstasy (0.8), crouching, eyes closed_then_skyward Building tension. AUDIO: clear, insects_birds_water",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Lyra crawls from the pod onto grass for the first time — fingers digging into soil, standing on trembling legs, tilting face to the sun with eyes closed as four ears swivel to catch every sound",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "rising_with_character"
+}

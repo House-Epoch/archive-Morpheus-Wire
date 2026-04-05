@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_064",
+  "scene_id": "scene_03",
+  "sequence_index": 64,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: white dress corridor. Camera: static. Drew thinks furiously then hatches the plan to run away and get married — Molly connects it to a Las Vegas movie she saw. Drew thinks_furiously_hatches_runaway_marriage_plan, expression showing eureka_conviction (0.9), eyes darting_then_at_molly. Molly eyes_widen_at_plan_connects_to_las_vegas_movie, expression showing wide_eyed_wonder (0.85), eyes at_drew Speaking: \"Think... Think... THINK! Ok. I got it!\" (eyes darting, thinking furiously, then eureka moment) Building tension. AUDIO: Speaking: \"Think... Think... THINK! Ok. I got it!\" (eyes darting, thinking furiously, then eureka moment)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Think... Think... THINK! Ok. I got it!",
+  "action_summary": "Drew thinks furiously then hatches the plan to run away and get married — Molly connects it to a Las Vegas movie she saw",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_008",
+  "scene_id": "scene_01",
+  "sequence_index": 8,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, grill_smoke_haze drifting in the air Background: Drew at grill in background. Camera: static. Shift Supervisor grins wide and shakes his head at Drew's intensity, declaring him a man on a mission. Drew working_grill_in_background, expression showing peak_energy (0.9). Shift Supervisor grins_wide_shakes_head_mans_on_a_mission, expression showing amused_admiration (0.7) Speaking: \"Man's on a mission tonight!\" (grinning, shaking his head) The moment everything changes. AUDIO: Speaking: \"Man's on a mission tonight!\" (grinning, shaking his head)",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Man's on a mission tonight!",
+  "action_summary": "Shift Supervisor grins wide and shakes his head at Drew's intensity, declaring him a man on a mission",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

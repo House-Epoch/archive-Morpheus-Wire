@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_008",
+  "prompt": "，Elegant tailor shop nestled between a noodle bar and tea house in the old district. Large display window with mannequins in understated elegance. Interior: warm wood, cutting table scarred by generations of tailors, bolts of fabric standing sentinel along one wall — a rainbow from rough tweed to liquid charmeuse. Arched windows letting in afternoon light.。Warm, comforting — raw silk scent, crisp linen, aged wool, old paper and clean linen. Dust motes drifting in slanted golden light. Sanctuary of quiet order.。Petey正在standing_at_table_listening_to_news，表情routine_calm。前景：TV screen with news broadcast。中景：cutting table, fabric bolts。远景：arched windows with afternoon light。空气中dust_motes在光线中漂浮。afternoon_sun_through_arched_windows的柔和的warm_golden光从右侧照射，soft_parallel_slants。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Liminal transition. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_008_gen.png",
+  "formula_tag": "F17",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

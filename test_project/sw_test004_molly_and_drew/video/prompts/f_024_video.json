@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_024",
+  "scene_id": "scene_01",
+  "sequence_index": 24,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: soft white wedding dress forest. Camera: slow_push_in. Drew proposes from one knee, voice trembling — opens capsule and holds up the plastic ring like a priceless gem. Drew proposes_holding_up_ring, expression showing trembling_sincerity (1.0), kneeling, eyes at_other_character Speaking: \"Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... Marry me forever?\" (voice shaking with sincerity, absolute earnestness, on one knee) The moment everything changes. AUDIO: Speaking: \"Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... Marry me forever?\" (voice shaking with sincerity, absolute earnestness, on one knee)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... Marry me forever?",
+  "action_summary": "Drew proposes from one knee, voice trembling — opens capsule and holds up the plastic ring like a priceless gem",
+  "formula_tag": "F06",
+  "shot_type": "Medium wide",
+  "camera_motion": "slow_push_in"
+}

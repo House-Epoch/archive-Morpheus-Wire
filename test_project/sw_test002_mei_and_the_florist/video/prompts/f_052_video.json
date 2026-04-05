@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_052",
+  "scene_id": "scene_02",
+  "sequence_index": 52,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lantern_flame_dips_and_recovers Background: ceiling above, imagined terrace beyond. Camera: slow_push. Lin reading_final_lines_looking_up_toward_terrace_eyes_wet, expression showing shaken_awed_believing, sitting The moment everything changes. AUDIO: Speaking: \"I ask that you accept me and treat me like your flowers every day and teach me how you love, know I will give everything I have for that opportunity.\". AUDIO: lantern_flame_dips_and_recovers",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push"
+}

@@ -1,0 +1,202 @@
+{
+  "dialogue": [
+    {
+      "dialogueId": "d_001",
+      "sceneId": "scene_01",
+      "frameId": "f_015",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[quiet, each word placed like a stone | ENV: indoor, intimate, quiet] Take this to the florist on the corner. The one with the orchids.",
+      "rawLine": "Take this to the florist on the corner. The one with the orchids.",
+      "envTags": "indoor, intimate, quiet",
+      "order": 1
+    },
+    {
+      "dialogueId": "d_002",
+      "sceneId": "scene_01",
+      "frameId": "f_015",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[firmer, leaning in | ENV: indoor, close, normal] Place it in his hand. No one else's. Tell him he must not read it until evening.",
+      "rawLine": "Place it in his hand. No one else's. Tell him he must not read it until evening.",
+      "envTags": "indoor, close, normal",
+      "order": 2
+    },
+    {
+      "dialogueId": "d_003",
+      "sceneId": "scene_01",
+      "frameId": "f_016",
+      "speaker": "Lian",
+      "castId": "cast_005_lian",
+      "line": "[nervous, barely above a whisper | ENV: indoor, intimate, whisper] Miss... what are you doing?",
+      "rawLine": "Miss... what are you doing?",
+      "envTags": "indoor, intimate, whisper",
+      "order": 3
+    },
+    {
+      "dialogueId": "d_004",
+      "sceneId": "scene_01",
+      "frameId": "f_017",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[a whisper that holds the weight of a vow | ENV: indoor, intimate, whisper] Buying flowers.",
+      "rawLine": "Buying flowers.",
+      "envTags": "indoor, intimate, whisper",
+      "order": 4
+    },
+    {
+      "dialogueId": "d_005",
+      "sceneId": "scene_02",
+      "frameId": "f_027",
+      "speaker": "Min Zhu",
+      "castId": "cast_003_min_zhu",
+      "line": "[amused, thrown, recovering quickly | ENV: indoor, medium, normal] I was told to expect an evening with the jewel of Lu Xian. Not a game of strategy.",
+      "rawLine": "I was told to expect an evening with the jewel of Lu Xian. Not a game of strategy.",
+      "envTags": "indoor, medium, normal",
+      "order": 5
+    },
+    {
+      "dialogueId": "d_006",
+      "sceneId": "scene_02",
+      "frameId": "f_028",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[composed, presenting terms like a merchant | ENV: indoor, close, normal] A game, Master Zhu. A simple wager. If you win, I am yours — at half what Madame Chou would ask. Your reputation as a man who finds value where others overpay remains intact.",
+      "rawLine": "A game, Master Zhu. A simple wager. If you win, I am yours — at half what Madame Chou would ask. Your reputation as a man who finds value where others overpay remains intact.",
+      "envTags": "indoor, close, normal",
+      "order": 6
+    },
+    {
+      "dialogueId": "d_007",
+      "sceneId": "scene_02",
+      "frameId": "f_029",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[quieter, the blade beneath the silk | ENV: indoor, intimate, quiet] If I win, you match my purse. And I buy my own contract.",
+      "rawLine": "If I win, you match my purse. And I buy my own contract.",
+      "envTags": "indoor, intimate, quiet",
+      "order": 7
+    },
+    {
+      "dialogueId": "d_008",
+      "sceneId": "scene_02",
+      "frameId": "f_031",
+      "speaker": "Min Zhu",
+      "castId": "cast_003_min_zhu",
+      "line": "[testing, a half-smile | ENV: indoor, medium, normal] You play Go?",
+      "rawLine": "You play Go?",
+      "envTags": "indoor, medium, normal",
+      "order": 8
+    },
+    {
+      "dialogueId": "d_009",
+      "sceneId": "scene_02",
+      "frameId": "f_031",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[the faintest curve of her lip | ENV: indoor, close, quiet] Provincially.",
+      "rawLine": "Provincially.",
+      "envTags": "indoor, close, quiet",
+      "order": 9
+    },
+    {
+      "dialogueId": "d_010",
+      "sceneId": "scene_02",
+      "frameId": "f_032",
+      "speaker": "Min Zhu",
+      "castId": "cast_003_min_zhu",
+      "line": "[leaning forward, jade rings clicking | ENV: indoor, close, normal] What makes you think I would accept a losing proposition?",
+      "rawLine": "What makes you think I would accept a losing proposition?",
+      "envTags": "indoor, close, normal",
+      "order": 10
+    },
+    {
+      "dialogueId": "d_011",
+      "sceneId": "scene_02",
+      "frameId": "f_032",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[barely above a whisper, the dare | ENV: indoor, intimate, whisper] Because you never lose.",
+      "rawLine": "Because you never lose.",
+      "envTags": "indoor, intimate, whisper",
+      "order": 11
+    },
+    {
+      "dialogueId": "d_012",
+      "sceneId": "scene_02",
+      "frameId": "f_037",
+      "speaker": "Lin",
+      "castId": "cast_002_lin",
+      "line": "[reading aloud softly, testing words against silence | ENV: indoor, intimate, quiet] I have seen you every day, and yet I know you have never seen me.",
+      "rawLine": "I have seen you every day, and yet I know you have never seen me.",
+      "envTags": "indoor, intimate, quiet",
+      "order": 12
+    },
+    {
+      "dialogueId": "d_013",
+      "sceneId": "scene_02",
+      "frameId": "f_039",
+      "speaker": "Min Zhu",
+      "castId": "cast_003_min_zhu",
+      "line": "[expansive, generous with certainty | ENV: indoor, medium, normal] You play well for a woman of your station. But you play to survive. Not to win.",
+      "rawLine": "You play well for a woman of your station. But you play to survive. Not to win.",
+      "envTags": "indoor, medium, normal",
+      "order": 13
+    },
+    {
+      "dialogueId": "d_014",
+      "sceneId": "scene_02",
+      "frameId": "f_043",
+      "speaker": "Lin",
+      "castId": "cast_002_lin",
+      "line": "[reading aloud, voice finding rhythm | ENV: indoor, intimate, quiet] I have watched you love your flowers in every way, and I have come to know my love through you.",
+      "rawLine": "I have watched you love your flowers in every way, and I have come to know my love through you.",
+      "envTags": "indoor, intimate, quiet",
+      "order": 14
+    },
+    {
+      "dialogueId": "d_015",
+      "sceneId": "scene_02",
+      "frameId": "f_047",
+      "speaker": "Lin",
+      "castId": "cast_002_lin",
+      "line": "[reading from memory, words already inside him | ENV: indoor, medium, quiet] I do not know what my future brings to me or if you will ever meet me. But I cannot wait to have my chance for you to see me.",
+      "rawLine": "I do not know what my future brings to me or if you will ever meet me. But I cannot wait to have my chance for you to see me.",
+      "envTags": "indoor, medium, quiet",
+      "order": 15
+    },
+    {
+      "dialogueId": "d_016",
+      "sceneId": "scene_02",
+      "frameId": "f_049",
+      "speaker": "Mei",
+      "castId": "cast_001_mei",
+      "line": "[barely audible, sincere | ENV: indoor, intimate, whisper] Thank you, Master Zhu. For the game.",
+      "rawLine": "Thank you, Master Zhu. For the game.",
+      "envTags": "indoor, intimate, whisper",
+      "order": 16
+    },
+    {
+      "dialogueId": "d_017",
+      "sceneId": "scene_02",
+      "frameId": "f_052",
+      "speaker": "Lin",
+      "castId": "cast_002_lin",
+      "line": "[reading last lines, voice breaking at edges | ENV: indoor, intimate, quiet] I ask that you accept me and treat me like your flowers every day and teach me how you love, know I will give everything I have for that opportunity.",
+      "rawLine": "I ask that you accept me and treat me like your flowers every day and teach me how you love, know I will give everything I have for that opportunity.",
+      "envTags": "indoor, intimate, quiet",
+      "order": 17
+    },
+    {
+      "dialogueId": "d_018",
+      "sceneId": "scene_02",
+      "frameId": "f_052",
+      "speaker": "Lin",
+      "castId": "cast_002_lin",
+      "line": "[a whisper | ENV: indoor, intimate, whisper] From the terrace over your shop — Mei.",
+      "rawLine": "From the terrace over your shop — Mei.",
+      "envTags": "indoor, intimate, whisper",
+      "order": 18
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_014",
+  "scene_id": "scene_01",
+  "sequence_index": 14,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, keys_jangling_machine_hum Background: Shift Manager silhouette in doorway, keys jangling. Camera: static. Drew mutters encouragement, tosses bouncy ball, adds empty capsule to pile at his feet — Shift Manager announces lockup, Drew keeps feeding quarters without turning. Drew tosses_bouncy_ball_feeds_quarters_from_fanny_pack_ignores_manager, expression showing stubborn_persistence (0.75). Shift Supervisor appears_in_doorway_keys_jangling, expression showing brisk_routine (0.3), eyes at_other_character Speaking: \"Still not it. Come on. Come on...\" (tossing bouncy ball over shoulder without looking) Building tension. AUDIO: Speaking: \"Still not it. Come on. Come on...\" (tossing bouncy ball over shoulder without looking). arcade_hum",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Still not it. Come on. Come on...",
+  "action_summary": "Drew mutters encouragement, tosses bouncy ball, adds empty capsule to pile at his feet — Shift Manager announces lockup, Drew keeps feeding quarters without turning",
+  "formula_tag": "F06",
+  "shot_type": "Medium wide",
+  "camera_motion": "static"
+}

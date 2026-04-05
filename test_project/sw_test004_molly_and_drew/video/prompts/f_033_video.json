@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_033",
+  "scene_id": "scene_02",
+  "sequence_index": 33,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: hallway behind Serena, living room lamps. Camera: static. Serena appears from the hallway in scrubs and wet towel — Tyler announces the engagement, Katie gushes, while Serena's smile arrives half a beat too late. Drew bounces_on_toes_glowing_with_news, expression showing glowing_pride (0.95). Tyler turns_to_serena_announces_hitched, expression showing proud_excitement (0.9). Serena appears_from_hallway_in_scrubs_towel_on_head_smile_half_beat_late, expression showing forced_smile_alarm (0.6). Katie clasps_hands_says_thats_so_sweet, expression showing genuine_warmth (0.7), sitting Speaking: \"Big brother's gettin' hitched!\" (turning to Serena with huge grin) Building tension. AUDIO: Speaking: \"Big brother's gettin' hitched!\" (turning to Serena with huge grin)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Big brother's gettin' hitched!",
+  "action_summary": "Serena appears from the hallway in scrubs and wet towel — Tyler announces the engagement, Katie gushes, while Serena's smile arrives half a beat too late",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

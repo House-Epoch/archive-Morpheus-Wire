@@ -1,0 +1,17 @@
+{
+  "locationId": "loc_001_snow_white_ext",
+  "name": "Snow White Drive-In (Exterior)",
+  "description": "Bustling small-town drive-in diner. Red-and-white picnic tables crowd the patio. Families lean over paper-lined trays, kids chase between benches, milkshakes sweat in the heat. Neon sign glows at night.",
+  "atmosphere": "Bright Americana daylight, lively, crowded, wholesome",
+  "narrativePurpose": "Drew's workplace — establishes his energy and community",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "day",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "bustling, joyful, kinetic"
+  }
+}

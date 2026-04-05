@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_029",
+  "scene_id": "scene_02",
+  "sequence_index": 29,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, sprinklers_hissing_dog_barking Background: golden dusk sky, tree-lined street. Camera: tracking_right. Drew tears down the suburban street on his bike, pedaling wildly, shouting his engagement news at the sky — a dog barks, a neighbor stares. Drew pedals_wildly_shouting_engagement_news_at_sky, expression showing ecstatic_uncontainable (1.0), sitting, eyes skyward Speaking: \"She said YES! I'm getting married!\" (shouting at the sky, ecstatic, pedaling wildly) The moment everything changes. AUDIO: Speaking: \"She said YES! I'm getting married!\" (shouting at the sky, ecstatic, pedaling wildly). sprinklers_hissing_dog_barking",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "She said YES! I'm getting married!",
+  "action_summary": "Drew tears down the suburban street on his bike, pedaling wildly, shouting his engagement news at the sky — a dog barks, a neighbor stares",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_right"
+}

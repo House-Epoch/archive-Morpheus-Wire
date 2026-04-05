@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_065",
+  "scene_id": "scene_03",
+  "sequence_index": 65,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, faint_fabric_rustling Background: soft white fabric blur. Camera: slow_push. Drew promises to return tomorrow — they stare into each other's eyes surrounded by wedding gowns swaying like a cocoon. Drew promises_to_pick_molly_up_tomorrow_stares_into_her_eyes, expression showing fierce_promise (1.0), eyes locked_on_molly. Molly stares_into_drews_eyes_hidden_among_wedding_gowns, expression showing hopeful_devotion (0.95), eyes locked_on_drew Speaking: \"I'll be here tomorrow to pick you up. No one is going to stop us from getting married! No one!\" (fierce and certain, holding her gaze with absolute conviction) The moment everything changes. AUDIO: Speaking: \"I'll be here tomorrow to pick you up. No one is going to stop us from getting married! No one!\" (fierce and certain, holding her gaze with absolute conviction). faint_fabric_rustling",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "I'll be here tomorrow to pick you up. No one is going to stop us from getting married! No one!",
+  "action_summary": "Drew promises to return tomorrow — they stare into each other's eyes surrounded by wedding gowns swaying like a cocoon",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_062",
+  "scene_id": "scene_03",
+  "sequence_index": 62,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: rack corridor receding into white. Camera: static. Drew and Molly face each other between racks of gowns — she explains her phone was taken and she is forbidden to see him. Drew faces_molly_between_gowns_asks_about_messages, expression showing hurt_confusion (0.7), eyes at_molly. Molly faces_drew_explains_phone_taken_forbidden_to_see_him, expression showing pained_honesty (0.7), eyes at_drew Speaking: \"Why didn't you return my messages?\" (urgent and hurt, searching her face for answers) Building tension. AUDIO: Speaking: \"Why didn't you return my messages?\" (urgent and hurt, searching her face for answers)",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Why didn't you return my messages?",
+  "action_summary": "Drew and Molly face each other between racks of gowns — she explains her phone was taken and she is forbidden to see him",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

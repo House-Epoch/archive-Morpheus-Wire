@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_002_snow_white_kitchen",
+  "name": "Snow White Drive-In (Kitchen)",
+  "description": "Hot commercial kitchen. Flat-top grill with smoke curling off in lazy ropes. Overhead fluorescents turn smoke blue. Grease pops. Fryer baskets rattle. Ticket rail thick with slips fluttering like paper birds.",
+  "atmosphere": "Hot, smoky, chaotic, energetic — blue fluorescent light through grill smoke",
+  "narrativePurpose": "Drew's domain — where he thrives and earns his identity as a worker",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "frenetic, hot, alive"
+  }
+}

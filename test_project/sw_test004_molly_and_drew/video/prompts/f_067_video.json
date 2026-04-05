@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_067",
+  "scene_id": "scene_03",
+  "sequence_index": 67,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: bedroom doorway, dim hallway beyond. Camera: static_to_slow_pull. Drew feeds work money bills into the fanny pack, pats it twice, takes a last look at his room, and tiptoes out with a soft latch click. Drew feeds_work_money_into_fanny_pack_pats_twice_tiptoes_to_door, expression showing focused_resolve (0.8), eyes at_money_then_room_then_door Building tension.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew feeds work money bills into the fanny pack, pats it twice, takes a last look at his room, and tiptoes out with a soft latch click",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static_to_slow_pull"
+}

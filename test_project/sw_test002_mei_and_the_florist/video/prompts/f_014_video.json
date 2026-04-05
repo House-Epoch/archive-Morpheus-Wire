@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_014",
+  "scene_id": "scene_01",
+  "sequence_index": 14,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei extending_letter_to_lian, expression showing quiet_command. Lian receiving_letter_from_mei, expression showing still_watching Building tension. AUDIO: Speaking: \"Take this to the florist on the corner. The one with the orchids.\". ",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

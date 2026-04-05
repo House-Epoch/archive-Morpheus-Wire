@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_016_sushi_restaurant",
+  "name": "Sushi Restaurant",
+  "description": "Small traditional establishment. Low wooden counter, serene atmosphere. Live fish tank built into wall, scales catching ambient light. Cushioned stools. Polished wood surfaces.",
+  "atmosphere": "Serene, intimate, polished. The quiet temple of culinary craft — a kindred spirit to Petey's shop.",
+  "narrativePurpose": "The fish grab comedy and the otoro moment — from slapstick to the most intimate gesture of affection",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_03": "serene then comedic then deeply intimate"
+  }
+}

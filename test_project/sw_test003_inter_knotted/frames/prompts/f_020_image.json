@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_020",
+  "prompt": "，Narrow metal corridor outside communications room. Functional, minimal. The walls feel close.。Claustrophobic, tense. The space where Lyra overhears the three-day delay and snaps.。Lyra正在freezes_in_corridor_overhears_then_eyes_lock_on_escape_panel_tail_swishes_decisive，表情crushing_desperation_to_decisive_resolve，目光at_escape_panel。前景：EMERGENCY ATMOSPHERE DIVER panel。中景：Lyra pressed against wall。远景：communications room doorway, voices。corridor_strip_lighting的强烈的cool_white_clinical光环境光均匀照射，flat_clinical_shadows。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. 金属氧化痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_020_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

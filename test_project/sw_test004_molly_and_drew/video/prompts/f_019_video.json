@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_019",
+  "scene_id": "scene_01",
+  "sequence_index": 19,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: wedding dresses and soft light. Camera: handheld_to_static. Molly gasps and spins — Drew steps closer calling her an angel, her expression softens, then he straightens for a tiny formal bow presenting the wild bouquet. Drew grins_apologetically_steps_closer_straightens_lifts_bouquet_formal_bow, expression showing apologetic_then_reverent (0.85), eyes at_molly. Molly gasps_spins_to_face_drew_expression_softens_shoulders_drop_chin_dips, expression showing startled_then_softening (0.75), eyes at_drew Speaking: \"Drew! You scared me!\" (gasping, spinning to face him) Building tension. AUDIO: Speaking: \"Drew! You scared me!\" (gasping, spinning to face him)",
+  "duration": 12,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Drew! You scared me!",
+  "action_summary": "Molly gasps and spins — Drew steps closer calling her an angel, her expression softens, then he straightens for a tiny formal bow presenting the wild bouquet",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "handheld_to_static"
+}

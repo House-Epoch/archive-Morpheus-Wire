@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_037",
+  "scene_id": "scene_03",
+  "sequence_index": 37,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, flame_steady. damp_earth_scent drifting in the air Background: front door closed, peonies folded like hands in prayer. Camera: static. Lin closing shop, lantern flickering to life \u00e2\u20ac\u201d does not look up, expression showing unseen \u00e2\u20ac\u201d establishing, sitting Held breath. AUDIO: flame_steady",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_037_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

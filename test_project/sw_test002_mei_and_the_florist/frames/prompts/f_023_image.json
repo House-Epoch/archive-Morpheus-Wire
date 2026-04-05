@@ -1,0 +1,15 @@
+{
+  "frame_id": "f_023",
+  "prompt": "同一场景，保持环境光线一致。黄昏暮色，Open balcony terrace on upper floor of Lu Xian, overlooking the merchant quarter. Weathered wooden railing. View directly down to Lin's flower shop on the corner. Rooftops stretch south in clay tile and curling eaves.。Open sky, copper dusk light fading to blue-dark, dust motes in air, paper lanterns igniting behind。Mei正在watching_lin_enter_shop_night_coming，表情terrified_hope。Lin正在carrying_letter_inside_shop，表情curious_contemplative。前景：railing_silhouette。中景：empty street, dust settling。远景：Lin's shop, warm lantern eye flickering in growing dark。空气中settling_dust在光线中漂浮。lin_lantern_flickering_on_below_dusk_fading_above的柔和的blue_dusk_with_warm_lantern_below光环境光均匀照射。Camera: ARRI Alexa, Cooke S4 35mm T4.0, Kodak 5207 250D. Detail shot, tight on texture. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_002_lin_ref.png",
+    "locations/primary/loc_002_mei_terrace.png",
+    "props/generated/prop_002_letter.png",
+    "props/generated/prop_008_oil_lantern.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_023_gen.png",
+  "formula_tag": "F08",
+  "style_prefix_used": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition"
+}

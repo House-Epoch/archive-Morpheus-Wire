@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_050",
+  "scene_id": "scene_02",
+  "sequence_index": 50,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei, expression showing bowing_still, kneeling. Min Zhu taking_pouch_standing_crossing_to_door_exiting, expression showing humbled_departing Release, exhale.",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "static"
+}
