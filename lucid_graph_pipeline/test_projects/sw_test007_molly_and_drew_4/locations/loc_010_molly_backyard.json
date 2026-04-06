@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_010_molly_backyard",
+  "name": "Molly's House Backyard",
+  "description": "Moonlit backyard below second-story window. Garden shed to right with ladder. Silver-blue moonlight.",
+  "atmosphere": "Romantic moonlight, quiet night, Romeo and Juliet quality",
+  "narrativePurpose": "Drew as Romeo — the balcony scene",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "romantic, hushed, playful"
+  },
+  "directions": {
+    "north": "Back of house, Molly window above with warm glow",
+    "south": "Garden shed, ladder, fence",
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

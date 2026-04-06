@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_044",
+  "scene_id": "scene_02",
+  "sequence_index": 44,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: Greg silhouetted in doorway. Camera: static. The door SLAMS open, overhead lights obliterate the tent glow — Drew and Molly freeze mid-song as Greg stands in the doorway, hand on light switch: 'Oh my God'. Drew freezes_mid_song_eyes_wide_caught, expression showing frozen_terror (0.9), sitting, eyes at_greg_in_doorway. Molly freezes_eyes_wide_caught_by_father, expression showing frozen_terror (0.9), sitting, eyes at_greg_in_doorway. Greg stands_in_doorway_hand_on_light_switch_says_oh_my_god, expression showing shock_to_anger (0.9), eyes at_drew_and_molly_in_tent Speaking: \"Oh my God.\" (standing in doorway, hand on light switch, shock bleeding into anger) The moment everything changes. AUDIO: Speaking: \"Oh my God.\" (standing in doorway, hand on light switch, shock bleeding into anger)",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Oh my God.",
+  "action_summary": "The door SLAMS open, overhead lights obliterate the tent glow — Drew and Molly freeze mid-song as Greg stands in the doorway, hand on light switch: 'Oh my God'",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "static"
+}

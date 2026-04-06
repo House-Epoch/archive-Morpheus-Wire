@@ -1,0 +1,22 @@
+{
+  "castId": "cast_008_shift_supervisor",
+  "name": "Shift Supervisor",
+  "physicalDescription": "Diner shift supervisor in his 30s, practical and efficient. Kitchen uniform.",
+  "personality": "Brisk, encouraging",
+  "role": "background",
+  "arcSummary": "Kitchen authority — establishes Drew's workplace competence and camaraderie",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "authority",
+      "description": "Drew's boss at the diner"
+    }
+  ],
+  "wardrobe": "Kitchen uniform with apron, keys on belt.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Brisk kitchen-boss energy. Encouraging but efficient."
+}

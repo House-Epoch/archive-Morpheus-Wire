@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_013",
+  "scene_id": "scene_01",
+  "sequence_index": 13,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lantern_flame_flicker Background: bed with lantern flickering beside it. Camera: slow_push. Mei pressing_letter_to_lips_eyes_closed, expression showing prayer_devotion The moment everything changes. AUDIO: lantern_flame_flicker",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

@@ -1,0 +1,13 @@
+{
+  "propId": "prop_013_flashlight",
+  "name": "Flashlight",
+  "description": "Flashlight inside princess tent casting warm circle between two faces.",
+  "narrativeSignificance": "Creates intimate tent glow. Drops and rolls when Greg bursts in.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly"
+  ]
+}

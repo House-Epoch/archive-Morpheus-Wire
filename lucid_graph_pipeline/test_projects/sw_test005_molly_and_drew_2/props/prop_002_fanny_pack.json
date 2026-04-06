@@ -1,0 +1,13 @@
+{
+  "propId": "prop_002_fanny_pack",
+  "name": "Drew's Fanny Pack",
+  "description": "A well-worn fanny pack strapped tight at Drew's waist. Holds quarters, the ring capsule, later cash. His treasure chest.",
+  "narrativeSignificance": "Drew's constant companion — carries his most important things (ring, then cash for Vegas). Symbol of his preparedness and earnestness.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

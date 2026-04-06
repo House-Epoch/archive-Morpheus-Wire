@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_007",
+  "scene_id": "scene_01",
+  "sequence_index": 7,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Kitchen haze, ticket rail. Camera: subtle_push. Drew's face transforms with delight at the new order, eyes going wide, then slams his palm on the counter with infectious energy. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) eyes_wide_slams_counter_with_palm, expression showing pure_delight (0.9) Character blocking: Drew: shifts from standing to leaning. Building tension. AUDIO: Speaking: \"Ten-four, Captain! LET'S GO!!!\". Voice delivery: grinning enormous, excited, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_007_gen.png",
+  "dialogue_line": "Ten-four, Captain! LET'S GO!!!",
+  "voice_delivery": "grinning enormous, excited, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew's face transforms with delight at the new order, eyes going wide, then slams his palm on the counter with infectious energy",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_push"
+}

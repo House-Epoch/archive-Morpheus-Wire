@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_038",
+  "prompt": "同一场景，保持环境光线一致。，Paper lanterns casting warm pools of golden light across narrow walkways. Vendors calling wares, grills sizzling, chatter filling the air. Traditional wooden rooftops against lavender and rose dusk sky. Fresh produce in pyramids, handmade pottery, food stalls.。Warm, alive, sensory symphony. Dusk colors, lantern glow, sizzle and aroma. The opposite of the sterile mall.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt正在nose_twitches_all_four_ears_snap_forward_body_tenses，表情focused_predatory_curiosity。Petey身穿button-down shirt，vest，trousers，cardigan正在follows_lyras_gaze_to_takoyaki，表情amused_warmth。前景：takoyaki fritters in pan，steam curling。中景：vendor at grill。远景：lantern-lit market。空气中grill_smoke_steam在光线中漂浮。sizzling_frying。grill_fire_and_lanterns的柔和的warm_golden_and_orange_grill光环境光均匀照射，warm_flickering_from_grill。Camera: ARRI Alexa, Cooke S4 100mm T2.0, Kodak 5207 250D. Detail shot, tight on texture. 金属氧化痕迹，纸张泛黄褶皱，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_038_gen.png",
+  "formula_tag": "F08",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_027",
+  "scene_id": "scene_01",
+  "sequence_index": 27,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: frosted shop windows glowing. Camera: static. Drew and Molly embrace, he lifts her slightly off the ground, they kiss — she raises her foot behind her like a fairy-tale princess. Drew embraces_molly_lifts_her_slightly, expression showing euphoric_love (1.0), eyes at_other_character. Molly wraps_arms_around_neck_raises_foot, expression showing fairy_tale_bliss (1.0), eyes at_other_character The moment everything changes.",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Drew and Molly embrace, he lifts her slightly off the ground, they kiss — she raises her foot behind her like a fairy-tale princess",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

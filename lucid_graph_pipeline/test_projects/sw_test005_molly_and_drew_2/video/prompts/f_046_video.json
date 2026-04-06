@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_046",
+  "scene_id": "scene_02",
+  "sequence_index": 16,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting silhouettes_moving_inside_tent. none drifting in the air Background: Dark bedroom, TV off, window with moonlight. Dark bedroom, TV off, moonlit window. Camera: slow_push. A princess tent glows from within, flashlight casting the silhouettes of Drew and Molly through the pink fabric like a secret little world. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) silhouette_inside_tent, expression showing intimate_playful (0.7), sitting. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) silhouette_inside_tent, expression showing intimate_playful (0.7), sitting Character blocking: Drew: turns from None to face toward_molly; moves from None to frame_left. Molly: turns from None to face toward_drew; moves from None to frame_right. Held breath. AUDIO: silhouettes_moving_inside_tent, Muffled giggles, flashlight clicking",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_046_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "A princess tent glows from within, flashlight casting the silhouettes of Drew and Molly through the pink fabric like a secret little world",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_push"
+}

@@ -1,0 +1,13 @@
+{
+  "propId": "prop_012_crimson_dress",
+  "name": "Completed Crimson Dress",
+  "description": "Crimson dupioni silk dress: bias-cut for movement, hidden tail gusset, collar framing four ears, boning for structure without restriction, invisible zipper. A second skin celebrating Lyra's unique form.",
+  "narrativeSignificance": "The physical embodiment of acceptance and love — Petey seeing Lyra and crafting beauty from her uniqueness",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_002_petey",
+    "cast_003_lyra"
+  ]
+}

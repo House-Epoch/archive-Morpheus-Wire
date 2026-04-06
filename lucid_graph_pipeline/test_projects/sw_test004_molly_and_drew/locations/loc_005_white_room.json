@@ -1,0 +1,18 @@
+{
+  "locationId": "loc_005_white_room",
+  "name": "The White Room (Wedding Dress Shop)",
+  "description": "Soft light through frosted windows. Glass cases of jewelry catch and scatter light. Wedding dresses hang in rows like a forest of white and ivory. Bell over door jingles. Large mirrors multiply reflections.",
+  "atmosphere": "Warm, soft, romantic — frosted light diffusing through white fabrics",
+  "narrativePurpose": "Molly's workplace and the site of the proposal — white dresses as visual prophecy",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "day"
+  ],
+  "moodPerScene": {
+    "scene_01": "romantic, intimate, tender",
+    "scene_03": "bittersweet, then hopeful"
+  }
+}

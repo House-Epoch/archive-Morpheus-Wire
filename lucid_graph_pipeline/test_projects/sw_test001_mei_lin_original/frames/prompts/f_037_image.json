@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_037",
+  "prompt": "夜色深沉，A warm, intimate flower shop. Scarred wooden worktable at center. Clay pots of orchids on shelves, hanging baskets of dried lavender, bundles of pruning shears and twine. Peonies by the front door. Brass-frame lantern with glass panes. Rough wood door with iron ring handle.。Damp earth, cut stems, faint sweetness of sleeping flowers. Warm lantern gold against soft shadow. The unconscious neatness of a man who loves his tools.。Lin正在closing shop, lantern flickering to life — does not look up，表情unseen — establishing。前景：brass lantern circle of gold on worktable。中景：shelves of orchids, hanging baskets, pruning tools。远景：front door closed, peonies folded like hands in prayer。空气中damp_earth_scent在光线中漂浮。flame_steady。brass_lantern_on_worktable的摇曳的warm_gold光从左侧照射，circle_of_gold_on_scarred_wood_shadow_beyond。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5219 500T. Deep focus wide establishing shot. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_lin_ref.png",
+    "locations/primary/loc_004_flower_shop.png",
+    "props/generated/prop_007_lantern_lin.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_037_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

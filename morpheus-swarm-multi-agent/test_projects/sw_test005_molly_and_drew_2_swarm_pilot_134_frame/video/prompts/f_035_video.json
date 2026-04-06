@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_035",
+  "scene_id": "scene_02",
+  "sequence_index": 5,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Katie standing behind, living room warm light. Camera: static. Tyler crashes into Drew with a bear hug, both laughing and back-slapping, while Katie stands behind with hand on heart beaming. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light, tanned from outdoor work skin, wearing Scene 2: shirtless on couch with Katie. Scene 3 driveway: shirtless, waxing car. Scene 3 kitchen: grease-stained mechanic's uniform.) positioned at frame left bro_hugs_drew_laughing, expression showing overjoyed_pride (0.9), looking at Drew. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame center bear_hugged_by_tyler_laughing, expression showing explosive_joy (1.0), looking at Tyler. Katie (early 20s, female, blonde hair, wearing Casual loungewear — on the couch with Tyler) positioned at frame right standing_hand_on_heart_beaming, expression showing touched_happy (0.7), looking at Drew Blocking: Tyler start: frame left, facing toward_drew, standing, looking at Drew. Drew start: frame center, facing toward_tyler, standing, looking at Tyler. Katie start: frame right, standing, looking at Drew. Drew end: standing, looking at cast_005_serena. The moment everything changes. AUDIO: Speaking: \"That is so sweet!\". Voice delivery: hand on heart, beaming, measured tempo, normal projection, close distance. Ambient audio: Laughter, back-slapping",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_035_gen.png",
+  "dialogue_line": "That is so sweet!",
+  "voice_delivery": "hand on heart, beaming, measured tempo, normal projection, close distance",
+  "voice_tempo": "measured",
+  "action_summary": "Tyler crashes into Drew with a bear hug, both laughing and back-slapping, while Katie stands behind with hand on heart beaming",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

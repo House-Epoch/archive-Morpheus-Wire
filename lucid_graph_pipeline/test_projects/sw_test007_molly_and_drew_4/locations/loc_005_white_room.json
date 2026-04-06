@@ -1,0 +1,25 @@
+{
+  "locationId": "loc_005_white_room",
+  "name": "The White Room (Bridal Shop INT)",
+  "description": "Bright, soft-lit bridal shop. White everywhere — gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching light. Bell over door. Three-panel mirror. Dense clothing racks of white satin, tulle, lace.",
+  "atmosphere": "Soft, dreamy, white light, gentle humming, bell chimes, fabric rustling",
+  "narrativePurpose": "Where Drew proposes, where Molly works, where they plot escape — the fairy-tale space",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "afternoon"
+  ],
+  "moodPerScene": {
+    "scene_01": "tender, romantic, fairy-tale",
+    "scene_03": "secretive, desperate, hopeful"
+  },
+  "directions": {
+    "north": "Front door with bell, glass storefront, street",
+    "south": "Back room, side door to parking lot",
+    "east": "Jewelry counter, front desk",
+    "west": "Dense clothing racks, three-panel mirror, mannequins",
+    "exterior": null
+  }
+}

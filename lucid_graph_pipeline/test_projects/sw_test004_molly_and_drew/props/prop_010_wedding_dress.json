@@ -1,0 +1,12 @@
+{
+  "propId": "prop_010_wedding_dress",
+  "name": "Wedding Dress (garment bag)",
+  "description": "Wedding dress in a garment bag. Molly takes it from the shop. Symbol of her choosing her own future.",
+  "narrativeSignificance": "Molly taking a wedding dress = taking her future into her own hands",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_002_molly"
+  ]
+}

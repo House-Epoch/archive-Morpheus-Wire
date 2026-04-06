@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_014",
+  "scene_id": "scene_02",
+  "sequence_index": 14,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, candle_flame_steady Background: silk screen with crane painting, shadows pooling. Camera: static. Mei implied at table, expression showing unseen — establishing only, kneeling Held breath. AUDIO: candle_flame_steady",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_014_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

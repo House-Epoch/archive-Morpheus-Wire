@@ -1,0 +1,20 @@
+{
+  "castId": "cast_004_chou",
+  "name": "Madame Chou",
+  "physicalDescription": "Referenced only. The unseen proprietress of Lu Xian.",
+  "personality": "Pragmatic, commanding, unsentimental",
+  "role": "supporting",
+  "arcSummary": "Authority figure → powerless bystander to Mei's gambit (off-screen)",
+  "relationships": [
+    {
+      "target": "cast_001_mei",
+      "type": "authority",
+      "description": "Owns Mei's contract. Referenced but never seen."
+    }
+  ],
+  "wardrobe": "Not visually depicted.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Not heard in the film. Her authority is implied through Mei's circumstances."
+}

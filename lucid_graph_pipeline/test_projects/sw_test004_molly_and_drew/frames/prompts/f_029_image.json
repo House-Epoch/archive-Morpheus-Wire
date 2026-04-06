@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_029",
+  "prompt": "午后斜阳，Quiet suburban street. Trees lining both sides, lawns, garden hoses, dogs barking from yards. Late afternoon golden light.。Golden late-afternoon suburban peace — warm, quiet, trees blurring past。Drew正在pedals_wildly_shouting_engagement_news_at_sky，表情ecstatic_uncontainable，目光skyward。前景：Drew on bike, mouth open screaming。中景：suburban houses, sprinklers。远景：golden dusk sky, tree-lined street。sprinklers_hissing_dog_barking。setting_sun_raking_across_street的柔和的warm_golden_dusk光以低角度侧面照射，long_golden_shadows_on_asphalt。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Dynamic action, motion energy. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_006_neighborhood_street.png",
+    "props/generated/prop_004_drews_bike.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_029_gen.png",
+  "formula_tag": "F10",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_153",
+  "scene_id": "scene_03",
+  "sequence_index": 153,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, cover_sliding_off Camera: static. Drew peels car cover back slowly and reverently — black paint gleaming in pre-dawn light. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt unbuttoned, undershirt) positioned at frame left peels_car_cover_back_reverently, expression showing nervous_excitement (0.7), looking at prop_005_dodge_charger Blocking: Drew start: frame left, facing profile_right, standing, looking at prop_005_dodge_charger. Drew end: frame center, facing away, sitting, looking at rearview_mirror. Building tension. AUDIO: cover_sliding_off",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_153_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew peels car cover back slowly and reverently — black paint gleaming in pre-dawn light",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

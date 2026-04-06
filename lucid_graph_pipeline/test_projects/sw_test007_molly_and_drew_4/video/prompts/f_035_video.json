@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_035",
+  "scene_id": "scene_01",
+  "sequence_index": 35,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Gown racks and mirror behind. Camera: static. Drew steps closer dead-serious, delivering 'the most perfect girl in the whole wide world' — Molly ducks her head laughing into the bouquet. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame left, expression showing earnest_devotion (0.95), looking at Molly. Molly (27, Caucasian, female, petite build, brown medium-long hair, light, fair skin, wearing Professional bridal shop attire — modest dress or blouse, practical flats) positioned at frame right, expression showing giddy (0.9), looking at prop_004_bouquet Blocking: Drew start: frame left, facing profile_right, standing, looking at Molly. Molly start: frame right, facing profile_left, standing, looking at prop_004_bouquet. Drew end: frame center, facing toward_camera, standing, looking at Molly. AUDIO: Speaking: \"The most perfect girl in the whole wide world. You're not too bad lookin' yourself.\". Voice delivery: dead serious, Loud, exuberant, shouting energy, fast tempo, normal projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_035_gen.png",
+  "dialogue_line": "The most perfect girl in the whole wide world. You're not too bad lookin' yourself.",
+  "voice_delivery": "dead serious, Loud, exuberant, shouting energy, fast tempo, normal projection",
+  "voice_tempo": "fast",
+  "action_summary": "Drew steps closer dead-serious, delivering 'the most perfect girl in the whole wide world' — Molly ducks her head laughing into the bouquet",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

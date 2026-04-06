@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_055",
+  "scene_id": "scene_02",
+  "sequence_index": 25,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Dark car interior, glass reflections. Camera: rack_focus_drew_to_serena. Drew turns to Serena with pure conviction declaring they are getting married, and Serena's face breaks as she realizes he truly does not understand. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) turns_chin_up_pure_conviction, expression showing defiant_innocent_conviction (0.9), sitting. Serena (mid-40s, Caucasian, female, medium, tired from long shifts build, dark brown medium hair, light, showing fatigue skin, wearing Blue nurse scrubs, still on from work. Hair wrapped in a damp towel. Frazzled, running on fumes.) face_breaks_mouth_open_searching, expression showing heartbreak_helplessness (0.9), sitting Character blocking: Drew: turns from toward_serena to face forward. Release, exhale. AUDIO: Speaking: \"Molly and I are getting married. You don't get it, do you.\". Voice delivery: turning, chin up, pure conviction, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, normal projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_055_gen.png",
+  "dialogue_line": "Molly and I are getting married. You don't get it, do you.",
+  "voice_delivery": "turning, chin up, pure conviction, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, normal projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew turns to Serena with pure conviction declaring they are getting married, and Serena's face breaks as she realizes he truly does not understand",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "rack_focus_drew_to_serena"
+}

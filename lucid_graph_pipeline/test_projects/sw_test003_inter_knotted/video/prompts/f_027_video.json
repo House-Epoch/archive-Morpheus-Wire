@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_027",
+  "scene_id": "scene_02",
+  "sequence_index": 27,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: sterile bright mall store. Camera: static. Lyra tugs at garment after garment that won't fit — pants stuck at thighs, tail bunching skirts, shoulders straining shirts — the assistant's smile faltering before she suggests Petey the tailor. Lyra tugs_at_garments_that_wont_fit_ears_droop_tail_curls, expression showing growing_frustration_and_shame (0.6) Speaking: \"Your proportions are just very different. But I know someone — Petey.\" (professional then frustrated) Release, exhale. AUDIO: Speaking: \"Your proportions are just very different. But I know someone — Petey.\" (professional then frustrated)",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Your proportions are just very different. But I know someone — Petey.",
+  "action_summary": "Lyra tugs at garment after garment that won't fit — pants stuck at thighs, tail bunching skirts, shoulders straining shirts — the assistant's smile faltering before she suggests Petey the tailor",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

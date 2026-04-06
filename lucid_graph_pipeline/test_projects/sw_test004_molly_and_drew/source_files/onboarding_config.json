@@ -1,0 +1,18 @@
+{
+  "projectId": "sw_lg_004_molly_and_drew",
+  "projectName": "Molly and Drew",
+  "pipeline": "story_upload",
+  "stickinessLevel": 2,
+  "stickinessLabel": "Polish",
+  "stickinessPermission": "Preserve all original content. Smoothed transitions, tightened phrasing, minor stage directions permitted. No new plot elements, characters, or changed endings.",
+  "outputSize": "short",
+  "sceneRange": [3, 3],
+  "mediaType": "live_action",
+  "aspectRatio": "16:9",
+  "style": ["cinematic", "indie_film"],
+  "genre": ["romance", "drama", "slice_of_life"],
+  "mood": ["warm", "nostalgic", "intimate"],
+  "extraDetails": "Screenplay format source. Small-town diner setting. Focus on the chemistry between Molly and Drew. Preserve the screenplay's scene structure and dialogue exactly.",
+  "sourceFiles": ["story_seed.txt"],
+  "createdAt": "2026-04-04T00:00:00Z"
+}

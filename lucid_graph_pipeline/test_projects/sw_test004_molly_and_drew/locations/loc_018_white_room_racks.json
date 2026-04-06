@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_018_white_room_racks",
+  "name": "The White Room (Clothing Rack Area)",
+  "description": "Dense rows of wedding dresses on racks. White tulle and fabric forming curtain-like walls. Hidden alcove behind the racks.",
+  "atmosphere": "Hushed, fabric-muffled whispers, white tulle filtering light",
+  "narrativePurpose": "Drew and Molly's secret reunion — hidden in a forest of wedding gowns",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "day"
+  ],
+  "moodPerScene": {
+    "scene_03": "urgent, whispered, intimate"
+  }
+}

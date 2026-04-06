@@ -1,0 +1,274 @@
+{
+  "source_project": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test005_molly_and_drew_2",
+  "target_project": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test005_molly_and_drew_2_swarm_pilot_20_frame",
+  "primary_frame_count": 20,
+  "context_frame_count": 1,
+  "total_window_frame_count": 21,
+  "primary_frame_ids": [
+    "f_001",
+    "f_002",
+    "f_003",
+    "f_004",
+    "f_005",
+    "f_006",
+    "f_007",
+    "f_008",
+    "f_009",
+    "f_010",
+    "f_011",
+    "f_012",
+    "f_013",
+    "f_014",
+    "f_015",
+    "f_016",
+    "f_017",
+    "f_018",
+    "f_019",
+    "f_020"
+  ],
+  "context_frame_ids": [
+    "f_021"
+  ],
+  "scene_ids": [
+    "scene_01"
+  ],
+  "dialogue_ids": [
+    "d_001",
+    "d_002",
+    "d_003",
+    "d_004",
+    "d_005",
+    "d_006",
+    "d_007",
+    "d_008",
+    "d_009",
+    "d_010"
+  ],
+  "counts": {
+    "source_files_copied": 2,
+    "scene_drafts_available": 3,
+    "cast": 4,
+    "locations": 4,
+    "props": 4,
+    "scenes": 1,
+    "frames": 21,
+    "dialogue": 10,
+    "edges": 84,
+    "candidate_ops": 150,
+    "review_findings": 0
+  },
+  "full_source_context": {
+    "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test005_molly_and_drew_2_swarm_pilot_20_frame\\graph\\swarm\\source_context\\full_source_context.json",
+    "generation_output_primary_frames_only": true,
+    "generated_frame_prompt_count": 20,
+    "generated_video_prompt_count": 20
+  },
+  "review_summary": {
+    "graph_parity_mismatches": 0,
+    "source_continuity_findings": 0,
+    "rebuilt_continuity_findings": 0,
+    "continuity_findings": 0,
+    "coverage": {
+      "cast": {
+        "expected_items": 4,
+        "actual_items": 4,
+        "exact_item_matches": 4,
+        "expected_leaf_values": 115,
+        "actual_leaf_values": 115,
+        "matched_leaf_values": 115
+      },
+      "locations": {
+        "expected_items": 4,
+        "actual_items": 4,
+        "exact_item_matches": 4,
+        "expected_leaf_values": 90,
+        "actual_leaf_values": 90,
+        "matched_leaf_values": 90
+      },
+      "props": {
+        "expected_items": 4,
+        "actual_items": 4,
+        "exact_item_matches": 4,
+        "expected_leaf_values": 52,
+        "actual_leaf_values": 52,
+        "matched_leaf_values": 52
+      },
+      "scenes": {
+        "expected_items": 1,
+        "actual_items": 1,
+        "exact_item_matches": 1,
+        "expected_leaf_values": 21,
+        "actual_leaf_values": 21,
+        "matched_leaf_values": 21
+      },
+      "frames": {
+        "expected_items": 21,
+        "actual_items": 21,
+        "exact_item_matches": 21,
+        "expected_leaf_values": 748,
+        "actual_leaf_values": 748,
+        "matched_leaf_values": 748
+      },
+      "dialogue": {
+        "expected_items": 10,
+        "actual_items": 10,
+        "exact_item_matches": 10,
+        "expected_leaf_values": 180,
+        "actual_leaf_values": 180,
+        "matched_leaf_values": 180
+      },
+      "cast_frame_states": {
+        "expected_items": 21,
+        "actual_items": 21,
+        "exact_item_matches": 21,
+        "expected_leaf_values": 368,
+        "actual_leaf_values": 368,
+        "matched_leaf_values": 368
+      },
+      "prop_frame_states": {
+        "expected_items": 0,
+        "actual_items": 0,
+        "exact_item_matches": 0,
+        "expected_leaf_values": 0,
+        "actual_leaf_values": 0,
+        "matched_leaf_values": 0
+      },
+      "location_frame_states": {
+        "expected_items": 0,
+        "actual_items": 0,
+        "exact_item_matches": 0,
+        "expected_leaf_values": 0,
+        "actual_leaf_values": 0,
+        "matched_leaf_values": 0
+      },
+      "edges": {
+        "expected_items": 84,
+        "actual_items": 84,
+        "exact_item_matches": 84
+      },
+      "graph_meta": {
+        "checked_keys": [
+          "build_log",
+          "dialogue_order",
+          "frame_completeness",
+          "frame_order",
+          "project",
+          "scene_order",
+          "seeded_domains",
+          "total_tokens_used"
+        ]
+      }
+    }
+  },
+  "graph_summary": {
+    "cast": {
+      "expected_items": 4,
+      "actual_items": 4,
+      "exact_item_matches": 4,
+      "expected_leaf_values": 115,
+      "actual_leaf_values": 115,
+      "matched_leaf_values": 115
+    },
+    "locations": {
+      "expected_items": 4,
+      "actual_items": 4,
+      "exact_item_matches": 4,
+      "expected_leaf_values": 90,
+      "actual_leaf_values": 90,
+      "matched_leaf_values": 90
+    },
+    "props": {
+      "expected_items": 4,
+      "actual_items": 4,
+      "exact_item_matches": 4,
+      "expected_leaf_values": 52,
+      "actual_leaf_values": 52,
+      "matched_leaf_values": 52
+    },
+    "scenes": {
+      "expected_items": 1,
+      "actual_items": 1,
+      "exact_item_matches": 1,
+      "expected_leaf_values": 21,
+      "actual_leaf_values": 21,
+      "matched_leaf_values": 21
+    },
+    "frames": {
+      "expected_items": 21,
+      "actual_items": 21,
+      "exact_item_matches": 21,
+      "expected_leaf_values": 748,
+      "actual_leaf_values": 748,
+      "matched_leaf_values": 748
+    },
+    "dialogue": {
+      "expected_items": 10,
+      "actual_items": 10,
+      "exact_item_matches": 10,
+      "expected_leaf_values": 180,
+      "actual_leaf_values": 180,
+      "matched_leaf_values": 180
+    },
+    "cast_frame_states": {
+      "expected_items": 21,
+      "actual_items": 21,
+      "exact_item_matches": 21,
+      "expected_leaf_values": 368,
+      "actual_leaf_values": 368,
+      "matched_leaf_values": 368
+    },
+    "prop_frame_states": {
+      "expected_items": 0,
+      "actual_items": 0,
+      "exact_item_matches": 0,
+      "expected_leaf_values": 0,
+      "actual_leaf_values": 0,
+      "matched_leaf_values": 0
+    },
+    "location_frame_states": {
+      "expected_items": 0,
+      "actual_items": 0,
+      "exact_item_matches": 0,
+      "expected_leaf_values": 0,
+      "actual_leaf_values": 0,
+      "matched_leaf_values": 0
+    },
+    "edges": {
+      "expected_items": 84,
+      "actual_items": 84,
+      "exact_item_matches": 84
+    },
+    "graph_meta": {
+      "checked_keys": [
+        "build_log",
+        "dialogue_order",
+        "frame_completeness",
+        "frame_order",
+        "project",
+        "scene_order",
+        "seeded_domains",
+        "total_tokens_used"
+      ]
+    }
+  },
+  "prompt_summary": {
+    "expected_payloads": 53,
+    "actual_payloads": 53,
+    "exact_payload_matches": 53
+  },
+  "manifest_summary": {
+    "checked_keys": [
+      "cast",
+      "locations",
+      "props",
+      "frames",
+      "dialoguePath"
+    ]
+  },
+  "mismatches": {
+    "graph": [],
+    "prompts": [],
+    "manifest": []
+  },
+  "passed": true
+}

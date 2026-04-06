@@ -1,0 +1,25 @@
+{
+  "locationId": "loc_005b_white_room_ext",
+  "name": "The White Room (EXT / Parking Lot)",
+  "description": "Bridal shop exterior and parking lot. Glass door, bright sunlight. Side door for staff. Parking spaces with a gleaming black Dodge Charger.",
+  "atmosphere": "Full sun, heat shimmer on asphalt, chrome reflections",
+  "narrativePurpose": "Drew arrives for proposal; escape departure point",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "afternoon"
+  ],
+  "moodPerScene": {
+    "scene_01": "anticipation, Drew arriving",
+    "scene_03": "triumphant departure"
+  },
+  "directions": {
+    "north": "Shop glass entrance",
+    "south": "Parking lot, street beyond",
+    "east": "Side of building, staff door",
+    "west": "Adjacent shops",
+    "exterior": null
+  }
+}

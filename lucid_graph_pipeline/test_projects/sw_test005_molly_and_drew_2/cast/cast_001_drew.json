@@ -1,0 +1,35 @@
+{
+  "castId": "cast_001_drew",
+  "name": "Drew",
+  "physicalDescription": "Stocky young man in his mid-20s with a broad face, short brown hair, and an ever-present grin. Strong from kitchen work. Expressive face that shows every emotion at full volume.",
+  "personality": "Exuberant, earnest, fearless",
+  "role": "protagonist",
+  "arcSummary": "Joyful innocent → defiant romantic hero",
+  "relationships": [
+    {
+      "target": "cast_002_molly",
+      "type": "romantic_partner",
+      "detail": "Fiancée — proposed with plastic ring"
+    },
+    {
+      "target": "cast_006_tyler",
+      "type": "brothers",
+      "detail": "Older brother, calls Tyler 'baby bro'"
+    },
+    {
+      "target": "cast_005_serena",
+      "type": "mother_son",
+      "detail": "Son of Serena, she's worried about him"
+    }
+  ],
+  "wardrobe": "Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Loud, enthusiastic, childlike sincerity. Shouts with joy, whispers with awe. Quotes movies and Shakespeare badly. Says 'baby bro', 'ten-four Captain'.",
+  "stateVariants": {}
+}

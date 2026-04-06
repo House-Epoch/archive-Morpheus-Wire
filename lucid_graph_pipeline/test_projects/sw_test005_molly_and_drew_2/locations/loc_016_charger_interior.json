@@ -1,0 +1,24 @@
+{
+  "locationId": "loc_016_charger_interior",
+  "name": "Tyler's Dodge Charger — Interior",
+  "description": "Midnight-blue muscle car interior. Leather seats, chrome-trimmed dashboard, powerful engine vibration. The steering wheel feels like possibility.",
+  "atmosphere": "Powerful, intimate, the cockpit of their escape. Engine roar fills the space.",
+  "narrativePurpose": "Drew and Molly's escape vehicle — freedom made physical",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "dawn",
+    "midday"
+  ],
+  "moodPerScene": {
+    "scene_03": "Tense focus (stealing) → triumphant joy (the drive)"
+  },
+  "directions": {
+    "north": null,
+    "south": null,
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

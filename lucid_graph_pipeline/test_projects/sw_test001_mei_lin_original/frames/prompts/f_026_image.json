@@ -1,0 +1,15 @@
+{
+  "frame_id": "f_026",
+  "prompt": "同一场景，保持环境光线一致。夜色深沉，Mei's private chamber at Lu Xian. Polished mahogany surfaces catching lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low dark wood writing table, worn smooth. Carved vanity with hidden compartment. Mahogany Go table with lotus-stem leg carvings at room center.。Sandalwood and jasmine. Warm amber lantern light. Rich textures — silk, lacquered wood, bamboo mats. Intimate, refined, controlled.。Mei正在pulls blue ribbon — hair cascades, scent crosses him, body presses against shoulder and ear, holds one beat too long，表情seduction as weapon — calculated vulnerability。Min Zhu正在strand of hair brushes cheek, scent crosses face, her body presses his shoulder and ear，表情sensory overwhelm — jasmine, warmth, touch。前景：blue ribbon sliding free, hair cascading — dark curtain。中景：Mei's body pressing against Min Zhu's shoulder and ear。远景：chamber in soft blur。空气中jasmine_scent_crossing在光线中漂浮。hair_cascading_in_stages_slow。lamp_rim_light_on_falling_hair的柔和的warm_amber光勾勒轮廓照射，hair_shadow_cascading。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Fujifilm Eterna 500T. Dramatic emphasis. 织物褶皱与磨损，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_003_min_zhu_ref.png",
+    "locations/primary/loc_003_chamber.png",
+    "props/generated/prop_004_blue_ribbon.png",
+    "props/generated/prop_005_jade_comb.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_026_gen.png",
+  "formula_tag": "F18",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

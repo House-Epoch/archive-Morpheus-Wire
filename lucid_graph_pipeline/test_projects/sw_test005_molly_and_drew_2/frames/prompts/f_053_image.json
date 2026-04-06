@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_053",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting夜色深沉，Parked car in a dark driveway. Engine off. Dashboard casting faint green glow. The interior is a confessional — claustrophobic, intimate, suffocating silence.。Heavy silence, dashboard green glow, two people trapped in a small space with a truth they can't share.。Drew正在arms_crossed_jaw_tight_staring_forward，表情defiant_hurt。Serena正在behind_wheel_gripping_steering_wheel，表情strained_composure。前景：dashboard_glow。中景：Drew passenger side, Serena driver side。远景：Driveway through windshield, house beyond, streetlight。空气中none在光线中漂浮。engine_idle_vibration。背景：Driveway through windshield, Greg and Julie's house porch light, streetlight。streetlight_and_dashboard的柔和的mixed_amber_and_green光从头顶照射，split_lighting_both_faces。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_005_serena_ref.png",
+    "locations/primary/loc_010_serena_car.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_053_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

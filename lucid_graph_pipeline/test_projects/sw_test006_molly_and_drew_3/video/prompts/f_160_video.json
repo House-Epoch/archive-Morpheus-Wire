@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_160",
+  "scene_id": "scene_03",
+  "sequence_index": 160,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Tyler reaches for key rack — hand finds empty hook, pats again, looks with dawning confusion. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing grease-stained mechanic uniform, name patch) positioned at frame center pats_empty_key_hook_twice_looks, expression showing dawning_confusion (0.5), looking at empty_key_hook Blocking: Tyler start: frame center, facing profile_right, standing, looking at empty_key_hook. Tyler end: frame center, facing profile_left, standing, looking at hallway. Building tension.",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_160_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Tyler reaches for key rack — hand finds empty hook, pats again, looks with dawning confusion",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

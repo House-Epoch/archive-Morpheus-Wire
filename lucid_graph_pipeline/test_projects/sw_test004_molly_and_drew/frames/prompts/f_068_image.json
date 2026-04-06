@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_068",
+  "prompt": "清晨，Suburban driveway. Dodge Charger under car cover. Portable speaker on hood. Trash can at curb. Bright morning sunlight.。Bright morning sun, music blasting, car-polishing ritual。Drew正在peels_cover_off_charger_fires_engine_clips_trash_can_rolls_away，表情thrilled_nervous_energy。前景：Charger gleaming, cover sliding off。中景：Drew getting in, trash can clipped。远景：quiet street, low morning sun。engine_rumble。low_morning_sun的柔和的warm_early_morning_gold光从左侧照射，long_morning_shadows_on_driveway。Camera: ARRI Alexa, Cooke S4 35mm T4.0, Kodak 5207 250D. Movement through space, doorway framing. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_015_drew_driveway.png",
+    "props/generated/prop_005_dodge_charger.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_068_gen.png",
+  "formula_tag": "F09",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

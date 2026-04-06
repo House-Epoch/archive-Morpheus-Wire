@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_033",
+  "prompt": "同一场景，保持环境光线一致。夜色深沉，Mei's private chamber at Lu Xian. Polished mahogany surfaces catching lamplight. Silk screen painted with cranes divides sleeping area from receiving space. Low dark wood writing table, worn smooth. Carved vanity with hidden compartment. Mahogany Go table with lotus-stem leg carvings at room center.。Sandalwood and jasmine. Warm amber lantern light. Rich textures — silk, lacquered wood, bamboo mats. Intimate, refined, controlled.。Mei正在holds gaze as Min Zhu bows and exits，表情held composure, watching him leave。Min Zhu正在walks to door slowly, pauses at threshold, speaks over shoulder without looking back, exits，表情grudging admiration, quiet dignity in defeat。前景：Min Zhu's back in doorway。中景：door frame, his hand resting on it。远景：corridor darkness beyond。footsteps_slower_than_entering。lamps_behind_mei_pov的摇曳的warm_amber光从身后照射，min_zhu_silhouette_in_doorway。Camera: ARRI Alexa, Cooke S4 35mm T4.0, Fujifilm Eterna 500T. Wide dialogue with environment. 木纹裂缝，织物褶皱与磨损，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "cast/composites/cast_003_min_zhu_ref.png",
+    "locations/primary/loc_003_chamber.png",
+    "props/generated/prop_001_coin_pouch.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_033_gen.png",
+  "formula_tag": "F06",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

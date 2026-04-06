@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_052",
+  "scene_id": "scene_02",
+  "sequence_index": 52,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: slow_push_in. Tyler announces news arm over Drew's shoulder, then Drew steps toward Serena — voice drops serious, hands open, glowing. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center left steps_toward_serena_hands_open_glowing, expression showing sincere_joy (0.9), looking at cast_006_serena. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing casual t-shirt, jeans) positioned at frame center right arm_over_drew_shoulder_grinning, expression showing casual_pride (0.7), looking at cast_006_serena Blocking: Drew start: frame center left, facing toward_serena, standing, looking at cast_006_serena. Tyler start: frame center right, facing toward_serena, standing, looking at cast_006_serena. Building tension. AUDIO: Speaking: \"Big brother's gettin' hitched. I did it. I asked her... and she said yes. Like in the movies.\". Voice delivery: casual, proud, arm slung over Drew's shoulder, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, normal projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_052_gen.png",
+  "dialogue_line": "Big brother's gettin' hitched. I did it. I asked her... and she said yes. Like in the movies.",
+  "voice_delivery": "casual, proud, arm slung over Drew's shoulder, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, normal projection",
+  "voice_tempo": "easy-going",
+  "action_summary": "Tyler announces news arm over Drew's shoulder, then Drew steps toward Serena — voice drops serious, hands open, glowing",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push_in"
+}

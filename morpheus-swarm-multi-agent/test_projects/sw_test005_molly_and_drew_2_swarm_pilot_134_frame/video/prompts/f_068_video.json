@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_068",
+  "scene_id": "scene_02",
+  "sequence_index": 38,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting nothing_still Background: Empty over-lit room, hallway where Greg exited, staircase. Camera: slow_push. Julie sits alone on the couch in the over-lit room, perfectly still, face holding every terrible thing that was just said, not moving. Julie (early 50s, Caucasian, female, medium, composed posture build, brown with hints of gray medium hair, light, tired but gentle features skin, wearing Simple nightgown and robe — woken by the crisis, never had time to change.) positioned at frame center sitting_perfectly_still_face_holding_everything, expression showing devastated_numb_resolve (1.0), sitting, looking at middle_distance Blocking: Julie start: frame center, facing toward_camera, sitting, looking at middle_distance. Resolution settling. AUDIO: nothing_still, Total silence, faint creak from upstairs, house breathing",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_068_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Julie sits alone on the couch in the over-lit room, perfectly still, face holding every terrible thing that was just said, not moving",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

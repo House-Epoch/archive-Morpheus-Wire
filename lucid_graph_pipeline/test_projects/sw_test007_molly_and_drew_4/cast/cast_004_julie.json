@@ -1,0 +1,26 @@
+{
+  "castId": "cast_004_julie",
+  "name": "Julie",
+  "physicalDescription": "50s female, average build, medium brown hair with grey, calm composed face",
+  "personality": "Patient, empathetic, grounded",
+  "role": "supporting",
+  "arcSummary": "Quiet supporter to the moral compass who challenges Greg",
+  "relationships": [
+    {
+      "target": "cast_002_molly",
+      "type": "kinship",
+      "detail": "Mother"
+    },
+    {
+      "target": "cast_003_greg",
+      "type": "kinship",
+      "detail": "Wife"
+    }
+  ],
+  "wardrobe": "Sleepwear/robe throughout Scene 2.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Steady, direct, quiet strength. Does not raise her voice to match Greg — speaks like placing each word on a scale.",
+  "stateVariants": {}
+}

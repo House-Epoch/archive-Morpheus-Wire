@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_132",
+  "scene_id": "scene_03",
+  "sequence_index": 132,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Drew shakes head slowly, grip tightening, simple words carrying enormous weight. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center shakes_head_grip_tightens, expression showing hurt_disbelief (0.8), crouching, looking at cast_002_molly Blocking: Drew start: frame center, facing toward_camera, crouching, looking at cast_002_molly. Release, exhale. AUDIO: Speaking: \"That's no fair.\". Voice delivery: shaking his head slowly, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, quiet projection, intimate distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_132_gen.png",
+  "dialogue_line": "That's no fair.",
+  "voice_delivery": "shaking his head slowly, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, quiet projection, intimate distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew shakes head slowly, grip tightening, simple words carrying enormous weight",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,13 @@
+{
+  "propId": "prop_005_dodge_charger",
+  "name": "Tyler's Dodge Charger",
+  "description": "Black Dodge Charger with chrome wheels. Tyler's pride and joy. Gleaming paint, pine air freshener, leather conditioner smell.",
+  "narrativeSignificance": "The getaway vehicle. Tyler lovingly maintains it; Drew steals it. Tyler's devastation is the cost of Drew's freedom.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_004_tyler",
+    "cast_001_drew"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_009",
+  "scene_id": "scene_01",
+  "sequence_index": 9,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, smoke_steam drifting in the air Camera: push_in. Drew snaps to military salute, eyes blazing, then yanks open the meat drawer with explosive energy. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing sweatband, grease-streaked apron) positioned at frame center military_salute_snaps_to_attention, expression showing explosive_excitement (0.9), looking at cast_008_shift_supervisor Blocking: Drew start: frame center, facing toward_camera, standing, looking at cast_008_shift_supervisor. Drew end: frame center, facing away, standing, looking at grill. Building tension. AUDIO: Speaking: \"Fries coming in hot. Give me five more cheesed-up smashers. Let's roll. Ten-four, Captain! LET'S GO!!!\". Voice delivery: reading ticket, scanning, measured tempo, normal projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_009_gen.png",
+  "dialogue_line": "Fries coming in hot. Give me five more cheesed-up smashers. Let's roll. Ten-four, Captain! LET'S GO!!!",
+  "voice_delivery": "reading ticket, scanning, measured tempo, normal projection, close distance",
+  "voice_tempo": "measured",
+  "action_summary": "Drew snaps to military salute, eyes blazing, then yanks open the meat drawer with explosive energy",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "push_in"
+}

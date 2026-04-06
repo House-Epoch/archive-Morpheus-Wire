@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_091",
+  "scene_id": "scene_02",
+  "sequence_index": 91,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, running_feet_door_slam_echo Camera: handheld. Molly's fierce declaration of love and defiance — then turns, runs, door SLAMS echoing through house. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing casual pajamas (rumpled), bare feet) positioned at frame top center declares_love_turns_runs_door_slams, expression showing fierce_raw_defiance (1.0), running, looking at cast_003_greg Blocking: Molly start: frame top center, facing at_greg_then_away, running, looking at cast_003_greg. The moment everything changes. AUDIO: Speaking: \"I love him, Papa! You can't keep him from me! We're getting married, and we're going to start a family of our own.\". Voice delivery: fierce, tears streaming, voice raw, then turns and runs, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, shouting projection, far distance. Ambient audio: running_feet_door_slam_echo",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_091_gen.png",
+  "dialogue_line": "I love him, Papa! You can't keep him from me! We're getting married, and we're going to start a family of our own.",
+  "voice_delivery": "fierce, tears streaming, voice raw, then turns and runs, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, shouting projection, far distance",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Molly's fierce declaration of love and defiance — then turns, runs, door SLAMS echoing through house",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "handheld"
+}

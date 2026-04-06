@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_012",
+  "scene_id": "scene_01",
+  "sequence_index": 12,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. oil_steam drifting in the air Background: Fryer station and ticket rail behind. Camera: static. Supervisor at fry station shakes his head, grin spreading as he watches Drew off-camera. Shift Supervisor (30s, Caucasian, male, average build, dark short hair, medium skin, wearing Diner uniform with apron, work clothes throughout Scene 1.) positioned at frame center shaking_head, expression showing amused_affection (0.6), looking at cast_001_drew Blocking: Shift Supervisor start: frame center, facing three_quarter, standing, looking at cast_001_drew. AUDIO: Speaking: \"Man's on a mission tonight!\". Voice delivery: amused to no one, Approving, matter-of-fact, measured tempo, normal projection",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_012_gen.png",
+  "dialogue_line": "Man's on a mission tonight!",
+  "voice_delivery": "amused to no one, Approving, matter-of-fact, measured tempo, normal projection",
+  "voice_tempo": "measured",
+  "action_summary": "Supervisor at fry station shakes his head, grin spreading as he watches Drew off-camera",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

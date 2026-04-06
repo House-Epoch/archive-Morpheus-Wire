@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_097",
+  "scene_id": "scene_03",
+  "sequence_index": 97,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, slight_strain_breathing Camera: static. Drew bench presses — face tight, veins standing in forearms, three grinding reps. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center bench_presses_three_reps, expression showing focused_effort (0.6), lying, looking at barbell Blocking: Drew start: frame center, facing toward_camera, lying, looking at barbell. Drew end: frame center, facing three_quarter, sitting, looking at floor. Building tension. AUDIO: slight_strain_breathing",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_097_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew bench presses — face tight, veins standing in forearms, three grinding reps",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

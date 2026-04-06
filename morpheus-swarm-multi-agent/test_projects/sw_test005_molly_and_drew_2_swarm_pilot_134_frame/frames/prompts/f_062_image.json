@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_062",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting同一场景，保持环境光线一致。夜色深沉，Living room with every lamp on — too bright, harsh, nowhere to hide. Greg paces the length of the room, his shadow sweeping like a pendulum. Julie sits in an armchair. Staircase balcony visible above where Molly will appear.。Over-lit, harsh, confrontational. The brightness is aggressive — a living room turned courtroom.。Greg位于画面中央正在stops_still_hand_on_chair_knuckles_white_eyes_glisten，表情cracking_vulnerable_fear，目光朝向cast_004_julie。背景：Blurred bright room behind, Julie out of focus。柔和的warm_white光线，half_shadow_revealing_vulnerability。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_003_greg_ref.png",
+    "locations/primary/loc_011_greg_julie_living.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_062_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

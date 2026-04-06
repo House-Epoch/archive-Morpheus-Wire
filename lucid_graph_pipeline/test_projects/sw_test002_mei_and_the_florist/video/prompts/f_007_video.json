@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_007",
+  "scene_id": "scene_01",
+  "sequence_index": 7,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition dust_motes drifting in the air Background: open sky, merchant quarter below. Camera: static. Mei leaning_on_railing_watching_lin, expression showing yearning_unguarded, leaning Building tension.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

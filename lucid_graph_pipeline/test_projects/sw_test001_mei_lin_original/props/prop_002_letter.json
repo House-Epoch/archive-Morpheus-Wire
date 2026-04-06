@@ -1,0 +1,15 @@
+{
+  "propId": "prop_002_letter",
+  "name": "Mei's Letter",
+  "description": "Folded rice paper sealed with red wax, bearing precise calligraphy brushstrokes. Contains Mei's declaration of love to Lin — 'I have seen you every day...'",
+  "narrativeSignificance": "The emotional bridge between Mei and Lin. Written in Scene 1, delivered by Servant Girl, read aloud by Lin in Scene 3 as the intercut centerpiece.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_mei",
+    "cast_002_lin",
+    "cast_004_servant_girl"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_063",
+  "prompt": "夜色深沉，Pressed-dirt road between Lu Xian brothel and the flower shop. Paper lanterns strung between buildings on hemp cord. Dust, evening light fading to night. Vendor carts along edges. A dog in the far gutter.。Gold lantern light on dust, blue darkness above, cool night air, nearly empty, quiet。Mei正在standing_chest_heaving_eyes_bright，表情bright_wet_alive。中景：Mei standing, chest heaving, eyes bright。远景：paper lanterns of street behind her。night_breeze_on_hair。shop_light_from_left_street_lanterns_from_behind的柔和的warm_gold_from_shop_blue_from_street光从左侧照射。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. 织物褶皱与磨损，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "locations/primary/loc_005_street.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_063_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition"
+}

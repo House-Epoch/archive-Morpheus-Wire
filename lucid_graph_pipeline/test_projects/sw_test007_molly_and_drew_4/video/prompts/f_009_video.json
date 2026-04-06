@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_009",
+  "scene_id": "scene_01",
+  "sequence_index": 9,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. grease_smoke drifting in the air Background: Smoke-blurred kitchen. Camera: push_in. Drew snaps a tight military salute, eyes wide and shining, mouth open mid-shout — slow push in. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing sweatband, grease apron) positioned at frame center saluting, expression showing explosive_joy (1.0), gazing into the distance Blocking: Drew start: frame center, facing toward_camera, standing, looking into distance. Drew end: frame center, standing, looking at prop_grill. AUDIO: Speaking: \"Ten-four, Captain! LET'S GO!!!\". Voice delivery: military salute, Loud, exuberant, shouting energy, fast tempo, shouting projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_009_gen.png",
+  "dialogue_line": "Ten-four, Captain! LET'S GO!!!",
+  "voice_delivery": "military salute, Loud, exuberant, shouting energy, fast tempo, shouting projection",
+  "voice_tempo": "fast",
+  "action_summary": "Drew snaps a tight military salute, eyes wide and shining, mouth open mid-shout — slow push in",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_in"
+}

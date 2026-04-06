@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_056",
+  "scene_id": "scene_03",
+  "sequence_index": 56,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting town_stirring_outside. dust_motes drifting in the air Background: windows with strengthening dawn light. Camera: slow_pull_back_to_wide. Petey cleans his glasses one last time, then exhaustion claims him — he slumps forward over the cutting table as the crimson dress hangs sentinel before him, dawn light turning silk to living flame. Petey cleans_glasses_slumps_forward_head_on_arms_asleep, expression showing exhausted_peace (0.5), hunched Resolution settling. AUDIO: town_stirring_outside",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Petey cleans his glasses one last time, then exhaustion claims him — he slumps forward over the cutting table as the crimson dress hangs sentinel before him, dawn light turning silk to living flame",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_pull_back_to_wide"
+}

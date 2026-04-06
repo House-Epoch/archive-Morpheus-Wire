@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_018_white_room_parking",
+  "name": "The White Room Parking Lot",
+  "description": "Bridal shop parking lot in full sun. Heat shimmer. Charger gleaming dead center. Side door to shop.",
+  "atmosphere": "Full sun, triumphant, heat, gleaming chrome",
+  "narrativePurpose": "Drew's grand pose, Molly exit, departure — the final triumph",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "triumphant, cinematic, joyful"
+  },
+  "directions": {
+    "north": null,
+    "south": "Bridal shop side door",
+    "east": null,
+    "west": "Road out — departure direction",
+    "exterior": null
+  }
+}

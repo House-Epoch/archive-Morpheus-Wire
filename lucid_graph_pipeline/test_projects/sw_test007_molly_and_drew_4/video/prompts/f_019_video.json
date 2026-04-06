@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_019",
+  "scene_id": "scene_01",
+  "sequence_index": 19,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. dust drifting in the air Background: Empty parking lot, sign tower against dusk sky. Camera: static. Snow White neon sign flickers twice and clicks off, leaving the empty parking lot in dusk shadow",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_019_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Snow White neon sign flickers twice and clicks off, leaving the empty parking lot in dusk shadow",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

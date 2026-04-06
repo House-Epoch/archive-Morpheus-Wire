@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_008_molly_room",
+  "name": "Molly's Room",
+  "description": "Pastel walls, stuffed animal collection on shelf, fairy lights along headboard. Princess tent in corner. Second-story window overlooking backyard. TV for movie watching.",
+  "atmosphere": "Warm fairy lights, soft colors, intimate and personal",
+  "narrativePurpose": "Molly's private world â€” movie watching, tent scene, confrontation departure",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "dreamy warmth -> violated sanctuary -> prison"
+  },
+  "directions": {
+    "north": "Door to hallway",
+    "south": "Window overlooking backyard/shed",
+    "east": "Bed with fairy lights, stuffed animals",
+    "west": "Princess tent in corner, TV",
+    "exterior": null
+  }
+}

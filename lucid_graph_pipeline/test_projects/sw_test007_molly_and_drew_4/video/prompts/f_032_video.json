@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_032",
+  "scene_id": "scene_01",
+  "sequence_index": 32,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Mirror filling the frame, reflecting Drew behind Molly. Camera: subtle_drift. Molly pauses mid-spin to study her reflection — then her eyes catch Drew standing behind her in the mirror and she gasps. Molly (27, Caucasian, female, petite build, brown medium-long hair, light, fair skin, wearing Professional bridal shop attire — modest dress or blouse, practical flats) positioned at frame center, expression showing startled_delight (0.85), looking at mirror. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame right third, expression showing awestruck (0.9), looking at Molly Blocking: Molly start: frame center, facing away, standing, looking at mirror. Drew start: frame right third, facing toward_camera, standing, looking at Molly. Molly end: frame right, facing profile_left, standing, looking at Drew. Drew end: frame left, facing profile_right, standing, looking at Molly. AUDIO: Speaking: \"Drew! You scared me!\". Voice delivery: gasping spinning, Warm, gentle, genuine, measured tempo, normal projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_032_gen.png",
+  "dialogue_line": "Drew! You scared me!",
+  "voice_delivery": "gasping spinning, Warm, gentle, genuine, measured tempo, normal projection",
+  "voice_tempo": "measured",
+  "action_summary": "Molly pauses mid-spin to study her reflection — then her eyes catch Drew standing behind her in the mirror and she gasps",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_drift"
+}

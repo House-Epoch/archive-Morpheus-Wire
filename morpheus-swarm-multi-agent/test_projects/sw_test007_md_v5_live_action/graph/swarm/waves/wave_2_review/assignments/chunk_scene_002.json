@@ -1,0 +1,34 @@
+{
+  "assignment_id": "wave_2_review__chunk_scene_002",
+  "wave": "wave_2_review",
+  "role": "reviewer",
+  "chunk": {
+    "chunk_id": "chunk_scene_002",
+    "label": "scene_02_draft",
+    "source_path": "creative_output\\scenes\\scene_02_draft.md",
+    "source_kind": "scene_draft",
+    "scene_id": null,
+    "scene_number": 2,
+    "location_id": null,
+    "cast_ids": [],
+    "prop_ids": [],
+    "frame_ids": [],
+    "dialogue_ids": [],
+    "excerpt": "SCENE 2 — THE DANCER AND THE DIAMOND INT. BALLET STUDIO — DAY The music carries over from the kitchen — a drumbeat fading into a soft, melodic piano score as light pours through floor-to-ceiling windows. Dust motes drift through golden shafts that stripe the hardwood floor. A barre runs the length of a mirrored wall, and the room smells of rosin and clean sweat. MOLLY moves through a plié at the barre alongside a group of dancers. She's twenty-seven, hair pulled into a tight "
+  },
+  "prompt_template": "agent_prompts/swarm/wave_2_reviewer.md",
+  "graph_slice_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action\\graph\\swarm\\graph_slices\\chunk_scene_002.json",
+  "expected_output_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action\\graph\\swarm\\waves\\wave_2_review\\findings\\chunk_scene_002.jsonl",
+  "compatibility_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action\\graph\\swarm\\compatibility\\baseline_contract.json",
+  "notes": [
+    "Review chunk output against the graph slice and compatibility baseline.",
+    "Flag duplicates, contradictions, and noisy claims.",
+    "Do not enrich content in this wave."
+  ],
+  "payload": {
+    "project_dir": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action",
+    "graph_workspace": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test007_md_v5_live_action\\graph\\swarm",
+    "preserve_contracts": true,
+    "write_mode": "sidecar_only"
+  }
+}

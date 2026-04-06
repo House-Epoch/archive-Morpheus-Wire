@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_066",
+  "scene_id": "scene_02",
+  "sequence_index": 66,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, gentle_shadows Camera: static. Drew asks about babies earnestly — Molly thinks then brightens, Drew names Power Rangers characters, Molly squeezes his hand. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame left hands_on_knees_earnest_then_counting_fingers, expression showing earnest_strategic (0.8), sitting, looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing casual pajamas, bedsheet cape) positioned at frame right thinks_brightens_squeezes_his_hand, expression showing warm_curious (0.7), sitting, looking at Drew Blocking: Drew start: frame left, facing toward_molly, sitting, looking at Molly. Molly start: frame right, facing toward_drew, sitting, looking at Drew. Molly end: frame center, facing toward_drew, sitting, looking at Drew. Building tension. AUDIO: Speaking: \"So I got a question for you. How many babies do you want to have? Maybe two! Boy and a girl? Sure! That's perfect! We can name them Tommy Oliver and Kimberly Ann Hart. Two of my favorite Power Rangers.\". Voice delivery: earnest, hands on knees, leaning forward, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, intimate distance. Ambient audio: gentle_shadows",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_066_gen.png",
+  "dialogue_line": "So I got a question for you. How many babies do you want to have? Maybe two! Boy and a girl? Sure! That's perfect! We can name them Tommy Oliver and Kimberly Ann Hart. Two of my favorite Power Rangers.",
+  "voice_delivery": "earnest, hands on knees, leaning forward, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, intimate distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew asks about babies earnestly — Molly thinks then brightens, Drew names Power Rangers characters, Molly squeezes his hand",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

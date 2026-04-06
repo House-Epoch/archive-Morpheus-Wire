@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_007",
+  "scene_id": "scene_01",
+  "sequence_index": 7,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Kitchen line and prep counter blurred. Camera: static. Drew pivots from the grill, fist out — Supervisor catches the bump on the move, both grinning. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame left fist_bump, expression showing jubilant (0.8), looking at Shift Supervisor. Shift Supervisor (30s, Caucasian, male, average build, dark short hair, medium skin, wearing Diner uniform with apron, work clothes throughout Scene 1.) positioned at frame right returning_fist_bump, expression showing approving (0.5), walking, looking at Drew Blocking: Drew start: frame left, facing profile_right, standing, looking at Shift Supervisor. Shift Supervisor start: frame right, facing profile_left, walking, looking at Drew. Shift Supervisor end: frame center, standing, looking at prop_ticket. AUDIO: Speaking: \"Order up! Boom! I'm killing it, bro! I can see that. Nice pace, Drew. Keep it moving.\". Voice delivery: chest puffed grinning, Loud, exuberant, shouting energy, fast tempo, loud projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_007_gen.png",
+  "dialogue_line": "Order up! Boom! I'm killing it, bro! I can see that. Nice pace, Drew. Keep it moving.",
+  "voice_delivery": "chest puffed grinning, Loud, exuberant, shouting energy, fast tempo, loud projection",
+  "voice_tempo": "fast",
+  "action_summary": "Drew pivots from the grill, fist out — Supervisor catches the bump on the move, both grinning",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

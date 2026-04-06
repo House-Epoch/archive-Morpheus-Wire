@@ -1,0 +1,28 @@
+{
+  "castId": "cast_004_julie",
+  "name": "Julie",
+  "physicalDescription": "A composed woman in her early 50s with kind eyes and tired features. Holds herself with quiet dignity even when the room shakes around her.",
+  "personality": "Gentle, empathetic, grounded",
+  "role": "supporting",
+  "arcSummary": "Peacekeeper → moral challenger",
+  "relationships": [
+    {
+      "target": "cast_002_molly",
+      "type": "mother_daughter",
+      "detail": "Mother of Molly"
+    },
+    {
+      "target": "cast_003_greg",
+      "type": "married",
+      "detail": "Wife of Greg"
+    }
+  ],
+  "wardrobe": "Simple nightgown and robe — woken by the crisis, never had time to change.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Steady, quiet authority. Doesn't raise her voice — she sharpens it. Years of patience made into a weapon of truth.",
+  "stateVariants": {}
+}

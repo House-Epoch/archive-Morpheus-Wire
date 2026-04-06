@@ -1,0 +1,28 @@
+{
+  "projectId": "sw_test001_greenhouse_letter",
+  "projectName": "The Greenhouse Letter",
+  "projectType": "story_upload",
+  "pipeline": "story_upload",
+  "projectSize": "short",
+  "outputSize": "short",
+  "mediaType": "live_action",
+  "aspectRatio": "16:9",
+  "stickinessLevel": 3,
+  "stickinessLabel": "Enhance",
+  "stickinessPermission": "Follow the original direction; you may add transitional scenes, flesh out environments, and apply full literary craft.",
+  "primarySourceFile": "pitch.md",
+  "sourceFiles": [
+    "pitch.md"
+  ],
+  "style": [
+    "cinematic"
+  ],
+  "genre": [
+    "drama"
+  ],
+  "mood": [
+    "intimate"
+  ],
+  "extraDetails": "",
+  "createdAt": "2026-04-05T00:00:00Z"
+}

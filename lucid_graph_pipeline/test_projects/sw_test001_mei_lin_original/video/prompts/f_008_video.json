@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_008",
+  "scene_id": "scene_01",
+  "sequence_index": 8,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, candle_flame_flicker. red_wax_smoke_wisp drifting in the air Background: corridor beyond doorway. Camera: static. Mei folds letter, seals with red wax, hands to Servant Girl with whispered instructions, expression showing whispered urgency beneath composure, kneeling. Servant Girl steps forward from doorway shadow, takes letter with both hands, bows deep, then departs, expression showing attentive loyalty, slight nervousness Building tension. AUDIO: Speaking: \"Take this to the florist on the corner. Place it in his hand. Tell him not to open it until the lanterns are lit.\". AUDIO: candle_flame_flicker",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_008_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

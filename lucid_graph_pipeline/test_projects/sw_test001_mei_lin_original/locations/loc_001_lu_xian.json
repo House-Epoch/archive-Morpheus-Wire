@@ -1,0 +1,20 @@
+{
+  "locationId": "loc_001_lu_xian",
+  "name": "Lu Xian Brothel",
+  "description": "The legendary Lu Xian brothel, upper floor. Carved wooden balustrade, silk curtains, polished mahogany surfaces. An establishment of quiet refinement.",
+  "atmosphere": "Warm, intimate, refined. Sandalwood and jasmine scent. Silk screens painted with cranes divide spaces.",
+  "narrativePurpose": "Mei's world — the gilded cage she must escape",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "afternoon",
+    "dusk",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "contemplative, golden-hour warmth",
+    "scene_02": "intimate, tense, lamplit"
+  }
+}

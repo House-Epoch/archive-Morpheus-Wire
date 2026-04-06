@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_025",
+  "scene_id": "scene_02",
+  "sequence_index": 25,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting sirens_fading_insects Background: forest clearing with smoking pod. Camera: static. Officers emerge from foliage as sirens approach, then Watanabe steps from a black sedan — Lyra raises a hand in peace greeting, their first exchange tinged with his dry humor and her bright apology. Lyra raises_hand_in_peace_gesture_greets_officers_and_watanabe, expression showing gracious_bright (0.6). Dr. Watanabe emerges_from_sedan_introduces_self_with_dry_humor, expression showing calm_amused_fascination (0.5) Speaking: \"Greetings. I am Lyra. I apologize for the unscheduled arrival.\" (bright, gracious) Release, exhale. AUDIO: Speaking: \"Greetings. I am Lyra. I apologize for the unscheduled arrival.\" (bright, gracious). sirens_fading_insects",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Greetings. I am Lyra. I apologize for the unscheduled arrival.",
+  "action_summary": "Officers emerge from foliage as sirens approach, then Watanabe steps from a black sedan — Lyra raises a hand in peace greeting, their first exchange tinged with his dry humor and her bright apology",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

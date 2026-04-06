@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_018",
+  "scene_id": "scene_02",
+  "sequence_index": 18,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, candle_flame_steady Background: table surface, stone bowls. Camera: static. Min Zhu leans forward, taps board edge, studies single stone, expression showing curious, assessing, sitting Building tension. AUDIO: Speaking: \"This is unexpected. What is the occasion?\". AUDIO: candle_flame_steady",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_018_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_029",
+  "scene_id": "scene_01",
+  "sequence_index": 29,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. curbside breeze. pollen drifting in the air Background: Bridal shop facade, glass door, sidewalk. Camera: tracking. Drew skids up on his bike, dismounts, raises a wild bouquet, then leans in to fog the glass and peek through into the shop. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing work shirt, jeans) positioned at frame center peering_through_glass, expression showing nervous_anticipation (0.85), looking at window Blocking: Drew start: frame center, facing three_quarter, standing, looking at window. AUDIO: curbside breeze, Bike skid, breath fog",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_029_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew skids up on his bike, dismounts, raises a wild bouquet, then leans in to fog the glass and peek through into the shop",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking"
+}

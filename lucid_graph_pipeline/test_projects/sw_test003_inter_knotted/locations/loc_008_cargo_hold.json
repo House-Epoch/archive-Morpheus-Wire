@@ -1,0 +1,14 @@
+{
+  "locationId": "loc_008_cargo_hold",
+  "name": "Starlight Weaver Cargo Hold",
+  "description": "Large utilitarian space within the ship. Metal floor, high ceilings, storage crates. Enough room for running laps and combat training.",
+  "atmosphere": "Echoing, industrial. Lyra's makeshift gym and training ground.",
+  "narrativePurpose": "Where Lyra channels her claustrophobia into physical activity; bonding with Masles",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [],
+  "moodPerScene": {
+    "scene_01": "exhaustion, solidarity, pack bonding"
+  }
+}

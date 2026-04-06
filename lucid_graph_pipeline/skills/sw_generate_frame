@@ -1,0 +1,397 @@
+#!/usr/bin/env python3
+"""sw_generate_frame — generate composed scene frames with automatic model fallback.
+
+Primary path: `POST /internal/generate-frame` using google/nano-banana-2.
+Intermediate fallback: `POST /internal/generate-frame-nano-pro` using google/nano-banana-pro.
+Final fallback: `POST /internal/generate-frame-flux` using black-forest-labs/flux-2-pro.
+
+Fallback policy:
+- Always try nano-banana-2 first.
+- If nano-banana-2 fails with model/runtime/service error, try nano-banana-pro.
+- If nano-banana-pro also fails, fall back to flux-2-pro.
+- Do NOT fall back for prompt-form/safety failures. Those require prompt repair.
+"""
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+
+import httpx
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from graph.prompt_assembler import resolve_ref_images
+from graph.store import GraphStore
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+SERVER_URL = "http://localhost:8000"
+PRIMARY_ENDPOINT = f"{SERVER_URL}/internal/generate-frame"
+NANO_PRO_ENDPOINT = f"{SERVER_URL}/internal/generate-frame-nano-pro"
+FALLBACK_ENDPOINT = f"{SERVER_URL}/internal/generate-frame-flux"
+CONTINUITY_WAIT_SECONDS = int(os.environ.get("SW_FRAME_REF_WAIT_SECONDS", "180"))
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Generate a high-quality frame via nano-banana-2 with automatic nano-banana-pro and Flux 2 Pro fallback."
+    )
+    parser.add_argument("--prompt", required=True, help="Frame composition prompt")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--frame-id", default="", help="Frame ID for runtime continuity ref resolution")
+    parser.add_argument("--project-dir", default="", help="Override project directory")
+    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
+    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
+    parser.add_argument(
+        "--ref-images",
+        default="",
+        help="Comma-separated paths to reference images (cast composites, location refs)",
+    )
+    args = parser.parse_args()
+
+    project_dir = args.project_dir or os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    frame_id = args.frame_id or _infer_frame_id(out_abs)
+    ref_images = _resolve_ref_images(project_dir, args.ref_images)
+    ref_images = _augment_runtime_refs(project_dir, frame_id, ref_images)
+    primary_body = {
+        "prompt": args.prompt,
+        "image_size": args.size,
+        "output_path": out_abs,
+        "output_format": "png",
+        "reference_images": ref_images,
+    }
+    if args.seed is not None:
+        primary_body["seed"] = args.seed
+
+    try:
+        data = _call_primary(primary_body, args.prompt, out_abs, args.size, ref_images, args.seed)
+    except httpx.HTTPError as exc:
+        print(f"ERROR: HTTP request failed: {exc}")
+        sys.exit(1)
+    except Exception as exc:
+        print(f"ERROR: {exc}")
+        sys.exit(1)
+
+    _print_success(out_abs, ref_images, data)
+
+
+def _resolve_ref_images(project_dir: str, ref_images_arg: str) -> list[str]:
+    ref_images: list[str] = []
+    if not ref_images_arg:
+        return ref_images
+
+    for ref in ref_images_arg.split(","):
+        ref = ref.strip()
+        if not ref:
+            continue
+        ref_abs = ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
+        if os.path.exists(ref_abs):
+            ref_images.append(ref_abs)
+        else:
+            print(f"WARNING: Reference image not found: {ref_abs}", file=sys.stderr)
+    return _dedupe_paths(ref_images)
+
+
+def _infer_frame_id(out_path: str) -> str:
+    match = re.search(r"(f_\d+)_gen\.png$", out_path.replace("\\", "/"))
+    return match.group(1) if match else ""
+
+
+def _dedupe_paths(paths: list[str]) -> list[str]:
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for path in paths:
+        normalized = os.path.normcase(os.path.normpath(path))
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        deduped.append(path)
+    return deduped
+
+
+def _augment_runtime_refs(project_dir: str, frame_id: str, existing_refs: list[str]) -> list[str]:
+    if not frame_id:
+        return existing_refs
+
+    try:
+        store = GraphStore(project_dir)
+        graph = store.load()
+    except Exception as exc:
+        print(f"WARNING: Failed to load graph for runtime refs: {exc}", file=sys.stderr)
+        return existing_refs
+
+    frame = graph.frames.get(frame_id)
+    if not frame:
+        return existing_refs
+
+    if frame.continuity_chain and frame.previous_frame_id:
+        prev_path = os.path.join(project_dir, "frames", "composed", f"{frame.previous_frame_id}_gen.png")
+        _wait_for_previous_frame(prev_path, frame.previous_frame_id)
+
+    runtime_refs = []
+    for ref in resolve_ref_images(graph, frame_id, project_dir):
+        ref_abs = ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
+        if os.path.exists(ref_abs):
+            runtime_refs.append(ref_abs)
+
+    existing_refs = _prune_conflicting_base_composites(existing_refs, runtime_refs, graph, project_dir)
+    merged = _dedupe_paths(runtime_refs + existing_refs)
+    if len(merged) != len(existing_refs):
+        print(f"INFO: Added {len(merged) - len(existing_refs)} runtime reference image(s) for {frame_id}")
+    return merged
+
+
+def _wait_for_previous_frame(prev_path: str, prev_frame_id: str) -> None:
+    if os.path.exists(prev_path):
+        return
+    deadline = time.time() + CONTINUITY_WAIT_SECONDS
+    while time.time() < deadline:
+        if os.path.exists(prev_path):
+            print(f"INFO: Continuity ref became available for {prev_frame_id}")
+            return
+        time.sleep(2)
+    print(
+        f"WARNING: Previous continuity frame not available after {CONTINUITY_WAIT_SECONDS}s: {prev_frame_id}",
+        file=sys.stderr,
+    )
+
+
+def _prune_conflicting_base_composites(existing_refs: list[str], runtime_refs: list[str], graph, project_dir: str) -> list[str]:
+    runtime_norm = {os.path.normcase(os.path.normpath(ref)) for ref in runtime_refs}
+    base_refs_to_remove: set[str] = set()
+
+    for cast in graph.cast.values():
+        base_ref = getattr(cast, "composite_path", None)
+        if not base_ref:
+            continue
+        variant_refs = []
+        for variant in getattr(cast, "state_variants", {}).values():
+            image_path = getattr(variant, "image_path", None)
+            if image_path:
+                variant_refs.append(
+                    os.path.normcase(
+                        os.path.normpath(
+                            image_path if os.path.isabs(image_path) else os.path.join(project_dir, image_path)
+                        )
+                    )
+                )
+        if any(variant_ref in runtime_norm for variant_ref in variant_refs):
+            base_abs = base_ref if os.path.isabs(base_ref) else os.path.join(project_dir, base_ref)
+            base_refs_to_remove.add(os.path.normcase(os.path.normpath(base_abs)))
+
+    if not base_refs_to_remove:
+        return existing_refs
+
+    pruned: list[str] = []
+    for ref in existing_refs:
+        normalized = os.path.normcase(os.path.normpath(ref))
+        if normalized in base_refs_to_remove:
+            continue
+        pruned.append(ref)
+    return pruned
+
+
+def _call_primary(
+    body: dict,
+    prompt: str,
+    out_path: str,
+    size: str,
+    ref_images: list[str],
+    seed: int | None,
+) -> dict:
+    try:
+        resp = httpx.post(PRIMARY_ENDPOINT, json=body, timeout=180)
+    except httpx.HTTPError as exc:
+        if _http_error_should_fallback(exc):
+            _announce_fallback("HTTP_ERROR", str(exc))
+            return _call_nano_pro_fallback(prompt, out_path, size, ref_images, seed)
+        raise
+
+    if resp.status_code == 502:
+        error_data = _parse_error_data(resp)
+        if error_data.get("fallback_recommended") or error_data.get("failure_type") in {"TIMEOUT", "MODEL_ERROR"}:
+            _announce_fallback(error_data.get("failure_type", "MODEL_ERROR"), error_data.get("error_code", "UNKNOWN"))
+            return _call_nano_pro_fallback(prompt, out_path, size, ref_images, seed)
+        _print_primary_failure(error_data, prompt, out_path)
+        sys.exit(1)
+
+    try:
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if _http_error_should_fallback(exc):
+            _announce_fallback("HTTP_STATUS", f"status={exc.response.status_code}")
+            return _call_nano_pro_fallback(prompt, out_path, size, ref_images, seed)
+        raise
+
+    return resp.json()
+
+
+def _call_nano_pro_fallback(
+    prompt: str,
+    out_path: str,
+    size: str,
+    ref_images: list[str],
+    seed: int | None,
+) -> dict:
+    """Intermediate fallback: try nano-banana-pro before falling to flux-2-pro."""
+    body = {
+        "prompt": prompt,
+        "image_size": size,
+        "output_path": out_path,
+        "output_format": "png",
+        "reference_images": ref_images,
+    }
+    if seed is not None:
+        body["seed"] = seed
+
+    try:
+        resp = httpx.post(NANO_PRO_ENDPOINT, json=body, timeout=180)
+    except httpx.HTTPError as exc:
+        if _http_error_should_fallback(exc):
+            _announce_fallback("HTTP_ERROR", str(exc), model="flux-2-pro")
+            return _call_flux_fallback(prompt, out_path, size, ref_images, seed)
+        raise
+
+    if resp.status_code == 502:
+        error_data = _parse_error_data(resp)
+        if error_data.get("fallback_recommended") or error_data.get("failure_type") in {"TIMEOUT", "MODEL_ERROR"}:
+            _announce_fallback(error_data.get("failure_type", "MODEL_ERROR"), error_data.get("error_code", "UNKNOWN"), model="flux-2-pro")
+            return _call_flux_fallback(prompt, out_path, size, ref_images, seed)
+        # Non-fallbackable error on nano-pro (prompt/safety) — report it
+        _print_primary_failure(error_data, prompt, out_path)
+        sys.exit(1)
+
+    try:
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if _http_error_should_fallback(exc):
+            _announce_fallback("HTTP_STATUS", f"status={exc.response.status_code}", model="flux-2-pro")
+            return _call_flux_fallback(prompt, out_path, size, ref_images, seed)
+        raise
+
+    return resp.json()
+
+
+def _call_flux_fallback(
+    prompt: str,
+    out_path: str,
+    size: str,
+    ref_images: list[str],
+    seed: int | None,
+) -> dict:
+    body = {
+        "prompt": prompt,
+        "aspect_ratio": size,
+        "output_path": out_path,
+        "output_format": "png",
+        "reference_images": ref_images,
+    }
+    if seed is not None:
+        body["seed"] = seed
+
+    try:
+        resp = httpx.post(FALLBACK_ENDPOINT, json=body, timeout=180)
+        if resp.status_code == 502:
+            _print_flux_failure(_parse_error_data(resp), prompt, out_path)
+            sys.exit(1)
+        resp.raise_for_status()
+        return resp.json()
+    except httpx.HTTPError as exc:
+        print(f"FAILED: Flux 2 Pro fallback request failed")
+        print(f"  output_path: {out_path}")
+        print(f"  original_prompt: {prompt}")
+        print(f"  error: {exc}")
+        sys.exit(1)
+
+
+def _parse_error_data(resp: httpx.Response) -> dict:
+    try:
+        detail = resp.json().get("detail", {})
+        if isinstance(detail, str):
+            detail = json.loads(detail) if detail.startswith("{") else {"error": detail}
+        if isinstance(detail, dict):
+            return detail
+    except Exception:
+        pass
+    return {"error": resp.text}
+
+
+def _http_error_should_fallback(exc: httpx.HTTPError) -> bool:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status >= 500
+    return True
+
+
+def _announce_fallback(reason: str, detail: str, model: str = "nano-banana-pro") -> None:
+    print(f"FALLBACK: Frame generation falling back to {model}")
+    print(f"  reason: {reason}")
+    print(f"  detail: {detail}")
+    print(f"  action: Retrying with {model} using the same prompt and reference images")
+
+
+def _print_success(out_path: str, ref_images: list[str], data: dict) -> None:
+    print(f"SUCCESS: Frame generated -> {out_path}")
+    if ref_images:
+        print(f"  reference_images: {len(ref_images)}")
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key not in {"output_path"}:
+                print(f"  {key}: {value}")
+
+
+def _print_primary_failure(error_data: dict, prompt: str, out_path: str) -> None:
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    is_retryable = error_data.get("is_retryable", False)
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print("FAILED: Frame generation failed")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print(f"  is_retryable: {is_retryable}")
+
+    if hints:
+        print("  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    if is_retryable:
+        print("  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_generate_frame again with the new prompt.")
+    else:
+        print("  ACTION_REQUIRED: This error is not retryable. Skip this frame and log the failure.")
+
+
+def _print_flux_failure(error_data: dict, prompt: str, out_path: str) -> None:
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print("FAILED: Frame generation failed after all fallbacks")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print("  fallback_chain: nano-banana-2 -> nano-banana-pro -> flux-2-pro")
+
+    if hints:
+        print("  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    print("  ACTION_REQUIRED: All fallbacks exhausted (nano-banana-2 -> nano-banana-pro -> flux-2-pro). Log the failure and move on or repair the prompt if hints indicate a prompt issue.")
+
+
+if __name__ == "__main__":
+    main()

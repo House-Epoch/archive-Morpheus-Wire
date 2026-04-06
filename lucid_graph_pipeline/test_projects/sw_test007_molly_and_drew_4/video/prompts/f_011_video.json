@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_011",
+  "scene_id": "scene_01",
+  "sequence_index": 11,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. searing_steam drifting in the air Background: Smoke wall behind. Camera: static. Drew leans his entire body weight into the press, head thrown back, roaring HULK SMASH at the ceiling. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing sweatband, grease apron) positioned at frame center pressing_patties, expression showing euphoric_aggression (1.0), hunched, looking at prop_grill Blocking: Drew start: frame center, facing three_quarter, hunched, looking at prop_grill. AUDIO: Speaking: \"HULK SMASH!!!\". Voice delivery: roaring delighted, Loud, exuberant, shouting energy, fast tempo, shouting projection",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_011_gen.png",
+  "dialogue_line": "HULK SMASH!!!",
+  "voice_delivery": "roaring delighted, Loud, exuberant, shouting energy, fast tempo, shouting projection",
+  "voice_tempo": "fast",
+  "action_summary": "Drew leans his entire body weight into the press, head thrown back, roaring HULK SMASH at the ceiling",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

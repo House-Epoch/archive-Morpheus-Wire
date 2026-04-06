@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_054",
+  "prompt": "夜色深沉，Long dim corridor lined with silk lanterns in amber and rose. Wooden floorboards. Sliding doors to private rooms. Distant pipa music, women's laughter.。Amber and rose lantern light streaking past, sounds of the house。Mei正在running_bare_feet_on_floorboards，表情wild_freedom。前景：silk_lanterns_blurring。中景：Mei running, hair streaming, kimono billowing。远景：long corridor diminishing, amber and rose lights。lanterns_streaking_servant_dodging。silk_lanterns_blurring_past的摇曳的amber_and_rose_streaking光从左侧照射，streaking_shadows。Camera: ARRI Alexa, Cooke S4 24mm T2.8, Kodak 5207 250D. Dynamic action, motion energy. 木纹裂缝，织物褶皱与磨损，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "locations/primary/loc_006_lu_xian_corridor.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_054_gen.png",
+  "formula_tag": "F10",
+  "style_prefix_used": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition"
+}

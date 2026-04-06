@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_026",
+  "scene_id": "scene_02",
+  "sequence_index": 26,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: corridor behind him. Camera: static. Mei, expression showing composed_watching, sitting. Min Zhu pausing_at_threshold_eyes_scanning, expression showing amused_thrown Building tension.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

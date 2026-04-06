@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_031",
+  "scene_id": "scene_01",
+  "sequence_index": 31,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Glass door behind, sidewalk visible through it. Camera: static. Drew frozen in the doorway, bouquet hanging at his side, helpless grin spreading across his face as he watches Molly spin. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame left, expression showing awestruck_love (0.9), looking at cast_002_molly Blocking: Drew start: frame left, facing three_quarter, standing, looking at cast_002_molly. Drew end: frame right third, facing toward_camera, standing, looking at cast_002_molly.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_031_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew frozen in the doorway, bouquet hanging at his side, helpless grin spreading across his face as he watches Molly spin",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,12 @@
+{
+  "propId": "prop_006_earth_magazines",
+  "name": "Earth Magazines",
+  "description": "Scattered messily across Lyra's quarters floor. Source of her Earth fashion knowledge and cultural obsession.",
+  "narrativeSignificance": "Lyra's connection to Earth before arrival — her study materials",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_003_lyra"
+  ]
+}

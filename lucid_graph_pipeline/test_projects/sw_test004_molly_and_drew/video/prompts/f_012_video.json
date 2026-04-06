@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_012",
+  "scene_id": "scene_01",
+  "sequence_index": 12,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, night_breeze_napkins_tumbling. clear_night falling Background: night sky over drive-in. Camera: static. The Snow White neon sign flickers and dies — empty parking lot, napkins tumbling in the night breeze Release, exhale. AUDIO: clear_night, night_breeze_napkins_tumbling",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "The Snow White neon sign flickers and dies — empty parking lot, napkins tumbling in the night breeze",
+  "formula_tag": "F17",
+  "shot_type": "Medium",
+  "camera_motion": "static"
+}

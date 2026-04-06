@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_039",
+  "scene_id": "scene_02",
+  "sequence_index": 9,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting tv_flicker. none drifting in the air Background: Bedroom walls with posters, closed window, dresser with TV. Bedroom walls with posters, window with curtains, dresser, stuffed animals. Movie playing on TV. Camera: static. Molly sits cross-legged on her bed eating popcorn, absorbed in What Happens in Vegas playing on her small TV. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) sitting_cross_legged_eating_popcorn_watching_tv, expression showing content_absorbed (0.5), sitting Character blocking: Molly: turns from three_quarter_right to face toward_window. Held breath. AUDIO: tv_flicker, Movie audio, muffled dialogue from TV",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_039_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly sits cross-legged on her bed eating popcorn, absorbed in What Happens in Vegas playing on her small TV",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

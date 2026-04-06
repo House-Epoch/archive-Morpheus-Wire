@@ -1,0 +1,243 @@
+{
+  "projectId": "sw_test005_molly_and_drew_2",
+  "projectName": "Molly and Drew Test 2",
+  "slug": "molly-and-drew-2",
+  "status": "phase_3_complete",
+  "version": 5,
+  "phases": {
+    "phase_0": {
+      "status": "complete",
+      "completedAt": "2026-04-05T00:00:00Z"
+    },
+    "phase_1": {
+      "status": "ready"
+    },
+    "phase_2": {
+      "status": "pending"
+    },
+    "phase_3": {
+      "status": "complete",
+      "completedAt": "2026-04-05T22:59:20.181752+00:00"
+    },
+    "phase_4": {
+      "status": "ready"
+    },
+    "phase_5": {
+      "status": "pending"
+    },
+    "phase_6": {
+      "status": "pending"
+    }
+  },
+  "cast": [
+    {
+      "castId": "cast_001_drew",
+      "compositePath": "cast/composites/cast_001_drew_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_002_molly",
+      "compositePath": "cast/composites/cast_002_molly_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_003_greg",
+      "compositePath": "cast/composites/cast_003_greg_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_004_julie",
+      "compositePath": "cast/composites/cast_004_julie_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_005_serena",
+      "compositePath": "cast/composites/cast_005_serena_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_006_tyler",
+      "compositePath": "cast/composites/cast_006_tyler_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_007_katie",
+      "compositePath": "cast/composites/cast_007_katie_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_008_shift_supervisor",
+      "compositePath": "cast/composites/cast_008_shift_supervisor_ref.png",
+      "compositeStatus": "generated"
+    },
+    {
+      "castId": "cast_009_sales_lady",
+      "compositePath": "cast/composites/cast_009_sales_lady_ref.png",
+      "compositeStatus": "generated"
+    }
+  ],
+  "locations": [
+    {
+      "locationId": "loc_001_snow_white_kitchen",
+      "primaryImagePath": "locations/primary/loc_001_snow_white_kitchen.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_002_snow_white_arcade",
+      "primaryImagePath": "locations/primary/loc_002_snow_white_arcade.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_003_ballet_studio",
+      "primaryImagePath": "locations/primary/loc_003_ballet_studio.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_004_white_room",
+      "primaryImagePath": "locations/primary/loc_004_white_room.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_005_drew_house_living",
+      "primaryImagePath": "locations/primary/loc_005_drew_house_living.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_006_molly_house_backyard",
+      "primaryImagePath": "locations/primary/loc_006_molly_house_backyard.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_007_molly_room",
+      "primaryImagePath": "locations/primary/loc_007_molly_room.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_008_greg_julie_bedroom",
+      "primaryImagePath": "locations/primary/loc_008_greg_julie_bedroom.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_009_greg_julie_hallway",
+      "primaryImagePath": "locations/primary/loc_009_greg_julie_hallway.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_010_serena_car",
+      "primaryImagePath": "locations/primary/loc_010_serena_car.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_011_greg_julie_living",
+      "primaryImagePath": "locations/primary/loc_011_greg_julie_living.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_012_drew_bedroom",
+      "primaryImagePath": "locations/primary/loc_012_drew_bedroom.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_013_drew_driveway",
+      "primaryImagePath": "locations/primary/loc_013_drew_driveway.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_014_drew_kitchen",
+      "primaryImagePath": "locations/primary/loc_014_drew_kitchen.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_015_white_room_parking",
+      "primaryImagePath": "locations/primary/loc_015_white_room_parking.png",
+      "imageStatus": "generated"
+    },
+    {
+      "locationId": "loc_016_charger_interior",
+      "primaryImagePath": "locations/primary/loc_016_charger_interior.png",
+      "imageStatus": "generated"
+    }
+  ],
+  "props": [
+    {
+      "propId": "prop_001_plastic_ring",
+      "imagePath": "props/generated/prop_001_plastic_ring.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_002_fanny_pack",
+      "imagePath": "props/generated/prop_002_fanny_pack.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_003_wild_bouquet",
+      "imagePath": "props/generated/prop_003_wild_bouquet.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_004_princess_tent",
+      "imagePath": "props/generated/prop_004_princess_tent.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_005_karaoke_mic",
+      "imagePath": "props/generated/prop_005_karaoke_mic.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_006_dodge_charger",
+      "imagePath": "props/generated/prop_006_dodge_charger.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_007_hawaiian_shirt",
+      "imagePath": "props/generated/prop_007_hawaiian_shirt.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_008_aviator_sunglasses",
+      "imagePath": "props/generated/prop_008_aviator_sunglasses.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_009_wedding_dress",
+      "imagePath": "props/generated/prop_009_wedding_dress.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_010_work_money",
+      "imagePath": "props/generated/prop_010_work_money.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_011_drews_phone",
+      "imagePath": "props/generated/prop_011_drews_phone.png",
+      "imageStatus": "generated"
+    },
+    {
+      "propId": "prop_012_plastic_capsule",
+      "imagePath": "props/generated/prop_012_plastic_capsule.png",
+      "imageStatus": "generated"
+    }
+  ],
+  "frames": [],
+  "dialoguePath": "dialogue.json",
+  "cost": {
+    "estimate": {
+      "llm": 0,
+      "imageGen": 0,
+      "videoGen": 0,
+      "tts": 0,
+      "total": 0
+    },
+    "actual": {
+      "llm": 0,
+      "imageGen": 0,
+      "videoGen": 0,
+      "tts": 0,
+      "total": 0
+    },
+    "budget_cap": null,
+    "warnings": []
+  }
+}

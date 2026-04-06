@@ -1,0 +1,13 @@
+{
+  "propId": "prop_007_escape_pod",
+  "name": "Emergency Atmosphere Diver Pod",
+  "description": "Emergency escape pod with intuitive controls, heat shields, small viewport. Marked with EMERGENCY ATMOSPHERE DIVER panel.",
+  "narrativeSignificance": "Lyra's vehicle of liberation — the impulsive leap to freedom that changes everything",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_003_lyra"
+  ]
+}

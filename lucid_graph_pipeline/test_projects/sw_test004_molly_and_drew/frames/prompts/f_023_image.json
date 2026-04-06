@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_023",
+  "prompt": "同一场景，保持环境光线一致。午后斜阳，Soft light through frosted windows. Glass cases of jewelry catch and scatter light. Wedding dresses hang in rows like a forest of white and ivory. Bell over door jingles. Large mirrors multiply reflections.。Warm, soft, romantic — frosted light diffusing through white fabrics。Drew正在drops_to_one_knee，表情brave_vulnerability，目光at_other_character。Molly正在hand_to_mouth_gasps，表情shocked_realization，目光at_other_character。前景：Drew kneeling，plastic capsule in palm。中景：Molly standing, hand to mouth。远景：wedding dresses like cathedral pillars。frosted_window_light的柔和的warm_golden光从左侧照射，gentle_on_face。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Over-shoulder dialogue. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_005_white_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_023_gen.png",
+  "formula_tag": "F05",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

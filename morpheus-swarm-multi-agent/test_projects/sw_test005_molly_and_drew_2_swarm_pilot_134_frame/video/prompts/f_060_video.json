@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_060",
+  "scene_id": "scene_02",
+  "sequence_index": 30,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Greg blurred in background, over-lit room. Camera: subtle_push. Julie leans forward and cuts through Greg's tirade with quiet precision, telling him he is talking like a scared man, not a father. Julie (early 50s, Caucasian, female, medium, composed posture build, brown with hints of gray medium hair, light, tired but gentle features skin, wearing Simple nightgown and robe — woken by the crisis, never had time to change.) positioned at frame center leans_forward_voice_low_eyes_locked, expression showing steady_fierce_love (0.8), sitting, looking at cast_003_greg Blocking: Julie start: frame center, facing toward_greg, sitting, looking at cast_003_greg. Julie end: frame left, facing toward_greg, standing, looking at cast_003_greg. Held breath. AUDIO: Speaking: \"You're not talking like her father. You're talking like a man who's scared.\". Voice delivery: low, steady, cutting, measured, deliberate — doesn't raise voice, sharpens it, medium, slow, purposeful tempo, normal projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_060_gen.png",
+  "dialogue_line": "You're not talking like her father. You're talking like a man who's scared.",
+  "voice_delivery": "low, steady, cutting, measured, deliberate — doesn't raise voice, sharpens it, medium, slow, purposeful tempo, normal projection, close distance",
+  "voice_tempo": "slow, purposeful",
+  "action_summary": "Julie leans forward and cuts through Greg's tirade with quiet precision, telling him he is talking like a scared man, not a father",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_push"
+}

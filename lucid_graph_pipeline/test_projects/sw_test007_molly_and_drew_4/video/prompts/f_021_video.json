@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_021",
+  "scene_id": "scene_01",
+  "sequence_index": 21,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. dust drifting in the air Background: Glass face of claw machine reflecting blue. Camera: push_into_detail. Claw drops the capsule into the chute, Drew pops it open and his face falls when he sees a bouncy ball inside. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame center, expression showing disappointed (0.6), looking at prop Blocking: Drew start: frame center, standing, looking at prop. Drew end: frame right, facing profile_left, leaning, looking at prop. AUDIO: Speaking: \"Still not it.\". Voice delivery: disappointed tossing, Loud, exuberant, shouting energy, fast tempo, quiet projection",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_021_gen.png",
+  "dialogue_line": "Still not it.",
+  "voice_delivery": "disappointed tossing, Loud, exuberant, shouting energy, fast tempo, quiet projection",
+  "voice_tempo": "fast",
+  "action_summary": "Claw drops the capsule into the chute, Drew pops it open and his face falls when he sees a bouncy ball inside",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

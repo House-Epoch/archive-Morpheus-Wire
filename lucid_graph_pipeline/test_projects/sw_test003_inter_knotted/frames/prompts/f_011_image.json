@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_011",
+  "prompt": "同一场景，保持环境光线一致。，Simple wooden bench beneath a sprawling cherry tree in a small manicured park. Blossoms past — lush green leaves rustling in evening breeze. Tended hedges and artful flowerbeds. View opens to starfield above soft town lights.。Contemplative, quiet night sounds — crickets, breeze. Stars emerging as pinpricks then brilliant diamonds. Cool smooth wood of bench.。Petey正在removes_glasses_polishes_gazes_at_stars_faint_smile，表情quiet_wonder，目光upward_at_stars。前景：Petey on bench，glasses in hand。中景：cherry tree branches with green leaves。远景：starfield — Orion, Cassiopeia, Milky Way。leaves_rustling_in_breeze。starfield_and_town_glow的柔和的cool_blue_starlight光从头顶照射，soft_natural_darkness。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Dramatic emphasis. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_011_gen.png",
+  "formula_tag": "F18",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

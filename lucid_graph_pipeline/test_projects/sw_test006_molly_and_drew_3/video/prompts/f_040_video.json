@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_040",
+  "scene_id": "scene_02",
+  "sequence_index": 40,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, blur_of_speed_houses_passing Background: Suburban houses blurring past as Drew speeds down street. Houses and lawns streak past. Camera: tracking. Drew pedals furiously down street — legs pumping, handlebars swaying, helmet crooked, grin enormous. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center pedals_furiously_grinning, expression showing explosive_elation (0.95), sitting, looking at road_ahead Blocking: Drew start: frame center, facing profile_right, sitting, looking at road_ahead. Drew end: frame center, facing toward_camera, sitting, looking at sky. Building tension. AUDIO: blur_of_speed_houses_passing, Wind rushing, bike chain clicking, distant sprinklers",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_040_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew pedals furiously down street — legs pumping, handlebars swaying, helmet crooked, grin enormous",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "tracking"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_043",
+  "scene_id": "scene_02",
+  "sequence_index": 13,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: House wall behind, night sky, stars. Camera: static. Drew looks up at Molly, moonlight on his face, holding a turkey sandwich like a sacred offering with his other hand on his heart. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame center holds_sandwich_like_offering_hand_on_heart, expression showing earnest_romantic (0.8), looking at cast_002_molly Blocking: Drew start: frame center, facing up_toward_window, standing, looking at cast_002_molly. Building tension.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_043_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew looks up at Molly, moonlight on his face, holding a turkey sandwich like a sacred offering with his other hand on his heart",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

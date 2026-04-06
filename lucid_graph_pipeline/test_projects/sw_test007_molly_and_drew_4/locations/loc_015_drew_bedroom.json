@@ -1,0 +1,24 @@
+{
+  "locationId": "loc_015_drew_bedroom",
+  "name": "Drew's Bedroom",
+  "description": "Part gym, part sanctuary. Bench press, unevenly racked weights. Power Rangers poster above headboard. Dresser with mirror and WORK MONEY envelope. Window with blinds.",
+  "atmosphere": "Grey morning light through blinds. Personal, boyish, determined.",
+  "narrativePurpose": "Drew's frustration, decision moment, and escape packing",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "morning",
+    "dawn"
+  ],
+  "moodPerScene": {
+    "scene_03": "frustrated to determined to mission-ready"
+  },
+  "directions": {
+    "north": "Window with blinds, morning light",
+    "south": "Bedroom door",
+    "east": "Bench press, weights, Power Rangers poster",
+    "west": "Closet, dresser with mirror and envelope",
+    "exterior": null
+  }
+}

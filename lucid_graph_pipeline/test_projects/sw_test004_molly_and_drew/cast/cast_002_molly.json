@@ -1,0 +1,34 @@
+{
+  "castId": "cast_002_molly",
+  "name": "Molly",
+  "physicalDescription": "Slender young woman of 27 with light brown hair, graceful bearing from ballet training, warm open face with shining eyes. Moves with heart-filled gestures.",
+  "personality": "Warm, dreamy, resilient",
+  "role": "protagonist",
+  "arcSummary": "Gentle contentment to fierce self-advocacy — from graceful dancer and warm shopkeeper to defiant woman who chooses her own future",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "romantic",
+      "description": "Fiance — pure, devoted love"
+    },
+    {
+      "target": "cast_003_greg",
+      "type": "kinship",
+      "description": "Father — loves him but defies his control"
+    },
+    {
+      "target": "cast_004_julie",
+      "type": "kinship",
+      "description": "Mother — ally and protector"
+    }
+  ],
+  "wardrobe": "Scene 1 ballet: pink leotard and tights. Scene 1 shop: neat work blouse and skirt. Scene 2: pajamas/comfortable home clothes. Scene 3: work clothes then escape outfit with backpack.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Warm, genuine, slightly breathy. Giggles easily. Voice cracks when emotional. Can shift from sweet greeting to fierce declaration."
+}

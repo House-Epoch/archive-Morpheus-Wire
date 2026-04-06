@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c \"import ast; ast.parse\\(open\\('swarm/standalone.py'\\).read\\(\\)\\); print\\('OK'\\)\")",
+      "Bash(python -c \"from pipeline import legacy_runner; print\\('APP_DIR:', legacy_runner.APP_DIR\\); print\\('phase_0_verify:', legacy_runner.phase_0_verify\\)\")",
+      "Bash(python run_pipeline.py --dry-run --phase 0 --project sw_test001_mei_lin_original)",
+      "Bash(python run_swarm_pipeline.py --help)",
+      "Bash(python -c \"import run_swarm_pipeline; print\\('import OK'\\)\")",
+      "Bash(python -c \"import run_pipeline; import run_swarm_pipeline; from swarm import standalone; from pipeline import legacy_runner; print\\('all imports OK'\\)\")",
+      "Read(//c/Users/thriv/Downloads/**)",
+      "Bash(wmic process:*)"
+    ]
+  }
+}

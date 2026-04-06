@@ -1,0 +1,13 @@
+{
+  "propId": "prop_010_turkey_sandwich",
+  "name": "Turkey Sandwich",
+  "description": "Turkey sandwich in brown paper bag. Drew's peace offering to midnight Romeo visit.",
+  "narrativeSignificance": "Innocent charming gesture — food for a balcony scene.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly"
+  ]
+}

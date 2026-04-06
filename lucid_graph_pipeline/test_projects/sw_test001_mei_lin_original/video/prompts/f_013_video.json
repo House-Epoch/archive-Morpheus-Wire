@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_013",
+  "scene_id": "scene_01",
+  "sequence_index": 13,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, silk_curtains_lifting_and_falling Background: terrace doors to night sky, Lin's lantern flickering below in flower shop. Camera: slow_pull_back. Mei kneels at table, reflected in polished surface, staring at lone stone, expression showing calm before the storm, tremor of fear beneath, kneeling. Lin closing shop, lantern flickering to life — does not look up, expression showing unaware, content Release, exhale. AUDIO: silk_curtains_lifting_and_falling",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_013_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pull_back"
+}

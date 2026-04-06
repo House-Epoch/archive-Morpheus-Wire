@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_094",
+  "scene_id": "scene_02",
+  "sequence_index": 94,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, footsteps_disappearing Camera: static. Greg stares at ring, expression emptying — delivers devastating sterilization line in hollow whisper, turns and walks out. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame center stares_at_ring_delivers_line_walks_out, expression showing hollow_unreachable (0.8), walking, looking at prop_001_plastic_ring Blocking: Greg start: frame center, facing away, walking, looking at prop_001_plastic_ring. Release, exhale. AUDIO: Speaking: \"I want her sterilized before anything happens. We'll talk to his mother tomorrow, and let her know it's over.\". Voice delivery: voice dropped to a whisper, hollow, almost an afterthought, from behind, pacing speech, builds to eruptions, then drops to hollow whisper, commanding, then raw, low-medium, accelerates when agitated, slows when vulnerable tempo, whisper projection, close distance. Ambient audio: footsteps_disappearing",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_094_gen.png",
+  "dialogue_line": "I want her sterilized before anything happens. We'll talk to his mother tomorrow, and let her know it's over.",
+  "voice_delivery": "voice dropped to a whisper, hollow, almost an afterthought, from behind, pacing speech, builds to eruptions, then drops to hollow whisper, commanding, then raw, low-medium, accelerates when agitated, slows when vulnerable tempo, whisper projection, close distance",
+  "voice_tempo": "accelerates when agitated, slows when vulnerable",
+  "action_summary": "Greg stares at ring, expression emptying — delivers devastating sterilization line in hollow whisper, turns and walks out",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

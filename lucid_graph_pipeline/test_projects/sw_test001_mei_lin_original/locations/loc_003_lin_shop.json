@@ -1,0 +1,20 @@
+{
+  "locationId": "loc_003_lin_shop",
+  "name": "Lin's Flower Shop",
+  "description": "Ground-floor shop on the narrow merchant street. Clay pots of peonies crowd the threshold. Orchids hang from wooden beams in woven baskets. Scarred wooden worktable. Pruning shears, twine, watering can with long brass spout arranged with unconscious neatness.",
+  "atmosphere": "Warm lantern glow on wood and flowers. Earthy-floral scent — damp earth, cut stems, sleeping flowers.",
+  "narrativePurpose": "Lin's world — everything here is evidence of the man he is.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "late_afternoon",
+    "evening",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "distant warmth, seen from above",
+    "scene_03": "intimate revelation, warm sanctuary"
+  }
+}

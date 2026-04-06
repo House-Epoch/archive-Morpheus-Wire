@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_067",
+  "scene_id": "scene_02",
+  "sequence_index": 37,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Over-lit room, hallway entrance, Julie on couch behind. Camera: static_then_tracking. Greg stands with the ring in his fist, face stone, delivers a cold clinical line about sterilization without looking at Julie, then walks out. Greg (mid-50s, Caucasian, male, tall, broad-shouldered build, gray / salt-and-pepper short hair, weathered, middle-aged skin, wearing Pajama pants and a t-shirt — caught in nightclothes during the confrontation scenes.) stands_ring_in_fist_walks_out, expression showing cold_stone_resolved (0.9). Julie (early 50s, Caucasian, female, medium, composed posture build, brown with hints of gray medium hair, light, tired but gentle features skin, wearing Simple nightgown and robe — woken by the crisis, never had time to change.) sitting_stunned, expression showing horror_disbelief (0.9), sitting Character blocking: Julie: turns from toward_greg to face toward_camera; moves from frame_right to frame_center. Release, exhale. AUDIO: Speaking: \"I want her sterilized before anything happens.\". Voice delivery: stone-faced, cold, clinical, not looking at Julie, controlled eruptions, measured then explosive, authoritative, strained, low-medium, deliberate tempo, quiet projection, close distance. Ambient audio: Footsteps, silence",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_067_gen.png",
+  "dialogue_line": "I want her sterilized before anything happens.",
+  "voice_delivery": "stone-faced, cold, clinical, not looking at Julie, controlled eruptions, measured then explosive, authoritative, strained, low-medium, deliberate tempo, quiet projection, close distance",
+  "voice_tempo": "deliberate",
+  "action_summary": "Greg stands with the ring in his fist, face stone, delivers a cold clinical line about sterilization without looking at Julie, then walks out",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static_then_tracking"
+}

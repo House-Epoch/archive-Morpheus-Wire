@@ -1,0 +1,14 @@
+{
+  "propId": "prop_005_lyra_outfit",
+  "name": "Lyra's Earth Outfit",
+  "description": "Black shorts and white crop t-shirt, replicated from Earth fashion magazine. Progressively rumpled and stained from month in space and atmospheric entry.",
+  "narrativeSignificance": "The inadequate outfit that can't be replaced until Petey's dress — symbol of not fitting in",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_003_lyra"
+  ]
+}

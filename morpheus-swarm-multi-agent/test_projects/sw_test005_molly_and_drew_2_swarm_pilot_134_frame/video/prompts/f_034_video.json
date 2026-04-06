@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_034",
+  "scene_id": "scene_02",
+  "sequence_index": 4,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Drew's beaming face behind hand, blurred living room. Camera: static. Drew thrusts his ring hand into frame, plastic ring catching the lamplight, face radiating pure joy behind it. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame center thrusts_ring_hand_forward, expression showing pure_radiance (1.0), looking at cast_006_tyler Blocking: Drew start: frame center, facing toward_camera, standing, looking at cast_006_tyler. Drew end: frame center, facing toward_tyler, standing, looking at cast_006_tyler. The moment everything changes. AUDIO: Speaking: \"We're gettin' MARRIED!!!\". Voice delivery: maximum volume, thrusting ring forward, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, shouting projection, close distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_034_gen.png",
+  "dialogue_line": "We're gettin' MARRIED!!!",
+  "voice_delivery": "maximum volume, thrusting ring forward, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, shouting projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew thrusts his ring hand into frame, plastic ring catching the lamplight, face radiating pure joy behind it",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

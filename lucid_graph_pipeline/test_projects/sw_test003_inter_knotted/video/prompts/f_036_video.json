@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_036",
+  "scene_id": "scene_03",
+  "sequence_index": 36,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting sizzling_chatter_vendor_calls. grill_smoke drifting in the air Background: lavender-rose dusk sky above wooden rooftops. Camera: slow_pan. Petey and Lyra step into the transformed evening market — paper lanterns casting golden pools, grills sizzling, her four ears swiveling to catch the symphony of sounds as dusk paints the sky lavender and rose. Lyra steps_into_market_ears_swivel_eyes_wide_reflecting_lanterns, expression showing breathless_awe (0.8). Petey steps_out_with_lyra_watching_her_wonder, expression showing warm_anticipation (0.6), walking Speaking: \"It's so much. So many scents, so many voices. It's like a symphony.\" (breathless, awe) Building tension. AUDIO: Speaking: \"It's so much. So many scents, so many voices. It's like a symphony.\" (breathless, awe). sizzling_chatter_vendor_calls",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "It's so much. So many scents, so many voices. It's like a symphony.",
+  "action_summary": "Petey and Lyra step into the transformed evening market — paper lanterns casting golden pools, grills sizzling, her four ears swiveling to catch the symphony of sounds as dusk paints the sky lavender and rose",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

@@ -1,0 +1,19 @@
+{
+  "chain_index": 5,
+  "scene_id": "scene_01",
+  "location_id": "loc_005_white_room",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. Create a multiple frame storyboard depicting the events in this scene. There must be 3 frames.\nUse the reference images to keep characters, wardrobe, and location consistent across every panel.\nFrame 1: \"Soft light. White everywhere — gowns on padded hangers, lace veils on mannequins, glass cases of jewelry catching window-light\". Frame 2: \"Bell jingles. Two customers step in. Molly greets them warmly, hands clasped\". Frame 3: \"Sales Lady steps in smoothly, guiding customers toward dress displays\".\nCharacters: Molly, 27 female, Professional bridal shop attire — modest dress or blouse, practical flats; Sales Lady, 30s female, Professional bridal shop attire — single appearance Scene 1\nSetting: The White Room (Bridal Shop INT): Bright, soft-lit bridal shop. White everywhere — gowns on padded hangers, lace veils on mannequin heads, glass jewelry cases catching light. Bell over door. Three-panel mirror. Dense clothing racks of white satin, tulle, lace\nMood: energetic, lyrical, romantic, fairy-tale, joyful",
+  "ref_images": [
+    "cast/composites/cast_002_molly_ref.png",
+    "cast/composites/cast_009_sales_lady_ref.png",
+    "locations/primary/loc_005_white_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/storyboards/chain_05_f_026_to_f_028_storyboard.png",
+  "frame_ids": [
+    "f_026",
+    "f_027",
+    "f_028"
+  ],
+  "frame_count": 3
+}

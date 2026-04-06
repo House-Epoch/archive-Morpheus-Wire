@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_006",
+  "scene_id": "scene_01",
+  "sequence_index": 6,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, silk_curtains_billowing_behind. sandalwood_and_jasmine_scent_implied drifting in the air Background: chamber interior — mahogany surfaces, crane silk screen, lamplight. Camera: tracking_follow. Mei rises in fluid motion, walks through silk curtains into chamber, expression showing composed resolve, walking Release, exhale. AUDIO: silk_curtains_billowing_behind",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_006_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "tracking_follow"
+}

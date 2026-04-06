@@ -1,0 +1,71 @@
+[2m[22:15:06][0m [0mUsing project: C:\Users\thriv\Documents\screenwire-backend\morpheus-swarm-multi-agent\test_projects\sw_test_md_v5_swarm_live[0m
+[2m[22:15:06][0m [0mModel: claude-opus-4-6[0m
+[2m[22:15:10][0m [0mStarting FastAPI server: python3 C:\Users\thriv\Documents\screenwire-backend\morpheus-swarm-multi-agent\server.py[0m
+[2m[22:15:10][0m [0mServer PID: 38148  (log: C:\Users\thriv\Documents\screenwire-backend\morpheus-swarm-multi-agent\test_projects\sw_test_md_v5_swarm_live\logs\server.log)[0m
+[2m[22:15:10][0m [0mWaiting for server at http://localhost:8000/health ...[0m
+[2m[22:15:12][0m [32mOK: Server is ready[0m
+
+[1m[36m============================================================[0m
+[1m[36m  PHASE 0 -- Verify Scaffold[0m
+[1m[36m============================================================[0m
+[2m[22:15:12][0m [32mOK: Phase 0 already complete -- scaffold verified[0m
+[2m[22:15:12][0m [32mOK: onboarding_config.json valid (762 bytes)[0m
+[2m[22:15:12][0m [32mOK: Onboarding contract: name=Molly and Drew — Swarm Live Action Test | type=story_upload | size=auto | media=live_action | stickiness=2[0m
+[2m[22:15:12][0m [32mOK: Primary source: md_v5_extracted.txt (21721 bytes)[0m
+[2m[22:15:12][0m [32mOK: Declared source files: md_v5_extracted.txt[0m
+[2m[22:15:12][0m [32mOK: Directory exists: cast/[0m
+[2m[22:15:12][0m [32mOK: Directory exists: locations/[0m
+[2m[22:15:12][0m [32mOK: Directory exists: props/[0m
+[2m[22:15:12][0m [32mOK: Directory exists: creative_output/[0m
+[2m[22:15:12][0m [32mOK: Directory exists: source_files/[0m
+[2m[22:15:12][0m [32mOK: Directory exists: assets/[0m
+[2m[22:15:12][0m [32mOK: Directory exists: frames/[0m
+[2m[22:15:12][0m [32mOK: Directory exists: audio/[0m
+[2m[22:15:12][0m [32mOK: Directory exists: video/[0m
+[2m[22:15:12][0m [32mOK: Directory exists: logs/[0m
+
+[1m[36m============================================================[0m
+[1m[36m  PHASE 1 -- Narrative (Creative Writing)[0m
+[1m[36m============================================================[0m
+[2m[22:15:12][0m [0mSpawning agent 'creative_coordinator' ...  (timeout=unlimited)[0m
+[2m[22:22:49][0m [0mAgent 'creative_coordinator' finished in 7m 38s  (exit=0)[0m
+[2m[22:22:49][0m [32mOK: Phase 1 verification passed (2 file(s) confirmed)[0m
+[2m[22:22:49][0m [0mFiles created by Phase 1:[0m
+  continuity_tracker.md  (3KB)
+  creative_output.md  (33KB)
+  outline_skeleton.md  (16KB)
+  scenes\scene_01_draft.md  (9KB)
+  scenes\scene_02_draft.md  (13KB)
+  scenes\scene_03_draft.md  (11KB)
+[2m[22:22:49][0m [0mPhase report saved: C:\Users\thriv\Documents\screenwire-backend\morpheus-swarm-multi-agent\test_projects\sw_test_md_v5_swarm_live\logs\pipeline\phase_1_report.json[0m
+[2m[22:22:49][0m [0mRunning quality gate for Phase 1...[0m
+[2m[22:22:49][0m [32mOK: Quality gate Phase 1: PASSED[0m
+[2m[22:22:49][0m [32mOK: Manifest updated: phase_1 complete -> phase_2 ready[0m
+[2m[22:22:49][0m [32mOK: Phase 1 complete in 7m 38s[0m
+
+[1m[36m============================================================[0m
+[1m[36m  PHASE 2 -- Morpheus Swarm (Wave 1 + Wave 2 + Wave 3)[0m
+[1m[36m============================================================[0m
+[2m[22:22:49][0m [0mStarting swarm Phase 2 standalone runner...[0m
+[2m[23:46:47][0m [32mOK: Swarm Phase 2: cast=0 locations=0 props=0 scenes=0 frames=0 dialogue=0 edges=0[0m
+[2m[23:46:47][0m [0mWave 1 outputs: 3/3 | Wave 2 outputs: 0/3 | Wave 3 outputs: 0/3[0m
+[2m[23:46:47][0m [0mApply round 1: {'applied': 0, 'accepted': 0, 'rewritten': 0, 'deferred': 0, 'rejected': 0}[0m
+[2m[23:46:47][0m [0mApply round 2: {'applied': 0, 'accepted': 0, 'rewritten': 0, 'deferred': 0, 'rejected': 0}[0m
+[2m[23:46:47][0m [0mRunning quality gate for Phase 2...[0m
+[2m[23:46:47][0m [0mStopping server ...[0m
+Traceback (most recent call last):
+  File "C:\Users\thriv\Documents\screenwire-backend\morpheus-swarm-multi-agent\run_pipeline.py", line 176, in <module>
+    main()
+  File "C:\Users\thriv\Documents\screenwire-backend\morpheus-swarm-multi-agent\run_pipeline.py", line 161, in main
+    phase_2_swarm(dry_run, phase_timers, model)
+  File "C:\Users\thriv\Documents\screenwire-backend\morpheus-swarm-multi-agent\run_pipeline.py", line 71, in phase_2_swarm
+    if not lr.run_quality_gate(2, lr.PROJECT_DIR):
+  File "C:\Users\thriv\Documents\screenwire-backend\morpheus-swarm-multi-agent\pipeline\legacy_runner.py", line 764, in run_quality_gate
+    issues = gate_fn(base)
+  File "C:\Users\thriv\Documents\screenwire-backend\morpheus-swarm-multi-agent\pipeline\legacy_runner.py", line 597, in quality_gate_phase_2
+    manifest = json.loads((base / "project_manifest.json").read_text())
+  File "C:\Users\thriv\AppData\Local\Programs\Python\Python310\lib\pathlib.py", line 1135, in read_text
+    return f.read()
+  File "C:\Users\thriv\AppData\Local\Programs\Python\Python310\lib\encodings\cp1252.py", line 23, in decode
+    return codecs.charmap_decode(input,self.errors,decoding_table)[0]
+UnicodeDecodeError: 'charmap' codec can't decode byte 0x9d in position 87: character maps to <undefined>

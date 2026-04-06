@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_014_drew_bedroom",
+  "name": "Drew's Bedroom",
+  "description": "Part gym, part sanctuary. Bench press in one corner, weights racked unevenly. Power Rangers poster above headboard. Nightstand with phone. Closet with clothes. Morning light through blinds.",
+  "atmosphere": "Grey morning seeping in, personal space, determination",
+  "narrativePurpose": "Drew's phone desperation, then the idea, then packing for Vegas",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "frustration -> determination -> quiet purpose"
+  },
+  "directions": {
+    "north": "Door to hallway",
+    "south": "Window with blinds",
+    "east": "Bench press, weights, poster",
+    "west": "Closet, dresser with mirror",
+    "exterior": null
+  }
+}

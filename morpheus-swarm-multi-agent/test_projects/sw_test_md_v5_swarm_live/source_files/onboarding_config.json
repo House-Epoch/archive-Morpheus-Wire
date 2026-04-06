@@ -1,0 +1,18 @@
+{
+  "projectId": "sw_test_md_v5_swarm_live",
+  "projectName": "Molly and Drew — Swarm Live Action Test",
+  "projectType": "story_upload",
+  "pipeline": "story_upload",
+  "projectSize": "auto",
+  "outputSize": "auto",
+  "mediaType": "live_action",
+  "aspectRatio": "16:9",
+  "stickinessLevel": 2,
+  "stickinessLabel": "Adapt",
+  "stickinessPermission": "Adapt the source faithfully while translating screenplay format into prose and visual beats. You may reorganize pacing, expand environments, and add sensory detail.",
+  "primarySourceFile": "md_v5_extracted.txt",
+  "sourceFiles": ["md_v5_extracted.txt"],
+  "style": ["cinematic", "live_action", "naturalistic"],
+  "genre": ["drama", "romance", "slice_of_life"],
+  "mood": ["intimate", "grounded", "warm"]
+}

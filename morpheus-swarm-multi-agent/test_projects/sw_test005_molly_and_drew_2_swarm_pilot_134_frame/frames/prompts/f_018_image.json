@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_018",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting同一场景，保持环境光线一致。夜色深沉，The dim arcade section of the drive-in after closing. A single claw machine glows with blue and pink neon, washing over everything in soft colored light. Empty plastic capsules pile on the floor. The neon sign outside has powered off.。Quiet desperation turned to triumph. Neon glow in the dark, the hum of the machine the only sound.。Drew位于画面中央正在carefully_stores_ring_in_fanny_pack_pats_it，表情reverent_joy，目光朝向prop_002_fanny_pack。背景：Claw machine glowing behind him。摇曳的cool_blue_pink_neon光线。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Detail shot, tight on texture. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_002_snow_white_arcade.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_018_gen.png",
+  "formula_tag": "F08",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

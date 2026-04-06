@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_038",
+  "scene_id": "scene_02",
+  "sequence_index": 38,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei hovering_hand_over_stone_bowl_hesitating, expression showing controlled_desperation, sitting. Min Zhu, expression showing confident, sitting Building tension.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

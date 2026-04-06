@@ -1,0 +1,18 @@
+{
+  "locationId": "loc_015_evening_market",
+  "name": "Old District Evening Market",
+  "description": "Paper lanterns casting warm pools of golden light across narrow walkways. Vendors calling wares, grills sizzling, chatter filling the air. Traditional wooden rooftops against lavender and rose dusk sky. Fresh produce in pyramids, handmade pottery, food stalls.",
+  "atmosphere": "Warm, alive, sensory symphony. Dusk colors, lantern glow, sizzle and aroma. The opposite of the sterile mall.",
+  "narrativePurpose": "Lyra experiences Earth's intimate beauty through food and craft — the sensory poetry of the ordinary",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "dusk",
+    "evening",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_03": "joyful, warm, sensory wonder"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "frame_id": "f_033",
+  "prompt": "同一场景，保持环境光线一致。午后斜阳，Casual family living room. Couch with throw pillows, TV flickering unwatched, half-eaten chips on coffee table. Warm lived-in mess.。Warm, casual, lived-in — TV glow, scattered snacks。Drew正在bounces_on_toes_glowing_with_news，表情glowing_pride。Tyler正在turns_to_serena_announces_hitched，表情proud_excitement。Serena正在appears_from_hallway_in_scrubs_towel_on_head_smile_half_beat_late，表情forced_smile_alarm。Katie正在clasps_hands_says_thats_so_sweet，表情genuine_warmth。前景：Serena mid-step, towel on head。中景：Drew bouncing, Tyler grinning, Katie clasping hands。远景：hallway behind Serena, living room lamps。living_room_lamps_hallway_spill的柔和的warm_lamp_orange光环境光均匀照射，warm_on_faces_hallway_shadow_behind_serena。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_005_tyler_ref.png",
+    "cast/composites/cast_006_serena_ref.png",
+    "cast/composites/cast_007_katie_ref.png",
+    "locations/primary/loc_007_drew_house_living.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_033_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

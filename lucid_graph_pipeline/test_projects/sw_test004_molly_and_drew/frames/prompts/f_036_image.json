@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_036",
+  "prompt": "午后斜阳，Backyard in blue moonlight wash. Grass, fence, shed with ladder leaning against it. Second-story window visible above.。Blue moonlight, romantic, quiet — Romeo and Juliet staging。Drew正在stands_in_moonlight_arms_spread_quoting_romeo，表情theatrical_romance，目光at_mollys_window。Molly正在pushes_window_open_leans_out_grinning，表情surprised_delight，目光at_drew_below。前景：Drew arms spread in moonlight。中景：house wall, Molly's lit window above。远景：night sky, moon, trees in silhouette。crickets_still_air。full_moon_overhead的柔和的cool_blue_moonlight光从头顶照射，sharp_moonlight_shadows_on_grass。Camera: ARRI Alexa, Cooke S4 24mm T2.8, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_013_molly_backyard.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_036_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

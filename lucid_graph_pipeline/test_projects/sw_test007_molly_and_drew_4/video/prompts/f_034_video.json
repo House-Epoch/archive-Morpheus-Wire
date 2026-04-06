@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_034",
+  "scene_id": "scene_01",
+  "sequence_index": 34,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. pollen drifting in the air Background: Mirror panels and gown racks behind. Camera: push_into_detail. Drew bows tiny and offers the bouquet with both hands, Molly accepts and presses her face into the petals breathing deep. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame left presenting_flowers, expression showing earnest (0.9), looking at Molly. Molly (27, Caucasian, female, petite build, brown medium-long hair, light, fair skin, wearing Professional bridal shop attire — modest dress or blouse, practical flats) positioned at frame right breathing_in_petals, expression showing moved (0.9), looking at prop_004_bouquet Blocking: Drew start: frame left, facing profile_right, standing, looking at Molly. Molly start: frame right, facing profile_left, standing, looking at prop_004_bouquet. Drew end: frame left, facing profile_right, standing, looking at Molly. Molly end: frame right, facing profile_left, standing, looking at prop_004_bouquet. AUDIO: Speaking: \"For you, my lady. Oh, Drew... they're perfect!\". Voice delivery: tiny bow, Loud, exuberant, shouting energy, fast tempo, normal projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_034_gen.png",
+  "dialogue_line": "For you, my lady. Oh, Drew... they're perfect!",
+  "voice_delivery": "tiny bow, Loud, exuberant, shouting energy, fast tempo, normal projection",
+  "voice_tempo": "fast",
+  "action_summary": "Drew bows tiny and offers the bouquet with both hands, Molly accepts and presses her face into the petals breathing deep",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

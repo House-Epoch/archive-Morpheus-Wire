@@ -1,0 +1,24 @@
+{
+  "locationId": "loc_016_drew_driveway",
+  "name": "Drew's House Driveway",
+  "description": "Suburban driveway. Charger under fitted cover. Trash cans at curb. Side door. Speaker on ground.",
+  "atmosphere": "Pre-dawn blue silence (theft), sun-drenched morning (waxing).",
+  "narrativePurpose": "Charger showcase, heist, Tyler devastation",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "dawn",
+    "morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "relaxed to heist tension to shock"
+  },
+  "directions": {
+    "north": "Street, neighbors",
+    "south": "Side door to house",
+    "east": "Driveway with Charger, trash cans",
+    "west": null,
+    "exterior": null
+  }
+}

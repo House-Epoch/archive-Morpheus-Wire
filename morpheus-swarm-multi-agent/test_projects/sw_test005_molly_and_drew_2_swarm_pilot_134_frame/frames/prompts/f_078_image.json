@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_078",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting同一场景，保持环境光线一致。破晓微光，Suburban driveway. Tyler's midnight-blue Dodge Charger sits covered. Trash can at the curb. Pre-dawn blue light. The neighborhood sleeps. Crickets. A distant dog.。Pre-dawn stillness, the quiet before the heist. Then golden morning light for Tyler's waxing scene.。Drew位于画面中央身穿hawaiian_shirt，jeans，fanny_pack，aviator_sunglasses正在fires_engine_winces_then_grins，表情thrilled_nervousness，目光朝向windshield。engine_vibration。背景：Charger interior, windshield showing dark driveway。dashboard_glow_plus_predawn的柔和的cool_blue光环境光均匀照射。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Dynamic action, motion energy. 皮革使用痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_013_drew_driveway.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_078_gen.png",
+  "formula_tag": "F10",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

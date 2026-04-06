@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_035",
+  "scene_id": "scene_02",
+  "sequence_index": 35,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: bedroom walls with posters, window. Camera: static. Molly sits cross-legged on her bed eating popcorn and mouthing along to a rom-com — a ping on the window freezes her mid-bite. Molly sits_cross_legged_eating_popcorn_mouthing_rom_com_dialogue, expression showing cozy_contentment (0.5), sitting, eyes at_tv_screen Held breath.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Molly sits cross-legged on her bed eating popcorn and mouthing along to a rom-com — a ping on the window freezes her mid-bite",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

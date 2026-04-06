@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_011_serena_car",
+  "name": "Serena's Car",
+  "description": "Dark car interior. Dashboard glows faint green. Parked in driveway. Crickets outside. Heavy silence inside.",
+  "atmosphere": "Dark, claustrophobic, heavy with unspoken words — green dashboard glow",
+  "narrativePurpose": "The quiet devastation scene — Serena's heartbreak, Drew's confusion",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "devastating, heavy, silent"
+  }
+}

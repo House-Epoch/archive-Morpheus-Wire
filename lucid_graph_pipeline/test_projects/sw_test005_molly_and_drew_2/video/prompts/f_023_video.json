@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_023",
+  "scene_id": "scene_01",
+  "sequence_index": 23,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Mirror framing them both, white dresses behind. Camera: static. Drew steps closer, calls her an angel, presents the wild bouquet with a bow. Molly takes the flowers, breathes them in as petals drift to the white tile floor. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) steps_closer_presents_bouquet_with_bow, expression showing awestruck_tenderness (0.8). Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) receives_bouquet_breathes_in_flowers, expression showing overwhelmed_tenderness (0.8) Character blocking: Drew: turns from profile_left to face toward_camera; moves from frame_right to frame_center. Building tension. AUDIO: Speaking: \"You look like an Angel. For you, my lady.\". Voice delivery: soft, awestruck, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_023_gen.png",
+  "dialogue_line": "You look like an Angel. For you, my lady.",
+  "voice_delivery": "soft, awestruck, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew steps closer, calls her an angel, presents the wild bouquet with a bow. Molly takes the flowers, breathes them in as petals drift to the white tile floor",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

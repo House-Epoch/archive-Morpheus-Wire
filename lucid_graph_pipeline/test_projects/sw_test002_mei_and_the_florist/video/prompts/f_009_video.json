@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_009",
+  "scene_id": "scene_01",
+  "sequence_index": 9,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei watching_lin_memorized_attention, expression showing deep_yearning, leaning Building tension.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

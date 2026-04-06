@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_017",
+  "scene_id": "scene_01",
+  "sequence_index": 17,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei almost_smiling_whispered_buying_flowers, expression showing ghost_of_smile_veiled_hope The moment everything changes. AUDIO: Speaking: \"Buying flowers.\". ",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

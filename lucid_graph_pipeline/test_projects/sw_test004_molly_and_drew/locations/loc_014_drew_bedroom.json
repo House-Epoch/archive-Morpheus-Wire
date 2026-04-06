@@ -1,0 +1,17 @@
+{
+  "locationId": "loc_014_drew_bedroom",
+  "name": "Drew's Bedroom",
+  "description": "Spare room. Bench press in corner, dumbbells racked, posters of wrestlers and superheroes on walls. Gray morning light through blinds.",
+  "atmosphere": "Spare, masculine, determined — gray pre-dawn pressing through blinds",
+  "narrativePurpose": "Drew's desperation turning to determination — the idea is born here",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "morning",
+    "early_morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "desperate tension to determined action"
+  }
+}

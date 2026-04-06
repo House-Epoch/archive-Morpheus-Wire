@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_053",
+  "scene_id": "scene_03",
+  "sequence_index": 53,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, flame_reaching. lantern_flame_leaning_toward_door drifting in the air Background: the most beautiful frame: warm shop behind Lin, cool night behind Mei, flowers, lantern flame reaching. Camera: static_HOLD. Lin stands in doorway, hand on door, half gold half night on his face, expression showing stunned, awed \u00e2\u20ac\u201d world changed. Mei framed by night, lit by lantern \u00e2\u20ac\u201d the most beautiful frame in the film, expression showing radiant \u00e2\u20ac\u201d everything given, nothing left to perform Resolution settling. AUDIO: flame_reaching",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_053_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static_HOLD"
+}

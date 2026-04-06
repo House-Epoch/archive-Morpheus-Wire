@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_043",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting夜色深沉，Blue moonlight washes the backyard in silver and shadow. Second-story window visible above. A shed near the fence with a ladder leaning against it. Garden, grass, the quiet geometry of a suburban backyard at night.。Romantic, moonlit, Romeo-and-Juliet staging. Silver light and dark shadows.。Drew正在holds_sandwich_like_offering_hand_on_heart，表情earnest_romantic。背景：House wall behind, night sky, stars。moonlight的柔和的cool_blue光从头顶照射，soft_shadows_under_brow。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_006_molly_house_backyard.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_043_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

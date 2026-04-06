@@ -1,0 +1,28 @@
+{
+  "castId": "cast_006_serena",
+  "name": "Serena",
+  "physicalDescription": "Woman in her early 40s in nurse scrubs, hair in damp towel, face flushed from shower. Eyes that carry a complicated arithmetic of love and fear.",
+  "personality": "Worried, practical, conflicted",
+  "role": "supporting",
+  "arcSummary": "Unaware to overwhelmed and conflicted — her love for Drew wars with her fear for his future",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "kinship",
+      "description": "Mother"
+    },
+    {
+      "target": "cast_005_tyler",
+      "type": "kinship",
+      "description": "Mother"
+    }
+  ],
+  "wardrobe": "Rumpled nurse scrubs, hair wrapped in damp towel. Scene 3: voice only.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Practical, nurse's efficiency in speech. Careful word choice hiding turmoil. Voice drops to devastating whisper in the car scene."
+}

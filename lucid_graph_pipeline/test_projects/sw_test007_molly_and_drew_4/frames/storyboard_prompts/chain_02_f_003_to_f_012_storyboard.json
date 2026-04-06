@@ -1,0 +1,26 @@
+{
+  "chain_index": 2,
+  "scene_id": "scene_01",
+  "location_id": "loc_002_snow_white_int",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. Create a multiple frame storyboard depicting the events in this scene. There must be 10 frames.\nUse the reference images to keep characters, wardrobe, and location consistent across every panel.\nFrame 1: \"Camera follows server through screen door past ticket wheel into kitchen heat\". Frame 2: \"Smoke curls from flat-top in lazy ribbons. Fluorescent strips burn over grease-slick steel. Drew at center, sweatband dark, apron streaked, working the grill like a machine\". Frame 3: \"Close on Drew shouting orders, sweat-bright face, mouth open mid-call\". Frame 4: \"Insert: Drew slaps American cheese on patties, edges curling instantly in the heat. Loaded tray slides toward pickup window\". Frame 5: \"Two-shot: Drew pivots and throws a fist bump at the Shift Supervisor who catches it without breaking stride\". Frame 6: \"Insert: Supervisor pulls a fresh ticket and scans it, fryer steam billowing between them\". Frame 7: \"Drew snaps to attention, military salute, eyes blazing\". Frame 8: \"ECU: Drew slams five patties one by one onto the searing flat-top, each sizzling on contact\". Frame 9: \"Drew roars with delight, pressing patties flat with full body weight\". Frame 10: \"Supervisor at fry station shaking his head with a grin, amused\".\nCharacters: Drew, late 20s male, Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip; Shift Supervisor, 30s male, Diner uniform with apron, work clothes throughout Scene 1\nSetting: Snow White Drive-In (INT Kitchen): Commercial diner kitchen. Fluorescent strip lighting. Grease-slick steel surfaces, flat-top grill center stage, fryer baskets, ticket wheel spinning, pickup window to the front. Steam and smoke rising constantly\nMood: energetic, lyrical, romantic, fairy-tale, joyful",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_008_shift_supervisor_ref.png",
+    "locations/primary/loc_002_snow_white_int.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/storyboards/chain_02_f_003_to_f_012_storyboard.png",
+  "frame_ids": [
+    "f_003",
+    "f_004",
+    "f_005",
+    "f_006",
+    "f_007",
+    "f_008",
+    "f_009",
+    "f_010",
+    "f_011",
+    "f_012"
+  ],
+  "frame_count": 10
+}

@@ -1,0 +1,14 @@
+{
+  "propId": "prop_014_petey_glasses",
+  "name": "Petey's Wire-Rimmed Glasses",
+  "description": "Wire-rimmed glasses that catch the light. Petey's habitual gesture: removing and polishing them when the world presents a puzzle.",
+  "narrativeSignificance": "Character signature — seeing clearly, adjusting focus, the artisan's precise vision",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_002_petey"
+  ]
+}

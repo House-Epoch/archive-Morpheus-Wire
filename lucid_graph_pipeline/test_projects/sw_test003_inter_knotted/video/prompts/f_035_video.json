@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_035",
+  "scene_id": "scene_02",
+  "sequence_index": 35,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: shop interior fading to dusk. Camera: static. A mortifying stomach growl echoes through the shop — Lyra freezes in horror, Petey grins warmly — he grabs his jacket from the hook: 'Let me show you Earth'. Lyra freezes_at_stomach_growl_blushes_embarrassed_laugh, expression showing mortified_then_relieved (0.6). Petey grins_at_stomach_growl_stands_grabs_jacket, expression showing amused_warmth (0.6), kneeling Speaking: \"Hungry? Come on. Let me show you something. Earth.\" (warm, gentle) Resolution settling. AUDIO: Speaking: \"Hungry? Come on. Let me show you something. Earth.\" (warm, gentle)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Hungry? Come on. Let me show you something. Earth.",
+  "action_summary": "A mortifying stomach growl echoes through the shop — Lyra freezes in horror, Petey grins warmly — he grabs his jacket from the hook: 'Let me show you Earth'",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_048",
+  "prompt": "同一场景，保持环境光线一致。夜色深沉，A narrow, empty street of packed dirt between buildings. Paper lanterns strung between buildings cast pools of warm orange light separated by stretches of blue dark. Evening dust hangs in the air.。Cool evening air carrying cooking fires and temple incense. Pools of lantern light like heartbeats. Urgency, freedom, pursuit.。Mei正在slows to stillness, chest heaving, pushes hair from face, other hand trembles, toes curl on cold earth，表情catching breath — everything she has brought her here。前景：Mei before the door — hair wild, chest heaving。中景：rough wood door, crack of light at threshold。远景：dark street behind, lantern glow。空气中settling_dust在光线中漂浮。heaving_breath_slowing。flower_shop_lantern_through_shutters的柔和的warm_gold光从左侧照射，warm_glow_on_door_surface。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5219 500T. Character portrait, emotional lighting. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_mei_ref.png",
+    "locations/primary/loc_005_dirt_road.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_048_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "Photorealistic cinematic still, professional lighting, shallow depth of field, "
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_026",
+  "scene_id": "scene_01",
+  "sequence_index": 26,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: White dresses blurred behind, warm light. Camera: static. Drew's voice shakes as he delivers the proposal, pops open the capsule to reveal the plastic ring catching the light with an improbable sparkle on his trembling palm. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame center proposes_voice_shaking_holds_ring, expression showing vulnerable_love (1.0), kneeling, looking at cast_002_molly Blocking: Drew start: frame center, facing toward_camera, kneeling, looking at cast_002_molly. The moment everything changes. AUDIO: Speaking: \"Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... Marry me forever?\". Voice delivery: voice shaking, eyes locked on hers, trembling, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, intimate distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_026_gen.png",
+  "dialogue_line": "Molly, I love you, and I wanna have babies with you and live happily ever after. Will you... Marry me forever?",
+  "voice_delivery": "voice shaking, eyes locked on hers, trembling, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, intimate distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew's voice shakes as he delivers the proposal, pops open the capsule to reveal the plastic ring catching the light with an improbable sparkle on his trembling palm",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_082",
+  "scene_id": "scene_03",
+  "sequence_index": 22,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: House door, empty driveway behind. Camera: tracking_tyler_running. Tyler bolts for the house with the car cover trailing behind him like a cape, crashing through the door in a full sprint of panic. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light, tanned from outdoor work skin, wearing loungewear_pants, t_shirt) positioned at frame center bolts_for_house_car_cover_trailing, expression showing full_panic (1.0), running, looking at house_door Blocking: Tyler start: frame center, facing away_from_camera, running, looking at house_door. The moment everything changes. AUDIO: Running footsteps, door crashing open",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_082_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Tyler bolts for the house with the car cover trailing behind him like a cape, crashing through the door in a full sprint of panic",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_tyler_running"
+}

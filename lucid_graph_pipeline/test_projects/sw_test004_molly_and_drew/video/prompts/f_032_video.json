@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_032",
+  "scene_id": "scene_02",
+  "sequence_index": 32,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: living room lamps, doorway. Camera: handheld_drift. Tyler demands Drew slow down, then his face transforms from confusion to joy — he launches into a full bro hug lifting Drew off the ground while Katie watches warmly from the couch. Drew explains_ring_proposal_vibrating_in_place_gets_bro_hugged, expression showing vibrating_excitement (1.0). Tyler scrambles_upright_demands_slow_down_launches_into_bro_hug_lifts_drew, expression showing confusion_to_pure_joy (0.95). Katie watches_from_couch_grinning_straightening_hair, expression showing warm_amusement (0.7), sitting Speaking: \"Slow down! Say it slow.\" (scrambling upright from couch, shirt crooked, confused) The moment everything changes. AUDIO: Speaking: \"Slow down! Say it slow.\" (scrambling upright from couch, shirt crooked, confused)",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "Slow down! Say it slow.",
+  "action_summary": "Tyler demands Drew slow down, then his face transforms from confusion to joy — he launches into a full bro hug lifting Drew off the ground while Katie watches warmly from the couch",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "handheld_drift"
+}

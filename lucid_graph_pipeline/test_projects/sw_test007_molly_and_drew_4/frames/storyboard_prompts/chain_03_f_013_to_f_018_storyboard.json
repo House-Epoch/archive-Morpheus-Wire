@@ -1,0 +1,21 @@
+{
+  "chain_index": 3,
+  "scene_id": "scene_01",
+  "location_id": "loc_003_ballet_studio",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. Create a multiple frame storyboard depicting the events in this scene. There must be 6 frames.\nUse the reference images to keep characters, wardrobe, and location consistent across every panel.\nFrame 1: \"Soft piano. Sunlight streaming through tall studio windows catching powder motes drifting like slow snow. Hardwood glows warm. Mirrors double the room into infinity. Row of dancers at the barre\". Frame 2: \"Molly mid-plié — back straight, arms soft, knees bending with careful focus, lips pressed\". Frame 3: \"Molly turns — determination melts into radiance — she loses herself in the movement, joy pouring out\". Frame 4: \"Instructor passes behind Molly, offering quiet shoulder touch and a nod of encouragement\". Frame 5: \"Insert: Molly rises on pointe — holds it — ankles trembling slightly. A beam breaks across her face, pure and unguarded\". Frame 6: \"Molly's silhouette twirling in studio mirror — form framed in golden window-light, a young woman fully alive in her own beauty and strength\".\nCharacters: Molly, 27 female, Professional bridal shop attire — modest dress or blouse, practical flats\nSetting: Ballet Studio: Sunlit dance studio. Tall windows streaming natural light. Hardwood floors glowing warm. Full-length mirrors doubling the room. Barre along mirror wall. Powder motes drifting in light beams\nMood: energetic, lyrical, romantic, fairy-tale, joyful",
+  "ref_images": [
+    "cast/composites/cast_002_molly_ballet_ref.png",
+    "locations/primary/loc_003_ballet_studio.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/storyboards/chain_03_f_013_to_f_018_storyboard.png",
+  "frame_ids": [
+    "f_013",
+    "f_014",
+    "f_015",
+    "f_016",
+    "f_017",
+    "f_018"
+  ],
+  "frame_count": 6
+}

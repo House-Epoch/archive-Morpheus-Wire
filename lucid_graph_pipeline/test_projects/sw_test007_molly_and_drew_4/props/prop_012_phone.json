@@ -1,0 +1,12 @@
+{
+  "propId": "prop_012_phone",
+  "name": "Drew's Phone",
+  "description": "Smartphone. Used to text/FaceTime Molly. Thrown at wall. Falls behind bed.",
+  "narrativeSignificance": "Failed connection — triggers the escape plan.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

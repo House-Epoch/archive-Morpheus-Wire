@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_031",
+  "scene_id": "scene_02",
+  "sequence_index": 31,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei, expression showing faint_amusement, sitting. Min Zhu sitting_heavily_table_shuddering, expression showing amused_confident, sitting Building tension. AUDIO: Speaking: \"You play Go?\". ",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F05",
+  "shot_type": "Over-shoulder",
+  "camera_motion": "static"
+}

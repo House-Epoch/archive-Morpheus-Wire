@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_046",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting夜色深沉，A young woman's bedroom that bridges childhood and adulthood. A princess tent made of pink fabric and fairy lights sits in the corner. Laptop on the bed, popcorn bowl. Window overlooking the backyard. Warm and personal.。Private, warm, safe — until it's invaded. The tent is a sanctuary within a sanctuary.。Drew正在silhouette_inside_tent，表情intimate_playful。Molly正在silhouette_inside_tent，表情intimate_playful。前景：bedroom_floor_items。中景：Glowing princess tent with two silhouettes。远景：Dark bedroom, TV off, window with moonlight。空气中none在光线中漂浮。silhouettes_moving_inside_tent。背景：Dark bedroom, TV off, moonlit window。flashlight_inside_tent的柔和的warm_pink_gold光从下方照射，silhouettes_through_fabric。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_007_molly_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_046_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

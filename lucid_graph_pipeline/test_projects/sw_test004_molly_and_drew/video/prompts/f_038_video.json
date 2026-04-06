@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_038",
+  "scene_id": "scene_02",
+  "sequence_index": 38,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: dark bedroom, ceiling above. Camera: static. Greg types on his laptop in bed — a faint thump from above makes him pause and listen, then he shakes it off and returns to the screen. Greg types_on_laptop_pauses_at_thump_dismisses_it, expression showing quiet_focus (0.3), sitting, eyes at_laptop_screen Held breath.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Greg types on his laptop in bed — a faint thump from above makes him pause and listen, then he shakes it off and returns to the screen",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

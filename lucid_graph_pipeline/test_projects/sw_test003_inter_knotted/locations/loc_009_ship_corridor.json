@@ -1,0 +1,14 @@
+{
+  "locationId": "loc_009_ship_corridor",
+  "name": "Starlight Weaver Corridor",
+  "description": "Narrow metal corridor outside communications room. Functional, minimal. The walls feel close.",
+  "atmosphere": "Claustrophobic, tense. The space where Lyra overhears the three-day delay and snaps.",
+  "narrativePurpose": "The trigger point — Lyra overhears three more days of waiting and acts on impulse",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [],
+  "moodPerScene": {
+    "scene_01": "crushing, desperate, decisive"
+  }
+}

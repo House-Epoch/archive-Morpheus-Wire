@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_027",
+  "scene_id": "scene_01",
+  "sequence_index": 27,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Blurred white, warm light. Camera: static. Molly's face crumbles beautifully as tears stream down -- she reaches for Drew, voice breaking with overwhelming joy as she says yes. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) face_crumbles_tears_reach_for_drew, expression showing overwhelming_love_joy_disbelief (1.0) The moment everything changes. AUDIO: Speaking: \"Of course, you dummy!\". Voice delivery: tears streaming, voice breaking with joy, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, intimate distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_027_gen.png",
+  "dialogue_line": "Of course, you dummy!",
+  "voice_delivery": "tears streaming, voice breaking with joy, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, intimate distance",
+  "voice_tempo": "measured, sometimes breathless with excitement",
+  "action_summary": "Molly's face crumbles beautifully as tears stream down -- she reaches for Drew, voice breaking with overwhelming joy as she says yes",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

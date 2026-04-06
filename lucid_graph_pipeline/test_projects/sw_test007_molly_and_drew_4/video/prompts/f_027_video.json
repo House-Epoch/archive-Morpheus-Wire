@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_027",
+  "scene_id": "scene_01",
+  "sequence_index": 27,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Two customers entering through glass door behind. Camera: static. Door bell jingles, Molly rises from the desk with a warm smile, hands clasped, greeting two customers. Molly (27, Caucasian, female, petite build, brown medium-long hair, light, fair skin, wearing modest blouse, skirt) positioned at frame left greeting, expression showing warm (0.8), gazing into the distance Blocking: Molly start: frame left, facing profile_right, standing, looking into distance. Molly end: frame left, facing profile_right, standing, looking at cast_009_sales_lady. AUDIO: Speaking: \"Hi, ladies! Welcome to The White Room!\". Voice delivery: warmly rising, Warm, gentle, genuine, measured tempo, normal projection. Ambient audio: Bell jingle",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_027_gen.png",
+  "dialogue_line": "Hi, ladies! Welcome to The White Room!",
+  "voice_delivery": "warmly rising, Warm, gentle, genuine, measured tempo, normal projection",
+  "voice_tempo": "measured",
+  "action_summary": "Door bell jingles, Molly rises from the desk with a warm smile, hands clasped, greeting two customers",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

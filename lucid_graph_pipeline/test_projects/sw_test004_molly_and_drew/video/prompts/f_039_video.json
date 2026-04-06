@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_039",
+  "scene_id": "scene_02",
+  "sequence_index": 39,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: tent fabric walls glowing translucent pink-gold. Camera: static. Drew and Molly huddle inside the princess tent by flashlight, whispering about babies and Power Rangers names — faces lit from below like kids at a sleepover. Drew whispers_about_babies_counts_on_fingers_power_rangers, expression showing wonder_filled_planning (0.8), sitting, eyes at_molly. Molly holds_up_two_fingers_beaming_discusses_babies, expression showing dreamy_excitement (0.8), sitting, eyes at_drew Speaking: \"How many babies should we have?\" (whispering with awe, flashlight casting upward shadows) Building tension. AUDIO: Speaking: \"How many babies should we have?\" (whispering with awe, flashlight casting upward shadows)",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "How many babies should we have?",
+  "action_summary": "Drew and Molly huddle inside the princess tent by flashlight, whispering about babies and Power Rangers names — faces lit from below like kids at a sleepover",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

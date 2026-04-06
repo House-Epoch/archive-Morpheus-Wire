@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_126",
+  "scene_id": "scene_03",
+  "sequence_index": 126,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, dresses_closing_behind Camera: push_in. Drew crouches between gowns, eyes bright, reaches for Molly's hand and pulls her into the hidden gap — dresses close like curtain. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center crouches_between_gowns_reaches_for_hand, expression showing urgent_tenderness (0.8), crouching, looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame right pulled_in_gently, expression showing surprised_joy (0.8), looking at Drew Blocking: Drew start: frame center, facing toward_camera, crouching, looking at Molly. Molly start: frame right, facing profile_left, standing, looking at Drew. Drew end: frame right, facing profile_left, crouching, looking at Molly. Molly end: frame left, facing profile_right, standing, looking at Drew. Building tension. AUDIO: dresses_closing_behind",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_126_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew crouches between gowns, eyes bright, reaches for Molly's hand and pulls her into the hidden gap — dresses close like curtain",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_in"
+}

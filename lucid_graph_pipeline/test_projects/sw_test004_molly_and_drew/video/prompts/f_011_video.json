@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_011",
+  "scene_id": "scene_01",
+  "sequence_index": 11,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: warm golden light flooding through windows. Camera: slow_push_lingering. Molly rises on pointe with arms lifted and chin high, beaming with incandescent pride — her silhouette spins before the mirror, framed in warm light, fully alive. Molly rises_on_pointe_arms_lifted_chin_high_beams_twirls_before_mirror, expression showing incandescent_pride (0.95), eyes forward_lifted The moment everything changes.",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Molly rises on pointe with arms lifted and chin high, beaming with incandescent pride — her silhouette spins before the mirror, framed in warm light, fully alive",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push_lingering"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_085",
+  "scene_id": "scene_02",
+  "sequence_index": 85,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: slow_push_in. Julie steps forward with gentle absolute conviction — Greg fires back about money, Julie quietly holds ground. Julie (50s, Caucasian, female, average build, brown medium hair, medium skin, wearing sleepwear, robe) positioned at frame center steps_forward_gentle_absolute, expression showing gentle_absolute_conviction (0.8), looking at Greg. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing Sleepwear: pajama pants, t-shirt, bare feet. Reading glasses.) positioned at frame center speaking, expression showing neutral (0.5), gazing into the distance Blocking: Julie start: frame center, facing toward_greg, standing, looking at Greg. Greg start: frame center, standing, looking into distance. Julie end: frame right, facing upward, standing, looking at balcony_above. Greg end: frame left, facing toward_stairs, walking, looking at Julie. Held breath. AUDIO: Speaking: \"I think he's capable of loving her. Love doesn't pay for caretakers, medical bills, and therapists. I didn't say that.\". Voice delivery: gentle, absolute, placing each word on a scale, measured, builds force through clarity not volume, patient, direct, medium, deliberate tempo, quiet projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_085_gen.png",
+  "dialogue_line": "I think he's capable of loving her. Love doesn't pay for caretakers, medical bills, and therapists. I didn't say that.",
+  "voice_delivery": "gentle, absolute, placing each word on a scale, measured, builds force through clarity not volume, patient, direct, medium, deliberate tempo, quiet projection, close distance",
+  "voice_tempo": "deliberate",
+  "action_summary": "Julie steps forward with gentle absolute conviction — Greg fires back about money, Julie quietly holds ground",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push_in"
+}

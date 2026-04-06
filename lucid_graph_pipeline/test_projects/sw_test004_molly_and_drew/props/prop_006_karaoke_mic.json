@@ -1,0 +1,12 @@
+{
+  "propId": "prop_006_karaoke_mic",
+  "name": "Toy Karaoke Microphone",
+  "description": "Bright red toy karaoke microphone, comically small. Drew uses it to sing Elvis.",
+  "narrativeSignificance": "The instrument of the Elvis serenade — innocent play that triggers the crisis",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

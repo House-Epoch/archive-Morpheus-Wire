@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_042",
+  "prompt": "午后斜阳，Dim narrow hallway with staircase leading to second floor. Molly's closed door at the end. Faint giggling and music seeping through.。Dim, narrow, tense — creeping approach。Greg正在pads_barefoot_upstairs_deliberate_quiet_steps，表情suspicious_dread，目光at_mollys_door。前景：Greg's bare feet on stairs。中景：dark stairway ascending。远景：Molly's door with warm light bleeding underneath。muffled_giggling_tinny_elvis_music。stairway_darkness_warm_light_under_door的柔和的cool_dark_hallway_with_warm_door_light光环境光均匀照射，deep_shadows_warm_ribbon_from_door。Camera: ARRI Alexa, Cooke S4 28mm T2.8, Kodak 5207 250D. Movement through space, doorway framing. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_003_greg_ref.png",
+    "locations/primary/loc_010_molly_house_hallway.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_042_gen.png",
+  "formula_tag": "F09",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

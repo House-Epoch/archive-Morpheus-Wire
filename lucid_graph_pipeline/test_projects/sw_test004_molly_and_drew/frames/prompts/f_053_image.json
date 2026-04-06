@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_053",
+  "prompt": "清晨，Spare room. Bench press in corner, dumbbells racked, posters of wrestlers and superheroes on walls. Gray morning light through blinds.。Spare, masculine, determined — gray pre-dawn pressing through blinds。Drew正在finishes_bench_press_set_sits_up_sweating，表情frustrated_desperation，目光unfocused。前景：Drew on bench, sweat on forehead。中景：dumbbells on floor, bench press frame。远景：blinds with gray light, wrestler posters on walls。faint_traffic_hum。overcast_daylight_through_blinds的散射的cool_gray_morning光从左侧照射，horizontal_slat_shadows_across_room。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. 金属氧化痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_014_drew_bedroom.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_053_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

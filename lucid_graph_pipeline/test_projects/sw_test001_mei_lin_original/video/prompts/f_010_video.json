@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_010",
+  "scene_id": "scene_01",
+  "sequence_index": 10,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, stillness — weight of the moment Background: chamber interior. Camera: subtle_push. Mei retrieves coin pouch from hidden compartment, holds in both hands, weighs it, expression showing the weight of years in her palms — fear beneath resolve, kneeling Building tension. AUDIO: Speaking: \"One game. That is all I need.\". AUDIO: stillness — weight of the moment",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_010_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_push"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_036",
+  "scene_id": "scene_01",
+  "sequence_index": 36,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: Mirror reflecting his back. Camera: static. Drew fidgets in place, hands twitching toward his fanny pack and back, gathering courage to deliver his line. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame center fidgeting, expression showing nervous (0.85), looking at cast_002_molly Blocking: Drew start: frame center, facing toward_camera, standing, looking at cast_002_molly. Drew end: frame left, facing three_quarter, kneeling, looking at cast_002_molly. AUDIO: Speaking: \"I won you something really special, Molly.\". Voice delivery: nervous voice dropping, Loud, exuberant, shouting energy, fast tempo, quiet projection",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_036_gen.png",
+  "dialogue_line": "I won you something really special, Molly.",
+  "voice_delivery": "nervous voice dropping, Loud, exuberant, shouting energy, fast tempo, quiet projection",
+  "voice_tempo": "fast",
+  "action_summary": "Drew fidgets in place, hands twitching toward his fanny pack and back, gathering courage to deliver his line",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

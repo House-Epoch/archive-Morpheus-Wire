@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_052",
+  "scene_id": "scene_02",
+  "sequence_index": 22,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Collapsed tent around them, bedroom visible. Camera: static. Drew and Molly sit side by side in the destroyed tent, Drew gives a tiny wave, and both say 'Hi Papa!' in unison with tiny bright voices. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) tiny_wave_sheepish, expression showing sheepish_caught (0.7), sitting. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) tiny_voice_hi_papa, expression showing sheepish_hopeful (0.7), sitting Character blocking: Drew: turns from toward_door to face forward; moves from frame_left to frame_right. Release, exhale. AUDIO: Speaking: \"Hi Papa! Hi Papa!\". Voice delivery: tiny, bright, sheepish wave, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, close distance. Ambient audio: Dead silence, then tiny voices",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_052_gen.png",
+  "dialogue_line": "Hi Papa! Hi Papa!",
+  "voice_delivery": "tiny, bright, sheepish wave, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew and Molly sit side by side in the destroyed tent, Drew gives a tiny wave, and both say 'Hi Papa!' in unison with tiny bright voices",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

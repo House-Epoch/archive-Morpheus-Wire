@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_020",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. 同一场景，保持环境光线一致。夜色深沉，Dim corner of shuttered diner. Claw machine glowing electric blue and pink — the only light. Pile of empty plastic capsules on linoleum floor。Dim, focused, electric neon glow, quiet determination punctuated by machine sounds。Drew位于画面右侧身穿work shirt，jeans，fanny pack正在working joystick，表情laser focus，目光朝向plastic ring。前景：pile of empty capsules。中景：claw machine glow。远景：dim shuttered diner。空气中dust在光线中漂浮。neon hum。背景：Empty dim diner stretching behind, chairs stacked。claw machine的柔和的cool neon光从右侧照射。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "frames\\composed\\f_019_gen.png",
+    "cast\\composites\\cast_001_drew_ref.png",
+    "locations\\primary\\loc_004_arcade_corner.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_020_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. "
+}

@@ -1,0 +1,14 @@
+{
+  "propId": "prop_003_drew_bike",
+  "name": "Drew's Bike",
+  "description": "Bicycle with helmet. Primary transportation. Kickstand slammed in driveway.",
+  "narrativeSignificance": "Drew's mobility — limited range, youthful. Abandoned when he steals the car.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

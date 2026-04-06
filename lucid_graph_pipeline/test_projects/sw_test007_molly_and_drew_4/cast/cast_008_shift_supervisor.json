@@ -1,0 +1,23 @@
+{
+  "castId": "cast_008_shift_supervisor",
+  "name": "Shift Supervisor",
+  "physicalDescription": "30s male, average build, short neat dark hair, diner uniform",
+  "personality": "Encouraging, efficient",
+  "role": "background",
+  "arcSummary": "Functional — no arc",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "authority",
+      "detail": "Boss at Snow White"
+    }
+  ],
+  "wardrobe": "Diner uniform with apron, work clothes throughout Scene 1.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 4,
+  "voiceNotes": "Approving, matter-of-fact. Amused by Drew energy.",
+  "stateVariants": {}
+}

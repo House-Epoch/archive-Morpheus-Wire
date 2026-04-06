@@ -1,0 +1,22 @@
+{
+  "castId": "cast_007_katie",
+  "name": "Katie",
+  "physicalDescription": "Petite young woman with blonde hair, sweet face, slightly mussed from interrupted makeout session.",
+  "personality": "Sweet, observant",
+  "role": "background",
+  "arcSummary": "Witness to celebration — sweet presence that anchors the joy",
+  "relationships": [
+    {
+      "target": "cast_005_tyler",
+      "type": "romantic",
+      "description": "Girlfriend"
+    }
+  ],
+  "wardrobe": "Casual top and jeans. Hair slightly mussed.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Sweet, genuine. One memorable line: 'That is so sweet!'"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_167",
+  "scene_id": "scene_03",
+  "sequence_index": 167,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, white_fabric_catching_breeze Camera: static. Molly emerges with backpack and wedding dress — sees Drew, face completely transforms with joy. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center emerges_backpack_dress_face_lights_up, expression showing radiant_joy (1.0), walking, looking at cast_001_drew Blocking: Molly start: frame center, facing toward_camera, walking, looking at cast_001_drew. Molly end: frame left, facing profile_right, standing, looking at cast_001_drew. The moment everything changes. AUDIO: white_fabric_catching_breeze",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_167_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly emerges with backpack and wedding dress — sees Drew, face completely transforms with joy",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

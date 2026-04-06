@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_087",
+  "scene_id": "scene_02",
+  "sequence_index": 87,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, lamp_humming_stillness Camera: slow_push_in. Greg at staircase base, hand on railing, anger drains to raw terror — voice cracks about the future, fortune needed, refusing to let her settle. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame center hand_on_railing_voice_cracking_eyes_wet, expression showing raw_terror_vulnerability (1.0), looking at cast_007_julie Blocking: Greg start: frame center, facing toward_julie, standing, looking at cast_007_julie. Release, exhale. AUDIO: Speaking: \"There's a day coming when we won't be here, Julie. And when that day comes, it will require a fortune to give her the care she's gonna need. I refuse to let her settle for less. Even if it means saying no to her dreams.\". Voice delivery: voice cracking, hand tightening on railing, raw terror underneath, pacing speech, builds to eruptions, then drops to hollow whisper, commanding, then raw, low-medium, accelerates when agitated, slows when vulnerable tempo, quiet projection, close distance. Ambient audio: lamp_humming_stillness",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_087_gen.png",
+  "dialogue_line": "There's a day coming when we won't be here, Julie. And when that day comes, it will require a fortune to give her the care she's gonna need. I refuse to let her settle for less. Even if it means saying no to her dreams.",
+  "voice_delivery": "voice cracking, hand tightening on railing, raw terror underneath, pacing speech, builds to eruptions, then drops to hollow whisper, commanding, then raw, low-medium, accelerates when agitated, slows when vulnerable tempo, quiet projection, close distance",
+  "voice_tempo": "accelerates when agitated, slows when vulnerable",
+  "action_summary": "Greg at staircase base, hand on railing, anger drains to raw terror — voice cracks about the future, fortune needed, refusing to let her settle",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push_in"
+}

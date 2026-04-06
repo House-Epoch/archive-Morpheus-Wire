@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_149",
+  "scene_id": "scene_03",
+  "sequence_index": 149,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Drew grabs WORK MONEY envelope from dresser, tears it open, counts bills with lips moving, stuffs cash into fanny pack. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt unbuttoned, undershirt) positioned at frame center tears_envelope_counts_cash_stuffs_fanny_pack, expression showing focused_purpose (0.7), looking at cash_bills Blocking: Drew start: frame center, facing three_quarter, standing, looking at cash_bills. Drew end: frame right, facing away, standing, looking at room. Building tension.",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_149_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew grabs WORK MONEY envelope from dresser, tears it open, counts bills with lips moving, stuffs cash into fanny pack",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

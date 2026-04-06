@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_080",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting清晨，Bright morning kitchen. Toaster, coffee maker, key rack by the door with an empty hook. The easy rhythms of a normal morning about to be shattered.。Bright, domestic, mundane — the calm before Tyler realizes his car is gone.。Tyler身穿loungewear_pants，t_shirt正在reaches_for_keys_empty_hook_freezes，表情casual_to_confusion。前景：coffee_mug_steaming，pop_tart_on_plate。中景：Tyler reaching for empty hook。coffee_steam_rising。背景：Kitchen counters, morning light through window, back door。kitchen_window_morning_sun的柔和的warm_morning光从左侧照射。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_006_tyler_ref.png",
+    "locations/primary/loc_014_drew_kitchen.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_080_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

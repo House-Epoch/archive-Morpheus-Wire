@@ -1,0 +1,12 @@
+{
+  "propId": "prop_009_work_money_envelope",
+  "name": "Work Money Envelope",
+  "description": "Envelope propped against dresser mirror, written in Drew's handwriting: WORK MONEY. Contains cash bills.",
+  "narrativeSignificance": "Drew's savings become the escape fund",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

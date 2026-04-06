@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_062",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。夜色深沉，Moonlit backyard. Garden shed to the right with a ladder leaning against it. Coiled hose. Second-story window glowing warm above.。Blue-silver moonlight, quiet night, crickets。Drew位于画面中央正在lifts_bag_offering_then_spins_confused，表情eager_then_confused_endearing，目光朝向Molly。Molly位于画面中央正在speaking，表情neutral，目光望向远方。drew_spinning_looking。moonlight的柔和的cool_blue_silver光从头顶照射。Camera: ARRI Alexa, Cooke S4 35mm T2.0, Kodak 5207 250D. Tight MCU, shallow DOF. 纸张泛黄褶皱，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_casual_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_009_molly_backyard.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_062_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

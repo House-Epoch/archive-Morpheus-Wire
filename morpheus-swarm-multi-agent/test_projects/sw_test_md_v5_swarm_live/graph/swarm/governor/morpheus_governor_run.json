@@ -1,0 +1,8 @@
+{
+  "returncode": 1,
+  "stdout": "You've hit your limit Â· resets 2am (America/Phoenix)\n",
+  "stderr": "",
+  "decision_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test_md_v5_swarm_live\\graph\\swarm\\waves\\wave_3_enrichment\\decisions\\morpheus_governor_enrichment.jsonl",
+  "decision_exists": false,
+  "decision_size": 0
+}

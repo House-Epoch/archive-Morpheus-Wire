@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_115",
+  "scene_id": "scene_03",
+  "sequence_index": 115,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Tyler salutes Drew with the microfiber cloth, grinning with brotherly affection. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing shirtless, shorts) positioned at frame center salutes_with_cloth_grinning, expression showing amused_affection (0.7), looking at cast_001_drew Blocking: Tyler start: frame center, facing toward_camera, standing, looking at cast_001_drew. Held breath. AUDIO: Speaking: \"Good luck, Romeo!\". Voice delivery: saluting with the microfiber cloth, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, normal projection",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_115_gen.png",
+  "dialogue_line": "Good luck, Romeo!",
+  "voice_delivery": "saluting with the microfiber cloth, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, normal projection",
+  "voice_tempo": "easy-going",
+  "action_summary": "Tyler salutes Drew with the microfiber cloth, grinning with brotherly affection",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

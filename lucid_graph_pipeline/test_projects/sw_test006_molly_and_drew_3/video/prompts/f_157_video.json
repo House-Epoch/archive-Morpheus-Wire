@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_157",
+  "scene_id": "scene_03",
+  "sequence_index": 157,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, trash_can_clattering Camera: static. Drew reverses the Charger, clips trash can which topples with a clatter — winces and whispers apology. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt collar popped, undershirt) positioned at frame center winces_whispers_sorry_after_clipping_trash, expression showing sheepish_guilt (0.5), sitting, looking at rearview_mirror Blocking: Drew start: frame center, facing toward_camera, sitting, looking at rearview_mirror. Drew end: frame center, facing away, sitting, looking at road_ahead. Held breath. AUDIO: Speaking: \"Sorry, baby bro!\". Voice delivery: wincing, whispering, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, whisper projection, close distance. Ambient audio: trash_can_clattering",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_157_gen.png",
+  "dialogue_line": "Sorry, baby bro!",
+  "voice_delivery": "wincing, whispering, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, whisper projection, close distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew reverses the Charger, clips trash can which topples with a clatter — winces and whispers apology",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

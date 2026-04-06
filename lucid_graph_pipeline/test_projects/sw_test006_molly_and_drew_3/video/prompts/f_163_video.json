@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_163",
+  "scene_id": "scene_03",
+  "sequence_index": 163,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Tyler's coffee lowers, mouth drops open, eyes scan the crime scene — whispers 'No...'. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing grease-stained mechanic uniform, name patch) positioned at frame center coffee_lowers_mouth_opens_whispers_no, expression showing stunned_disbelief (0.9), looking at empty_driveway Blocking: Tyler start: frame center, facing toward_camera, standing, looking at empty_driveway. Tyler end: frame center, facing away, running, looking at front_door. Release, exhale. AUDIO: Speaking: \"No...\". Voice delivery: stunned, voice dropping, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, quiet projection, close distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_163_gen.png",
+  "dialogue_line": "No...",
+  "voice_delivery": "stunned, voice dropping, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, quiet projection, close distance",
+  "voice_tempo": "easy-going",
+  "action_summary": "Tyler's coffee lowers, mouth drops open, eyes scan the crime scene — whispers 'No...'",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

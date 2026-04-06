@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_048",
+  "scene_id": "scene_03",
+  "sequence_index": 48,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, heaving_breath_slowing. settling_dust drifting in the air Background: dark street behind, lantern glow. Camera: static. Mei slows to stillness, chest heaving, pushes hair from face, other hand trembles, toes curl on cold earth, expression showing catching breath \u00e2\u20ac\u201d everything she has brought her here Building tension. AUDIO: heaving_breath_slowing",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_048_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

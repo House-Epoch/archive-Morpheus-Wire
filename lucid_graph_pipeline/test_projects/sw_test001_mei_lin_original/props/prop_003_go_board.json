@@ -1,0 +1,14 @@
+{
+  "propId": "prop_003_go_board",
+  "name": "Go Board and Stones",
+  "description": "A thick wooden slab with grid of lines burned into the surface. Two wooden bowls — one black stones, one white. Placed on mahogany table.",
+  "narrativeSignificance": "The arena of Mei's wager. The game is never really about Go — it's about freedom, seduction, and the decisive click of the winning stone.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_mei",
+    "cast_003_min_zhu"
+  ]
+}

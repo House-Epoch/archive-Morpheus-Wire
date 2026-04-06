@@ -1,0 +1,55 @@
+{
+  "projectId": "sw_test007_md_v5_live_action",
+  "projectName": "MD V5 Extracted Live Action Test",
+  "slug": "md-v5-extracted-live-action-test",
+  "status": "phase_1_complete",
+  "version": 2,
+  "phases": {
+    "phase_0": {
+      "status": "complete",
+      "completedAt": "2026-04-05T18:30:00Z"
+    },
+    "phase_1": {
+      "status": "complete",
+      "completedAt": "2026-04-06T01:51:42.383192+00:00"
+    },
+    "phase_2": {
+      "status": "ready"
+    },
+    "phase_3": {
+      "status": "pending"
+    },
+    "phase_4": {
+      "status": "pending"
+    },
+    "phase_5": {
+      "status": "pending"
+    },
+    "phase_6": {
+      "status": "pending"
+    }
+  },
+  "cast": [],
+  "locations": [],
+  "props": [],
+  "frames": [],
+  "dialoguePath": "dialogue.json",
+  "cost": {
+    "estimate": {
+      "llm": 0,
+      "imageGen": 0,
+      "videoGen": 0,
+      "tts": 0,
+      "total": 0
+    },
+    "actual": {
+      "llm": 0,
+      "imageGen": 0,
+      "videoGen": 0,
+      "tts": 0,
+      "total": 0
+    },
+    "budget_cap": null,
+    "warnings": []
+  }
+}

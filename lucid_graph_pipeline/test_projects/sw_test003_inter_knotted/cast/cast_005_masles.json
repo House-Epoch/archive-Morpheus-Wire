@@ -1,0 +1,16 @@
+{
+  "castId": "cast_005_masles",
+  "name": "Masles",
+  "physicalDescription": "Adult Lyran female with black fur and grey skin, silver eyes sharp and alert, athletic military bearing, co-pilot of the Starlight Weaver",
+  "personality": "Disciplined, gruff, empathetic",
+  "role": "supporting",
+  "arcSummary": "Distant authority -> Supportive pack member",
+  "relationships": [],
+  "wardrobe": "Practical military duty attire, functional and understated",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Low gravelly purr; gruff solidarity; simple warm declarations"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_068",
+  "scene_id": "scene_02",
+  "sequence_index": 68,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, house_sounds_from_above Camera: static. Greg typing hears sounds from above — exhales, shuts laptop, swings legs to floor, bare feet on carpet. Julie stirs. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame center hears_sounds_shuts_laptop_swings_legs_out, expression showing suspicious_alert (0.5), sitting, looking at ceiling. Julie (50s, Caucasian, female, average build, brown medium hair, medium skin, wearing sleepwear, robe) positioned at frame right stirs_doesnt_wake, expression showing sleeping (0.1), lying, looking at nothing Blocking: Greg start: frame center, facing toward_door, sitting, looking at ceiling. Julie start: frame right, facing away, lying, looking at nothing. Greg end: frame center, facing away, walking, looking at mollys_door. Building tension. AUDIO: house_sounds_from_above",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_068_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Greg typing hears sounds from above — exhales, shuts laptop, swings legs to floor, bare feet on carpet. Julie stirs",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "static"
+}

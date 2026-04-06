@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_012",
+  "prompt": "，Fleet of massive U-Class cruisers drifting through void like luminous whales in synchronized formation. Gaping frontal hangars shielded by shimmering iridescent force fields. Stacked living quarters rising like stepped pyramids crowned by ring-shaped command decks. Smaller seed-like patrol ships darting between vessels.。Epic scale, silent void, choreographed ballet of interstellar commerce. Bioluminescent quality to the ships.。前景：seed-like patrol ships。中景：U-Class cruiser with open hangar。远景：star-dusted void of space。ship_hull_glow_and_force_fields的柔和的cool_bioluminescent光环境光均匀照射，iridescent_light_patterns。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 金属氧化痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_012_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

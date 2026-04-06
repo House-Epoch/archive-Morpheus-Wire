@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_006_molly_house_backyard",
+  "name": "Molly's House — Backyard",
+  "description": "Blue moonlight washes the backyard in silver and shadow. Second-story window visible above. A shed near the fence with a ladder leaning against it. Garden, grass, the quiet geometry of a suburban backyard at night.",
+  "atmosphere": "Romantic, moonlit, Romeo-and-Juliet staging. Silver light and dark shadows.",
+  "narrativePurpose": "The balcony scene — Drew as Romeo, Molly as Juliet",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "Romantic moonlight, tender and hushed"
+  },
+  "directions": {
+    "north": "Back of house, second-story window above",
+    "south": "Fence, shed with ladder",
+    "east": "Neighbor's yard, trees",
+    "west": "Side of house, gate to driveway",
+    "exterior": null
+  }
+}

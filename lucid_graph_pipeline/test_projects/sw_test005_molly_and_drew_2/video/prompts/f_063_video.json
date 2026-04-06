@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_063",
+  "scene_id": "scene_02",
+  "sequence_index": 33,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Dark upper hallway behind Molly, living room light below. Camera: slow_tilt_up. Molly appears at the staircase balcony above -- pale, trembling, swollen red eyes gripping the railing as Greg and Julie freeze below. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) appears_at_balcony_gripping_railing_trembling, expression showing devastated_fury_betrayal (1.0) Character blocking: Molly: turns from down_toward_living_room to face down. Building tension. AUDIO: Sudden silence, then Molly's shaking breath",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_063_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly appears at the staircase balcony above -- pale, trembling, swollen red eyes gripping the railing as Greg and Julie freeze below",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_tilt_up"
+}

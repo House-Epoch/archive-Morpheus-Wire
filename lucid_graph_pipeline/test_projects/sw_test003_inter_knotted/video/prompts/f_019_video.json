@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_019",
+  "scene_id": "scene_01",
+  "sequence_index": 19,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: viewport showing growing sun across days. Camera: varied. 27-day montage — Lyra paces shrinking quarters, draws sad face on viewport, runs cargo laps, learns combat forms from Masles, plots courses with Ssiwo, presses palms to viewport as the sun grows brighter. Lyra paces_quarters_runs_laps_trains_combat_plots_course_presses_viewport, expression showing suffering_to_endurance_to_hope (0.7), walking. Masles teaches_combat_forms_offers_hand, expression showing gruff_solidarity (0.6). Ssiwo four_hands_on_controls_teaching_lyra_navigation, expression showing calm_knowing (0.4), sitting. Commander Lyron visits_lyra_day3_sits_on_bunk_advises_visualization_then_day27_hand_on_shoulder, expression showing gentle_paternal_then_proud (0.6), sitting Speaking: \"How are you holding up, littling? Visualize every plain you've run.\" (gentle) Building tension. AUDIO: Speaking: \"How are you holding up, littling? Visualize every plain you've run.\" (gentle)",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "How are you holding up, littling? Visualize every plain you've run.",
+  "action_summary": "27-day montage — Lyra paces shrinking quarters, draws sad face on viewport, runs cargo laps, learns combat forms from Masles, plots courses with Ssiwo, presses palms to viewport as the sun grows brighter",
+  "formula_tag": "F12",
+  "shot_type": "Variable",
+  "camera_motion": "varied"
+}

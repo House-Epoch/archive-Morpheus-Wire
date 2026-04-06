@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_001_snow_white_kitchen",
+  "name": "Snow White Drive-In — Kitchen",
+  "description": "A bustling diner kitchen running at full tilt. Flat-top grill dominates the center station. Fryer baskets rattle, ticket printer chatters. Amber light from the grill, steam rising in lazy curls. Grease-streaked surfaces, steel bowls, dangling tickets.",
+  "atmosphere": "Controlled chaos — hot, loud, energetic. The amber glow of the grill cuts through kitchen steam.",
+  "narrativePurpose": "Drew's domain — where he's at his best, fully alive in purpose",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "Electric joy, frenetic energy, controlled chaos"
+  },
+  "directions": {
+    "north": "Service window looking out to dining area, neon exterior glow beyond",
+    "south": "Dish pit, storage racks, back door to parking lot",
+    "east": "Fryer station, prep area, cold storage",
+    "west": "Grill station center, meat drawers below counter",
+    "exterior": null
+  }
+}

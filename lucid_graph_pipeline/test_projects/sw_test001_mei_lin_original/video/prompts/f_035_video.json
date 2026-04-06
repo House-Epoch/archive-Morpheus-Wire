@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_035",
+  "scene_id": "scene_02",
+  "sequence_index": 35,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, silk_curtains_undulating_in_night_air Background: Lin's lantern glowing below in the dark. Camera: subtle_push. Mei presses forehead to table, breathes, lifts head, eyes find Lin's lantern through terrace doors, expression showing raw relief, forehead on wood, then lifting \u00e2\u20ac\u201d hope finding the lantern, kneeling Building tension. AUDIO: silk_curtains_undulating_in_night_air",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_035_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "subtle_push"
+}

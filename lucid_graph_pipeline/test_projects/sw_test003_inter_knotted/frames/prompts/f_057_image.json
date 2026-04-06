@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_057",
+  "prompt": "同一场景，保持环境光线一致。，Elegant tailor shop nestled between a noodle bar and tea house in the old district. Large display window with mannequins in understated elegance. Interior: warm wood, cutting table scarred by generations of tailors, bolts of fabric standing sentinel along one wall — a rainbow from rough tweed to liquid charmeuse. Arched windows letting in afternoon light.。Warm, comforting — raw silk scent, crisp linen, aged wool, old paper and clean linen. Dust motes drifting in slanted golden light. Sanctuary of quiet order.。Petey身穿button-down shirt rolled sleeves，trousers正在sleeping_slumped_over_cutting_table，表情sleeping_devotion。前景：Petey slumped sleeping。中景：crimson dress on hanger, golden dawn light。远景：full shop interior — fabric bolts, arched windows, strengthening morning。空气中dust_motes_in_golden_dawn在光线中漂浮。birds_beginning_town_waking。strengthening_dawn_through_windows的柔和的warm_golden_dawn光从右侧照射，golden_dawn_on_crimson_silk_and_sleeping_figure。Camera: ARRI Alexa, Cooke S4 24mm T4.0, Kodak 5207 250D. Deep focus wide establishing shot. 木纹裂缝，织物褶皱与磨损，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_057_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

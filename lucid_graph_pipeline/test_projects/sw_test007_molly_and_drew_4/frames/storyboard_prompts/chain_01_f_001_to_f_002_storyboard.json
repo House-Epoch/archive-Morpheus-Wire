@@ -1,0 +1,16 @@
+{
+  "chain_index": 1,
+  "scene_id": "scene_01",
+  "location_id": "loc_001_snow_white_ext",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. Create a multiple frame storyboard depicting the events in this scene. There must be 2 frames.\nUse the reference images to keep characters, wardrobe, and location consistent across every panel.\nFrame 1: \"Afternoon sun bakes asphalt. Cherry-red Snow White neon dormant against blue sky. Picnic tables crowded with families, paper boats of fries, sweating milkshakes\". Frame 2: \"Server scribbles order at weathered outdoor table, tucks pad in apron, turns toward entrance\".\nSetting: Snow White Drive-In (EXT): Small-town drive-in restaurant exterior. Cherry-red neon sign towers above. Picnic tables, families, paper boats of fries, sweating milkshake cups. Asphalt parking lot baking in afternoon sun\nMood: energetic, lyrical, romantic, fairy-tale, joyful",
+  "ref_images": [
+    "locations/primary/loc_001_snow_white_ext.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/storyboards/chain_01_f_001_to_f_002_storyboard.png",
+  "frame_ids": [
+    "f_001",
+    "f_002"
+  ],
+  "frame_count": 2
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_119",
+  "scene_id": "scene_03",
+  "sequence_index": 119,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, customers_emotional_moment Camera: tracking. Molly weaves through shop carrying a gown on hanger, passing bride posing in mirror with tearful friends. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center carries_wedding_dress_navigating_shop, expression showing professional_warmth (0.5), walking, looking at path_ahead Blocking: Molly start: frame center, facing profile_right, walking, looking at path_ahead. Molly end: frame left, facing profile_right, standing, looking at bride_to_be. Held breath. AUDIO: customers_emotional_moment",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_119_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly weaves through shop carrying a gown on hanger, passing bride posing in mirror with tearful friends",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "tracking"
+}

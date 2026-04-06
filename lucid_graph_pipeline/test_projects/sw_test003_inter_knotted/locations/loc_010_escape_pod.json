@@ -1,0 +1,14 @@
+{
+  "locationId": "loc_010_escape_pod",
+  "name": "Emergency Atmosphere Diver Pod",
+  "description": "Cramped emergency pod with intuitive controls designed for emergency use. Red alarm lights. Heat shields that flare to life during atmospheric entry. Small viewport showing approaching planet.",
+  "atmosphere": "Violent, kinetic. Alarms blaring, pod shaking and screaming, heat shields burning. Earth rushing up through viewport.",
+  "narrativePurpose": "Lyra's liberation — the terrifying, exhilarating plunge to freedom",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [],
+  "moodPerScene": {
+    "scene_01": "defiant, terrifying, exhilarating, free"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_048",
+  "scene_id": "scene_02",
+  "sequence_index": 48,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: dark living room corners, single lamp pool. Camera: slow_pan_following_greg. Greg paces the living room in fury while Julie sits firm on the couch — he gestures wildly about pregnancy and finances, she counters with calm force. Greg paces_carpet_hand_in_hair_declares_never_seeing_that_boy, expression showing furious_certainty (0.9), walking, eyes unfocused_pacing. Julie sits_on_couch_edge_hands_clasped_watching_greg_pushing_back, expression showing steady_resolve (0.7), sitting, eyes at_greg_pacing Speaking: \"She's never seeing that boy again.\" (pacing, hand in hair, furious and certain) Building tension. AUDIO: Speaking: \"She's never seeing that boy again.\" (pacing, hand in hair, furious and certain)",
+  "duration": 12,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "She's never seeing that boy again.",
+  "action_summary": "Greg paces the living room in fury while Julie sits firm on the couch — he gestures wildly about pregnancy and finances, she counters with calm force",
+  "formula_tag": "F06",
+  "shot_type": "Medium wide",
+  "camera_motion": "slow_pan_following_greg"
+}

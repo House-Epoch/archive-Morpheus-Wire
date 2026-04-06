@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_032",
+  "scene_id": "scene_02",
+  "sequence_index": 32,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting dust_motes drifting in the air Background: fabric bolts, arched windows. Camera: subtle_drift. Petey approaches with measuring tape, explains the process consent-forward — tape whispers against Lyra's golden fur as he measures her shoulders with light precise fingers, noting her unique anatomy. Lyra stands_on_measurement_rug_tail_gives_appreciative_swish, expression showing trusting_vulnerability (0.5). Petey approaches_with_tape_explains_consent_measures_shoulders, expression showing professional_care (0.5) Speaking: \"This process requires some proximity. Your comfort is paramount.\" (gentle, consent-forward) Building tension. AUDIO: Speaking: \"This process requires some proximity. Your comfort is paramount.\" (gentle, consent-forward)",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "This process requires some proximity. Your comfort is paramount.",
+  "action_summary": "Petey approaches with measuring tape, explains the process consent-forward — tape whispers against Lyra's golden fur as he measures her shoulders with light precise fingers, noting her unique anatomy",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "subtle_drift"
+}

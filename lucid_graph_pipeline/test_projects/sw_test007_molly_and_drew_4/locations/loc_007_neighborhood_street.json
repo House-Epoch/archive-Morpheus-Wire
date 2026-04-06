@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_007_neighborhood_street",
+  "name": "Neighborhood Street",
+  "description": "Suburban sidewalk past tract homes. Late-afternoon sun casting long shadows. Sprinklers ticking. Dogs on porches.",
+  "atmosphere": "Golden hour warmth, suburban quiet punctuated by Drew shouting",
+  "narrativePurpose": "Drew's victory ride home",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "afternoon"
+  ],
+  "moodPerScene": {
+    "scene_02": "exuberant, golden, fast"
+  },
+  "directions": {
+    "north": null,
+    "south": null,
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

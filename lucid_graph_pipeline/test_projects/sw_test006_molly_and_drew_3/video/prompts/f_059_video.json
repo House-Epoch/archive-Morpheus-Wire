@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_059",
+  "scene_id": "scene_02",
+  "sequence_index": 59,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, crickets_stillness. clear_night falling Background: Second-story window glowing warm above. Moonlit backyard — shed, ladder, second-story window glowing warm. Window glowing warmly above, moonlight washing everything blue. Camera: static. Moonlit backyard establishing — shed, ladder, Drew below second-story window with paper bag, neck craned up. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center stands_below_window_neck_craned_paper_bag, expression showing reverent_adoration (0.8), looking at mollys_window Blocking: Drew start: frame center, facing upward, standing, looking at mollys_window. Drew end: frame center, facing upward, standing, looking at cast_002_molly. Building tension. AUDIO: clear_night, crickets_stillness, Crickets, quiet night, distant neighborhood",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_059_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Moonlit backyard establishing — shed, ladder, Drew below second-story window with paper bag, neck craned up",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

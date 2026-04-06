@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_070",
+  "prompt": "清晨，Suburban driveway. Dodge Charger under car cover. Portable speaker on hood. Trash can at curb. Bright morning sunlight.。Bright morning sun, music blasting, car-polishing ritual。Tyler正在freezes_at_empty_driveway_pop_tart_drops_screams_nooo_bolts_for_house，表情escalating_horror，目光scanning_driveway。前景：Tyler frozen, Pop-Tart mid-drop。中景：empty driveway, crumpled cover, tipped trash can。远景：house exterior, bright morning sky。direct_sunlight的强烈的bright_morning_sun光从头顶照射，hard_shadows_empty_driveway。Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_005_tyler_ref.png",
+    "locations/primary/loc_015_drew_driveway.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_070_gen.png",
+  "formula_tag": "F07",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

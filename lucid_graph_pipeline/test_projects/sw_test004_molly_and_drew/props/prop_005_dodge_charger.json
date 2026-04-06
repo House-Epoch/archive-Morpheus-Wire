@@ -1,0 +1,13 @@
+{
+  "propId": "prop_005_dodge_charger",
+  "name": "Tyler's Dodge Charger",
+  "description": "Gleaming Dodge Charger — Tyler's prized possession. Dark paint, dangerous curves, throaty engine rumble. Sits under a car cover in the driveway.",
+  "narrativeSignificance": "Transforms from Tyler's sacred object to Drew and Molly's escape vehicle. The stolen-car-for-love motif.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_005_tyler",
+    "cast_001_drew"
+  ]
+}

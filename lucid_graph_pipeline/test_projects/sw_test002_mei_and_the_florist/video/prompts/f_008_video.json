@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_008",
+  "scene_id": "scene_01",
+  "sequence_index": 8,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition petals_shifting_in_breeze. pollen_and_dust drifting in the air Background: flower shop front, wooden awning. Camera: slow_push. Lin tilting_watering_can_over_orchids, expression showing absorbed_content, kneeling Building tension. AUDIO: petals_shifting_in_breeze",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

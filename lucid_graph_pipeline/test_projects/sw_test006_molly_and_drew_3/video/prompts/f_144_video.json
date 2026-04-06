@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_144",
+  "scene_id": "scene_03",
+  "sequence_index": 144,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, white_dresses_enclosing_them Camera: static. Drew grabs her hands, locks eyes, delivers the unbreakable promise — no one will stop them. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center grabs_hands_locks_eyes_fierce_promise, expression showing absolute_fierce_promise (1.0), crouching, looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center held_gazing_back_with_total_faith, expression showing total_faith (1.0), looking at Drew Blocking: Drew start: frame center, facing toward_camera, crouching, looking at Molly. Molly start: frame center, facing toward_camera, standing, looking at Drew. Drew end: frame center, facing away, standing, looking at under_bed. The moment everything changes. AUDIO: Speaking: \"Yeah! I'll be here tomorrow to pick you up. Look at me. No one is going to stop us from getting married. No one!\". Voice delivery: grabbing both her hands again, locking eyes, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, intimate distance. Ambient audio: white_dresses_enclosing_them",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_144_gen.png",
+  "dialogue_line": "Yeah! I'll be here tomorrow to pick you up. Look at me. No one is going to stop us from getting married. No one!",
+  "voice_delivery": "grabbing both her hands again, locking eyes, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, intimate distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew grabs her hands, locks eyes, delivers the unbreakable promise — no one will stop them",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

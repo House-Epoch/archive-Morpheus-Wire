@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_020",
+  "scene_id": "scene_01",
+  "sequence_index": 20,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. neon hum. dust drifting in the air Background: dim shuttered diner. Empty dim diner stretching behind, chairs stacked. Camera: slow_pan. Wide reveal of dim closed diner — Drew silhouetted at claw machine, blue and pink neon lighting his face, capsules piled at his feet. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing work shirt, jeans) positioned at frame right working_joystick, expression showing laser_focus (0.85), leaning, looking at prop_001_plastic_ring Blocking: Drew start: frame right, facing profile_left, leaning, looking at prop_001_plastic_ring. Drew end: frame center, standing, looking at prop. AUDIO: neon hum, Neon hum, claw motor",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_020_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Wide reveal of dim closed diner — Drew silhouetted at claw machine, blue and pink neon lighting his face, capsules piled at his feet",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_008_greg_julie_bedroom",
+  "name": "Greg & Julie's Bedroom",
+  "description": "Dim bedroom with a single reading lamp casting a warm cone of light. Greg propped in bed with laptop. Julie sleeping beside him. Quiet, domestic, the stillness before the storm.",
+  "atmosphere": "Hushed, domestic calm about to be shattered by sounds from above.",
+  "narrativePurpose": "Greg's mounting suspicion — the bridge to the discovery",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "Quiet tension, mounting suspicion"
+  },
+  "directions": {
+    "north": "Window with curtains drawn",
+    "south": "Door to hallway, stairs beyond",
+    "east": "Greg's side — nightstand, reading lamp",
+    "west": "Julie's side, dresser",
+    "exterior": null
+  }
+}

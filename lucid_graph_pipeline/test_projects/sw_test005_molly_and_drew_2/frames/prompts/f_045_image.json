@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_045",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting夜色深沉，Dim bedroom with a single reading lamp casting a warm cone of light. Greg propped in bed with laptop. Julie sleeping beside him. Quiet, domestic, the stillness before the storm.。Hushed, domestic calm about to be shattered by sounds from above.。Greg正在pauses_typing_tilts_head_at_noise，表情alert_dismissive。Julie正在sleeping，表情peaceful。前景：laptop_screen_glowing。中景：Greg propped against headboard, Julie sleeping。远景：Dark bedroom, closet door, ceiling above。空气中none在光线中漂浮。julie_breathing。背景：Dark bedroom beyond lamp pool, closet, ceiling。laptop_screen_and_bedside_lamp的柔和的cool_white_and_warm_amber光环境光均匀照射，pool_of_light_surrounding_dark。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Character portrait, emotional lighting. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_003_greg_ref.png",
+    "cast/composites/cast_004_julie_ref.png",
+    "locations/primary/loc_008_greg_julie_bedroom.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_045_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

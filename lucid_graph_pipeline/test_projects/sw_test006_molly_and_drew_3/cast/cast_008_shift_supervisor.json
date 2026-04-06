@@ -1,0 +1,17 @@
+{
+  "castId": "cast_008_shift_supervisor",
+  "name": "Shift Supervisor",
+  "physicalDescription": "Man in his 30s, diner uniform and apron, efficient movements.",
+  "personality": "Encouraging, efficient",
+  "role": "background",
+  "arcSummary": "Functional â€” no arc",
+  "relationships": [],
+  "wardrobe": "Snow White Drive-In uniform: work shirt, apron, name tag",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01"
+  ],
+  "dialogueLineCount": 3,
+  "voiceNotes": "Professional, warm, diner energy",
+  "stateVariants": {}
+}

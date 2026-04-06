@@ -1,0 +1,13 @@
+{
+  "propId": "prop_007_lantern_lin",
+  "name": "Lin's Lantern",
+  "description": "A brass frame lantern with glass panes, its flame steady, throwing a circle of warm gold across the scarred worktable. The warm glow presses through shutters and frames the final doorway shot.",
+  "narrativeSignificance": "The beacon — visible from Mei's terrace, illuminating Lin's reading of the letter, and casting the golden wedge of light across the threshold when the door opens.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_002_lin"
+  ]
+}

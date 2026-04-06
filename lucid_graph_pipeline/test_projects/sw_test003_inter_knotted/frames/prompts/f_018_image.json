@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_018",
+  "prompt": "同一场景，保持环境光线一致。，Industrial hangar with grated metal floor. Hydraulic ramp that hisses open/closed. Military hangar scale — dramatic low angles possible. The transition zone between ship and station.。Industrial, tense, dramatic. The stage for Lyra's confrontation with her father.。Lyra正在eyes_wide_ears_perk_grins_rushes_past_lyron_aboard，表情disbelief_then_radiant_triumph。Commander Lyron正在yields_with_sigh_fond_smile_asks_about_outfit，表情fond_resignation。前景：Lyra rushing past Lyron。中景：retracting ramp。远景：ship interior glowing blue as gyro core spins。hangar_lights的强烈的cool_industrial_shifting_to_warm光从头顶照射，softening_as_tension_breaks。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Tight MCU, shallow DOF. 金属氧化痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_018_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

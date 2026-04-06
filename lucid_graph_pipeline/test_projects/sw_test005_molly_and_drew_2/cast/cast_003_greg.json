@@ -1,0 +1,28 @@
+{
+  "castId": "cast_003_greg",
+  "name": "Greg",
+  "physicalDescription": "Tall, broad-shouldered man in his mid-50s. Graying hair, strong jaw, hands that clench when he's angry. A father's face that hardens to hide fear.",
+  "personality": "Protective, rigid, fearful",
+  "role": "antagonist",
+  "arcSummary": "Controlling patriarch → shattered by own cruelty",
+  "relationships": [
+    {
+      "target": "cast_002_molly",
+      "type": "father_daughter",
+      "detail": "Father of Molly, tries to control her future"
+    },
+    {
+      "target": "cast_004_julie",
+      "type": "married",
+      "detail": "Husband of Julie, they clash over Molly's autonomy"
+    }
+  ],
+  "wardrobe": "Pajama pants and a t-shirt — caught in nightclothes during the confrontation scenes.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Deep, authoritative. Controlled rage that can crack into vulnerability. His cruelty comes from fear, not malice.",
+  "stateVariants": {}
+}

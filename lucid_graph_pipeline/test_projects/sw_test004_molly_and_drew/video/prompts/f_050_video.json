@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_050",
+  "scene_id": "scene_02",
+  "sequence_index": 50,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: dark living room closing in. Camera: slow_push_in. Greg's composure shatters — his voice drops to raw terror about the future, hand covering his face as Julie's eyes fill with tears in the quiet room. Greg composure_fractures_voice_drops_hand_covers_face, expression showing raw_terror_beneath_anger (1.0), eyes at_floor_then_covered. Julie eyes_fill_with_tears_watching_greg_crack, expression showing heartbreak_empathy (0.9), sitting, eyes at_greg Speaking: \"There's a day coming when we won't be here...\" (voice dropping, raw, composure cracking to reveal terror underneath) The moment everything changes. AUDIO: Speaking: \"There's a day coming when we won't be here...\" (voice dropping, raw, composure cracking to reveal terror underneath)",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "There's a day coming when we won't be here...",
+  "action_summary": "Greg's composure shatters — his voice drops to raw terror about the future, hand covering his face as Julie's eyes fill with tears in the quiet room",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push_in"
+}

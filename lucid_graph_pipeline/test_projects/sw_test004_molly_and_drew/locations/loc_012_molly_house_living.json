@@ -1,0 +1,16 @@
+{
+  "locationId": "loc_012_molly_house_living",
+  "name": "Molly's House (Living Room)",
+  "description": "Family living room with couch, balcony overlook from second floor, staircase visible. Space for pacing. Hallway exit.",
+  "atmosphere": "Dim, charged with argument — the family battleground",
+  "narrativePurpose": "The great argument — Greg vs. Julie, then Molly's balcony entrance",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "escalating confrontation to devastating climax"
+  }
+}

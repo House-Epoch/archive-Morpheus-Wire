@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_008",
+  "prompt": "同一场景，保持环境光线一致。午后斜阳，Hot commercial kitchen. Flat-top grill with smoke curling off in lazy ropes. Overhead fluorescents turn smoke blue. Grease pops. Fryer baskets rattle. Ticket rail thick with slips fluttering like paper birds.。Hot, smoky, chaotic, energetic — blue fluorescent light through grill smoke。Drew正在working_grill_in_background，表情peak_energy。Shift Supervisor正在grins_wide_shakes_head_mans_on_a_mission，表情amused_admiration。前景：Supervisor's grinning face。中景：kitchen activity blur。远景：Drew at grill in background。空气中grill_smoke_haze在光线中漂浮。overhead_fluorescents的强烈的cool_fluorescent_blue光从头顶照射，hard_overhead。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_008_shift_supervisor_ref.png",
+    "locations/primary/loc_002_snow_white_kitchen.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_008_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

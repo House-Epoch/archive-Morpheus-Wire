@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_045",
+  "scene_id": "scene_02",
+  "sequence_index": 15,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting julie_breathing. none drifting in the air Background: Dark bedroom, closet door, ceiling above. Dark bedroom beyond lamp pool, closet, ceiling. Camera: static. Greg pauses mid-type on his laptop, head tilting slightly at a faint noise from above, then dismisses it and returns to the screen while Julie sleeps beside him. Greg (mid-50s, Caucasian, male, tall, broad-shouldered build, gray / salt-and-pepper short hair, weathered, middle-aged skin, wearing Pajama pants and a t-shirt — caught in nightclothes during the confrontation scenes.) positioned at frame left pauses_typing_tilts_head_at_noise, expression showing alert_dismissive (0.3), sitting, looking at laptop_screen. Julie (early 50s, Caucasian, female, medium, composed posture build, brown with hints of gray medium hair, light, tired but gentle features skin, wearing Simple nightgown and robe — woken by the crisis, never had time to change.) positioned at frame right sleeping, expression showing peaceful (0.1), lying, looking at eyes_closed Blocking: Greg start: frame left, facing toward_laptop, sitting, looking at laptop_screen. Julie start: frame right, lying, looking at eyes_closed. Held breath. AUDIO: julie_breathing, Keyboard clicks, Julie breathing, faint thump from above",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_045_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Greg pauses mid-type on his laptop, head tilting slightly at a faint noise from above, then dismisses it and returns to the screen while Julie sleeps beside him",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

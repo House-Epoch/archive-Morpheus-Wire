@@ -1,0 +1,34 @@
+{
+  "castId": "cast_001_drew",
+  "name": "Drew",
+  "physicalDescription": "Stocky young man in his early 20s with brown hair, energetic build, expressive face that shows every emotion without filter. Flushed cheeks from constant motion.",
+  "personality": "Exuberant, devoted, fearless",
+  "role": "protagonist",
+  "arcSummary": "Joyful innocence to determined defiance — from beloved diner cook to fearless eloper who steals a car for love",
+  "relationships": [
+    {
+      "target": "cast_002_molly",
+      "type": "romantic",
+      "description": "Fiancee — pure, devoted love"
+    },
+    {
+      "target": "cast_005_tyler",
+      "type": "kinship",
+      "description": "Younger brother — playful, supportive"
+    },
+    {
+      "target": "cast_006_serena",
+      "type": "kinship",
+      "description": "Mother — loving but conflicted"
+    }
+  ],
+  "wardrobe": "Dark work apron streaked with grease over a plain t-shirt, dark sweatband across forehead, fanny pack strapped at waist, jeans and sneakers.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Loud, energetic, projects from the chest. Speaks with total sincerity and zero irony. Quotes Shakespeare and Power Rangers with equal reverence."
+}

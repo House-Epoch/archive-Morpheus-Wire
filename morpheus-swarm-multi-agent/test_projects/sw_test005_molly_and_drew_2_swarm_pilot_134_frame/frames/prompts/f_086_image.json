@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_086",
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting同一场景，保持环境光线一致。正午阳光，Full sun. Asphalt parking lot in front of the bridal shop. Tyler's Dodge Charger gleaming like a showroom model. The kind of light that makes everything look like a movie.。Triumphant, cinematic, sun-drenched. This is the movie moment — the hero picks up the girl.。Drew位于画面左侧身穿hawaiian_shirt，jeans，fanny_pack，aviator_sunglasses正在opens_door_gentlemanly_jogs_around，表情chivalrous_joy，目光朝向Molly。Molly位于画面右侧身穿soft_blouse，skirt正在slips_into_passenger_seat，表情giddy_excitement，目光朝向Drew。背景：Charger in blazing sun, parking lot, White Room behind。midday_sun的强烈的warm_golden光从头顶照射。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Two-shot, relationship staging. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "cast/composites/cast_002_molly_ref.png",
+    "locations/primary/loc_015_white_room_parking.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_086_gen.png",
+  "formula_tag": "F02",
+  "style_prefix_used": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting"
+}

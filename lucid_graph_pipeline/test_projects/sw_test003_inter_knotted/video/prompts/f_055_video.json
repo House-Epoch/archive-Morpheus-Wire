@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_055",
+  "scene_id": "scene_03",
+  "sequence_index": 55,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting dust_motes_in_first_light drifting in the air Background: windows with mauve-grey dawn sky. Camera: slow_pull_back. Dawn light creeps through shop windows, mixing mauve and grey with warm lamplight — the completed crimson dress hangs on its hanger, a vibrant declaration against the muted workshop backdrop. Petey sits_back_surveys_completed_dress, expression showing quiet_pride (0.7), sitting, eyes at_dress The moment everything changes.",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Dawn light creeps through shop windows, mixing mauve and grey with warm lamplight — the completed crimson dress hangs on its hanger, a vibrant declaration against the muted workshop backdrop",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pull_back"
+}

@@ -1,0 +1,21 @@
+{
+  "castId": "cast_007_katie",
+  "name": "Katie",
+  "physicalDescription": "Early 20s female, petite, long loose blonde hair, light skin",
+  "personality": "Sweet, observant",
+  "role": "supporting",
+  "arcSummary": "Functional — no arc",
+  "relationships": [
+    {
+      "target": "cast_005_tyler",
+      "type": "romantic",
+      "detail": "Girlfriend"
+    }
+  ],
+  "wardrobe": "Casual clothes on couch — single scene appearance.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Soft, warm, an almost-whisper.",
+  "stateVariants": {}
+}

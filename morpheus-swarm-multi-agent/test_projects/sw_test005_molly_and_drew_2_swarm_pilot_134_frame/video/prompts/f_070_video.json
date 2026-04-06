@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_070",
+  "scene_id": "scene_03",
+  "sequence_index": 10,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: White dresses blurred around them. Camera: slow_push. Molly tells Drew about the paper at the doctor's -- his face goes slack with shock -- but her chin lifts with quiet defiance: she did not sign it. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing soft_blouse, skirt) positioned at frame center reveals_doctor_paper_chin_lifts_defiant, expression showing vulnerable_defiance (0.9), looking at Drew. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame left stunned_face_goes_slack, expression showing shock_horror (0.9), looking at Molly Blocking: Molly start: frame center, facing toward_camera, standing, looking at Drew. Drew start: frame left, facing toward_molly, standing, looking at Molly. Molly end: frame right, facing profile_left, standing, looking at Drew. Drew end: frame left, facing profile_right, standing, looking at Molly. Release, exhale. AUDIO: Speaking: \"But I didn't sign it.\". Voice delivery: chin lifting, quiet fierce defiance, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, intimate distance. Ambient audio: Near silence, muffled shop noise",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_070_gen.png",
+  "dialogue_line": "But I didn't sign it.",
+  "voice_delivery": "chin lifting, quiet fierce defiance, gentle with moments of fierce intensity, warm, sweet, medium-high, measured, sometimes breathless with excitement tempo, normal projection, intimate distance",
+  "voice_tempo": "measured, sometimes breathless with excitement",
+  "action_summary": "Molly tells Drew about the paper at the doctor's -- his face goes slack with shock -- but her chin lifts with quiet defiance: she did not sign it",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push"
+}

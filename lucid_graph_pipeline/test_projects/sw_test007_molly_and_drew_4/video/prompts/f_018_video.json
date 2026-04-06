@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_018",
+  "scene_id": "scene_01",
+  "sequence_index": 18,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. silhouette_motion. powder_motes_in_beams drifting in the air Background: Golden window-light behind, studio mirror reflecting. Camera: slow_push. Long lingering hold on Molly's silhouette twirling slowly in the mirror, framed in golden window light. Molly (27, Caucasian, female, petite build, brown medium-long hair, light, fair skin, wearing Professional bridal shop attire — modest dress or blouse, practical flats) positioned at frame center twirling, expression showing radiant (0.9) Blocking: Molly start: frame center, standing. AUDIO: silhouette_motion",
+  "duration": 9,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_018_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Long lingering hold on Molly's silhouette twirling slowly in the mirror, framed in golden window light",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_007",
+  "scene_id": "scene_01",
+  "sequence_index": 7,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: darkness. Camera: slow_push. Watanabe speaks into the recorder with breaking voice, then looks directly into the camera, steadies himself, and declares 'I shall now respond' — the screen fades to black. Dr. Watanabe speaks_into_recorder_then_looks_at_camera, expression showing historic_weight_and_wonder (1.0), eyes at_camera Speaking: \"This is Dr. Watanabe Watanabe, Mikasa Radio Observatory. The time is—\" (hushed, reverent, voice breaking) The moment everything changes. AUDIO: Speaking: \"This is Dr. Watanabe Watanabe, Mikasa Radio Observatory. The time is—\" (hushed, reverent, voice breaking)",
+  "duration": 10,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "This is Dr. Watanabe Watanabe, Mikasa Radio Observatory. The time is—",
+  "action_summary": "Watanabe speaks into the recorder with breaking voice, then looks directly into the camera, steadies himself, and declares 'I shall now respond' — the screen fades to black",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push"
+}

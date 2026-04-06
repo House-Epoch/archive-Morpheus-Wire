@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_017",
+  "scene_id": "scene_01",
+  "sequence_index": 17,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. powder_motes drifting in the air Background: Studio mirror behind, sunbeam crossing. Camera: push_into_detail. Tight on Molly's slippered feet as she rises onto pointe and holds, then tilt up to her face breaking into an unguarded beam. Molly (27, Caucasian, female, petite build, brown medium-long hair, light, fair skin, wearing Professional bridal shop attire — modest dress or blouse, practical flats) positioned at frame center on_pointe, expression showing transcendent_joy (1.0) Blocking: Molly start: frame center, standing. Molly end: frame center, standing.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_017_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Tight on Molly's slippered feet as she rises onto pointe and holds, then tilt up to her face breaking into an unguarded beam",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

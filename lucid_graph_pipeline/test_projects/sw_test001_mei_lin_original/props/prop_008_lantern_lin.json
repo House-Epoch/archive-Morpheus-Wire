@@ -1,0 +1,13 @@
+{
+  "propId": "prop_008_lantern_lin",
+  "name": "Lin's Brass Lantern",
+  "description": "Brass frame with glass panes, steady flame, circle of warm gold on worktable.",
+  "narrativeSignificance": "The warm center of Lin's world. Its light reaches toward Mei in the final frame.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_003_lin"
+  ]
+}

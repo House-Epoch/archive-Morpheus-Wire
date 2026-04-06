@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_037",
+  "scene_id": "scene_01",
+  "sequence_index": 37,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. Subtle atmospheric movement. Background: White gown racks framing them, mirror catching the moment. Camera: slow_push. Drew drops to one knee on the carpet, fumbles open the capsule, while Molly's hand flies to her mouth as realization dawns. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame left dropping_to_knee, expression showing trembling_earnestness (1.0), kneeling, looking at Molly. Molly (27, Caucasian, female, petite build, brown medium-long hair, light, fair skin, wearing Professional bridal shop attire — modest dress or blouse, practical flats) positioned at frame right hand_to_mouth, expression showing realizing (1.0), looking at Drew Blocking: Drew start: frame left, facing three_quarter, kneeling, looking at Molly. Molly start: frame right, facing profile_left, standing, looking at Drew. Molly end: frame center, facing toward_camera, standing, looking at Drew. AUDIO: Speaking: \"Will you marry me forever?\". Voice delivery: trembling earnest, Loud, exuberant, shouting energy, fast tempo, normal projection",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_037_gen.png",
+  "dialogue_line": "Will you marry me forever?",
+  "voice_delivery": "trembling earnest, Loud, exuberant, shouting energy, fast tempo, normal projection",
+  "voice_tempo": "fast",
+  "action_summary": "Drew drops to one knee on the carpet, fumbles open the capsule, while Molly's hand flies to her mouth as realization dawns",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""sw_generate_frame — generate composed scene frames with automatic model fallback.
+
+Primary path: `POST /internal/generate-frame` using google/nano-banana-2.
+Fallback path: `POST /internal/generate-frame-flux` using black-forest-labs/flux-2-pro.
+
+Fallback policy:
+- Always try nano-banana-2 first.
+- Do NOT fall back for prompt-form/safety failures. Those require prompt repair.
+- Do fall back for model/runtime/service failures when the prompt itself is still usable.
+"""
+
+import argparse
+import json
+import os
+import sys
+
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+SERVER_URL = "http://localhost:8000"
+PRIMARY_ENDPOINT = f"{SERVER_URL}/internal/generate-frame"
+FALLBACK_ENDPOINT = f"{SERVER_URL}/internal/generate-frame-flux"
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Generate a high-quality frame via nano-banana-2 with automatic Flux 2 Pro fallback."
+    )
+    parser.add_argument("--prompt", required=True, help="Frame composition prompt")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--size", default="landscape_16_9", help="Image size preset (default: landscape_16_9)")
+    parser.add_argument("--seed", type=int, default=None, help="Seed for reproducibility")
+    parser.add_argument(
+        "--ref-images",
+        default="",
+        help="Comma-separated paths to reference images (cast composites, location refs)",
+    )
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+    out_abs = args.out if os.path.isabs(args.out) else os.path.join(project_dir, args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    ref_images = _resolve_ref_images(project_dir, args.ref_images)
+    primary_body = {
+        "prompt": args.prompt,
+        "image_size": args.size,
+        "output_path": out_abs,
+        "output_format": "png",
+        "reference_images": ref_images,
+    }
+    if args.seed is not None:
+        primary_body["seed"] = args.seed
+
+    try:
+        data = _call_primary(primary_body, args.prompt, out_abs, args.size, ref_images, args.seed)
+    except httpx.HTTPError as exc:
+        print(f"ERROR: HTTP request failed: {exc}")
+        sys.exit(1)
+    except Exception as exc:
+        print(f"ERROR: {exc}")
+        sys.exit(1)
+
+    _print_success(out_abs, ref_images, data)
+
+
+def _resolve_ref_images(project_dir: str, ref_images_arg: str) -> list[str]:
+    ref_images: list[str] = []
+    if not ref_images_arg:
+        return ref_images
+
+    for ref in ref_images_arg.split(","):
+        ref = ref.strip()
+        if not ref:
+            continue
+        ref_abs = ref if os.path.isabs(ref) else os.path.join(project_dir, ref)
+        if os.path.exists(ref_abs):
+            ref_images.append(ref_abs)
+        else:
+            print(f"WARNING: Reference image not found: {ref_abs}", file=sys.stderr)
+    return ref_images
+
+
+def _call_primary(
+    body: dict,
+    prompt: str,
+    out_path: str,
+    size: str,
+    ref_images: list[str],
+    seed: int | None,
+) -> dict:
+    try:
+        resp = httpx.post(PRIMARY_ENDPOINT, json=body, timeout=180)
+    except httpx.HTTPError as exc:
+        if _http_error_should_fallback(exc):
+            _announce_fallback("HTTP_ERROR", str(exc))
+            return _call_flux_fallback(prompt, out_path, size, ref_images, seed)
+        raise
+
+    if resp.status_code == 502:
+        error_data = _parse_error_data(resp)
+        if error_data.get("fallback_recommended") or error_data.get("failure_type") in {"TIMEOUT", "MODEL_ERROR"}:
+            _announce_fallback(error_data.get("failure_type", "MODEL_ERROR"), error_data.get("error_code", "UNKNOWN"))
+            return _call_flux_fallback(prompt, out_path, size, ref_images, seed)
+        _print_primary_failure(error_data, prompt, out_path)
+        sys.exit(1)
+
+    try:
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if _http_error_should_fallback(exc):
+            _announce_fallback("HTTP_STATUS", f"status={exc.response.status_code}")
+            return _call_flux_fallback(prompt, out_path, size, ref_images, seed)
+        raise
+
+    return resp.json()
+
+
+def _call_flux_fallback(
+    prompt: str,
+    out_path: str,
+    size: str,
+    ref_images: list[str],
+    seed: int | None,
+) -> dict:
+    body = {
+        "prompt": prompt,
+        "aspect_ratio": size,
+        "output_path": out_path,
+        "output_format": "png",
+        "reference_images": ref_images,
+    }
+    if seed is not None:
+        body["seed"] = seed
+
+    try:
+        resp = httpx.post(FALLBACK_ENDPOINT, json=body, timeout=180)
+        if resp.status_code == 502:
+            _print_flux_failure(_parse_error_data(resp), prompt, out_path)
+            sys.exit(1)
+        resp.raise_for_status()
+        return resp.json()
+    except httpx.HTTPError as exc:
+        print(f"FAILED: Flux 2 Pro fallback request failed")
+        print(f"  output_path: {out_path}")
+        print(f"  original_prompt: {prompt}")
+        print(f"  error: {exc}")
+        sys.exit(1)
+
+
+def _parse_error_data(resp: httpx.Response) -> dict:
+    try:
+        detail = resp.json().get("detail", {})
+        if isinstance(detail, str):
+            detail = json.loads(detail) if detail.startswith("{") else {"error": detail}
+        if isinstance(detail, dict):
+            return detail
+    except Exception:
+        pass
+    return {"error": resp.text}
+
+
+def _http_error_should_fallback(exc: httpx.HTTPError) -> bool:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return status >= 500
+    return True
+
+
+def _announce_fallback(reason: str, detail: str) -> None:
+    print("FALLBACK: Primary frame generation failed on nano-banana-2")
+    print(f"  reason: {reason}")
+    print(f"  detail: {detail}")
+    print("  action: Retrying with Flux 2 Pro using the same prompt and reference images")
+
+
+def _print_success(out_path: str, ref_images: list[str], data: dict) -> None:
+    print(f"SUCCESS: Frame generated -> {out_path}")
+    if ref_images:
+        print(f"  reference_images: {len(ref_images)}")
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key not in {"output_path"}:
+                print(f"  {key}: {value}")
+
+
+def _print_primary_failure(error_data: dict, prompt: str, out_path: str) -> None:
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    is_retryable = error_data.get("is_retryable", False)
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print("FAILED: Frame generation failed")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print(f"  is_retryable: {is_retryable}")
+
+    if hints:
+        print("  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    if is_retryable:
+        print("  ACTION_REQUIRED: Rephrase the prompt using the hints above, then call sw_generate_frame again with the new prompt.")
+    else:
+        print("  ACTION_REQUIRED: This error is not retryable. Skip this frame and log the failure.")
+
+
+def _print_flux_failure(error_data: dict, prompt: str, out_path: str) -> None:
+    failure_type = error_data.get("failure_type", "UNKNOWN")
+    error_code = error_data.get("error_code", "UNKNOWN")
+    hints = error_data.get("rephrase_hints", [])
+    prediction_id = error_data.get("prediction_id", "")
+
+    print("FAILED: Frame generation failed after Flux 2 Pro fallback")
+    print(f"  failure_type: {failure_type}")
+    print(f"  error_code: {error_code}")
+    print(f"  prediction_id: {prediction_id}")
+    print(f"  output_path: {out_path}")
+    print(f"  original_prompt: {prompt}")
+    print("  fallback_from: google/nano-banana-2")
+
+    if hints:
+        print("  rephrase_hints:")
+        for hint in hints:
+            print(f"    - {hint}")
+
+    print("  ACTION_REQUIRED: Flux 2 Pro fallback also failed. Log the failure and move on or repair the prompt if hints indicate a prompt issue.")
+
+
+if __name__ == "__main__":
+    main()

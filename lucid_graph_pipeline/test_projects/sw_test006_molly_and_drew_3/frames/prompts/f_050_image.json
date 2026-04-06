@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_050",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。午后斜阳，Lived-in living room. Mismatched pillows, blanket bunched on armrest. Light filtering through half-closed blinds. Couch, TV playing.。Warm, casual, comfortable clutter。Katie位于画面右侧正在pulls_knees_up_soft_smile_whispers，表情soft_private_delight，目光朝向cast_001_drew。afternoon_light_through_blinds的柔和的warm_golden光从右侧照射。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Movement through space, doorway framing. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_005_katie_ref.png",
+    "locations/primary/loc_007_drew_house_living.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_050_gen.png",
+  "formula_tag": "F09",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

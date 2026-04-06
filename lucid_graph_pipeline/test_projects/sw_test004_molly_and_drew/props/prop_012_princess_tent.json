@@ -1,0 +1,13 @@
+{
+  "propId": "prop_012_princess_tent",
+  "name": "Princess Tent",
+  "description": "Small dome tent of pink and purple fabric, pitched beside Molly's bed. Lit from within by flashlight — glows like a lantern.",
+  "narrativeSignificance": "Molly and Drew's private world — innocent, childlike, sacred. Destroyed by Greg's intrusion.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_002_molly",
+    "cast_001_drew"
+  ]
+}

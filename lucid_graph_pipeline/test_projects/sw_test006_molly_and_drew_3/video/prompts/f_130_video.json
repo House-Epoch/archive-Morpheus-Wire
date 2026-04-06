@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_130",
+  "scene_id": "scene_03",
+  "sequence_index": 130,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Drew's brow furrows with indignation — he can't believe Greg took her phone. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center brow_furrows_indignant, expression showing righteous_indignation (0.7), crouching, looking at cast_002_molly Blocking: Drew start: frame center, facing toward_camera, crouching, looking at cast_002_molly. Building tension. AUDIO: Speaking: \"He can't do that.\". Voice delivery: brow furrowing, indignant, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, intimate distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_130_gen.png",
+  "dialogue_line": "He can't do that.",
+  "voice_delivery": "brow furrowing, indignant, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, intimate distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew's brow furrows with indignation — he can't believe Greg took her phone",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

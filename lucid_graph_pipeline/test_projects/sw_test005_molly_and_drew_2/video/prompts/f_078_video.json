@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_078",
+  "scene_id": "scene_03",
+  "sequence_index": 18,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting engine_vibration Background: Charger interior, windshield showing dark driveway. Camera: subtle_vibration. Drew slides behind the wheel, takes a deep breath, and fires the engine -- the Charger ROARS to life, shattering the pre-dawn quiet as he winces then breaks into a grin. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing hawaiian_shirt, jeans) fires_engine_winces_then_grins, expression showing thrilled_nervousness (0.8), sitting Building tension. AUDIO: engine_vibration, Engine roar, rumble",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_078_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew slides behind the wheel, takes a deep breath, and fires the engine -- the Charger ROARS to life, shattering the pre-dawn quiet as he winces then breaks into a grin",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "subtle_vibration"
+}

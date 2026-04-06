@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_129",
+  "scene_id": "scene_03",
+  "sequence_index": 129,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Molly looks down at their joined hands, face fallen, quietly reveals her father took her phone. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center looks_down_at_joined_hands_sad, expression showing quiet_sadness (0.8), looking at joined_hands Blocking: Molly start: frame center, facing toward_camera, standing, looking at joined_hands. Release, exhale. AUDIO: Speaking: \"My Papa took my phone away.\". Voice delivery: quiet, sad, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, quiet projection, intimate distance",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_129_gen.png",
+  "dialogue_line": "My Papa took my phone away.",
+  "voice_delivery": "quiet, sad, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, quiet projection, intimate distance",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Molly looks down at their joined hands, face fallen, quietly reveals her father took her phone",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

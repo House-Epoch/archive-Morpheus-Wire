@@ -1,0 +1,15 @@
+{
+  "propId": "prop_001_plastic_ring",
+  "name": "Plastic Toy Ring",
+  "description": "A cheap plastic diamond ring from a claw machine capsule. Tiny, translucent, catches light with an improbable sparkle. To Drew, it's priceless.",
+  "narrativeSignificance": "THE symbol of their love. Won from claw machine, used to propose, thrown at Greg in defiance, picked up by Greg as evidence of what he's destroying.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly",
+    "cast_003_greg"
+  ]
+}

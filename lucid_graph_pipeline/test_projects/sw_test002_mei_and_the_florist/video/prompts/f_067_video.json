@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_067",
+  "scene_id": "scene_03",
+  "sequence_index": 67,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lanterns_swaying_light_pulsing. jasmine_scent_carried_on_breeze drifting in the air Background: quiet night street, paper lanterns swaying. Camera: static. Resolution settling. AUDIO: lanterns_swaying_light_pulsing",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

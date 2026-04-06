@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_003_ballet_studio",
+  "name": "Ballet Studio",
+  "description": "Sunlit dance studio with tall windows. Hardwood floors glowing warm. Full-wall mirrors doubling the room into infinity. Barre along one wall. Powder motes drifting in light beams.",
+  "atmosphere": "Soft piano score, powder motes like slow snow, warm sunlight through tall windows",
+  "narrativePurpose": "Molly's sanctuary â€” where she's fully herself",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "afternoon"
+  ],
+  "moodPerScene": {
+    "scene_01": "lyrical, graceful, radiant"
+  },
+  "directions": {
+    "north": "Full wall of mirrors",
+    "south": "Tall windows letting in sunlight",
+    "east": "Barre along wall",
+    "west": "Entrance, piano in corner",
+    "exterior": null
+  }
+}

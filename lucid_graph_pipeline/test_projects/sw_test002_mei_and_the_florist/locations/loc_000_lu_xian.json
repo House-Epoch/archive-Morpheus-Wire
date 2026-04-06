@@ -1,0 +1,22 @@
+{
+  "locationId": "loc_000_lu_xian",
+  "name": "Lu Xian Brothel",
+  "description": "The legendary brothel of the merchant quarter. Multi-story timber-frame building with lattice screens, silk lanterns in amber and rose lining corridors, carved wood and lacquered surfaces. Music, laughter, clinking porcelain.",
+  "atmosphere": "Warm, perfumed, opulent. Silk lanterns cast amber and rose light. Pipa music drifts through floorboards.",
+  "narrativePurpose": "Mei's cage — the institution she must escape",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "afternoon",
+    "dusk",
+    "evening",
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "opulent captivity",
+    "scene_03": "blurred passage, escape"
+  }
+}

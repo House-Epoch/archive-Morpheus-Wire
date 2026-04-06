@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_125",
+  "scene_id": "scene_03",
+  "sequence_index": 125,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, fabric_parting Camera: handheld. Molly parts hanging dresses with both hands, peering between gowns — 'Drew...?'. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center parts_dresses_peering_through, expression showing hopeful_confusion (0.7), looking at between_racks Blocking: Molly start: frame center, facing toward_camera, standing, looking at between_racks. Molly end: frame right, facing profile_left, standing, looking at cast_001_drew. Building tension. AUDIO: Speaking: \"Drew...?\". Voice delivery: confused, parting the dresses, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, quiet projection, close distance. Ambient audio: fabric_parting",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_125_gen.png",
+  "dialogue_line": "Drew...?",
+  "voice_delivery": "confused, parting the dresses, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, quiet projection, close distance",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Molly parts hanging dresses with both hands, peering between gowns — 'Drew...?'",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "handheld"
+}

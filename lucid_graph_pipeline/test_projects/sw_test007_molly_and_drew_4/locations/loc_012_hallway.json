@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_012_hallway",
+  "name": "Upstairs Hallway",
+  "description": "Dark, narrow upstairs hallway. Family photos on walls. Sliver of light under Molly's door at far end. Carpet.",
+  "atmosphere": "Dark, tense, faint giggling and Elvis music drifting from behind closed door",
+  "narrativePurpose": "Greg's slow approach — building dread",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "creeping tension, dread"
+  },
+  "directions": {
+    "north": null,
+    "south": null,
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

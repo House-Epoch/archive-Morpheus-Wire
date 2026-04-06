@@ -1,0 +1,28 @@
+{
+  "castId": "cast_005_tyler",
+  "name": "Tyler",
+  "physicalDescription": "Athletic young man in his early 20s, tanned, easy grin. The cool younger brother who waxes his car like it's sacred.",
+  "personality": "Laid-back, loyal, amused",
+  "role": "supporting",
+  "arcSummary": "Casual bystander to supportive brother to horrified car-theft victim",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "kinship",
+      "description": "Younger brother — supports Drew's dreams"
+    },
+    {
+      "target": "cast_007_katie",
+      "type": "romantic",
+      "description": "Girlfriend"
+    }
+  ],
+  "wardrobe": "Scene 2: casual t-shirt and shorts on couch. Scene 3 morning: shirtless waxing car. Scene 3 later: grease-stained mechanic uniform.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Relaxed bro energy, speaks with easy grin. Can shift to genuine encouragement. Detonates into horror when his car is stolen."
+}

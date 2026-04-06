@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_014_drew_kitchen",
+  "name": "Drew's House — Kitchen",
+  "description": "Bright morning kitchen. Toaster, coffee maker, key rack by the door with an empty hook. The easy rhythms of a normal morning about to be shattered.",
+  "atmosphere": "Bright, domestic, mundane — the calm before Tyler realizes his car is gone.",
+  "narrativePurpose": "Tyler's normal morning → discovery of the empty hook → the run outside",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "Mundane calm → creeping dread"
+  },
+  "directions": {
+    "north": null,
+    "south": null,
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

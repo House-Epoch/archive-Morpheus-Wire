@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_012",
+  "scene_id": "scene_01",
+  "sequence_index": 12,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, dancers_at_barre. powder_motes_like_slow_snow drifting in the air Background: Tall windows with streaming sunlight, powder motes. Full ballet studio â€” mirrors, windows, barre, dancers reflected infinitely. Row of dancers performing pliÃ©s at barre. Camera: slow_pan. Wide establishing shot of ballet studio â€” sunlight streaming through windows, powder motes floating, mirrors reflecting dancers at barre. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing ballet leotard, leg warmers) positioned at frame center pliÃ©_at_barre_with_group, expression showing focused_determination (0.6), looking at mirror Blocking: Molly start: frame center, facing profile_left, standing, looking at mirror. Molly end: frame center, facing profile_left, standing, looking into distance. Resolution settling. AUDIO: dancers_at_barre, Soft piano score, pointe shoes on hardwood, quiet breathing",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_012_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Wide establishing shot of ballet studio â€” sunlight streaming through windows, powder motes floating, mirrors reflecting dancers at barre",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

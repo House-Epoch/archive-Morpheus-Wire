@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_035",
+  "scene_id": "scene_02",
+  "sequence_index": 35,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition lantern_flame_stretching_tall Background: dried lavender hanging from ceiling hooks. Camera: slow_pan. Lin wiping_soil_from_hands_with_cloth, expression showing routine_content Release, exhale. AUDIO: lantern_flame_stretching_tall",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

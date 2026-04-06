@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_011_greg_julie_living",
+  "name": "Greg & Julie's House — Living Room",
+  "description": "Living room with every lamp on — too bright, harsh, nowhere to hide. Greg paces the length of the room, his shadow sweeping like a pendulum. Julie sits in an armchair. Staircase balcony visible above where Molly will appear.",
+  "atmosphere": "Over-lit, harsh, confrontational. The brightness is aggressive — a living room turned courtroom.",
+  "narrativePurpose": "The argument — Greg and Julie clash over Molly's future. The balcony confrontation.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "Harsh confrontation → devastating cruelty → hollow silence"
+  },
+  "directions": {
+    "north": "Staircase with balcony above — where Molly appears",
+    "south": "Front windows, drawn curtains",
+    "east": "Armchair where Julie sits",
+    "west": "Hallway Greg exits through",
+    "exterior": null
+  }
+}

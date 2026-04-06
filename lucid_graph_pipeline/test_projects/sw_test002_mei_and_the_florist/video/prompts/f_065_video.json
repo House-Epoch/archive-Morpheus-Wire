@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_065",
+  "scene_id": "scene_03",
+  "sequence_index": 65,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Mei smiling_real_not_performed_lopsided_trembling, expression showing terrified_radiant_real_smile The moment everything changes.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

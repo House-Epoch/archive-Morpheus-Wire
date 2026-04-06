@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_016",
+  "scene_id": "scene_01",
+  "sequence_index": 16,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Blurred claw machine interface. Camera: static. Drew's fingers feed quarters into the claw machine one by one, each clink a small act of faith, neon light catching the metal edges. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) feeds_quarters_into_machine, expression showing hopeful_determination (0.6), looking at coin_slot Blocking: Drew start: standing, looking at coin_slot. Drew end: frame center, facing toward_camera, standing, looking at prop_001_plastic_ring. Building tension. AUDIO: Speaking: \"Come on. Come on...\". Voice delivery: murmured, to himself and the machine, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, whisper projection, intimate distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_016_gen.png",
+  "dialogue_line": "Come on. Come on...",
+  "voice_delivery": "murmured, to himself and the machine, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, whisper projection, intimate distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew's fingers feed quarters into the claw machine one by one, each clink a small act of faith, neon light catching the metal edges",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

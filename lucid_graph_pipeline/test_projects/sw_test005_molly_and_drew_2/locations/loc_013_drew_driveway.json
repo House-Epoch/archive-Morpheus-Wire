@@ -1,0 +1,24 @@
+{
+  "locationId": "loc_013_drew_driveway",
+  "name": "Drew's House — Driveway",
+  "description": "Suburban driveway. Tyler's midnight-blue Dodge Charger sits covered. Trash can at the curb. Pre-dawn blue light. The neighborhood sleeps. Crickets. A distant dog.",
+  "atmosphere": "Pre-dawn stillness, the quiet before the heist. Then golden morning light for Tyler's waxing scene.",
+  "narrativePurpose": "Tyler waxing the car (establishing the stakes), Drew stealing it (point of no return), Tyler's discovery (comedy/heartbreak)",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "dawn",
+    "morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "Sacred ritual (waxing) → tense heist → comedic devastation (Tyler)"
+  },
+  "directions": {
+    "north": null,
+    "south": null,
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

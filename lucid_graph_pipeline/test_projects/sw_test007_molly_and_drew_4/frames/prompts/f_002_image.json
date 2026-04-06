@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_002",
+  "prompt": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. 同一场景，保持环境光线一致。午后斜阳，Small-town drive-in restaurant exterior. Cherry-red neon sign towers above. Picnic tables, families, paper boats of fries, sweating milkshake cups. Asphalt parking lot baking in afternoon sun。Bustling American comfort food energy, sizzling sounds, grease smoke, neon glow at night。中景：picnic table, ketchup bottle。背景：Picnic table foreground, drive-in entrance behind。sun的柔和的warm daylight光从左侧照射。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Dynamic action, motion energy. 纸张泛黄褶皱，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "frames\\composed\\f_001_gen.png",
+    "locations\\primary\\loc_001_snow_white_ext.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_002_gen.png",
+  "formula_tag": "F10",
+  "style_prefix_used": "Cinematic live-action film still, 35mm film grain, shallow depth of field, natural lighting. "
+}

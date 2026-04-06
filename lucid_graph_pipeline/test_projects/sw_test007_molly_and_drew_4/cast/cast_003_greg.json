@@ -1,0 +1,26 @@
+{
+  "castId": "cast_003_greg",
+  "name": "Greg",
+  "physicalDescription": "50s male, average slightly heavy build, short receding grey-brown hair, reading glasses",
+  "personality": "Protective, fearful, rigid",
+  "role": "antagonist",
+  "arcSummary": "Worried parent to grief-stricken man choosing control over trust",
+  "relationships": [
+    {
+      "target": "cast_002_molly",
+      "type": "kinship",
+      "detail": "Father"
+    },
+    {
+      "target": "cast_004_julie",
+      "type": "kinship",
+      "detail": "Husband"
+    }
+  ],
+  "wardrobe": "Pajamas/sleepwear throughout — in bed, walking upstairs, living room argument. Bare feet.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Measured authority that breaks into raw fear and anger. Voice cracks when vulnerable. Drops to hollow whisper for the sterilization line.",
+  "stateVariants": {}
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_055",
+  "scene_id": "scene_02",
+  "sequence_index": 55,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, group_swaying_together Background: Living room behind the group, warm light, TV still flickering. Group swaying in hug. Camera: static. Group hug OTS Serena — Tyler rocks Drew, Katie touches arm, Drew joyful. Serena's face: eyes open, staring at nothing, smile gone, something breaking inside. Serena (40s-50s, Caucasian, female, average build, brown with grey streaks medium hair, medium skin, wearing nurse scrubs (wrinkled), hair in damp towel) positioned at frame foreground in_group_hug_eyes_open_staring_at_nothing, expression showing hidden_devastation (0.9), looking at nothing. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center face_buried_in_joy_in_hug, expression showing pure_joy (1.0), looking at hug. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing casual t-shirt, jeans) positioned at frame center right rocking_drew_side_to_side, expression showing genuine_delight (0.8), looking at Drew. Katie (early 20s, Caucasian, female, slim build, blonde long hair, light skin, wearing casual top, jeans) positioned at frame right hand_on_drews_arm_in_hug, expression showing warm_delight (0.6), looking at Drew Blocking: Serena start: frame foreground, facing away_from_camera, standing, looking at nothing. Drew start: frame center, facing away, standing, looking at hug. Tyler start: frame center right, facing toward_drew, standing, looking at Drew. Katie start: frame right, facing toward_drew, standing, looking at Drew. Release, exhale. AUDIO: group_swaying_together, Tyler laughing, Drew murmuring, quiet emotional weight",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_055_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Group hug OTS Serena — Tyler rocks Drew, Katie touches arm, Drew joyful. Serena's face: eyes open, staring at nothing, smile gone, something breaking inside",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "static"
+}

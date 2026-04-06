@@ -1,0 +1,123 @@
+{
+  "assignment_id": "wave_3_enrichment__window_scene_01",
+  "wave": "wave_3_enrichment",
+  "role": "enricher",
+  "chunk": {
+    "chunk_id": "window_scene_01",
+    "label": "window_scene_01",
+    "source_path": "creative_output/scenes/scene_01_draft.md",
+    "source_kind": "scene_window",
+    "scene_id": "scene_01",
+    "scene_number": 1,
+    "location_id": "loc_001_snow_white_kitchen",
+    "cast_ids": [
+      "cast_001_drew",
+      "cast_002_molly",
+      "cast_008_shift_supervisor",
+      "cast_009_sales_lady"
+    ],
+    "prop_ids": [
+      "prop_001_plastic_ring",
+      "prop_002_fanny_pack",
+      "prop_003_wild_bouquet",
+      "prop_012_plastic_capsule"
+    ],
+    "frame_ids": [
+      "f_001",
+      "f_002",
+      "f_003",
+      "f_004",
+      "f_005",
+      "f_006",
+      "f_007",
+      "f_008",
+      "f_009",
+      "f_010",
+      "f_011",
+      "f_012",
+      "f_013",
+      "f_014",
+      "f_015",
+      "f_016",
+      "f_017",
+      "f_018",
+      "f_019",
+      "f_020",
+      "f_021"
+    ],
+    "dialogue_ids": [
+      "d_001",
+      "d_002",
+      "d_003",
+      "d_004",
+      "d_005",
+      "d_006",
+      "d_007",
+      "d_008",
+      "d_009",
+      "d_010"
+    ],
+    "excerpt": "SCENE 1 — LOVE IN FULL BLOOM  INT. SNOW WHITE DRIVE-IN — KITCHEN — NIGHT  Smoke rises from the flat-top grill in lazy curls, catching the amber light overhead before dissolving into the haze of a kitchen running at full tilt. Fryer baskets rattle. Tickets chatter from the printer. Voices overlap in the kind of controlled chaos that only works when everyone knows the dance.  Drew knows the dance.  He stands at the center of it — sweatband dark with effort, apron streaked with grease from a battle that's been raging since the dinner rush — and he moves like a man who was built for this station."
+  },
+  "prompt_template": "agent_prompts/swarm/wave_3_enricher.md",
+  "graph_slice_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test005_molly_and_drew_2_swarm_pilot_20_frame\\graph\\swarm\\graph_slices\\window_scene_01.json",
+  "expected_output_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test005_molly_and_drew_2_swarm_pilot_20_frame\\graph\\swarm\\waves\\wave_3_enrichment\\candidate_ops\\window_scene_01.jsonl",
+  "compatibility_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test005_molly_and_drew_2_swarm_pilot_20_frame\\graph\\swarm\\compatibility\\baseline_contract.json",
+  "notes": [
+    "Primary window test assignment.",
+    "Compatibility-preserving sidecar output only."
+  ],
+  "payload": {
+    "source_project": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test005_molly_and_drew_2",
+    "target_project": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test005_molly_and_drew_2_swarm_pilot_20_frame",
+    "full_source_context_path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\morpheus-swarm-multi-agent\\test_projects\\sw_test005_molly_and_drew_2_swarm_pilot_20_frame\\graph\\swarm\\source_context\\full_source_context.json",
+    "primary_frame_ids": [
+      "f_001",
+      "f_002",
+      "f_003",
+      "f_004",
+      "f_005",
+      "f_006",
+      "f_007",
+      "f_008",
+      "f_009",
+      "f_010",
+      "f_011",
+      "f_012",
+      "f_013",
+      "f_014",
+      "f_015",
+      "f_016",
+      "f_017",
+      "f_018",
+      "f_019",
+      "f_020"
+    ],
+    "context_frame_ids": [
+      "f_021"
+    ],
+    "preserve_contracts": true,
+    "bounded_generation_output_frames": [
+      "f_001",
+      "f_002",
+      "f_003",
+      "f_004",
+      "f_005",
+      "f_006",
+      "f_007",
+      "f_008",
+      "f_009",
+      "f_010",
+      "f_011",
+      "f_012",
+      "f_013",
+      "f_014",
+      "f_015",
+      "f_016",
+      "f_017",
+      "f_018",
+      "f_019",
+      "f_020"
+    ]
+  }
+}

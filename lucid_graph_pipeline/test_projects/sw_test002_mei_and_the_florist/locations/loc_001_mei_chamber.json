@@ -1,0 +1,20 @@
+{
+  "locationId": "loc_001_mei_chamber",
+  "name": "Mei's Chamber",
+  "description": "Upper floor chamber of Lu Xian brothel. Carved vanity, jade combs in porcelain dish, bronze mirror, silk draping, lacquered dresser with brass handles. A bed with lantern beside it. Lattice screens carve the room into strips of gold and shadow.",
+  "atmosphere": "Amber lantern light through lattice screens, incense smoke threading upward, distant pipa music and laughter from below",
+  "narrativePurpose": "Mei's cage and staging ground — where she prepares, decides, and dispatches her plan",
+  "scenesUsed": [
+    "scene_01",
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "afternoon",
+    "dusk",
+    "evening"
+  ],
+  "moodPerScene": {
+    "scene_01": "contemplative, yearning, warm amber",
+    "scene_03": "abandoned, cold aftermath"
+  }
+}

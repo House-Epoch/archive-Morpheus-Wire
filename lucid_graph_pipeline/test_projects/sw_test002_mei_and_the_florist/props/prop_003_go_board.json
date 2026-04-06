@@ -1,0 +1,13 @@
+{
+  "propId": "prop_003_go_board",
+  "name": "Go Board & Stones",
+  "description": "Polished wood grid Go board with two bowls of black and white stones. Set on the mahogany table.",
+  "narrativeSignificance": "The arena of the wager. The visual representation of Mei's strategic battle.",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_mei",
+    "cast_003_min_zhu"
+  ]
+}

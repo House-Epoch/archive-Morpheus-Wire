@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_005",
+  "scene_id": "scene_01",
+  "sequence_index": 5,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. grease_smoke drifting in the air Background: Smoke and steel out of focus behind Drew. Camera: subtle_drift. Drew throws his head up mid-flip and shouts the order, sweat shining on his temple, eyes blazing with kitchen-warrior joy. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing sweatband, grease-streaked apron) positioned at frame center shouting_order, expression showing triumphant (0.9), gazing into the distance Blocking: Drew start: frame center, facing three_quarter, standing, looking into distance. Drew end: frame center, standing, looking at prop_grill. AUDIO: Speaking: \"Seven smash burgers! Coming in hot!\". Voice delivery: shouting over the chaos, triumphant, Loud, exuberant, shouting energy, fast tempo, loud projection. Ambient audio: Sizzle, ticket printer",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_005_gen.png",
+  "dialogue_line": "Seven smash burgers! Coming in hot!",
+  "voice_delivery": "shouting over the chaos, triumphant, Loud, exuberant, shouting energy, fast tempo, loud projection",
+  "voice_tempo": "fast",
+  "action_summary": "Drew throws his head up mid-flip and shouts the order, sweat shining on his temple, eyes blazing with kitchen-warrior joy",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "subtle_drift"
+}

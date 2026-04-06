@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_113",
+  "scene_id": "scene_03",
+  "sequence_index": 113,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Tyler nods with genuine brotherly pride, encouraging Drew with full-hearted belief. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing shirtless, shorts) positioned at frame center nods_genuine_encouragement, expression showing brotherly_pride (0.9), looking at cast_001_drew Blocking: Tyler start: frame center, facing toward_camera, standing, looking at cast_001_drew. The moment everything changes. AUDIO: Speaking: \"Alright! That's my boy. It may take a miracle, but you got this!\". Voice delivery: nodding, genuine, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, normal projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_113_gen.png",
+  "dialogue_line": "Alright! That's my boy. It may take a miracle, but you got this!",
+  "voice_delivery": "nodding, genuine, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, normal projection",
+  "voice_tempo": "easy-going",
+  "action_summary": "Tyler nods with genuine brotherly pride, encouraging Drew with full-hearted belief",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

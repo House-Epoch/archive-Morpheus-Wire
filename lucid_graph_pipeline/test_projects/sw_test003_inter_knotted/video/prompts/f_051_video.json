@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_051",
+  "scene_id": "scene_03",
+  "sequence_index": 51,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: stark white walls, emptiness. Camera: static_then_slow_push. Through the closing door Petey glimpses the barren room — stark white walls, single bed, nothing — the door clicks shut and he stands staring, the image of her aloneness burning into his mind. Lyra, expression showing alone_but_warm (0.5). Petey glimpses_barren_room_stares_at_closed_door_image_burning, expression showing heartbreak (0.9) Release, exhale.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Through the closing door Petey glimpses the barren room — stark white walls, single bed, nothing — the door clicks shut and he stands staring, the image of her aloneness burning into his mind",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static_then_slow_push"
+}

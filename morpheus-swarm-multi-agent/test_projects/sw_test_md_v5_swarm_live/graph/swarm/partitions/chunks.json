@@ -1,0 +1,46 @@
+{
+  "chunks": [
+    {
+      "chunk_id": "chunk_scene_001",
+      "label": "scene_01_draft",
+      "source_path": "creative_output\\scenes\\scene_01_draft.md",
+      "source_kind": "scene_draft",
+      "scene_id": null,
+      "scene_number": 1,
+      "location_id": null,
+      "cast_ids": [],
+      "prop_ids": [],
+      "frame_ids": [],
+      "dialogue_ids": [],
+      "excerpt": "SCENE 1 — THE RING AND THE YES INT. SNOW WHITE DRIVE-IN — ARCADE — NIGHT The arcade hums in two colors: magenta and cyan. Pinball bumpers chirp somewhere off-frame. A floor fan stirs the smell of fryer grease and stale popcorn under the hush of a place that has just emptied out. The camera glides low across the carpet, past a row of dim cabinets, and finds DREW. Sweatband still hugging his forehead, vest off and slung over a stool, work shirt clinging in damp half-moons under"
+    },
+    {
+      "chunk_id": "chunk_scene_002",
+      "label": "scene_02_draft",
+      "source_path": "creative_output\\scenes\\scene_02_draft.md",
+      "source_kind": "scene_draft",
+      "scene_id": null,
+      "scene_number": 2,
+      "location_id": null,
+      "cast_ids": [],
+      "prop_ids": [],
+      "frame_ids": [],
+      "dialogue_ids": [],
+      "excerpt": "SCENE 2 — THE NIGHT THE DOOR FLEW OPEN INT. MOLLY'S BEDROOM — PRINCESS TENT — NIGHT The bedroom lights are off. Inside the tent, a flashlight stands butt-down on a pillow and throws a warm orange dome over two faces. The tent walls are pink gauze with little embroidered stars. From the outside, the whole thing must look like a glowing planet on the carpet. MOLLY sits cross-legged in cream fleece pajamas, hair down for the first time today, the plastic toy ring still on her le"
+    },
+    {
+      "chunk_id": "chunk_scene_003",
+      "label": "scene_03_draft",
+      "source_path": "creative_output\\scenes\\scene_03_draft.md",
+      "source_kind": "scene_draft",
+      "scene_id": null,
+      "scene_number": 3,
+      "location_id": null,
+      "cast_ids": [],
+      "prop_ids": [],
+      "frame_ids": [],
+      "dialogue_ids": [],
+      "excerpt": "SCENE 3 — VEGAS BABY INT. THE WHITE ROOM WEDDING SHOP — DAY The bell over the door jingles softly as a bride steps onto the fitting platform across the showroom. The light through the storefront window is the same gold light from the day before, but it falls on a different Molly. MOLLY moves down a row of dresses with a hanger in each hand. Her shop blouse and skirt are the same. Her hair is the same — except it isn't. It is pulled back tighter today, the wisps tucked behind "
+    }
+  ]
+}

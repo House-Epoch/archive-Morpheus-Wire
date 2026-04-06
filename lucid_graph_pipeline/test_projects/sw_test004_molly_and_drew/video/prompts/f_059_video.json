@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_059",
+  "scene_id": "scene_03",
+  "sequence_index": 59,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: rows of white dresses, fluorescent ceiling. Camera: tracking_right. Molly carries a wedding dress back to the racks, passing a bride at the mirror — longing flashes across her face. Molly carries_dress_to_racks_passes_bride_flash_of_longing, expression showing wistful_longing (0.5), walking, eyes at_bride_in_mirror Held breath.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Molly carries a wedding dress back to the racks, passing a bride at the mirror — longing flashes across her face",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_right"
+}

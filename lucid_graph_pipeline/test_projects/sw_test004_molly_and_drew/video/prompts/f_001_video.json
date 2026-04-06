@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_001",
+  "scene_id": "scene_01",
+  "sequence_index": 1,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: Snow White Drive-In facade with neon sign. Camera: slow_pan_right. Sunlight floods the bustling Snow White Drive-In patio — families eating, kids chasing, milkshakes sweating in the heat Building tension.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Sunlight floods the bustling Snow White Drive-In patio — families eating, kids chasing, milkshakes sweating in the heat",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan_right"
+}

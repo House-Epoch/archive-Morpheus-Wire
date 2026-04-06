@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_009_molly_room",
+  "name": "Molly's Room",
+  "description": "Pastel-walled bedroom. Stuffed animals on shelf. Fairy lights along headboard. Princess tent in corner. Bed, TV. Second-story window overlooking backyard.",
+  "atmosphere": "Soft, magical fairy-light glow. Becomes prison-like after the bust.",
+  "narrativePurpose": "Molly's safe world, tent scene, post-bust heartbreak",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "dreamy to intimate to shattered"
+  },
+  "directions": {
+    "north": "Bed with fairy-light headboard",
+    "south": "Bedroom door to hallway",
+    "east": "Window overlooking backyard",
+    "west": "Princess tent, TV",
+    "exterior": null
+  }
+}

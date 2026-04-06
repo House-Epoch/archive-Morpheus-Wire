@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_021",
+  "scene_id": "scene_01",
+  "sequence_index": 21,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: White dresses like an audience, mirror reflecting her form. Camera: gentle_drift. Molly does tiny private pirouettes before the fitting mirror, arms floating at her sides, completely lost in a daydream among the white dresses. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) tiny_pirouettes_in_daydream, expression showing dreamy_joy (0.7) Character blocking: Molly: turns from profile_left to face away. Building tension.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_021_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly does tiny private pirouettes before the fitting mirror, arms floating at her sides, completely lost in a daydream among the white dresses",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "gentle_drift"
+}

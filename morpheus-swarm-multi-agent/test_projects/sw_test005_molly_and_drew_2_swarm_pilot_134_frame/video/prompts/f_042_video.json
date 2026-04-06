@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_042",
+  "scene_id": "scene_02",
+  "sequence_index": 12,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Molly's room behind her, TV flickering, posters on walls. Camera: static. Molly pushes the window open and leans on the sill, delighted grin breaking across her face as she sees Drew below in the moonlit yard. Molly (late 20s, Caucasian, female, petite, dancer's frame build, light brown / auburn long hair, light, soft complexion skin, wearing Varies by location: ballet leotard and tights at the studio, soft blouse and skirt at the bridal shop, cozy pajamas at home.) positioned at frame center opens_window_leans_on_sill_grins, expression showing delighted_surprise (0.8), leaning, looking at cast_001_drew Blocking: Molly start: frame center, facing down_toward_drew, leaning, looking at cast_001_drew. Building tension. AUDIO: Crickets, muffled TV",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_042_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly pushes the window open and leans on the sill, delighted grin breaking across her face as she sees Drew below in the moonlit yard",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

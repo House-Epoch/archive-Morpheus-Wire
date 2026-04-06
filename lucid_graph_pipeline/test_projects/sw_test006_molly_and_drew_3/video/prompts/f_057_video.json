@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_057",
+  "scene_id": "scene_02",
+  "sequence_index": 57,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, tv_flickering_on_face Camera: static. Molly watches Vegas movie cross-legged on bed, popcorn in lap — plastic ring catches TV light as she eats. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing casual pajamas, bare feet) positioned at frame center watches_movie_eating_popcorn_ring_catches_light, expression showing dreamy_contentment (0.7), sitting, looking at tv_screen Blocking: Molly start: frame center, facing toward_tv, sitting, looking at tv_screen. Molly end: frame center, facing toward_window, walking, looking at window. Held breath. AUDIO: tv_flickering_on_face",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_057_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Molly watches Vegas movie cross-legged on bed, popcorn in lap — plastic ring catches TV light as she eats",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_145",
+  "scene_id": "scene_03",
+  "sequence_index": 145,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, first_light_creeping. clear falling Background: Window with pale grey-gold sky. Drew's bedroom in near-darkness, pale pre-dawn light edging through window. First light slowly brightening. Camera: static. Pre-dawn light through window — Drew moves with quiet purpose, more deliberate than ever before. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing undershirt, jeans) positioned at frame center moves_with_quiet_purpose, expression showing focused_determination (0.7), looking at under_bed Blocking: Drew start: frame center, facing away, standing, looking at under_bed. Drew end: frame center, facing away, kneeling, looking at duffel_bag. Building tension. AUDIO: clear, first_light_creeping, Dead quiet — distant bird, house creaking",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_145_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Pre-dawn light through window — Drew moves with quiet purpose, more deliberate than ever before",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_055",
+  "prompt": "同一场景，保持环境光线一致。清晨，Spare room. Bench press in corner, dumbbells racked, posters of wrestlers and superheroes on walls. Gray morning light through blinds.。Spare, masculine, determined — gray pre-dawn pressing through blinds。Drew正在hurls_phone_at_wall_phone_cracks_falls_behind_bed，表情explosive_rage，目光at_impact_point。前景：Drew's arm in follow-through。中景：phone impact point on wall。远景：bed where phone fell behind。overcast_through_blinds的散射的cool_gray_morning光从左侧照射，flat_gray_shadows。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Dramatic emphasis. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_014_drew_bedroom.png",
+    "props/generated/prop_011_phone_drew.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_055_gen.png",
+  "formula_tag": "F18",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

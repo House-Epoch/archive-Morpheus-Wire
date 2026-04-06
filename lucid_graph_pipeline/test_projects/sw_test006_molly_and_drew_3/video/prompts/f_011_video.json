@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_011",
+  "scene_id": "scene_01",
+  "sequence_index": 11,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, smoke_sizzle drifting in the air Camera: pull_back_to_wide. Drew roars HULK SMASH with arms pressing down, then Shift Supervisor shakes head with an amused grin from the fry station. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing sweatband, grease-streaked apron) positioned at frame center roars_hulk_smash, expression showing explosive_delight (1.0), looking at grill. Shift Supervisor (30s, Caucasian, male, medium build, dark brown short hair, medium skin, wearing Snow White Drive-In uniform: work shirt, apron, name tag) positioned at frame right watches_shakes_head_grinning, expression showing amused_admiration (0.5), looking at Drew Blocking: Drew start: frame center, facing toward_camera, standing, looking at grill. Shift Supervisor start: frame right, facing toward_drew, standing, looking at Drew. The moment everything changes. AUDIO: Speaking: \"HULK SMASH!!! Man's on a mission tonight!\". Voice delivery: roaring, delighted, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, medium distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_011_gen.png",
+  "dialogue_line": "HULK SMASH!!! Man's on a mission tonight!",
+  "voice_delivery": "roaring, delighted, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, medium distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew roars HULK SMASH with arms pressing down, then Shift Supervisor shakes head with an amused grin from the fry station",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "pull_back_to_wide"
+}

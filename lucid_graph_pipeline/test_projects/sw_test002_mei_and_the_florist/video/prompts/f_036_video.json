@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_036",
+  "scene_id": "scene_02",
+  "sequence_index": 36,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Lin reaching_for_letter_unfolding, expression showing curious_reaching Building tension.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

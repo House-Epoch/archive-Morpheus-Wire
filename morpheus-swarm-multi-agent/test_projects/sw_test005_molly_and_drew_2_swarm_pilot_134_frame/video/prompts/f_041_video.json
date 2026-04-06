@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_041",
+  "scene_id": "scene_02",
+  "sequence_index": 11,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting slight_breeze_grass. none drifting in the air Background: Shed in corner, fence line, neighboring houses dark. Wooden shed in back corner, fence line, dark neighboring houses, stars. Slight breeze moving grass. Camera: slow_crane_down. Drew stands below Molly's window in the moonlit backyard, arms spread wide in theatrical Shakespeare pose, looking up at her window. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing Dark sweatband, grease-streaked apron over work shirt and jeans. Signature fanny pack strapped tight at the waist.) positioned at frame center standing_below_window_arms_spread_theatrical, expression showing romantic_playful (0.8), looking at mollys_window Blocking: Drew start: frame center, facing up_toward_window, standing, looking at mollys_window. Building tension. AUDIO: Speaking: \"But, soft! What light through yonder window breaks?\". Voice delivery: theatrical whisper-shout, arms spread, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, far distance. Ambient audio: slight_breeze_grass, Crickets, distant dog bark, breeze",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_041_gen.png",
+  "dialogue_line": "But, soft! What light through yonder window breaks?",
+  "voice_delivery": "theatrical whisper-shout, arms spread, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, quiet projection, far distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "Drew stands below Molly's window in the moonlit backyard, arms spread wide in theatrical Shakespeare pose, looking up at her window",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_crane_down"
+}

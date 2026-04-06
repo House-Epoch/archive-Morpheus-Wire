@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_026",
+  "prompt": "，Modest room. Single bed, stark white walls, small lamp. Functional. Empty. No personal items, no warmth, no sense of home.。Sterile, cold, empty. A temporary cage for a stranger in a strange land.。Lyra身穿rumpled stained black shorts，rumpled stained white crop t-shirt正在opens_package_reads_note_ears_flatten_rise_looks_at_outfit，表情mixed_determination_and_worry，目光at_note。前景：package contents on bed。中景：Lyra sitting on bed。远景：stark white walls, small lamp。overhead_fluorescent_and_small_lamp的强烈的cool_white光从右侧照射，flat_clinical。Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Character-object interaction. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_026_gen.png",
+  "formula_tag": "F11",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

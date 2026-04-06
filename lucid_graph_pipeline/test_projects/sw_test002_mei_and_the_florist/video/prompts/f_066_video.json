@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_066",
+  "scene_id": "scene_03",
+  "sequence_index": 66,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Background: shop interior warm with orchids. Camera: static. Mei stepping_in_bare_foot_dirt_to_stone, expression showing arriving_home, walking. Lin hand_reaching_then_stepping_aside_guiding_door_shut, expression showing tender_certain Resolution settling.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

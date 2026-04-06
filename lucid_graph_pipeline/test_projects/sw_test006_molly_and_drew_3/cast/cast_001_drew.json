@@ -1,0 +1,64 @@
+{
+  "castId": "cast_001_drew",
+  "name": "Drew",
+  "physicalDescription": "Stocky young man in his late 20s with brown hair, light skin, energetic build. Sweatband on forehead, constantly in motion.",
+  "personality": "Earnest, explosive, romantic",
+  "role": "protagonist",
+  "arcSummary": "Carefree worker -> determined lover fighting for his future",
+  "relationships": [
+    {
+      "target": "cast_002_molly",
+      "type": "romance",
+      "detail": "Deeply in love, proposes with plastic ring"
+    },
+    {
+      "target": "cast_004_tyler",
+      "type": "kinship",
+      "detail": "Brothers â€” Drew is older"
+    },
+    {
+      "target": "cast_006_serena",
+      "type": "kinship",
+      "detail": "Mother and son"
+    }
+  ],
+  "wardrobe": "Work outfit: sweatband, grease-streaked apron over work shirt, jeans, fanny pack on hip, sneakers",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 54,
+  "voiceNotes": "Loud, energetic, speaks with full commitment. Drops volume only for sincere romantic moments. Uses movie references and superhero catchphrases naturally.",
+  "stateVariants": {
+    "work": {
+      "stateTag": "work",
+      "description": "Sweatband dark with effort, grease-streaked apron over work shirt, jeans, sneakers",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_001_drew_work_ref.png",
+      "triggerFrame": "f_002"
+    },
+    "arcade": {
+      "stateTag": "arcade",
+      "description": "Work shirt (apron/vest removed), jeans, fanny pack on hip, sneakers. No sweatband.",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_001_drew_arcade_ref.png",
+      "triggerFrame": "f_008"
+    },
+    "casual": {
+      "stateTag": "casual",
+      "description": "Clean work shirt, jeans, fanny pack on hip, sneakers. Bouquet of flowers in hand (Scene 1). Same outfit through Scene 2 celebration and Romeo scene.",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_001_drew_casual_ref.png",
+      "triggerFrame": "f_012"
+    },
+    "escape": {
+      "stateTag": "escape",
+      "description": "Loud yellow Hawaiian shirt with tropical flowers (unbuttoned over undershirt), jeans, fanny pack stuffed with cash, aviator sunglasses pushed up on forehead, sneakers, duffel bag",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_001_drew_escape_ref.png",
+      "triggerFrame": "f_069"
+    }
+  }
+}

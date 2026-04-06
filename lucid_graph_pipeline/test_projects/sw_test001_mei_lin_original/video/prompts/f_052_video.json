@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_052",
+  "scene_id": "scene_03",
+  "sequence_index": 52,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, evening_air_rushing_in_cool. evening_dust_and_flower_sweetness drifting in the air. clear falling Background: night behind Mei, flower pots flanking door. Camera: slow_push. Lin pulls door open, evening air rushes in, sees her \u00e2\u20ac\u201d lips part, eyes wide, expression showing awestruck \u00e2\u20ac\u201d the particular disbelief of a man who opens a door and finds the world changed. Mei stands barefoot, dusty kimono, wild hair catching lantern light like black silk in honey \u00e2\u20ac\u201d looks up, smiles \u00e2\u20ac\u201d crooked, trembling, full, not practiced, not measured, expression showing hope stripped to its bones \u00e2\u20ac\u201d then the smile breaks across her face like dawn across water The moment everything changes. AUDIO: clear, evening_air_rushing_in_cool",
+  "duration": 7,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_052_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

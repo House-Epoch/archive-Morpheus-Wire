@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_037",
+  "scene_id": "scene_02",
+  "sequence_index": 37,
+  "prompt": "35mm film grain, period drama, Jiangnan China, warm amber palette, cinematic composition Subtle atmospheric movement. Camera: static. Lin reading_aloud_softly_thumb_pressing_paper, expression showing wonder_stirring Building tension. AUDIO: Speaking: \"I have seen you every day, and yet I know you have never seen me.\". ",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "input_audio_path": null,
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

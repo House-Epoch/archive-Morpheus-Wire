@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_048",
+  "scene_id": "scene_02",
+  "sequence_index": 48,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Drew hands-on-hips points at ring finger explaining, then arms spread wide declaring marriage — voice cracks with joy. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center hands_on_hips_points_ring_finger_arms_spread, expression showing joy_cracking_voice (1.0), looking at cast_004_tyler Blocking: Drew start: frame center, facing toward_camera, standing, looking at cast_004_tyler. Drew end: frame center left, facing toward_tyler, standing, looking at cast_004_tyler. The moment everything changes. AUDIO: Speaking: \"What do you think? The fat shiny ring I put on her finger, baby bro? — Molly said yes! We're gettin' MARRIED!!!\". Voice delivery: pointing at own ring finger, beaming, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, medium distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_048_gen.png",
+  "dialogue_line": "What do you think? The fat shiny ring I put on her finger, baby bro? — Molly said yes! We're gettin' MARRIED!!!",
+  "voice_delivery": "pointing at own ring finger, beaming, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, medium distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew hands-on-hips points at ring finger explaining, then arms spread wide declaring marriage — voice cracks with joy",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

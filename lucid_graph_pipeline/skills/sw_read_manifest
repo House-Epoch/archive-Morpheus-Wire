@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Read the current project manifest and print a condensed summary."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+import httpx
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+APP_DIR = SCRIPT_DIR.parent
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+
+from manifest_store import flush_manifest_queue, read_project_manifest
+
+
+def _print_project_summary(project: dict) -> None:
+    name = project.get("name", project.get("project_name", project.get("projectId", "unknown")))
+    status = project.get("status", "unknown")
+    print(f"SUCCESS: Project: {name} | Status: {status}")
+
+    phases = project.get("phases", {})
+    if phases:
+        print("  Phases:")
+        for phase_name, phase_data in phases.items():
+            if isinstance(phase_data, dict):
+                phase_status = phase_data.get("status", "unknown")
+                ready_from = phase_data.get("readyFromPhase")
+                handoff_path = phase_data.get("handoffPath")
+                extras = []
+                if ready_from is not None:
+                    extras.append(f"ready_from=phase_{ready_from}")
+                if handoff_path:
+                    extras.append(f"handoff={handoff_path}")
+                suffix = f" ({', '.join(extras)})" if extras else ""
+            else:
+                phase_status = str(phase_data)
+                suffix = ""
+            print(f"    {phase_name}: {phase_status}{suffix}")
+
+    cast = project.get("cast", [])
+    locations = project.get("locations", [])
+    props = project.get("props", [])
+    frames = project.get("frames", [])
+    print(
+        f"  Cast: {len(cast)} | Locations: {len(locations)} | "
+        f"Props: {len(props)} | Frames: {len(frames)}"
+    )
+
+    if frames:
+        status_counts: dict[str, int] = {}
+        for frame in frames:
+            frame_status = frame.get("status", "unknown") if isinstance(frame, dict) else "unknown"
+            status_counts[frame_status] = status_counts.get(frame_status, 0) + 1
+        print("  Frame status breakdown:")
+        for frame_status, count in status_counts.items():
+            print(f"    {frame_status}: {count}")
+
+
+def _read_local_manifest(project_dir: Path, skip_queue_flush: bool) -> dict:
+    if not skip_queue_flush:
+        flush_manifest_queue(project_dir)
+    return read_project_manifest(project_dir)
+
+
+def _read_server_manifest(server_url: str) -> dict:
+    resp = httpx.get(f"{server_url}/api/project/current", timeout=30)
+    resp.raise_for_status()
+    data = resp.json()
+    return data.get("project", data)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Read the current project manifest from local disk or the ScreenWire API."
+    )
+    parser.add_argument(
+        "--source",
+        choices=("local", "server"),
+        default="local",
+        help="Manifest source. Default: local.",
+    )
+    parser.add_argument(
+        "--project-dir",
+        default=os.environ.get("PROJECT_DIR", "."),
+        help="Project directory for local manifest reads. Default: PROJECT_DIR or cwd.",
+    )
+    parser.add_argument(
+        "--server-url",
+        default=os.environ.get("SW_SERVER_URL", "http://localhost:8000"),
+        help="Server base URL when --source server is used.",
+    )
+    parser.add_argument(
+        "--skip-queue-flush",
+        action="store_true",
+        help="Do not reconcile queued manifest updates before reading the local manifest.",
+    )
+    args = parser.parse_args()
+
+    try:
+        if args.source == "server":
+            project = _read_server_manifest(args.server_url)
+        else:
+            project = _read_local_manifest(Path(args.project_dir).resolve(), args.skip_queue_flush)
+    except httpx.HTTPError as exc:
+        print(f"ERROR: HTTP request failed: {exc}")
+        sys.exit(1)
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}")
+        sys.exit(1)
+    except Exception as exc:
+        print(f"ERROR: {exc}")
+        sys.exit(1)
+
+    _print_project_summary(project)
+
+
+if __name__ == "__main__":
+    main()

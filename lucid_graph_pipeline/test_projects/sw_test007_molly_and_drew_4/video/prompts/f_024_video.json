@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_024",
+  "scene_id": "scene_01",
+  "sequence_index": 24,
+  "prompt": "Cinematic live-action film frame, 35mm film grain, shallow depth of field, natural lighting. neon glow on face Background: Glass machine face filling background, blue/pink glow. Camera: slow_push. ECU on the capsule rolling into the chute revealing a plastic diamond ring, then pull back to Drew's face exploding into wonder. Drew (late 20s, Caucasian, male, athletic, stocky build, brown short hair, light, flushed from kitchen heat skin, wearing Work shirt under grease-streaked apron, jeans, sweatband on forehead, fanny pack always on hip) positioned at frame center, expression showing wonderstruck (1.0), looking at prop_001_plastic_ring Blocking: Drew start: frame center, facing toward_camera, standing, looking at prop_001_plastic_ring. Drew end: frame center, standing, looking at prop_002_fanny_pack. AUDIO: Speaking: \"Whoohooo! I got it. I GOT IT!\". Voice delivery: barely breathing then exploding, Loud, exuberant, shouting energy, fast tempo, loud projection. Ambient audio: neon glow on face",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_024_gen.png",
+  "dialogue_line": "Whoohooo! I got it. I GOT IT!",
+  "voice_delivery": "barely breathing then exploding, Loud, exuberant, shouting energy, fast tempo, loud projection",
+  "voice_tempo": "fast",
+  "action_summary": "ECU on the capsule rolling into the chute revealing a plastic diamond ring, then pull back to Drew's face exploding into wonder",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

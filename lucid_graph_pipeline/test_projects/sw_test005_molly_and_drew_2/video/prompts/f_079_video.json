@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_079",
+  "scene_id": "scene_03",
+  "sequence_index": 19,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting Subtle atmospheric movement. Background: Dark suburban street, trash can toppled, car cover crumpled. Camera: tracking_car_reverse. The Charger backs out and clips the trash can with a crash -- Drew grimaces and apologizes to his absent brother, then rumbles away into the pre-dawn. Drew (mid-20s, Caucasian, male, stocky, strong from physical labor build, brown short hair, light, flushed from kitchen work skin, wearing hawaiian_shirt, jeans) backs_out_clips_trash_can_drives_away, expression showing guilty_grin (0.6), sitting Building tension. AUDIO: Speaking: \"Sorry, baby bro!\". Voice delivery: grimacing, apologetic through window, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, close distance. Ambient audio: Engine rumble, trash can crash, tires on pavement",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_079_gen.png",
+  "dialogue_line": "Sorry, baby bro!",
+  "voice_delivery": "grimacing, apologetic through window, exclamatory, emphatic, warm, earnest, medium-high, fast when excited, slow when serious tempo, loud projection, close distance",
+  "voice_tempo": "fast when excited, slow when serious",
+  "action_summary": "The Charger backs out and clips the trash can with a crash -- Drew grimaces and apologizes to his absent brother, then rumbles away into the pre-dawn",
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_car_reverse"
+}

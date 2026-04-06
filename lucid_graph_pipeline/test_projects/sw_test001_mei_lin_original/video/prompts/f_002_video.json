@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_002",
+  "scene_id": "scene_01",
+  "sequence_index": 2,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, silk_curtains_gentle. golden_light_catching_silk_ripples drifting in the air Background: Lin's flower shop below — clay pots, peonies, orchids, fading sign. Camera: static. Mei sits at railing, chin on hand, watching Lin below, expression showing quiet longing, private devotion, sitting Building tension. AUDIO: silk_curtains_gentle",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_002_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

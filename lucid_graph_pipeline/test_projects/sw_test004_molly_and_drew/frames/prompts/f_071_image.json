@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_071",
+  "prompt": "清晨，Parking lot in late-morning sun. Dodge Charger gleaming, parked at angle taking up two spaces. Side door of dress shop visible.。Golden sunlight on chrome and paint — triumphant staging。Drew正在leans_against_charger_aviators_toothpick_car_commercial_pose，表情pure_confidence，目光behind_aviators。前景：Drew leaning on Charger, aviators, toothpick。中景：Charger gleaming across two spaces。远景：parking lot, White Room building, bright sky。direct_overhead_sunlight的强烈的bright_midday_sun光从头顶照射，sharp_shadow_under_charger_drew_silhouette。Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Wide group framing. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_ref.png",
+    "locations/primary/loc_016_white_room_parking.png",
+    "props/generated/prop_005_dodge_charger.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_071_gen.png",
+  "formula_tag": "F03",
+  "style_prefix_used": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, "
+}

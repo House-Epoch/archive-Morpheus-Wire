@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_058",
+  "scene_id": "scene_02",
+  "sequence_index": 58,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, pebble_pinging_glass Camera: tracking. Pebble hits window — Molly tilts head, hears another, sets popcorn aside, pads barefoot to window. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing casual pajamas, bare feet) positioned at frame center tilts_head_sets_popcorn_pads_to_window, expression showing curious_alert (0.6), walking, looking at window Blocking: Molly start: frame center, facing toward_window, walking, looking at window. Building tension. AUDIO: pebble_pinging_glass",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_058_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Pebble hits window — Molly tilts head, hears another, sets popcorn aside, pads barefoot to window",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "tracking"
+}

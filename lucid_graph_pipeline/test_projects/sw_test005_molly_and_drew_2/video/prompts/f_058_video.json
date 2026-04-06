@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_058",
+  "scene_id": "scene_02",
+  "sequence_index": 28,
+  "prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting greg_pacing_shadows_moving Background: Staircase visible at back, hallway, family photos. Staircase in background, hallway entrance, over-bright room. Camera: static. Greg paces the over-lit living room casting shadows everywhere while Julie sits on the couch watching him, hands in her lap. Greg (mid-50s, Caucasian, male, tall, broad-shouldered build, gray / salt-and-pepper short hair, weathered, middle-aged skin, wearing Pajama pants and a t-shirt — caught in nightclothes during the confrontation scenes.) pacing_casting_shadows, expression showing furious_protective (0.9), walking. Julie (early 50s, Caucasian, female, medium, composed posture build, brown with hints of gray medium hair, light, tired but gentle features skin, wearing Simple nightgown and robe — woken by the crisis, never had time to change.) sitting_hands_in_lap_watching, expression showing tense_measured (0.6), sitting Character blocking: Greg: turns from profile_right to face toward_julie; moves from frame_center to frame_left; shifts from walking to standing. Building tension. AUDIO: greg_pacing_shadows_moving, Greg's footsteps, fabric rustling, tense silence between words",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_058_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Greg paces the over-lit living room casting shadows everywhere while Julie sits on the couch watching him, hands in her lap",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

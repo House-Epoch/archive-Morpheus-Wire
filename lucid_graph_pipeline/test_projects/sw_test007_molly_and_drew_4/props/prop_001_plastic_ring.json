@@ -1,0 +1,15 @@
+{
+  "propId": "prop_001_plastic_ring",
+  "name": "Plastic Diamond Ring",
+  "description": "Cheap plastic diamond ring from claw machine capsule. Tiny translucent faux diamond, metallic-painted band. Catches light like a real gem.",
+  "narrativeSignificance": "Central symbol — won at claw machine, used to propose, worn by Molly, thrown at Greg, absent in escape. Tracks entire emotional arc.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly",
+    "cast_003_greg"
+  ]
+}

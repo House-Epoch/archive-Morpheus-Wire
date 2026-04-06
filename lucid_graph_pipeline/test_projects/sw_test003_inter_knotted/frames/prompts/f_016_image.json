@@ -1,0 +1,9 @@
+{
+  "frame_id": "f_016",
+  "prompt": "，Ship's bridge humming with quiet efficiency. Every surface gleams under cool ambient light. Multiple control panels, ceiling-mounted handles, pilot and co-pilot chairs. Display panels with video feeds.。Efficient, gleaming, professional. Cool ambient lighting on metal surfaces.。Commander Lyron正在enters_portway_massive_frame_arms_crossed_in_robes，表情commanding_authority。Masles正在slides_into_copilot_chair，表情professional_calm。Ssiwo正在four_arms_working_controls_simultaneously，表情professional_efficiency。前景：Ssiwo's four purple hands on controls。中景：pilot chairs, Masles settling in。远景：portway where Lyron enters。ship_ambient_lighting的柔和的cool_blue_white光环境光均匀照射，clean_reflections_on_metal。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Two-shot, relationship staging. 金属氧化痕迹，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_016_gen.png",
+  "formula_tag": "F02",
+  "style_prefix_used": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting"
+}

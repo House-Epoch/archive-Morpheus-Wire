@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_024",
+  "scene_id": "scene_02",
+  "sequence_index": 24,
+  "prompt": "Photorealistic cinematic frame, professional lighting, shallow depth of field, kimono_whispering_against_mat Background: Go table, Min Zhu seated. Camera: tracking_follow. Mei rises fluidly, lifts teapot, moves around table with deliberate steps, expression showing calculated grace masking desperation Building tension. AUDIO: Speaking: \"You must be tired from the evening. Let me pour you something warm.\". AUDIO: kimono_whispering_against_mat",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_024_gen.png",
+  "input_audio_path": null,
+  "formula_tag": "F10",
+  "shot_type": "Medium or wide",
+  "camera_motion": "tracking_follow"
+}

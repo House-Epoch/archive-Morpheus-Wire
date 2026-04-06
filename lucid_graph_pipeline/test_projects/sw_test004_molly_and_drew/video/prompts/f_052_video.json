@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_052",
+  "scene_id": "scene_02",
+  "sequence_index": 52,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, Subtle atmospheric movement. Background: Greg's back receding into dark hallway. Camera: slow_pull_back. Greg bends and picks up the plastic ring from the carpet, stares at it — delivers the sterilization line hollow and walks away, leaving Julie alone, hand to mouth, eyes closing. Greg bends_picks_up_ring_stares_at_it_delivers_sterilization_line_walks_away, expression showing hollow_resolve (0.7), kneeling, eyes at_ring_in_palm. Julie eyes_plead_then_hand_covers_mouth_eyes_close_alone, expression showing devastated_silence (1.0), sitting, eyes at_greg_then_closed Speaking: \"I want her sterilized before anything happens.\" (hollow, drained of all anger, staring at ring in palm) Release, exhale. AUDIO: Speaking: \"I want her sterilized before anything happens.\" (hollow, drained of all anger, staring at ring in palm)",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": "I want her sterilized before anything happens.",
+  "action_summary": "Greg bends and picks up the plastic ring from the carpet, stares at it — delivers the sterilization line hollow and walks away, leaving Julie alone, hand to mouth, eyes closing",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "slow_pull_back"
+}

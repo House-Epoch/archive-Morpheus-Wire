@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_010_serena_car",
+  "name": "Serena's Car — Driveway",
+  "description": "Parked car in a dark driveway. Engine off. Dashboard casting faint green glow. The interior is a confessional — claustrophobic, intimate, suffocating silence.",
+  "atmosphere": "Heavy silence, dashboard green glow, two people trapped in a small space with a truth they can't share.",
+  "narrativePurpose": "Drew's confusion meets Serena's grief — the emotional fallout scene",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "Suffocating silence, grief, confusion"
+  },
+  "directions": {
+    "north": "Windshield looking at dark house",
+    "south": "Rear window, dark street",
+    "east": "Passenger side — Drew's reflection in dark glass",
+    "west": "Driver side — Serena at the wheel",
+    "exterior": null
+  }
+}

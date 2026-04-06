@@ -1,0 +1,33 @@
+{
+  "projectId": "sw_test005_molly_and_drew_2",
+  "projectName": "Molly and Drew Test 2",
+  "projectType": "story_upload",
+  "pipeline": "story_upload",
+  "projectSize": "auto",
+  "outputSize": "auto",
+  "mediaType": "3d_animation",
+  "aspectRatio": "16:9",
+  "stickinessLevel": 3,
+  "stickinessLabel": "Enhance",
+  "stickinessPermission": "Follow the original direction; you may add transitional scenes, flesh out environments, and apply full literary craft.",
+  "primarySourceFile": "story_seed.txt",
+  "sourceFiles": [
+    "story_seed.txt"
+  ],
+  "style": [
+    "cinematic",
+    "3d_animation"
+  ],
+  "genre": [
+    "romance",
+    "drama",
+    "slice_of_life"
+  ],
+  "mood": [
+    "warm",
+    "nostalgic",
+    "intimate"
+  ],
+  "extraDetails": "Screenplay format source. Small-town diner setting with ballet studio and night market locations. Focus on the chemistry between Molly and Drew. 3D animation style — Pixar-quality rendering with expressive character animation.",
+  "createdAt": "2026-04-05T00:00:00Z"
+}

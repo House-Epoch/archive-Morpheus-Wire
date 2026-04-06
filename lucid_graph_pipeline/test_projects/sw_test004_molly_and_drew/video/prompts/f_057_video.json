@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_057",
+  "scene_id": "scene_03",
+  "sequence_index": 57,
+  "prompt": "Cinematic indie film, handheld naturalism, 35mm film grain, shallow depth of field, motivated lighting, music_from_portable_speaker Background: driveway, house exterior, bright sky. Camera: static. Tyler waxes the Charger shirtless in blasting sunlight while Drew straddles his bike and buckles his helmet. Drew straddles_bike_buckles_helmet, expression showing determined_purpose (0.85), sitting. Tyler waxes_charger_shirtless_with_reverent_circular_strokes, expression showing reverent_focus (0.5), eyes at_car_paint Held breath. AUDIO: music_from_portable_speaker",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "Tyler waxes the Charger shirtless in blasting sunlight while Drew straddles his bike and buckles his helmet",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

@@ -1,0 +1,12 @@
+{
+  "propId": "prop_010_work_money",
+  "name": "Work Money Envelope",
+  "description": "An envelope with 'WORK MONEY' written in careful block letters. Contains Drew's savings — every shift, every smash burger.",
+  "narrativeSignificance": "Drew's savings converted to escape fund. The cash goes into the fanny pack.",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

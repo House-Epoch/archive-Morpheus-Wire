@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_050",
+  "scene_id": "scene_02",
+  "sequence_index": 50,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Katie pulls knees up on couch corner, soft private smile — whispers 'That is so sweet' to herself. Katie (early 20s, Caucasian, female, slim build, blonde long hair, light skin, wearing casual top, jeans) positioned at frame right pulls_knees_up_soft_smile_whispers, expression showing soft_private_delight (0.6), sitting, looking at cast_001_drew Blocking: Katie start: frame right, facing toward_brothers, sitting, looking at cast_001_drew. Held breath. AUDIO: Speaking: \"That is so sweet.\". Voice delivery: to herself, almost a whisper, quiet, almost whispered, sweet, intimate, medium-high, gentle tempo, whisper projection, close distance",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_050_gen.png",
+  "dialogue_line": "That is so sweet.",
+  "voice_delivery": "to herself, almost a whisper, quiet, almost whispered, sweet, intimate, medium-high, gentle tempo, whisper projection, close distance",
+  "voice_tempo": "gentle",
+  "action_summary": "Katie pulls knees up on couch corner, soft private smile — whispers 'That is so sweet' to herself",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "static"
+}

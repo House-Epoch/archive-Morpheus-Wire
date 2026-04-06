@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_118",
+  "scene_id": "scene_03",
+  "sequence_index": 118,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, customers_browsing_dresses_swishing Background: Shop entrance, bell above door, more racks. Bright bridal shop interior — racks of white dresses, mirrors, customers browsing. Dress bags swishing, customers touching fabric, door bell chiming. Camera: slow_pan. Bright busy bridal shop — soft music, dress bags swishing on racks, door bell chiming Held breath. AUDIO: customers_browsing_dresses_swishing, Soft music, fabric rustling, door bell, quiet conversation",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_118_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Bright busy bridal shop — soft music, dress bags swishing on racks, door bell chiming",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

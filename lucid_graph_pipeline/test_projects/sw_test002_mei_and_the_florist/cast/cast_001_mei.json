@@ -1,0 +1,39 @@
+{
+  "castId": "cast_001_mei",
+  "name": "Mei",
+  "physicalDescription": "A young Chinese woman in her early 20s, slender and graceful, with pale powdered skin, long black hair pinned high with jade combs. She carries herself with the poise of a courtesan — every gesture deliberate, every stillness intentional.",
+  "personality": "Calculating, yearning, brave — composed exterior masking terror and desire",
+  "role": "protagonist",
+  "arcSummary": "Caged jewel → free woman choosing love. Uses her training as weapon of liberation.",
+  "relationships": [
+    {
+      "target": "cast_002_lin",
+      "type": "love_interest",
+      "description": "Loves Lin from afar, has watched him tend flowers for months"
+    },
+    {
+      "target": "cast_003_min_zhu",
+      "type": "adversary",
+      "description": "Her opponent in the Go wager — she must outplay him to win freedom"
+    },
+    {
+      "target": "cast_004_chou",
+      "type": "authority",
+      "description": "Madame Chou owns her contract"
+    },
+    {
+      "target": "cast_005_lian",
+      "type": "confidante",
+      "description": "Her attendant and willing accomplice"
+    }
+  ],
+  "wardrobe": "Blue silk kimono with embroidered details, the fabric catching lantern light in shifting azure. Jade combs in her upswept hair. A silk ribbon binding the arrangement. Light powder along her collarbones.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 0,
+  "voiceNotes": "Quiet, deliberate, each word placed like a stone. Whispers that carry the weight of vows."
+}

@@ -1,0 +1,14 @@
+{
+  "frame_id": "f_012",
+  "scene_id": "scene_01",
+  "sequence_index": 12,
+  "prompt": "cinematic live-action, anamorphic lens, shallow depth of field, natural lighting Subtle atmospheric movement. Background: star-dusted void of space. Camera: slow_drift. The Magna Armada glides through the void — massive luminous cruisers with iridescent force-field hangars, smaller seed-ships darting between them in choreographed ballet Building tension.",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": null,
+  "dialogue_line": null,
+  "action_summary": "The Magna Armada glides through the void — massive luminous cruisers with iridescent force-field hangars, smaller seed-ships darting between them in choreographed ballet",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_drift"
+}

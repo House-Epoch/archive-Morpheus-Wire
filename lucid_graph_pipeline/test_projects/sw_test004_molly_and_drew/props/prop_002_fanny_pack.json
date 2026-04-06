@@ -1,0 +1,14 @@
+{
+  "propId": "prop_002_fanny_pack",
+  "name": "Drew's Fanny Pack",
+  "description": "Practical fanny pack strapped at Drew's waist. Holds quarters, then the ring capsule, then work money cash. Drew's signature accessory.",
+  "narrativeSignificance": "Drew's utility belt — stores his most important items. Through-line across all scenes.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

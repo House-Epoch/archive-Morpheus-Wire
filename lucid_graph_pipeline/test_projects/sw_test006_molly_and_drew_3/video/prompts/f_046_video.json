@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_046",
+  "scene_id": "scene_02",
+  "sequence_index": 46,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, settling_after_shock Camera: static. Tyler blinks, wipes mouth, scrambles upright steadying Katie — demands Drew slow down. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing casual t-shirt, jeans) positioned at frame center wipes_mouth_scrambles_upright_palms_up, expression showing confused_amused (0.6), sitting, looking at cast_001_drew. Katie (early 20s, Caucasian, female, slim build, blonde long hair, light skin, wearing casual top, jeans) positioned at frame right steadied_by_tyler_watching, expression showing startled_curious (0.5), sitting, looking at cast_001_drew Blocking: Tyler start: frame center, facing toward_drew, sitting, looking at cast_001_drew. Katie start: frame right, facing toward_drew, sitting, looking at cast_001_drew. Tyler end: frame center, standing, looking into distance. Building tension. AUDIO: Speaking: \"Whoa. Whoa. Whoa... Slow down! Time out! Say it slow.\". Voice delivery: scrambling to sit up, one hand steadying Katie, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, normal projection. Ambient audio: settling_after_shock",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_046_gen.png",
+  "dialogue_line": "Whoa. Whoa. Whoa... Slow down! Time out! Say it slow.",
+  "voice_delivery": "scrambling to sit up, one hand steadying Katie, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, normal projection",
+  "voice_tempo": "easy-going",
+  "action_summary": "Tyler blinks, wipes mouth, scrambles upright steadying Katie — demands Drew slow down",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

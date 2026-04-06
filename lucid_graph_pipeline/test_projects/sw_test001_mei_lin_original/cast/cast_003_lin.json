@@ -1,0 +1,23 @@
+{
+  "castId": "cast_003_lin",
+  "name": "Lin",
+  "physicalDescription": "A lean young man in his late twenties with the frame of someone who works with his hands and forgets to eat. Soil darkens his fingers to the second knuckle. His brow is soft, focused, tender.",
+  "personality": "Gentle, dedicated, unassuming",
+  "role": "supporting",
+  "arcSummary": "Unknowing stranger to man confronted by love. Goes from tending flowers in blissful ignorance to opening his door to find the world has changed.",
+  "relationships": [
+    {
+      "target": "cast_001_mei",
+      "type": "love_interest",
+      "description": "Does not know Mei exists until the letter. His tenderness with flowers is what made her fall in love."
+    }
+  ],
+  "wardrobe": "Plain cotton shirt stained with soil at the cuffs, leather apron over it during work hours. Simple, honest clothing of an artisan.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_03"
+  ],
+  "dialogueLineCount": 6,
+  "voiceNotes": "Reads the letter aloud — quiet, careful at first, voice growing warmer and more invested, catching on emotion, breaking on Mei's name. Speaks to his flowers in whispers."
+}
