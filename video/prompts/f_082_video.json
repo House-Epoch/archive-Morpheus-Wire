@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_082",
+  "scene_id": "scene_02",
+  "sequence_index": 82,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, julie_rising_stepping_forward Camera: tracking. Julie rises from couch voice gaining force — demands Greg really see Molly. Greg turns away but his window reflection shows cracks. Julie (50s, Caucasian, female, average build, brown medium hair, medium skin, wearing sleepwear, robe) positioned at frame center rises_from_couch_voice_gaining_force, expression showing fierce_maternal_force (0.85), looking at Greg. Greg (50s, Caucasian, male, average to stocky, dad build build, grey-brown short hair, medium skin, wearing pajama pants, t-shirt) positioned at frame left turns_away_hands_on_hips_facing_window, expression showing defensive_cracking (0.7), looking at window_reflection Blocking: Julie start: frame center, facing toward_greg, standing, looking at Greg. Greg start: frame left, facing away, standing, looking at window_reflection. Julie end: frame right, facing toward_greg, standing, looking at Greg. Greg end: frame left, facing toward_julie, standing, looking at Julie. Building tension. AUDIO: Speaking: \"When was the last time you sat down and really looked at her? Not your phone. Not your work. Her!!\". Voice delivery: rising from couch, voice gaining force, measured, builds force through clarity not volume, patient, direct, medium, deliberate tempo, loud projection. Ambient audio: julie_rising_stepping_forward",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_082_gen.png",
+  "dialogue_line": "When was the last time you sat down and really looked at her? Not your phone. Not your work. Her!!",
+  "voice_delivery": "rising from couch, voice gaining force, measured, builds force through clarity not volume, patient, direct, medium, deliberate tempo, loud projection",
+  "voice_tempo": "deliberate",
+  "action_summary": "Julie rises from couch voice gaining force — demands Greg really see Molly. Greg turns away but his window reflection shows cracks",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "tracking"
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "z3g12qs2fhrmy0cxc2bt77agtr",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, \u540c\u4e00\u573a\u666f\uff0c\u4fdd\u6301\u73af\u5883\u5149\u7ebf\u4e00\u81f4\u3002\u6e05\u6668\uff0cPart gym, part sanctuary. Bench press in one corner, weights racked unevenly. Power Rangers poster above headboard. Nightstand with phone. Closet with clothes. Morning light through blinds.\u3002Grey morning seeping in, personal space, determination\u3002Drew\u4f4d\u4e8e\u753b\u9762\u5de6\u4fa7\u6b63\u5728hurls_phone_at_wall\uff0c\u8868\u60c5frustration_erupting\uff0c\u76ee\u5149\u671d\u5411wall\u3002impact_dust\u3002morning_light_through_blinds\u7684\u67d4\u548c\u7684cool_grey\u5149\u4ece\u5de6\u4fa7\u7167\u5c04\u3002Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Wide group framing. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "Failed to generate image.",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T19:20:59.055078"
+}

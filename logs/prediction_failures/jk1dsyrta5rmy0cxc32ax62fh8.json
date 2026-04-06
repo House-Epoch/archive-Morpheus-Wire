@@ -1,0 +1,12 @@
+{
+  "prediction_id": "jk1dsyrta5rmy0cxc32ax62fh8",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Neighborhood Street: Suburban street with long afternoon shadows. Sprinklers ticking on corner lawns. Sidewalks, driveways, a dog on a porch.. Golden hour suburban warmth, sprinkler sounds, distant neighborhood noises. Mood: exuberant, intimate, tense, devastating. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:10:22.589960"
+}

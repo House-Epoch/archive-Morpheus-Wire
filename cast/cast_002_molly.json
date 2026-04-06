@@ -1,0 +1,71 @@
+{
+  "castId": "cast_002_molly",
+  "name": "Molly",
+  "physicalDescription": "Petite 27-year-old woman with brown hair, fair skin, graceful build. Features characteristic of Down syndrome â€” warm, expressive face.",
+  "personality": "Warm, dreamy, resilient",
+  "role": "protagonist",
+  "arcSummary": "Sheltered dancer -> woman claiming her own life",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "romance",
+      "detail": "Accepts proposal, deeply in love"
+    },
+    {
+      "target": "cast_003_greg",
+      "type": "kinship",
+      "detail": "Father-daughter, becomes conflicted"
+    },
+    {
+      "target": "cast_007_julie",
+      "type": "kinship",
+      "detail": "Mother-daughter, supportive"
+    }
+  ],
+  "wardrobe": "Ballet: leotard, leg warmers, hair in bun, ballet shoes. Work: modest professional dress/blouse, hair down.",
+  "firstAppearance": "scene_01",
+  "scenesPresent": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 31,
+  "voiceNotes": "Gentle, warm voice. Giggly when happy. Voice breaks with emotion when confronting her father. Professional warmth at work.",
+  "stateVariants": {
+    "ballet": {
+      "stateTag": "ballet",
+      "description": "Ballet leotard, leg warmers, hair in tight bun, ballet shoes, powder on hands",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_002_molly_ballet_ref.png",
+      "triggerFrame": "f_005"
+    },
+    "work": {
+      "stateTag": "work",
+      "description": "Modest professional dress or blouse, hair down or loosely styled, flats. Plastic ring on finger (after proposal).",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_002_molly_work_ref.png",
+      "triggerFrame": "f_012"
+    },
+    "home_evening": {
+      "stateTag": "home_evening",
+      "description": "Casual pajamas/loungewear, hair down, bare feet. Plastic ring on finger. Popcorn bowl.",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_002_molly_home_evening_ref.png",
+      "triggerFrame": "f_033"
+    },
+    "confrontation": {
+      "stateTag": "confrontation",
+      "description": "Same pajamas, tear-streaked face, swollen eyes, pale, shaking. Ring removed (thrown at Greg).",
+      "derivedFrom": "home_evening",
+      "imagePath": "cast/composites/cast_002_molly_confrontation_ref.png",
+      "triggerFrame": "f_058"
+    },
+    "work_escape": {
+      "stateTag": "work_escape",
+      "description": "Professional bridal shop attire (same as work). Adds backpack slung over one shoulder, wedding dress draped over arm on hanger.",
+      "derivedFrom": "work",
+      "imagePath": "cast/composites/cast_002_molly_work_escape_ref.png",
+      "triggerFrame": "f_075"
+    }
+  }
+}

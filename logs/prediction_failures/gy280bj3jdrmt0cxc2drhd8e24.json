@@ -1,0 +1,12 @@
+{
+  "prediction_id": "gy280bj3jdrmt0cxc2drhd8e24",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, \u591c\u8272\u6df1\u6c89\uff0cBustling drive-in restaurant exterior. Cherry-red neon sign towers above. Picnic tables, families with milkshakes and fries. Asphalt parking lot baking in the sun.\u3002Warm sunlight, cheerful bustle, sizzle and clatter from within\u3002sign_flickering_off\u3002dying_neon_ambient_night\u7684\u67d4\u548c\u7684cool_blue_night\u5149\u73af\u5883\u5149\u5747\u5300\u7167\u5c04\u3002Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Detail shot, tight on texture. \u91d1\u5c5e\u6c27\u5316\u75d5\u8ff9\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T19:25:45.911727"
+}

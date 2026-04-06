@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_066",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。夜色深沉，Pastel walls, stuffed animal collection on shelf, fairy lights along headboard. Princess tent in corner. Second-story window overlooking backyard. TV for movie watching.。Warm fairy lights, soft colors, intimate and personal。Drew位于画面左侧正在hands_on_knees_earnest_then_counting_fingers，表情earnest_strategic，目光朝向Molly。Molly位于画面右侧正在thinks_brightens_squeezes_his_hand，表情warm_curious，目光朝向Drew。gentle_shadows。flashlight的柔和的warm_flashlight_golden光从左侧照射。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_casual_ref.png",
+    "cast/composites/cast_002_molly_home_evening_ref.png",
+    "locations/primary/loc_008_molly_room.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_066_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

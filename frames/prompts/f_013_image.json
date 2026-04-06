@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_013",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。午后斜阳，Sunlit dance studio with tall windows. Hardwood floors glowing warm. Full-wall mirrors doubling the room into infinity. Barre along one wall. Powder motes drifting in light beams.。Soft piano score, powder motes like slow snow, warm sunlight through tall windows。Molly位于画面中央身穿ballet leotard，leg warmers，ballet shoes，发型tight_bun正在pliÃ©_to_pirouette_determination_melts_to_radiance，表情determination_melting_to_radiance，目光望向远方。空气中powder_motes在光线中漂浮。tall_windows的柔和的warm_golden光从右侧照射。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. 木纹裂缝，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_002_molly_ballet_ref.png",
+    "locations/primary/loc_003_ballet_studio.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_013_gen.png",
+  "formula_tag": "F01",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

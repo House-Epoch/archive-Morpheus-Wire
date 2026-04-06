@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_010_greg_julie_bedroom",
+  "name": "Greg & Julie's Bedroom",
+  "description": "Master bedroom in muted darkness. Laptop glow on Greg's lap. Julie curled asleep beside him. Pillows, bedcovers, nightstand with lamp.",
+  "atmosphere": "Laptop screen glow, sleeping wife, quiet domestic night",
+  "narrativePurpose": "Greg's vigilance point â€” hears disturbances, leads to discovery",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "quiet routine, then suspicion building"
+  },
+  "directions": {
+    "north": "Door to hallway/stairs",
+    "south": null,
+    "east": "Window, curtains drawn",
+    "west": "Closet",
+    "exterior": null
+  }
+}

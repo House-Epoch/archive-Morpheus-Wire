@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_154",
+  "scene_id": "scene_03",
+  "sequence_index": 154,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, pine_air_freshener_swaying Camera: static. Drew slides into Charger, grips steering wheel, adjusts mirror — finds key already in ignition. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt unbuttoned, undershirt) positioned at frame center slides_in_grips_wheel_adjusts_mirror, expression showing nervous_resolve (0.7), sitting, looking at rearview_mirror Blocking: Drew start: frame center, facing away, sitting, looking at rearview_mirror. Drew end: frame center, facing toward_camera, sitting, looking at ignition. Building tension. AUDIO: pine_air_freshener_swaying",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_154_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew slides into Charger, grips steering wheel, adjusts mirror — finds key already in ignition",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

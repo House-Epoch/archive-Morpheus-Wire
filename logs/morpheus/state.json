@@ -1,0 +1,36 @@
+{
+  "status": "complete",
+  "graph_stats": {
+    "cast": 9,
+    "locations": 17,
+    "props": 11,
+    "scenes": 3,
+    "frames": 175,
+    "dialogue_lines": 134,
+    "edges": 183,
+    "cast_frame_states": 218,
+    "prop_frame_states": 0
+  },
+  "prompts_assembled": {
+    "image_prompts": 175,
+    "video_prompts": 175,
+    "composite_prompts": 9,
+    "location_prompts": 17,
+    "prop_prompts": 11,
+    "storyboard_prompts": 3
+  },
+  "frame_breakdown": {
+    "scene_01": 38,
+    "scene_02": 57,
+    "scene_03": 80
+  },
+  "continuity_conflicts_found": 190,
+  "continuity_conflicts_resolved": 187,
+  "continuity_conflicts_remaining": 3,
+  "remaining_notes": [
+    "f_031: bouquet prop transfer cosmetic warning (Drew hands to Molly)",
+    "f_121: Sales Lady cast_present scope warning (brief cameo in Scene 3)",
+    "f_161: Serena cast_present scope warning (off-screen voice in Scene 3)"
+  ],
+  "completedAt": "2026-04-05T18:30:00Z"
+}

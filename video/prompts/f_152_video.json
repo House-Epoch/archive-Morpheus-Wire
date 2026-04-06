@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_152",
+  "scene_id": "scene_03",
+  "sequence_index": 152,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, distant_bird_call. clear falling Background: Empty street, pre-dawn sky. Empty suburban street in pre-dawn blue, covered car in driveway. Stillness, distant bird. Camera: static. Pre-dawn establishing shot — covered Charger in empty driveway like a sleeping animal, chrome peeking at edges Held breath. AUDIO: clear, distant_bird_call, Dead quiet, one bird calling, distant",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_152_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Pre-dawn establishing shot — covered Charger in empty driveway like a sleeping animal, chrome peeking at edges",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "static"
+}

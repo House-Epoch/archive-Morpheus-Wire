@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_101",
+  "scene_id": "scene_03",
+  "sequence_index": 101,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, tense_silence Camera: static. Drew redials — spinning circle, ringtone cycling, voicemail. Jaw clenches, hand tightens on phone. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center redials_gets_voicemail_jaw_clenches, expression showing growing_dread (0.7), sitting, looking at phone Blocking: Drew start: frame center, facing three_quarter, sitting, looking at phone. Drew end: frame left, facing profile_right, sitting, looking at wall. Release, exhale. AUDIO: tense_silence",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_101_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew redials — spinning circle, ringtone cycling, voicemail. Jaw clenches, hand tightens on phone",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

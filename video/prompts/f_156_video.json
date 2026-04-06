@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_156",
+  "scene_id": "scene_03",
+  "sequence_index": 156,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Rearview mirror shot — Drew with sunglasses up, Hawaiian collar popped, jaw set like a man on a mission. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt collar popped, undershirt) positioned at frame center reflected_in_rearview_jaw_set, expression showing steely_determination (0.9), sitting, looking at rearview_mirror Blocking: Drew start: frame center, facing toward_camera, sitting, looking at rearview_mirror. Drew end: frame center, facing toward_camera, sitting, looking at rearview_mirror. The moment everything changes.",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_156_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Rearview mirror shot — Drew with sunglasses up, Hawaiian collar popped, jaw set like a man on a mission",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "static"
+}

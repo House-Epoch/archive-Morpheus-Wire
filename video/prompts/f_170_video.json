@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_170",
+  "scene_id": "scene_03",
+  "sequence_index": 170,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Drew claps, Molly pumps fist, Drew breaks into full Elvis hip swivel — 'Vegas, Baby!!!' at maximum volume. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt buttoned, undershirt) positioned at frame center elvis_hip_swivel_vegas_baby, expression showing explosive_joy (1.0), looking at sky. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame right pumps_fist_cheering, expression showing jubilant (1.0), looking at Drew Blocking: Drew start: frame center, facing toward_camera, standing, looking at sky. Molly start: frame right, facing toward_camera, standing, looking at Drew. Drew end: frame center, facing away, standing, looking at prop_008_wedding_dress. The moment everything changes. AUDIO: Speaking: \"Alright! You ready to Rock 'n Roll, my Lady?! Rock 'n Roll! Vegas, Baby!!!\". Voice delivery: clapping once, bouncing, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, medium distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_170_gen.png",
+  "dialogue_line": "Alright! You ready to Rock 'n Roll, my Lady?! Rock 'n Roll! Vegas, Baby!!!",
+  "voice_delivery": "clapping once, bouncing, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, shouting projection, medium distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew claps, Molly pumps fist, Drew breaks into full Elvis hip swivel — 'Vegas, Baby!!!' at maximum volume",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "static"
+}

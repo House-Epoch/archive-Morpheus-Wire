@@ -1,0 +1,12 @@
+{
+  "prediction_id": "3md16zqh2srmt0cxc2d87dgrzm",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, \u6b63\u5348\u9633\u5149\uff0cBridal shop exterior and parking lot. Glass door, bright sunlight. Side door for staff. Parking spaces with a gleaming black Dodge Charger.\u3002Full sun, heat shimmer on asphalt, chrome reflections\u3002Drew\u4f4d\u4e8e\u753b\u9762\u4e2d\u592e\u6b63\u5728leans_against_car_posing_toothpick\uff0c\u8868\u60c5confident_swagger\uff0c\u76ee\u5149\u671d\u5411shop_door\u3002\u524d\u666f\uff1aTyler's Dodge Charger\u3002\u4e2d\u666f\uff1aDrew leaning against driver door\u3002\u8fdc\u666f\uff1aBridal shop exterior, parked cars, blazing sun\u3002heat_shimmer_on_asphalt\u3002\u80cc\u666f\uff1aBridal shop parking lot, blazing sun, Charger gleaming center frame\u3002foreground: Charger\u3002midground: Drew posing\u3002full_sun\u7684\u5f3a\u70c8\u7684warm_golden\u5149\u4ece\u5934\u9876\u7167\u5c04\uff0cshort_hard_shadows\u3002Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T19:25:24.816042"
+}

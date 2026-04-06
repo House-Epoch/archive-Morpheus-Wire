@@ -1,0 +1,12 @@
+{
+  "prediction_id": "h7s9bhgtbnrmw0cxc32rj7zdb0",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Drew's House \u00e2\u20ac\u201d Kitchen: Small clean kitchen. Magnets on fridge, chore chart on wall. Coffee pot, toaster. Key rack by door.. Bright morning, domestic routine. Mood: frustrated, determined, secretive, triumphant, cinematic. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:11:27.983053"
+}

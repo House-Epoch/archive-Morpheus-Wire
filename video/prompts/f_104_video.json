@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_104",
+  "scene_id": "scene_03",
+  "sequence_index": 104,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, profound_silence Background: Drew's face, resolving into sharp focus. Camera: slow_push_in. Slow deliberate push-in past weight rack and poster into Drew's face — thought visibly forming behind his eyes. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center sits_still_idea_forming_behind_eyes, expression showing dawning_resolve (0.7), sitting, looking at internal Blocking: Drew start: frame center, facing toward_camera, sitting, looking at internal. Drew end: frame center, facing toward_camera, sitting, looking at camera. Building tension. AUDIO: profound_silence",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_104_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Slow deliberate push-in past weight rack and poster into Drew's face — thought visibly forming behind his eyes",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "slow_push_in"
+}

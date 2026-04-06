@@ -1,0 +1,12 @@
+{
+  "frame_id": "f_163",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。清晨，Suburban driveway. Tyler's Dodge Charger under fitted cover. Trash can at curb. Side door to house. Morning light.。Pre-dawn blue silence -> morning sunlight。Tyler位于画面中央正在coffee_lowers_mouth_opens_whispers_no，表情stunned_disbelief，目光朝向empty_driveway。morning_sun的强烈的warm_morning光从头顶照射。Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Tight MCU, shallow DOF. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_004_tyler_work_morning_ref.png",
+    "locations/primary/loc_015_drew_driveway.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_163_gen.png",
+  "formula_tag": "F04",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

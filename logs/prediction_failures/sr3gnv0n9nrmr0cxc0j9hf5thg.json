@@ -1,0 +1,12 @@
+{
+  "prediction_id": "sr3gnv0n9nrmr0cxc0j9hf5thg",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u6b63\u5348\u9633\u5149\uff0cFull sun. Asphalt parking lot in front of the bridal shop. Tyler's Dodge Charger gleaming like a showroom model. The kind of light that makes everything look like a movie.\u3002Triumphant, cinematic, sun-drenched. This is the movie moment \u2014 the hero picks up the girl.\u3002Drew\u8eab\u7a7fhawaiian_shirt\uff0cjeans\uff0cfanny_pack\uff0caviator_sunglasses\u6b63\u5728driving_into_distance\uff0c\u8868\u60c5unbridled_joy\u3002Molly\u8eab\u7a7fsoft_blouse\uff0cskirt\u6b63\u5728riding_beside_drew_into_distance\uff0c\u8868\u60c5exhilarated_freedom\u3002\u524d\u666f\uff1atire_smoke_marks_on_asphalt\u3002\u4e2d\u666f\uff1aCharger shrinking down the road\u3002\u8fdc\u666f\uff1aOpen road, huge blue sky, horizon line\u3002\u7a7a\u6c14\u4e2dtire_smoke_dissipating\u5728\u5149\u7ebf\u4e2d\u6f02\u6d6e\u3002car_shrinking_into_distance\u3002\u80cc\u666f\uff1aOpen road stretching to horizon, huge blue sky, freedom\u3002midday_sun_full\u7684\u5f3a\u70c8\u7684warm_golden\u5149\u4ece\u5934\u9876\u7167\u5c04\uff0ctiny_shadow_under_car\u3002Camera: ARRI Alexa, Cooke S4 16mm T8.0, Kodak 5207 250D. Dramatic emphasis. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T17:15:35.370703"
+}

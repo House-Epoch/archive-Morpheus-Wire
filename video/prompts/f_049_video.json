@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_049",
+  "scene_id": "scene_02",
+  "sequence_index": 49,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, energy_of_celebration Camera: handheld. Tyler's face transforms to delight, launches off couch — brothers collide in crushing bro hug, Drew lifting Tyler, back-slapping. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center left collides_bro_hug_lifts_tyler, expression showing overwhelming_joy (1.0), looking at Tyler. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing casual t-shirt, jeans) positioned at frame center right launches_off_couch_bro_hug_slaps_back, expression showing pure_delight (0.9), looking at Drew Blocking: Drew start: frame center left, facing toward_tyler, standing, looking at Tyler. Tyler start: frame center right, facing toward_drew, standing, looking at Drew. The moment everything changes. AUDIO: Speaking: \"Dude. For real?!! Haha! Bring it in!\". Voice delivery: grinning, opening arms for hug, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, loud projection. Ambient audio: energy_of_celebration",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_049_gen.png",
+  "dialogue_line": "Dude. For real?!! Haha! Bring it in!",
+  "voice_delivery": "grinning, opening arms for hug, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, loud projection",
+  "voice_tempo": "easy-going",
+  "action_summary": "Tyler's face transforms to delight, launches off couch — brothers collide in crushing bro hug, Drew lifting Tyler, back-slapping",
+  "formula_tag": "F01",
+  "shot_type": "Medium close-up",
+  "camera_motion": "handheld"
+}

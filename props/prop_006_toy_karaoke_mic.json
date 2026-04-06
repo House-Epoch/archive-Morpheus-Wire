@@ -1,0 +1,12 @@
+{
+  "propId": "prop_006_toy_karaoke_mic",
+  "name": "Toy Karaoke Microphone",
+  "description": "Toy microphone that plays music. Drew grips it like a real mic, performs Elvis.",
+  "narrativeSignificance": "The vehicle for Drew's Elvis performance â€” pure joy before the bust",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

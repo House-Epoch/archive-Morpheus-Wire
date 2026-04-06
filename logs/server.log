@@ -1,0 +1,162 @@
+INFO:     Started server process [35516]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+[2026-04-05T20:08:09.988554] [ManifestReconciler] Loaded manifest v9
+[2026-04-05T20:08:09.990565] [ManifestReconciler] Watching C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\dispatch\manifest_queue
+[2026-04-05T20:08:09.991566] [Sentinel] Watching C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\video\clips
+[2026-04-05T20:08:09.991566] [Sentinel] Watching C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\frames\composed
+[2026-04-05T20:08:09.991566] [Sentinel] Watching C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\audio\dialogue
+[2026-04-05T20:08:09.992583] [Sentinel] Watching C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\dispatch\flags
+[2026-04-05T20:08:09.992583] [Sentinel] Auto-tag watching: C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\cast\composites
+[2026-04-05T20:08:09.992583] [Sentinel] Auto-tag watching: C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\locations\primary
+[2026-04-05T20:08:09.992583] [Sentinel] Auto-tag watching: C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\props\generated
+[2026-04-05T20:08:09.992583] [Sentinel] Auto-tag watching: C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\assets\active\mood
+[2026-04-05T20:08:09.996566] [Engine] ScreenWire AI engine started — project: C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3
+[2026-04-05T20:08:09.996566] [ManifestReconciler] Writer loop started
+INFO:     127.0.0.1:56071 - "GET /health HTTP/1.1" 200 OK
+[2026-04-05T20:08:47.230987] [Download] Saved C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\cast\composites\cast_001_drew_ref.png
+[2026-04-05T20:08:47.235010] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2713' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56083 - "POST /internal/generate-frame HTTP/1.1" 200 OK
+[2026-04-05T20:09:16.964442] [VideoGateway] Prediction j4h1q7gtfxrmr0cxc31r1s3s18: failed
+[2026-04-05T20:09:16.966455] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:09:16.969517] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56091 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:09:16.970527] [VideoGateway] Prediction 0wgebb8tdxrmr0cxc31rp682q4: failed
+[2026-04-05T20:09:16.971516] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:09:16.974478] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56086 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:09:16.975503] [VideoGateway] Prediction aa5v58gtdsrmw0cxc31tm5rfdw: failed
+[2026-04-05T20:09:16.976559] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:09:16.979507] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56084 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:09:16.987454] [VideoGateway] Prediction 8h9rx6gtexrmt0cxc31vmrmy1m: failed
+[2026-04-05T20:09:16.989030] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:09:16.992118] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56088 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:09:16.994081] [VideoGateway] Prediction nx0smw0thhrmt0cxc31vv2cfpw: failed
+[2026-04-05T20:09:16.995132] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:09:16.998181] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56089 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:09:16.999088] [VideoGateway] Prediction 3ae2fv0tfhrmr0cxc31szry0pc: failed
+[2026-04-05T20:09:17.000185] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:09:17.003170] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56085 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:09:17.006089] [VideoGateway] Prediction mghs7q0tg1rmt0cxc31v018q98: failed
+[2026-04-05T20:09:17.007142] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:09:17.010716] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56087 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:09:17.011673] [VideoGateway] Prediction 9awz518tdxrmr0cxc31s34txn8: failed
+[2026-04-05T20:09:17.012745] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:09:17.015397] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56090 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:09:43.049279] [Download] Saved C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\locations\primary\loc_007_drew_house_living.png
+[2026-04-05T20:09:43.052313] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2713' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56159 - "POST /internal/generate-frame HTTP/1.1" 200 OK
+[2026-04-05T20:10:22.586963] [VideoGateway] Prediction 2fz6d30tfhrmy0cxc32bymfb3m: failed
+[2026-04-05T20:10:22.587955] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:10:22.588999] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56161 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:10:22.589960] [VideoGateway] Prediction jk1dsyrta5rmy0cxc32ax62fh8: failed
+[2026-04-05T20:10:22.591044] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:10:22.592953] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56160 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:10:22.594954] [VideoGateway] Prediction 0w6qxmrtgsrmw0cxc32avx8v5g: failed
+[2026-04-05T20:10:22.595978] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:10:22.597969] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56154 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:10:22.618086] [VideoGateway] Prediction 6jvdxagtadrmy0cxc32bxnbjyw: failed
+[2026-04-05T20:10:22.618086] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:10:22.620082] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56158 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:10:22.626612] [VideoGateway] Prediction 2z0dg7rt8srmy0cxc32864q474: failed
+[2026-04-05T20:10:22.627646] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:10:22.629642] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56152 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:10:22.632626] [VideoGateway] Prediction dqnb0fgtadrmw0cxc32byk4fnr: failed
+[2026-04-05T20:10:22.632626] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:10:22.634644] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56157 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:10:22.635626] [VideoGateway] Prediction 7snr3z0tbxrmy0cxc329t0b3tg: failed
+[2026-04-05T20:10:22.635626] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:10:22.638629] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56155 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:10:22.639629] [VideoGateway] Prediction natww78t95rmt0cxc32bkj2rr0: failed
+[2026-04-05T20:10:22.640668] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:10:22.642642] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56153 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:10:22.642642] [VideoGateway] Prediction 2tbjtjgt8nrmt0cxc329dnsxy4: failed
+[2026-04-05T20:10:22.643627] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:10:22.645646] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56156 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:11:27.963408] [VideoGateway] Prediction 9p00gngt6srmy0cxc32t8nxc74: failed
+[2026-04-05T20:11:27.963408] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:11:27.966053] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56153 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:11:27.968066] [VideoGateway] Prediction c9t5v80t65rmt0cxc32vfj5vyc: failed
+[2026-04-05T20:11:27.969046] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:11:27.971058] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56157 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:11:27.973120] [VideoGateway] Prediction 5r8m7krt8hrmr0cxc32spdnh0m: failed
+[2026-04-05T20:11:27.973120] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:11:27.975049] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56160 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:11:27.976097] [VideoGateway] Prediction tdyh570t79rmy0cxc32rs83gx8: failed
+[2026-04-05T20:11:27.976097] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:11:27.978490] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56154 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:11:27.979056] [VideoGateway] Prediction hzqq83gt7hrmr0cxc32rdtcja8: failed
+[2026-04-05T20:11:27.980055] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:11:27.981077] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56156 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:11:27.983053] [VideoGateway] Prediction h7s9bhgtbnrmw0cxc32rj7zdb0: failed
+[2026-04-05T20:11:27.983053] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:11:27.986053] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56155 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:11:27.987052] [VideoGateway] Prediction 3mry850t7drmw0cxc32tk4ths4: failed
+[2026-04-05T20:11:27.987052] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:11:27.989616] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56152 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:12:00.704392] [Download] Saved C:\Users\thriv\Documents\screenwire-backend\lucid_graph_pipeline\test_projects\sw_test006_molly_and_drew_3\props\generated\prop_006_toy_karaoke_mic.png
+[2026-04-05T20:12:00.706401] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2713' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56262 - "POST /internal/generate-frame HTTP/1.1" 200 OK
+[2026-04-05T20:12:33.586814] [VideoGateway] Prediction kzv5sy0st9rmt0cxc33995xrnr: failed
+[2026-04-05T20:12:33.587829] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:12:33.589809] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56266 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:12:33.591809] [VideoGateway] Prediction 8zpk95rssxrmw0cxc33b4reb20: failed
+[2026-04-05T20:12:33.592832] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:12:33.594811] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56264 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:12:33.595810] [VideoGateway] Prediction tmyc2mrswhrmw0cxc339cbxr5c: failed
+[2026-04-05T20:12:33.595810] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:12:33.598824] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56267 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:12:33.598824] [VideoGateway] Prediction 7nbjkjrsy1rmw0cxc339m61twc: failed
+[2026-04-05T20:12:33.599828] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:12:33.601364] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56263 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:12:33.602357] [VideoGateway] Prediction fkjrpyrst1rmt0cxc338npjng4: failed
+[2026-04-05T20:12:33.603376] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:12:33.605373] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56261 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:12:33.606357] [VideoGateway] Prediction jvbnw9gsssrmw0cxc33a0y9m2w: failed
+[2026-04-05T20:12:33.607356] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:12:33.609374] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56265 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:12:33.611359] [VideoGateway] Prediction kfxp290sy1rmr0cxc339wk4xam: failed
+[2026-04-05T20:12:33.612356] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:12:33.614901] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56268 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:12:33.614901] [VideoGateway] Prediction whmyh98ss1rmy0cxc33bagmvdm: failed
+[2026-04-05T20:12:33.615915] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:12:33.617931] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56259 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:12:33.618915] [VideoGateway] Prediction x73m2h0sv5rmy0cxc33ah23h6r: failed
+[2026-04-05T20:12:33.618915] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:12:33.621930] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56260 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway
+[2026-04-05T20:13:38.997674] [VideoGateway] Prediction 9h9pmj8s29rmt0cxc33s2efxzm: failed
+[2026-04-05T20:13:38.997674] [PredictionError] Failed to write failure report: 'charmap' codec can't encode character '\u2192' in position 59: character maps to <undefined>
+[2026-04-05T20:13:39.001239] [CompositionLedger] Failed to write ledger: 'charmap' codec can't encode character '\u2717' in position 49: character maps to <undefined>
+INFO:     127.0.0.1:56259 - "POST /internal/generate-frame HTTP/1.1" 502 Bad Gateway

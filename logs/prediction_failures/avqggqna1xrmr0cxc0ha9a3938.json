@@ -1,0 +1,12 @@
+{
+  "prediction_id": "avqggqna1xrmr0cxc0ha9a3938",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u6b63\u5348\u9633\u5149\uff0cMidnight-blue muscle car interior. Leather seats, chrome-trimmed dashboard, powerful engine vibration. The steering wheel feels like possibility.\u3002Powerful, intimate, the cockpit of their escape. Engine roar fills the space.\u3002Drew\u8eab\u7a7fhawaiian_shirt\uff0cjeans\uff0cfanny_pack\uff0caviator_sunglasses\u6b63\u5728grabs_gear_shift_engine_roars\uff0c\u8868\u60c5fierce_joy\u3002Molly\u8eab\u7a7fsoft_blouse\uff0cskirt\u6b63\u5728looks_at_drew_shared_courage\uff0c\u8868\u60c5brave_excitement\u3002\u524d\u666f\uff1ahand_on_gear_shift\u3002\u80cc\u666f\uff1aCharger interior, dashboard, sunlight through windshield\u3002sun_through_windshield\u7684\u5f3a\u70c8\u7684warm_golden\u5149\u4ece\u5de6\u4fa7\u7167\u5c04\u3002Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Character-object interaction. \u76ae\u9769\u4f7f\u7528\u75d5\u8ff9\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T17:14:01.784907"
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "9dbafjfjj5rmy0cxc1majd4g9r",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Detailed product-shot style image of Drew's Bike. Drew's bicycle with helmet. His transportation until he steals the car.. Centered composition, clean presentation, slight dramatic lighting.",
+  "error": "Service is currently unavailable due to high demand. Please try again later. (E003) (1cah9wlWR9)",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "E003",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:29:53.550965"
+}

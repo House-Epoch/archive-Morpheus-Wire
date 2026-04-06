@@ -1,0 +1,12 @@
+{
+  "prediction_id": "caz2p7er0drmr0cxc2brc4vdxm",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, \u540c\u4e00\u573a\u666f\uff0c\u4fdd\u6301\u73af\u5883\u5149\u7ebf\u4e00\u81f4\u3002\u5348\u540e\u659c\u9633\uff0cSunlit dance studio with tall windows. Hardwood floors glowing warm. Full-wall mirrors doubling the room into infinity. Barre along one wall. Powder motes drifting in light beams.\u3002Soft piano score, powder motes like slow snow, warm sunlight through tall windows\u3002Molly\u4f4d\u4e8e\u753b\u9762\u4e2d\u592e\u8eab\u7a7fballet leotard\uff0cleg warmers\uff0cballet shoes\uff0c\u53d1\u578btight_bun\u6b63\u5728pli\u00e9_to_pirouette_determination_melts_to_radiance\uff0c\u8868\u60c5determination_melting_to_radiance\uff0c\u76ee\u5149\u671b\u5411\u8fdc\u65b9\u3002\u7a7a\u6c14\u4e2dpowder_motes\u5728\u5149\u7ebf\u4e2d\u6f02\u6d6e\u3002tall_windows\u7684\u67d4\u548c\u7684warm_golden\u5149\u4ece\u53f3\u4fa7\u7167\u5c04\u3002Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Character portrait, emotional lighting. \u6728\u7eb9\u88c2\u7f1d\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T19:22:01.772666"
+}

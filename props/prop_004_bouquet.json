@@ -1,0 +1,13 @@
+{
+  "propId": "prop_004_bouquet",
+  "name": "Bouquet of Flowers",
+  "description": "Slightly wild bouquet â€” grocery-store daisies and something purple. Bought by Drew for Molly.",
+  "narrativeSignificance": "Drew's romantic gesture alongside the proposal",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly"
+  ]
+}

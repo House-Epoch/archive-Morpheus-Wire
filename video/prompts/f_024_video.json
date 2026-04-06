@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_024",
+  "scene_id": "scene_01",
+  "sequence_index": 24,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, fabric_swaying_slightly Background: Three-panel mirror, door with bell. Camera: slow_pan. Wide establishing shot of bridal shop â€” white gowns, lace veils, jewelry cases catching light, door bell chiming Resolution settling. AUDIO: fabric_swaying_slightly",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_024_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Wide establishing shot of bridal shop â€” white gowns, lace veils, jewelry cases catching light, door bell chiming",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

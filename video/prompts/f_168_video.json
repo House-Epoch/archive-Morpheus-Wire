@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_168",
+  "scene_id": "scene_03",
+  "sequence_index": 168,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: handheld. Molly bounces with joy — 'Hi, baby!' Drew fires back finger guns — 'Hi, angel!'. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame left bouncing_beaming_hi_baby, expression showing exuberant_joy (1.0), looking at Drew. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt buttoned, undershirt) positioned at frame right finger_guns_grinning, expression showing charming_swagger (0.9), looking at Molly Blocking: Molly start: frame left, facing profile_right, standing, looking at Drew. Drew start: frame right, facing profile_left, standing, looking at Molly. Molly end: frame right, facing toward_camera, standing, looking at Drew. Drew end: frame center, facing toward_camera, standing, looking at Molly. The moment everything changes. AUDIO: Speaking: \"Hi, baby! Hi, angel!\". Voice delivery: beaming, practically bouncing, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, normal projection",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_168_gen.png",
+  "dialogue_line": "Hi, baby! Hi, angel!",
+  "voice_delivery": "beaming, practically bouncing, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, normal projection",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Molly bounces with joy — 'Hi, baby!' Drew fires back finger guns — 'Hi, angel!'",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "handheld"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_053",
+  "scene_id": "scene_02",
+  "sequence_index": 53,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: push_in. Serena forces a thin smile that flickers — voice strained, then careful measured question about Molly's parents. Serena (40s-50s, Caucasian, female, average build, brown with grey streaks medium hair, medium skin, wearing nurse scrubs (wrinkled), hair in damp towel) positioned at frame center forces_smile_voice_thin_asks_about_parents, expression showing strained_worry_hidden (0.7), looking at cast_001_drew Blocking: Serena start: frame center, facing toward_drew, standing, looking at cast_001_drew. Release, exhale. AUDIO: Speaking: \"Wow, Drew. I don't know what to say? I mean... Do Molly's parents know about this?\". Voice delivery: forcing a smile, voice thin, measured, each word deliberate, breaks under pressure, weary, careful, medium-low, slow, weighted tempo, quiet projection, close distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_053_gen.png",
+  "dialogue_line": "Wow, Drew. I don't know what to say? I mean... Do Molly's parents know about this?",
+  "voice_delivery": "forcing a smile, voice thin, measured, each word deliberate, breaks under pressure, weary, careful, medium-low, slow, weighted tempo, quiet projection, close distance",
+  "voice_tempo": "slow, weighted",
+  "action_summary": "Serena forces a thin smile that flickers — voice strained, then careful measured question about Molly's parents",
+  "formula_tag": "F09",
+  "shot_type": "Medium",
+  "camera_motion": "push_in"
+}

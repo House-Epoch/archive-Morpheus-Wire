@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_031",
+  "scene_id": "scene_01",
+  "sequence_index": 31,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: static. Drew delivers compliment with dead seriousness, Molly giggles and ducks her head, then peeks up with a teasing comeback. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing clean work shirt, jeans) positioned at frame left steps_closer_delivers_compliment, expression showing sincere_adoration (0.9), looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame right giggles_ducks_head_peeks_up_teasing, expression showing flattered_playful (0.8), looking at Drew Blocking: Drew start: frame left, facing toward_molly, standing, looking at Molly. Molly start: frame right, facing toward_drew, standing, looking at Drew. Drew end: frame center, facing three_quarter, standing, looking at Molly. Building tension. AUDIO: Speaking: \"Oh, Drew... they're perfect! Just like you, Molly. The most perfect girl in the whole wide world. You're not too bad lookin' yourself, you know.\". Voice delivery: lifting face, beaming, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, normal projection, intimate distance",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_031_gen.png",
+  "dialogue_line": "Oh, Drew... they're perfect! Just like you, Molly. The most perfect girl in the whole wide world. You're not too bad lookin' yourself, you know.",
+  "voice_delivery": "lifting face, beaming, earnest, sometimes halting, genuine warmth, warm, genuine, medium, moderate, slows when emotional tempo, normal projection, intimate distance",
+  "voice_tempo": "moderate, slows when emotional",
+  "action_summary": "Drew delivers compliment with dead seriousness, Molly giggles and ducks her head, then peeks up with a teasing comeback",
+  "formula_tag": "F02",
+  "shot_type": "Medium two-shot",
+  "camera_motion": "static"
+}

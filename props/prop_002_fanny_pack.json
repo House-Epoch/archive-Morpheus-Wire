@@ -1,0 +1,14 @@
+{
+  "propId": "prop_002_fanny_pack",
+  "name": "Drew's Fanny Pack",
+  "description": "Well-worn fanny pack strapped to Drew's hip. Contains quarters, then the ring, then cash for the escape.",
+  "narrativeSignificance": "Drew's constant companion â€” tracks his journey. Holds quarters (hope), ring (love), cash (escape).",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02",
+    "scene_03"
+  ],
+  "associatedCast": [
+    "cast_001_drew"
+  ]
+}

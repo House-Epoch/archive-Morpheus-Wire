@@ -1,0 +1,12 @@
+{
+  "prediction_id": "hfm7021bv5rmt0cxbzwb2rks60",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u591c\u8272\u6df1\u6c89\uff0cBlue moonlight washes the backyard in silver and shadow. Second-story window visible above. A shed near the fence with a ladder leaning against it. Garden, grass, the quiet geometry of a suburban backyard at night.\u3002Romantic, moonlit, Romeo-and-Juliet staging. Silver light and dark shadows.\u3002Drew\u6b63\u5728holds_sandwich_like_offering_hand_on_heart\uff0c\u8868\u60c5earnest_romantic\u3002\u80cc\u666f\uff1aHouse wall behind, night sky, stars\u3002moonlight\u7684\u67d4\u548c\u7684cool_blue\u5149\u4ece\u5934\u9876\u7167\u5c04\uff0csoft_shadows_under_brow\u3002Camera: ARRI Alexa, Cooke S4 75mm T2.0, Kodak 5207 250D. Tight MCU, shallow DOF. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T16:27:36.566962"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_148",
+  "scene_id": "scene_03",
+  "sequence_index": 148,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: push_into_detail. Drew straps on fanny pack, slides aviator sunglasses on then pushes them up — escape outfit complete. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing yellow Hawaiian shirt unbuttoned, undershirt) positioned at frame center straps_fanny_pack_slides_aviators_on, expression showing quiet_confidence (0.7), looking at mirror Blocking: Drew start: frame center, facing toward_camera, standing, looking at mirror. Drew end: frame center, facing three_quarter, standing, looking at cash_bills. Building tension.",
+  "duration": 4,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_148_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew straps on fanny pack, slides aviator sunglasses on then pushes them up — escape outfit complete",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "kzv5sy0st9rmt0cxc33995xrnr",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Detailed product-shot style image of Turkey Sandwich. Turkey sandwich in brown paper bag. Drew brings it as a peace offering to Molly's window.. Centered composition, clean presentation, slight dramatic lighting.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:12:33.586814"
+}

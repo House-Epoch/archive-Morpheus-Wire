@@ -1,0 +1,12 @@
+{
+  "prediction_id": "e28fjem4jhrmw0cxc1ms4rv8c4",
+  "model": "google/nano-banana-2",
+  "original_prompt": "Same character (Tyler: Lean young man in early 20s, brown hair, relaxed posture. Drew's younger brother.), change outfit and appearance to: Grease-stained mechanic uniform with name patch, work boots. Keep face, body type, and identity identical. Full body reference sheet, white background, front-facing pose.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:31:25.835719"
+}

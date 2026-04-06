@@ -1,0 +1,28 @@
+{
+  "castId": "cast_003_greg",
+  "name": "Greg",
+  "physicalDescription": "Man in his 50s, average build going soft, grey-brown thinning hair. Tired eyes, reading glasses. Bare feet throughout.",
+  "personality": "Protective, fearful, rigid",
+  "role": "antagonist",
+  "arcSummary": "Worried parent -> grief-stricken man choosing control over trust",
+  "relationships": [
+    {
+      "target": "cast_002_molly",
+      "type": "kinship",
+      "detail": "Father â€” protective to the point of control"
+    },
+    {
+      "target": "cast_007_julie",
+      "type": "kinship",
+      "detail": "Married â€” growing apart over Molly's future"
+    }
+  ],
+  "wardrobe": "Sleepwear: pajama pants, t-shirt, bare feet. Reading glasses.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02"
+  ],
+  "dialogueLineCount": 15,
+  "voiceNotes": "Authoritative voice that cracks under pressure. Starts commanding, ends hollow. Deep voice, measured until it erupts.",
+  "stateVariants": {}
+}

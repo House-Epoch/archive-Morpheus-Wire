@@ -1,0 +1,12 @@
+{
+  "prediction_id": "6jvdxagtadrmy0cxc32bxnbjyw",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Molly's Room: Pastel walls, stuffed animal collection on shelf, fairy lights along headboard. Princess tent in corner. Second-story window overlooking backyard. TV for movie watching.. Warm fairy lights, soft colors, intimate and personal. Mood: exuberant, intimate, tense, devastating. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:10:22.618086"
+}

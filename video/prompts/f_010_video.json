@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_010",
+  "scene_id": "scene_01",
+  "sequence_index": 10,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, steam_sizzle_cold_air_from_drawer drifting in the air Camera: push_into_detail. Drew yanks open meat drawer, grabs patties one by one, SLAMS them onto flat-top, then presses them with full body weight. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing sweatband, grease-streaked apron) positioned at frame center slams_patties_presses_with_weight, expression showing fierce_delight (0.9), looking at grill Blocking: Drew start: frame center, facing away, standing, looking at grill. Drew end: frame center, facing toward_camera, standing, looking at grill. The moment everything changes.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_010_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew yanks open meat drawer, grabs patties one by one, SLAMS them onto flat-top, then presses them with full body weight",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "push_into_detail"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_135",
+  "scene_id": "scene_03",
+  "sequence_index": 135,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, white_dresses_framing_them Camera: slow_push_in. Drew pulls Molly close, foreheads nearly touching, delivers fierce declaration of love — every word deliberate and absolute. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center pulls_close_foreheads_touching_fierce_declaration, expression showing fierce_passionate_love (1.0), crouching, looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame center held_close_foreheads_nearly_touching, expression showing tears_forming_love (0.9), looking at Drew Blocking: Drew start: frame center, facing toward_camera, crouching, looking at Molly. Molly start: frame center, facing toward_camera, standing, looking at Drew. Molly end: frame center, facing toward_camera, standing, looking at Drew. The moment everything changes. AUDIO: Speaking: \"Listen to me very carefully. This is our life, Molly. And I am in love with you! IN LOVE!!!\". Voice delivery: intense, focused, every word deliberate, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, intense projection, intimate distance. Ambient audio: white_dresses_framing_them",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_135_gen.png",
+  "dialogue_line": "Listen to me very carefully. This is our life, Molly. And I am in love with you! IN LOVE!!!",
+  "voice_delivery": "intense, focused, every word deliberate, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, intense projection, intimate distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew pulls Molly close, foreheads nearly touching, delivers fierce declaration of love — every word deliberate and absolute",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push_in"
+}

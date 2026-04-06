@@ -1,0 +1,64 @@
+{
+  "mediaType": "3d_animation",
+  "styleDirection": [
+    "cinematic",
+    "3d_animation"
+  ],
+  "genreInfluence": [
+    "romance",
+    "drama",
+    "slice_of_life"
+  ],
+  "moodPalette": [
+    "warm",
+    "nostalgic",
+    "intimate"
+  ],
+  "visualTonePerAct": {
+    "act_1": "Warm, golden, energetic â€” separate worlds converging in joy",
+    "act_2": "Shifts from warm intimacy to cold harsh light â€” fairy tale shatters",
+    "act_3": "Pre-dawn blue to blazing daylight â€” determination to triumphant escape"
+  },
+  "generationPriority": [
+    "mood_001",
+    "cast_001_drew",
+    "cast_002_molly",
+    "cast_003_greg",
+    "cast_004_tyler",
+    "cast_007_julie",
+    "cast_006_serena",
+    "cast_008_shift_supervisor",
+    "cast_005_katie",
+    "cast_009_sales_lady",
+    "loc_001_snow_white_ext",
+    "loc_002_snow_white_int",
+    "loc_003_ballet_studio",
+    "loc_004_arcade_corner",
+    "loc_005_white_room",
+    "loc_005b_white_room_ext",
+    "loc_006_neighborhood_street",
+    "loc_007_drew_house_living",
+    "loc_008_molly_room",
+    "loc_009_molly_backyard",
+    "loc_010_greg_julie_bedroom",
+    "loc_011_molly_hallway",
+    "loc_012_serena_car",
+    "loc_013_molly_living_room",
+    "loc_014_drew_bedroom",
+    "loc_015_drew_driveway",
+    "loc_016_drew_kitchen",
+    "prop_001_plastic_ring",
+    "prop_002_fanny_pack",
+    "prop_003_drews_bike",
+    "prop_004_bouquet",
+    "prop_005_dodge_charger",
+    "prop_006_toy_karaoke_mic",
+    "prop_007_princess_tent",
+    "prop_008_wedding_dress",
+    "prop_009_work_money_envelope",
+    "prop_010_turkey_sandwich",
+    "prop_011_flashlight"
+  ],
+  "entitiesToSkip": [],
+  "skipReason": {}
+}

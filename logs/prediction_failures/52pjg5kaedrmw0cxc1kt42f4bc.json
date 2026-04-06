@@ -1,0 +1,12 @@
+{
+  "prediction_id": "52pjg5kaedrmw0cxc1kt42f4bc",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Snow White Drive-In (EXT): Bustling drive-in restaurant exterior. Cherry-red neon sign towers above. Picnic tables, families with milkshakes and fries. Asphalt parking lot baking in the sun.. Warm sunlight, cheerful bustle, sizzle and clatter from within. Mood: energetic, lyrical, romantic, joyful. No characters, environmental focus, professional cinematography composition.",
+  "error": "Service is currently unavailable due to high demand. Please try again later. (E003) (1cah9wlWR9)",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "E003",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:28:12.034623"
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "hrs0y87jd5rmt0cxc1mat0ygkc",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Detailed product-shot style image of Toy Karaoke Microphone. Toy microphone that plays music. Drew grips it like a real mic, performs Elvis.. Centered composition, clean presentation, slight dramatic lighting.",
+  "error": "Service is currently unavailable due to high demand. Please try again later. (E003) (1cah9wlWR9)",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "E003",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:29:52.754267"
+}

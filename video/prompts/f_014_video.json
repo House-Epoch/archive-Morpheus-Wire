@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_014",
+  "scene_id": "scene_01",
+  "sequence_index": 14,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, powder_motes drifting in the air Camera: static. Instructor's hand touches Molly's shoulder encouragingly, then Molly rises on pointe and holds â€” face breaking into pure unguarded joy. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing ballet leotard, leg warmers) positioned at frame center rises_on_pointe_holds_beaming, expression showing pure_unguarded_joy (0.9), gazing into the distance Blocking: Molly start: frame center, facing three_quarter, standing, looking into distance. Molly end: frame center, facing profile_left, standing, looking at mirror. The moment everything changes.",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_014_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Instructor's hand touches Molly's shoulder encouragingly, then Molly rises on pointe and holds â€” face breaking into pure unguarded joy",
+  "formula_tag": "F08",
+  "shot_type": "Extreme close-up",
+  "camera_motion": "static"
+}

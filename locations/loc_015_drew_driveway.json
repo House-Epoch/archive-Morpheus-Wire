@@ -1,0 +1,24 @@
+{
+  "locationId": "loc_015_drew_driveway",
+  "name": "Drew's House â€” Driveway",
+  "description": "Suburban driveway. Tyler's Dodge Charger under fitted cover. Trash can at curb. Side door to house. Morning light.",
+  "atmosphere": "Pre-dawn blue silence -> morning sunlight",
+  "narrativePurpose": "Tyler waxes car (setup), Drew steals car (heist), Tyler discovers empty driveway (devastation)",
+  "scenesUsed": [
+    "scene_03"
+  ],
+  "timeOfDayVariants": [
+    "dawn",
+    "morning"
+  ],
+  "moodPerScene": {
+    "scene_03": "peaceful setup -> pre-dawn heist tension -> morning shock"
+  },
+  "directions": {
+    "north": "House, side door",
+    "south": "Street, curb, trash can",
+    "east": "Side yard",
+    "west": "Garage area",
+    "exterior": null
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_012_serena_car",
+  "name": "Serena's Car (INT)",
+  "description": "Dark car interior. Dashboard glow catching bottom of two faces. Street is dead quiet outside. Single porch light buzzing through windshield.",
+  "atmosphere": "Claustrophobic silence, dashboard glow, moth on windshield",
+  "narrativePurpose": "Serena confronts Drew â€” crushing silence and heartbreak",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_02": "suffocating, heartbreaking silence"
+  },
+  "directions": {
+    "north": "Windshield view of dark driveway/porch light",
+    "south": null,
+    "east": null,
+    "west": null,
+    "exterior": null
+  }
+}

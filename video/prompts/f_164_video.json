@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_164",
+  "scene_id": "scene_03",
+  "sequence_index": 164,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, coffee_cup_bouncing Camera: tracking. Tyler drops coffee, screams NO, clutches car cover to chest, screams NOOOOO Mom! and bolts for house. Tyler (early 20s, Caucasian, male, lean, athletic build, brown medium hair, light skin, wearing grease-stained mechanic uniform, name patch) positioned at frame center drops_coffee_grabs_cover_screams_bolts, expression showing anguished_devastation (1.0), running, looking at front_door Blocking: Tyler start: frame center, facing away, running, looking at front_door. The moment everything changes. AUDIO: Speaking: \"NO! NOOOOO! Mom!!!\". Voice delivery: growing, anguished, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, screaming projection. Ambient audio: coffee_cup_bouncing",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_164_gen.png",
+  "dialogue_line": "NO! NOOOOO! Mom!!!",
+  "voice_delivery": "growing, anguished, casual, punctuated by bursts of real emotion, laid-back, amused, medium, easy-going tempo, screaming projection",
+  "voice_tempo": "easy-going",
+  "action_summary": "Tyler drops coffee, screams NO, clutches car cover to chest, screams NOOOOO Mom! and bolts for house",
+  "formula_tag": "F03",
+  "shot_type": "Wide group shot",
+  "camera_motion": "tracking"
+}

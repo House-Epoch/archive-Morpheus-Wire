@@ -1,0 +1,12 @@
+{
+  "prediction_id": "e7nta72mjdrmw0cxc1mr35vzhr",
+  "model": "google/nano-banana-2",
+  "original_prompt": "Same character (Molly: Petite 27-year-old woman with brown hair, fair skin, graceful build. Features characteristic of Down syndrome \u00e2\u20ac\u201d warm, expressive face.), change outfit and appearance to: Same pajamas, tear-streaked face, swollen eyes, pale, shaking. Ring removed (thrown at Greg).. Keep face, body type, and identity identical. Full body reference sheet, white background, front-facing pose.",
+  "error": "Service is currently unavailable due to high demand. Please try again later. (E003) (1cah9wlWR9)",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "E003",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:30:19.717281"
+}

@@ -1,0 +1,12 @@
+{
+  "prediction_id": "aapff509h5rmw0cxc1da3v9a98",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u591c\u8272\u6df1\u6c89\uff0cA young woman's bedroom that bridges childhood and adulthood. A princess tent made of pink fabric and fairy lights sits in the corner. Laptop on the bed, popcorn bowl. Window overlooking the backyard. Warm and personal.\u3002Private, warm, safe \u2014 until it's invaded. The tent is a sanctuary within a sanctuary.\u3002Molly\u4f4d\u4e8e\u753b\u9762\u4e2d\u592e\u6b63\u5728face_down_pillow_over_head_sobbing\uff0c\u8868\u60c5devastated_sobbing\uff0c\u76ee\u5149\u671d\u5411mattress\u3002\u524d\u666f\uff1abed_edge\u3002\u4e2d\u666f\uff1aMolly face-down, pillow over head\u3002\u8fdc\u666f\uff1aCrumpled princess tent in corner, posters, window dark\u3002shoulders_shaking\u3002\u80cc\u666f\uff1aCrumpled princess tent, posters on wall, dark window, dresser\u3002overhead_ceiling_light\u7684\u5f3a\u70c8\u7684cool_white\u5149\u4ece\u5934\u9876\u7167\u5c04\uff0charsh_flat_unflattering\u3002Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Character portrait, emotional lighting. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:14:31.222552"
+}

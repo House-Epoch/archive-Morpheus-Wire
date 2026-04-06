@@ -1,0 +1,12 @@
+{
+  "prediction_id": "3x6a6zwga1rmt0cxc1c9p77g90",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u591c\u8272\u6df1\u6c89\uff0cA young woman's bedroom that bridges childhood and adulthood. A princess tent made of pink fabric and fairy lights sits in the corner. Laptop on the bed, popcorn bowl. Window overlooking the backyard. Warm and personal.\u3002Private, warm, safe \u2014 until it's invaded. The tent is a sanctuary within a sanctuary.\u3002Drew\u4f4d\u4e8e\u753b\u9762\u5de6\u4fa7\u6b63\u5728singing_elvis_into_toy_mic_gesturing\uff0c\u8868\u60c5performative_joy\uff0c\u76ee\u5149\u671d\u5411Molly\u3002Molly\u4f4d\u4e8e\u753b\u9762\u53f3\u4fa7\u6b63\u5728covering_mouth_laughing_eyes_streaming\uff0c\u8868\u60c5helpless_laughter\uff0c\u76ee\u5149\u671d\u5411Drew\u3002\u80cc\u666f\uff1aTent walls with huge dancing shadows\u3002flashlight\u7684\u67d4\u548c\u7684warm_gold\u5149\u4ece\u4e0b\u65b9\u7167\u5c04\uff0chuge_shadows_on_tent_walls\u3002Camera: ARRI Alexa, Cooke S4 35mm T2.8, Kodak 5207 250D. Tight MCU, shallow DOF. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:12:54.375004"
+}

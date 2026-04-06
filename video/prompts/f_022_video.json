@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_022",
+  "scene_id": "scene_01",
+  "sequence_index": 22,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: slow_push. Drew's eyes go wide as plastic diamond ring appears in claw machine â€” face transforms from focus to explosive joy, staring at it like the Hope Diamond. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt, jeans) positioned at frame center freezes_eyes_wide_grin_spreading, expression showing awestruck_ecstasy (1.0), leaning, looking at prop_001_plastic_ring Blocking: Drew start: frame center, facing toward_camera, leaning, looking at prop_001_plastic_ring. Drew end: frame center, facing toward_camera, standing, looking at prop_001_plastic_ring. The moment everything changes.",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_022_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew's eyes go wide as plastic diamond ring appears in claw machine â€” face transforms from focus to explosive joy, staring at it like the Hope Diamond",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

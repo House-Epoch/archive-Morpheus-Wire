@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_004_arcade_corner",
+  "name": "Snow White Arcade Corner",
+  "description": "Dim corner of the shuttered diner. Single claw machine glowing electric blue and pink. Pile of empty plastic capsules on linoleum floor. Everything else dark and closed.",
+  "atmosphere": "Dim, neon glow from claw machine, dead silence except machine hum",
+  "narrativePurpose": "Drew's quest for the ring â€” intimate, focused, triumphant",
+  "scenesUsed": [
+    "scene_01"
+  ],
+  "timeOfDayVariants": [
+    "night"
+  ],
+  "moodPerScene": {
+    "scene_01": "tense, focused, then euphoric"
+  },
+  "directions": {
+    "north": "Dark shuttered dining area",
+    "south": null,
+    "east": "Claw machine glowing in corner",
+    "west": "Exit to parking lot",
+    "exterior": null
+  }
+}

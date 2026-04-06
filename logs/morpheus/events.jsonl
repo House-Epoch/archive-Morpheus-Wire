@@ -1,0 +1,12 @@
+{"timestamp":"2026-04-05T17:00:00Z","agent":"morpheus","level":"INFO","code":"WORKFLOW_START","message":"Beginning Phase 2 graph processing for sw_test006_molly_and_drew_3"}
+{"timestamp":"2026-04-05T17:01:00Z","agent":"morpheus","level":"INFO","code":"GRAPH_VERIFIED","message":"Existing graph verified: 38 frames in Scene 1, 9 cast, 17 locations, 11 props, 20 dialogue"}
+{"timestamp":"2026-04-05T17:30:00Z","agent":"morpheus","level":"INFO","code":"SCENE_PROCESS","target":"scene_02","message":"Scene 2 processed: 57 frames (f_039-f_095), 69 dialogue lines, 74 cast frame states"}
+{"timestamp":"2026-04-05T17:45:00Z","agent":"morpheus","level":"INFO","code":"SCENE_PROCESS","target":"scene_03","message":"Scene 3 processed: 80 frames (f_096-f_175), 45 dialogue lines, 169 cast frame states"}
+{"timestamp":"2026-04-05T18:00:00Z","agent":"morpheus","level":"INFO","code":"CONTINUITY_CHECK","message":"Continuity check: 190 issues found, 174 FOLLOWS edges created, 12 missing cast states added"}
+{"timestamp":"2026-04-05T18:05:00Z","agent":"morpheus","level":"INFO","code":"CONTINUITY_RESOLVED","message":"All CRITICAL/ERROR issues resolved except 3 cosmetic warnings"}
+{"timestamp":"2026-04-05T18:10:00Z","agent":"morpheus","level":"INFO","code":"VIDEO_VALIDATION","message":"Video direction validation passed: all 175 frames have valid duration and action_summary"}
+{"timestamp":"2026-04-05T18:15:00Z","agent":"morpheus","level":"INFO","code":"PROMPTS_ASSEMBLED","message":"Prompts assembled: 175 image, 175 video, 9 composite, 17 location, 11 prop, 3 storyboard"}
+{"timestamp":"2026-04-05T18:20:00Z","agent":"morpheus","level":"INFO","code":"MATERIALIZED","message":"Graph materialized: 9 cast, 17 locations, 11 props, 134 dialogue, 175 frames in manifest"}
+{"timestamp":"2026-04-05T18:25:00Z","agent":"morpheus","level":"INFO","code":"STATE_VARIANT_NEEDED","entity_id":"cast_001_drew","state_tag":"escape","trigger_frame":"f_147","description":"Yellow Hawaiian shirt, aviator sunglasses, fanny pack -- escape outfit"}
+{"timestamp":"2026-04-05T18:25:01Z","agent":"morpheus","level":"INFO","code":"STATE_VARIANT_NEEDED","entity_id":"cast_002_molly","state_tag":"confrontation","trigger_frame":"f_089","description":"Same pajamas, tear-streaked face, swollen eyes, pale, shaking"}
+{"timestamp":"2026-04-05T18:30:00Z","agent":"morpheus","level":"INFO","code":"WORKFLOW_COMPLETE","message":"Phase 2 complete: 175 frames, 134 dialogue, 218 cast states, 183 edges"}

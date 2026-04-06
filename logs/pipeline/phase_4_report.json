@@ -1,0 +1,1175 @@
+{
+  "phase": 4,
+  "name": "Frame Composition",
+  "agent_id": "composition_verifier",
+  "duration_seconds": 607.26,
+  "duration_human": "10m 7s",
+  "exit_code": 143,
+  "files_created": [
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_001_gen.png",
+      "size_bytes": 1922634
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_002_gen.png",
+      "size_bytes": 1622077
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_003_gen.png",
+      "size_bytes": 1684777
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_004_gen.png",
+      "size_bytes": 1346733
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_005_gen.png",
+      "size_bytes": 1586896
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_006_gen.png",
+      "size_bytes": 1604536
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_007_gen.png",
+      "size_bytes": 1688825
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_008_gen.png",
+      "size_bytes": 1673677
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_009_gen.png",
+      "size_bytes": 1708000
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_010_gen.png",
+      "size_bytes": 1553021
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_011_gen.png",
+      "size_bytes": 1654078
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_012_gen.png",
+      "size_bytes": 1738913
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_013_gen.png",
+      "size_bytes": 1449517
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_014_gen.png",
+      "size_bytes": 1283234
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_015_gen.png",
+      "size_bytes": 1488932
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_016_gen.png",
+      "size_bytes": 1452343
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_017_gen.png",
+      "size_bytes": 1302374
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_018_gen.png",
+      "size_bytes": 1588528
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_019_gen.png",
+      "size_bytes": 1698271
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_020_gen.png",
+      "size_bytes": 1611233
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_021_gen.png",
+      "size_bytes": 1277428
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_022_gen.png",
+      "size_bytes": 1203578
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_023_gen.png",
+      "size_bytes": 1644807
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_024_gen.png",
+      "size_bytes": 1854798
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_025_gen.png",
+      "size_bytes": 1850074
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_026_gen.png",
+      "size_bytes": 1679770
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_027_gen.png",
+      "size_bytes": 1556803
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_028_gen.png",
+      "size_bytes": 1668609
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_029_gen.png",
+      "size_bytes": 1913645
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_030_gen.png",
+      "size_bytes": 1665586
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_031_gen.png",
+      "size_bytes": 1830146
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_032_gen.png",
+      "size_bytes": 1687854
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_033_gen.png",
+      "size_bytes": 1655347
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_034_gen.png",
+      "size_bytes": 1785536
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_035_gen.png",
+      "size_bytes": 1560476
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_036_gen.png",
+      "size_bytes": 1563124
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_037_gen.png",
+      "size_bytes": 1464308
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_038_gen.png",
+      "size_bytes": 1698516
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_039_gen.png",
+      "size_bytes": 1695587
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_040_gen.png",
+      "size_bytes": 1842678
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_041_gen.png",
+      "size_bytes": 1865626
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_042_gen.png",
+      "size_bytes": 1942710
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_043_gen.png",
+      "size_bytes": 1703673
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_044_gen.png",
+      "size_bytes": 1588177
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_045_gen.png",
+      "size_bytes": 1559292
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_046_gen.png",
+      "size_bytes": 1636406
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_047_gen.png",
+      "size_bytes": 1544194
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_048_gen.png",
+      "size_bytes": 1533455
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_049_gen.png",
+      "size_bytes": 1630460
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_050_gen.png",
+      "size_bytes": 1502564
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_051_gen.png",
+      "size_bytes": 1478215
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_052_gen.png",
+      "size_bytes": 1489474
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_053_gen.png",
+      "size_bytes": 1476520
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_054_gen.png",
+      "size_bytes": 1449218
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_055_gen.png",
+      "size_bytes": 1559276
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_056_gen.png",
+      "size_bytes": 1846685
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_057_gen.png",
+      "size_bytes": 1823835
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_058_gen.png",
+      "size_bytes": 1437258
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_059_gen.png",
+      "size_bytes": 1548084
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_061_gen.png",
+      "size_bytes": 1525016
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_062_gen.png",
+      "size_bytes": 1571052
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_063_gen.png",
+      "size_bytes": 1466460
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_064_gen.png",
+      "size_bytes": 1574056
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_065_gen.png",
+      "size_bytes": 1506257
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_066_gen.png",
+      "size_bytes": 1595842
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_067_gen.png",
+      "size_bytes": 1328745
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_071_gen.png",
+      "size_bytes": 1347833
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_072_gen.png",
+      "size_bytes": 1574167
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_073_gen.png",
+      "size_bytes": 1467955
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_074_gen.png",
+      "size_bytes": 1379930
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_075_gen.png",
+      "size_bytes": 1226223
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_076_gen.png",
+      "size_bytes": 1632189
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_077_gen.png",
+      "size_bytes": 1144439
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_078_gen.png",
+      "size_bytes": 1329161
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_079_gen.png",
+      "size_bytes": 1323301
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_081_gen.png",
+      "size_bytes": 1452084
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_082_gen.png",
+      "size_bytes": 1359275
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_083_gen.png",
+      "size_bytes": 1321221
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_084_gen.png",
+      "size_bytes": 1176448
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_085_gen.png",
+      "size_bytes": 1709053
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_086_gen.png",
+      "size_bytes": 1355253
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_087_gen.png",
+      "size_bytes": 1299488
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_091_gen.png",
+      "size_bytes": 1640334
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_092_gen.png",
+      "size_bytes": 1290360
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_093_gen.png",
+      "size_bytes": 1310525
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_094_gen.png",
+      "size_bytes": 1600546
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_095_gen.png",
+      "size_bytes": 1869788
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_096_gen.png",
+      "size_bytes": 1467631
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_097_gen.png",
+      "size_bytes": 1594555
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_101_gen.png",
+      "size_bytes": 1480813
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_102_gen.png",
+      "size_bytes": 1793652
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_103_gen.png",
+      "size_bytes": 1467428
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_104_gen.png",
+      "size_bytes": 1757273
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_105_gen.png",
+      "size_bytes": 1542747
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_106_gen.png",
+      "size_bytes": 1558682
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_107_gen.png",
+      "size_bytes": 1775065
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_108_gen.png",
+      "size_bytes": 1483840
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_111_gen.png",
+      "size_bytes": 1743963
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_112_gen.png",
+      "size_bytes": 1480709
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_113_gen.png",
+      "size_bytes": 1850712
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_114_gen.png",
+      "size_bytes": 1740638
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_115_gen.png",
+      "size_bytes": 1405266
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_116_gen.png",
+      "size_bytes": 1520250
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_117_gen.png",
+      "size_bytes": 1468811
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_118_gen.png",
+      "size_bytes": 1989295
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_119_gen.png",
+      "size_bytes": 1805231
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_120_gen.png",
+      "size_bytes": 1473979
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_121_gen.png",
+      "size_bytes": 1805945
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_122_gen.png",
+      "size_bytes": 1315859
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_123_gen.png",
+      "size_bytes": 1600509
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_124_gen.png",
+      "size_bytes": 1664156
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_125_gen.png",
+      "size_bytes": 1575646
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_126_gen.png",
+      "size_bytes": 1502494
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_127_gen.png",
+      "size_bytes": 1542041
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_131_gen.png",
+      "size_bytes": 1465024
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_132_gen.png",
+      "size_bytes": 1312626
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_133_gen.png",
+      "size_bytes": 1737840
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_134_gen.png",
+      "size_bytes": 1590523
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_135_gen.png",
+      "size_bytes": 1594902
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_136_gen.png",
+      "size_bytes": 1436367
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_137_gen.png",
+      "size_bytes": 1452533
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_141_gen.png",
+      "size_bytes": 1660212
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_142_gen.png",
+      "size_bytes": 1465713
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_143_gen.png",
+      "size_bytes": 1702272
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_144_gen.png",
+      "size_bytes": 1384795
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_145_gen.png",
+      "size_bytes": 1407382
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_146_gen.png",
+      "size_bytes": 1550801
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_147_gen.png",
+      "size_bytes": 1522067
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_151_gen.png",
+      "size_bytes": 1799804
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_152_gen.png",
+      "size_bytes": 1702637
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_153_gen.png",
+      "size_bytes": 1579099
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_154_gen.png",
+      "size_bytes": 1213593
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_155_gen.png",
+      "size_bytes": 1942908
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_161_gen.png",
+      "size_bytes": 1415509
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_162_gen.png",
+      "size_bytes": 1553073
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_163_gen.png",
+      "size_bytes": 1683050
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_164_gen.png",
+      "size_bytes": 1636078
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_165_gen.png",
+      "size_bytes": 1807871
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_166_gen.png",
+      "size_bytes": 1578901
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_167_gen.png",
+      "size_bytes": 1673483
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_171_gen.png",
+      "size_bytes": 1647196
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_172_gen.png",
+      "size_bytes": 1584703
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_173_gen.png",
+      "size_bytes": 1766716
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_174_gen.png",
+      "size_bytes": 1750071
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\f_175_gen.png",
+      "size_bytes": 2114342
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_001_gen_prompt.txt",
+      "size_bytes": 1037
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_002_gen_prompt.txt",
+      "size_bytes": 1027
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_003_gen_prompt.txt",
+      "size_bytes": 1076
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_004_gen_prompt.txt",
+      "size_bytes": 856
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_005_gen_prompt.txt",
+      "size_bytes": 824
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_006_gen_prompt.txt",
+      "size_bytes": 908
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_007_gen_prompt.txt",
+      "size_bytes": 937
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_008_gen_prompt.txt",
+      "size_bytes": 919
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_009_gen_prompt.txt",
+      "size_bytes": 823
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_010_gen_prompt.txt",
+      "size_bytes": 924
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_011_gen_prompt.txt",
+      "size_bytes": 924
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_012_gen_prompt.txt",
+      "size_bytes": 1229
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_013_gen_prompt.txt",
+      "size_bytes": 928
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_014_gen_prompt.txt",
+      "size_bytes": 849
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_015_gen_prompt.txt",
+      "size_bytes": 1018
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_016_gen_prompt.txt",
+      "size_bytes": 638
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_017_gen_prompt.txt",
+      "size_bytes": 964
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_018_gen_prompt.txt",
+      "size_bytes": 808
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_019_gen_prompt.txt",
+      "size_bytes": 763
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_020_gen_prompt.txt",
+      "size_bytes": 755
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_021_gen_prompt.txt",
+      "size_bytes": 805
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_022_gen_prompt.txt",
+      "size_bytes": 800
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_023_gen_prompt.txt",
+      "size_bytes": 780
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_024_gen_prompt.txt",
+      "size_bytes": 824
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_025_gen_prompt.txt",
+      "size_bytes": 847
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_026_gen_prompt.txt",
+      "size_bytes": 731
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_027_gen_prompt.txt",
+      "size_bytes": 797
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_028_gen_prompt.txt",
+      "size_bytes": 866
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_029_gen_prompt.txt",
+      "size_bytes": 754
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_030_gen_prompt.txt",
+      "size_bytes": 824
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_031_gen_prompt.txt",
+      "size_bytes": 846
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_032_gen_prompt.txt",
+      "size_bytes": 760
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_033_gen_prompt.txt",
+      "size_bytes": 841
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_034_gen_prompt.txt",
+      "size_bytes": 782
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_035_gen_prompt.txt",
+      "size_bytes": 737
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_036_gen_prompt.txt",
+      "size_bytes": 880
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_037_gen_prompt.txt",
+      "size_bytes": 980
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_038_gen_prompt.txt",
+      "size_bytes": 1061
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_039_gen_prompt.txt",
+      "size_bytes": 955
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_040_gen_prompt.txt",
+      "size_bytes": 883
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_041_gen_prompt.txt",
+      "size_bytes": 870
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_042_gen_prompt.txt",
+      "size_bytes": 752
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_043_gen_prompt.txt",
+      "size_bytes": 1148
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_044_gen_prompt.txt",
+      "size_bytes": 846
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_045_gen_prompt.txt",
+      "size_bytes": 787
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_046_gen_prompt.txt",
+      "size_bytes": 837
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_047_gen_prompt.txt",
+      "size_bytes": 760
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_048_gen_prompt.txt",
+      "size_bytes": 712
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_049_gen_prompt.txt",
+      "size_bytes": 845
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_050_gen_prompt.txt",
+      "size_bytes": 721
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_051_gen_prompt.txt",
+      "size_bytes": 727
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_052_gen_prompt.txt",
+      "size_bytes": 810
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_053_gen_prompt.txt",
+      "size_bytes": 716
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_054_gen_prompt.txt",
+      "size_bytes": 680
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_055_gen_prompt.txt",
+      "size_bytes": 1188
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_056_gen_prompt.txt",
+      "size_bytes": 980
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_057_gen_prompt.txt",
+      "size_bytes": 827
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_058_gen_prompt.txt",
+      "size_bytes": 781
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_059_gen_prompt.txt",
+      "size_bytes": 986
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_061_gen_prompt.txt",
+      "size_bytes": 848
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_062_gen_prompt.txt",
+      "size_bytes": 807
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_063_gen_prompt.txt",
+      "size_bytes": 713
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_064_gen_prompt.txt",
+      "size_bytes": 1115
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_065_gen_prompt.txt",
+      "size_bytes": 1239
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_066_gen_prompt.txt",
+      "size_bytes": 873
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_067_gen_prompt.txt",
+      "size_bytes": 752
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_071_gen_prompt.txt",
+      "size_bytes": 773
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_072_gen_prompt.txt",
+      "size_bytes": 939
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_073_gen_prompt.txt",
+      "size_bytes": 961
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_074_gen_prompt.txt",
+      "size_bytes": 902
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_075_gen_prompt.txt",
+      "size_bytes": 1150
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_076_gen_prompt.txt",
+      "size_bytes": 836
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_077_gen_prompt.txt",
+      "size_bytes": 1066
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_078_gen_prompt.txt",
+      "size_bytes": 922
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_079_gen_prompt.txt",
+      "size_bytes": 1194
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_081_gen_prompt.txt",
+      "size_bytes": 856
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_082_gen_prompt.txt",
+      "size_bytes": 915
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_083_gen_prompt.txt",
+      "size_bytes": 844
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_084_gen_prompt.txt",
+      "size_bytes": 797
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_085_gen_prompt.txt",
+      "size_bytes": 829
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_086_gen_prompt.txt",
+      "size_bytes": 895
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_087_gen_prompt.txt",
+      "size_bytes": 795
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_091_gen_prompt.txt",
+      "size_bytes": 795
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_092_gen_prompt.txt",
+      "size_bytes": 804
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_093_gen_prompt.txt",
+      "size_bytes": 775
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_094_gen_prompt.txt",
+      "size_bytes": 795
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_095_gen_prompt.txt",
+      "size_bytes": 1063
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_096_gen_prompt.txt",
+      "size_bytes": 1002
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_097_gen_prompt.txt",
+      "size_bytes": 791
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_101_gen_prompt.txt",
+      "size_bytes": 789
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_102_gen_prompt.txt",
+      "size_bytes": 757
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_103_gen_prompt.txt",
+      "size_bytes": 790
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_104_gen_prompt.txt",
+      "size_bytes": 927
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_105_gen_prompt.txt",
+      "size_bytes": 768
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_106_gen_prompt.txt",
+      "size_bytes": 991
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_107_gen_prompt.txt",
+      "size_bytes": 785
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_108_gen_prompt.txt",
+      "size_bytes": 780
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_111_gen_prompt.txt",
+      "size_bytes": 683
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_112_gen_prompt.txt",
+      "size_bytes": 685
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_113_gen_prompt.txt",
+      "size_bytes": 663
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_114_gen_prompt.txt",
+      "size_bytes": 663
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_115_gen_prompt.txt",
+      "size_bytes": 674
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_116_gen_prompt.txt",
+      "size_bytes": 696
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_117_gen_prompt.txt",
+      "size_bytes": 716
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_118_gen_prompt.txt",
+      "size_bytes": 977
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_119_gen_prompt.txt",
+      "size_bytes": 908
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_120_gen_prompt.txt",
+      "size_bytes": 780
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_121_gen_prompt.txt",
+      "size_bytes": 750
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_122_gen_prompt.txt",
+      "size_bytes": 820
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_123_gen_prompt.txt",
+      "size_bytes": 878
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_124_gen_prompt.txt",
+      "size_bytes": 883
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_125_gen_prompt.txt",
+      "size_bytes": 802
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_126_gen_prompt.txt",
+      "size_bytes": 1008
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_127_gen_prompt.txt",
+      "size_bytes": 882
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_131_gen_prompt.txt",
+      "size_bytes": 792
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_132_gen_prompt.txt",
+      "size_bytes": 770
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_133_gen_prompt.txt",
+      "size_bytes": 807
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_134_gen_prompt.txt",
+      "size_bytes": 784
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_135_gen_prompt.txt",
+      "size_bytes": 937
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_136_gen_prompt.txt",
+      "size_bytes": 786
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_137_gen_prompt.txt",
+      "size_bytes": 788
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_141_gen_prompt.txt",
+      "size_bytes": 781
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_142_gen_prompt.txt",
+      "size_bytes": 789
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_143_gen_prompt.txt",
+      "size_bytes": 843
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_144_gen_prompt.txt",
+      "size_bytes": 918
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_145_gen_prompt.txt",
+      "size_bytes": 995
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_146_gen_prompt.txt",
+      "size_bytes": 842
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_147_gen_prompt.txt",
+      "size_bytes": 802
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_151_gen_prompt.txt",
+      "size_bytes": 798
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_152_gen_prompt.txt",
+      "size_bytes": 762
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_153_gen_prompt.txt",
+      "size_bytes": 723
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_154_gen_prompt.txt",
+      "size_bytes": 769
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_155_gen_prompt.txt",
+      "size_bytes": 734
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_161_gen_prompt.txt",
+      "size_bytes": 720
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_162_gen_prompt.txt",
+      "size_bytes": 754
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_163_gen_prompt.txt",
+      "size_bytes": 671
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_164_gen_prompt.txt",
+      "size_bytes": 690
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_165_gen_prompt.txt",
+      "size_bytes": 978
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_166_gen_prompt.txt",
+      "size_bytes": 721
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_167_gen_prompt.txt",
+      "size_bytes": 750
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_171_gen_prompt.txt",
+      "size_bytes": 733
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_172_gen_prompt.txt",
+      "size_bytes": 822
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_173_gen_prompt.txt",
+      "size_bytes": 825
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_174_gen_prompt.txt",
+      "size_bytes": 826
+    },
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\frames\\composed\\prompts\\f_175_gen_prompt.txt",
+      "size_bytes": 892
+    }
+  ],
+  "stdout_first_20": [],
+  "stdout_last_20": [],
+  "stderr_first_20": [],
+  "stderr_last_20": [],
+  "timestamp": "2026-04-06T02:27:13.241449+00:00"
+}

@@ -1,0 +1,15 @@
+{
+  "propId": "prop_001_plastic_ring",
+  "name": "Plastic Diamond Ring",
+  "description": "Cheap plastic diamond ring from claw machine. Tiny, weightless, glinting under light. Held like a priceless gem.",
+  "narrativeSignificance": "The symbol of Drew and Molly's love. Won from claw machine, used in proposal, thrown at Greg in defiance. Its absence in Scene 3 marks the loss and the choice.",
+  "scenesUsed": [
+    "scene_01",
+    "scene_02"
+  ],
+  "associatedCast": [
+    "cast_001_drew",
+    "cast_002_molly",
+    "cast_003_greg"
+  ]
+}

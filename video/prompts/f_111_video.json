@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_111",
+  "scene_id": "scene_03",
+  "sequence_index": 111,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: push_in. Drew stands on pedals, screaming at full volume — I'M GOING TO GET MY GIRL BACK!. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing workout shirt, shorts) positioned at frame center stands_on_pedals_screaming_declaration, expression showing explosive_determination (1.0), looking at cast_004_tyler Blocking: Drew start: frame center, facing toward_camera, standing, looking at cast_004_tyler. The moment everything changes. AUDIO: Speaking: \"I'M GOING TO GET MY GIRL BACK!\". Voice delivery: louder, standing on the pedals, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, screaming projection, medium distance",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_111_gen.png",
+  "dialogue_line": "I'M GOING TO GET MY GIRL BACK!",
+  "voice_delivery": "louder, standing on the pedals, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, screaming projection, medium distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew stands on pedals, screaming at full volume — I'M GOING TO GET MY GIRL BACK!",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "push_in"
+}

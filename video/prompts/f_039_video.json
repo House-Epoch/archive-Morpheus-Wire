@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_039",
+  "scene_id": "scene_02",
+  "sequence_index": 39,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, sprinklers_ticking_dog_rising. none drifting in the air. clear falling Background: Suburban houses stretching down street, dog on porch. Quiet suburban street with long golden shadows, sprinklers, porches. Sprinklers ticking rhythmically, dog lifting head. Camera: slow_pan. Wide establishing shot — long afternoon shadows stretch across suburban sidewalk, sprinklers tick, dog lifts head on porch Building tension. AUDIO: clear, sprinklers_ticking_dog_rising, Sprinkler ticking, distant birds, quiet suburb hum",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_039_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Wide establishing shot — long afternoon shadows stretch across suburban sidewalk, sprinklers tick, dog lifts head on porch",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

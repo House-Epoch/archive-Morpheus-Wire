@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_060",
+  "scene_id": "scene_02",
+  "sequence_index": 60,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, window_creaking_open Camera: slow_push_in. Drew recites Shakespeare gazing up — window opens, Molly appears backlit, he spreads arms continuing the verse. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center recites_shakespeare_arms_spreading, expression showing reverent_romantic (0.9), looking at cast_002_molly Blocking: Drew start: frame center, facing upward, standing, looking at cast_002_molly. Drew end: frame bottom, facing upward, standing, looking at cast_002_molly. Building tension. AUDIO: Speaking: \"But, soft! What light through yonder window breaks? It is the east... and Juliet is the sun! O... cast it off. It is my lady, it is my love. O, that she knew she were.\". Voice delivery: whispering to himself, reverent, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, whisper projection, far distance. Ambient audio: window_creaking_open",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_060_gen.png",
+  "dialogue_line": "But, soft! What light through yonder window breaks? It is the east... and Juliet is the sun! O... cast it off. It is my lady, it is my love. O, that she knew she were.",
+  "voice_delivery": "whispering to himself, reverent, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, whisper projection, far distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew recites Shakespeare gazing up — window opens, Molly appears backlit, he spreads arms continuing the verse",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "slow_push_in"
+}

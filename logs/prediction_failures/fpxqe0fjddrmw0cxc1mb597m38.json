@@ -1,0 +1,12 @@
+{
+  "prediction_id": "fpxqe0fjddrmw0cxc1mb597m38",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Detailed product-shot style image of Tyler's Dodge Charger. Black Dodge Charger with chrome wheels. Tyler's pride and joy. Gleaming paint, pine air freshener, leather conditioner smell.. Centered composition, clean presentation, slight dramatic lighting.",
+  "error": "Service is currently unavailable due to high demand. Please try again later. (E003) (1cah9wlWR9)",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "E003",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:29:52.240070"
+}

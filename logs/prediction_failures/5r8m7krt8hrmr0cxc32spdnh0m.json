@@ -1,0 +1,12 @@
+{
+  "prediction_id": "5r8m7krt8hrmr0cxc32spdnh0m",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Molly's House \u00e2\u20ac\u201d Living Room: Dim living room with single lamp on. Staircase rises along back wall to second-floor balcony overlooking the room. Family photos climb the wall alongside the steps. Hardwood floor.. Dim lamplight, echoing space, staircase creating vertical drama. Mood: exuberant, intimate, tense, devastating. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:11:27.973120"
+}

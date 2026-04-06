@@ -1,0 +1,12 @@
+{
+  "prediction_id": "2xabx9wxdhrmw0cxc1kbpeqys8",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Full body character portrait, head to toe visible. 50s Caucasian male average to stocky, dad build build. grey-brown short thinning, slightly disheveled from bed hair. medium skin. Wearing Sleepwear: pajama pants, t-shirt, bare feet. Reading glasses.. Footwear: bare feet. Neutral dark background, soft key light from upper left with rim light from behind, three-quarter view, standing pose.",
+  "error": "Service is currently unavailable due to high demand. Please try again later. (E003) (1cah9wlWR9)",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "E003",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:27:20.665275"
+}

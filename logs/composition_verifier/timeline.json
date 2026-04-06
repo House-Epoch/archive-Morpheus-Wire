@@ -1,0 +1,1402 @@
+[
+  {
+    "frame_id": "f_001",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 0.0,
+    "out_path": "frames/composed/f_001_gen.png"
+  },
+  {
+    "frame_id": "f_002",
+    "formula_tag": "F09",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 8.0,
+    "out_path": "frames/composed/f_002_gen.png"
+  },
+  {
+    "frame_id": "f_003",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 13.0,
+    "out_path": "frames/composed/f_003_gen.png"
+  },
+  {
+    "frame_id": "f_004",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 21.0,
+    "out_path": "frames/composed/f_004_gen.png"
+  },
+  {
+    "frame_id": "f_005",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 26.0,
+    "out_path": "frames/composed/f_005_gen.png"
+  },
+  {
+    "frame_id": "f_006",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 29.0,
+    "out_path": "frames/composed/f_006_gen.png"
+  },
+  {
+    "frame_id": "f_007",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 34.0,
+    "out_path": "frames/composed/f_007_gen.png"
+  },
+  {
+    "frame_id": "f_008",
+    "formula_tag": "F02",
+    "has_dialogue": true,
+    "duration_sec": 8.8,
+    "start_time_sec": 37.0,
+    "out_path": "frames/composed/f_008_gen.png"
+  },
+  {
+    "frame_id": "f_009",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 45.8,
+    "out_path": "frames/composed/f_009_gen.png"
+  },
+  {
+    "frame_id": "f_010",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 48.8,
+    "out_path": "frames/composed/f_010_gen.png"
+  },
+  {
+    "frame_id": "f_011",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 53.8,
+    "out_path": "frames/composed/f_011_gen.png"
+  },
+  {
+    "frame_id": "f_012",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 56.8,
+    "out_path": "frames/composed/f_012_gen.png"
+  },
+  {
+    "frame_id": "f_013",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 64.8,
+    "out_path": "frames/composed/f_013_gen.png"
+  },
+  {
+    "frame_id": "f_014",
+    "formula_tag": "F08",
+    "has_dialogue": false,
+    "duration_sec": 4,
+    "start_time_sec": 69.8,
+    "out_path": "frames/composed/f_014_gen.png"
+  },
+  {
+    "frame_id": "f_015",
+    "formula_tag": "F18",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 73.8,
+    "out_path": "frames/composed/f_015_gen.png"
+  },
+  {
+    "frame_id": "f_016",
+    "formula_tag": "F08",
+    "has_dialogue": false,
+    "duration_sec": 4,
+    "start_time_sec": 81.8,
+    "out_path": "frames/composed/f_016_gen.png"
+  },
+  {
+    "frame_id": "f_017",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 85.8,
+    "out_path": "frames/composed/f_017_gen.png"
+  },
+  {
+    "frame_id": "f_018",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 93.8,
+    "out_path": "frames/composed/f_018_gen.png"
+  },
+  {
+    "frame_id": "f_019",
+    "formula_tag": "F01",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 98.8,
+    "out_path": "frames/composed/f_019_gen.png"
+  },
+  {
+    "frame_id": "f_020",
+    "formula_tag": "F02",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 101.8,
+    "out_path": "frames/composed/f_020_gen.png"
+  },
+  {
+    "frame_id": "f_021",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 104.8,
+    "out_path": "frames/composed/f_021_gen.png"
+  },
+  {
+    "frame_id": "f_022",
+    "formula_tag": "F18",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 109.8,
+    "out_path": "frames/composed/f_022_gen.png"
+  },
+  {
+    "frame_id": "f_023",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 117.8,
+    "out_path": "frames/composed/f_023_gen.png"
+  },
+  {
+    "frame_id": "f_024",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 120.8,
+    "out_path": "frames/composed/f_024_gen.png"
+  },
+  {
+    "frame_id": "f_025",
+    "formula_tag": "F01",
+    "has_dialogue": true,
+    "duration_sec": 9.2,
+    "start_time_sec": 128.8,
+    "out_path": "frames/composed/f_025_gen.png"
+  },
+  {
+    "frame_id": "f_026",
+    "formula_tag": "F10",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 138.0,
+    "out_path": "frames/composed/f_026_gen.png"
+  },
+  {
+    "frame_id": "f_027",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 143.0,
+    "out_path": "frames/composed/f_027_gen.png"
+  },
+  {
+    "frame_id": "f_028",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 148.0,
+    "out_path": "frames/composed/f_028_gen.png"
+  },
+  {
+    "frame_id": "f_029",
+    "formula_tag": "F01",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 153.0,
+    "out_path": "frames/composed/f_029_gen.png"
+  },
+  {
+    "frame_id": "f_030",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 5.6,
+    "start_time_sec": 156.0,
+    "out_path": "frames/composed/f_030_gen.png"
+  },
+  {
+    "frame_id": "f_031",
+    "formula_tag": "F02",
+    "has_dialogue": true,
+    "duration_sec": 10.0,
+    "start_time_sec": 161.6,
+    "out_path": "frames/composed/f_031_gen.png"
+  },
+  {
+    "frame_id": "f_032",
+    "formula_tag": "F01",
+    "has_dialogue": true,
+    "duration_sec": 3.2,
+    "start_time_sec": 171.6,
+    "out_path": "frames/composed/f_032_gen.png"
+  },
+  {
+    "frame_id": "f_033",
+    "formula_tag": "F18",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 174.8,
+    "out_path": "frames/composed/f_033_gen.png"
+  },
+  {
+    "frame_id": "f_034",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 8.4,
+    "start_time_sec": 182.8,
+    "out_path": "frames/composed/f_034_gen.png"
+  },
+  {
+    "frame_id": "f_035",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 191.2,
+    "out_path": "frames/composed/f_035_gen.png"
+  },
+  {
+    "frame_id": "f_036",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 194.2,
+    "out_path": "frames/composed/f_036_gen.png"
+  },
+  {
+    "frame_id": "f_037",
+    "formula_tag": "F02",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 199.2,
+    "out_path": "frames/composed/f_037_gen.png"
+  },
+  {
+    "frame_id": "f_038",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 204.2,
+    "out_path": "frames/composed/f_038_gen.png"
+  },
+  {
+    "frame_id": "f_039",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 212.2,
+    "out_path": "frames/composed/f_039_gen.png"
+  },
+  {
+    "frame_id": "f_040",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 220.2,
+    "out_path": "frames/composed/f_040_gen.png"
+  },
+  {
+    "frame_id": "f_041",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 4.0,
+    "start_time_sec": 225.2,
+    "out_path": "frames/composed/f_041_gen.png"
+  },
+  {
+    "frame_id": "f_042",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 229.2,
+    "out_path": "frames/composed/f_042_gen.png"
+  },
+  {
+    "frame_id": "f_043",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 234.2,
+    "out_path": "frames/composed/f_043_gen.png"
+  },
+  {
+    "frame_id": "f_044",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 242.2,
+    "out_path": "frames/composed/f_044_gen.png"
+  },
+  {
+    "frame_id": "f_045",
+    "formula_tag": "F01",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 247.2,
+    "out_path": "frames/composed/f_045_gen.png"
+  },
+  {
+    "frame_id": "f_046",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 4.0,
+    "start_time_sec": 250.2,
+    "out_path": "frames/composed/f_046_gen.png"
+  },
+  {
+    "frame_id": "f_047",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 254.2,
+    "out_path": "frames/composed/f_047_gen.png"
+  },
+  {
+    "frame_id": "f_048",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 8.8,
+    "start_time_sec": 257.2,
+    "out_path": "frames/composed/f_048_gen.png"
+  },
+  {
+    "frame_id": "f_049",
+    "formula_tag": "F01",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 266.0,
+    "out_path": "frames/composed/f_049_gen.png"
+  },
+  {
+    "frame_id": "f_050",
+    "formula_tag": "F09",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 269.0,
+    "out_path": "frames/composed/f_050_gen.png"
+  },
+  {
+    "frame_id": "f_051",
+    "formula_tag": "F01",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 272.0,
+    "out_path": "frames/composed/f_051_gen.png"
+  },
+  {
+    "frame_id": "f_052",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 7.2,
+    "start_time_sec": 275.0,
+    "out_path": "frames/composed/f_052_gen.png"
+  },
+  {
+    "frame_id": "f_053",
+    "formula_tag": "F09",
+    "has_dialogue": true,
+    "duration_sec": 6.4,
+    "start_time_sec": 282.2,
+    "out_path": "frames/composed/f_053_gen.png"
+  },
+  {
+    "frame_id": "f_054",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3.6,
+    "start_time_sec": 288.6,
+    "out_path": "frames/composed/f_054_gen.png"
+  },
+  {
+    "frame_id": "f_055",
+    "formula_tag": "F09",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 292.2,
+    "out_path": "frames/composed/f_055_gen.png"
+  },
+  {
+    "frame_id": "f_056",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 297.2,
+    "out_path": "frames/composed/f_056_gen.png"
+  },
+  {
+    "frame_id": "f_057",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 305.2,
+    "out_path": "frames/composed/f_057_gen.png"
+  },
+  {
+    "frame_id": "f_058",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 310.2,
+    "out_path": "frames/composed/f_058_gen.png"
+  },
+  {
+    "frame_id": "f_059",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 315.2,
+    "out_path": "frames/composed/f_059_gen.png"
+  },
+  {
+    "frame_id": "f_060",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 14.0,
+    "start_time_sec": 323.2,
+    "out_path": "frames/composed/f_060_gen.png"
+  },
+  {
+    "frame_id": "f_061",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 7.2,
+    "start_time_sec": 337.2,
+    "out_path": "frames/composed/f_061_gen.png"
+  },
+  {
+    "frame_id": "f_062",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 15,
+    "start_time_sec": 344.4,
+    "out_path": "frames/composed/f_062_gen.png"
+  },
+  {
+    "frame_id": "f_063",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 359.4,
+    "out_path": "frames/composed/f_063_gen.png"
+  },
+  {
+    "frame_id": "f_064",
+    "formula_tag": "F09",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 362.4,
+    "out_path": "frames/composed/f_064_gen.png"
+  },
+  {
+    "frame_id": "f_065",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 367.4,
+    "out_path": "frames/composed/f_065_gen.png"
+  },
+  {
+    "frame_id": "f_066",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 15,
+    "start_time_sec": 375.4,
+    "out_path": "frames/composed/f_066_gen.png"
+  },
+  {
+    "frame_id": "f_067",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 6.0,
+    "start_time_sec": 390.4,
+    "out_path": "frames/composed/f_067_gen.png"
+  },
+  {
+    "frame_id": "f_068",
+    "formula_tag": "F09",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 396.4,
+    "out_path": "frames/composed/f_068_gen.png"
+  },
+  {
+    "frame_id": "f_069",
+    "formula_tag": "F09",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 401.4,
+    "out_path": "frames/composed/f_069_gen.png"
+  },
+  {
+    "frame_id": "f_070",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 6.4,
+    "start_time_sec": 406.4,
+    "out_path": "frames/composed/f_070_gen.png"
+  },
+  {
+    "frame_id": "f_071",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 6.8,
+    "start_time_sec": 412.8,
+    "out_path": "frames/composed/f_071_gen.png"
+  },
+  {
+    "frame_id": "f_072",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 419.6,
+    "out_path": "frames/composed/f_072_gen.png"
+  },
+  {
+    "frame_id": "f_073",
+    "formula_tag": "F01",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 424.6,
+    "out_path": "frames/composed/f_073_gen.png"
+  },
+  {
+    "frame_id": "f_074",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 427.6,
+    "out_path": "frames/composed/f_074_gen.png"
+  },
+  {
+    "frame_id": "f_075",
+    "formula_tag": "F09",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 435.6,
+    "out_path": "frames/composed/f_075_gen.png"
+  },
+  {
+    "frame_id": "f_076",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 14.4,
+    "start_time_sec": 440.6,
+    "out_path": "frames/composed/f_076_gen.png"
+  },
+  {
+    "frame_id": "f_077",
+    "formula_tag": "F09",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 455.0,
+    "out_path": "frames/composed/f_077_gen.png"
+  },
+  {
+    "frame_id": "f_078",
+    "formula_tag": "F09",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 458.0,
+    "out_path": "frames/composed/f_078_gen.png"
+  },
+  {
+    "frame_id": "f_079",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 463.0,
+    "out_path": "frames/composed/f_079_gen.png"
+  },
+  {
+    "frame_id": "f_080",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 15,
+    "start_time_sec": 471.0,
+    "out_path": "frames/composed/f_080_gen.png"
+  },
+  {
+    "frame_id": "f_081",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 10.0,
+    "start_time_sec": 486.0,
+    "out_path": "frames/composed/f_081_gen.png"
+  },
+  {
+    "frame_id": "f_082",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 8.0,
+    "start_time_sec": 496.0,
+    "out_path": "frames/composed/f_082_gen.png"
+  },
+  {
+    "frame_id": "f_083",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 15,
+    "start_time_sec": 504.0,
+    "out_path": "frames/composed/f_083_gen.png"
+  },
+  {
+    "frame_id": "f_084",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 13.2,
+    "start_time_sec": 519.0,
+    "out_path": "frames/composed/f_084_gen.png"
+  },
+  {
+    "frame_id": "f_085",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 8.0,
+    "start_time_sec": 532.2,
+    "out_path": "frames/composed/f_085_gen.png"
+  },
+  {
+    "frame_id": "f_086",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 7.2,
+    "start_time_sec": 540.2,
+    "out_path": "frames/composed/f_086_gen.png"
+  },
+  {
+    "frame_id": "f_087",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 15,
+    "start_time_sec": 547.4,
+    "out_path": "frames/composed/f_087_gen.png"
+  },
+  {
+    "frame_id": "f_088",
+    "formula_tag": "F09",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 562.4,
+    "out_path": "frames/composed/f_088_gen.png"
+  },
+  {
+    "frame_id": "f_089",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 4.4,
+    "start_time_sec": 565.4,
+    "out_path": "frames/composed/f_089_gen.png"
+  },
+  {
+    "frame_id": "f_090",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 569.8,
+    "out_path": "frames/composed/f_090_gen.png"
+  },
+  {
+    "frame_id": "f_091",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 9.2,
+    "start_time_sec": 574.8,
+    "out_path": "frames/composed/f_091_gen.png"
+  },
+  {
+    "frame_id": "f_092",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 584.0,
+    "out_path": "frames/composed/f_092_gen.png"
+  },
+  {
+    "frame_id": "f_093",
+    "formula_tag": "F09",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 589.0,
+    "out_path": "frames/composed/f_093_gen.png"
+  },
+  {
+    "frame_id": "f_094",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 7.6,
+    "start_time_sec": 594.0,
+    "out_path": "frames/composed/f_094_gen.png"
+  },
+  {
+    "frame_id": "f_095",
+    "formula_tag": "F09",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 601.6,
+    "out_path": "frames/composed/f_095_gen.png"
+  },
+  {
+    "frame_id": "f_096",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 606.6,
+    "out_path": "frames/composed/f_096_gen.png"
+  },
+  {
+    "frame_id": "f_097",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 614.6,
+    "out_path": "frames/composed/f_097_gen.png"
+  },
+  {
+    "frame_id": "f_098",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 619.6,
+    "out_path": "frames/composed/f_098_gen.png"
+  },
+  {
+    "frame_id": "f_099",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 624.6,
+    "out_path": "frames/composed/f_099_gen.png"
+  },
+  {
+    "frame_id": "f_100",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 629.6,
+    "out_path": "frames/composed/f_100_gen.png"
+  },
+  {
+    "frame_id": "f_101",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 634.6,
+    "out_path": "frames/composed/f_101_gen.png"
+  },
+  {
+    "frame_id": "f_102",
+    "formula_tag": "F03",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 639.6,
+    "out_path": "frames/composed/f_102_gen.png"
+  },
+  {
+    "frame_id": "f_103",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 644.6,
+    "out_path": "frames/composed/f_103_gen.png"
+  },
+  {
+    "frame_id": "f_104",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 649.6,
+    "out_path": "frames/composed/f_104_gen.png"
+  },
+  {
+    "frame_id": "f_105",
+    "formula_tag": "F03",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 654.6,
+    "out_path": "frames/composed/f_105_gen.png"
+  },
+  {
+    "frame_id": "f_106",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 659.6,
+    "out_path": "frames/composed/f_106_gen.png"
+  },
+  {
+    "frame_id": "f_107",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 667.6,
+    "out_path": "frames/composed/f_107_gen.png"
+  },
+  {
+    "frame_id": "f_108",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 672.6,
+    "out_path": "frames/composed/f_108_gen.png"
+  },
+  {
+    "frame_id": "f_109",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 675.6,
+    "out_path": "frames/composed/f_109_gen.png"
+  },
+  {
+    "frame_id": "f_110",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 678.6,
+    "out_path": "frames/composed/f_110_gen.png"
+  },
+  {
+    "frame_id": "f_111",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 681.6,
+    "out_path": "frames/composed/f_111_gen.png"
+  },
+  {
+    "frame_id": "f_112",
+    "formula_tag": "F02",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 684.6,
+    "out_path": "frames/composed/f_112_gen.png"
+  },
+  {
+    "frame_id": "f_113",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 5.2,
+    "start_time_sec": 689.6,
+    "out_path": "frames/composed/f_113_gen.png"
+  },
+  {
+    "frame_id": "f_114",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 694.8,
+    "out_path": "frames/composed/f_114_gen.png"
+  },
+  {
+    "frame_id": "f_115",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 697.8,
+    "out_path": "frames/composed/f_115_gen.png"
+  },
+  {
+    "frame_id": "f_116",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 700.8,
+    "out_path": "frames/composed/f_116_gen.png"
+  },
+  {
+    "frame_id": "f_117",
+    "formula_tag": "F02",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 705.8,
+    "out_path": "frames/composed/f_117_gen.png"
+  },
+  {
+    "frame_id": "f_118",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 710.8,
+    "out_path": "frames/composed/f_118_gen.png"
+  },
+  {
+    "frame_id": "f_119",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 718.8,
+    "out_path": "frames/composed/f_119_gen.png"
+  },
+  {
+    "frame_id": "f_120",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 4.0,
+    "start_time_sec": 723.8,
+    "out_path": "frames/composed/f_120_gen.png"
+  },
+  {
+    "frame_id": "f_121",
+    "formula_tag": "F02",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 727.8,
+    "out_path": "frames/composed/f_121_gen.png"
+  },
+  {
+    "frame_id": "f_122",
+    "formula_tag": "F02",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 730.8,
+    "out_path": "frames/composed/f_122_gen.png"
+  },
+  {
+    "frame_id": "f_123",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 735.8,
+    "out_path": "frames/composed/f_123_gen.png"
+  },
+  {
+    "frame_id": "f_124",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 740.8,
+    "out_path": "frames/composed/f_124_gen.png"
+  },
+  {
+    "frame_id": "f_125",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 743.8,
+    "out_path": "frames/composed/f_125_gen.png"
+  },
+  {
+    "frame_id": "f_126",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 746.8,
+    "out_path": "frames/composed/f_126_gen.png"
+  },
+  {
+    "frame_id": "f_127",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 751.8,
+    "out_path": "frames/composed/f_127_gen.png"
+  },
+  {
+    "frame_id": "f_128",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 754.8,
+    "out_path": "frames/composed/f_128_gen.png"
+  },
+  {
+    "frame_id": "f_129",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 757.8,
+    "out_path": "frames/composed/f_129_gen.png"
+  },
+  {
+    "frame_id": "f_130",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 760.8,
+    "out_path": "frames/composed/f_130_gen.png"
+  },
+  {
+    "frame_id": "f_131",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 8.4,
+    "start_time_sec": 763.8,
+    "out_path": "frames/composed/f_131_gen.png"
+  },
+  {
+    "frame_id": "f_132",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 772.2,
+    "out_path": "frames/composed/f_132_gen.png"
+  },
+  {
+    "frame_id": "f_133",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 12.8,
+    "start_time_sec": 775.2,
+    "out_path": "frames/composed/f_133_gen.png"
+  },
+  {
+    "frame_id": "f_134",
+    "formula_tag": "F02",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 788.0,
+    "out_path": "frames/composed/f_134_gen.png"
+  },
+  {
+    "frame_id": "f_135",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 7.6,
+    "start_time_sec": 791.0,
+    "out_path": "frames/composed/f_135_gen.png"
+  },
+  {
+    "frame_id": "f_136",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 798.6,
+    "out_path": "frames/composed/f_136_gen.png"
+  },
+  {
+    "frame_id": "f_137",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 801.6,
+    "out_path": "frames/composed/f_137_gen.png"
+  },
+  {
+    "frame_id": "f_138",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 804.6,
+    "out_path": "frames/composed/f_138_gen.png"
+  },
+  {
+    "frame_id": "f_139",
+    "formula_tag": "F02",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 807.6,
+    "out_path": "frames/composed/f_139_gen.png"
+  },
+  {
+    "frame_id": "f_140",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 7.2,
+    "start_time_sec": 810.6,
+    "out_path": "frames/composed/f_140_gen.png"
+  },
+  {
+    "frame_id": "f_141",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 817.8,
+    "out_path": "frames/composed/f_141_gen.png"
+  },
+  {
+    "frame_id": "f_142",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 7.2,
+    "start_time_sec": 820.8,
+    "out_path": "frames/composed/f_142_gen.png"
+  },
+  {
+    "frame_id": "f_143",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3.2,
+    "start_time_sec": 828.0,
+    "out_path": "frames/composed/f_143_gen.png"
+  },
+  {
+    "frame_id": "f_144",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 9.6,
+    "start_time_sec": 831.2,
+    "out_path": "frames/composed/f_144_gen.png"
+  },
+  {
+    "frame_id": "f_145",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 840.8,
+    "out_path": "frames/composed/f_145_gen.png"
+  },
+  {
+    "frame_id": "f_146",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 848.8,
+    "out_path": "frames/composed/f_146_gen.png"
+  },
+  {
+    "frame_id": "f_147",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 853.8,
+    "out_path": "frames/composed/f_147_gen.png"
+  },
+  {
+    "frame_id": "f_148",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 858.8,
+    "out_path": "frames/composed/f_148_gen.png"
+  },
+  {
+    "frame_id": "f_149",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 863.8,
+    "out_path": "frames/composed/f_149_gen.png"
+  },
+  {
+    "frame_id": "f_150",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 868.8,
+    "out_path": "frames/composed/f_150_gen.png"
+  },
+  {
+    "frame_id": "f_151",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 873.8,
+    "out_path": "frames/composed/f_151_gen.png"
+  },
+  {
+    "frame_id": "f_152",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 878.8,
+    "out_path": "frames/composed/f_152_gen.png"
+  },
+  {
+    "frame_id": "f_153",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 886.8,
+    "out_path": "frames/composed/f_153_gen.png"
+  },
+  {
+    "frame_id": "f_154",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 891.8,
+    "out_path": "frames/composed/f_154_gen.png"
+  },
+  {
+    "frame_id": "f_155",
+    "formula_tag": "F03",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 896.8,
+    "out_path": "frames/composed/f_155_gen.png"
+  },
+  {
+    "frame_id": "f_156",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 901.8,
+    "out_path": "frames/composed/f_156_gen.png"
+  },
+  {
+    "frame_id": "f_157",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 906.8,
+    "out_path": "frames/composed/f_157_gen.png"
+  },
+  {
+    "frame_id": "f_158",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 909.8,
+    "out_path": "frames/composed/f_158_gen.png"
+  },
+  {
+    "frame_id": "f_159",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 914.8,
+    "out_path": "frames/composed/f_159_gen.png"
+  },
+  {
+    "frame_id": "f_160",
+    "formula_tag": "F11",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 919.8,
+    "out_path": "frames/composed/f_160_gen.png"
+  },
+  {
+    "frame_id": "f_161",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3.6,
+    "start_time_sec": 924.8,
+    "out_path": "frames/composed/f_161_gen.png"
+  },
+  {
+    "frame_id": "f_162",
+    "formula_tag": "F03",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 928.4,
+    "out_path": "frames/composed/f_162_gen.png"
+  },
+  {
+    "frame_id": "f_163",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 933.4,
+    "out_path": "frames/composed/f_163_gen.png"
+  },
+  {
+    "frame_id": "f_164",
+    "formula_tag": "F03",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 936.4,
+    "out_path": "frames/composed/f_164_gen.png"
+  },
+  {
+    "frame_id": "f_165",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 939.4,
+    "out_path": "frames/composed/f_165_gen.png"
+  },
+  {
+    "frame_id": "f_166",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 947.4,
+    "out_path": "frames/composed/f_166_gen.png"
+  },
+  {
+    "frame_id": "f_167",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 952.4,
+    "out_path": "frames/composed/f_167_gen.png"
+  },
+  {
+    "frame_id": "f_168",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 3,
+    "start_time_sec": 957.4,
+    "out_path": "frames/composed/f_168_gen.png"
+  },
+  {
+    "frame_id": "f_169",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 4.4,
+    "start_time_sec": 960.4,
+    "out_path": "frames/composed/f_169_gen.png"
+  },
+  {
+    "frame_id": "f_170",
+    "formula_tag": "F04",
+    "has_dialogue": true,
+    "duration_sec": 5.6,
+    "start_time_sec": 964.8,
+    "out_path": "frames/composed/f_170_gen.png"
+  },
+  {
+    "frame_id": "f_171",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 970.4,
+    "out_path": "frames/composed/f_171_gen.png"
+  },
+  {
+    "frame_id": "f_172",
+    "formula_tag": "F01",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 975.4,
+    "out_path": "frames/composed/f_172_gen.png"
+  },
+  {
+    "frame_id": "f_173",
+    "formula_tag": "F02",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 980.4,
+    "out_path": "frames/composed/f_173_gen.png"
+  },
+  {
+    "frame_id": "f_174",
+    "formula_tag": "F03",
+    "has_dialogue": false,
+    "duration_sec": 5,
+    "start_time_sec": 985.4,
+    "out_path": "frames/composed/f_174_gen.png"
+  },
+  {
+    "frame_id": "f_175",
+    "formula_tag": "F07",
+    "has_dialogue": false,
+    "duration_sec": 8,
+    "start_time_sec": 990.4,
+    "out_path": "frames/composed/f_175_gen.png"
+  }
+]

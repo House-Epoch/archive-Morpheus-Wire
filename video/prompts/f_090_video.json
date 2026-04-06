@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_090",
+  "scene_id": "scene_02",
+  "sequence_index": 90,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, ring_falling_through_space Camera: tracking_down. Slow-motion: plastic ring arcs through air, falls full height of balcony, lands near Greg's feet with devastating softness Release, exhale. AUDIO: ring_falling_through_space",
+  "duration": 5,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_090_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Slow-motion: plastic ring arcs through air, falls full height of balcony, lands near Greg's feet with devastating softness",
+  "formula_tag": "F11",
+  "shot_type": "Medium close-up",
+  "camera_motion": "tracking_down"
+}

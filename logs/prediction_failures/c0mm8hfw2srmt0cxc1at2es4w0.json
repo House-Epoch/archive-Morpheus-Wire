@@ -1,0 +1,12 @@
+{
+  "prediction_id": "c0mm8hfw2srmt0cxc1at2es4w0",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u540c\u4e00\u573a\u666f\uff0c\u4fdd\u6301\u73af\u5883\u5149\u7ebf\u4e00\u81f4\u3002\u5348\u540e\u659c\u9633\uff0cWhite everywhere. Wedding dresses hang from racks like sleeping ghosts \u2014 tulle, satin, lace \u2014 catching afternoon light from storefront windows. Air smells of gardenias and new fabric. Front desk with jewelry boxes. Large fitting mirror framed in white molding. Bell over the door.\u3002Bright, airy, sacred. A place where dreams are tried on and taken home. White light suffusing everything.\u3002Drew\u4f4d\u4e8e\u753b\u9762\u4e2d\u592e\u6b63\u5728embraces_molly_chin_on_head_eyes_closed_swaying\uff0c\u8868\u60c5absolute_bliss\uff0c\u76ee\u5149\u671d\u5411Molly\u3002Molly\u4f4d\u4e8e\u753b\u9762\u4e2d\u592e\u6b63\u5728embraces_drew_foot_raised_face_in_chest\uff0c\u8868\u60c5overwhelming_love_tears\uff0c\u76ee\u5149\u671d\u5411Drew\u3002\u8fdc\u666f\uff1aWhite dresses standing guard like promises, afternoon light holding everything still\u3002gentle_swaying\u3002\u80cc\u666f\uff1aDresses like promises, staff dabbing eyes, customers with hands on hearts, afternoon light streaming\u3002\u67d4\u548c\u7684warm_golden\u5149\u7ebf\uff0csoft_halo\u3002Camera: ARRI Alexa, Cooke S4 50mm T2.0, Kodak 5207 250D. Two-shot, relationship staging. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "Failed to generate image.",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:09:47.603323"
+}

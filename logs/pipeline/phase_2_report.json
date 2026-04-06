@@ -1,0 +1,21 @@
+{
+  "phase": 2,
+  "name": "Graph Construction",
+  "agent_id": "morpheus",
+  "duration_seconds": 4122.31,
+  "duration_human": "68m 42s",
+  "exit_code": 1,
+  "files_created": [
+    {
+      "path": "C:\\Users\\thriv\\Documents\\screenwire-backend\\lucid_graph_pipeline\\test_projects\\sw_test006_molly_and_drew_3\\graph\\narrative_graph.json",
+      "size_bytes": 344174
+    }
+  ],
+  "stdout_first_20": [
+    "API Error: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"Output blocked by content filtering policy\"},\"request_id\":\"req_011CZmbjQWDXGWMybU1Rgho6\"}"
+  ],
+  "stdout_last_20": [],
+  "stderr_first_20": [],
+  "stderr_last_20": [],
+  "timestamp": "2026-04-06T00:53:22.417653+00:00"
+}

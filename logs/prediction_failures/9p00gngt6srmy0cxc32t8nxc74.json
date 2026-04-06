@@ -1,0 +1,12 @@
+{
+  "prediction_id": "9p00gngt6srmy0cxc32t8nxc74",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Cinematic wide establishing shot. Molly's House \u00e2\u20ac\u201d Upstairs Hallway: Dark narrow hallway. Family photos on walls barely visible. Light leaking from under Molly's door at far end. Carpet muffling footsteps.. Dark, tense, faint light and giggling from behind a door. Mood: exuberant, intimate, tense, devastating. No characters, environmental focus, professional cinematography composition.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:11:27.963408"
+}

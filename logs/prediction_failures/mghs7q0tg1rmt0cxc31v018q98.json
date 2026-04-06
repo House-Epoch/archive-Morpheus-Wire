@@ -1,0 +1,12 @@
+{
+  "prediction_id": "mghs7q0tg1rmt0cxc31v018q98",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Full body character portrait, head to toe visible. early 20s Caucasian male lean, athletic build. brown medium casual, slightly tousled hair. light skin. Wearing Home casual: t-shirt, jeans. Car wax scene: shirtless, shorts. Work: grease-stained mechanic uniform.. Neutral dark background, soft key light from upper left with rim light from behind, three-quarter view, standing pose.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:09:17.006089"
+}

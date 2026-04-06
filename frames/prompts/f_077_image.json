@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_077",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。夜色深沉，Dark car interior. Dashboard glow catching bottom of two faces. Street is dead quiet outside. Single porch light buzzing through windshield.。Claustrophobic silence, dashboard glow, moth on windshield。Drew位于画面中央正在sits_motionless_arms_crossed_dome_light_fades，表情raw_confused_devastation，目光朝向nothing。Serena位于画面中央正在speaking，表情neutral，目光望向远方。door_slam_dome_light_fade_stillness。背景：Dark car interior, dome light fading, porch light through windshield, moth tapping glass。foreground: Drew's face。midground: car interior fading to dark。dome_light_flickering_then_dying的强烈的warm_dome_light_fading_to_dark光从头顶照射。Camera: ARRI Alexa, Cooke S4 85mm T1.8, Kodak 5207 250D. Movement through space, doorway framing. 银盐颗粒，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_casual_ref.png",
+    "cast/composites/cast_006_serena_ref.png",
+    "locations/primary/loc_012_serena_car.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_077_gen.png",
+  "formula_tag": "F09",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

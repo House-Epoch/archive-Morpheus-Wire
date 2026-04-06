@@ -1,0 +1,11 @@
+{
+  "phase": 2,
+  "passed": false,
+  "issues": [
+    "Only 0 frames in manifest \u2014 expected 10+ for this story size",
+    "dialogue.json missing",
+    "Only 0 cast profile(s) \u2014 expected at least 2",
+    "No location profiles found"
+  ],
+  "timestamp": "2026-04-06T00:53:22.425651+00:00"
+}

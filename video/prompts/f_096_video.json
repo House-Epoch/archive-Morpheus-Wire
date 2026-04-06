@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_096",
+  "scene_id": "scene_03",
+  "sequence_index": 96,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, dust_motes_in_light. overcast falling Background: Power Rangers poster on wall above headboard, window blinds. Drew's bedroom — bench press, weights, Power Rangers poster, grey morning light through blinds. Blinds filtering pale morning light, dust motes drifting. Camera: slow_pan. Slow pan across Drew's bedroom — blinds filtering grey light, bench press, uneven weight rack, Power Rangers poster above headboard Held breath. AUDIO: overcast, dust_motes_in_light, Quiet morning — distant bird, house settling",
+  "duration": 6,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_096_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Slow pan across Drew's bedroom — blinds filtering grey light, bench press, uneven weight rack, Power Rangers poster above headboard",
+  "formula_tag": "F07",
+  "shot_type": "Wide establishing",
+  "camera_motion": "slow_pan"
+}

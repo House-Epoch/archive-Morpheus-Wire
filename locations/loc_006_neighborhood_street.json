@@ -1,0 +1,23 @@
+{
+  "locationId": "loc_006_neighborhood_street",
+  "name": "Neighborhood Street",
+  "description": "Suburban street with long afternoon shadows. Sprinklers ticking on corner lawns. Sidewalks, driveways, a dog on a porch.",
+  "atmosphere": "Golden hour suburban warmth, sprinkler sounds, distant neighborhood noises",
+  "narrativePurpose": "Drew's triumphant bike ride announcing his engagement",
+  "scenesUsed": [
+    "scene_02"
+  ],
+  "timeOfDayVariants": [
+    "afternoon"
+  ],
+  "moodPerScene": {
+    "scene_02": "golden, exuberant, carefree"
+  },
+  "directions": {
+    "north": "Drew's house at end of street",
+    "south": "Street stretching toward town",
+    "east": "Row of houses, lawns",
+    "west": "More houses, sprinklers",
+    "exterior": null
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_062",
+  "scene_id": "scene_02",
+  "sequence_index": 62,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, drew_spinning_looking Camera: handheld. Drew offers turkey sandwich, Molly giggles and beckons him up, Drew confused spins in place, Molly points to ladder by shed. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing work shirt (cleaned up), jeans) positioned at frame center lifts_bag_offering_then_spins_confused, expression showing eager_then_confused_endearing (0.8), looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing Ballet: leotard, leg warmers, hair in bun, ballet shoes. Work: modest professional dress/blouse, hair down.) positioned at frame center speaking, expression showing neutral (0.5), gazing into the distance Blocking: Drew start: frame center, facing upward_then_spinning, standing, looking at Molly. Molly start: frame center, standing, looking into distance. Drew end: frame center, facing away, running, looking at shed. Building tension. AUDIO: Speaking: \"Hey, are you hungry? I made you a turkey sandwich. That's very sweet of you! Well, what are you waiting for? Get your cute little face up here, Romeo. Umm... ok. How am I supposed to do that? Papa keeps a ladder over there near the shed. He uses it to hang Christmas lights!\". Voice delivery: holding paper bag high like peace offering, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, far distance. Ambient audio: drew_spinning_looking",
+  "duration": 15,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_062_gen.png",
+  "dialogue_line": "Hey, are you hungry? I made you a turkey sandwich. That's very sweet of you! Well, what are you waiting for? Get your cute little face up here, Romeo. Umm... ok. How am I supposed to do that? Papa keeps a ladder over there near the shed. He uses it to hang Christmas lights!",
+  "voice_delivery": "holding paper bag high like peace offering, explosive bursts of energy, rapid-fire when excited, slow and deliberate when sincere, bright, earnest, medium-high, fast when excited, measured when emotional tempo, normal projection, far distance",
+  "voice_tempo": "fast when excited, measured when emotional",
+  "action_summary": "Drew offers turkey sandwich, Molly giggles and beckons him up, Drew confused spins in place, Molly points to ladder by shed",
+  "formula_tag": "F04",
+  "shot_type": "Close-up",
+  "camera_motion": "handheld"
+}

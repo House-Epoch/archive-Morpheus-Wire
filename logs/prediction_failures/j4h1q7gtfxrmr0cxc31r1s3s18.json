@@ -1,0 +1,12 @@
+{
+  "prediction_id": "j4h1q7gtfxrmr0cxc31r1s3s18",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Full body character portrait, head to toe visible. 30s Caucasian male medium build. dark brown short neat hair. medium skin. Wearing Snow White Drive-In uniform: work shirt, apron, name tag. Neutral dark background, soft key light from upper left with rim light from behind, three-quarter view, standing pose.",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T20:09:16.964442"
+}

@@ -1,0 +1,16 @@
+{
+  "frame_id": "f_033",
+  "scene_id": "scene_01",
+  "sequence_index": 33,
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, Subtle atmospheric movement. Camera: slow_push. Drew takes deep breath, fumbles fanny pack zipper, pulls out capsule, then drops to one knee on the bridal shop carpet with pure sincerity. Drew (late 20s, Caucasian, male, stocky, athletic build, brown short hair, light skin, wearing clean work shirt, jeans) positioned at frame center deep_breath_fumbles_fanny_pack_drops_to_knee, expression showing terrified_courage (0.9), kneeling, looking at Molly. Molly (27, Caucasian, female, petite, graceful build, brown medium-long hair, light, fair skin, wearing modest professional dress, flats) positioned at frame right hand_goes_to_mouth_eyes_wide, expression showing shocked_realization (0.9), looking at Drew Blocking: Drew start: frame center, facing toward_camera, kneeling, looking at Molly. Molly start: frame right, facing toward_drew, standing, looking at Drew. Drew end: frame center, facing toward_camera, kneeling, looking at Molly. Building tension.",
+  "duration": 8,
+  "target_api": "grok-video",
+  "input_image_path": "frames/composed/f_033_gen.png",
+  "dialogue_line": null,
+  "voice_delivery": "",
+  "voice_tempo": "",
+  "action_summary": "Drew takes deep breath, fumbles fanny pack zipper, pulls out capsule, then drops to one knee on the bridal shop carpet with pure sincerity",
+  "formula_tag": "F18",
+  "shot_type": "Dramatic angle",
+  "camera_motion": "slow_push"
+}

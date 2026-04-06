@@ -1,0 +1,12 @@
+{
+  "prediction_id": "gkcx1s2b51rmr0cxc1f9e09nv4",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u6b63\u5348\u9633\u5149\uff0cFull sun. Asphalt parking lot in front of the bridal shop. Tyler's Dodge Charger gleaming like a showroom model. The kind of light that makes everything look like a movie.\u3002Triumphant, cinematic, sun-drenched. This is the movie moment \u2014 the hero picks up the girl.\u3002Drew\u4f4d\u4e8e\u753b\u9762\u4e2d\u592e\u8eab\u7a7fhawaiian_shirt\uff0cjeans\uff0cfanny_pack\uff0caviator_sunglasses\u6b63\u5728leans_against_charger_posing_movie_star\uff0c\u8868\u60c5maximum_cool_swagger\uff0c\u76ee\u5149\u671d\u5411shop_entrance\u3002\u524d\u666f\uff1acharger_front_quarter_gleaming\u3002\u4e2d\u666f\uff1aDrew leaning against the car, posing\u3002\u8fdc\u666f\uff1aWhite Room shop facade, other parked cars\u3002\u7a7a\u6c14\u4e2dheat_shimmer_off_asphalt\u5728\u5149\u7ebf\u4e2d\u6f02\u6d6e\u3002heat_haze\u3002\u80cc\u666f\uff1aWhite Room bridal shop entrance, parked cars, blazing sky\u3002midday_sun_direct\u7684\u5f3a\u70c8\u7684warm_golden\u5149\u4ece\u5934\u9876\u7167\u5c04\uff0csharp_short_shadows\u3002Camera: ARRI Alexa, Cooke S4 35mm T4.0, Kodak 5207 250D. Deep focus wide establishing shot. \u94f6\u76d0\u9897\u7c92\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:19:10.148243"
+}

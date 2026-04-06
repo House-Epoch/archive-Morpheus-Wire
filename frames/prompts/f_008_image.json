@@ -1,0 +1,13 @@
+{
+  "frame_id": "f_008",
+  "prompt": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, 同一场景，保持环境光线一致。夜色深沉，Commercial diner kitchen. Grease-slick steel surfaces, clattering pans, fryer baskets hissing. Flat-top grill center stage. Tickets streaming in on spinning wheel. Fluorescent strip lighting.。Smoke, sizzle, steam. Overlapping voices. Frantic energy under fluorescent glare.。Drew位于画面右侧正在receives_praise_beaming，表情glowing_pride，目光朝向Shift Supervisor。Shift Supervisor位于画面左侧正在dumps_fries_gives_orders，表情approving，目光朝向Drew。空气中steam_from_fries在光线中漂浮。强烈的cool_fluorescent光线。Camera: ARRI Alexa, Cooke S4 50mm T2.8, Kodak 5207 250D. Two-shot, relationship staging. 纸张泛黄褶皱，镜头边缘轻微暗角。非数码渲染，非CG，非插画。画面内无任何文字。",
+  "ref_images": [
+    "cast/composites/cast_001_drew_work_ref.png",
+    "cast/composites/cast_008_shift_supervisor_ref.png",
+    "locations/primary/loc_002_snow_white_int.png"
+  ],
+  "size": "landscape_16_9",
+  "out_path": "frames/composed/f_008_gen.png",
+  "formula_tag": "F02",
+  "style_prefix_used": "3D animation, Pixar-quality rendering, expressive character animation, cinematic lighting, "
+}

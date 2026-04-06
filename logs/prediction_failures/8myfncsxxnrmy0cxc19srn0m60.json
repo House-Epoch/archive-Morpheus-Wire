@@ -1,0 +1,12 @@
+{
+  "prediction_id": "8myfncsxxnrmy0cxc19srn0m60",
+  "model": "google/nano-banana-2",
+  "original_prompt": "3D animated, Pixar-quality rendering, expressive character animation, cinematic lighting\u5348\u540e\u659c\u9633\uff0cA sunlit dance studio with tall windows and hardwood floors. A wall of mirrors doubles every movement. Golden rectangles of light pool on the floor. A barre runs along one wall. Soft piano fills the space.\u3002Serene, golden, graceful. The light is warm and the air is still except for movement.\u3002\u524d\u666f\uff1aballet_barre\u3002\u4e2d\u666f\uff1aRow of dancers at the barre\u3002\u8fdc\u666f\uff1aWall of mirrors reflecting the entire studio\u3002\u7a7a\u6c14\u4e2ddust_motes_in_sunbeams\u5728\u5149\u7ebf\u4e2d\u6f02\u6d6e\u3002dancers_gentle_movement\u3002\u80cc\u666f\uff1aMirrors reflecting dancers, cubbies by door, sunlight patterns on floor\u3002tall_windows_natural_sunlight\u7684\u67d4\u548c\u7684warm_golden\u5149\u4ece\u53f3\u4fa7\u7167\u5c04\uff0clong_golden_rectangles_on_floor\u3002Camera: ARRI Alexa, Cooke S4 24mm T5.6, Kodak 5207 250D. Deep focus wide establishing shot. \u6728\u7eb9\u88c2\u7f1d\uff0c\u955c\u5934\u8fb9\u7f18\u8f7b\u5fae\u6697\u89d2\u3002\u975e\u6570\u7801\u6e32\u67d3\uff0c\u975eCG\uff0c\u975e\u63d2\u753b\u3002\u753b\u9762\u5185\u65e0\u4efb\u4f55\u6587\u5b57\u3002",
+  "error": "",
+  "failure_type": "MODEL_ERROR",
+  "error_code": "UNKNOWN",
+  "is_retryable": false,
+  "fallback_recommended": true,
+  "rephrase_hints": [],
+  "timestamp": "2026-04-05T18:07:05.673005"
+}

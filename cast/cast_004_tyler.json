@@ -1,0 +1,56 @@
+{
+  "castId": "cast_004_tyler",
+  "name": "Tyler",
+  "physicalDescription": "Lean young man in early 20s, brown hair, relaxed posture. Drew's younger brother.",
+  "personality": "Laid-back, loyal, amused",
+  "role": "supporting",
+  "arcSummary": "Amused sibling -> helpless witness",
+  "relationships": [
+    {
+      "target": "cast_001_drew",
+      "type": "kinship",
+      "detail": "Brothers â€” Tyler is younger"
+    },
+    {
+      "target": "cast_005_katie",
+      "type": "romance",
+      "detail": "Girlfriend"
+    },
+    {
+      "target": "cast_006_serena",
+      "type": "kinship",
+      "detail": "Mother and son"
+    }
+  ],
+  "wardrobe": "Home casual: t-shirt, jeans. Car wax scene: shirtless, shorts. Work: grease-stained mechanic uniform.",
+  "firstAppearance": "scene_02",
+  "scenesPresent": [
+    "scene_02",
+    "scene_03"
+  ],
+  "dialogueLineCount": 12,
+  "voiceNotes": "Relaxed, bro energy. Casual slang. Voice rises in genuine excitement for Drew. Devastated shriek when car is gone.",
+  "stateVariants": {
+    "home_casual": {
+      "stateTag": "home_casual",
+      "description": "Casual t-shirt, jeans, sneakers. On couch with Katie.",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_004_tyler_home_casual_ref.png",
+      "triggerFrame": "f_027"
+    },
+    "car_wax": {
+      "stateTag": "car_wax",
+      "description": "Shirtless, shorts, microfiber cloth in hand, outdoors in sun, sneakers",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_004_tyler_car_wax_ref.png",
+      "triggerFrame": "f_066"
+    },
+    "work_morning": {
+      "stateTag": "work_morning",
+      "description": "Grease-stained mechanic uniform with name patch, work boots",
+      "derivedFrom": "base",
+      "imagePath": "cast/composites/cast_004_tyler_work_morning_ref.png",
+      "triggerFrame": "f_077"
+    }
+  }
+}
