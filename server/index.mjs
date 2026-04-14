@@ -63,6 +63,10 @@ function readAccessToken(request) {
   return value.slice(7).trim();
 }
 
+function normalizeEmail(email) {
+  return String(email ?? '').trim().toLowerCase();
+}
+
 function buildUsagePolicy(viewerRole) {
   if (viewerRole === 'admin' || viewerRole === 'super_admin') {
     return 'unrestricted';
@@ -264,6 +268,70 @@ async function getDemoProjectUsage(email) {
   return count ?? 0;
 }
 
+async function lookupAuthUserByEmail(email) {
+  let page = 1;
+  const perPage = 1000;
+
+  while (true) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage });
+    if (error) {
+      throw new Error(`Unable to check auth users: ${error.message}`);
+    }
+
+    const users = data?.users ?? [];
+    const match = users.find((user) => normalizeEmail(user.email) === email);
+    if (match) {
+      return match;
+    }
+
+    if (!data?.nextPage || users.length < perPage) {
+      return null;
+    }
+
+    page = data.nextPage;
+  }
+}
+
+async function getAuthEmailStatus(email) {
+  const [user, grantResult, contactResult, betaResult] = await Promise.all([
+    lookupAuthUserByEmail(email),
+    supabaseAdmin
+      .from('access_grants')
+      .select('id', { head: true, count: 'exact' })
+      .eq('email', email)
+      .is('revoked_at', null),
+    supabaseAdmin
+      .from('contact_requests')
+      .select('id', { head: true, count: 'exact' })
+      .eq('requester_email', email),
+    supabaseAdmin
+      .from('beta_signups')
+      .select('id', { head: true, count: 'exact' })
+      .eq('requester_email', email),
+  ]);
+
+  if (grantResult.error) {
+    throw new Error(`Unable to check grants: ${grantResult.error.message}`);
+  }
+  if (contactResult.error) {
+    throw new Error(`Unable to check contact requests: ${contactResult.error.message}`);
+  }
+  if (betaResult.error) {
+    throw new Error(`Unable to check beta signups: ${betaResult.error.message}`);
+  }
+
+  const hasAccount = Boolean(user);
+
+  return {
+    email,
+    hasAccount,
+    hasGrant: (grantResult.count ?? 0) > 0,
+    hasPendingRequest: (contactResult.count ?? 0) > 0,
+    hasBetaSignup: (betaResult.count ?? 0) > 0,
+    recommendedFlow: hasAccount ? 'sign_in' : 'sign_up',
+  };
+}
+
 async function hydrateViewer(viewer) {
   const demoProjectLimit = getDemoProjectLimit(viewer.role);
   const demoProjectsUsed = demoProjectLimit !== null ? await getDemoProjectUsage(viewer.email) : 0;
@@ -405,6 +473,21 @@ app.use(async (request, _response, next) => {
 
 app.get('/api/health', (_request, response) => {
   response.json({ ok: true, mode: env.serviceMode });
+});
+
+app.get('/api/auth/email-status', async (request, response, next) => {
+  try {
+    const email = normalizeEmail(request.query.email);
+    if (!email || !email.includes('@')) {
+      const error = new Error('A valid email address is required.');
+      error.statusCode = 400;
+      throw error;
+    }
+
+    response.json(await getAuthEmailStatus(email));
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get('/api/bootstrap', async (request, response, next) => {

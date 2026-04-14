@@ -68,6 +68,15 @@ export interface BootstrapPayload {
   };
 }
 
+export interface AuthEmailLookup {
+  email: string;
+  hasAccount: boolean;
+  hasGrant: boolean;
+  hasPendingRequest: boolean;
+  hasBetaSignup: boolean;
+  recommendedFlow: 'sign_in' | 'sign_up';
+}
+
 export interface AccessGrant {
   id: string;
   email: string;

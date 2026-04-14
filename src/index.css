@@ -141,6 +141,72 @@ a {
   border-radius: 28px;
 }
 
+.auth-modal {
+  padding: 28px;
+  border-radius: 30px;
+  display: grid;
+  gap: 18px;
+}
+
+.auth-card-inner {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.auth-modal-header h2 {
+  margin: 0 0 10px;
+  font-family: "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: clamp(1.8rem, 3vw, 2.6rem);
+  line-height: 1.05;
+}
+
+.auth-outcome {
+  display: grid;
+  gap: 10px;
+}
+
+.auth-outcome h3 {
+  margin: 0;
+  font-size: 1.35rem;
+}
+
+.auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.auth-signup-board {
+  display: grid;
+  gap: 18px;
+}
+
+.device-hints-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.auth-hint-card {
+  border: 1px solid rgba(190, 223, 245, 0.12);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.03);
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.auth-hint-card h4,
+.auth-hint-card p {
+  margin: 0;
+}
+
+.auth-hint-card h4 {
+  font-size: 1rem;
+}
+
 .field,
 .stack-form {
   display: grid;
@@ -571,7 +637,8 @@ a {
   .featured-project,
   .admin-grid,
   .project-grid,
-  .permission-grid {
+  .permission-grid,
+  .device-hints-grid {
     grid-template-columns: 1fr;
   }
 
@@ -593,7 +660,8 @@ a {
   .topbar-actions,
   .status-row,
   .guide-actions,
-  .grant-row {
+  .grant-row,
+  .auth-actions {
     grid-template-columns: 1fr;
     display: grid;
     align-items: stretch;

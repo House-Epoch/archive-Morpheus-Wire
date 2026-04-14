@@ -8,7 +8,7 @@ import {
   type PermissionId,
   type ViewerRole,
 } from './permissions';
-import type { AdminSnapshot, BootstrapPayload } from './types';
+import type { AdminSnapshot, AuthEmailLookup, BootstrapPayload } from './types';
 import { LoginScreen } from './components/LoginScreen';
 import { LockedScreen } from './components/LockedScreen';
 import { ProjectDirectory } from './components/ProjectDirectory';
@@ -114,6 +114,8 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [authBusy, setAuthBusy] = useState(false);
   const [authEmail, setAuthEmail] = useState('');
+  const [authLookup, setAuthLookup] = useState<AuthEmailLookup | null>(null);
+  const [authMode, setAuthMode] = useState<'lookup' | 'sign_in' | 'sign_up'>('lookup');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [contactStatusMessage, setContactStatusMessage] = useState<string | null>(null);
   const [betaStatusMessage, setBetaStatusMessage] = useState<string | null>(null);
@@ -297,6 +299,7 @@ export default function App() {
       email: authEmail,
       options: {
         emailRedirectTo: window.location.origin,
+        shouldCreateUser: authMode === 'sign_up',
       },
     });
 
@@ -306,7 +309,50 @@ export default function App() {
       return;
     }
 
-    setStatusMessage('Check your email for the secure sign-in link.');
+    setStatusMessage(
+      authMode === 'sign_up'
+        ? 'Check your email for the account setup link.'
+        : 'Check your email for the secure sign-in link.',
+    );
+  }
+
+  async function handleAuthLookup(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAuthBusy(true);
+    setStatusMessage(null);
+
+    try {
+      const result = await apiFetch<AuthEmailLookup>(
+        `/api/auth/email-status?email=${encodeURIComponent(authEmail)}`,
+        null,
+      );
+      setAuthLookup(result);
+      setAuthMode(result.recommendedFlow);
+      setStatusMessage(
+        result.recommendedFlow === 'sign_in'
+          ? 'Account found. Send a sign-in link when ready.'
+          : 'No account found yet. Review the signup guidance and send the first link.',
+      );
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : 'Unable to check this email.');
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  function resetAuthFlow() {
+    setAuthLookup(null);
+    setAuthMode('lookup');
+    setStatusMessage(null);
+  }
+
+  function handleAuthEmailChange(value: string) {
+    setAuthEmail(value);
+    if (authMode !== 'lookup' || authLookup) {
+      setAuthLookup(null);
+      setAuthMode('lookup');
+      setStatusMessage(null);
+    }
   }
 
   async function handleSignOut() {
@@ -516,9 +562,13 @@ export default function App() {
         <LoginScreen
           busy={authBusy}
           email={authEmail}
+          lookup={authLookup}
           message={statusMessage}
-          onEmailChange={setAuthEmail}
-          onSubmit={handleLogin}
+          mode={authMode}
+          onEmailChange={handleAuthEmailChange}
+          onContinue={handleLogin}
+          onLookupSubmit={handleAuthLookup}
+          onReset={resetAuthFlow}
         />
       </main>
     );
