@@ -1,0 +1,46 @@
+{
+  "name": "morpheuse-wire",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Supabase-backed Morpheuse Wire project directory with whitelist access control.",
+  "main": "server/index.mjs",
+  "scripts": {
+    "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "node --watch server/index.mjs",
+    "dev:web": "vite",
+    "build": "vite build",
+    "start": "node server/index.mjs",
+    "check": "npm run build"
+  },
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "keywords": [
+    "supabase",
+    "railway",
+    "react",
+    "whitelist",
+    "admin-console"
+  ],
+  "author": "House Epoch",
+  "license": "MIT",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.103.0",
+    "cors": "^2.8.5",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "multer": "^2.1.1",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.9.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.1",
+    "concurrently": "^9.2.1",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.8"
+  }
+}
