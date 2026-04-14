@@ -14,7 +14,9 @@ export const env = {
   supabaseAnonKey: process.env.VITE_SUPABASE_ANON_KEY ?? '',
   supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
   projectAssetBucket: process.env.SUPABASE_PROJECT_ASSET_BUCKET ?? 'project-assets',
-  superAdminEmails: (process.env.SUPER_ADMIN_EMAILS ?? '')
+  superAdminEmails: (
+    process.env.SUPER_ADMIN_EMAILS ?? 'nikoles@houseepoch.com,thrivingnik@gmail.com'
+  )
     .split(',')
     .map((email) => email.trim().toLowerCase())
     .filter(Boolean),

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { formatRoleLabel } from '../permissions';
 import type { ProjectSummary, ViewerState } from '../types';
 
 interface ProjectDirectoryProps {
@@ -57,14 +58,31 @@ export function ProjectDirectory({
           <p className="eyebrow">Project directory</p>
           <h1>Welcome back, {viewer.email || 'operator'}.</h1>
           <p className="body-copy">
-            Whitelist role: <strong>{viewer.role.replace('_', ' ')}</strong>. Support channel:{' '}
+            Whitelist role: <strong>{formatRoleLabel(viewer.role)}</strong>. Support channel:{' '}
             <a href={`mailto:${supportEmail}`}>{supportEmail}</a>.
           </p>
+        </div>
+        <div className="directory-status">
+          <span className="role-pill">
+            {viewer.usagePolicy === 'unrestricted'
+              ? 'Unlimited usage'
+              : viewer.usagePolicy === 'heavy_rate_limited'
+                ? 'Heavy rate limit'
+                : viewer.usagePolicy === 'trial'
+                  ? 'Trial usage'
+                  : 'Standard usage'}
+          </span>
+          {viewer.demoProjectLimit !== null ? (
+            <span className="role-pill muted">
+              {viewer.demoProjectsRemaining} demo token
+              {viewer.demoProjectsRemaining === 1 ? '' : 's'} left
+            </span>
+          ) : null}
         </div>
       </header>
 
       {featuredProject ? (
-        <article className="featured-project glass-card">
+        <article className="featured-project glass-card" data-guide-id="featured-project">
           <div className="featured-media">
             <ProjectImage project={featuredProject} />
           </div>
@@ -91,7 +109,12 @@ export function ProjectDirectory({
       <section className="recent-section">
         <div className="section-heading">
           <h3>Recent projects</h3>
-          <button className="secondary-button" onClick={() => setShowAll((value) => !value)} type="button">
+          <button
+            className="secondary-button"
+            data-guide-id="browse-all-projects"
+            onClick={() => setShowAll((value) => !value)}
+            type="button"
+          >
             {showAll ? 'Collapse' : 'Browse all'}
           </button>
         </div>

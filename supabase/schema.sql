@@ -10,7 +10,7 @@ begin
     where n.nspname = 'public'
       and t.typname = 'app_role'
   ) then
-    create type public.app_role as enum ('super_admin', 'admin', 'member', 'trial');
+    create type public.app_role as enum ('super_admin', 'admin', 'premium', 'basic', 'member', 'beta_user', 'trial');
   end if;
 end $$;
 
@@ -28,6 +28,7 @@ create table if not exists public.access_grants (
   id uuid primary key default gen_random_uuid(),
   email citext not null,
   role public.app_role not null,
+  permissions text[] not null default array[]::text[],
   expires_at timestamptz,
   granted_by_email citext not null,
   note text,
@@ -46,6 +47,9 @@ create table if not exists public.projects (
   tagline text,
   summary text,
   cover_path text,
+  owner_email citext,
+  project_kind text not null default 'standard',
+  demo_token text,
   featured_rank integer not null default 100,
   status text not null default 'active',
   created_at timestamptz not null default timezone('utc', now()),
@@ -69,6 +73,25 @@ create table if not exists public.contact_requests (
   message text not null,
   viewer_role text,
   status text not null default 'new',
+  created_at timestamptz not null default timezone('utc', now())
+);
+
+create table if not exists public.beta_signups (
+  id uuid primary key default gen_random_uuid(),
+  requester_email citext not null,
+  name text not null,
+  company text,
+  interest text not null,
+  source_role text,
+  status text not null default 'new',
+  created_at timestamptz not null default timezone('utc', now())
+);
+
+create table if not exists public.user_feature_guides (
+  id uuid primary key default gen_random_uuid(),
+  email citext not null,
+  guide_key text not null,
+  completed_at timestamptz not null default timezone('utc', now()),
   created_at timestamptz not null default timezone('utc', now())
 );
 
@@ -98,7 +121,10 @@ as $$
         case ag.role
           when 'super_admin' then 4
           when 'admin' then 3
+          when 'premium' then 2
+          when 'basic' then 2
           when 'member' then 2
+          when 'beta_user' then 1
           when 'trial' then 1
         end desc,
         ag.created_at desc
@@ -112,6 +138,8 @@ alter table public.access_grants enable row level security;
 alter table public.projects enable row level security;
 alter table public.project_assets enable row level security;
 alter table public.contact_requests enable row level security;
+alter table public.beta_signups enable row level security;
+alter table public.user_feature_guides enable row level security;
 
 drop policy if exists "admins can read all grants" on public.access_grants;
 create policy "admins can read all grants"
@@ -148,12 +176,40 @@ for select
 to authenticated
 using (public.current_app_role() in ('super_admin', 'admin'));
 
+drop policy if exists "admins can read beta signups" on public.beta_signups;
+create policy "admins can read beta signups"
+on public.beta_signups
+for select
+to authenticated
+using (public.current_app_role() in ('super_admin', 'admin'));
+
 drop policy if exists "signed-in users can create contact requests" on public.contact_requests;
 create policy "signed-in users can create contact requests"
 on public.contact_requests
 for insert
 to authenticated
 with check (requester_email = auth.email());
+
+drop policy if exists "signed-in users can create beta signups" on public.beta_signups;
+create policy "signed-in users can create beta signups"
+on public.beta_signups
+for insert
+to authenticated
+with check (requester_email = auth.email());
+
+drop policy if exists "users can read their own feature guide" on public.user_feature_guides;
+create policy "users can read their own feature guide"
+on public.user_feature_guides
+for select
+to authenticated
+using (email = auth.email());
+
+drop policy if exists "users can upsert their own feature guide" on public.user_feature_guides;
+create policy "users can upsert their own feature guide"
+on public.user_feature_guides
+for insert
+to authenticated
+with check (email = auth.email());
 
 insert into storage.buckets (id, name, public)
 values ('project-assets', 'project-assets', false)

@@ -1,12 +1,16 @@
 import { env } from './env.mjs';
 import { supabaseAdmin, getUserFromAccessToken } from './supabase.mjs';
+import { allPermissions, buildViewerCapabilities, resolveGrantPermissions } from './permissions.mjs';
 
 const rolePriority = {
   locked: 0,
   trial: 1,
-  member: 2,
-  admin: 3,
-  super_admin: 4,
+  beta_user: 2,
+  member: 3,
+  basic: 4,
+  premium: 5,
+  admin: 6,
+  super_admin: 7,
 };
 
 function normalizeEmail(email) {
@@ -27,15 +31,20 @@ function compareGrantPriority(left, right) {
   return (rolePriority[right.role] ?? 0) - (rolePriority[left.role] ?? 0);
 }
 
-function buildLockedViewer(email = '') {
+function buildLockedViewer(email = '', overrides = {}) {
   return {
     email,
     role: 'locked',
     effectiveRole: 'locked',
     grantExpiresAt: null,
+    trialExpired: false,
+    trialExpiredAt: null,
+    lockedReason: 'awaiting_whitelist',
     allowed: false,
     isAdmin: false,
     isSuperAdmin: false,
+    ...buildViewerCapabilities('locked', []),
+    ...overrides,
   };
 }
 
@@ -50,6 +59,7 @@ export async function syncBootstrapSuperAdmins() {
     expires_at: null,
     granted_by_email: 'bootstrap@houseepoch.local',
     note: 'Bootstrapped from SUPER_ADMIN_EMAILS',
+    permissions: allPermissions,
     revoked_at: null,
   }));
 
@@ -74,7 +84,7 @@ export async function resolveViewer(accessToken) {
   const email = normalizeEmail(user.email);
   const { data, error } = await supabaseAdmin
     .from('access_grants')
-    .select('id, email, role, expires_at, granted_by_email, note, revoked_at, created_at')
+    .select('id, email, role, expires_at, granted_by_email, note, permissions, revoked_at, created_at')
     .eq('email', email)
     .is('revoked_at', null)
     .order('created_at', { ascending: false });
@@ -84,12 +94,23 @@ export async function resolveViewer(accessToken) {
   }
 
   const activeGrants = (data ?? []).filter(isGrantActive).sort(compareGrantPriority);
+  const expiredTrialGrant =
+    (data ?? [])
+      .filter(
+        (grant) =>
+          grant.role === 'trial' &&
+          !grant.revoked_at &&
+          grant.expires_at &&
+          new Date(grant.expires_at).getTime() <= Date.now(),
+      )
+      .sort((left, right) => new Date(right.expires_at).getTime() - new Date(left.expires_at).getTime())[0] ?? null;
   const bootstrapRole = env.superAdminEmails.includes(email) ? 'super_admin' : null;
   const activeGrant = activeGrants[0] ?? null;
   const effectiveRole =
     bootstrapRole && rolePriority[bootstrapRole] >= rolePriority[activeGrant?.role ?? 'locked']
       ? bootstrapRole
       : activeGrant?.role ?? 'locked';
+  const capabilities = buildViewerCapabilities(effectiveRole, activeGrant?.permissions ?? []);
 
   return {
     session: user,
@@ -98,9 +119,18 @@ export async function resolveViewer(accessToken) {
       role: effectiveRole,
       effectiveRole,
       grantExpiresAt: activeGrant?.expires_at ?? null,
+      trialExpired: effectiveRole === 'locked' && Boolean(expiredTrialGrant),
+      trialExpiredAt: expiredTrialGrant?.expires_at ?? null,
+      lockedReason:
+        effectiveRole === 'locked'
+          ? expiredTrialGrant
+            ? 'trial_expired'
+            : 'awaiting_whitelist'
+          : null,
       allowed: effectiveRole !== 'locked',
       isAdmin: effectiveRole === 'admin' || effectiveRole === 'super_admin',
       isSuperAdmin: effectiveRole === 'super_admin',
+      ...capabilities,
     },
   };
 }
@@ -121,10 +151,20 @@ export function assertAdmin(viewer) {
   }
 }
 
+export function assertPermission(viewer, capability, message = 'Permission required.') {
+  if (!viewer[capability]) {
+    const error = new Error(message);
+    error.statusCode = 403;
+    throw error;
+  }
+}
+
 export function assertCanGrant(viewer, targetRole, requestedHours) {
   if (viewer.isSuperAdmin) {
-    if (!['admin', 'member', 'trial'].includes(targetRole)) {
-      const error = new Error('Super admins can grant admin, member, or trial access.');
+    if (!['admin', 'premium', 'basic', 'beta_user', 'trial'].includes(targetRole)) {
+      const error = new Error(
+        'Super admins can grant admin, premium, basic, beta user, or trial access.',
+      );
       error.statusCode = 400;
       throw error;
     }
@@ -137,8 +177,23 @@ export function assertCanGrant(viewer, targetRole, requestedHours) {
     throw error;
   }
 
-  if (targetRole !== 'trial') {
-    const error = new Error('Admins may only grant 24-hour trial access.');
+  if (['beta_user', 'basic', 'premium'].includes(targetRole)) {
+    if (!viewer.canWhitelistMemberTiers) {
+      const error = new Error('This admin does not have front-house member tier permissions.');
+      error.statusCode = 403;
+      throw error;
+    }
+    return;
+  }
+
+  if (targetRole === 'trial') {
+    if (!viewer.canGrantTrialAccess) {
+      const error = new Error('This admin does not have the advertising trials permission.');
+      error.statusCode = 403;
+      throw error;
+    }
+  } else {
+    const error = new Error('Admins may only grant trial, beta, basic, or premium access.');
     error.statusCode = 403;
     throw error;
   }
@@ -164,6 +219,7 @@ export function serializeGrant(grant) {
     id: grant.id,
     email: grant.email,
     role: grant.role,
+    permissions: resolveGrantPermissions(grant.role, grant.permissions ?? []),
     expiresAt: grant.expires_at,
     grantedByEmail: grant.granted_by_email,
     note: grant.note ?? '',
