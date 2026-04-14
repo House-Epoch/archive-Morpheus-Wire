@@ -5,7 +5,14 @@ import {
   type PermissionId,
   type ViewerRole,
 } from '../permissions';
-import type { AccessGrant, BetaSignup, ContactRequest, ProjectSummary, ViewerState } from '../types';
+import type {
+  AccessGrant,
+  BetaSignup,
+  ContactRequest,
+  JobRecord,
+  ProjectSummary,
+  ViewerState,
+} from '../types';
 
 interface GrantFormState {
   email: string;
@@ -28,6 +35,7 @@ interface AdminConsoleProps {
   viewer: ViewerState;
   grants: AccessGrant[];
   contacts: ContactRequest[];
+  jobs: JobRecord[];
   betaSignups: BetaSignup[];
   projects: ProjectSummary[];
   grantForm: GrantFormState;
@@ -88,6 +96,7 @@ export function AdminConsole({
   viewer,
   grants,
   contacts,
+  jobs,
   betaSignups,
   projects,
   grantForm,
@@ -441,6 +450,30 @@ export function AdminConsole({
                     <p>{signup.interest}</p>
                   </div>
                   <span className="role-pill muted">{signup.sourceRole}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="glass-card admin-card">
+            <div className="section-heading">
+              <h4>Background jobs</h4>
+              <span className="meta-copy">{jobs.length} recent jobs</span>
+            </div>
+            <div className="list-stack">
+              {jobs.map((job) => (
+                <div className="list-row" key={job.id}>
+                  <div>
+                    <strong>{job.jobType}</strong>
+                    <p>
+                      {job.sourceTable || 'system'}
+                      {job.sourceId ? ` · ${job.sourceId}` : ''}
+                    </p>
+                    <p>
+                      attempt {job.attempts} of {job.maxAttempts}
+                      {job.lastError ? ` · ${job.lastError}` : ''}
+                    </p>
+                  </div>
+                  <span className="role-pill muted">{job.status}</span>
                 </div>
               ))}
             </div>

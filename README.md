@@ -14,7 +14,8 @@ Morpheuse Wire is a Railway-ready project directory that uses Supabase for:
 - React + Vite frontend
 - Express API for privileged access decisions
 - Supabase Auth, Postgres, and Storage
-- Docker deploy target for Railway
+- Supabase-backed job queue and rate limiting
+- Docker deploy target for Railway web and worker services
 
 ## Environment
 
@@ -28,6 +29,14 @@ Required values:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `SUPABASE_PROJECT_ASSET_BUCKET`
 - `SUPER_ADMIN_EMAILS`
+
+Recommended production values:
+
+- `SERVICE_MODE=web` on the web service
+- `SERVICE_MODE=worker` on the worker service
+- `ENABLE_INLINE_WORKER=false` when you run a dedicated worker
+- `SUPABASE_ASSET_PUBLIC_URLS=false` unless you explicitly want public CDN asset URLs
+- `SUPABASE_ASSET_SIGNED_URL_TTL_SECONDS=3600`
 
 ## Local development
 
@@ -50,18 +59,46 @@ npm run dev
 ## Railway deploy
 
 1. Add the repository to Railway from GitHub.
-2. Set the same environment variables from `.env.example`.
-3. Deploy using the included `Dockerfile`.
-4. Point your Supabase Auth redirect URL at the Railway domain.
+2. Create a `web` service from this repo and keep:
+   - `SERVICE_MODE=web`
+   - `ENABLE_INLINE_WORKER=false`
+3. Create a second `worker` service from the same repo and set:
+   - `SERVICE_MODE=worker`
+   - `PORT=8080`
+4. Share the Supabase and access-control variables across both services.
+5. If you only want a single service temporarily, set `ENABLE_INLINE_WORKER=true` on the web service and skip the dedicated worker.
+6. Point your Supabase Auth redirect URL at the Railway domain.
+7. Run the pending Supabase migrations before or during first deploy.
+
+Production behaviors now included:
+
+- DB-backed fixed-window rate limiting for contact, beta signup, project creation, and cover uploads
+- durable help/background job queue with retries
+- worker health endpoint at `/api/health`
+- paginated admin APIs:
+  - `GET /api/admin/grants`
+  - `GET /api/admin/contact-requests`
+  - `GET /api/admin/beta-signups`
+  - `GET /api/admin/jobs`
+- paginated public project API:
+  - `GET /api/projects?page=1&pageSize=25`
+- CDN-friendly asset delivery:
+  - signed Supabase URLs by default
+  - optional public/CDN asset URLs when `SUPABASE_ASSET_PUBLIC_URLS=true`
+  - upload cache control via `SUPABASE_ASSET_CACHE_CONTROL`
 
 ## Access model
 
 - `super_admin`
   - can create or revoke admins, members, and trial users
 - `admin`
-  - can grant 24-hour trials and manage project metadata
-- `member`
-  - has persistent access
+  - can hold project, request, member, front-house, and trial permissions
+- `beta_user`
+  - gets one additional demo token with heavy rate limiting
+- `basic`
+  - has persistent directory access
+- `premium`
+  - has persistent directory access
 - `trial`
   - access automatically expires after 24 hours
 

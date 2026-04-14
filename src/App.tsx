@@ -631,6 +631,7 @@ export default function App() {
             contacts={adminSnapshot.contacts}
             grantForm={grantForm}
             grants={adminSnapshot.grants}
+            jobs={adminSnapshot.jobs}
             message={null}
             projectForm={projectForm}
             projects={adminSnapshot.projects}

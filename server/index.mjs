@@ -14,8 +14,12 @@ import {
   serializeGrant,
   syncBootstrapSuperAdmins,
 } from './access.mjs';
+import { enqueueJob, JOB_TYPES, listJobs } from './jobs.mjs';
+import { buildPageResult, parsePagination } from './pagination.mjs';
 import { permissionCatalog, resolveGrantPermissions } from './permissions.mjs';
+import { enforceRateLimit } from './rate-limit.mjs';
 import { supabaseAdmin } from './supabase.mjs';
+import { startWorkerLoop } from './worker.mjs';
 
 assertServerEnv();
 
@@ -85,14 +89,19 @@ function getDemoProjectLimit(viewerRole) {
   return null;
 }
 
-async function signAssetUrl(storagePath) {
+async function getAssetUrl(storagePath) {
   if (!storagePath) {
     return null;
   }
 
+  if (env.assetPublicUrls) {
+    const { data } = supabaseAdmin.storage.from(env.projectAssetBucket).getPublicUrl(storagePath);
+    return data.publicUrl;
+  }
+
   const { data, error } = await supabaseAdmin.storage
     .from(env.projectAssetBucket)
-    .createSignedUrl(storagePath, 60 * 60);
+    .createSignedUrl(storagePath, env.assetSignedUrlTtlSeconds);
 
   if (error) {
     console.error(`Unable to sign asset path ${storagePath}:`, error.message);
@@ -109,7 +118,7 @@ async function mapProject(project, index) {
     title: project.title,
     tagline: project.tagline ?? '',
     summary: project.summary ?? '',
-    coverUrl: await signAssetUrl(project.cover_path),
+    coverUrl: await getAssetUrl(project.cover_path),
     fallbackCoverUrl: fallbackCovers[index % fallbackCovers.length],
     featuredRank: project.featured_rank ?? 100,
     updatedAt: project.updated_at,
@@ -134,32 +143,51 @@ async function listProjects() {
   return Promise.all((data ?? []).map((project, index) => mapProject(project, index)));
 }
 
-async function listGrants() {
-  const { data, error } = await supabaseAdmin
+async function listProjectsPage({ page, pageSize }) {
+  const { from, to } = parsePagination({ page, pageSize });
+  const { data, error, count } = await supabaseAdmin
+    .from('projects')
+    .select(
+      'id, slug, title, tagline, summary, cover_path, featured_rank, status, created_at, updated_at',
+      { count: 'exact' },
+    )
+    .eq('status', 'active')
+    .order('featured_rank', { ascending: true })
+    .order('updated_at', { ascending: false })
+    .range(from, to);
+
+  if (error) {
+    throw new Error(`Unable to load projects: ${error.message}`);
+  }
+
+  return buildPageResult(
+    await Promise.all((data ?? []).map((project, index) => mapProject(project, from + index))),
+    page,
+    pageSize,
+    count ?? 0,
+  );
+}
+
+async function listGrants({ page, pageSize }) {
+  const { from, to } = parsePagination({ page, pageSize });
+  const { data, error, count } = await supabaseAdmin
     .from('access_grants')
-    .select('id, email, role, permissions, expires_at, granted_by_email, note, revoked_at, created_at')
+    .select(
+      'id, email, role, permissions, expires_at, granted_by_email, note, revoked_at, created_at',
+      { count: 'exact' },
+    )
     .order('created_at', { ascending: false })
-    .limit(100);
+    .range(from, to);
 
   if (error) {
     throw new Error(`Unable to load grants: ${error.message}`);
   }
 
-  return (data ?? []).map(serializeGrant);
+  return buildPageResult((data ?? []).map(serializeGrant), page, pageSize, count ?? 0);
 }
 
-async function listContactRequests() {
-  const { data, error } = await supabaseAdmin
-    .from('contact_requests')
-    .select('id, requester_email, name, company, message, viewer_role, status, created_at')
-    .order('created_at', { ascending: false })
-    .limit(100);
-
-  if (error) {
-    throw new Error(`Unable to load contact requests: ${error.message}`);
-  }
-
-  return (data ?? []).map((item) => ({
+function serializeContactRequest(item) {
+  return {
     id: item.id,
     requesterEmail: item.requester_email,
     name: item.name,
@@ -168,21 +196,28 @@ async function listContactRequests() {
     viewerRole: item.viewer_role ?? 'locked',
     status: item.status,
     createdAt: item.created_at,
-  }));
+  };
 }
 
-async function listBetaSignups() {
-  const { data, error } = await supabaseAdmin
-    .from('beta_signups')
-    .select('id, requester_email, name, company, interest, source_role, status, created_at')
+async function listContactRequests({ page, pageSize }) {
+  const { from, to } = parsePagination({ page, pageSize });
+  const { data, error, count } = await supabaseAdmin
+    .from('contact_requests')
+    .select('id, requester_email, name, company, message, viewer_role, status, created_at', {
+      count: 'exact',
+    })
     .order('created_at', { ascending: false })
-    .limit(100);
+    .range(from, to);
 
   if (error) {
-    throw new Error(`Unable to load beta signups: ${error.message}`);
+    throw new Error(`Unable to load contact requests: ${error.message}`);
   }
 
-  return (data ?? []).map((item) => ({
+  return buildPageResult((data ?? []).map(serializeContactRequest), page, pageSize, count ?? 0);
+}
+
+function serializeBetaSignup(item) {
+  return {
     id: item.id,
     requesterEmail: item.requester_email,
     name: item.name,
@@ -191,7 +226,24 @@ async function listBetaSignups() {
     sourceRole: item.source_role ?? 'locked',
     status: item.status,
     createdAt: item.created_at,
-  }));
+  };
+}
+
+async function listBetaSignups({ page, pageSize }) {
+  const { from, to } = parsePagination({ page, pageSize });
+  const { data, error, count } = await supabaseAdmin
+    .from('beta_signups')
+    .select('id, requester_email, name, company, interest, source_role, status, created_at', {
+      count: 'exact',
+    })
+    .order('created_at', { ascending: false })
+    .range(from, to);
+
+  if (error) {
+    throw new Error(`Unable to load beta signups: ${error.message}`);
+  }
+
+  return buildPageResult((data ?? []).map(serializeBetaSignup), page, pageSize, count ?? 0);
 }
 
 async function getDemoProjectUsage(email) {
@@ -261,14 +313,37 @@ async function getFeaturesGuideState(email, shouldShowGuide) {
 async function buildAdminSnapshot(viewer) {
   assertPermission(viewer, 'canSeeAdminPanel', 'Admin console access is not enabled for this account.');
 
-  const [grants, contacts, betaSignups, projects] = await Promise.all([
-    viewer.canManageMembers ? listGrants() : Promise.resolve([]),
-    viewer.canReviewRequests ? listContactRequests() : Promise.resolve([]),
-    viewer.canReviewRequests ? listBetaSignups() : Promise.resolve([]),
-    viewer.canManageProjects ? listProjects() : Promise.resolve([]),
+  const previewPageSize = 25;
+  const [grantsPage, contactsPage, betaSignupsPage, projectsPage, jobsPage] = await Promise.all([
+    viewer.canManageMembers
+      ? listGrants({ page: 1, pageSize: previewPageSize })
+      : Promise.resolve(buildPageResult([], 1, previewPageSize, 0)),
+    viewer.canReviewRequests
+      ? listContactRequests({ page: 1, pageSize: previewPageSize })
+      : Promise.resolve(buildPageResult([], 1, previewPageSize, 0)),
+    viewer.canReviewRequests
+      ? listBetaSignups({ page: 1, pageSize: previewPageSize })
+      : Promise.resolve(buildPageResult([], 1, previewPageSize, 0)),
+    viewer.canManageProjects
+      ? listProjectsPage({ page: 1, pageSize: previewPageSize })
+      : Promise.resolve(buildPageResult([], 1, previewPageSize, 0)),
+    viewer.canReviewRequests
+      ? listJobs({ page: 1, pageSize: previewPageSize })
+      : Promise.resolve(buildPageResult([], 1, previewPageSize, 0)),
   ]);
 
-  return { grants, contacts, betaSignups, projects };
+  return {
+    grants: grantsPage.items,
+    grantsPagination: grantsPage.pagination,
+    contacts: contactsPage.items,
+    contactsPagination: contactsPage.pagination,
+    betaSignups: betaSignupsPage.items,
+    betaSignupsPagination: betaSignupsPage.pagination,
+    projects: projectsPage.items,
+    projectsPagination: projectsPage.pagination,
+    jobs: jobsPage.items,
+    jobsPagination: jobsPage.pagination,
+  };
 }
 
 async function getProjectRecord(projectId) {
@@ -306,6 +381,7 @@ function assertCanAccessProjectEditor(viewer, project) {
 }
 
 const app = express();
+app.set('trust proxy', true);
 app.use(
   cors({
     origin: [env.publicAppUrl, 'http://localhost:5173', 'http://127.0.0.1:5173'],
@@ -328,7 +404,7 @@ app.use(async (request, _response, next) => {
 });
 
 app.get('/api/health', (_request, response) => {
-  response.json({ ok: true });
+  response.json({ ok: true, mode: env.serviceMode });
 });
 
 app.get('/api/bootstrap', async (request, response, next) => {
@@ -351,6 +427,22 @@ app.get('/api/bootstrap', async (request, response, next) => {
       projects,
       featuresGuide,
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/projects', async (request, response, next) => {
+  try {
+    const hydratedViewer = await hydrateViewer(request.viewer);
+    assertPermission(
+      hydratedViewer,
+      'canAccessDirectory',
+      'This account cannot browse the project directory.',
+    );
+
+    const pagination = parsePagination(request.query);
+    response.json(await listProjectsPage(pagination));
   } catch (error) {
     next(error);
   }
@@ -386,6 +478,64 @@ app.post('/api/features-guide/complete', async (request, response, next) => {
 app.get('/api/admin/snapshot', async (request, response, next) => {
   try {
     response.json(await buildAdminSnapshot(request.viewer));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/admin/grants', async (request, response, next) => {
+  try {
+    assertPermission(
+      request.viewer,
+      'canManageMembers',
+      'This account cannot review access grants.',
+    );
+    response.json(await listGrants(parsePagination(request.query)));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/admin/contact-requests', async (request, response, next) => {
+  try {
+    assertPermission(
+      request.viewer,
+      'canReviewRequests',
+      'This account cannot review contact requests.',
+    );
+    response.json(await listContactRequests(parsePagination(request.query)));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/admin/beta-signups', async (request, response, next) => {
+  try {
+    assertPermission(
+      request.viewer,
+      'canReviewRequests',
+      'This account cannot review beta signups.',
+    );
+    response.json(await listBetaSignups(parsePagination(request.query)));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/admin/jobs', async (request, response, next) => {
+  try {
+    assertPermission(
+      request.viewer,
+      'canReviewRequests',
+      'This account cannot review queued jobs.',
+    );
+    response.json(
+      await listJobs({
+        ...parsePagination(request.query),
+        status: typeof request.query.status === 'string' ? request.query.status : null,
+        jobType: typeof request.query.jobType === 'string' ? request.query.jobType : null,
+      }),
+    );
   } catch (error) {
     next(error);
   }
@@ -572,6 +722,12 @@ app.post('/api/admin/projects', async (request, response, next) => {
       throw error;
     }
 
+    await enforceRateLimit(request, response, {
+      action: selfServeDemo ? 'self_serve_project_create' : 'admin_project_create',
+      limit: env.projectCreateRateLimitMax,
+      windowSeconds: env.projectCreateRateLimitWindowSeconds,
+    });
+
     const title = String(request.body.title ?? '').trim();
     const slug = slugify(String(request.body.slug ?? title));
     const tagline = String(request.body.tagline ?? '').trim();
@@ -629,11 +785,18 @@ app.post('/api/admin/projects/:projectId/cover', upload.single('cover'), async (
     const project = await getProjectRecord(request.params.projectId);
     assertCanAccessProjectEditor(request.viewer, project);
 
+    await enforceRateLimit(request, response, {
+      action: 'project_cover_upload',
+      limit: env.coverUploadRateLimitMax,
+      windowSeconds: env.coverUploadRateLimitWindowSeconds,
+    });
+
     const extension = inferExtension(request.file.originalname, request.file.mimetype);
     const storagePath = `projects/${request.params.projectId}/cover-${Date.now()}.${extension}`;
     const { error: uploadError } = await supabaseAdmin.storage
       .from(env.projectAssetBucket)
       .upload(storagePath, request.file.buffer, {
+        cacheControl: env.assetCacheControl,
         contentType: request.file.mimetype,
         upsert: true,
       });
@@ -659,7 +822,7 @@ app.post('/api/admin/projects/:projectId/cover', upload.single('cover'), async (
     });
 
     response.status(201).json({
-      coverUrl: await signAssetUrl(storagePath),
+      coverUrl: await getAssetUrl(storagePath),
       storagePath,
     });
   } catch (error) {
@@ -669,6 +832,13 @@ app.post('/api/admin/projects/:projectId/cover', upload.single('cover'), async (
 
 app.post('/api/contact', async (request, response, next) => {
   try {
+    await enforceRateLimit(request, response, {
+      action: 'contact_request',
+      limit: env.contactRateLimitMax,
+      windowSeconds: env.contactRateLimitWindowSeconds,
+      includeAdmins: true,
+    });
+
     const requesterEmail = String(request.body.email ?? request.viewer.email ?? '').trim().toLowerCase();
     const name = String(request.body.name ?? '').trim();
     const company = String(request.body.company ?? '').trim();
@@ -696,8 +866,21 @@ app.post('/api/contact', async (request, response, next) => {
       throw new Error(error?.message ?? 'Unable to submit the access request.');
     }
 
+    const queuedJob = await enqueueJob({
+      jobType: JOB_TYPES.contactRequestCreated,
+      jobGroup: 'support',
+      sourceTable: 'contact_requests',
+      sourceId: data.id,
+      priority: 25,
+      payload: {
+        contactRequestId: data.id,
+        requesterEmail,
+      },
+    });
+
     response.status(201).json({
       requestId: data.id,
+      jobId: queuedJob.id,
       supportEmail: env.supportEmail,
       createdAt: data.created_at,
     });
@@ -708,6 +891,13 @@ app.post('/api/contact', async (request, response, next) => {
 
 app.post('/api/beta-signups', async (request, response, next) => {
   try {
+    await enforceRateLimit(request, response, {
+      action: 'beta_signup',
+      limit: env.betaSignupRateLimitMax,
+      windowSeconds: env.betaSignupRateLimitWindowSeconds,
+      includeAdmins: true,
+    });
+
     const requesterEmail = String(request.body.email ?? request.viewer.email ?? '').trim().toLowerCase();
     const name = String(request.body.name ?? '').trim();
     const company = String(request.body.company ?? '').trim();
@@ -752,8 +942,21 @@ app.post('/api/beta-signups', async (request, response, next) => {
       throw new Error(grantError.message);
     }
 
+    const queuedJob = await enqueueJob({
+      jobType: JOB_TYPES.betaSignupCreated,
+      jobGroup: 'support',
+      sourceTable: 'beta_signups',
+      sourceId: data.id,
+      priority: 20,
+      payload: {
+        betaSignupId: data.id,
+        requesterEmail,
+      },
+    });
+
     response.status(201).json({
       signupId: data.id,
+      jobId: queuedJob.id,
       promotedRole: 'beta_user',
       createdAt: data.created_at,
     });
@@ -768,6 +971,9 @@ app.use((_request, response) => {
 
 app.use((error, _request, response, _next) => {
   console.error(error);
+  if (error.retryAfterSeconds) {
+    response.setHeader('Retry-After', String(error.retryAfterSeconds));
+  }
   response.status(error.statusCode || 500).json({
     error: error.message || 'Unexpected server error.',
   });
@@ -780,5 +986,14 @@ syncBootstrapSuperAdmins()
   .finally(() => {
     app.listen(env.port, () => {
       console.log(`Morpheuse Wire API listening on port ${env.port}`);
+      if (env.enableInlineWorker) {
+        void startWorkerLoop()
+          .then(() => {
+            console.log('Inline worker loop exited.');
+          })
+          .catch((error) => {
+            console.error('Inline worker loop failed:', error);
+          });
+      }
     });
   });

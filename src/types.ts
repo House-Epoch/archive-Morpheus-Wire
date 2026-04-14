@@ -2,6 +2,15 @@ import type { PermissionId, ViewerRole } from './permissions';
 
 export type UsagePolicy = 'blocked' | 'trial' | 'heavy_rate_limited' | 'standard' | 'unrestricted';
 
+export interface PaginationState {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
+
 export interface ViewerState {
   email: string;
   role: ViewerRole;
@@ -94,9 +103,36 @@ export interface BetaSignup {
   createdAt: string;
 }
 
+export interface JobRecord {
+  id: string;
+  jobType: string;
+  jobGroup: string;
+  status: string;
+  sourceTable: string;
+  sourceId: string | null;
+  priority: number;
+  attempts: number;
+  maxAttempts: number;
+  runAfter: string;
+  lockedBy: string | null;
+  lockedAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+  finishedAt: string | null;
+  payload: Record<string, unknown>;
+  result: Record<string, unknown> | null;
+}
+
 export interface AdminSnapshot {
   grants: AccessGrant[];
+  grantsPagination: PaginationState;
   contacts: ContactRequest[];
+  contactsPagination: PaginationState;
   betaSignups: BetaSignup[];
+  betaSignupsPagination: PaginationState;
   projects: ProjectSummary[];
+  projectsPagination: PaginationState;
+  jobs: JobRecord[];
+  jobsPagination: PaginationState;
 }

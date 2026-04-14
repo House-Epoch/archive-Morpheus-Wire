@@ -6,7 +6,7 @@ alter table public.access_grants
   add column if not exists permissions text[] not null default array[]::text[];
 
 update public.access_grants
-set permissions = case role
+set permissions = case role::text
   when 'super_admin' then array['view_directory', 'view_beta_news', 'manage_members', 'manage_projects', 'review_requests', 'advertising_trials']
   when 'admin' then array['view_directory', 'view_beta_news', 'manage_members', 'front_house', 'manage_projects', 'review_requests', 'advertising_trials']
   when 'member' then array['view_directory', 'view_beta_news']

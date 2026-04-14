@@ -10,7 +10,10 @@
     "dev:server": "node --watch server/index.mjs",
     "dev:web": "vite",
     "build": "vite build",
-    "start": "node server/index.mjs",
+    "start": "node server/entrypoint.mjs",
+    "start:web": "node server/index.mjs",
+    "start:worker": "node server/worker.mjs",
+    "worker:once": "node server/worker.mjs --once",
     "check": "npm run build"
   },
   "engines": {
