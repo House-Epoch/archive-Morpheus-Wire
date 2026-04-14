@@ -1,8 +1,35 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+
+# Node / Electron
 node_modules/
 dist/
-.DS_Store
-.env
-.env.local
-.env.*.local
-!.env.example
-npm-debug.log*
+apps/*/output/
+apps/*/smoke/artifacts/
+apps/*/smoke/last-run.json
+apps/morpheus-studio/build/
+apps/morpheus-studio/release/
+.playwright-cli/
+.vite/
+
+# Project data (all generated content lives inside projects/)
+projects/*/
+!projects/_template/
+!projects/.gitkeep
+
+# Runtime artifacts
+logs/
+dispatch/
+
+# Prompt verifier outputs (runtime generated)
+prompt_composition_verifier_*.md
+
+# IDE
+.idea/
+
+# Test artifacts
+tests/projects/

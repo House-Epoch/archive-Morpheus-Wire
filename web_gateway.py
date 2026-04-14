@@ -1,0 +1,857 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+import uvicorn
+import websockets
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
+from pydantic import BaseModel
+
+
+APP_DIR = Path(__file__).resolve().parent
+load_dotenv(APP_DIR / ".env")
+DEFAULT_PROJECTS_ROOT = Path("/data/projects") if Path("/data").exists() else APP_DIR / "projects"
+PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
+TEMPLATE_ROOT = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", APP_DIR / "projects" / "_template")).resolve()
+FRONTEND_DIST = APP_DIR / "apps" / "morpheus-studio" / "dist"
+BACKEND_SCRIPT = APP_DIR / "server.py"
+CREATE_PROJECT_SCRIPT = APP_DIR / "create_project.py"
+SUPABASE_URL = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
+SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY") or os.getenv("VITE_SUPABASE_ANON_KEY") or ""
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
+SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL") or "info@morpheuswire.io"
+SUPER_ADMIN_EMAILS = {
+    email.strip().lower()
+    for email in os.getenv("SUPER_ADMIN_EMAILS", "").split(",")
+    if email.strip()
+}
+ROLE_PRIORITY = {
+    "locked": 0,
+    "trial": 1,
+    "beta_user": 2,
+    "member": 3,
+    "basic": 4,
+    "premium": 5,
+    "admin": 6,
+    "super_admin": 7,
+}
+ROLE_PERMISSIONS = {
+    "locked": [],
+    "trial": ["view_directory", "view_beta_news"],
+    "beta_user": ["view_directory", "view_beta_news"],
+    "member": ["view_directory", "view_beta_news"],
+    "basic": ["view_directory", "view_beta_news"],
+    "premium": ["view_directory", "view_beta_news"],
+    "admin": [
+        "view_directory",
+        "view_beta_news",
+        "manage_members",
+        "front_house",
+        "manage_projects",
+        "review_requests",
+        "advertising_trials",
+    ],
+    "super_admin": [
+        "view_directory",
+        "view_beta_news",
+        "manage_members",
+        "front_house",
+        "manage_projects",
+        "review_requests",
+        "advertising_trials",
+    ],
+}
+HOP_BY_HOP_HEADERS = {
+    "connection",
+    "content-length",
+    "host",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+}
+
+
+class BridgeCreateProjectRequest(BaseModel):
+    name: str
+    description: str = ""
+    creativityLevel: str = "balanced"
+    frameBudget: str | int = "auto"
+    mediaStyle: str = "live_clear"
+    seedFile: str | None = None
+
+
+def auth_enabled() -> bool:
+    return bool(SUPABASE_URL and SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY)
+
+
+def normalize_email(email: str | None) -> str:
+    return (email or "").strip().lower()
+
+
+def now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def parse_datetime(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    normalized = value.replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+
+
+def is_grant_active(grant: dict[str, Any]) -> bool:
+    if grant.get("revoked_at"):
+        return False
+    expires_at = parse_datetime(grant.get("expires_at"))
+    return expires_at is None or expires_at > now_utc()
+
+
+def resolve_viewer_capabilities(role: str, permissions: list[str]) -> dict[str, Any]:
+    resolved_permissions = permissions if role != "locked" else []
+    can_access_directory = "view_directory" in resolved_permissions
+    can_access_beta_news = "view_beta_news" in resolved_permissions
+    can_manage_members = role == "super_admin" or any(
+        permission in resolved_permissions
+        for permission in ("manage_members", "advertising_trials", "front_house")
+    )
+    can_manage_projects = role == "super_admin" or "manage_projects" in resolved_permissions
+    can_review_requests = role == "super_admin" or "review_requests" in resolved_permissions
+    can_grant_trial_access = role == "super_admin" or "advertising_trials" in resolved_permissions
+    can_whitelist_member_tiers = role == "super_admin" or "front_house" in resolved_permissions
+    return {
+        "permissions": resolved_permissions,
+        "canAccessDirectory": can_access_directory,
+        "canAccessBetaNews": can_access_beta_news,
+        "canManageMembers": can_manage_members,
+        "canManageProjects": can_manage_projects,
+        "canReviewRequests": can_review_requests,
+        "canGrantTrialAccess": can_grant_trial_access,
+        "canWhitelistMemberTiers": can_whitelist_member_tiers,
+        "canSeeAdminPanel": can_manage_members or can_manage_projects or can_review_requests,
+        "canEditPermissions": role == "super_admin",
+    }
+
+
+def build_locked_viewer(email: str = "", locked_reason: str = "awaiting_whitelist") -> dict[str, Any]:
+    return {
+        "email": email,
+        "role": "locked",
+        "effectiveRole": "locked",
+        "grantExpiresAt": None,
+        "trialExpired": False,
+        "trialExpiredAt": None,
+        "lockedReason": locked_reason,
+        "allowed": False,
+        "isAdmin": False,
+        "isSuperAdmin": False,
+        **resolve_viewer_capabilities("locked", []),
+    }
+
+
+async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[str, Any]]:
+    if not auth_enabled():
+        return []
+
+    url = f"{SUPABASE_URL}/rest/v1/{table}"
+    headers = {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+    }
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(url, headers=headers, params=params)
+
+    if response.status_code >= 400:
+        raise HTTPException(status_code=502, detail=f"Supabase query failed for {table}.")
+
+    payload = response.json()
+    return payload if isinstance(payload, list) else []
+
+
+async def fetch_access_grants(email: str) -> list[dict[str, Any]]:
+    normalized = normalize_email(email)
+    if not normalized:
+        return []
+
+    grants = await supabase_rest_select(
+        "access_grants",
+        {
+            "select": "id,email,role,permissions,expires_at,granted_by_email,note,revoked_at,created_at",
+            "email": f"eq.{normalized}",
+            "revoked_at": "is.null",
+            "order": "created_at.desc",
+        },
+    )
+    return [grant for grant in grants if is_grant_active(grant)]
+
+
+async def fetch_supabase_user(access_token: str | None) -> dict[str, Any] | None:
+    if not auth_enabled() or not access_token:
+        return None
+
+    headers = {
+        "apikey": SUPABASE_ANON_KEY,
+        "Authorization": f"Bearer {access_token}",
+    }
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.get(f"{SUPABASE_URL}/auth/v1/user", headers=headers)
+
+    if response.status_code >= 400:
+        return None
+
+    payload = response.json()
+    return payload if isinstance(payload, dict) else None
+
+
+async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
+    normalized = normalize_email(email)
+    if not normalized:
+        return build_locked_viewer()
+
+    active_grants = await fetch_access_grants(normalized)
+    bootstrap_role = "super_admin" if normalized in SUPER_ADMIN_EMAILS else None
+    strongest_grant = active_grants[0] if active_grants else None
+    effective_role = strongest_grant.get("role") if strongest_grant else "locked"
+    if bootstrap_role and ROLE_PRIORITY[bootstrap_role] >= ROLE_PRIORITY.get(effective_role, 0):
+        effective_role = bootstrap_role
+
+    if effective_role == "locked":
+        return build_locked_viewer(normalized)
+
+    permissions = strongest_grant.get("permissions") if strongest_grant else ROLE_PERMISSIONS.get(effective_role, [])
+    if effective_role == "super_admin":
+        permissions = ROLE_PERMISSIONS["super_admin"]
+
+    return {
+        "email": normalized,
+        "role": effective_role,
+        "effectiveRole": effective_role,
+        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
+        "trialExpired": False,
+        "trialExpiredAt": None,
+        "lockedReason": None,
+        "allowed": True,
+        "isAdmin": effective_role in {"admin", "super_admin"},
+        "isSuperAdmin": effective_role == "super_admin",
+        **resolve_viewer_capabilities(effective_role, permissions or []),
+    }
+
+
+def bearer_token_from_request(request: Request) -> str | None:
+    authorization = request.headers.get("authorization", "")
+    if not authorization.lower().startswith("bearer "):
+        return None
+    return authorization.split(" ", 1)[1].strip() or None
+
+
+def read_json_if_exists(path: Path, fallback: Any) -> Any:
+    if not path.exists():
+        return fallback
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return fallback
+
+
+def slugify_project_id(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9_]", "", re.sub(r"\s+", "_", name.lower()))
+    slug = slug.strip("_") or "project"
+    return f"{slug}_{int(time.time() * 1000)}"
+
+
+def normalize_creativity(value: str | None) -> str:
+    if value in {"strict", "balanced", "creative", "unbounded"}:
+        return value
+    return "balanced"
+
+
+def latest_completed_at(manifest: dict[str, Any]) -> str | None:
+    latest = None
+    for phase in (manifest.get("phases") or {}).values():
+        completed_at = phase.get("completedAt")
+        if isinstance(completed_at, str) and completed_at:
+            if latest is None or completed_at > latest:
+                latest = completed_at
+    return latest
+
+
+def count_registry_items(graph: dict[str, Any], key: str) -> int:
+    registry = graph.get(key)
+    if isinstance(registry, dict):
+        return len(registry)
+    return 0
+
+
+def isoformat_from_timestamp(timestamp: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(timestamp))
+
+
+def update_onboarding_description(project_dir: Path, description: str) -> None:
+    normalized = description.strip()
+    if not normalized:
+        return
+
+    onboarding_path = project_dir / "source_files" / "onboarding_config.json"
+    onboarding = read_json_if_exists(onboarding_path, {})
+    if isinstance(onboarding, dict):
+        onboarding["extraDetails"] = normalized
+        onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
+
+    pitch_path = project_dir / "source_files" / "pitch.md"
+    pitch_path.write_text(f"{normalized}\n", encoding="utf-8")
+
+
+def count_completed_reference_assets(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
+    cast_items = manifest.get("cast") or []
+    location_items = manifest.get("locations") or []
+    prop_items = manifest.get("props") or []
+
+    cast_ready = len([item for item in cast_items if item.get("compositePath") or item.get("compositeStatus") == "complete"])
+    location_ready = len([item for item in location_items if item.get("primaryImagePath") or item.get("imagePath") or item.get("imageStatus") == "complete"])
+    prop_ready = len([item for item in prop_items if item.get("imagePath") or item.get("imageStatus") == "complete"])
+
+    return (
+        cast_ready or count_registry_items(graph, "cast")
+    ) + (
+        location_ready or count_registry_items(graph, "locations")
+    ) + (
+        prop_ready or count_registry_items(graph, "props")
+    )
+
+
+def expected_reference_entity_count(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
+    cast_expected = len(manifest.get("cast") or []) or count_registry_items(graph, "cast")
+    location_expected = len(manifest.get("locations") or []) or count_registry_items(graph, "locations")
+    prop_expected = len(manifest.get("props") or []) or count_registry_items(graph, "props")
+    return cast_expected + location_expected + prop_expected
+
+
+def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any], workspace_state: dict[str, Any]) -> dict[str, Any]:
+    phases = manifest.get("phases") or {}
+    completed = 0
+    total = 7
+    for idx in range(total):
+        if (phases.get(f"phase_{idx}") or {}).get("status") == "complete":
+            completed += 1
+
+    approvals = workspace_state.get("approvals") or {}
+    creative_output = project_dir / "creative_output" / "creative_output.md"
+    skeleton = project_dir / "creative_output" / "outline_skeleton.md"
+    composed_dir = project_dir / "frames" / "composed"
+    clips_dir = project_dir / "video" / "clips"
+    clip_files = [item.name for item in clips_dir.iterdir()] if clips_dir.exists() else []
+    composed_files = [item.name for item in composed_dir.iterdir()] if composed_dir.exists() else []
+    has_clips = any(name.endswith(".mp4") for name in clip_files)
+    has_composed_frames = any("_gen." in name for name in composed_files)
+    has_skeleton = skeleton.exists() or creative_output.exists()
+    reference_expected = expected_reference_entity_count(manifest, graph)
+    reference_ready = count_completed_reference_assets(manifest, graph)
+    has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
+    progress = round((completed / total) * 100) if total else 0
+
+    if has_clips:
+        return {"status": "complete", "progress": max(92, progress)}
+    if approvals.get("timelineApprovedAt"):
+        return {"status": "generating_video", "progress": max(82, progress)}
+    if has_composed_frames:
+        return {"status": "timeline_review", "progress": max(70, progress)}
+    if approvals.get("referencesApprovedAt"):
+        return {"status": "generating_frames", "progress": max(58, progress)}
+    if has_reference_assets:
+        return {"status": "reference_review", "progress": max(45, progress)}
+    if approvals.get("skeletonApprovedAt") or has_skeleton:
+        return {"status": "generating_assets", "progress": max(28, progress)}
+    return {"status": "onboarding", "progress": max(0, progress)}
+
+
+def project_cover_url(project_id: str, cover_path: Path) -> str | None:
+    if not cover_path.exists():
+        return None
+    return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+
+
+def build_project_summary(project_id: str) -> dict[str, Any]:
+    project_dir = PROJECTS_ROOT / project_id
+    if not project_dir.exists() or not project_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
+    onboarding = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
+    cover_meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
+    graph = read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
+    workspace_state = read_json_if_exists(project_dir / "logs" / "ui_workspace_state.json", {})
+    phase_summary = derive_workflow_status(project_dir, manifest, graph, workspace_state)
+    project_stat = project_dir.stat()
+    created_at = (
+        ((manifest.get("phases") or {}).get("phase_0") or {}).get("completedAt")
+        or latest_completed_at(manifest)
+        or isoformat_from_timestamp(project_stat.st_ctime)
+    )
+    updated_at = (
+        manifest.get("updatedAt")
+        or cover_meta.get("generatedAt")
+        or latest_completed_at(manifest)
+        or isoformat_from_timestamp(project_stat.st_mtime)
+        or created_at
+    )
+    cover_path = project_dir / "reports" / "project_cover.png"
+
+    return {
+        "id": project_id,
+        "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
+        "description": onboarding.get("extraDetails") or "",
+        "status": phase_summary["status"],
+        "createdAt": created_at,
+        "updatedAt": updated_at,
+        "creativityLevel": normalize_creativity(onboarding.get("creativeFreedom")),
+        "generationMode": "assisted",
+        "progress": phase_summary["progress"],
+        "projectDir": str(project_dir),
+        "coverImageUrl": project_cover_url(project_id, cover_path),
+        "coverSummary": cover_meta.get("summary") if isinstance(cover_meta.get("summary"), str) else None,
+    }
+
+
+def list_projects() -> list[dict[str, Any]]:
+    if not PROJECTS_ROOT.exists():
+        return []
+
+    projects = []
+    for project_dir in PROJECTS_ROOT.iterdir():
+        if not project_dir.is_dir() or project_dir.name == "_template":
+            continue
+        try:
+            projects.append(build_project_summary(project_dir.name))
+        except HTTPException:
+            continue
+
+    projects.sort(key=lambda item: item.get("updatedAt") or "", reverse=True)
+    return projects
+
+
+def resolve_project_dir(project_id: str) -> Path:
+    project_dir = (PROJECTS_ROOT / project_id).resolve()
+    if not str(project_dir).startswith(str(PROJECTS_ROOT.resolve())):
+        raise HTTPException(status_code=403, detail="Project path escapes the project root.")
+    if not project_dir.exists() or not project_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return project_dir
+
+
+def allocate_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        return sock.getsockname()[1]
+
+
+class RuntimeManager:
+    def __init__(self) -> None:
+        self.process: subprocess.Popen[bytes] | None = None
+        self.current_project_id: str | None = None
+        self.current_port: int | None = None
+        self.lock = asyncio.Lock()
+
+    def backend_env(self, project_dir: Path, port: int) -> dict[str, str]:
+        env = os.environ.copy()
+        env.update(
+            {
+                "PYTHONUNBUFFERED": "1",
+                "PROJECT_DIR": str(project_dir),
+                "SW_PORT": str(port),
+                "SCREENWIRE_APP_ROOT": str(APP_DIR),
+                "SCREENWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
+                "SCREENWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
+                "PYTHONPATH": os.pathsep.join(
+                    value for value in [str(APP_DIR), env.get("PYTHONPATH", "")] if value
+                ),
+            }
+        )
+        return env
+
+    async def wait_until_ready(self, project_id: str, port: int, timeout_seconds: float = 15.0) -> None:
+        url = f"http://127.0.0.1:{port}/api/project/current"
+        start = asyncio.get_running_loop().time()
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            while asyncio.get_running_loop().time() - start < timeout_seconds:
+                if self.process and self.process.poll() is not None:
+                    raise RuntimeError(f"Backend exited early with code {self.process.returncode}")
+                try:
+                    response = await client.get(url)
+                    if response.is_success:
+                        payload = response.json()
+                        manifest_project_id = str(payload.get("projectId") or "")
+                        slug = str(payload.get("slug") or "")
+                        if (
+                            manifest_project_id.endswith(f"_{project_id}")
+                            or manifest_project_id == project_id
+                            or slug == project_id.replace("_", "-")
+                            or not manifest_project_id
+                        ):
+                            return
+                except Exception:
+                    pass
+                await asyncio.sleep(0.4)
+        raise RuntimeError(f"Backend for {project_id} did not become healthy in time.")
+
+    async def stop(self) -> None:
+        async with self.lock:
+            await self._stop_locked()
+
+    async def _stop_locked(self) -> None:
+        process = self.process
+        if process is None:
+            self.current_project_id = None
+            self.current_port = None
+            return
+
+        process.terminate()
+        try:
+            await asyncio.wait_for(asyncio.to_thread(process.wait), timeout=5.0)
+        except asyncio.TimeoutError:
+            process.kill()
+            await asyncio.to_thread(process.wait)
+
+        self.process = None
+        self.current_project_id = None
+        self.current_port = None
+
+    async def ensure_backend(self, project_id: str) -> int:
+        async with self.lock:
+            project_dir = resolve_project_dir(project_id)
+
+            if (
+                self.process is not None
+                and self.process.poll() is None
+                and self.current_project_id == project_id
+                and self.current_port is not None
+            ):
+                return self.current_port
+
+            await self._stop_locked()
+
+            port = allocate_port()
+            self.process = subprocess.Popen(
+                [sys.executable, str(BACKEND_SCRIPT)],
+                cwd=str(APP_DIR),
+                env=self.backend_env(project_dir, port),
+                stdout=sys.stdout,
+                stderr=sys.stderr,
+            )
+            self.current_project_id = project_id
+            self.current_port = port
+            await self.wait_until_ready(project_id, port)
+            return port
+
+
+runtime_manager = RuntimeManager()
+app = FastAPI(title="ScreenWire Web Gateway", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+        "http://127.0.0.1:4173",
+        "http://localhost:4173",
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+async def startup_event() -> None:
+    PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
+
+
+@app.on_event("shutdown")
+async def shutdown_event() -> None:
+    await runtime_manager.stop()
+
+
+@app.get("/auth/config")
+async def auth_config() -> dict[str, Any]:
+    return {
+        "authEnabled": auth_enabled(),
+        "supabaseUrl": SUPABASE_URL,
+        "supabaseAnonKey": SUPABASE_ANON_KEY,
+        "supportEmail": SUPPORT_EMAIL,
+    }
+
+
+@app.get("/auth/lookup")
+async def auth_lookup(email: str) -> dict[str, Any]:
+    normalized = normalize_email(email)
+    if not normalized:
+        raise HTTPException(status_code=400, detail="Email is required.")
+
+    grants = await fetch_access_grants(normalized)
+    strongest_grant = grants[0] if grants else None
+    return {
+        "email": normalized,
+        "hasGrant": bool(strongest_grant or normalized in SUPER_ADMIN_EMAILS),
+        "role": strongest_grant.get("role") if strongest_grant else ("super_admin" if normalized in SUPER_ADMIN_EMAILS else None),
+        "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
+        "recommendedFlow": "magic_link" if strongest_grant or normalized in SUPER_ADMIN_EMAILS else "invite_only",
+    }
+
+
+@app.get("/auth/bootstrap")
+async def auth_bootstrap(request: Request) -> dict[str, Any]:
+    if not auth_enabled():
+        return {
+            "authenticated": False,
+            "viewer": build_locked_viewer(locked_reason="awaiting_whitelist"),
+            "supportEmail": SUPPORT_EMAIL,
+        }
+
+    token = bearer_token_from_request(request)
+    user = await fetch_supabase_user(token)
+    if not user or not user.get("email"):
+        return {
+            "authenticated": False,
+            "viewer": build_locked_viewer(),
+            "supportEmail": SUPPORT_EMAIL,
+        }
+
+    viewer = await resolve_viewer_from_email(str(user["email"]))
+    return {
+        "authenticated": True,
+        "viewer": viewer,
+        "supportEmail": SUPPORT_EMAIL,
+    }
+
+
+@app.get("/health")
+async def health() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "mode": "screenwire-web-gateway",
+        "activeProjectId": runtime_manager.current_project_id,
+        "running": bool(runtime_manager.process and runtime_manager.process.poll() is None),
+    }
+
+
+@app.get("/bridge/projects")
+async def bridge_list_projects() -> list[dict[str, Any]]:
+    return list_projects()
+
+
+@app.get("/bridge/backend-state")
+async def bridge_backend_state(request: Request) -> dict[str, Any]:
+    running = bool(runtime_manager.process and runtime_manager.process.poll() is None)
+    api_base_url = (
+        f"{str(request.base_url).rstrip('/')}/runtime/{runtime_manager.current_project_id}"
+        if runtime_manager.current_project_id and running
+        else str(request.base_url).rstrip("/")
+    )
+    return {
+        "currentProjectId": runtime_manager.current_project_id,
+        "apiBaseUrl": api_base_url,
+        "running": running,
+    }
+
+
+@app.post("/bridge/return-to-projects")
+async def bridge_return_to_projects(request: Request) -> dict[str, Any]:
+    await runtime_manager.stop()
+    return {
+        "currentProjectId": None,
+        "apiBaseUrl": str(request.base_url).rstrip("/"),
+        "running": False,
+    }
+
+
+@app.post("/bridge/projects")
+async def bridge_create_project(payload: BridgeCreateProjectRequest) -> dict[str, Any]:
+    if not payload.name.strip():
+        raise HTTPException(status_code=400, detail="Project name is required.")
+
+    project_id = slugify_project_id(payload.name)
+    args = [
+        sys.executable,
+        str(CREATE_PROJECT_SCRIPT),
+        "--name",
+        payload.name.strip(),
+        "--id",
+        project_id,
+        "--creative-freedom",
+        normalize_creativity(payload.creativityLevel),
+        "--frame-budget",
+        str(payload.frameBudget or "auto"),
+        "--media-style",
+        payload.mediaStyle or "live_clear",
+    ]
+    if payload.seedFile:
+        args.extend(["--seed", payload.seedFile])
+
+    process = await asyncio.create_subprocess_exec(
+        *args,
+        cwd=str(APP_DIR),
+        env={
+            **os.environ,
+            "SCREENWIRE_APP_ROOT": str(APP_DIR),
+            "SCREENWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
+            "SCREENWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
+            "PYTHONPATH": os.pathsep.join(value for value in [str(APP_DIR), os.environ.get("PYTHONPATH", "")] if value),
+        },
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await process.communicate()
+    if process.returncode != 0:
+        detail = stderr.decode("utf-8", errors="ignore").strip() or stdout.decode("utf-8", errors="ignore").strip()
+        raise HTTPException(status_code=500, detail=detail or "Project creation failed.")
+
+    project_dir = PROJECTS_ROOT / project_id
+    if payload.description.strip():
+        update_onboarding_description(project_dir, payload.description)
+
+    return build_project_summary(project_id)
+
+
+@app.post("/bridge/projects/{project_id}/select")
+async def bridge_select_project(project_id: str, request: Request) -> dict[str, Any]:
+    project_dir = resolve_project_dir(project_id)
+    await runtime_manager.ensure_backend(project_id)
+    return {
+        "projectId": project_id,
+        "projectDir": str(project_dir),
+        "apiBaseUrl": f"{str(request.base_url).rstrip('/')}/runtime/{project_id}",
+    }
+
+
+@app.get("/bridge/projects/{project_id}/cover")
+async def bridge_project_cover(project_id: str) -> FileResponse:
+    project_dir = resolve_project_dir(project_id)
+    cover_path = project_dir / "reports" / "project_cover.png"
+    if not cover_path.exists():
+        raise HTTPException(status_code=404, detail="Project cover not found.")
+    return FileResponse(cover_path)
+
+
+@app.api_route(
+    "/runtime/{project_id}/{full_path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+)
+async def proxy_runtime_http(project_id: str, full_path: str, request: Request) -> Response:
+    port = await runtime_manager.ensure_backend(project_id)
+    target_path = full_path.lstrip("/")
+    target_url = f"http://127.0.0.1:{port}/{target_path}"
+    if request.url.query:
+        target_url = f"{target_url}?{request.url.query}"
+
+    headers = {
+        key: value
+        for key, value in request.headers.items()
+        if key.lower() not in HOP_BY_HOP_HEADERS
+    }
+
+    async with httpx.AsyncClient(timeout=None) as client:
+        upstream = await client.request(
+            request.method,
+            target_url,
+            headers=headers,
+            content=await request.body(),
+        )
+
+    response_headers = {
+        key: value
+        for key, value in upstream.headers.items()
+        if key.lower() not in HOP_BY_HOP_HEADERS
+    }
+    return Response(
+        content=upstream.content,
+        status_code=upstream.status_code,
+        headers=response_headers,
+        media_type=upstream.headers.get("content-type"),
+    )
+
+
+@app.websocket("/runtime/{project_id}/ws")
+@app.websocket("/runtime/{project_id}/ws/projects/{socket_project_id}")
+async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project_id: str | None = None) -> None:
+    port = await runtime_manager.ensure_backend(project_id)
+    upstream_project_id = socket_project_id or project_id
+    upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
+    await websocket.accept()
+
+    try:
+        async with websockets.connect(upstream_url) as upstream:
+            async def client_to_upstream() -> None:
+                while True:
+                    message = await websocket.receive()
+                    if message["type"] == "websocket.disconnect":
+                        break
+                    if message.get("text") is not None:
+                        await upstream.send(message["text"])
+                    elif message.get("bytes") is not None:
+                        await upstream.send(message["bytes"])
+
+            async def upstream_to_client() -> None:
+                async for message in upstream:
+                    if isinstance(message, bytes):
+                        await websocket.send_bytes(message)
+                    else:
+                        await websocket.send_text(message)
+
+            await asyncio.gather(client_to_upstream(), upstream_to_client())
+    except WebSocketDisconnect:
+        return
+    except Exception as exc:
+        try:
+            await websocket.close(code=1011, reason=str(exc)[:120])
+        except RuntimeError:
+            return
+
+
+@app.get("/{full_path:path}")
+async def frontend(full_path: str) -> Response:
+    if not FRONTEND_DIST.exists():
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Frontend build not found. Build apps/morpheus-studio before starting the gateway."},
+        )
+
+    relative_path = full_path or "index.html"
+    target = (FRONTEND_DIST / relative_path).resolve()
+    if str(target).startswith(str(FRONTEND_DIST.resolve())) and target.exists() and target.is_file():
+        return FileResponse(target)
+
+    index_path = FRONTEND_DIST / "index.html"
+    if index_path.exists():
+        return FileResponse(index_path)
+
+    raise HTTPException(status_code=404, detail="Frontend entrypoint not found.")
+
+
+if __name__ == "__main__":
+    uvicorn.run(
+        "web_gateway:app",
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "8000")),
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+    )

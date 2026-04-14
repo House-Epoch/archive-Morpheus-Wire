@@ -1,0 +1,53 @@
+export type AuthViewerRole =
+  | 'locked'
+  | 'trial'
+  | 'beta_user'
+  | 'member'
+  | 'basic'
+  | 'premium'
+  | 'admin'
+  | 'super_admin';
+
+export interface AuthRuntimeConfig {
+  authEnabled: boolean;
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  supportEmail: string;
+}
+
+export interface AuthEmailLookup {
+  email: string;
+  hasGrant: boolean;
+  role: AuthViewerRole | null;
+  grantExpiresAt: string | null;
+  recommendedFlow: 'magic_link' | 'invite_only';
+}
+
+export interface AuthViewerState {
+  email: string;
+  role: AuthViewerRole;
+  effectiveRole: AuthViewerRole;
+  grantExpiresAt: string | null;
+  trialExpired: boolean;
+  trialExpiredAt: string | null;
+  lockedReason: 'awaiting_whitelist' | 'trial_expired' | null;
+  allowed: boolean;
+  isAdmin: boolean;
+  isSuperAdmin: boolean;
+  permissions: string[];
+  canAccessDirectory: boolean;
+  canAccessBetaNews: boolean;
+  canManageMembers: boolean;
+  canManageProjects: boolean;
+  canReviewRequests: boolean;
+  canGrantTrialAccess: boolean;
+  canWhitelistMemberTiers: boolean;
+  canSeeAdminPanel: boolean;
+  canEditPermissions: boolean;
+}
+
+export interface AuthBootstrapPayload {
+  authenticated: boolean;
+  supportEmail: string;
+  viewer: AuthViewerState;
+}

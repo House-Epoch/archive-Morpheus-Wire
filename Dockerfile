@@ -1,27 +1,29 @@
-FROM node:22-bookworm-slim AS deps
-WORKDIR /app
-COPY package*.json ./
+FROM node:20-bookworm-slim AS frontend-build
+
+WORKDIR /app/apps/morpheus-studio
+COPY apps/morpheus-studio/package.json apps/morpheus-studio/package-lock.json ./
 RUN npm ci
+COPY apps/morpheus-studio/ ./
+RUN npm run build:web
 
-FROM deps AS build
+FROM python:3.11-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8000
+
 WORKDIR /app
-ARG VITE_API_URL
-ARG VITE_SUPABASE_URL
-ARG VITE_SUPABASE_ANON_KEY
-ENV VITE_API_URL=$VITE_API_URL
-ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL
-ENV VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
 COPY . .
-RUN npm run build
+COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
 
-FROM node:22-bookworm-slim AS runner
-WORKDIR /app
-ENV NODE_ENV=production
-COPY package*.json ./
-RUN npm ci --omit=dev
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/public ./public
-COPY --from=build /app/server ./server
-COPY --from=build /app/supabase ./supabase
-EXPOSE 8080
-CMD ["npm", "run", "start"]
+EXPOSE 8000
+
+CMD ["python", "web_gateway.py"]

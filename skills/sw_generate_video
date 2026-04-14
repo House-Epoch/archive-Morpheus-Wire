@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""sw_generate_video — POST to /internal/generate-video via Grok native-audio video."""
+
+import argparse
+import os
+import sys
+import httpx
+
+
+PROJECT_DIR_DEFAULT = os.getcwd()
+HTTP_TIMEOUT_S = float(os.environ.get("SCREENWIRE_VIDEO_HTTP_TIMEOUT", "1800"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Generate a video via the ScreenWire internal API.")
+    parser.add_argument("--image", default=None, help="Input image path (relative or absolute)")
+    parser.add_argument("--prompt", required=True, help="Video generation prompt")
+    parser.add_argument("--dialogue-text", default="", help="Optional dialogue prefix for lip-sync")
+    parser.add_argument("--out", required=True, help="Output file path (relative or absolute)")
+    parser.add_argument("--frame-id", default="", help="Canonical frame ID for telemetry and output tracking")
+    parser.add_argument("--duration", type=int, default=5, help="Duration in seconds (2-15, default: 5)")
+    parser.add_argument("--run-id", default=os.environ.get("SCREENWIRE_RUN_ID", ""), help="Pipeline run ID for telemetry correlation")
+    parser.add_argument("--phase", default=os.environ.get("SCREENWIRE_PHASE", ""), help="Pipeline phase label for telemetry correlation")
+    args = parser.parse_args()
+
+    project_dir = os.environ.get("PROJECT_DIR", PROJECT_DIR_DEFAULT)
+
+    def resolve(p):
+        return p if os.path.isabs(p) else os.path.join(project_dir, p)
+
+    out_abs = resolve(args.out)
+    os.makedirs(os.path.dirname(out_abs), exist_ok=True)
+
+    body = {
+        "prompt": args.prompt,
+        "dialogue_text": args.dialogue_text or None,
+        "output_path": out_abs,
+        "duration": min(max(args.duration, 2), 15),
+        "frame_id": args.frame_id or None,
+        "run_id": args.run_id or None,
+        "phase": args.phase,
+    }
+
+    if args.image is not None:
+        body["image_path"] = resolve(args.image)
+
+    try:
+        resp = httpx.post(
+            "http://localhost:8000/internal/generate-video",
+            json=body,
+            timeout=HTTP_TIMEOUT_S,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except httpx.HTTPError as e:
+        print(f"ERROR: HTTP request failed: {e}")
+        response = getattr(e, "response", None)
+        if response is not None:
+            try:
+                print(response.text)
+            except Exception:
+                pass
+        sys.exit(1)
+    except Exception as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    print(f"SUCCESS: Video generated -> {out_abs}")
+    print(f"  duration: {args.duration}s")
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k != "output_path":
+                print(f"  {k}: {v}")
+
+
+if __name__ == "__main__":
+    main()
