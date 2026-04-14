@@ -414,7 +414,7 @@ app.post('/api/contact', async (request, response, next) => {
   }
 });
 
-app.get('*', (_request, response) => {
+app.use((_request, response) => {
   response.sendFile(path.join(distDir, 'index.html'));
 });
 
