@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type AuthChangeEvent, type SupabaseClient } from '@supabase/supabase-js';
 import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig } from '../types/auth';
 
 let cachedConfigKey = '';
@@ -45,4 +45,8 @@ export function createBrowserSupabaseClient(config: AuthRuntimeConfig): Supabase
     },
   });
   return cachedClient;
+}
+
+export function isPasswordRecoveryEvent(event: AuthChangeEvent) {
+  return event === 'PASSWORD_RECOVERY';
 }

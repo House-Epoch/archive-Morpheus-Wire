@@ -9,12 +9,54 @@ import { GrainOverlay } from './components/GrainOverlay';
 import { VideoExportWizard } from './components/VideoExportWizard';
 import { AccessPortal } from './components/AccessPortal';
 import { InvitationPage } from './components/InvitationPage';
+import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
 import { desktopService } from './services';
-import { createBrowserSupabaseClient, fetchAuthBootstrap, fetchAuthConfig, lookupWhitelistAccess } from './lib/auth';
-import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig } from './types/auth';
+import {
+  createBrowserSupabaseClient,
+  fetchAuthBootstrap,
+  fetchAuthConfig,
+  isPasswordRecoveryEvent,
+  lookupWhitelistAccess,
+} from './lib/auth';
+import {
+  clearAuthFailures,
+  clearRecoveryLocation,
+  getAuthProtectionState,
+  getPasswordPolicyIssues,
+  isPasswordRecoveryLocation,
+  registerAuthFailure,
+} from './lib/authSecurity';
+import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState } from './types/auth';
 import './App.css';
 
-type AccessMode = 'lookup' | 'magic_link' | 'invite';
+type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password' | 'invite';
+type AppSurface = 'studio' | 'team_console';
+
+function readSurfaceFromLocation(): AppSurface {
+  if (typeof window === 'undefined') {
+    return 'studio';
+  }
+  const url = new URL(window.location.href);
+  return url.searchParams.get('surface') === 'team-console' ? 'team_console' : 'studio';
+}
+
+function writeSurfaceToLocation(surface: AppSurface, replace = false) {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const url = new URL(window.location.href);
+  if (surface === 'team_console') {
+    url.searchParams.set('surface', 'team-console');
+  } else {
+    url.searchParams.delete('surface');
+  }
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  if (replace) {
+    window.history.replaceState({}, document.title, next);
+  } else {
+    window.history.pushState({}, document.title, next);
+  }
+}
 
 function AccessLoadingScreen({ message }: { message: string }) {
   return (
@@ -31,7 +73,13 @@ function AccessLoadingScreen({ message }: { message: string }) {
   );
 }
 
-function StudioRuntime() {
+function StudioRuntime({
+  viewer,
+  onOpenTeamConsole,
+}: {
+  viewer: AuthViewerState;
+  onOpenTeamConsole(): void;
+}) {
   const { currentView, setCurrentView, currentProject, selectProject, setProjects } = useMorpheusStore();
   const reconciledDesktopRef = useRef(false);
   const showNavigation = currentView !== 'onboarding';
@@ -105,7 +153,9 @@ function StudioRuntime() {
   return (
     <div className="app">
       <GrainOverlay />
-      {showNavigation ? <Navigation /> : null}
+      {showNavigation ? (
+        <Navigation viewer={viewer} onOpenTeamConsole={onOpenTeamConsole} />
+      ) : null}
 
       <main className={`main-content ${showNavigation ? '' : 'without-navigation'}`.trim()}>
         {currentView === 'home' && <HomeScreen />}
@@ -118,6 +168,7 @@ function StudioRuntime() {
 }
 
 function App() {
+  const [surface, setSurface] = useState<AppSurface>(() => readSurfaceFromLocation());
   const [authConfig, setAuthConfig] = useState<AuthRuntimeConfig | null>(null);
   const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -129,6 +180,17 @@ function App() {
   const [loadingBootstrap, setLoadingBootstrap] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleSurfaceChange = () => {
+      setSurface(readSurfaceFromLocation());
+    };
+
+    window.addEventListener('popstate', handleSurfaceChange);
+    return () => {
+      window.removeEventListener('popstate', handleSurfaceChange);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -155,9 +217,27 @@ function App() {
           return;
         }
         setSession(data.session);
+        if (data.session?.user?.email) {
+          setEmail(data.session.user.email.trim().toLowerCase());
+        }
+        if (isPasswordRecoveryLocation()) {
+          setAccessMode('reset_password');
+        }
 
-        const listener = client.auth.onAuthStateChange((_event, nextSession) => {
+        const listener = client.auth.onAuthStateChange((event, nextSession) => {
           setSession(nextSession);
+          if (nextSession?.user?.email) {
+            setEmail(nextSession.user.email.trim().toLowerCase());
+          }
+          if (event === 'SIGNED_OUT') {
+            setBootstrap(null);
+            setLookup(null);
+            setAccessMode('lookup');
+            return;
+          }
+          if (isPasswordRecoveryEvent(event)) {
+            setAccessMode('reset_password');
+          }
         });
         subscription = listener.data.subscription;
       } catch (error) {
@@ -223,6 +303,12 @@ function App() {
   }, [authConfig?.authEnabled, session]);
 
   const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || 'info@morpheuswire.io';
+  const protectionMessage = getAuthProtectionState(email).message;
+
+  const moveToSurface = (nextSurface: AppSurface, replace = false) => {
+    setSurface(nextSurface);
+    writeSurfaceToLocation(nextSurface, replace);
+  };
 
   const resetAccessFlow = async () => {
     if (supabaseClient) {
@@ -234,6 +320,16 @@ function App() {
     setEmail('');
     setStatusMessage(null);
     setAccessMode('lookup');
+    clearRecoveryLocation();
+    moveToSurface('studio', true);
+  };
+
+  const validatePasswordPayload = (password: string, confirmPassword?: string) => {
+    if (confirmPassword !== undefined && password !== confirmPassword) {
+      return 'Passwords do not match.';
+    }
+    const issues = getPasswordPolicyIssues(password, email);
+    return issues[0] ?? null;
   };
 
   const handleLookupSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -252,7 +348,7 @@ function App() {
       if (payload.recommendedFlow === 'invite_only') {
         setAccessMode('invite');
       } else {
-        setAccessMode('magic_link');
+        setAccessMode('credentials');
       }
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : 'Unable to check whitelist access.');
@@ -261,9 +357,85 @@ function App() {
     }
   };
 
-  const handleMagicLinkSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!supabaseClient || !authConfig?.authEnabled) {
+  const handleSignIn = async (password: string) => {
+    const normalized = email.trim().toLowerCase();
+    if (!supabaseClient || !authConfig?.authEnabled || !normalized) {
+      setStatusMessage(`Authentication is not configured. Please contact ${supportEmail}.`);
+      return;
+    }
+
+    const protection = getAuthProtectionState(normalized);
+    if (protection.isLocked) {
+      setStatusMessage(protection.message);
+      return;
+    }
+
+    setBusy(true);
+    setStatusMessage(null);
+    try {
+      const { error } = await supabaseClient.auth.signInWithPassword({
+        email: normalized,
+        password,
+      });
+      if (error) {
+        throw error;
+      }
+      clearAuthFailures(normalized);
+    } catch {
+      const updatedProtection = registerAuthFailure(normalized);
+      setStatusMessage(updatedProtection.message || 'Unable to sign in with those credentials.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSignUp = async (password: string, confirmPassword: string) => {
+    const normalized = email.trim().toLowerCase();
+    if (!supabaseClient || !authConfig?.authEnabled || !normalized) {
+      setStatusMessage(`Authentication is not configured. Please contact ${supportEmail}.`);
+      return;
+    }
+
+    const validationError = validatePasswordPayload(password, confirmPassword);
+    if (validationError) {
+      setStatusMessage(validationError);
+      return;
+    }
+
+    setBusy(true);
+    setStatusMessage(null);
+    try {
+      const { data, error } = await supabaseClient.auth.signUp({
+        email: normalized,
+        password,
+        options: {
+          emailRedirectTo: window.location.origin,
+        },
+      });
+      if (error) {
+        throw error;
+      }
+      clearAuthFailures(normalized);
+      setStatusMessage(
+        data.session
+          ? 'Account created. Restoring your studio session.'
+          : `Account created for ${normalized}. Check your email to confirm the account, then sign in.`,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message.toLowerCase() : '';
+      if (message.includes('already') || message.includes('registered')) {
+        setStatusMessage('An account already exists for that email. Sign in or use forgot password.');
+      } else {
+        setStatusMessage('Unable to create the account with that email.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    const normalized = email.trim().toLowerCase();
+    if (!supabaseClient || !authConfig?.authEnabled || !normalized) {
       setStatusMessage(`Authentication is not configured. Please contact ${supportEmail}.`);
       return;
     }
@@ -271,21 +443,46 @@ function App() {
     setBusy(true);
     setStatusMessage(null);
     try {
-      const { error } = await supabaseClient.auth.signInWithOtp({
-        email,
-        options: {
-          shouldCreateUser: true,
-          emailRedirectTo: window.location.origin,
-        },
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(normalized, {
+        redirectTo: window.location.origin,
       });
-
       if (error) {
         throw error;
       }
+      setStatusMessage(`Password reset instructions sent to ${normalized}.`);
+    } catch {
+      setStatusMessage('Unable to send password reset instructions right now.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
-      setStatusMessage(`Secure link sent to ${email}. Open it in this browser to continue.`);
-    } catch (error) {
-      setStatusMessage(error instanceof Error ? error.message : 'Unable to send secure link.');
+  const handleResetPassword = async (password: string, confirmPassword: string) => {
+    const normalized = email.trim().toLowerCase();
+    if (!supabaseClient || !authConfig?.authEnabled) {
+      setStatusMessage(`Authentication is not configured. Please contact ${supportEmail}.`);
+      return;
+    }
+
+    const validationError = validatePasswordPayload(password, confirmPassword);
+    if (validationError) {
+      setStatusMessage(validationError);
+      return;
+    }
+
+    setBusy(true);
+    setStatusMessage(null);
+    try {
+      const { error } = await supabaseClient.auth.updateUser({ password });
+      if (error) {
+        throw error;
+      }
+      clearRecoveryLocation();
+      clearAuthFailures(normalized);
+      setAccessMode('credentials');
+      setStatusMessage('Password updated. Returning to the studio.');
+    } catch {
+      setStatusMessage('Unable to update the password for this recovery session.');
     } finally {
       setBusy(false);
     }
@@ -299,8 +496,26 @@ function App() {
     return <AccessLoadingScreen message="Verifying whitelist access and restoring your studio session." />;
   }
 
-  if (session?.access_token && bootstrap?.viewer.allowed) {
-    return <StudioRuntime />;
+  if (session?.access_token && bootstrap?.viewer.allowed && accessMode !== 'reset_password') {
+    if (surface === 'team_console' && bootstrap.viewer.canSeeAdminPanel) {
+      return (
+        <TeamConsoleWorkspace
+          viewer={bootstrap.viewer}
+          supportEmail={supportEmail}
+          onBack={() => moveToSurface('studio')}
+          onSignOut={() => {
+            void resetAccessFlow();
+          }}
+        />
+      );
+    }
+
+    return (
+      <StudioRuntime
+        viewer={bootstrap.viewer}
+        onOpenTeamConsole={() => moveToSurface('team_console')}
+      />
+    );
   }
 
   if (accessMode === 'invite' || (session?.access_token && bootstrap && !bootstrap.viewer.allowed)) {
@@ -317,19 +532,32 @@ function App() {
 
   return (
     <AccessPortal
+      mode={accessMode}
       email={email}
       busy={busy}
       authEnabled={Boolean(authConfig?.authEnabled)}
       supportEmail={supportEmail}
       statusMessage={statusMessage}
-      linkReady={accessMode === 'magic_link' && Boolean(lookup?.hasGrant)}
+      protectionMessage={protectionMessage}
       onEmailChange={setEmail}
       onLookupSubmit={handleLookupSubmit}
-      onMagicLinkSubmit={handleMagicLinkSubmit}
+      onCredentialModeChange={(mode) => setAccessMode(mode)}
       onReset={() => {
         setLookup(null);
         setStatusMessage(null);
         setAccessMode('lookup');
+      }}
+      onSignIn={(password) => {
+        void handleSignIn(password);
+      }}
+      onSignUp={(password, confirmPassword) => {
+        void handleSignUp(password, confirmPassword);
+      }}
+      onForgotPassword={() => {
+        void handleForgotPassword();
+      }}
+      onResetPassword={(password, confirmPassword) => {
+        void handleResetPassword(password, confirmPassword);
       }}
     />
   );

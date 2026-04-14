@@ -4,6 +4,7 @@ import API from '../services/api';
 import { desktopService } from '../services';
 import { ChevronLeft, Plus } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
+import type { AuthViewerState } from '../types/auth';
 
 const PROJECT_STATUS_LABELS: Record<string, string> = {
   draft: 'Draft',
@@ -27,7 +28,12 @@ function getContinueGate(status?: string | null): 'references' | 'timeline' | nu
   return null;
 }
 
-export function Navigation() {
+interface NavigationProps {
+  viewer?: AuthViewerState | null;
+  onOpenTeamConsole?(): void;
+}
+
+export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
   const {
     currentView,
     setCurrentView,
@@ -156,6 +162,15 @@ export function Navigation() {
 
       <div className="nav-actions">
         <div className="nav-actions-row">
+          {viewer?.canSeeAdminPanel && onOpenTeamConsole ? (
+            <button
+              className="btn-secondary nav-console-btn"
+              type="button"
+              onClick={onOpenTeamConsole}
+            >
+              Team Console
+            </button>
+          ) : null}
           {!showProjectChrome || !currentProject ? (
             <button
               className="btn-accent nav-create-btn"

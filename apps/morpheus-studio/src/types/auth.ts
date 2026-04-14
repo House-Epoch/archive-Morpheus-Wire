@@ -1,3 +1,5 @@
+import type { PermissionId } from '../lib/permissions';
+
 export type AuthViewerRole =
   | 'locked'
   | 'trial'
@@ -20,7 +22,7 @@ export interface AuthEmailLookup {
   hasGrant: boolean;
   role: AuthViewerRole | null;
   grantExpiresAt: string | null;
-  recommendedFlow: 'magic_link' | 'invite_only';
+  recommendedFlow: 'credentials' | 'invite_only';
 }
 
 export interface AuthViewerState {
@@ -34,7 +36,7 @@ export interface AuthViewerState {
   allowed: boolean;
   isAdmin: boolean;
   isSuperAdmin: boolean;
-  permissions: string[];
+  permissions: PermissionId[];
   canAccessDirectory: boolean;
   canAccessBetaNews: boolean;
   canManageMembers: boolean;

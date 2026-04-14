@@ -614,7 +614,7 @@ async def auth_lookup(email: str) -> dict[str, Any]:
         "hasGrant": bool(strongest_grant or normalized in SUPER_ADMIN_EMAILS),
         "role": strongest_grant.get("role") if strongest_grant else ("super_admin" if normalized in SUPER_ADMIN_EMAILS else None),
         "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
-        "recommendedFlow": "magic_link" if strongest_grant or normalized in SUPER_ADMIN_EMAILS else "invite_only",
+        "recommendedFlow": "credentials" if strongest_grant or normalized in SUPER_ADMIN_EMAILS else "invite_only",
     }
 
 

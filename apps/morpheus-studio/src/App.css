@@ -267,6 +267,406 @@
   text-transform: uppercase;
 }
 
+.access-credential-shell {
+  display: grid;
+  gap: 14px;
+}
+
+.access-tab-row {
+  display: inline-flex;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+}
+
+.access-tab {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.access-tab.is-active {
+  background: rgba(101, 211, 255, 0.14);
+  color: var(--accent-strong);
+}
+
+.access-credential-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.access-security-note {
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 4px;
+}
+
+.access-security-note strong {
+  font-size: 0.95rem;
+}
+
+.access-security-note span {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.nav-console-btn {
+  white-space: nowrap;
+}
+
+.team-console-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  background: #f3f6fb;
+  color: #1f2937;
+}
+
+.team-console-sidebar {
+  background: #ffffff;
+  border-right: 1px solid rgba(15, 23, 42, 0.08);
+  padding: 24px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.team-console-sidebar-top {
+  display: grid;
+  gap: 18px;
+}
+
+.team-console-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.team-console-brand-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #0f62fe, #5a8bff);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.team-console-eyebrow {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #5f6b7a;
+}
+
+.team-console-brand h1 {
+  font-size: 1.32rem;
+  letter-spacing: -0.04em;
+}
+
+.team-console-back,
+.team-console-signout {
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #fff;
+  color: #243142;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.team-console-nav {
+  display: grid;
+  gap: 6px;
+}
+
+.team-console-nav-item {
+  min-height: 44px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  color: #445264;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  cursor: pointer;
+  font-weight: 700;
+  text-align: left;
+}
+
+.team-console-nav-item.is-active {
+  background: rgba(15, 98, 254, 0.1);
+  color: #0f62fe;
+}
+
+.team-console-sidebar-footer {
+  margin-top: auto;
+  display: grid;
+  gap: 14px;
+}
+
+.team-console-role-card {
+  padding: 16px;
+  border-radius: 18px;
+  background: #f7f9fc;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  display: grid;
+  gap: 4px;
+}
+
+.team-console-role-card strong {
+  font-size: 1rem;
+}
+
+.team-console-role-card span {
+  color: #66758a;
+  font-size: 0.9rem;
+}
+
+.team-console-main {
+  padding: 28px 28px 40px;
+  display: grid;
+  gap: 22px;
+}
+
+.team-console-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: flex-start;
+}
+
+.team-console-header h2 {
+  font-size: clamp(2rem, 3vw, 2.8rem);
+  color: #0f172a;
+}
+
+.team-console-header p {
+  color: #5f6b7a;
+  max-width: 58ch;
+}
+
+.team-console-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.team-console-search,
+.team-console-pill {
+  min-height: 42px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #445264;
+  font-weight: 700;
+}
+
+.team-console-content {
+  display: grid;
+  gap: 18px;
+}
+
+.team-console-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.team-console-card {
+  background: #fff;
+  border-radius: 22px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  padding: 22px;
+  box-shadow: 0 20px 48px rgba(148, 163, 184, 0.16);
+  display: grid;
+  gap: 10px;
+}
+
+.team-console-card h3 {
+  font-size: 1.35rem;
+  color: #101828;
+}
+
+.team-console-card p {
+  color: #5f6b7a;
+}
+
+.team-console-section-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: flex-start;
+  margin-bottom: 6px;
+}
+
+.team-console-capability-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.team-console-capability {
+  border-radius: 16px;
+  background: #f7f9fc;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  padding: 16px;
+  display: grid;
+  gap: 6px;
+}
+
+.team-console-capability strong {
+  color: #142033;
+}
+
+.team-console-capability span,
+.team-console-list li,
+.team-console-permission-row span {
+  color: #5f6b7a;
+}
+
+.team-console-list {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.team-console-list li {
+  position: relative;
+  padding-left: 16px;
+}
+
+.team-console-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.7em;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #0f62fe;
+}
+
+.team-console-permission-table {
+  display: grid;
+  gap: 12px;
+}
+
+.team-console-permission-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  align-items: center;
+  padding: 16px 0;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.team-console-permission-row:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.team-console-permission-row > div:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.team-console-permission-row strong {
+  color: #142033;
+}
+
+.team-console-badge {
+  min-width: 110px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.team-console-badge.is-enabled {
+  background: rgba(15, 98, 254, 0.12);
+  color: #0f62fe;
+}
+
+.team-console-badge.is-disabled {
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
+}
+
+.team-console-badge.is-public {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+}
+
+@media (max-width: 1180px) {
+  .team-console-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .team-console-sidebar {
+    border-right: none;
+    border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  }
+
+  .team-console-capability-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .access-grid,
+  .invitation-layout,
+  .team-console-card-grid,
+  .team-console-capability-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .access-card {
+    justify-self: stretch;
+    max-width: none;
+  }
+
+  .access-credential-actions,
+  .team-console-header,
+  .team-console-header-actions,
+  .invitation-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .team-console-main {
+    padding: 20px;
+  }
+}
+
 .invitation-stage-board {
   position: relative;
   flex: 1;
