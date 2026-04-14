@@ -29,6 +29,7 @@ Required values:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `SUPABASE_PROJECT_ASSET_BUCKET`
 - `SUPER_ADMIN_EMAILS`
+- `RESEND_API_KEY` when pushing Supabase SMTP config from `supabase/config.toml`
 
 Recommended production values:
 
@@ -52,9 +53,10 @@ npm run dev
 
 1. Create a Supabase project.
 2. Enable email OTP or magic-link auth.
-3. Set the site URL to your Railway domain and `http://localhost:5173` for local development.
-4. Run the SQL in [supabase/schema.sql](./supabase/schema.sql).
-5. Create the `project-assets` storage bucket if you do not want the SQL migration to do it for you.
+3. Configure custom SMTP with Resend.
+4. Set the site URL to your Railway domain and `http://localhost:5173` for local development.
+5. Run the SQL in [supabase/schema.sql](./supabase/schema.sql).
+6. Create the `project-assets` storage bucket if you do not want the SQL migration to do it for you.
 
 ## Railway deploy
 

@@ -148,6 +148,38 @@ a {
   gap: 18px;
 }
 
+.landing-splash-screen .screen-backdrop::after {
+  background: linear-gradient(180deg, rgba(4, 8, 12, 0.46), rgba(5, 9, 14, 0.8));
+}
+
+.landing-splash-shell {
+  animation: landingSplashFade 3500ms ease both;
+}
+
+.landing-splash-card {
+  padding: 34px;
+  border-radius: 32px;
+  display: grid;
+  gap: 18px;
+  text-align: center;
+}
+
+.landing-splash-card h1 {
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: clamp(2.2rem, 5vw, 4.2rem);
+  line-height: 1.02;
+}
+
+.landing-splash-card .body-copy {
+  max-width: 44ch;
+  margin: 0 auto;
+}
+
+.landing-splash-status {
+  justify-content: center;
+}
+
 .auth-card-inner {
   padding: 0;
   background: transparent;
@@ -351,6 +383,10 @@ a {
   margin: 0 0 20px;
 }
 
+.topbar .meta-copy {
+  max-width: 56ch;
+}
+
 .main-tab-button,
 .subtab-button {
   border: 1px solid rgba(190, 223, 245, 0.16);
@@ -386,6 +422,10 @@ a {
   background: rgba(255, 255, 255, 0.06);
   border-color: rgba(255, 255, 255, 0.12);
   color: var(--muted);
+}
+
+.directory-admin-button {
+  white-space: nowrap;
 }
 
 .featured-project {
@@ -632,6 +672,430 @@ a {
   margin: 0 0 8px;
 }
 
+/* Electron-inspired splash and directory system */
+.home-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 180;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #050910;
+}
+
+.home-splash-background,
+.home-splash-background img,
+.home-splash-vignette {
+  position: absolute;
+  inset: 0;
+}
+
+.home-splash-background img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.04);
+}
+
+.home-splash-vignette {
+  background:
+    radial-gradient(circle at center, rgba(101, 211, 255, 0.12), transparent 42%),
+    linear-gradient(90deg, rgba(5, 9, 15, 0.92) 0%, rgba(5, 9, 15, 0.7) 45%, rgba(5, 9, 15, 0.78) 100%),
+    linear-gradient(180deg, rgba(5, 9, 15, 0.24), rgba(5, 9, 15, 0.88));
+}
+
+.home-splash-copy {
+  position: relative;
+  z-index: 1;
+  width: min(780px, calc(100vw - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.hero-eyebrow,
+.section-kicker {
+  font-size: 0.72rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(183, 236, 255, 0.86);
+}
+
+.home-splash-title {
+  max-width: 12ch;
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: clamp(48px, 7vw, 84px);
+  line-height: 0.95;
+  letter-spacing: -0.06em;
+}
+
+.home-splash-subtitle {
+  max-width: 48ch;
+  margin: 0;
+  font-size: clamp(15px, 2vw, 18px);
+  color: rgba(239, 246, 255, 0.78);
+}
+
+.home-splash-progress {
+  position: relative;
+  width: min(340px, 70vw);
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.home-splash-progress-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(101, 211, 255, 0.88), rgba(255, 255, 255, 0.98));
+  animation: homeSplashProgress 3500ms linear forwards;
+}
+
+@keyframes homeSplashProgress {
+  from {
+    width: 0;
+  }
+
+  to {
+    width: 100%;
+  }
+}
+
+.project-directory {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.project-directory-header,
+.directory-section-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.project-directory-title {
+  max-width: 12ch;
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: clamp(34px, 5vw, 54px);
+  line-height: 0.94;
+  letter-spacing: -0.06em;
+}
+
+.project-directory-description,
+.directory-section-description,
+.directory-feature-summary,
+.directory-project-card-summary,
+.directory-empty-state p,
+.directory-recent-empty p,
+.directory-recent-footnote {
+  color: var(--muted);
+}
+
+.project-directory-description {
+  max-width: 60ch;
+  margin: 10px 0 0;
+}
+
+.project-directory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.project-directory-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.75fr);
+  gap: 18px;
+}
+
+.directory-feature-card,
+.directory-stats-panel,
+.directory-recent-section,
+.directory-empty-state {
+  position: relative;
+  overflow: hidden;
+  border-radius: 30px;
+}
+
+.directory-feature-card {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.84fr) minmax(0, 1fr);
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+}
+
+.directory-feature-card:hover,
+.directory-project-card:hover {
+  transform: translateY(-2px);
+}
+
+.directory-feature-visual {
+  position: relative;
+  min-height: 360px;
+}
+
+.directory-feature-visual img,
+.directory-feature-gradient {
+  position: absolute;
+  inset: 0;
+}
+
+.directory-feature-visual img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.directory-feature-gradient {
+  background:
+    linear-gradient(180deg, rgba(6, 11, 18, 0.08), rgba(6, 11, 18, 0.26) 40%, rgba(6, 11, 18, 0.92) 100%),
+    linear-gradient(135deg, rgba(101, 211, 255, 0.18), transparent 58%);
+}
+
+.directory-feature-badges {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 1;
+}
+
+.directory-feature-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(6, 11, 18, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--accent-strong);
+}
+
+.directory-feature-chip.is-muted {
+  color: var(--muted);
+}
+
+.directory-feature-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 26px;
+}
+
+.directory-feature-kicker {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--accent-strong);
+}
+
+.directory-feature-title {
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: clamp(28px, 3vw, 42px);
+  line-height: 0.96;
+  letter-spacing: -0.05em;
+}
+
+.directory-feature-summary {
+  max-width: 42ch;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.directory-feature-meta,
+.directory-project-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(216, 230, 242, 0.54);
+}
+
+.directory-feature-cta,
+.directory-folder-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  color: #f8fafc;
+}
+
+.directory-stats-panel,
+.directory-recent-section,
+.directory-empty-state {
+  padding: 24px;
+}
+
+.directory-stats-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.directory-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.directory-stat {
+  min-height: 108px;
+  padding: 16px;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.directory-stat strong {
+  font-size: 32px;
+  line-height: 1;
+  letter-spacing: -0.06em;
+}
+
+.directory-stat span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.directory-folder-link {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.directory-folder-link a {
+  color: var(--accent-strong);
+}
+
+.directory-section-title {
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", serif;
+  font-size: clamp(24px, 3.4vw, 34px);
+}
+
+.directory-section-description {
+  margin: 10px 0 0;
+}
+
+.directory-project-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.directory-project-card {
+  padding: 0;
+  border-radius: 24px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.02);
+  color: inherit;
+  text-align: left;
+}
+
+.directory-project-card.is-selected {
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.24);
+}
+
+.directory-project-card-cover {
+  position: relative;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+}
+
+.directory-project-card-cover img,
+.directory-project-card-gradient {
+  position: absolute;
+  inset: 0;
+}
+
+.directory-project-card-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.directory-project-card-gradient {
+  background:
+    linear-gradient(180deg, rgba(6, 11, 18, 0.06), rgba(6, 11, 18, 0.2) 36%, rgba(6, 11, 18, 0.92) 100%),
+    linear-gradient(135deg, rgba(101, 211, 255, 0.16), transparent 60%);
+}
+
+.directory-project-card-body {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+
+.directory-project-card-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.directory-project-card-title,
+.directory-project-card-tagline,
+.directory-project-card-summary {
+  margin: 0;
+}
+
+.directory-project-card-title {
+  font-size: 1.08rem;
+}
+
+.directory-project-card-rank {
+  color: rgba(183, 236, 255, 0.86);
+  font-size: 0.82rem;
+}
+
+.directory-recent-empty,
+.directory-recent-footnote {
+  margin-top: 18px;
+}
+
+@keyframes landingSplashFade {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+
+  12%,
+  82% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scale(1.01);
+  }
+}
+
 @media (max-width: 1080px) {
   .screen-shell,
   .featured-project,
@@ -640,6 +1104,24 @@ a {
   .permission-grid,
   .device-hints-grid {
     grid-template-columns: 1fr;
+  }
+
+  .project-directory-top {
+    grid-template-columns: 1fr;
+  }
+
+  .project-directory-header,
+  .directory-section-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .directory-feature-card {
+    grid-template-columns: 1fr;
+  }
+
+  .directory-feature-visual {
+    min-height: 280px;
   }
 
   .featured-media {
@@ -651,6 +1133,10 @@ a {
   .screen,
   .shell-chrome {
     padding: 18px 14px 40px;
+  }
+
+  .landing-splash-card {
+    padding: 28px 22px;
   }
 
   .field-grid,
@@ -670,5 +1156,19 @@ a {
 
   .project-card-media {
     min-height: 150px;
+  }
+
+  .home-splash-copy {
+    width: min(100%, calc(100vw - 32px));
+  }
+
+  .home-splash-title,
+  .project-directory-title {
+    max-width: none;
+  }
+
+  .directory-stats-grid,
+  .directory-project-grid {
+    grid-template-columns: 1fr;
   }
 }

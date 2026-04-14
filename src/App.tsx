@@ -16,8 +16,10 @@ import { AdminConsole } from './components/AdminConsole';
 import { BetaNewsPanel } from './components/BetaNewsPanel';
 import { FeaturesGuide } from './components/FeaturesGuide';
 import { TrialProjectLaunchCard } from './components/TrialProjectLaunchCard';
+import { LandingSplash } from './components/LandingSplash';
 
 const lastProjectStorageKey = 'morpheuse-wire:last-project-id';
+const landingSplashDurationMs = 3500;
 
 type MainTab = 'directory' | 'beta' | 'admin';
 
@@ -98,9 +100,9 @@ function buildGuideSteps(viewer: BootstrapPayload['viewer']) {
   if (viewer.canSeeAdminPanel) {
     steps.push({
       id: 'admin',
-      target: 'main-tab-admin',
-      title: 'Admin console',
-      description: 'Only permissioned accounts see this tab. It controls member tiers, project publication, and request review.',
+      target: 'directory-admin-console',
+      title: 'Internal team console',
+      description: 'Only granted accounts see this control. It opens the internal team console for member tiers, project publication, and request review.',
     });
   }
 
@@ -122,6 +124,8 @@ export default function App() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<MainTab>('directory');
   const [guideOpen, setGuideOpen] = useState(false);
+  const [showLandingSplash, setShowLandingSplash] = useState(false);
+  const [hasShownLandingSplash, setHasShownLandingSplash] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(() =>
     window.localStorage.getItem(lastProjectStorageKey),
   );
@@ -170,6 +174,26 @@ export default function App() {
       data.subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    setShowLandingSplash(false);
+    setHasShownLandingSplash(false);
+    setActiveTab('directory');
+  }, [session?.user.id]);
+
+  useEffect(() => {
+    if (!session || !bootstrap?.viewer.allowed || hasShownLandingSplash) {
+      return;
+    }
+
+    setShowLandingSplash(true);
+    const timeoutId = window.setTimeout(() => {
+      setShowLandingSplash(false);
+      setHasShownLandingSplash(true);
+    }, landingSplashDurationMs);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [bootstrap?.viewer.allowed, hasShownLandingSplash, session]);
 
   useEffect(() => {
     let ignore = false;
@@ -268,15 +292,17 @@ export default function App() {
     const tabs: Array<{ id: MainTab; label: string }> = [];
     if (bootstrap.viewer.canAccessDirectory) tabs.push({ id: 'directory', label: 'Directory' });
     if (bootstrap.viewer.canAccessBetaNews) tabs.push({ id: 'beta', label: 'BETA & News' });
-    if (bootstrap.viewer.canSeeAdminPanel) tabs.push({ id: 'admin', label: 'Admin' });
     return tabs;
   }, [bootstrap]);
 
   useEffect(() => {
+    if (activeTab === 'admin' && bootstrap?.viewer.canSeeAdminPanel) {
+      return;
+    }
     if (!visibleTabs.some((tab) => tab.id === activeTab)) {
       setActiveTab(visibleTabs[0]?.id ?? 'directory');
     }
-  }, [activeTab, visibleTabs]);
+  }, [activeTab, bootstrap?.viewer.canSeeAdminPanel, visibleTabs]);
 
   async function refreshBootstrap() {
     if (!session) return;
@@ -596,16 +622,44 @@ export default function App() {
     );
   }
 
+  if (showLandingSplash) {
+    return (
+      <main className="app-root">
+        <LandingSplash projectCount={bootstrap.projects.length} viewer={bootstrap.viewer} />
+      </main>
+    );
+  }
+
+  const shellTitle =
+    activeTab === 'admin'
+      ? 'Internal team console'
+      : activeTab === 'beta'
+        ? 'Beta access and news'
+        : 'Private project directory';
+
+  const shellSubtitle =
+    activeTab === 'admin'
+      ? 'Granted controls for members, projects, requests, and queue operations.'
+      : activeTab === 'beta'
+        ? 'Access policy updates, feedback intake, and the beta enrollment feed.'
+        : 'Featured projects, recent work, and the private selection surface.';
+
   return (
     <main className="app-root">
       <section className="shell-chrome">
         <div className="topbar">
           <div>
             <p className="eyebrow">Morpheuse Wire</p>
-            <h1>Private project directory</h1>
+            <h1>{shellTitle}</h1>
+            <p className="meta-copy">{shellSubtitle}</p>
           </div>
           <div className="topbar-actions">
             <span className="role-pill">{formatRoleLabel(bootstrap.viewer.role)}</span>
+            {activeTab === 'admin' ? (
+              <button className="secondary-button" type="button" onClick={() => setActiveTab('directory')}>
+                Back to project selection
+              </button>
+            ) : null}
             <button className="secondary-button" type="button" onClick={handleSignOut}>
               Sign out
             </button>
@@ -655,6 +709,7 @@ export default function App() {
               selectedProjectId={selectedProject?.id ?? null}
               supportEmail={bootstrap.app.supportEmail}
               viewer={bootstrap.viewer}
+              onOpenAdminConsole={() => setActiveTab('admin')}
               onSelectProject={(projectId) => {
                 setSelectedProjectId(projectId);
                 window.localStorage.setItem(lastProjectStorageKey, projectId);
