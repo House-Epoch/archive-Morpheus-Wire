@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -740,10 +741,41 @@ def allocate_port() -> int:
 
 class RuntimeManager:
     def __init__(self) -> None:
-        self.process: subprocess.Popen[bytes] | None = None
-        self.current_project_id: str | None = None
-        self.current_port: int | None = None
+        self.backends: dict[str, RuntimeHandle] = {}
+        self.last_selected_project_id: str | None = None
         self.lock = asyncio.Lock()
+
+    def _handle(self, project_id: str) -> "RuntimeHandle | None":
+        handle = self.backends.get(project_id)
+        if handle and handle.process.poll() is not None:
+            gateway_log(
+                logging.WARNING,
+                "backend_process_exited",
+                project_id=project_id,
+                port=handle.port,
+                return_code=handle.process.returncode,
+            )
+            self.backends.pop(project_id, None)
+            return None
+        return handle
+
+    def is_running(self, project_id: str) -> bool:
+        return self._handle(project_id) is not None
+
+    def port_for(self, project_id: str) -> int | None:
+        handle = self._handle(project_id)
+        return handle.port if handle else None
+
+    def current_project_id(self) -> str | None:
+        if self.last_selected_project_id and self.is_running(self.last_selected_project_id):
+            return self.last_selected_project_id
+        active_ids = sorted(self.backends.keys())
+        return active_ids[0] if active_ids else None
+
+    def running_count(self) -> int:
+        for project_id in list(self.backends.keys()):
+            self._handle(project_id)
+        return len(self.backends)
 
     def backend_env(self, project_dir: Path, port: int) -> dict[str, str]:
         env = os.environ.copy()
@@ -781,15 +813,16 @@ class RuntimeManager:
         gateway_log(logging.INFO, "backend_wait_start", project_id=project_id, port=port, url=url)
         async with httpx.AsyncClient(timeout=2.0) as client:
             while asyncio.get_running_loop().time() - start < timeout_seconds:
-                if self.process and self.process.poll() is not None:
+                handle = self._handle(project_id)
+                if handle and handle.process.poll() is not None:
                     gateway_log(
                         logging.ERROR,
                         "backend_wait_exit_early",
                         project_id=project_id,
                         port=port,
-                        return_code=self.process.returncode,
+                        return_code=handle.process.returncode,
                     )
-                    raise RuntimeError(f"Backend exited early with code {self.process.returncode}")
+                    raise RuntimeError(f"Backend exited early with code {handle.process.returncode}")
                 try:
                     response = await client.get(url)
                     if response.is_success:
@@ -812,26 +845,32 @@ class RuntimeManager:
 
     async def stop(self) -> None:
         async with self.lock:
-            await self._stop_locked()
+            for project_id in list(self.backends.keys()):
+                await self._stop_locked(project_id)
 
-    async def _stop_locked(self) -> None:
-        process = self.process
-        if process is None:
-            self.current_project_id = None
-            self.current_port = None
+    async def stop_project(self, project_id: str) -> None:
+        async with self.lock:
+            await self._stop_locked(project_id)
+
+    async def _stop_locked(self, project_id: str) -> None:
+        handle = self._handle(project_id)
+        if handle is None:
+            if self.last_selected_project_id == project_id:
+                self.last_selected_project_id = None
             return
 
+        process = handle.process
         process.terminate()
-        gateway_log(logging.INFO, "backend_stop_requested", project_id=self.current_project_id, port=self.current_port)
+        gateway_log(logging.INFO, "backend_stop_requested", project_id=project_id, port=handle.port)
         try:
             await asyncio.wait_for(asyncio.to_thread(process.wait), timeout=5.0)
         except asyncio.TimeoutError:
             process.kill()
             await asyncio.to_thread(process.wait)
 
-        self.process = None
-        self.current_project_id = None
-        self.current_port = None
+        self.backends.pop(project_id, None)
+        if self.last_selected_project_id == project_id:
+            self.last_selected_project_id = None
 
     async def ensure_backend(
         self,
@@ -845,23 +884,24 @@ class RuntimeManager:
             # internal callers that don't yet know the owner.
             project_dir = project_root or resolve_project_dir(project_id)
 
-            if (
-                self.process is not None
-                and self.process.poll() is None
-                and self.current_project_id == project_id
-                and self.current_port is not None
-            ):
-                return self.current_port
-
-            await self._stop_locked()
+            existing = self._handle(project_id)
+            if existing is not None:
+                self.last_selected_project_id = project_id
+                return existing.port
 
             port = allocate_port()
-            self.process = subprocess.Popen(
+            process = subprocess.Popen(
                 [sys.executable, str(BACKEND_SCRIPT)],
                 cwd=str(APP_DIR),
                 env=self.backend_env(project_dir, port),
                 stdout=sys.stdout,
                 stderr=sys.stderr,
+            )
+            self.backends[project_id] = RuntimeHandle(
+                project_id=project_id,
+                port=port,
+                project_dir=project_dir,
+                process=process,
             )
             gateway_log(
                 logging.INFO,
@@ -869,12 +909,19 @@ class RuntimeManager:
                 project_id=project_id,
                 port=port,
                 project_dir=str(project_dir),
-                pid=self.process.pid,
+                pid=process.pid,
             )
-            self.current_project_id = project_id
-            self.current_port = port
+            self.last_selected_project_id = project_id
             await self.wait_until_ready(project_id, port)
             return port
+
+
+@dataclass(slots=True)
+class RuntimeHandle:
+    project_id: str
+    port: int
+    project_dir: Path
+    process: subprocess.Popen[bytes]
 
 
 runtime_manager = RuntimeManager()
@@ -1020,8 +1067,9 @@ async def health() -> dict[str, Any]:
     return {
         "ok": True,
         "mode": "screenwire-web-gateway",
-        "activeProjectId": runtime_manager.current_project_id,
-        "running": bool(runtime_manager.process and runtime_manager.process.poll() is None),
+        "activeProjectId": runtime_manager.current_project_id(),
+        "running": runtime_manager.running_count() > 0,
+        "runningProjectCount": runtime_manager.running_count(),
     }
 
 
@@ -1100,14 +1148,30 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
 
 @app.get("/bridge/backend-state")
 async def bridge_backend_state(request: Request) -> dict[str, Any]:
-    running = bool(runtime_manager.process and runtime_manager.process.poll() is None)
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    rows = await fetch_user_projects_rows(owner_user_id)
+    current_project_id = None
+    for row in sorted(
+        rows,
+        key=lambda item: (
+            str(item.get("last_opened_at") or ""),
+            str(item.get("updated_at") or ""),
+        ),
+        reverse=True,
+    ):
+        candidate = str(row.get("id") or "")
+        if candidate and runtime_manager.is_running(candidate):
+            current_project_id = candidate
+            break
+    running = current_project_id is not None
     api_base_url = (
-        f"{str(request.base_url).rstrip('/')}/runtime/{runtime_manager.current_project_id}"
-        if runtime_manager.current_project_id and running
+        f"{str(request.base_url).rstrip('/')}/runtime/{current_project_id}"
+        if current_project_id
         else str(request.base_url).rstrip("/")
     )
     return {
-        "currentProjectId": runtime_manager.current_project_id,
+        "currentProjectId": current_project_id,
         "apiBaseUrl": api_base_url,
         "running": running,
     }
@@ -1115,7 +1179,21 @@ async def bridge_backend_state(request: Request) -> dict[str, Any]:
 
 @app.post("/bridge/return-to-projects")
 async def bridge_return_to_projects(request: Request) -> dict[str, Any]:
-    await runtime_manager.stop()
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    rows = await fetch_user_projects_rows(owner_user_id)
+    for row in sorted(
+        rows,
+        key=lambda item: (
+            str(item.get("last_opened_at") or ""),
+            str(item.get("updated_at") or ""),
+        ),
+        reverse=True,
+    ):
+        candidate = str(row.get("id") or "")
+        if candidate and runtime_manager.is_running(candidate):
+            await runtime_manager.stop_project(candidate)
+            break
     return {
         "currentProjectId": None,
         "apiBaseUrl": str(request.base_url).rstrip("/"),
