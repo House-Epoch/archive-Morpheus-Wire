@@ -657,7 +657,13 @@ def _deploy_shared_conventions(project_dir: Path) -> None:
 
 def _deploy_project_reporting_assets(project_dir: Path) -> None:
     """Ensure each project has the concatenation script and report dirs."""
-    template_script = PROJECTS_DIR / "_template" / "scripts" / "concatenate_project_snapshot.py"
+    # After per-user scoping, PROJECTS_DIR is the owner namespace — not the
+    # global projects root that holds _template. Honor SCREENWIRE_TEMPLATE_ROOT
+    # (set by the gateway/server to APP_DIR/projects/_template) before falling
+    # back to the legacy relative path.
+    template_env = os.getenv("SCREENWIRE_TEMPLATE_ROOT")
+    template_root = Path(template_env).resolve() if template_env else (PROJECTS_DIR / "_template")
+    template_script = template_root / "scripts" / "concatenate_project_snapshot.py"
     target_script = project_dir / "scripts" / "concatenate_project_snapshot.py"
     target_script.parent.mkdir(parents=True, exist_ok=True)
     (project_dir / "reports" / "archive").mkdir(parents=True, exist_ok=True)
