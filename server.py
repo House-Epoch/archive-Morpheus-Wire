@@ -3746,6 +3746,19 @@ async def fresh_generation(req: FreshGenerationRequest):
     """
     import time as _time
     _t0 = _time.monotonic()
+    prompt_preview = (req.prompt or "")[:120].replace("\n", " ")
+    log(
+        "FreshGen",
+        f"RECV size={req.size} refs={len(req.reference_images) if req.reference_images else 0} "
+        f"out={Path(req.output_path).name} phase={req.phase or '-'} "
+        f"tokenConfigured={bool(REPLICATE_API_TOKEN)} prompt='{prompt_preview}'",
+    )
+    if not REPLICATE_API_TOKEN:
+        log("FreshGen", "ABORT: REPLICATE_API_TOKEN is empty — set it in Railway env vars")
+        raise HTTPException(
+            status_code=503,
+            detail="REPLICATE_API_TOKEN is not configured on the backend; image generation is disabled.",
+        )
 
     output = _resolve_output(req.output_path)
 
@@ -3791,11 +3804,21 @@ async def fresh_generation(req: FreshGenerationRequest):
         "Prefer": "wait",
     }
 
-    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-        result = await _generate_with_fallback(
-            pred_input, headers, output, req.prompt,
-            req.reference_images, aspect_ratio, _t0,
+    try:
+        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+            result = await _generate_with_fallback(
+                pred_input, headers, output, req.prompt,
+                req.reference_images, aspect_ratio, _t0,
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        elapsed_ms = int((_time.monotonic() - _t0) * 1000)
+        log(
+            "FreshGen",
+            f"FAILED after {elapsed_ms}ms out={output.name} -> {type(exc).__name__}: {exc}",
         )
+        raise
 
     grounding = []
     if req.image_search:
@@ -3803,7 +3826,12 @@ async def fresh_generation(req: FreshGenerationRequest):
     if req.google_search:
         grounding.append("google_search")
 
-    log("FreshGen", f"Generated → {output.name}" + (f" (grounding: {','.join(grounding)})" if grounding else ""))
+    elapsed_ms = int((_time.monotonic() - _t0) * 1000)
+    log(
+        "FreshGen",
+        f"OK {elapsed_ms}ms -> {output.name}"
+        + (f" grounding={','.join(grounding)}" if grounding else ""),
+    )
     result["reference_count"] = len(req.reference_images)
     result["grounding"] = grounding
     return result
@@ -4757,19 +4785,71 @@ def _build_prediction_error(pred_data: dict, original_prompt: str) -> dict:
 # Internal helpers: Replicate API
 # ---------------------------------------------------------------------------
 
+_REPLICATE_CALL_COUNTER = 0
+
+
+def _next_replicate_call_id() -> str:
+    """Monotonically-increasing correlation id so one media generation can be
+    grepped through Railway logs from request -> response -> polling -> download."""
+    global _REPLICATE_CALL_COUNTER
+    _REPLICATE_CALL_COUNTER += 1
+    return f"rep{_REPLICATE_CALL_COUNTER:06d}"
+
+
 @_gateway_retry
 async def _replicate_predict(model: str, pred_input: dict, headers: dict) -> dict:
-    """Create a Replicate prediction with retry on 429/500/503."""
-    resp = await http_client.post(
-        f"https://api.replicate.com/v1/models/{model}/predictions",
-        json={"input": pred_input},
-        headers=headers,
+    """Create a Replicate prediction with retry on 429/500/503.
+
+    Logs full request/response context to stdout (Railway captures) so
+    generation failures can be diagnosed without local reproduction. We log:
+    - request id + model + prompt preview + aspect + reference count
+    - response status + prediction id + latency
+    - full error body on 4xx/5xx so the caller tail shows Replicate's reason
+    """
+    import time as _time
+
+    call_id = _next_replicate_call_id()
+    prompt_preview = str(pred_input.get("prompt", ""))[:120].replace("\n", " ")
+    aspect = pred_input.get("aspect_ratio") or pred_input.get("size") or ""
+    ref_count = len(pred_input.get("image_input") or []) + (1 if pred_input.get("image") else 0)
+    has_token = bool(headers.get("Authorization", "").replace("Bearer ", "").strip())
+    log(
+        "Replicate",
+        f"[{call_id}] -> {model} aspect={aspect} refs={ref_count} tokenSet={has_token} prompt='{prompt_preview}'",
     )
-    if resp.status_code in (429, 500, 503):
+
+    started = _time.monotonic()
+    try:
+        resp = await http_client.post(
+            f"https://api.replicate.com/v1/models/{model}/predictions",
+            json={"input": pred_input},
+            headers=headers,
+        )
+    except Exception as exc:
+        elapsed_ms = int((_time.monotonic() - started) * 1000)
+        log(
+            "Replicate",
+            f"[{call_id}] NETWORK ERROR after {elapsed_ms}ms -> {type(exc).__name__}: {exc}",
+        )
+        raise
+
+    elapsed_ms = int((_time.monotonic() - started) * 1000)
+    if resp.status_code >= 400:
+        body_preview = resp.text[:600].replace("\n", " ")
+        log(
+            "Replicate",
+            f"[{call_id}] FAILED HTTP {resp.status_code} in {elapsed_ms}ms -> {body_preview}",
+        )
         resp.raise_for_status()
-    elif resp.status_code >= 400:
-        resp.raise_for_status()
-    return resp.json()
+
+    data = resp.json()
+    prediction_id = data.get("id") or "?"
+    status = data.get("status") or "?"
+    log(
+        "Replicate",
+        f"[{call_id}] OK HTTP {resp.status_code} in {elapsed_ms}ms prediction={prediction_id} status={status}",
+    )
+    return data
 
 
 async def _upload_to_replicate(file_path: Path) -> str:
