@@ -545,16 +545,30 @@ def user_project_dir(owner_user_id: str, project_id: str) -> Path:
 
 
 def resolve_project_dir(project_id: str, owner_user_id: str | None = None) -> Path:
-    """Existing filesystem accessor — now user-scoped when owner_user_id is provided.
+    """Resolve a project's on-disk dir across layouts.
 
-    Preserves the legacy flat layout as a fallback so artifacts produced before
-    the user-scoping migration remain readable by background tooling. New reads
-    should always pass owner_user_id.
+    Search order:
+    1. Per-user: PROJECTS_ROOT/{owner_user_id}/{project_id}/ (new layout).
+    2. Any owner: scan PROJECTS_ROOT/*/{project_id}/ — needed because the
+       runtime proxy (proxy_runtime_http / proxy_runtime_ws) is hit without
+       auth context but still has to route to the right per-user directory.
+       The project_id is already a signed unique slug so cross-user collision
+       isn't possible.
+    3. Flat fallback: PROJECTS_ROOT/{project_id}/ (legacy pre-migration).
     """
     if owner_user_id:
         project_dir = user_project_dir(owner_user_id, project_id)
         if project_dir.exists() and project_dir.is_dir():
             return project_dir
+    if PROJECTS_ROOT.exists():
+        for owner_dir in PROJECTS_ROOT.iterdir():
+            if not owner_dir.is_dir() or owner_dir.name == "_template":
+                continue
+            candidate = (owner_dir / project_id).resolve()
+            if not str(candidate).startswith(str(owner_dir.resolve())):
+                continue
+            if candidate.exists() and candidate.is_dir() and (candidate / "project_manifest.json").exists():
+                return candidate
     project_dir = (PROJECTS_ROOT / project_id).resolve()
     if not str(project_dir).startswith(str(PROJECTS_ROOT.resolve())):
         raise HTTPException(status_code=403, detail="Project path escapes the project root.")
@@ -1081,9 +1095,9 @@ async def bridge_create_project(
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Project name is required.")
 
-    # Uniquify ids per-user so two users can both have "Balloon Kitten" without
-    # colliding on disk or in Postgres (PK is the slug).
-    project_id = f"{slugify_project_id(payload.name)}_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+    # `slugify_project_id` already appends a millisecond timestamp so the id is
+    # unique per-user even when two users pick the same name. No extra suffix.
+    project_id = slugify_project_id(payload.name)
     owner_root = (PROJECTS_ROOT / owner_user_id).resolve()
     owner_root.mkdir(parents=True, exist_ok=True)
 
