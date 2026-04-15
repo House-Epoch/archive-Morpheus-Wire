@@ -116,7 +116,11 @@ THUMBNAIL_FORMAT_MAP = {
 
 
 def log(module: str, message: str) -> None:
-    print(f"[{datetime.now().isoformat()}] [{module}] {message}")
+    # Flush immediately so Railway captures every line in real time instead of
+    # buffering them until the process exits. Without flush=True, long-running
+    # subprocess output can sit in Python's stdout buffer and never reach the
+    # Railway log viewer.
+    print(f"[{datetime.now().isoformat()}] [{module}] {message}", flush=True)
 
 
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
@@ -2089,6 +2093,38 @@ async def _spawn_pipeline_phase_job(
     ui_pipeline_jobs[job_name] = job
 
     async def _watch() -> None:
+        # Rolling tail buffers so /admin/pipeline-jobs can show the last N lines
+        # of each stream without growing unbounded for long runs.
+        stdout_tail: list[str] = job.setdefault("stdoutTail", [])
+        stderr_tail: list[str] = job.setdefault("stderrTail", [])
+        tail_max = 200
+
+        def _record(stream_name: str, line: str) -> None:
+            line = line.rstrip("\r\n")
+            if not line:
+                return
+            # Tag each subprocess line so Railway log searches can filter by
+            # job (job_name) and stream (stdout/stderr). This is the primary
+            # hook for real-time pipeline tracing.
+            log(f"UIJob[{job_name}/{stream_name}]", line)
+            tail = stdout_tail if stream_name == "stdout" else stderr_tail
+            tail.append(line)
+            if len(tail) > tail_max:
+                del tail[: len(tail) - tail_max]
+
+        async def _pump(stream: asyncio.StreamReader | None, stream_name: str) -> None:
+            if stream is None:
+                return
+            while True:
+                try:
+                    raw = await stream.readline()
+                except Exception as exc:  # pragma: no cover - defensive
+                    log("UIJob", f"{job_name} {stream_name} pump error: {type(exc).__name__}: {exc}")
+                    return
+                if not raw:
+                    return
+                _record(stream_name, raw.decode(errors="ignore"))
+
         try:
             if prelaunch is not None:
                 job["progress"] = max(int(job.get("progress") or 0), 10)
@@ -2096,6 +2132,10 @@ async def _spawn_pipeline_phase_job(
                 await prelaunch(job)
 
             cmd = _build_pipeline_job_command(target_phase)
+            log(
+                f"UIJob[{job_name}/spawn]",
+                f"target_phase={target_phase} cmd={' '.join(cmd)} cwd={APP_DIR}",
+            )
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=str(APP_DIR),
@@ -2104,27 +2144,40 @@ async def _spawn_pipeline_phase_job(
                 env=dict(os.environ),
             )
             job["process"] = proc
+            job["pid"] = proc.pid
+            log(f"UIJob[{job_name}/spawn]", f"pid={proc.pid} started")
 
-            communicate_task = asyncio.create_task(proc.communicate())
-            while not communicate_task.done():
+            stdout_task = asyncio.create_task(_pump(proc.stdout, "stdout"))
+            stderr_task = asyncio.create_task(_pump(proc.stderr, "stderr"))
+            wait_task = asyncio.create_task(proc.wait())
+
+            while not wait_task.done():
                 active_phase_now, progress_now = _job_checkpoint_progress(target_phase)
                 job["activePhase"] = active_phase_now
                 job["progress"] = progress_now
                 job["message"] = running_message or _default_job_running_message(job_name, target_phase, active_phase_now)
                 await asyncio.sleep(0.5)
 
-            stdout_data, stderr_data = await communicate_task
-            if stdout_data:
-                log("UIJob", stdout_data.decode(errors="ignore"))
-            if stderr_data:
-                log("UIJob", stderr_data.decode(errors="ignore"))
+            # Drain pumps (subprocess has exited at this point).
+            await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
+            returncode = await wait_task
+            job["returncode"] = returncode
+            log(
+                f"UIJob[{job_name}/exit]",
+                f"returncode={returncode} "
+                f"stdout_lines={len(stdout_tail)} stderr_lines={len(stderr_tail)}",
+            )
 
             if job.get("cancelRequested"):
                 return
-            if proc.returncode != 0:
+            if returncode != 0:
                 job["status"] = "error"
                 job["progress"] = 100
-                job["message"] = f"{job['name']} failed before phase {target_phase} completed"
+                tail_snippet = " | ".join(stderr_tail[-3:]) or " | ".join(stdout_tail[-3:])
+                job["message"] = (
+                    f"{job['name']} failed (exit {returncode}) before phase {target_phase} completed"
+                    + (f" — last: {tail_snippet}" if tail_snippet else "")
+                )
                 return
 
             job["process"] = None
@@ -2900,6 +2953,89 @@ async def cancel_worker(worker_id: str):
         raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
     await _cancel_ui_pipeline_job(job)
     return {"cancelled": worker_id}
+
+
+# ---------------------------------------------------------------------------
+# Diagnostic / admin endpoints — for pipeline debugging on Railway.
+# These are intentionally scoped to pipeline-job introspection and force-kill;
+# they do not accept arbitrary code execution.
+# ---------------------------------------------------------------------------
+
+
+def _pipeline_job_diagnostic(job: dict[str, Any]) -> dict[str, Any]:
+    proc = job.get("process")
+    process_alive: bool | None = None
+    pid: int | None = job.get("pid")
+    returncode: int | None = job.get("returncode")
+    if proc is not None:
+        pid = pid or getattr(proc, "pid", None)
+        rc = getattr(proc, "returncode", None)
+        returncode = rc if rc is not None else returncode
+        process_alive = rc is None
+    stdout_tail = job.get("stdoutTail") or []
+    stderr_tail = job.get("stderrTail") or []
+    return {
+        "id": job.get("id"),
+        "name": job.get("name"),
+        "status": job.get("status"),
+        "progress": job.get("progress"),
+        "message": job.get("message"),
+        "targetPhase": job.get("targetPhase"),
+        "activePhase": job.get("activePhase"),
+        "startedAt": job.get("startedAt"),
+        "pid": pid,
+        "returncode": returncode,
+        "processAlive": process_alive,
+        "cancelRequested": bool(job.get("cancelRequested")),
+        "stdoutTail": list(stdout_tail[-50:]),
+        "stderrTail": list(stderr_tail[-50:]),
+    }
+
+
+@app.get("/admin/pipeline-jobs")
+async def admin_list_pipeline_jobs():
+    return {
+        "project": PROJECT_DIR.name,
+        "jobs": [_pipeline_job_diagnostic(job) for job in ui_pipeline_jobs.values()],
+    }
+
+
+@app.get("/admin/pipeline-jobs/{worker_id}")
+async def admin_get_pipeline_job(worker_id: str):
+    job = ui_pipeline_jobs.get(worker_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+    return _pipeline_job_diagnostic(job)
+
+
+@app.post("/admin/pipeline-jobs/{worker_id}/force-cancel")
+async def admin_force_cancel_pipeline_job(worker_id: str):
+    job = ui_pipeline_jobs.get(worker_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+    proc = job.get("process")
+    job["cancelRequested"] = True
+    killed = False
+    if proc is not None and getattr(proc, "returncode", None) is None:
+        try:
+            proc.kill()
+            killed = True
+        except ProcessLookupError:
+            pass
+        except Exception as exc:  # pragma: no cover - defensive
+            log("UIJob", f"force-cancel {worker_id} kill error: {type(exc).__name__}: {exc}")
+    task = job.get("task")
+    if task is not None and not task.done():
+        task.cancel()
+    # If the job is a zombie (process is None but status still running), clear it
+    # so the UI is not blocked forever by a dead subprocess.
+    if job.get("status") == "running":
+        job["status"] = "cancelled"
+        job["progress"] = 100
+        job["message"] = f"{job.get('name') or worker_id} force-cancelled via admin endpoint"
+    ui_pipeline_jobs.pop(worker_id, None)
+    log("UIJob", f"force-cancel {worker_id} killed_process={killed}")
+    return {"cancelled": worker_id, "killedProcess": killed}
 
 
 @app.get("/api/projects/{project_id}/chat")
