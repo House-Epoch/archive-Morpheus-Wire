@@ -1170,11 +1170,23 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
     if row is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     project_dir = user_project_dir(owner_user_id, project_id)
-    if not project_dir.exists():
-        # Postgres has the row but this replica's Volume is cold. Create a
-        # stub so the UI can open the workspace; the follow-up Storage-mirror
-        # PR will rehydrate artifacts from Supabase Storage here.
-        project_dir.mkdir(parents=True, exist_ok=True)
+    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
+        # Audit P0 fix: do not create an empty stub here. Creating an empty
+        # directory and spawning server.py against it lets the backend boot
+        # into a half-loaded state where every /api/* returns 404 and the UI
+        # gets a confusing HTTP 405 on the next POST. Until Storage-backed
+        # rehydration lands, refuse the select with an explicit error so the
+        # caller can surface "project data not on this replica" instead of
+        # silently starting a broken backend.
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Project artifacts are not present on this replica yet. "
+                "If the project was just created, the pipeline needs to finish "
+                "writing initial files; otherwise wait for Storage-backed "
+                "rehydration to complete."
+            ),
+        )
     await runtime_manager.ensure_backend(project_id, project_root=project_dir)
     await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
     return {
@@ -1241,8 +1253,17 @@ async def bridge_delete_project(project_id: str, request: Request) -> dict[str, 
 
 
 @app.get("/bridge/projects/{project_id}/cover")
-async def bridge_project_cover(project_id: str) -> FileResponse:
-    project_dir = resolve_project_dir(project_id)
+async def bridge_project_cover(project_id: str, request: Request) -> FileResponse:
+    # Audit P0 fix: require auth + ownership. Previously anyone with a
+    # guessed project_id could GET another user's cover.png because the
+    # cross-owner resolver scan in resolve_project_dir() would find the
+    # file under any owner prefix.
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    row = await fetch_user_project_row(owner_user_id, project_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    project_dir = user_project_dir(owner_user_id, project_id)
     cover_path = project_dir / "reports" / "project_cover.png"
     if not cover_path.exists():
         raise HTTPException(status_code=404, detail="Project cover not found.")

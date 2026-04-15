@@ -154,10 +154,12 @@ def _cdn_signed_url(rel_path: str) -> str | None:
     entry = _SIGNED_URL_CACHE.get(rel_path)
     if not entry:
         return None
-    if entry.get("expiresAt", 0) - time.time() > _SIGNED_URL_REFRESH_MARGIN:
+    expires_at = entry.get("expiresAt", 0)
+    time_left = expires_at - time.time()
+    if time_left > _SIGNED_URL_REFRESH_MARGIN:
         return entry.get("signedUrl")
-    # Stale/near-expiry — schedule a refresh and return the current URL so we
-    # never block a UI render. The next WS tick will carry the fresh URL.
+    # Near-expiry or expired — schedule a background refresh so the next WS
+    # tick carries a fresh URL.
     if server_loop is not None:
         try:
             server_loop.call_soon_threadsafe(
@@ -165,6 +167,11 @@ def _cdn_signed_url(rel_path: str) -> str | None:
             )
         except RuntimeError:
             pass
+    # Audit P1 fix: if the cached URL has ACTUALLY expired, fall back to the
+    # origin proxy immediately. Returning a dead URL here gave browsers a
+    # broken <img src> while the refresh was still running.
+    if time_left <= 0:
+        return None
     return entry.get("signedUrl")
 
 

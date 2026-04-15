@@ -15,6 +15,7 @@ insert into storage.buckets (id, name, public)
 values ('user-media', 'user-media', false)
 on conflict (id) do nothing;
 
+drop policy if exists "users can read their own media" on storage.objects;
 create policy "users can read their own media"
   on storage.objects
   for select
@@ -24,6 +25,7 @@ create policy "users can read their own media"
     and split_part(name, '/', 1) = auth.uid()::text
   );
 
+drop policy if exists "users can upload their own media" on storage.objects;
 create policy "users can upload their own media"
   on storage.objects
   for insert
@@ -33,6 +35,7 @@ create policy "users can upload their own media"
     and split_part(name, '/', 1) = auth.uid()::text
   );
 
+drop policy if exists "users can update their own media" on storage.objects;
 create policy "users can update their own media"
   on storage.objects
   for update
@@ -46,6 +49,7 @@ create policy "users can update their own media"
     and split_part(name, '/', 1) = auth.uid()::text
   );
 
+drop policy if exists "users can delete their own media" on storage.objects;
 create policy "users can delete their own media"
   on storage.objects
   for delete

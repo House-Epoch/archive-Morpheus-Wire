@@ -26,6 +26,7 @@ create table if not exists public.user_projects (
 create index if not exists user_projects_owner_idx
   on public.user_projects (owner_user_id, updated_at desc);
 
+drop trigger if exists user_projects_touch_updated_at on public.user_projects;
 create trigger user_projects_touch_updated_at
   before update on public.user_projects
   for each row execute function public.touch_updated_at();
@@ -35,18 +36,21 @@ alter table public.user_projects enable row level security;
 -- Owners can read/insert/update/delete their own rows. Service-role backend
 -- (web_gateway) bypasses RLS by design, but the policies also permit direct
 -- client access if we ever expose the table to the browser.
+drop policy if exists "users can read their own projects" on public.user_projects;
 create policy "users can read their own projects"
   on public.user_projects
   for select
   to authenticated
   using (owner_user_id = auth.uid());
 
+drop policy if exists "users can insert their own projects" on public.user_projects;
 create policy "users can insert their own projects"
   on public.user_projects
   for insert
   to authenticated
   with check (owner_user_id = auth.uid());
 
+drop policy if exists "users can update their own projects" on public.user_projects;
 create policy "users can update their own projects"
   on public.user_projects
   for update
@@ -54,6 +58,7 @@ create policy "users can update their own projects"
   using (owner_user_id = auth.uid())
   with check (owner_user_id = auth.uid());
 
+drop policy if exists "users can delete their own projects" on public.user_projects;
 create policy "users can delete their own projects"
   on public.user_projects
   for delete
