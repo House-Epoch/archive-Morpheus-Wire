@@ -162,7 +162,11 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
 
       <div className="nav-actions">
         <div className="nav-actions-row">
-          {viewer?.canSeeAdminPanel && onOpenTeamConsole ? (
+          {/* Team Console button intentionally hidden while inside a project.
+              Super-admins reach the console from the projects directory (home
+              view) only — mixing admin affordances into the creative workspace
+              was confusing users. */}
+          {viewer?.canSeeAdminPanel && onOpenTeamConsole && !showProjectChrome ? (
             <button
               className="btn-secondary nav-console-btn"
               type="button"

@@ -3471,6 +3471,34 @@
   color: var(--accent-strong);
 }
 
+/* Connection indicator dot replacing the static Sparkles icon next to
+   "Morpheus Agent". Green = WebSocket open to this project's backend;
+   grey = no socket (idle / disconnected). Subtle pulse when online so the
+   header reads as "live" at a glance. */
+.agent-status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.55);
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.12);
+  flex: 0 0 auto;
+  align-self: center;
+  margin-right: 4px;
+}
+.agent-status-dot.is-online {
+  background: var(--success, #3bd4a0);
+  box-shadow: 0 0 0 3px rgba(59, 212, 160, 0.18);
+  animation: agent-status-pulse 2.4s ease-in-out infinite;
+}
+.agent-status-dot.is-offline {
+  background: rgba(148, 163, 184, 0.55);
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.08);
+}
+@keyframes agent-status-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(59, 212, 160, 0.18); }
+  50%      { box-shadow: 0 0 0 5px rgba(59, 212, 160, 0.30); }
+}
+
 .agent-header-copy {
   display: flex;
   flex-direction: column;
@@ -4418,6 +4446,14 @@
 .worker-icon-wrap.is-running {
   background: rgba(101, 211, 255, 0.14);
   color: var(--accent-strong);
+}
+
+@keyframes worker-icon-spin {
+  to { transform: rotate(360deg); }
+}
+
+.worker-icon-spinner {
+  animation: worker-icon-spin 0.9s linear infinite;
 }
 
 .worker-icon-wrap.is-complete {

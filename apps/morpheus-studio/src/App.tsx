@@ -199,17 +199,25 @@ function StudioRuntime({
         const desktopProjects = projectPage.items;
         setProjects(desktopProjects);
 
-        const activeProjectId = backendState?.currentProjectId || null;
-        const activeProject = activeProjectId
-          ? desktopProjects.find((project) => project.id === activeProjectId) || null
-          : null;
         const persistedStillValid = currentProject
           ? desktopProjects.some((project) => project.id === currentProject.id)
           : false;
 
-        if (activeProject) {
-          selectProject(activeProject);
-          return;
+        // Previously any reconcile would pull the user into the active
+        // project backend — so clicking "Back to projects" would silently
+        // snap them back into the workspace, and Team Console was unreachable
+        // once a project was active. Only auto-select on the very first
+        // reconcile (no currentProject yet) and only if they're still on the
+        // home view; user-initiated navigation wins after that.
+        if (!currentProject && currentView === 'home') {
+          const activeProjectId = backendState?.currentProjectId || null;
+          const activeProject = activeProjectId
+            ? desktopProjects.find((project) => project.id === activeProjectId) || null
+            : null;
+          if (activeProject) {
+            selectProject(activeProject);
+            return;
+          }
         }
 
         if (currentProject && !persistedStillValid) {

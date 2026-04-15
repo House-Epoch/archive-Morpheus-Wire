@@ -138,6 +138,11 @@ interface MorpheusState {
   setIsChatOpen: (open: boolean) => void;
   isTimelineExpanded: boolean;
   setIsTimelineExpanded: (expanded: boolean) => void;
+  // Three-state timeline: collapsed (header-only bar) → normal (compact
+  // thumbnails) → expanded (full gallery). The arrow toggle minimizes first,
+  // giving the outline/script/agent panes more vertical room.
+  isTimelineCollapsed: boolean;
+  setIsTimelineCollapsed: (collapsed: boolean) => void;
   isExportWizardOpen: boolean;
   setIsExportWizardOpen: (open: boolean) => void;
   mediaView: 'prompt' | 'image' | 'video';
@@ -420,6 +425,8 @@ export const useMorpheusStore = create<MorpheusState>()(
       setIsChatOpen: (open) => set({ isChatOpen: open }),
       isTimelineExpanded: false,
       setIsTimelineExpanded: (expanded) => set({ isTimelineExpanded: expanded }),
+      isTimelineCollapsed: false,
+      setIsTimelineCollapsed: (collapsed) => set({ isTimelineCollapsed: collapsed }),
       isExportWizardOpen: false,
       setIsExportWizardOpen: (open) => set({ isExportWizardOpen: open }),
       mediaView: 'image',

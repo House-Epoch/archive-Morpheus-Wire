@@ -160,6 +160,8 @@ export function TimelineBar() {
     hydrateWorkspace,
     isTimelineExpanded,
     setIsTimelineExpanded,
+    isTimelineCollapsed,
+    setIsTimelineCollapsed,
     toggleItemSelection,
     isItemSelected,
     injectFocusToChat,
@@ -186,8 +188,16 @@ export function TimelineBar() {
   }, [resizeState]);
 
   const totalDuration = timelineFrames.reduce((acc, frame) => acc + frame.duration, 0);
-  const timelineHeight = isTimelineExpanded ? 'min(50vh, 520px)' : '210px';
-  const timelineMinHeight = isTimelineExpanded ? '300px' : '210px';
+  // When collapsed, the timeline shrinks to a header-only bar so the outline,
+  // script, and agent panes can grow. The chevron button is the single toggle
+  // (collapsed ↔ not-collapsed); expanded is a separate state applied only when
+  // the user is not collapsed.
+  const timelineHeight = isTimelineCollapsed
+    ? 'auto'
+    : isTimelineExpanded
+    ? 'min(50vh, 520px)'
+    : '210px';
+  const timelineMinHeight = isTimelineCollapsed ? 'auto' : isTimelineExpanded ? '300px' : '210px';
   const timelineViewportHeight = isTimelineExpanded ? Math.max(300, Math.min(windowHeight * 0.5, 520)) : 210;
   const timelinePageCount = Math.max(1, Math.ceil(timelineFrames.length / TIMELINE_PAGE_SIZE));
   const selectedTimelinePage = selectedFrameId
@@ -906,7 +916,7 @@ export function TimelineBar() {
 
   return (
     <div
-      className={`timeline-bar ${activeClipFrame ? 'clip-modal-open' : ''}`.trim()}
+      className={`timeline-bar ${activeClipFrame ? 'clip-modal-open' : ''} ${isTimelineCollapsed ? 'is-collapsed' : ''}`.trim()}
       data-testid="timeline-bar"
       style={{
         height: timelineHeight,
@@ -933,9 +943,22 @@ export function TimelineBar() {
           <button
             type="button"
             className="timeline-header-btn"
-            onClick={() => setIsTimelineExpanded(!isTimelineExpanded)}
+            aria-label={isTimelineCollapsed ? 'Expand timeline' : 'Collapse timeline'}
+            title={isTimelineCollapsed ? 'Expand timeline' : 'Collapse timeline to a bar'}
+            onClick={() => {
+              // The arrow is a minimize toggle: down-arrow collapses the
+              // timeline to a thin bar, up-arrow restores it. The secondary
+              // expand-to-full-height state is kept but only accessible when
+              // not collapsed; collapsing always wins.
+              if (isTimelineCollapsed) {
+                setIsTimelineCollapsed(false);
+              } else {
+                setIsTimelineCollapsed(true);
+                setIsTimelineExpanded(false);
+              }
+            }}
           >
-            {isTimelineExpanded ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            {isTimelineCollapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
           <span className="timeline-bar-title">Timeline</span>
           <span className="timeline-bar-meta">
@@ -1007,11 +1030,13 @@ export function TimelineBar() {
         </div>
       </div>
 
-      <div className="timeline-bar-content">
-        <div className="timeline-rail timeline-linear-strip" data-testid="timeline-linear-strip">
-          {visibleTimelineFrames.map((frame) => renderFrame(frame))}
+      {isTimelineCollapsed ? null : (
+        <div className="timeline-bar-content">
+          <div className="timeline-rail timeline-linear-strip" data-testid="timeline-linear-strip">
+            {visibleTimelineFrames.map((frame) => renderFrame(frame))}
+          </div>
         </div>
-      </div>
+      )}
       {clipModal}
     </div>
   );

@@ -1,16 +1,16 @@
 import { useState, useRef, useEffect } from 'react';
 import { useMorpheusStore } from '../store';
-import API from '../services/api';
-import { Focus, SendHorizontal, Sparkles } from 'lucide-react';
+import API, { wsService } from '../services/api';
+import { Focus, SendHorizontal } from 'lucide-react';
 
 export function AgentChat() {
-  const { 
-    messages, 
-    addMessage, 
+  const {
+    messages,
+    addMessage,
     setMessages,
     currentProject,
     hydrateWorkspace,
-    focusedItem, 
+    focusedItem,
     setFocusedItem,
     selectedItems,
   } = useMorpheusStore();
@@ -18,6 +18,28 @@ export function AgentChat() {
   const [inputValue, setInputValue] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [chatMode, setChatMode] = useState<'suggest' | 'apply' | 'regenerate'>('suggest');
+  // Drive the header connection indicator from the project websocket events.
+  // Starts as false; flips true when the backend's /ws/projects/{id} channel
+  // is open, and back to false on disconnect. Replaces the static Sparkles
+  // icon with a semantic green/grey dot.
+  const [isAgentConnected, setIsAgentConnected] = useState(false);
+  useEffect(() => {
+    if (!currentProject?.id) {
+      setIsAgentConnected(false);
+      return;
+    }
+    const offConnected = wsService.on('connected', () => setIsAgentConnected(true));
+    const offDisconnected = wsService.on('disconnected', () => setIsAgentConnected(false));
+    // If the ws is already open when the component mounts, the 'connected'
+    // event has already fired; mirror the live socket state immediately.
+    if ((wsService as unknown as { ws?: WebSocket | null }).ws?.readyState === WebSocket.OPEN) {
+      setIsAgentConnected(true);
+    }
+    return () => {
+      offConnected();
+      offDisconnected();
+    };
+  }, [currentProject?.id]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -112,14 +134,16 @@ export function AgentChat() {
   return (
     <div className="agent-panel" data-testid="agent-panel">
       <div className="agent-header">
-        <div className="agent-header-icon">
-          <Sparkles size={16} />
-        </div>
+        <span
+          className={`agent-status-dot ${isAgentConnected ? 'is-online' : 'is-offline'}`}
+          aria-label={isAgentConnected ? 'Agent connected' : 'Agent offline'}
+          title={isAgentConnected ? 'Connected to Morpheus' : 'Agent offline'}
+        />
         <div className="agent-header-copy">
           <span className="agent-header-kicker">Agent Console</span>
           <span className="agent-header-title">Morpheus Agent</span>
         </div>
-        <div className="agent-header-status">Live</div>
+        <div className="agent-header-status">{isAgentConnected ? 'Live' : 'Offline'}</div>
       </div>
 
       <div className="agent-messages">

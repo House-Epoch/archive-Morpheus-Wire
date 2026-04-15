@@ -7,6 +7,7 @@ import {
   Film,
   Image,
   LayoutGrid,
+  Loader2,
   MapPin,
   Square,
 } from 'lucide-react';
@@ -16,14 +17,24 @@ import type { WorkerStatus } from '../types';
 import API from '../services/api';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
-  const id = worker.id.toLowerCase();
-  const name = worker.name.toLowerCase();
-
+  // Running → always show a spinner so the nav strip reads as "work in
+  // progress" at a glance. The category-specific icons (Image, Film, MapPin,
+  // etc.) only surface on terminal states (complete/error) or when the worker
+  // is idle/waiting. Previously an Image or FileText icon stayed put for the
+  // whole run which made active generation look stale.
   if (worker.status === 'complete') {
     return <Check size={size - 4} />;
   }
   if (worker.status === 'error') {
     return <AlertCircle size={size} />;
+  }
+  if (worker.status === 'running') {
+    return <Loader2 size={size} className="worker-icon-spinner" />;
+  }
+  const id = worker.id.toLowerCase();
+  const name = worker.name.toLowerCase();
+  if (id.includes('wait') || name.includes('waiting')) {
+    return <Clock3 size={size} />;
   }
   if (id.includes('frame') || name.includes('frame')) {
     return <Image size={size} />;
@@ -39,9 +50,6 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
   }
   if (id.includes('cast') || name.includes('cast')) {
     return <Image size={size} />;
-  }
-  if (id.includes('wait') || name.includes('waiting')) {
-    return <Clock3 size={size} />;
   }
   return <FileText size={size} />;
 }
