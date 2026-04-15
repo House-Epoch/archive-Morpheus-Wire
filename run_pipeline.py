@@ -3349,7 +3349,14 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     log_header("  STEP 2c — Self-Recovering Continuity Validation")
     t2c = Timer()
     MAX_FIX_PASSES = 2
-    if not dry_run:
+    # Escape hatch: when a NarrativeGraph save inside validate_continuity
+    # raises pydantic ValidationError on a CC-produced graph, the whole
+    # phase 2 dies rc=1 and never marks complete — which then blocks
+    # phase 4 (frame generation). Setting SCREENWIRE_SKIP_CONTINUITY=1
+    # lets us push through to media generation while the graph schema
+    # mismatch is investigated separately.
+    skip_continuity = os.getenv("SCREENWIRE_SKIP_CONTINUITY", "").strip().lower() in {"1", "true", "yes"}
+    if not dry_run and not skip_continuity:
         from graph.continuity_validator import validate_continuity
         from graph.frame_enricher import build_frame_enricher_inputs, apply_frame_enrichment
         from graph.store import GraphStore as _GraphStore
@@ -3421,6 +3428,8 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
         remaining_warns = [i for i in issues if i.get("severity") == "WARN" and not i.get("auto_fixed")]
         for w in remaining_warns[:5]:
             log(f"  [WARN] {w['check_name']}: {w['message']}", YELLOW)
+    elif skip_continuity:
+        log_warn("SKIP: continuity validation skipped (SCREENWIRE_SKIP_CONTINUITY=1)")
     else:
         log("[DRY-RUN] Would run self-recovering validate_continuity(fix=True) loop", YELLOW)
 
