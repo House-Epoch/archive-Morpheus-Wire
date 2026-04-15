@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { getPasswordPolicyState } from '../lib/authSecurity';
 
 type AccessPortalMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
 type CredentialTab = 'sign_in' | 'sign_up';
@@ -255,6 +256,20 @@ export function AccessPortal({
                   onChange={(event) => setPassword(event.target.value)}
                 />
               </label>
+              {password.length > 0 ? (
+                <ul className="access-password-rules" aria-label="Password requirements">
+                  {getPasswordPolicyState(password, email).map((rule) => (
+                    <li
+                      key={rule.label}
+                      data-satisfied={rule.satisfied}
+                      className={rule.satisfied ? 'is-met' : 'is-unmet'}
+                    >
+                      <span aria-hidden="true">{rule.satisfied ? '✓' : '•'}</span>
+                      {rule.label}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <label className="access-field">
                 <span>Confirm new password</span>
                 <input
@@ -266,6 +281,9 @@ export function AccessPortal({
                   onChange={(event) => setConfirmPassword(event.target.value)}
                 />
               </label>
+              {confirmPassword.length > 0 && confirmPassword !== password ? (
+                <p className="access-password-mismatch">Passwords do not match yet.</p>
+              ) : null}
               <button className="btn-accent access-submit" disabled={busy || !authEnabled} type="submit">
                 {busy ? 'Updating password...' : 'Update password'}
               </button>

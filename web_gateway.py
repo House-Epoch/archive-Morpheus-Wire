@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import socket
@@ -589,6 +590,53 @@ async def startup_event() -> None:
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     await runtime_manager.stop()
+
+
+auth_client_logger = logging.getLogger("auth.client")
+if not auth_client_logger.handlers:
+    auth_client_logger.setLevel(logging.INFO)
+    _handler = logging.StreamHandler(sys.stdout)
+    _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    auth_client_logger.addHandler(_handler)
+    auth_client_logger.propagate = False
+
+
+class AuthTelemetryEvent(BaseModel):
+    event: str
+    email: str | None = None
+    errorMessage: str | None = None
+    errorCode: str | None = None
+    status: int | None = None
+    path: str | None = None
+    context: dict[str, Any] | None = None
+
+
+@app.post("/auth/telemetry")
+async def auth_telemetry(payload: AuthTelemetryEvent, request: Request) -> dict[str, Any]:
+    # Client-side auth failures get surfaced to Railway logs for debugging.
+    # Emails are masked to the local-part prefix so logs stay privacy-safe.
+    masked_email: str | None = None
+    if payload.email:
+        normalized = payload.email.strip().lower()
+        if "@" in normalized:
+            local, _, domain = normalized.partition("@")
+            masked_email = f"{local[:2]}***@{domain}"
+        else:
+            masked_email = "***"
+
+    log_record = {
+        "event": payload.event,
+        "email": masked_email,
+        "errorCode": payload.errorCode,
+        "errorMessage": (payload.errorMessage or "")[:500],
+        "status": payload.status,
+        "path": payload.path,
+        "context": payload.context,
+        "ip": request.client.host if request.client else None,
+        "ua": request.headers.get("user-agent", "")[:200],
+    }
+    auth_client_logger.info("auth_client_event %s", json.dumps(log_record, default=str))
+    return {"ok": True}
 
 
 @app.get("/auth/config")

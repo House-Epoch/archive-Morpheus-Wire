@@ -26,6 +26,7 @@ import {
   fetchAuthConfig,
   isPasswordRecoveryEvent,
   lookupWhitelistAccess,
+  reportAuthTelemetry,
 } from './lib/auth';
 import {
   clearAuthFailures,
@@ -318,6 +319,11 @@ function App() {
             });
             if (error) {
               resolvedStatusMessage = error.message;
+              reportAuthTelemetry({
+                event: 'verify_otp_failed',
+                errorMessage: error.message,
+                context: { type: location.type },
+              });
             } else {
               resolvedSession = verificationData.session;
             }
@@ -325,11 +331,19 @@ function App() {
             const { data: exchangeData, error } = await client.auth.exchangeCodeForSession(location.code);
             if (error) {
               resolvedStatusMessage = error.message;
+              reportAuthTelemetry({
+                event: 'exchange_code_failed',
+                errorMessage: error.message,
+              });
             } else {
               resolvedSession = exchangeData.session;
             }
           } else {
             resolvedStatusMessage = 'This authentication link is missing verification data. Request a fresh email.';
+            reportAuthTelemetry({
+              event: 'confirm_missing_params',
+              context: { hasType: !!location.type, hasTokenHash: !!location.tokenHash, hasCode: !!location.code },
+            });
           }
         }
 
@@ -527,9 +541,16 @@ function App() {
         throw error;
       }
       clearAuthFailures(normalized);
-    } catch {
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : '';
       const updatedProtection = registerAuthFailure(normalized);
       setStatusMessage(updatedProtection.message || 'Unable to sign in with those credentials.');
+      reportAuthTelemetry({
+        event: 'signin_failed',
+        email: normalized,
+        errorMessage: raw,
+        context: { failedAttempts: updatedProtection.failedAttempts, locked: updatedProtection.isLocked },
+      });
     } finally {
       setBusy(false);
     }
@@ -570,12 +591,18 @@ function App() {
           : `Account created for ${normalized}. Check your email to confirm the account, then sign in.`,
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message.toLowerCase() : '';
+      const raw = error instanceof Error ? error.message : '';
+      const message = raw.toLowerCase();
       if (message.includes('already') || message.includes('registered')) {
         setStatusMessage('An account already exists for that email. Sign in or use forgot password.');
       } else {
         setStatusMessage('Unable to create the account with that email.');
       }
+      reportAuthTelemetry({
+        event: 'signup_failed',
+        email: normalized,
+        errorMessage: raw,
+      });
     } finally {
       setBusy(false);
     }
@@ -600,8 +627,14 @@ function App() {
         throw error;
       }
       setStatusMessage(`Password reset instructions sent to ${normalized}.`);
-    } catch {
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : '';
       setStatusMessage('Unable to send password reset instructions right now.');
+      reportAuthTelemetry({
+        event: 'reset_email_failed',
+        email: normalized,
+        errorMessage: raw,
+      });
     } finally {
       setBusy(false);
     }
@@ -631,8 +664,35 @@ function App() {
       clearAuthFailures(normalized);
       setAccessMode('credentials');
       setStatusMessage('Password updated. Returning to the studio.');
-    } catch {
-      setStatusMessage('Unable to update the password for this recovery session.');
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : '';
+      const lower = raw.toLowerCase();
+      const errorCode =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code ?? '')
+          : null;
+      const status =
+        typeof error === 'object' && error !== null && 'status' in error
+          ? Number((error as { status?: unknown }).status) || null
+          : null;
+      let friendly = 'Unable to update the password for this recovery session.';
+      if (lower.includes('different from the old') || lower.includes('same_password')) {
+        friendly = 'New password must be different from your previous password.';
+      } else if (lower.includes('weak') || lower.includes('should be at least') || lower.includes('password should')) {
+        friendly = raw || 'That password does not meet the strength requirements.';
+      } else if (lower.includes('auth session missing') || lower.includes('invalid') || lower.includes('expired')) {
+        friendly = 'This recovery session is no longer active. Request a fresh reset email.';
+      } else if (raw) {
+        friendly = raw;
+      }
+      reportAuthTelemetry({
+        event: 'password_update_failed',
+        email: normalized,
+        errorMessage: raw,
+        errorCode,
+        status,
+      });
+      setStatusMessage(friendly);
     } finally {
       setBusy(false);
     }

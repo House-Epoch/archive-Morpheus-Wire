@@ -50,3 +50,33 @@ export function createBrowserSupabaseClient(config: AuthRuntimeConfig): Supabase
 export function isPasswordRecoveryEvent(event: AuthChangeEvent) {
   return event === 'PASSWORD_RECOVERY';
 }
+
+export interface AuthTelemetryPayload {
+  event: string;
+  email?: string | null;
+  errorMessage?: string | null;
+  errorCode?: string | null;
+  status?: number | null;
+  path?: string | null;
+  context?: Record<string, unknown> | null;
+}
+
+export function reportAuthTelemetry(payload: AuthTelemetryPayload): void {
+  // Fire-and-forget: surface auth failures to the server for Railway logs.
+  try {
+    const body = JSON.stringify({
+      ...payload,
+      path: payload.path ?? (typeof window !== 'undefined' ? window.location.pathname : null),
+    });
+    void fetch('/auth/telemetry', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      keepalive: true,
+    }).catch(() => {
+      /* swallow: telemetry must never break the UX */
+    });
+  } catch {
+    /* noop */
+  }
+}

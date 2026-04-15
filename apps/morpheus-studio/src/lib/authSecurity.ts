@@ -123,28 +123,31 @@ export function clearAuthFailures(email: string) {
   writeStore(store);
 }
 
-export function getPasswordPolicyIssues(password: string, email: string) {
-  const issues: string[] = [];
+export interface PasswordRuleState {
+  label: string;
+  satisfied: boolean;
+}
+
+export function getPasswordPolicyState(password: string, email: string): PasswordRuleState[] {
   const normalizedEmail = normalizeEmail(email);
-  if (password.length < 12) {
-    issues.push('Use at least 12 characters.');
-  }
-  if (!/[A-Z]/.test(password)) {
-    issues.push('Include an uppercase letter.');
-  }
-  if (!/[a-z]/.test(password)) {
-    issues.push('Include a lowercase letter.');
-  }
-  if (!/[0-9]/.test(password)) {
-    issues.push('Include a number.');
-  }
-  if (!/[^A-Za-z0-9]/.test(password)) {
-    issues.push('Include a symbol.');
-  }
-  if (normalizedEmail && password.toLowerCase().includes(normalizedEmail.split('@')[0] || '')) {
-    issues.push('Do not include your email name in the password.');
-  }
-  return issues;
+  const emailLocal = normalizedEmail ? normalizedEmail.split('@')[0] : '';
+  return [
+    { label: 'At least 12 characters', satisfied: password.length >= 12 },
+    { label: 'An uppercase letter (A–Z)', satisfied: /[A-Z]/.test(password) },
+    { label: 'A lowercase letter (a–z)', satisfied: /[a-z]/.test(password) },
+    { label: 'A number (0–9)', satisfied: /[0-9]/.test(password) },
+    { label: 'A symbol (e.g. ! @ # $)', satisfied: /[^A-Za-z0-9]/.test(password) },
+    {
+      label: 'Does not contain your email name',
+      satisfied: !emailLocal || !password.toLowerCase().includes(emailLocal),
+    },
+  ];
+}
+
+export function getPasswordPolicyIssues(password: string, email: string) {
+  return getPasswordPolicyState(password, email)
+    .filter((rule) => !rule.satisfied)
+    .map((rule) => rule.label);
 }
 
 export function isPasswordRecoveryLocation() {
