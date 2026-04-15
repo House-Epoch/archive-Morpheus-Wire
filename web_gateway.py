@@ -16,6 +16,8 @@ from typing import Any
 import httpx
 import uvicorn
 import websockets
+
+import media_mirror
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -824,6 +826,15 @@ app.add_middleware(
 @app.on_event("startup")
 async def startup_event() -> None:
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
+    # Best-effort: make sure the Storage bucket used for media mirroring exists
+    # on the current Supabase project. Failures are logged but do not abort
+    # startup — the auth flows + /bridge/projects listing still work without
+    # Storage, we just fall back to origin proxy URLs for media until Storage
+    # recovers.
+    try:
+        await media_mirror.ensure_bucket_exists()
+    except Exception as exc:  # pragma: no cover - defensive
+        print(f"[startup] media_mirror.ensure_bucket_exists failed: {exc}", flush=True)
 
 
 @app.on_event("shutdown")
@@ -1144,6 +1155,46 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
         "projectDir": str(project_dir),
         "apiBaseUrl": f"{str(request.base_url).rstrip('/')}/runtime/{project_id}",
     }
+
+
+@app.get("/bridge/projects/{project_id}/media/signed-url")
+async def bridge_media_signed_url(
+    project_id: str,
+    request: Request,
+    kind: str,
+    filename: str,
+    ttl: int = 3600,
+) -> dict[str, Any]:
+    """Issue a Supabase Storage signed URL for one media object in this
+    project. The browser calls this on demand (and on expiry) instead of going
+    through the Railway proxy for every <img> / <video>.
+
+    Ownership is enforced two ways: we look up the project in public.user_projects
+    scoped to the caller, and the object key begins with the caller's user id so
+    Storage RLS would reject cross-user reads even if the row check were bypassed.
+    """
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    row = await fetch_user_project_row(owner_user_id, project_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    kind_norm = (kind or "").strip().lower()
+    if kind_norm not in {"covers", "cast", "locations", "props", "frames", "clips", "exports", "misc"}:
+        raise HTTPException(status_code=400, detail=f"Unsupported media kind: {kind}")
+    safe_filename = Path(filename).name
+    if not safe_filename:
+        raise HTTPException(status_code=400, detail="Filename is required.")
+
+    ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
+    object_key = media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
+    try:
+        result = await media_mirror.create_signed_url(object_key, ttl_seconds=ttl_seconds)
+    except media_mirror.MediaMirrorUnavailable:
+        raise HTTPException(status_code=503, detail="Media storage is not configured.")
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(status_code=502, detail=f"Storage sign failed: {exc}")
+    return result
 
 
 @app.delete("/bridge/projects/{project_id}")
