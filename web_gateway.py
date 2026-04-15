@@ -1156,6 +1156,22 @@ async def bridge_create_project(
         manifest_summary={"coverSummary": summary.get("coverSummary")},
         cover_image_url=summary.get("coverImageUrl"),
     )
+    # Mirror the freshly-scaffolded project tree to Supabase Storage so
+    # another replica (or the same one after a redeploy wipes /data) can
+    # rehydrate on select. Fire-and-forget: create still succeeds if the
+    # mirror fails, but we log the outcome for debugging.
+    if media_mirror.is_available():
+        try:
+            mirror_result = await media_mirror.upload_project_tree(
+                owner_user_id, project_id, project_dir
+            )
+            print(
+                f"[mirror/create] {project_id} uploaded={mirror_result['uploaded']} "
+                f"failed={len(mirror_result['failed'])} bytes={mirror_result['bytes']}",
+                flush=True,
+            )
+        except Exception as exc:  # pragma: no cover - best-effort
+            print(f"[mirror/create] {project_id} FAILED: {type(exc).__name__}: {exc}", flush=True)
     return summary
 
 
@@ -1170,23 +1186,41 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
     if row is None:
         raise HTTPException(status_code=404, detail="Project not found.")
     project_dir = user_project_dir(owner_user_id, project_id)
-    if not project_dir.exists() or not (project_dir / "project_manifest.json").exists():
-        # Audit P0 fix: do not create an empty stub here. Creating an empty
-        # directory and spawning server.py against it lets the backend boot
-        # into a half-loaded state where every /api/* returns 404 and the UI
-        # gets a confusing HTTP 405 on the next POST. Until Storage-backed
-        # rehydration lands, refuse the select with an explicit error so the
-        # caller can surface "project data not on this replica" instead of
-        # silently starting a broken backend.
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "Project artifacts are not present on this replica yet. "
-                "If the project was just created, the pipeline needs to finish "
-                "writing initial files; otherwise wait for Storage-backed "
-                "rehydration to complete."
-            ),
-        )
+    manifest_path = project_dir / "project_manifest.json"
+    if not manifest_path.exists():
+        # Proper fix (replaces the previous 409 "not on this replica" guard):
+        # if the Volume is cold, pull the entire project tree from Supabase
+        # Storage under user-media/{user_id}/{project_id}/_fs/. That mirror is
+        # populated on create and after each pipeline phase, so cold replicas
+        # self-heal without user intervention.
+        if media_mirror.is_available():
+            try:
+                project_dir.mkdir(parents=True, exist_ok=True)
+                result = await media_mirror.download_project_tree(owner_user_id, project_id, project_dir)
+                print(
+                    f"[rehydrate] {project_id} downloaded={result['downloaded']} "
+                    f"missing={result['missing']} failed={len(result['failed'])} "
+                    f"bytes={result['bytes']}",
+                    flush=True,
+                )
+            except media_mirror.MediaMirrorUnavailable as exc:
+                raise HTTPException(status_code=503, detail=f"Storage rehydration unavailable: {exc}")
+            except Exception as exc:
+                raise HTTPException(status_code=502, detail=f"Storage rehydration failed: {exc}")
+        if not manifest_path.exists():
+            # Rehydration came back empty — Storage has no mirror for this
+            # project. Could be a brand new project that hasn't yet finished
+            # initial scaffolding, or an abandoned row from before mirroring
+            # was enabled. Return the explicit error so the UI knows to wait
+            # or retry instead of silently starting a broken backend.
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Project artifacts are not present on this replica and "
+                    "no Storage mirror exists yet. Wait a few seconds for "
+                    "initial files to be written, then retry."
+                ),
+            )
     await runtime_manager.ensure_backend(project_id, project_root=project_dir)
     await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
     return {

@@ -2345,6 +2345,25 @@ async def _spawn_pipeline_phase_job(
             job["activePhase"] = target_phase
             job["message"] = completion_message or _default_job_complete_message(job_name, target_phase)
             await _ensure_pipeline_catchup(PROJECT_DIR.name)
+            # Push the full project tree to Supabase Storage so another replica
+            # (or this one after a redeploy) can rehydrate on select. This is
+            # what actually guarantees durability when the Railway Volume
+            # isn't attached — Storage becomes the source of truth for the
+            # filesystem between phases. Best-effort: pipeline success is not
+            # gated on Storage round-trips.
+            if OWNER_USER_ID and _media_mirror.is_available():
+                try:
+                    mirror_result = await _media_mirror.upload_project_tree(
+                        OWNER_USER_ID, PROJECT_DIR.name, PROJECT_DIR
+                    )
+                    log(
+                        f"MediaMirror[tree/{job_name}]",
+                        f"uploaded={mirror_result['uploaded']} "
+                        f"failed={len(mirror_result['failed'])} "
+                        f"bytes={mirror_result['bytes']}",
+                    )
+                except Exception as exc:  # pragma: no cover - best-effort
+                    log("MediaMirror", f"tree upload after {job_name} failed: {type(exc).__name__}: {exc}")
         except asyncio.CancelledError:
             return
         except Exception as exc:

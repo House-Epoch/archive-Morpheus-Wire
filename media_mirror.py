@@ -188,6 +188,295 @@ async def create_signed_url(
     }
 
 
+# ---------------------------------------------------------------------------
+# Project-tree rehydration: mirror the FULL project directory (not just
+# media artifacts) so a cold Railway replica can rebuild a project's local
+# filesystem from Supabase Storage. Without this, redeploys that wipe the
+# ephemeral /data layer leave Postgres rows with no on-disk backing and
+# every /runtime/{id}/* call 404s.
+#
+# Layout inside the bucket: {user_id}/{project_id}/_fs/{relative_path}
+# The _fs/ prefix separates the filesystem mirror from the media mirror
+# (covers/, cast/, etc. at the top level) so listing / download / cleanup
+# can target one or the other independently.
+# ---------------------------------------------------------------------------
+
+_TREE_PREFIX = "_fs"
+
+# Files we skip when mirroring: ephemeral caches, runtime queues, and logs
+# that don't need to survive a redeploy. Keep this conservative so the
+# pipeline can resume after rehydration without chasing missing state.
+_TREE_IGNORE_NAMES = {
+    ".cache",
+    "dispatch",
+    "thumbnails",
+    "__pycache__",
+}
+_TREE_IGNORE_SUFFIXES = {
+    ".tmp",
+    ".partial",
+    ".lock",
+}
+
+
+def _iter_project_files(local_dir: Path) -> list[tuple[Path, str]]:
+    """Yield (absolute_path, relative_posix_path) for every mirrorable file
+    under `local_dir`, respecting the ignore lists above."""
+    out: list[tuple[Path, str]] = []
+    local_dir = local_dir.resolve()
+    if not local_dir.exists() or not local_dir.is_dir():
+        return out
+    for path in local_dir.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(local_dir)
+        parts = set(rel.parts[:-1])
+        if parts & _TREE_IGNORE_NAMES:
+            continue
+        if path.suffix.lower() in _TREE_IGNORE_SUFFIXES:
+            continue
+        out.append((path, rel.as_posix()))
+    return out
+
+
+async def _storage_upload_raw(object_key: str, data: bytes, content_type: str) -> None:
+    """Low-level POST to Supabase Storage with x-upsert=true."""
+    if not is_available():
+        raise MediaMirrorUnavailable("Supabase Storage is not configured.")
+    url = f"{SUPABASE_URL}/storage/v1/object/{USER_MEDIA_BUCKET}/{object_key}"
+    headers = {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+        "Content-Type": content_type,
+        "x-upsert": "true",
+    }
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        response = await client.post(url, headers=headers, content=data)
+    if response.status_code >= 400:
+        raise httpx.HTTPStatusError(
+            f"Storage upload failed for {object_key}: HTTP {response.status_code} {response.text[:200]}",
+            request=response.request,
+            response=response,
+        )
+
+
+async def _storage_list_prefix(prefix: str) -> list[dict[str, Any]]:
+    """List every object under a bucket prefix. Paginates until exhausted."""
+    if not is_available():
+        return []
+    url = f"{SUPABASE_URL}/storage/v1/object/list/{USER_MEDIA_BUCKET}"
+    headers = {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+        "Content-Type": "application/json",
+    }
+    out: list[dict[str, Any]] = []
+    offset = 0
+    # Supabase Storage list is shallow by default; we pass sortBy + limit and
+    # iterate manually until the response is shorter than the limit.
+    page_limit = 1000
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        while True:
+            resp = await client.post(
+                url,
+                headers=headers,
+                json={
+                    "prefix": prefix,
+                    "limit": page_limit,
+                    "offset": offset,
+                    "sortBy": {"column": "name", "order": "asc"},
+                },
+            )
+            if resp.status_code >= 400:
+                raise httpx.HTTPStatusError(
+                    f"Storage list failed for {prefix}: HTTP {resp.status_code} {resp.text[:200]}",
+                    request=resp.request,
+                    response=resp,
+                )
+            items = resp.json() or []
+            if not isinstance(items, list):
+                break
+            out.extend(items)
+            if len(items) < page_limit:
+                break
+            offset += page_limit
+    return out
+
+
+async def _storage_download_raw(object_key: str) -> bytes | None:
+    if not is_available():
+        return None
+    url = f"{SUPABASE_URL}/storage/v1/object/{USER_MEDIA_BUCKET}/{object_key}"
+    headers = {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+    }
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        resp = await client.get(url, headers=headers)
+    if resp.status_code == 404:
+        return None
+    if resp.status_code >= 400:
+        raise httpx.HTTPStatusError(
+            f"Storage download failed for {object_key}: HTTP {resp.status_code} {resp.text[:200]}",
+            request=resp.request,
+            response=resp,
+        )
+    return resp.content
+
+
+async def upload_project_tree(
+    owner_user_id: str,
+    project_id: str,
+    local_dir: Path,
+) -> dict[str, Any]:
+    """Mirror every mirrorable file under local_dir to
+    user-media/{user_id}/{project_id}/_fs/{rel_path}.
+
+    Returns { uploaded, skipped, failed, bytes }. Does not raise on single-file
+    failures; the caller gets a summary and can decide whether to retry.
+    """
+    if not is_available():
+        raise MediaMirrorUnavailable("Supabase Storage is not configured.")
+    if not owner_user_id or not project_id:
+        raise ValueError("owner_user_id and project_id are required")
+    files = _iter_project_files(local_dir)
+    uploaded = 0
+    skipped = 0
+    failed: list[str] = []
+    total_bytes = 0
+    # Upload in parallel but capped — Supabase Storage starts 429ing beyond
+    # ~20 concurrent uploads on the free tier.
+    import asyncio as _asyncio
+
+    semaphore = _asyncio.Semaphore(8)
+    prefix = f"{owner_user_id}/{project_id}/{_TREE_PREFIX}"
+
+    async def _upload_one(abs_path: Path, rel_path: str) -> None:
+        nonlocal uploaded, skipped, total_bytes
+        object_key = f"{prefix}/{rel_path}"
+        try:
+            data = abs_path.read_bytes()
+        except FileNotFoundError:
+            skipped += 1
+            return
+        content_type = mimetypes.guess_type(str(abs_path))[0] or "application/octet-stream"
+        async with semaphore:
+            try:
+                await _storage_upload_raw(object_key, data, content_type)
+                uploaded += 1
+                total_bytes += len(data)
+            except Exception as exc:  # pragma: no cover - network best-effort
+                failed.append(f"{rel_path}: {type(exc).__name__}: {exc}")
+
+    await _asyncio.gather(*(_upload_one(a, r) for a, r in files))
+    return {
+        "uploaded": uploaded,
+        "skipped": skipped,
+        "failed": failed,
+        "bytes": total_bytes,
+        "bucket": USER_MEDIA_BUCKET,
+        "prefix": prefix,
+    }
+
+
+async def download_project_tree(
+    owner_user_id: str,
+    project_id: str,
+    local_dir: Path,
+) -> dict[str, Any]:
+    """Rebuild local_dir from user-media/{user_id}/{project_id}/_fs/.
+
+    Files are written atomically (download to .part then rename) so an
+    interrupted rehydrate doesn't leave truncated manifest.json behind.
+    Returns { downloaded, missing, failed, bytes }.
+    """
+    if not is_available():
+        raise MediaMirrorUnavailable("Supabase Storage is not configured.")
+    if not owner_user_id or not project_id:
+        raise ValueError("owner_user_id and project_id are required")
+
+    prefix = f"{owner_user_id}/{project_id}/{_TREE_PREFIX}"
+    objects = await _storage_list_prefix(prefix + "/")
+    if not objects:
+        # Fall back to recursive listing via a probing manifest — Storage's
+        # list endpoint is shallow (only direct children). Walk down.
+        objects = await _storage_walk(prefix)
+
+    local_dir.mkdir(parents=True, exist_ok=True)
+    downloaded = 0
+    missing = 0
+    failed: list[str] = []
+    total_bytes = 0
+
+    import asyncio as _asyncio
+    semaphore = _asyncio.Semaphore(8)
+
+    async def _download_one(object_key: str) -> None:
+        nonlocal downloaded, missing, total_bytes
+        if not object_key.startswith(prefix + "/"):
+            return
+        rel = object_key[len(prefix) + 1 :]
+        if not rel or rel.endswith("/"):
+            return
+        target = (local_dir / rel).resolve()
+        if not str(target).startswith(str(local_dir.resolve())):
+            failed.append(f"{rel}: escapes project dir")
+            return
+        async with semaphore:
+            try:
+                data = await _storage_download_raw(object_key)
+            except Exception as exc:  # pragma: no cover - network best-effort
+                failed.append(f"{rel}: {type(exc).__name__}: {exc}")
+                return
+            if data is None:
+                missing += 1
+                return
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_suffix(target.suffix + ".part")
+            try:
+                tmp.write_bytes(data)
+                os.replace(tmp, target)
+                downloaded += 1
+                total_bytes += len(data)
+            except Exception as exc:  # pragma: no cover - defensive
+                failed.append(f"{rel}: write failed {type(exc).__name__}: {exc}")
+
+    keys = [obj.get("name") or "" for obj in objects if isinstance(obj, dict)]
+    keys = [k if k.startswith(prefix + "/") else f"{prefix}/{k}" for k in keys if k]
+    await _asyncio.gather(*(_download_one(k) for k in keys))
+    return {
+        "downloaded": downloaded,
+        "missing": missing,
+        "failed": failed,
+        "bytes": total_bytes,
+        "bucket": USER_MEDIA_BUCKET,
+        "prefix": prefix,
+    }
+
+
+async def _storage_walk(prefix: str) -> list[dict[str, Any]]:
+    """Recursive listing — Supabase Storage `list` is shallow, so we walk
+    folders ourselves. Returns a flat list of object-name entries."""
+    out: list[dict[str, Any]] = []
+    stack = [prefix]
+    while stack:
+        cur = stack.pop()
+        page = await _storage_list_prefix(cur + "/") if not cur.endswith("/") else await _storage_list_prefix(cur)
+        for item in page:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name") or ""
+            if not name:
+                continue
+            full = f"{cur.rstrip('/')}/{name}"
+            # Folders come back with id == None; files have a metadata dict
+            if item.get("id") is None:
+                stack.append(full)
+            else:
+                out.append({"name": full, "metadata": item.get("metadata")})
+    return out
+
+
 async def ensure_bucket_exists() -> None:
     """Idempotently create the bucket. Called on startup so we never fail on a
     cold Supabase project that hasn't run the SQL migration yet."""
