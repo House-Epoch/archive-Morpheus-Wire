@@ -102,6 +102,15 @@ if not _project_dir_env:
     sys.exit(1)
 PROJECT_DIR = Path(_project_dir_env)
 
+# The gateway sets SCREENWIRE_OWNER_USER_ID when it spawns this per-project
+# backend so we know which auth.uid() to stamp on Storage uploads. As a fallback
+# (local dev, legacy flat layout) derive from the directory one level above
+# PROJECT_DIR — that matches the PROJECTS_ROOT/{owner_user_id}/{project_id}/
+# layout produced by the user-scoped create endpoint.
+OWNER_USER_ID = os.getenv("SCREENWIRE_OWNER_USER_ID") or PROJECT_DIR.parent.name
+if OWNER_USER_ID in {"projects", ""}:
+    OWNER_USER_ID = ""  # legacy flat layout — media mirror is disabled
+
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
 ENABLE_MANIFEST_QUEUE = os.getenv("SCREENWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
@@ -121,6 +130,108 @@ def log(module: str, message: str) -> None:
     # subprocess output can sit in Python's stdout buffer and never reach the
     # Railway log viewer.
     print(f"[{datetime.now().isoformat()}] [{module}] {message}", flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Supabase Storage mirror — upload media artifacts as they land and cache the
+# resulting signed CDN URLs so _project_file_url() can return them instead of
+# the Railway-origin proxy path. Browsers get the same <img src=...> but the
+# bytes now stream from the Supabase CDN.
+#
+# Cache entry: {rel_path: {"signedUrl": str, "expiresAt": float_epoch_seconds,
+#                          "objectKey": str}}
+# Entries are refreshed on read if within SIGNED_URL_REFRESH_MARGIN of expiry.
+# ---------------------------------------------------------------------------
+
+import media_mirror as _media_mirror
+
+_SIGNED_URL_CACHE: dict[str, dict[str, Any]] = {}
+_SIGNED_URL_TTL_SECONDS = 60 * 60  # 1 hour
+_SIGNED_URL_REFRESH_MARGIN = 10 * 60  # refresh if <10 minutes remain
+
+
+def _cdn_signed_url(rel_path: str) -> str | None:
+    entry = _SIGNED_URL_CACHE.get(rel_path)
+    if not entry:
+        return None
+    if entry.get("expiresAt", 0) - time.time() > _SIGNED_URL_REFRESH_MARGIN:
+        return entry.get("signedUrl")
+    # Stale/near-expiry — schedule a refresh and return the current URL so we
+    # never block a UI render. The next WS tick will carry the fresh URL.
+    if server_loop is not None:
+        try:
+            server_loop.call_soon_threadsafe(
+                lambda: asyncio.create_task(_refresh_signed_url(rel_path, entry.get("objectKey") or ""))
+            )
+        except RuntimeError:
+            pass
+    return entry.get("signedUrl")
+
+
+async def _refresh_signed_url(rel_path: str, object_key: str) -> None:
+    if not object_key or not _media_mirror.is_available():
+        return
+    try:
+        result = await _media_mirror.create_signed_url(object_key, ttl_seconds=_SIGNED_URL_TTL_SECONDS)
+    except Exception as exc:  # pragma: no cover - network best-effort
+        log("MediaMirror", f"refresh signed url failed for {rel_path}: {exc}")
+        return
+    _SIGNED_URL_CACHE[rel_path] = {
+        "signedUrl": result["signedUrl"],
+        "objectKey": object_key,
+        "expiresAt": time.time() + _SIGNED_URL_TTL_SECONDS,
+    }
+    _bump_asset_revision_for_cdn_url(rel_path)
+
+
+def _bump_asset_revision_for_cdn_url(rel_path: str) -> None:
+    """Notify WS subscribers that a media URL was refreshed. Reuses the existing
+    asset_revision counter so the /ws/{project_id} loop re-pushes the workspace
+    snapshot; clients receive the updated imageUrl transparently."""
+    global project_asset_revision, project_asset_event
+    project_asset_revision += 1
+    project_asset_event = {
+        "type": "media_uploaded",
+        "data": {
+            "relPath": rel_path,
+            "signedUrl": _SIGNED_URL_CACHE.get(rel_path, {}).get("signedUrl"),
+        },
+    }
+
+
+async def _mirror_media_to_storage(path: Path, rel_path: str) -> None:
+    """Upload a single local media file to Supabase Storage and cache the
+    signed URL. Called fire-and-forget from the watcher thread so pipeline
+    throughput is not gated on Storage latency.
+    """
+    if not OWNER_USER_ID or not _media_mirror.is_available():
+        return
+    kind = _media_mirror.storage_kind_for_relative_path(rel_path)
+    if not kind:
+        return
+    try:
+        upload = await _media_mirror.upload_media_file(
+            OWNER_USER_ID,
+            PROJECT_DIR.name,
+            kind,
+            path,
+        )
+        signed = await _media_mirror.create_signed_url(
+            upload["path"],
+            ttl_seconds=_SIGNED_URL_TTL_SECONDS,
+        )
+    except FileNotFoundError:
+        return  # the file was rewritten / deleted before we got to it
+    except Exception as exc:  # pragma: no cover - network best-effort
+        log("MediaMirror", f"upload failed for {rel_path}: {type(exc).__name__}: {exc}")
+        return
+    _SIGNED_URL_CACHE[rel_path] = {
+        "signedUrl": signed["signedUrl"],
+        "objectKey": upload["path"],
+        "expiresAt": time.time() + _SIGNED_URL_TTL_SECONDS,
+    }
+    _bump_asset_revision_for_cdn_url(rel_path)
+    log("MediaMirror", f"mirrored {rel_path} -> {upload['path']}")
 
 
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
@@ -152,6 +263,18 @@ def _record_project_asset_event(path: Path) -> None:
     global project_asset_revision, project_asset_event
     project_asset_revision += 1
     project_asset_event = _parse_asset_event(path)
+    # Fire-and-forget mirror to Supabase Storage so the next WS tick emits the
+    # signed CDN URL instead of the Railway-origin proxy URL. Upload happens in
+    # a background task — pipeline writes aren't blocked on Storage.
+    try:
+        rel_path = path.relative_to(PROJECT_DIR).as_posix()
+    except ValueError:
+        return
+    if _media_mirror.storage_kind_for_relative_path(rel_path) and OWNER_USER_ID:
+        try:
+            asyncio.create_task(_mirror_media_to_storage(path, rel_path))
+        except RuntimeError:
+            pass  # loop not running yet
 
 
 def _notify_project_asset_event(path: Path) -> None:
@@ -973,6 +1096,13 @@ def _project_file_url(rel_path: str | Path | None) -> str | None:
     rel = Path(rel_path).as_posix().lstrip("./")
     if not rel:
         return None
+    # Prefer the Supabase CDN signed URL when the file has been mirrored — the
+    # browser gets bytes from the edge instead of through the Railway origin.
+    # The cache is populated asynchronously; if the mirror hasn't finished yet
+    # we fall through to the origin proxy so first paint is never blocked.
+    cdn = _cdn_signed_url(rel)
+    if cdn:
+        return cdn
     project_id = PROJECT_DIR.name
     url = f"/api/projects/{project_id}/file/{rel}"
     target = (PROJECT_DIR / rel).resolve()

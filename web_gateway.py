@@ -709,6 +709,18 @@ class RuntimeManager:
 
     def backend_env(self, project_dir: Path, port: int) -> dict[str, str]:
         env = os.environ.copy()
+        # Derive the owner from the per-user layout: PROJECTS_ROOT/{owner}/{id}/.
+        # The media-mirror hook in server.py reads SCREENWIRE_OWNER_USER_ID to
+        # prefix Supabase Storage object keys with the correct auth.uid() so
+        # the bucket RLS accepts the upload. Empty string means legacy flat
+        # layout — the mirror is a no-op in that case.
+        owner_user_id = ""
+        try:
+            candidate = project_dir.resolve().parent
+            if str(candidate).startswith(str(PROJECTS_ROOT.resolve())) and candidate != PROJECTS_ROOT.resolve():
+                owner_user_id = candidate.name
+        except Exception:
+            owner_user_id = ""
         env.update(
             {
                 "PYTHONUNBUFFERED": "1",
@@ -717,6 +729,7 @@ class RuntimeManager:
                 "SCREENWIRE_APP_ROOT": str(APP_DIR),
                 "SCREENWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
                 "SCREENWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
+                "SCREENWIRE_OWNER_USER_ID": owner_user_id,
                 "PYTHONPATH": os.pathsep.join(
                     value for value in [str(APP_DIR), env.get("PYTHONPATH", "")] if value
                 ),
