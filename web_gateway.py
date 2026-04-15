@@ -371,6 +371,22 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
     progress = round((completed / total) * 100) if total else 0
 
+    # An onboarding config with a real concept means the user already submitted
+    # the wizard — even if the CC subprocess hasn't produced outline_skeleton.md
+    # yet. Without this check, leaving a project mid-CC (before the skeleton
+    # file lands) makes derive_workflow_status report "onboarding", which makes
+    # the frontend re-open the OnboardingWizard and lose the user's place.
+    onboarding_cfg = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
+    has_submitted_concept = bool(
+        (onboarding_cfg.get("projectName") or "").strip()
+        and (
+            (onboarding_cfg.get("extraDetails") or "").strip()
+            or (onboarding_cfg.get("logline") or "").strip()
+            or (onboarding_cfg.get("synopsis") or "").strip()
+        )
+    )
+    phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
+
     if has_clips:
         return {"status": "complete", "progress": max(92, progress)}
     if approvals.get("timelineApprovedAt"):
@@ -381,7 +397,12 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
         return {"status": "generating_frames", "progress": max(58, progress)}
     if has_reference_assets:
         return {"status": "reference_review", "progress": max(45, progress)}
-    if approvals.get("skeletonApprovedAt") or has_skeleton:
+    if (
+        approvals.get("skeletonApprovedAt")
+        or has_skeleton
+        or has_submitted_concept
+        or phase_1_started
+    ):
         return {"status": "generating_assets", "progress": max(28, progress)}
     return {"status": "onboarding", "progress": max(0, progress)}
 
