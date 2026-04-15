@@ -28,7 +28,7 @@
 
           <p style="margin:0 0 24px;">
             <a
-              href="{{ if .RedirectTo }}{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=recovery{{ else }}{{ .SiteURL }}/auth/action?token_hash={{ .TokenHash }}&type=recovery&next=%2Fupdate-password{{ end }}"
+              href="{{ .SiteURL }}/auth/action?token_hash={{ .TokenHash }}&type=recovery&next=%2Fupdate-password"
               style="display:inline-block;padding:14px 22px;border-radius:999px;background:#f4f7fb;color:#060b14;text-decoration:none;font-size:15px;font-weight:700;"
             >
               Continue to password reset
@@ -38,7 +38,7 @@
           <div style="padding:18px 20px;border:1px solid #233659;border-radius:18px;background:#0a1120;">
             <p style="margin:0 0 10px;font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#8da4ca;">Direct link fallback</p>
             <p style="margin:0;font-size:13px;line-height:1.7;word-break:break-all;color:#edf2fb;font-family:IBM Plex Mono,Menlo,monospace;">
-              {{ if .RedirectTo }}{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=recovery{{ else }}{{ .SiteURL }}/auth/action?token_hash={{ .TokenHash }}&type=recovery&next=%2Fupdate-password{{ end }}
+              {{ .SiteURL }}/auth/action?token_hash={{ .TokenHash }}&type=recovery&next=%2Fupdate-password
             </p>
           </div>
 
