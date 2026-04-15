@@ -19,12 +19,34 @@ import type {
 } from '../types';
 
 // API Configuration
-const runtimeHost =
-  typeof window !== 'undefined' && window.location.hostname
-    ? window.location.hostname
-    : 'localhost';
-let apiBaseUrl = import.meta.env.VITE_API_URL || `http://${runtimeHost}:8000`;
-let wsBaseUrl = import.meta.env.VITE_WS_URL || `ws://${runtimeHost}:8000/ws`;
+function resolveDefaultApiBaseUrl() {
+  const explicit = import.meta.env.VITE_API_URL as string | undefined;
+  if (explicit) {
+    return explicit.replace(/\/+$/, '');
+  }
+
+  if (typeof window === 'undefined') {
+    return 'http://localhost:8000';
+  }
+
+  const { origin, hostname, port, protocol } = window.location;
+  if (port === '5173' || port === '4173') {
+    return `${protocol}//${hostname}:8000`;
+  }
+
+  return origin.replace(/\/+$/, '');
+}
+
+function resolveDefaultWsBaseUrl(apiUrl: string) {
+  const explicit = import.meta.env.VITE_WS_URL as string | undefined;
+  if (explicit) {
+    return explicit.replace(/\/+$/, '');
+  }
+  return `${apiUrl.replace(/^http/i, 'ws')}/ws`;
+}
+
+let apiBaseUrl = resolveDefaultApiBaseUrl();
+let wsBaseUrl = resolveDefaultWsBaseUrl(apiBaseUrl);
 const preloadedImageUrls = new Set<string>();
 const preloadedVideoUrls = new Set<string>();
 

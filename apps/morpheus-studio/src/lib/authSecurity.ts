@@ -1,3 +1,5 @@
+import { readAuthLocationState, replaceBrowserPath } from './authRoutes';
+
 const AUTH_GUARD_STORAGE_KEY = 'morpheus-auth-guard-v1';
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_WINDOW_MS = 10 * 60 * 1000;
@@ -146,29 +148,10 @@ export function getPasswordPolicyIssues(password: string, email: string) {
 }
 
 export function isPasswordRecoveryLocation() {
-  if (typeof window === 'undefined') {
-    return false;
-  }
-
-  const url = new URL(window.location.href);
-  if (url.searchParams.get('type') === 'recovery') {
-    return true;
-  }
-
-  const hash = url.hash.startsWith('#') ? url.hash.slice(1) : url.hash;
-  const hashParams = new URLSearchParams(hash);
-  return hashParams.get('type') === 'recovery';
+  const location = readAuthLocationState();
+  return location.type === 'recovery' || location.isResetPath;
 }
 
-export function clearRecoveryLocation() {
-  if (typeof window === 'undefined') {
-    return;
-  }
-
-  const url = new URL(window.location.href);
-  url.hash = '';
-  if (url.searchParams.get('type') === 'recovery') {
-    url.searchParams.delete('type');
-  }
-  window.history.replaceState({}, document.title, `${url.pathname}${url.search}`);
+export function clearRecoveryLocation(nextPath = '/') {
+  replaceBrowserPath(nextPath);
 }

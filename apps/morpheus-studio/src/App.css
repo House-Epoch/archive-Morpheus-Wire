@@ -154,6 +154,25 @@
   width: 100%;
 }
 
+.auth-action-card {
+  display: grid;
+  gap: 18px;
+}
+
+.auth-action-stack {
+  display: grid;
+  gap: 12px;
+}
+
+.auth-action-link {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+}
+
 .access-meta {
   margin-top: 18px;
   font-size: 0.9rem;

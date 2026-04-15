@@ -1,8 +1,8 @@
 # Morpheuse Wire
 
-Morpheuse Wire is a Railway-ready project directory that uses Supabase for:
+Morpheuse Wire is a Railway-ready ScreenWire web host that uses Supabase for:
 
-- email sign-in
+- whitelist-gated email and password auth
 - global whitelist grants
 - admin and super-admin privilege tiers
 - 24-hour trial access
@@ -52,9 +52,9 @@ npm run dev
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Enable email OTP or magic-link auth.
-3. Configure custom SMTP with Resend.
-4. Set the site URL to your Railway domain and `http://localhost:5173` for local development.
+2. Enable email + password auth with email confirmations.
+3. Configure custom SMTP with Resend or deploy the send-email hook documented in [supabase/AUTH_EMAIL_ROLLOUT.md](./supabase/AUTH_EMAIL_ROLLOUT.md).
+4. Set the site URL to your Railway domain and add exact redirect URLs for `/auth/confirm` and `/update-password`.
 5. Run the SQL in [supabase/schema.sql](./supabase/schema.sql).
 6. Create the `project-assets` storage bucket if you do not want the SQL migration to do it for you.
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import type { EmailOtpType, Session, SupabaseClient } from '@supabase/supabase-js';
 import { useMorpheusStore } from './store';
 import { Navigation } from './components/Navigation';
 import { HomeScreen } from './components/HomeScreen';
@@ -8,9 +8,18 @@ import { ProjectWorkspace } from './components/ProjectWorkspace';
 import { GrainOverlay } from './components/GrainOverlay';
 import { VideoExportWizard } from './components/VideoExportWizard';
 import { AccessPortal } from './components/AccessPortal';
+import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
 import { desktopService } from './services';
+import {
+  AUTH_ACTION_PATH,
+  AUTH_CONFIRM_PATH,
+  AUTH_RESET_PATH,
+  buildAppRedirect,
+  readAuthLocationState,
+  replaceBrowserPath,
+} from './lib/authRoutes';
 import {
   createBrowserSupabaseClient,
   fetchAuthBootstrap,
@@ -31,6 +40,89 @@ import './App.css';
 
 type AccessMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password' | 'invite';
 type AppSurface = 'studio' | 'team_console';
+
+function formatAuthRedirectError() {
+  const location = readAuthLocationState();
+  const message = location.errorDescription || location.error;
+  if (!message) {
+    return null;
+  }
+  if (message.toLowerCase().includes('expired') || message.toLowerCase().includes('invalid')) {
+    return 'This authentication link is invalid or has expired. Request a fresh email and use the newest link only.';
+  }
+  return message;
+}
+
+function mapEmailActionType(
+  action: string | null,
+): 'signup' | 'recovery' | 'invite' | 'email_change' | 'magiclink' | 'reauthentication' | 'unknown' {
+  if (action === 'signup') {
+    return 'signup';
+  }
+  if (action === 'email') {
+    return 'signup';
+  }
+  if (action === 'recovery') {
+    return 'recovery';
+  }
+  if (action === 'invite') {
+    return 'invite';
+  }
+  if (action === 'email_change') {
+    return 'email_change';
+  }
+  if (action === 'magiclink' || action === 'magic_link') {
+    return 'magiclink';
+  }
+  if (action === 'reauthentication') {
+    return 'reauthentication';
+  }
+  return 'unknown';
+}
+
+function isTrustedConfirmationUrl(confirmationUrl: string | null, supabaseUrl: string | null) {
+  if (!confirmationUrl || !supabaseUrl) {
+    return false;
+  }
+
+  try {
+    const candidate = new URL(confirmationUrl);
+    const expected = new URL(supabaseUrl);
+    return (
+      (candidate.protocol === 'https:' || candidate.protocol === 'http:') &&
+      candidate.origin === expected.origin &&
+      candidate.pathname.startsWith('/auth/v1/verify')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function buildAuthActionContinueUrl(
+  location: ReturnType<typeof readAuthLocationState>,
+  supabaseUrl: string | null,
+) {
+  if (location.tokenHash && location.type) {
+    return buildAppRedirect(AUTH_CONFIRM_PATH, {
+      token_hash: location.tokenHash,
+      type: location.type,
+      next: location.nextPath,
+    });
+  }
+
+  if (location.code) {
+    return buildAppRedirect(AUTH_CONFIRM_PATH, {
+      code: location.code,
+      next: location.nextPath,
+    });
+  }
+
+  if (isTrustedConfirmationUrl(location.confirmationUrl, supabaseUrl)) {
+    return location.confirmationUrl;
+  }
+
+  return null;
+}
 
 function readSurfaceFromLocation(): AppSurface {
   if (typeof window === 'undefined') {
@@ -212,16 +304,68 @@ function App() {
 
         const client = createBrowserSupabaseClient(config);
         setSupabaseClient(client);
+
+        const location = readAuthLocationState();
+        let resolvedStatusMessage = formatAuthRedirectError();
         const { data } = await client.auth.getSession();
+        let resolvedSession = data.session;
+
+        if (!resolvedSession && !resolvedStatusMessage && location.isConfirmPath) {
+          if (location.tokenHash && location.type) {
+            const { data: verificationData, error } = await client.auth.verifyOtp({
+              token_hash: location.tokenHash,
+              type: location.type as EmailOtpType,
+            });
+            if (error) {
+              resolvedStatusMessage = error.message;
+            } else {
+              resolvedSession = verificationData.session;
+            }
+          } else if (location.code) {
+            const { data: exchangeData, error } = await client.auth.exchangeCodeForSession(location.code);
+            if (error) {
+              resolvedStatusMessage = error.message;
+            } else {
+              resolvedSession = exchangeData.session;
+            }
+          } else {
+            resolvedStatusMessage = 'This authentication link is missing verification data. Request a fresh email.';
+          }
+        }
+
         if (cancelled) {
           return;
         }
-        setSession(data.session);
-        if (data.session?.user?.email) {
-          setEmail(data.session.user.email.trim().toLowerCase());
+
+        const recoveryFlow = location.type === 'recovery' || location.isResetPath;
+        setSession(resolvedSession);
+        if (resolvedSession?.user?.email) {
+          setEmail(resolvedSession.user.email.trim().toLowerCase());
         }
-        if (isPasswordRecoveryLocation()) {
+
+        if (recoveryFlow && resolvedSession) {
+          replaceBrowserPath(AUTH_RESET_PATH);
           setAccessMode('reset_password');
+        } else if (location.isConfirmPath && resolvedSession) {
+          replaceBrowserPath(location.nextPath);
+        } else if (location.isResetPath && !resolvedSession) {
+          resolvedStatusMessage = resolvedStatusMessage || 'This password reset session is no longer active. Request a fresh reset email.';
+          replaceBrowserPath('/');
+          setAccessMode('lookup');
+        } else if (location.isConfirmPath && resolvedStatusMessage) {
+          replaceBrowserPath('/');
+          setAccessMode('lookup');
+        } else if (isPasswordRecoveryLocation()) {
+          setAccessMode('reset_password');
+        }
+
+        if (resolvedStatusMessage) {
+          setStatusMessage(
+            resolvedStatusMessage.toLowerCase().includes('expired') ||
+              resolvedStatusMessage.toLowerCase().includes('invalid')
+              ? 'This authentication link is invalid or has expired. Request a fresh email and use the newest link only.'
+              : resolvedStatusMessage,
+          );
         }
 
         const listener = client.auth.onAuthStateChange((event, nextSession) => {
@@ -236,6 +380,7 @@ function App() {
             return;
           }
           if (isPasswordRecoveryEvent(event)) {
+            replaceBrowserPath(AUTH_RESET_PATH);
             setAccessMode('reset_password');
           }
         });
@@ -303,6 +448,7 @@ function App() {
   }, [authConfig?.authEnabled, session]);
 
   const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || 'info@morpheuswire.io';
+  const authLocation = readAuthLocationState();
   const protectionMessage = getAuthProtectionState(email).message;
 
   const moveToSurface = (nextSurface: AppSurface, replace = false) => {
@@ -409,7 +555,9 @@ function App() {
         email: normalized,
         password,
         options: {
-          emailRedirectTo: window.location.origin,
+          emailRedirectTo: buildAppRedirect(AUTH_ACTION_PATH, {
+            next: '/',
+          }),
         },
       });
       if (error) {
@@ -444,7 +592,9 @@ function App() {
     setStatusMessage(null);
     try {
       const { error } = await supabaseClient.auth.resetPasswordForEmail(normalized, {
-        redirectTo: window.location.origin,
+        redirectTo: buildAppRedirect(AUTH_ACTION_PATH, {
+          next: AUTH_RESET_PATH,
+        }),
       });
       if (error) {
         throw error;
@@ -494,6 +644,20 @@ function App() {
 
   if (session?.access_token && loadingBootstrap) {
     return <AccessLoadingScreen message="Verifying whitelist access and restoring your studio session." />;
+  }
+
+  const authActionContinueUrl = authLocation.isActionPath
+    ? buildAuthActionContinueUrl(authLocation, authConfig?.supabaseUrl || null)
+    : null;
+
+  if (authLocation.isActionPath) {
+    return (
+      <AuthActionPage
+        action={mapEmailActionType(authLocation.type)}
+        continueUrl={authActionContinueUrl}
+        supportEmail={supportEmail}
+      />
+    );
   }
 
   if (session?.access_token && bootstrap?.viewer.allowed && accessMode !== 'reset_password') {

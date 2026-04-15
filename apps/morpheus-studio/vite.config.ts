@@ -5,7 +5,7 @@ import { inspectAttr } from 'kimi-plugin-inspect-react'
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: './',
+  base: process.env.MORPHEUS_VITE_BASE ?? '/',
   plugins: [inspectAttr(), react()],
   resolve: {
     alias: {
