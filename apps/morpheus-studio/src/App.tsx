@@ -11,7 +11,7 @@ import { AccessPortal } from './components/AccessPortal';
 import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
-import { desktopService } from './services';
+import { desktopService, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
   AUTH_CONFIRM_PATH,
@@ -186,14 +186,17 @@ function StudioRuntime({
 
     async function reconcileDesktopState() {
       try {
-        const [backendState, desktopProjects] = await Promise.all([
+        const [backendState, projectPage] = await Promise.all([
           desktopService.getBackendState().catch(() => null),
-          desktopService.listProjects().catch(() => []),
+          desktopService
+            .listProjects()
+            .catch(() => ({ items: [], total: 0, limit: 20, offset: 0, nextOffset: null })),
         ]);
         if (cancelled) {
           return;
         }
 
+        const desktopProjects = projectPage.items;
         setProjects(desktopProjects);
 
         const activeProjectId = backendState?.currentProjectId || null;
@@ -265,6 +268,13 @@ function App() {
   const [authConfig, setAuthConfig] = useState<AuthRuntimeConfig | null>(null);
   const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+
+  // Forward every Supabase session change to the desktop bridge so list/create/
+  // select calls include the Authorization header expected by the user-scoped
+  // /bridge/projects endpoints on the backend.
+  useEffect(() => {
+    setBridgeAccessToken(session?.access_token ?? null);
+  }, [session]);
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);

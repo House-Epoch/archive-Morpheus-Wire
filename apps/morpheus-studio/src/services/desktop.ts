@@ -23,11 +23,24 @@ const bridgeBaseUrl = (() => {
   return origin.replace(/\/+$/, '');
 })();
 
+// Supplies the Supabase access token on every bridge call so the gateway can
+// resolve the current user. Set by App.tsx whenever the Supabase session
+// changes so that subsequent listProjects/selectProject/createProject requests
+// are authenticated and scoped to the owning user.
+let bridgeAccessToken: string | null = null;
+export function setBridgeAccessToken(token: string | null): void {
+  bridgeAccessToken = token && token.trim() ? token : null;
+}
+
 async function bridgeFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const authHeaders: Record<string, string> = bridgeAccessToken
+    ? { Authorization: `Bearer ${bridgeAccessToken}` }
+    : {};
   const response = await fetch(`${bridgeBaseUrl}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
+      ...authHeaders,
       ...(options.headers || {}),
     },
   });
@@ -79,11 +92,36 @@ export const desktopService = {
     return typeof window !== 'undefined';
   },
 
-  async listProjects(): Promise<Project[]> {
-    const projects = window.screenwire
-      ? await window.screenwire.listProjects()
-      : await bridgeFetch<DesktopProjectSummary[]>('/bridge/projects');
-    return projects.map(toProject);
+  async listProjects(options: { limit?: number; offset?: number } = {}): Promise<{
+    items: Project[];
+    total: number;
+    limit: number;
+    offset: number;
+    nextOffset: number | null;
+  }> {
+    // Electron bridge still returns a flat array (legacy IPC shape).
+    if (window.screenwire) {
+      const projects = await window.screenwire.listProjects();
+      const items = projects.map(toProject);
+      return { items, total: items.length, limit: items.length, offset: 0, nextOffset: null };
+    }
+    const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
+    const offset = Math.max(0, options.offset ?? 0);
+    const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) }).toString();
+    const payload = await bridgeFetch<{
+      items: DesktopProjectSummary[];
+      total: number;
+      limit: number;
+      offset: number;
+      nextOffset: number | null;
+    }>(`/bridge/projects?${qs}`);
+    return {
+      items: payload.items.map(toProject),
+      total: payload.total,
+      limit: payload.limit,
+      offset: payload.offset,
+      nextOffset: payload.nextOffset,
+    };
   },
 
   async createProject(payload: DesktopCreateProjectRequest): Promise<Project | null> {

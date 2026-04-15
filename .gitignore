@@ -33,3 +33,4 @@ prompt_composition_verifier_*.md
 
 # Test artifacts
 tests/projects/
+.claude/scheduled_tasks.lock

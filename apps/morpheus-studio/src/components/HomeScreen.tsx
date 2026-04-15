@@ -93,9 +93,9 @@ export function HomeScreen() {
         return;
       }
       try {
-        const desktopProjects = await desktopService.listProjects();
+        const page = await desktopService.listProjects();
         if (!cancelled) {
-          setDisplayProjects(desktopProjects);
+          setDisplayProjects(page.items);
         }
       } catch (error) {
         console.error('Failed to load desktop projects:', error);

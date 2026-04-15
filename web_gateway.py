@@ -170,6 +170,48 @@ def build_locked_viewer(email: str = "", locked_reason: str = "awaiting_whitelis
     }
 
 
+async def supabase_rest_write(
+    method: str,
+    table: str,
+    *,
+    body: dict[str, Any] | list[dict[str, Any]] | None = None,
+    params: dict[str, str] | None = None,
+    prefer: str = "return=representation",
+) -> list[dict[str, Any]]:
+    """Issue an authenticated Postgrest write (POST/PATCH/DELETE) to Supabase.
+
+    Uses the service-role key, so RLS is bypassed. The caller is responsible for
+    scoping queries (e.g. passing owner_user_id) to the correct user.
+    """
+    if not (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY):
+        raise HTTPException(status_code=503, detail="Supabase is not configured.")
+    url = f"{SUPABASE_URL}/rest/v1/{table}"
+    headers = {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+        "Content-Type": "application/json",
+        "Prefer": prefer,
+    }
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.request(
+            method.upper(),
+            url,
+            headers=headers,
+            params=params,
+            json=body,
+        )
+    if response.status_code >= 400:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Supabase {method} {table} failed: {response.text[:200]}",
+        )
+    try:
+        payload = response.json()
+    except Exception:
+        return []
+    return payload if isinstance(payload, list) else [payload]
+
+
 async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[str, Any]]:
     if not auth_enabled():
         return []
@@ -413,11 +455,16 @@ def project_cover_url(project_id: str, cover_path: Path) -> str | None:
     return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
 
 
-def build_project_summary(project_id: str) -> dict[str, Any]:
-    project_dir = PROJECTS_ROOT / project_id
+def build_project_summary_scoped(owner_user_id: str, project_id: str) -> dict[str, Any]:
+    """Per-user variant of build_project_summary. Resolves the project dir
+    under the owner's namespace and returns the same payload shape."""
+    project_dir = user_project_dir(owner_user_id, project_id)
     if not project_dir.exists() or not project_dir.is_dir():
         raise HTTPException(status_code=404, detail="Project not found.")
+    return _build_project_summary_from_dir(project_id, project_dir)
 
+
+def _build_project_summary_from_dir(project_id: str, project_dir: Path) -> dict[str, Any]:
     manifest = read_json_if_exists(project_dir / "project_manifest.json", {})
     onboarding = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
     cover_meta = read_json_if_exists(project_dir / "reports" / "project_cover_meta.json", {})
@@ -438,7 +485,6 @@ def build_project_summary(project_id: str) -> dict[str, Any]:
         or created_at
     )
     cover_path = project_dir / "reports" / "project_cover.png"
-
     return {
         "id": project_id,
         "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
@@ -453,6 +499,13 @@ def build_project_summary(project_id: str) -> dict[str, Any]:
         "coverImageUrl": project_cover_url(project_id, cover_path),
         "coverSummary": cover_meta.get("summary") if isinstance(cover_meta.get("summary"), str) else None,
     }
+
+
+def build_project_summary(project_id: str) -> dict[str, Any]:
+    project_dir = PROJECTS_ROOT / project_id
+    if not project_dir.exists() or not project_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Project not found.")
+    return _build_project_summary_from_dir(project_id, project_dir)
 
 
 def list_projects() -> list[dict[str, Any]]:
@@ -472,13 +525,170 @@ def list_projects() -> list[dict[str, Any]]:
     return projects
 
 
-def resolve_project_dir(project_id: str) -> Path:
+def user_project_dir(owner_user_id: str, project_id: str) -> Path:
+    """Resolve the on-disk project directory under the owner's namespace.
+
+    Layout: PROJECTS_ROOT / {owner_user_id} / {project_id} / ...
+    Rejects any traversal that escapes the owner's namespace.
+    """
+    if not owner_user_id:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    owner_root = (PROJECTS_ROOT / owner_user_id).resolve()
+    if not str(owner_root).startswith(str(PROJECTS_ROOT.resolve())):
+        raise HTTPException(status_code=403, detail="Owner path escapes the project root.")
+    project_dir = (owner_root / project_id).resolve()
+    if not str(project_dir).startswith(str(owner_root)):
+        raise HTTPException(status_code=403, detail="Project path escapes the owner root.")
+    return project_dir
+
+
+def resolve_project_dir(project_id: str, owner_user_id: str | None = None) -> Path:
+    """Existing filesystem accessor — now user-scoped when owner_user_id is provided.
+
+    Preserves the legacy flat layout as a fallback so artifacts produced before
+    the user-scoping migration remain readable by background tooling. New reads
+    should always pass owner_user_id.
+    """
+    if owner_user_id:
+        project_dir = user_project_dir(owner_user_id, project_id)
+        if project_dir.exists() and project_dir.is_dir():
+            return project_dir
     project_dir = (PROJECTS_ROOT / project_id).resolve()
     if not str(project_dir).startswith(str(PROJECTS_ROOT.resolve())):
         raise HTTPException(status_code=403, detail="Project path escapes the project root.")
     if not project_dir.exists() or not project_dir.is_dir():
         raise HTTPException(status_code=404, detail="Project not found.")
     return project_dir
+
+
+# ---------------------------------------------------------------------------
+# public.user_projects helpers — ownership index for per-user workspace projects.
+# ---------------------------------------------------------------------------
+
+
+async def fetch_user_projects_rows(owner_user_id: str) -> list[dict[str, Any]]:
+    if not owner_user_id:
+        return []
+    return await supabase_rest_select(
+        "user_projects",
+        {
+            "select": "id,owner_user_id,owner_email,name,description,status,progress,concept,manifest_summary,cover_image_url,created_at,updated_at,last_opened_at",
+            "owner_user_id": f"eq.{owner_user_id}",
+            "order": "updated_at.desc",
+        },
+    )
+
+
+async def fetch_user_project_row(owner_user_id: str, project_id: str) -> dict[str, Any] | None:
+    if not (owner_user_id and project_id):
+        return None
+    rows = await supabase_rest_select(
+        "user_projects",
+        {
+            "select": "id,owner_user_id,owner_email,name,description,status,progress,concept,manifest_summary,cover_image_url,created_at,updated_at,last_opened_at",
+            "owner_user_id": f"eq.{owner_user_id}",
+            "id": f"eq.{project_id}",
+            "limit": "1",
+        },
+    )
+    return rows[0] if rows else None
+
+
+async def upsert_user_project_row(
+    owner_user_id: str,
+    owner_email: str,
+    project_id: str,
+    *,
+    name: str,
+    description: str = "",
+    status: str = "onboarding",
+    progress: int = 0,
+    concept: dict[str, Any] | None = None,
+    manifest_summary: dict[str, Any] | None = None,
+    cover_image_url: str | None = None,
+) -> dict[str, Any]:
+    body = {
+        "id": project_id,
+        "owner_user_id": owner_user_id,
+        "owner_email": owner_email,
+        "name": name,
+        "description": description,
+        "status": status,
+        "progress": progress,
+        "concept": concept or {},
+        "manifest_summary": manifest_summary or {},
+        "cover_image_url": cover_image_url,
+    }
+    # on_conflict=id upserts by primary key, keeping row stable across saves.
+    rows = await supabase_rest_write(
+        "POST",
+        "user_projects",
+        body=body,
+        params={"on_conflict": "id"},
+        prefer="resolution=merge-duplicates,return=representation",
+    )
+    return rows[0] if rows else body
+
+
+async def touch_user_project_row(
+    owner_user_id: str,
+    project_id: str,
+    *,
+    status: str | None = None,
+    progress: int | None = None,
+    cover_image_url: str | None = None,
+    manifest_summary: dict[str, Any] | None = None,
+    mark_opened: bool = False,
+) -> None:
+    patch: dict[str, Any] = {}
+    if status is not None:
+        patch["status"] = status
+    if progress is not None:
+        patch["progress"] = progress
+    if cover_image_url is not None:
+        patch["cover_image_url"] = cover_image_url
+    if manifest_summary is not None:
+        patch["manifest_summary"] = manifest_summary
+    if mark_opened:
+        patch["last_opened_at"] = datetime.now(timezone.utc).isoformat()
+    if not patch:
+        return
+    await supabase_rest_write(
+        "PATCH",
+        "user_projects",
+        body=patch,
+        params={
+            "id": f"eq.{project_id}",
+            "owner_user_id": f"eq.{owner_user_id}",
+        },
+    )
+
+
+async def delete_user_project_row(owner_user_id: str, project_id: str) -> None:
+    await supabase_rest_write(
+        "DELETE",
+        "user_projects",
+        params={
+            "id": f"eq.{project_id}",
+            "owner_user_id": f"eq.{owner_user_id}",
+        },
+    )
+
+
+async def require_authenticated_user(request: Request) -> dict[str, Any]:
+    """FastAPI dependency: resolves the Supabase user from the bearer token.
+
+    Raises 401 when auth is configured but the caller is anonymous. In local
+    dev (SUPABASE_URL unset), falls back to a synthetic user so /bridge/*
+    still works without Supabase.
+    """
+    if not auth_enabled():
+        return {"id": "local-dev", "email": "dev@local"}
+    token = bearer_token_from_request(request)
+    user = await fetch_supabase_user(token)
+    if not user or not user.get("id"):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    return user
 
 
 def allocate_port() -> int:
@@ -559,9 +769,17 @@ class RuntimeManager:
         self.current_project_id = None
         self.current_port = None
 
-    async def ensure_backend(self, project_id: str) -> int:
+    async def ensure_backend(
+        self,
+        project_id: str,
+        *,
+        project_root: Path | None = None,
+    ) -> int:
         async with self.lock:
-            project_dir = resolve_project_dir(project_id)
+            # project_root is the per-user path resolved by the caller (select
+            # endpoint). When omitted, fall back to the legacy resolver for
+            # internal callers that don't yet know the owner.
+            project_dir = project_root or resolve_project_dir(project_id)
 
             if (
                 self.process is not None
@@ -724,8 +942,76 @@ async def health() -> dict[str, Any]:
 
 
 @app.get("/bridge/projects")
-async def bridge_list_projects() -> list[dict[str, Any]]:
-    return list_projects()
+async def bridge_list_projects(
+    request: Request,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """List only the authenticated user's projects, paginated.
+
+    Source of truth is the public.user_projects Postgres table (survives
+    redeploys and supports horizontal scale). Filesystem under
+    PROJECTS_ROOT/{owner_user_id}/{project_id} provides the live summary
+    (status, progress) when it exists; falls back to the persisted
+    manifest_summary when the Railway Volume hasn't synced yet.
+
+    Response: { items: [...], total, limit, offset, nextOffset } — the
+    frontend paginates via offset/limit and gets a reliable next pointer
+    without having to count items client-side.
+    """
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    limit = max(1, min(int(limit), 100))
+    offset = max(0, int(offset))
+
+    all_rows = await fetch_user_projects_rows(owner_user_id)
+    total = len(all_rows)
+    page_rows = all_rows[offset : offset + limit]
+
+    summaries: list[dict[str, Any]] = []
+    for row in page_rows:
+        project_id = str(row.get("id") or "")
+        if not project_id:
+            continue
+        project_dir = user_project_dir(owner_user_id, project_id)
+        if project_dir.exists() and project_dir.is_dir():
+            try:
+                summary = build_project_summary_scoped(owner_user_id, project_id)
+            except HTTPException:
+                summary = _summary_from_row(row)
+        else:
+            summary = _summary_from_row(row)
+        summaries.append(summary)
+
+    next_offset = offset + limit if offset + limit < total else None
+    return {
+        "items": summaries,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "nextOffset": next_offset,
+    }
+
+
+def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Synthesize a project summary from the Postgres row when the on-disk
+    artifacts aren't present on this replica (e.g. cold start, different
+    Railway instance, pre-volume migration)."""
+    summary = row.get("manifest_summary") or {}
+    return {
+        "id": row.get("id"),
+        "name": row.get("name") or row.get("id"),
+        "description": row.get("description") or "",
+        "status": row.get("status") or "onboarding",
+        "createdAt": row.get("created_at"),
+        "updatedAt": row.get("updated_at"),
+        "creativityLevel": (row.get("concept") or {}).get("creativeFreedom") or "balanced",
+        "generationMode": "assisted",
+        "progress": int(row.get("progress") or 0),
+        "projectDir": None,
+        "coverImageUrl": row.get("cover_image_url"),
+        "coverSummary": (summary or {}).get("coverSummary"),
+    }
 
 
 @app.get("/bridge/backend-state")
@@ -754,11 +1040,29 @@ async def bridge_return_to_projects(request: Request) -> dict[str, Any]:
 
 
 @app.post("/bridge/projects")
-async def bridge_create_project(payload: BridgeCreateProjectRequest) -> dict[str, Any]:
+async def bridge_create_project(
+    payload: BridgeCreateProjectRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Create a project owned by the authenticated user.
+
+    On-disk artifacts go under PROJECTS_ROOT/{owner_user_id}/{project_id}/,
+    and a public.user_projects row is upserted so the project appears in the
+    owner's listing from any replica.
+    """
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    owner_email = str(user.get("email") or "")
+
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Project name is required.")
 
-    project_id = slugify_project_id(payload.name)
+    # Uniquify ids per-user so two users can both have "Balloon Kitten" without
+    # colliding on disk or in Postgres (PK is the slug).
+    project_id = f"{slugify_project_id(payload.name)}_{int(datetime.now(timezone.utc).timestamp() * 1000)}"
+    owner_root = (PROJECTS_ROOT / owner_user_id).resolve()
+    owner_root.mkdir(parents=True, exist_ok=True)
+
     args = [
         sys.executable,
         str(CREATE_PROJECT_SCRIPT),
@@ -782,7 +1086,10 @@ async def bridge_create_project(payload: BridgeCreateProjectRequest) -> dict[str
         env={
             **os.environ,
             "SCREENWIRE_APP_ROOT": str(APP_DIR),
-            "SCREENWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
+            # Point create_project.py at the per-user namespace so artifacts
+            # land under PROJECTS_ROOT/{owner_user_id}/{project_id}/ from the
+            # start — no migration of a legacy flat layout required.
+            "SCREENWIRE_PROJECTS_ROOT": str(owner_root),
             "SCREENWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
             "PYTHONPATH": os.pathsep.join(value for value in [str(APP_DIR), os.environ.get("PYTHONPATH", "")] if value),
         },
@@ -794,22 +1101,65 @@ async def bridge_create_project(payload: BridgeCreateProjectRequest) -> dict[str
         detail = stderr.decode("utf-8", errors="ignore").strip() or stdout.decode("utf-8", errors="ignore").strip()
         raise HTTPException(status_code=500, detail=detail or "Project creation failed.")
 
-    project_dir = PROJECTS_ROOT / project_id
+    project_dir = user_project_dir(owner_user_id, project_id)
     if payload.description.strip():
         update_onboarding_description(project_dir, payload.description)
 
-    return build_project_summary(project_id)
+    summary = build_project_summary_scoped(owner_user_id, project_id)
+    await upsert_user_project_row(
+        owner_user_id,
+        owner_email,
+        project_id,
+        name=summary["name"],
+        description=summary["description"],
+        status=summary["status"],
+        progress=int(summary["progress"] or 0),
+        concept=read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {}),
+        manifest_summary={"coverSummary": summary.get("coverSummary")},
+        cover_image_url=summary.get("coverImageUrl"),
+    )
+    return summary
 
 
 @app.post("/bridge/projects/{project_id}/select")
 async def bridge_select_project(project_id: str, request: Request) -> dict[str, Any]:
-    project_dir = resolve_project_dir(project_id)
-    await runtime_manager.ensure_backend(project_id)
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    # Ownership check: the project must belong to this user in Postgres. That
+    # stops user A from selecting user B's project by guessing the id, even
+    # though RuntimeManager would happily spawn it.
+    row = await fetch_user_project_row(owner_user_id, project_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    project_dir = user_project_dir(owner_user_id, project_id)
+    if not project_dir.exists():
+        # Postgres has the row but this replica's Volume is cold. Create a
+        # stub so the UI can open the workspace; the follow-up Storage-mirror
+        # PR will rehydrate artifacts from Supabase Storage here.
+        project_dir.mkdir(parents=True, exist_ok=True)
+    await runtime_manager.ensure_backend(project_id, project_root=project_dir)
+    await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
     return {
         "projectId": project_id,
         "projectDir": str(project_dir),
         "apiBaseUrl": f"{str(request.base_url).rstrip('/')}/runtime/{project_id}",
     }
+
+
+@app.delete("/bridge/projects/{project_id}")
+async def bridge_delete_project(project_id: str, request: Request) -> dict[str, Any]:
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    row = await fetch_user_project_row(owner_user_id, project_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Project not found.")
+    project_dir = user_project_dir(owner_user_id, project_id)
+    if project_dir.exists() and project_dir.is_dir():
+        import shutil
+
+        shutil.rmtree(project_dir, ignore_errors=True)
+    await delete_user_project_row(owner_user_id, project_id)
+    return {"deleted": project_id}
 
 
 @app.get("/bridge/projects/{project_id}/cover")
