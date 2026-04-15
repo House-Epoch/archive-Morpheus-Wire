@@ -2278,6 +2278,12 @@ async def _spawn_pipeline_phase_job(
             child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
             sw_port = os.getenv("SW_PORT", "8000")
             child_env.setdefault("SW_SERVER_URL", f"http://127.0.0.1:{sw_port}")
+            # After per-user scoping, PROJECT_DIR is PROJECTS_ROOT/{owner}/{id}.
+            # run_pipeline.py resolves PROJECTS_DIR/{args.project}, so we have
+            # to point SCREENWIRE_PROJECTS_ROOT at the owner directory (the
+            # parent of PROJECT_DIR), not the global /data/projects root.
+            # Otherwise the pipeline hits "Project not found" and exits rc=1.
+            child_env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=str(APP_DIR),
