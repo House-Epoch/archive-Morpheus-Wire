@@ -73,8 +73,9 @@ def main():
         body["seed"] = args.seed
 
     try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
         resp = httpx.post(
-            "http://localhost:8000/internal/generate-frame",
+            f"{server_url}/internal/generate-frame",
             json=body,
             timeout=httpx.Timeout(900.0, connect=30.0),
         )

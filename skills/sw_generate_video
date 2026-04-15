@@ -45,8 +45,9 @@ def main():
         body["image_path"] = resolve(args.image)
 
     try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
         resp = httpx.post(
-            "http://localhost:8000/internal/generate-video",
+            f"{server_url}/internal/generate-video",
             json=body,
             timeout=HTTP_TIMEOUT_S,
         )

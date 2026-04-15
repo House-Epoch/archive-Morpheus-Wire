@@ -52,7 +52,8 @@ def main():
         body["seed"] = args.seed
 
     try:
-        resp = httpx.post("http://localhost:8000/internal/edit-image", json=body, timeout=180)
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+        resp = httpx.post(f"{server_url}/internal/edit-image", json=body, timeout=180)
         if resp.status_code == 502:
             _handle_prediction_failure(resp, args.prompt, out_abs, input_abs)
             return

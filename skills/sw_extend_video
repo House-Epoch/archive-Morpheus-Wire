@@ -45,8 +45,9 @@ def main():
     }
 
     try:
+        server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
         resp = httpx.post(
-            "http://localhost:8000/internal/extend-video",
+            f"{server_url}/internal/extend-video",
             json=body,
             timeout=HTTP_TIMEOUT_S,
         )

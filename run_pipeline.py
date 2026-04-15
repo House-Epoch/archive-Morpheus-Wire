@@ -125,7 +125,7 @@ PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects"))
 PROJECT_DIR: Path | None = None  # Set in main() via --project
 PROMPTS_DIR = APP_DIR / "agent_prompts"
 SKILLS_DIR = APP_DIR / "skills"
-SERVER_URL = "http://localhost:8000"
+SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
 SERVER_SCRIPT = APP_DIR / "server.py"
 
 PHASE_TIMEOUT = None       # No timeout — agents run until complete

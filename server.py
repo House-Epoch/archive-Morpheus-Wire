@@ -2140,8 +2140,14 @@ async def _spawn_pipeline_phase_job(
             # otherwise try to bootstrap. Tell run_pipeline.py to skip the
             # localhost:8000 boot/wait dance — on Railway the gateway owns that
             # port, and even on dev we don't want two uvicorns for one project.
+            # Also point skills (sw_fresh_generation, sw_generate_frame, etc.)
+            # at THIS server via SW_SERVER_URL, so /internal/* image + video
+            # endpoints resolve to the right uvicorn instead of the hardcoded
+            # localhost:8000 fallback (which is the gateway on Railway).
             child_env = dict(os.environ)
             child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
+            sw_port = os.getenv("SW_PORT", "8000")
+            child_env.setdefault("SW_SERVER_URL", f"http://127.0.0.1:{sw_port}")
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=str(APP_DIR),
