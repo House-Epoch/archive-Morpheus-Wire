@@ -75,6 +75,11 @@
   font-size: 1rem;
 }
 
+.access-body-strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
 .access-bullets {
   display: grid;
   gap: 10px;
@@ -319,6 +324,14 @@
 .access-security-note span {
   color: var(--text-secondary);
   font-size: 0.9rem;
+}
+
+.access-security-note a {
+  color: var(--accent-strong);
+}
+
+.access-security-note a:hover {
+  color: var(--text-primary);
 }
 
 .nav-console-btn {
@@ -664,6 +677,24 @@
 
   .team-console-main {
     padding: 20px;
+  }
+}
+
+@media (min-width: 981px) {
+  .access-grid,
+  .invitation-layout {
+    padding-left: 64px;
+    padding-right: 64px;
+  }
+
+  .navigation {
+    left: 64px;
+    right: 64px;
+  }
+
+  .home-screen {
+    padding-left: 64px;
+    padding-right: 64px;
   }
 }
 

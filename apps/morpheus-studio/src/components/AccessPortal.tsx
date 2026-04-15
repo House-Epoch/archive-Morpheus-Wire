@@ -38,6 +38,7 @@ export function AccessPortal({
   onForgotPassword,
   onResetPassword,
 }: AccessPortalProps) {
+  const landingContactEmail = 'info@houseepoch.com';
   const [credentialTab, setCredentialTab] = useState<CredentialTab>('sign_in');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -57,7 +58,7 @@ export function AccessPortal({
     if (mode === 'credentials') {
       return credentialTab === 'sign_up' ? 'Create approved account' : 'Sign in';
     }
-    return 'Enter your work email';
+    return 'Enter Email to login in or register.';
   }, [credentialTab, mode]);
 
   const copy = useMemo(() => {
@@ -82,17 +83,16 @@ export function AccessPortal({
       </div>
       <div className="access-grid">
         <div className="access-copy">
-          <p className="access-eyebrow">Whitelist access</p>
-          <h1 className="access-title">Morpheus Wire now uses controlled email authentication.</h1>
+          <p className="access-eyebrow">Invite Only:</p>
+          <h1 className="access-title">Natural Language Production Suite.</h1>
           <p className="access-body">
-            Approved operators move through a normal email and password flow. Unregistered visitors still
-            route into the invite-only walkthrough, and protected console tools stay permission-gated.
+            Longform Video Generation with natural language.
           </p>
-          <div className="access-bullets">
-            <div className="access-bullet">Whitelist check before account entry</div>
-            <div className="access-bullet">Email + password sign-in with forgot password</div>
-            <div className="access-bullet">Account protection guardrails and invite-only fallback</div>
-          </div>
+          <p className="access-body">
+            To stay up to date with roadmap and developer note releases subscribe to our newsletter and be
+            the first to know.
+          </p>
+          <p className="access-body access-body-strong">Apply to be a Beta Tester.</p>
         </div>
 
         <div className="access-card glass-panel">
@@ -273,15 +273,14 @@ export function AccessPortal({
           ) : null}
 
           <div className="access-security-note">
-            <strong>Security posture</strong>
+            <strong>Want to learn more? Contact us.</strong>
             <span>
-              Passwords must be stronger, failed sign-in attempts temporarily lock the form, and support routes
-              through {supportEmail}.
+              <a href={`mailto:${landingContactEmail}`}>{landingContactEmail}</a>
             </span>
           </div>
 
           <p className="access-meta">
-            Invite requests and support are routed through {supportEmail}.
+            Approved members continue into sign in or account creation after the whitelist check clears.
           </p>
           {protectionMessage && protectionMessage !== statusMessage ? (
             <p className="access-status-message">{protectionMessage}</p>
