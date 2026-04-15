@@ -391,6 +391,16 @@ def start_server(dry_run: bool) -> None:
     """Start the FastAPI server as a background subprocess unless already up."""
     global _server_proc, _server_log_fh
 
+    # When run_pipeline.py is spawned by an outer server (Railway web_gateway
+    # → per-project server.py → this subprocess), that outer server is already
+    # the source of truth for /health. Trying to bind another uvicorn on
+    # localhost:8000 there either races with the gateway or blocks for the
+    # health timeout and then respawns. Skip the bootstrap entirely when the
+    # host environment signals that a server is already available.
+    if os.getenv("SCREENWIRE_SKIP_SERVER_BOOT", "").strip().lower() in {"1", "true", "yes"}:
+        log_ok("Skipping server bootstrap (SCREENWIRE_SKIP_SERVER_BOOT set — running inside managed server)")
+        return
+
     if _server_already_running():
         log_ok("Server already running on port 8000 -- skipping start")
         return
@@ -436,6 +446,10 @@ def wait_for_server(dry_run: bool) -> None:
     """Poll /health until the server responds or times out."""
     if dry_run:
         log("[DRY-RUN] Would poll /health until ready", YELLOW)
+        return
+
+    if os.getenv("SCREENWIRE_SKIP_SERVER_BOOT", "").strip().lower() in {"1", "true", "yes"}:
+        # Matches the skip in start_server(): there is nothing to wait for.
         return
 
     import urllib.request

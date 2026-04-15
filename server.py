@@ -2136,12 +2136,18 @@ async def _spawn_pipeline_phase_job(
                 f"UIJob[{job_name}/spawn]",
                 f"target_phase={target_phase} cmd={' '.join(cmd)} cwd={APP_DIR}",
             )
+            # This server process IS the per-project server the pipeline would
+            # otherwise try to bootstrap. Tell run_pipeline.py to skip the
+            # localhost:8000 boot/wait dance — on Railway the gateway owns that
+            # port, and even on dev we don't want two uvicorns for one project.
+            child_env = dict(os.environ)
+            child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=str(APP_DIR),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                env=dict(os.environ),
+                env=child_env,
             )
             job["process"] = proc
             job["pid"] = proc.pid
