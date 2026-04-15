@@ -10,12 +10,17 @@ FROM python:3.11-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    SCREENWIRE_WEB_DIST_DIR=/app/apps/morpheus-studio/dist \
+    SCREENWIRE_PROJECTS_ROOT=/data/projects \
+    SCREENWIRE_LOG_DIR=/data/logs \
+    SCREENWIRE_SERVICE_ROLE=web \
     PORT=8000
 
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg curl git \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt ./
@@ -24,6 +29,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
 
+RUN chmod +x /app/bin/start-service.sh
+
 EXPOSE 8000
 
-CMD ["python", "web_gateway.py"]
+CMD ["/app/bin/start-service.sh"]

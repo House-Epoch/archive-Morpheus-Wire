@@ -3,17 +3,17 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Supabase-backed Morpheuse Wire project directory with whitelist access control.",
-  "main": "server/index.mjs",
+  "description": "Morpheus Wire web gateway with ScreenWire orchestration, Supabase auth, and async pipeline workers.",
+  "main": "web_gateway.py",
   "scripts": {
-    "dev": "concurrently -k \"npm:dev:server\" \"npm:dev:web\"",
-    "dev:server": "node --watch server/index.mjs",
+    "dev": "concurrently -k \"npm:dev:gateway\" \"npm:dev:web\"",
+    "dev:gateway": "python web_gateway.py",
     "dev:web": "vite",
     "build": "vite build",
-    "start": "node server/entrypoint.mjs",
-    "start:web": "node server/index.mjs",
-    "start:worker": "node server/worker.mjs",
-    "worker:once": "node server/worker.mjs --once",
+    "start": "python web_gateway.py",
+    "start:web": "python web_gateway.py",
+    "start:worker": "python workers/supabase_pipeline_worker.py",
+    "worker:once": "python workers/supabase_pipeline_worker.py --once",
     "check": "npm run build"
   },
   "engines": {
@@ -23,8 +23,8 @@
     "supabase",
     "railway",
     "react",
-    "whitelist",
-    "admin-console"
+    "screenwire",
+    "worker"
   ],
   "author": "House Epoch",
   "license": "MIT",

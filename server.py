@@ -7,8 +7,10 @@ agent process management, and Layer 1 programmatic gateways.
 import asyncio
 import atexit
 import base64
+import contextvars
 import hashlib
 import json
+import logging
 import math
 import mimetypes
 import os
@@ -17,6 +19,7 @@ import shutil
 import signal
 import sys
 import time
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,7 +29,8 @@ from dotenv import load_dotenv
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
 from tenacity import (
@@ -42,6 +46,7 @@ from watchdog.observers import Observer
 from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from llm.xai_client import SyncXAIClient
+from runtime_logging import configure_logging, log_event
 from telemetry import activate_run_context, current_phase, current_run_id, emit_event
 from workspace_api import (
     append_ui_event,
@@ -73,6 +78,10 @@ from workspace_api import (
     save_workspace_state,
     write_ui_phase_report,
 )
+from supabase_persistence import (
+    get_supabase_persistence,
+    should_persist_rel_path,
+)
 
 from handlers import (
     get_handler,
@@ -95,25 +104,91 @@ from handlers import (
 APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR / ".env")
 
-_project_dir_env = os.getenv("PROJECT_DIR")
-if not _project_dir_env:
-    print("ERROR: PROJECT_DIR environment variable is required. "
-          "Set it to the project directory path, or let run_pipeline.py pass it.")
-    sys.exit(1)
-PROJECT_DIR = Path(_project_dir_env)
+LOGGER = configure_logging("screenwire-web")
 
-# The gateway sets SCREENWIRE_OWNER_USER_ID when it spawns this per-project
-# backend so we know which auth.uid() to stamp on Storage uploads. As a fallback
-# (local dev, legacy flat layout) derive from the directory one level above
-# PROJECT_DIR — that matches the PROJECTS_ROOT/{owner_user_id}/{project_id}/
-# layout produced by the user-scoped create endpoint.
-OWNER_USER_ID = os.getenv("SCREENWIRE_OWNER_USER_ID") or PROJECT_DIR.parent.name
-if OWNER_USER_ID in {"projects", ""}:
-    OWNER_USER_ID = ""  # legacy flat layout — media mirror is disabled
+_project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()
+SINGLE_PROJECT_DIR = Path(_project_dir_env).resolve() if _project_dir_env else None
+PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT") or (APP_DIR / "projects")).resolve()
+DEFAULT_PROJECT_ID = str(os.getenv("SCREENWIRE_DEFAULT_PROJECT_ID") or "").strip()
+HOSTED_MODE = SINGLE_PROJECT_DIR is None
+WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / "morpheus-studio" / "dist")).resolve()
+
+_request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
+_project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
+
+
+def _sanitize_project_id(project_id: str) -> str:
+    normalized = str(project_id or "").strip()
+    if not normalized or not re.fullmatch(r"[A-Za-z0-9._-]+", normalized):
+        raise HTTPException(status_code=400, detail="Invalid project id")
+    return normalized
+
+
+def _iter_local_project_dirs() -> list[Path]:
+    if SINGLE_PROJECT_DIR is not None:
+        return [SINGLE_PROJECT_DIR]
+    if not PROJECTS_ROOT.exists():
+        return []
+    return sorted(
+        [path for path in PROJECTS_ROOT.iterdir() if path.is_dir() and path.name != "_template"],
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+
+
+def _default_project_dir() -> Path | None:
+    if SINGLE_PROJECT_DIR is not None:
+        return SINGLE_PROJECT_DIR
+    if DEFAULT_PROJECT_ID:
+        return PROJECTS_ROOT / _sanitize_project_id(DEFAULT_PROJECT_ID)
+    local_projects = _iter_local_project_dirs()
+    return local_projects[0] if local_projects else None
+
+
+def _current_project_dir() -> Path:
+    project_dir = _project_dir_var.get() or _default_project_dir()
+    if project_dir is None:
+        raise HTTPException(status_code=503, detail="No active project is available for this backend session")
+    return project_dir.resolve()
+
+
+def _current_project_id() -> str:
+    return _current_project_dir().name
+
+
+def _set_project_context(project_dir: Path) -> contextvars.Token[Path | None]:
+    return _project_dir_var.set(project_dir.resolve())
+
+
+class _ProjectDirProxy:
+    def _path(self) -> Path:
+        return _current_project_dir()
+
+    def __fspath__(self) -> str:
+        return os.fspath(self._path())
+
+    def __str__(self) -> str:
+        return str(self._path())
+
+    def __repr__(self) -> str:
+        return repr(self._path())
+
+    def __truediv__(self, other: Any) -> Path:
+        return self._path() / other
+
+    def __rtruediv__(self, other: Any) -> Path:
+        return Path(other) / self._path()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._path(), name)
+
+
+PROJECT_DIR = _ProjectDirProxy()
 
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
 ENABLE_MANIFEST_QUEUE = os.getenv("SCREENWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
+SCREENWIRE_EXECUTION_MODE = str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "local").strip().lower()
 THUMBNAIL_CACHE_DIR = ".cache/thumbnails"
 THUMBNAIL_SUPPORTED_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
 THUMBNAIL_FORMAT_MAP = {
@@ -124,121 +199,75 @@ THUMBNAIL_FORMAT_MAP = {
 }
 
 
-def log(module: str, message: str) -> None:
-    # Flush immediately so Railway captures every line in real time instead of
-    # buffering them until the process exits. Without flush=True, long-running
-    # subprocess output can sit in Python's stdout buffer and never reach the
-    # Railway log viewer.
-    print(f"[{datetime.now().isoformat()}] [{module}] {message}", flush=True)
+def _parse_allowed_origins() -> list[str]:
+    raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+    if raw:
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    return [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+    ]
 
 
-# ---------------------------------------------------------------------------
-# Supabase Storage mirror — upload media artifacts as they land and cache the
-# resulting signed CDN URLs so _project_file_url() can return them instead of
-# the Railway-origin proxy path. Browsers get the same <img src=...> but the
-# bytes now stream from the Supabase CDN.
-#
-# Cache entry: {rel_path: {"signedUrl": str, "expiresAt": float_epoch_seconds,
-#                          "objectKey": str}}
-# Entries are refreshed on read if within SIGNED_URL_REFRESH_MARGIN of expiry.
-# ---------------------------------------------------------------------------
-
-import media_mirror as _media_mirror
-
-_SIGNED_URL_CACHE: dict[str, dict[str, Any]] = {}
-_SIGNED_URL_TTL_SECONDS = 60 * 60  # 1 hour
-_SIGNED_URL_REFRESH_MARGIN = 10 * 60  # refresh if <10 minutes remain
+ALLOWED_ORIGINS = _parse_allowed_origins()
+ALLOW_CREDENTIALS = "*" not in ALLOWED_ORIGINS
 
 
-def _cdn_signed_url(rel_path: str) -> str | None:
-    entry = _SIGNED_URL_CACHE.get(rel_path)
-    if not entry:
-        return None
-    expires_at = entry.get("expiresAt", 0)
-    time_left = expires_at - time.time()
-    if time_left > _SIGNED_URL_REFRESH_MARGIN:
-        return entry.get("signedUrl")
-    # Near-expiry or expired — schedule a background refresh so the next WS
-    # tick carries a fresh URL.
-    if server_loop is not None:
-        try:
-            server_loop.call_soon_threadsafe(
-                lambda: asyncio.create_task(_refresh_signed_url(rel_path, entry.get("objectKey") or ""))
-            )
-        except RuntimeError:
-            pass
-    # Audit P1 fix: if the cached URL has ACTUALLY expired, fall back to the
-    # origin proxy immediately. Returning a dead URL here gave browsers a
-    # broken <img src> while the refresh was still running.
-    if time_left <= 0:
-        return None
-    return entry.get("signedUrl")
+def log(module: str, message: str, **fields: Any) -> None:
+    logger = logging.getLogger(module)
+    request_id = fields.pop("request_id", None) or _request_id_var.get()
+    project_id = fields.pop("project_id", None) or (_project_dir_var.get().name if _project_dir_var.get() else None)
+    log_event(
+        logger,
+        logging.INFO,
+        module,
+        message=message,
+        request_id=request_id,
+        project_id=project_id,
+        **fields,
+    )
 
 
-async def _refresh_signed_url(rel_path: str, object_key: str) -> None:
-    if not object_key or not _media_mirror.is_available():
-        return
-    try:
-        result = await _media_mirror.create_signed_url(object_key, ttl_seconds=_SIGNED_URL_TTL_SECONDS)
-    except Exception as exc:  # pragma: no cover - network best-effort
-        log("MediaMirror", f"refresh signed url failed for {rel_path}: {exc}")
-        return
-    _SIGNED_URL_CACHE[rel_path] = {
-        "signedUrl": result["signedUrl"],
-        "objectKey": object_key,
-        "expiresAt": time.time() + _SIGNED_URL_TTL_SECONDS,
-    }
-    _bump_asset_revision_for_cdn_url(rel_path)
+async def _ensure_project_dir_async(project_id: str) -> Path:
+    normalized = _sanitize_project_id(project_id)
+    if SINGLE_PROJECT_DIR is not None:
+        if normalized != SINGLE_PROJECT_DIR.name:
+            raise HTTPException(status_code=404, detail=f"Project '{normalized}' is not active in this backend session")
+        return SINGLE_PROJECT_DIR
+
+    project_dir = (PROJECTS_ROOT / normalized).resolve()
+    if project_dir.exists():
+        return project_dir
+
+    persistence = get_supabase_persistence(http_client)
+    if persistence is not None:
+        row = await persistence.fetch_project(normalized)
+        if row is not None:
+            hydrated = await persistence.hydrate_project_tree(normalized, PROJECTS_ROOT)
+            log("ProjectResolver", "Hydrated project from Supabase storage", project_id=normalized, path=str(hydrated))
+            return hydrated.resolve()
+
+    raise HTTPException(status_code=404, detail=f"Project '{normalized}' was not found")
 
 
-def _bump_asset_revision_for_cdn_url(rel_path: str) -> None:
-    """Notify WS subscribers that a media URL was refreshed. Reuses the existing
-    asset_revision counter so the /ws/{project_id} loop re-pushes the workspace
-    snapshot; clients receive the updated imageUrl transparently."""
-    global project_asset_revision, project_asset_event
-    project_asset_revision += 1
-    project_asset_event = {
-        "type": "media_uploaded",
-        "data": {
-            "relPath": rel_path,
-            "signedUrl": _SIGNED_URL_CACHE.get(rel_path, {}).get("signedUrl"),
-        },
-    }
+async def _ensure_default_project_dir_async() -> Path:
+    project_dir = _default_project_dir()
+    if project_dir is None:
+        raise HTTPException(status_code=503, detail="No default project is configured for this backend session")
+    if SINGLE_PROJECT_DIR is None and not project_dir.exists():
+        return await _ensure_project_dir_async(project_dir.name)
+    return project_dir.resolve()
 
 
-async def _mirror_media_to_storage(path: Path, rel_path: str) -> None:
-    """Upload a single local media file to Supabase Storage and cache the
-    signed URL. Called fire-and-forget from the watcher thread so pipeline
-    throughput is not gated on Storage latency.
-    """
-    if not OWNER_USER_ID or not _media_mirror.is_available():
-        return
-    kind = _media_mirror.storage_kind_for_relative_path(rel_path)
-    if not kind:
-        return
-    try:
-        upload = await _media_mirror.upload_media_file(
-            OWNER_USER_ID,
-            PROJECT_DIR.name,
-            kind,
-            path,
-        )
-        signed = await _media_mirror.create_signed_url(
-            upload["path"],
-            ttl_seconds=_SIGNED_URL_TTL_SECONDS,
-        )
-    except FileNotFoundError:
-        return  # the file was rewritten / deleted before we got to it
-    except Exception as exc:  # pragma: no cover - network best-effort
-        log("MediaMirror", f"upload failed for {rel_path}: {type(exc).__name__}: {exc}")
-        return
-    _SIGNED_URL_CACHE[rel_path] = {
-        "signedUrl": signed["signedUrl"],
-        "objectKey": upload["path"],
-        "expiresAt": time.time() + _SIGNED_URL_TTL_SECONDS,
-    }
-    _bump_asset_revision_for_cdn_url(rel_path)
-    log("MediaMirror", f"mirrored {rel_path} -> {upload['path']}")
+def _extract_project_id_from_path(path: str) -> str | None:
+    match = re.match(r"^/api/projects/([^/]+)(?:/|$)", str(path or ""))
+    return match.group(1) if match else None
+
+
+def _queue_execution_enabled() -> bool:
+    return SCREENWIRE_EXECUTION_MODE in {"queue", "worker", "supabase"} and get_supabase_persistence(http_client) is not None
 
 
 def _parse_asset_event(path: Path) -> dict[str, Any] | None:
@@ -270,18 +299,6 @@ def _record_project_asset_event(path: Path) -> None:
     global project_asset_revision, project_asset_event
     project_asset_revision += 1
     project_asset_event = _parse_asset_event(path)
-    # Fire-and-forget mirror to Supabase Storage so the next WS tick emits the
-    # signed CDN URL instead of the Railway-origin proxy URL. Upload happens in
-    # a background task — pipeline writes aren't blocked on Storage.
-    try:
-        rel_path = path.relative_to(PROJECT_DIR).as_posix()
-    except ValueError:
-        return
-    if _media_mirror.storage_kind_for_relative_path(rel_path) and OWNER_USER_ID:
-        try:
-            asyncio.create_task(_mirror_media_to_storage(path, rel_path))
-        except RuntimeError:
-            pass  # loop not running yet
 
 
 def _notify_project_asset_event(path: Path) -> None:
@@ -657,10 +674,10 @@ class AgentProcessManager:
 # Singletons
 # ---------------------------------------------------------------------------
 
-reconciler = ManifestReconciler(PROJECT_DIR)
-sentinel = Sentinel(PROJECT_DIR)
+reconciler = ManifestReconciler(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else None
+sentinel = Sentinel(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else None
 agent_mgr = AgentProcessManager()
-http_client: httpx.AsyncClient  # initialized in lifespan
+http_client: httpx.AsyncClient | None = None  # initialized in lifespan
 ui_pipeline_jobs: dict[str, dict[str, Any]] = {}
 server_loop: asyncio.AbstractEventLoop | None = None
 project_asset_revision = 0
@@ -850,27 +867,57 @@ async def lifespan(app: FastAPI):
     global http_client, server_loop
     http_client = httpx.AsyncClient(timeout=None)
     server_loop = asyncio.get_running_loop()
+    persistence = get_supabase_persistence(http_client)
 
-    reconciler.load_manifest()
-    if ENABLE_MANIFEST_QUEUE:
-        reconciler.start_watcher()
-        await reconciler.start_writer()
-        log("Engine", "Manifest queue reconciler enabled")
+    PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
+    log(
+        "Engine",
+        "ScreenWire AI engine starting",
+        hosted_mode=HOSTED_MODE,
+        projects_root=str(PROJECTS_ROOT),
+        single_project_dir=str(SINGLE_PROJECT_DIR) if SINGLE_PROJECT_DIR is not None else None,
+        execution_mode=SCREENWIRE_EXECUTION_MODE,
+    )
+
+    if reconciler is not None:
+        reconciler.load_manifest()
+        if ENABLE_MANIFEST_QUEUE:
+            reconciler.start_watcher()
+            await reconciler.start_writer()
+            log("Engine", "Manifest queue reconciler enabled", project_id=reconciler.project_dir.name)
+        else:
+            log("Engine", "Manifest queue reconciler disabled; graph materialization is authoritative", project_id=reconciler.project_dir.name)
     else:
-        log("Engine", "Manifest queue reconciler disabled; graph materialization is authoritative")
+        log("Engine", "Hosted mode enabled; manifest watcher is disabled")
 
-    # Sentinel
-    sentinel.start()
+    if sentinel is not None:
+        sentinel.start()
+    else:
+        log("Engine", "Hosted mode enabled; filesystem sentinel is disabled")
 
-    log("Engine", f"ScreenWire AI engine started — project: {PROJECT_DIR}")
+    if persistence is not None:
+        try:
+            bootstrap_dir = _default_project_dir()
+            if bootstrap_dir is not None and bootstrap_dir.exists():
+                await persistence.ensure_project(bootstrap_dir, include_graph_snapshot=True)
+                log("Engine", "Supabase persistence bootstrap succeeded", project_id=bootstrap_dir.name)
+            else:
+                log("Engine", "Supabase persistence enabled without a bootstrap project")
+        except Exception as exc:
+            logging.getLogger("Engine").exception("Supabase persistence bootstrap failed", extra={"event": "supabase_bootstrap_failed"})
+
+    log("Engine", "ScreenWire AI engine started")
 
     yield
 
     # Shutdown
-    if ENABLE_MANIFEST_QUEUE:
+    if ENABLE_MANIFEST_QUEUE and reconciler is not None:
         await reconciler.stop()
-    sentinel.stop()
+    if sentinel is not None:
+        sentinel.stop()
     await agent_mgr.kill_all()
+    if persistence is not None:
+        await persistence.aclose()
     await http_client.aclose()
     server_loop = None
     log("Engine", "Engine shut down cleanly")
@@ -879,8 +926,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ScreenWire AI Engine", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -891,16 +938,41 @@ async def ui_route_audit_middleware(request: Request, call_next):
     path = request.url.path
     is_ui_route = path.startswith("/api/projects/")
     started = datetime.now(timezone.utc)
+    request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
+    request_token = _request_id_var.set(request_id)
+    project_token: contextvars.Token[Path | None] | None = None
+    project_id = _extract_project_id_from_path(path)
+    project_dir: Path | None = None
 
     try:
+        if project_id is not None:
+            project_dir = await _ensure_project_dir_async(project_id)
+            project_token = _set_project_context(project_dir)
+        elif path.startswith("/api/project/"):
+            project_dir = await _ensure_default_project_dir_async()
+            project_token = _set_project_context(project_dir)
+    except Exception:
+        _request_id_var.reset(request_token)
+        raise
+
+    try:
+        log(
+            "HTTP",
+            "Handling request",
+            request_id=request_id,
+            method=request.method,
+            path=path,
+            query=str(request.url.query or ""),
+            project_id=project_id or (project_dir.name if project_dir is not None else None),
+        )
         response = await call_next(request)
     except Exception as exc:
         if is_ui_route:
             duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
             append_ui_event(
-                PROJECT_DIR,
+                _current_project_dir(),
                 {
-                    "projectId": PROJECT_DIR.name,
+                    "projectId": _current_project_id(),
                     "method": request.method,
                     "path": path,
                     "gate": classify_ui_gate(path),
@@ -910,15 +982,30 @@ async def ui_route_audit_middleware(request: Request, call_next):
                     "error": str(exc),
                 },
             )
-            write_ui_phase_report(PROJECT_DIR.name, PROJECT_DIR)
+            write_ui_phase_report(_current_project_id(), _current_project_dir())
+        logging.getLogger("HTTP").exception(
+            "Request failed",
+            extra={
+                "event": "http_request_failed",
+                "request_id": request_id,
+                "project_id": project_id or (project_dir.name if project_dir is not None else None),
+                "fields": {
+                    "method": request.method,
+                    "path": path,
+                },
+            },
+        )
+        if project_token is not None:
+            _project_dir_var.reset(project_token)
+        _request_id_var.reset(request_token)
         raise
 
     if is_ui_route:
         duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
         append_ui_event(
-            PROJECT_DIR,
+            _current_project_dir(),
             {
-                "projectId": PROJECT_DIR.name,
+                "projectId": _current_project_id(),
                 "method": request.method,
                 "path": path,
                 "gate": classify_ui_gate(path),
@@ -927,7 +1014,23 @@ async def ui_route_audit_middleware(request: Request, call_next):
                 "durationMs": round(duration_ms, 2),
             },
         )
-        write_ui_phase_report(PROJECT_DIR.name, PROJECT_DIR)
+        write_ui_phase_report(_current_project_id(), _current_project_dir())
+
+    duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
+    response.headers["x-request-id"] = request_id
+    log(
+        "HTTP",
+        "Completed request",
+        request_id=request_id,
+        method=request.method,
+        path=path,
+        status_code=response.status_code,
+        duration_ms=round(duration_ms, 2),
+        project_id=project_id or (project_dir.name if project_dir is not None else None),
+    )
+    if project_token is not None:
+        _project_dir_var.reset(project_token)
+    _request_id_var.reset(request_token)
 
     return response
 
@@ -938,7 +1041,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
 
 def _sync_shutdown() -> None:
     """atexit handler — best-effort cleanup."""
-    log("Engine", "atexit shutdown triggered")
+    return None
 
 
 atexit.register(_sync_shutdown)
@@ -966,23 +1069,32 @@ def _resolve_output(output_path: str) -> Path:
 
 
 def _assert_project(project_id: str) -> Path:
-    if project_id != PROJECT_DIR.name:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Project '{project_id}' is not active in this backend session",
-        )
-    return PROJECT_DIR
+    normalized = _sanitize_project_id(project_id)
+    project_dir = _current_project_dir()
+    if normalized != project_dir.name:
+        if SINGLE_PROJECT_DIR is not None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Project '{normalized}' is not active in this backend session",
+            )
+        candidate = (PROJECTS_ROOT / normalized).resolve()
+        if candidate.exists():
+            _set_project_context(candidate)
+            return candidate
+        raise HTTPException(status_code=404, detail=f"Project '{normalized}' was not found")
+    return project_dir
 
 
 def _workspace_snapshot(project_id: str) -> dict[str, Any]:
-    _assert_project(project_id)
-    snapshot = build_workspace_snapshot(project_id, PROJECT_DIR)
-    workers = _project_workers_payload()
+    project_dir = _assert_project(project_id)
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+    workers = _local_project_workers_payload()
     snapshot["workers"] = workers
 
     active_jobs = [
         job
         for job in ui_pipeline_jobs.values()
+        if str(job.get("projectId") or project_id) == project_id
         if job.get("status") == "running"
         and (job.get("process") is None or job["process"].returncode is None)
     ]
@@ -994,6 +1106,26 @@ def _workspace_snapshot(project_id: str) -> dict[str, Any]:
             int(project.get("progress") or 0),
             int(active_job.get("progress") or 0),
         )
+        snapshot["project"] = project
+
+    return snapshot
+
+
+async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
+    snapshot = _workspace_snapshot(project_id)
+    workers = await _project_workers_payload_async(project_id)
+    snapshot["workers"] = workers
+
+    active_workers = [
+        worker
+        for worker in workers
+        if str(worker.get("status") or "") in {"running", "idle"}
+    ]
+    if active_workers:
+        active_worker = max(active_workers, key=lambda worker: int(worker.get("targetPhase") or 0))
+        project = dict(snapshot.get("project") or {})
+        project["status"] = _pipeline_status_for_phase(int(active_worker.get("targetPhase") or 0))
+        project["progress"] = max(int(project.get("progress") or 0), int(active_worker.get("progress") or 0))
         snapshot["project"] = project
 
     return snapshot
@@ -1103,13 +1235,6 @@ def _project_file_url(rel_path: str | Path | None) -> str | None:
     rel = Path(rel_path).as_posix().lstrip("./")
     if not rel:
         return None
-    # Prefer the Supabase CDN signed URL when the file has been mirrored — the
-    # browser gets bytes from the edge instead of through the Railway origin.
-    # The cache is populated asynchronously; if the mirror hasn't finished yet
-    # we fall through to the origin proxy so first paint is never blocked.
-    cdn = _cdn_signed_url(rel)
-    if cdn:
-        return cdn
     project_id = PROJECT_DIR.name
     url = f"/api/projects/{project_id}/file/{rel}"
     target = (PROJECT_DIR / rel).resolve()
@@ -1117,6 +1242,52 @@ def _project_file_url(rel_path: str | Path | None) -> str | None:
         stat = target.stat()
         return f"{url}?v={stat.st_mtime_ns}"
     return url
+
+
+async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path) -> None:
+    normalized = Path(rel_path).as_posix().lstrip("./")
+    if not normalized or not should_persist_rel_path(normalized):
+        return
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return
+    target = (project_dir / normalized).resolve()
+    if not target.exists() or not target.is_file():
+        return
+    try:
+        await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
+    except Exception as exc:
+        log("SupabasePersistence", f"Asset sync failed for {project_dir.name}/{normalized}: {exc}")
+
+
+async def _project_file_response(project_dir: Path, requested_path: str):
+    normalized = Path(requested_path).as_posix().lstrip("./")
+    target = (project_dir / normalized).resolve()
+    if not str(target).startswith(str(project_dir.resolve())):
+        raise HTTPException(status_code=403, detail="Requested path escapes project root")
+
+    persistence = get_supabase_persistence(http_client)
+    if persistence is not None and should_persist_rel_path(normalized):
+        try:
+            signed_url = await persistence.get_signed_url_for_rel_path(project_dir, normalized)
+            return RedirectResponse(signed_url, status_code=307)
+        except FileNotFoundError:
+            pass
+        except Exception as exc:
+            log("SupabasePersistence", f"Signed URL resolution failed for {project_dir.name}/{normalized}: {exc}")
+
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="Project file not found")
+
+    return FileResponse(
+        target,
+        media_type=mimetypes.guess_type(str(target))[0] or "application/octet-stream",
+        headers={
+            "Cache-Control": "no-store, no-cache, max-age=0, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 
 def _sanitize_thumbnail_dimension(value: int | None, fallback: int) -> int:
@@ -1367,9 +1538,12 @@ def _redistribute_dialogue_frames(
         _set_timeline_frame_duration(frame_id, duration, overrides)
 
 
-def _project_workers_payload() -> list[dict[str, Any]]:
+def _local_project_workers_payload() -> list[dict[str, Any]]:
     workers: list[dict[str, Any]] = []
+    current_project_id = _current_project_id()
     for job in ui_pipeline_jobs.values():
+        if str(job.get("projectId") or current_project_id) != current_project_id:
+            continue
         workers.append(
             {
                 "id": job["id"],
@@ -1384,6 +1558,85 @@ def _project_workers_payload() -> list[dict[str, Any]]:
             }
         )
     return workers
+
+
+def _supabase_job_to_worker_payload(row: dict[str, Any]) -> dict[str, Any]:
+    status = str(row.get("status") or "queued").strip().lower()
+    worker_status = "idle"
+    if status == "running":
+        worker_status = "running"
+    elif status == "complete":
+        worker_status = "complete"
+    elif status in {"error", "cancel_requested"}:
+        worker_status = "error"
+
+    target_phase = int(row.get("target_phase") or 0)
+    message = str(row.get("message") or "").strip()
+    if status == "queued" and not message:
+        message = "Queued for background execution..."
+    elif status == "cancel_requested":
+        message = message or "Stopping background execution..."
+
+    return {
+        "id": str(row.get("job_key") or row.get("id") or ""),
+        "name": _default_job_name(str(row.get("job_key") or "job"), target_phase),
+        "status": worker_status,
+        "progress": int(row.get("progress") or 0),
+        "message": message,
+        "targetPhase": target_phase,
+        "cancellable": bool(status == "running" and target_phase >= 4 and not bool(row.get("cancel_requested"))),
+    }
+
+
+async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]]:
+    if not _queue_execution_enabled():
+        return _local_project_workers_payload()
+
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return _local_project_workers_payload()
+
+    try:
+        rows = await persistence.list_pipeline_jobs(project_id, include_terminal=True)
+    except Exception as exc:
+        log("SupabasePersistence", f"Worker list failed for {project_id}: {exc}")
+        return _local_project_workers_payload()
+    return [_supabase_job_to_worker_payload(row) for row in rows]
+
+
+async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return
+    try:
+        project_id = str(job.get("projectId") or _current_project_id())
+        project_dir = _assert_project(project_id)
+        await persistence.ensure_project(project_dir)
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=str(job.get("id") or ""),
+            status=str(job.get("status") or "queued"),
+            progress=int(job.get("progress") or 0),
+            message=str(job.get("message") or ""),
+            active_phase=int(job.get("activePhase") or 0) or None,
+            target_phase=int(job.get("targetPhase") or 0) or None,
+            cancel_requested=bool(job.get("cancelRequested")),
+            payload={
+                "phaseNumbers": list(job.get("phaseNumbers") or []),
+                "cancelRequested": bool(job.get("cancelRequested")),
+            },
+            worker_name=str(job.get("workerName") or ""),
+        )
+    except Exception as exc:
+        log("SupabasePersistence", f"Job sync failed for {job.get('id')}: {exc}")
+
+
+def _schedule_job_sync(job: dict[str, Any]) -> None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    loop.create_task(_sync_job_state_to_supabase(job))
 
 
 def _pipeline_status_for_phase(phase_number: int) -> str:
@@ -1482,7 +1735,7 @@ def _build_pipeline_job_command(target_phase: int) -> list[str]:
         sys.executable,
         str(APP_DIR / "run_pipeline.py"),
         "--project",
-        PROJECT_DIR.name,
+        _current_project_id(),
     ]
     # Post-approval catch-up should resume from the approved gate itself rather
     # than rewinding earlier "complete" phases based on reuse warnings.
@@ -1638,6 +1891,7 @@ async def _cancel_ui_pipeline_job(job: dict[str, Any], *, reason: str = "Stopped
 
     job["status"] = "error"
     job["message"] = reason
+    _schedule_job_sync(job)
     ui_pipeline_jobs.pop(str(job.get("id") or ""), None)
 
 
@@ -1647,6 +1901,62 @@ def _running_cancellable_jobs() -> list[dict[str, Any]]:
         for job in ui_pipeline_jobs.values()
         if job.get("status") == "running" and _job_stop_phase_and_approvals(job) is not None
     ]
+
+
+async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]]:
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return []
+    try:
+        return await persistence.list_pipeline_jobs(project_id, include_terminal=False)
+    except Exception as exc:
+        log("SupabasePersistence", f"Active queue job lookup failed for {project_id}: {exc}")
+        return []
+
+
+def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
+    target_phase = int(job.get("target_phase") or 0)
+    if target_phase >= 5:
+        return 5, ("timelineApprovedAt", "videoApprovedAt")
+    if target_phase == 4:
+        return 4, ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+    return None
+
+
+async def _cancel_queue_job(job: dict[str, Any], *, reason: str = "Stopped by user") -> None:
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        raise RuntimeError("Supabase persistence is required to cancel queued jobs.")
+    project_id = str(job.get("project_id") or job.get("projectId") or _current_project_id())
+    project_dir = _assert_project(project_id)
+
+    stop_state = _queue_job_stop_phase_and_approvals(job)
+    if stop_state is not None:
+        start_phase, clear_approvals = stop_state
+        mark_pipeline_invalidation(
+            project_dir,
+            start_phase,
+            "stopped_by_user",
+            source=str(job.get("job_key") or "ui_stop"),
+            subject_type="workflow",
+            subject_id=str(job.get("job_key") or ""),
+            clear_approvals=clear_approvals,
+        )
+
+    await persistence.update_pipeline_job(
+        project_id=project_id,
+        job_key=str(job.get("job_key") or ""),
+        status="cancel_requested",
+        progress=int(job.get("progress") or 0),
+        message=reason,
+        active_phase=int(job.get("active_phase") or 0) or None,
+        target_phase=int(job.get("target_phase") or 0) or None,
+        cancel_requested=True,
+        payload=dict(job.get("payload") or {}),
+        result=dict(job.get("result") or {}),
+        worker_name=str(job.get("worker_name") or job.get("claimed_by") or ""),
+    )
+    log("Queue", "Cancellation requested for pipeline job", project_id=project_id, job_key=str(job.get("job_key") or ""), reason=reason)
 
 
 async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) -> None:
@@ -1759,8 +2069,10 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
     if existing and existing.get("status") == "running":
         return existing
 
+    project_id = _current_project_id()
     job = {
         "id": job_name,
+        "projectId": project_id,
         "name": "Video Prep Repair",
         "status": "running",
         "progress": 8,
@@ -1774,6 +2086,7 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
         "startedAt": datetime.now(timezone.utc).isoformat(),
     }
     ui_pipeline_jobs[job_name] = job
+    _schedule_job_sync(job)
 
     async def _watch() -> None:
         try:
@@ -1784,7 +2097,8 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
             job["progress"] = 100
             job["activePhase"] = 5
             job["message"] = "Video prep repaired. Resuming clip generation..."
-            await _ensure_pipeline_catchup(PROJECT_DIR.name)
+            _schedule_job_sync(job)
+            await _ensure_pipeline_catchup(project_id)
         except asyncio.CancelledError:
             return
         except Exception as exc:
@@ -1796,6 +2110,7 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
             job["status"] = "error"
             job["progress"] = 100
             job["message"] = f"Video Prep Repair failed: {exc}"
+            _schedule_job_sync(job)
 
     job["task"] = asyncio.create_task(_watch())
     return job
@@ -1822,20 +2137,26 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
             await _spawn_video_preflight_repair_job()
             return
 
-    active_jobs = [
-        job
-        for job in ui_pipeline_jobs.values()
-        if job.get("status") == "running"
-        and (job.get("process") is None or job["process"].returncode is None)
-    ]
+    if _queue_execution_enabled():
+        active_jobs = await _active_queue_jobs(project_id)
+    else:
+        active_jobs = [
+            job
+            for job in ui_pipeline_jobs.values()
+            if job.get("status") == "running"
+            and (job.get("process") is None or job["process"].returncode is None)
+        ]
     if active_jobs:
+        log("PipelineCatchup", "Skipped catch-up because active jobs are already running", project_id=project_id, active_job_count=len(active_jobs))
         return
 
     next_target = _next_pipeline_target(manifest, approvals, artifact_progress, invalidations)
     if next_target is None:
+        log("PipelineCatchup", "No pipeline catch-up needed", project_id=project_id)
         return
 
     job_name, target_phase = next_target
+    log("PipelineCatchup", "Scheduling pipeline catch-up", project_id=project_id, job_name=job_name, target_phase=target_phase)
     spawn_kwargs: dict[str, Any] = {}
     if job_name == "frame_generation":
         spawn_kwargs = {
@@ -1892,15 +2213,19 @@ async def _run_project_script(*args: str, label: str, job: dict[str, Any] | None
         stderr=asyncio.subprocess.PIPE,
         env=env,
     )
+    log("ProjectScript", "Running project script", label=label, command=cmd, project_id=_current_project_id())
     if job is not None:
         job["process"] = proc
     stdout_data, stderr_data = await proc.communicate()
     if job is not None and job.get("process") is proc:
         job["process"] = None
     if stdout_data:
-        log(label, stdout_data.decode(errors="ignore"))
+        log(label, stdout_data.decode(errors="ignore"), project_id=_current_project_id())
     if stderr_data:
-        log(label, stderr_data.decode(errors="ignore"))
+        logging.getLogger(label).warning(
+            stderr_data.decode(errors="ignore"),
+            extra={"event": label, "project_id": _current_project_id(), "request_id": _request_id_var.get()},
+        )
     if proc.returncode != 0:
         raise RuntimeError(f"{label} failed with exit {proc.returncode}")
 
@@ -2196,6 +2521,80 @@ async def _spawn_pipeline_phase_job(
     phases = [int(phase_numbers)] if isinstance(phase_numbers, int) else [int(phase) for phase in phase_numbers]
     target_phase = max(phases)
     started_at = datetime.now(timezone.utc)
+    project_id = _current_project_id()
+    project_dir = _assert_project(project_id)
+
+    if _queue_execution_enabled():
+        persistence = get_supabase_persistence(http_client)
+        if persistence is None:
+            raise RuntimeError("Supabase persistence is required for queue execution mode.")
+
+        existing_rows = await _active_queue_jobs(project_id)
+        existing = next(
+            (row for row in existing_rows if str(row.get("job_key") or "") == job_name),
+            None,
+        )
+        if existing is not None:
+            return {
+                "id": str(existing.get("job_key") or job_name),
+                "name": display_name or _default_job_name(job_name, target_phase),
+                "status": str(existing.get("status") or "queued"),
+                "progress": int(existing.get("progress") or 0),
+                "message": str(existing.get("message") or ""),
+                "phaseNumbers": phases,
+                "activePhase": int(existing.get("active_phase") or 0),
+                "targetPhase": int(existing.get("target_phase") or target_phase),
+                "startedAt": str(existing.get("started_at") or existing.get("created_at") or started_at.isoformat()),
+            }
+
+        dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
+        if dirty_preproduction_phase is not None:
+            rewind_manifest_phases(
+                project_dir,
+                dirty_preproduction_phase,
+                "preproduction_resume_requested",
+                source=job_name,
+            )
+
+        active_phase, progress = _job_checkpoint_progress(target_phase)
+        job = {
+            "id": job_name,
+            "projectId": project_id,
+            "name": display_name or _default_job_name(job_name, target_phase),
+            "status": "queued",
+            "progress": progress,
+            "message": running_message or _default_job_running_message(job_name, target_phase, active_phase),
+            "phaseNumbers": phases,
+            "activePhase": active_phase,
+            "targetPhase": target_phase,
+            "startedAt": started_at.isoformat(),
+        }
+
+        if prelaunch is not None:
+            job["progress"] = max(int(job.get("progress") or 0), 10)
+            job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
+            await prelaunch(job)
+
+        queue_message = f"Queued: {running_message or _default_job_running_message(job_name, target_phase, int(job.get('activePhase') or active_phase))}"
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_name,
+            status="queued",
+            progress=int(job.get("progress") or 0),
+            message=queue_message,
+            active_phase=int(job.get("activePhase") or active_phase),
+            target_phase=target_phase,
+            cancel_requested=False,
+            payload={
+                "phaseNumbers": phases,
+                "cancelRequested": False,
+            },
+            worker_name="",
+        )
+        log("Queue", "Queued pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, phases=phases)
+        job["message"] = queue_message
+        return job
+
     existing = ui_pipeline_jobs.get(job_name)
     if existing and existing.get("status") == "running" and (
         existing.get("process") is None or existing["process"].returncode is None
@@ -2215,6 +2614,7 @@ async def _spawn_pipeline_phase_job(
 
     job = {
         "id": job_name,
+        "projectId": project_id,
         "name": display_name or _default_job_name(job_name, target_phase),
         "status": "running",
         "progress": progress,
@@ -2228,40 +2628,9 @@ async def _spawn_pipeline_phase_job(
         "startedAt": started_at.isoformat(),
     }
     ui_pipeline_jobs[job_name] = job
+    _schedule_job_sync(job)
 
     async def _watch() -> None:
-        # Rolling tail buffers so /admin/pipeline-jobs can show the last N lines
-        # of each stream without growing unbounded for long runs.
-        stdout_tail: list[str] = job.setdefault("stdoutTail", [])
-        stderr_tail: list[str] = job.setdefault("stderrTail", [])
-        tail_max = 200
-
-        def _record(stream_name: str, line: str) -> None:
-            line = line.rstrip("\r\n")
-            if not line:
-                return
-            # Tag each subprocess line so Railway log searches can filter by
-            # job (job_name) and stream (stdout/stderr). This is the primary
-            # hook for real-time pipeline tracing.
-            log(f"UIJob[{job_name}/{stream_name}]", line)
-            tail = stdout_tail if stream_name == "stdout" else stderr_tail
-            tail.append(line)
-            if len(tail) > tail_max:
-                del tail[: len(tail) - tail_max]
-
-        async def _pump(stream: asyncio.StreamReader | None, stream_name: str) -> None:
-            if stream is None:
-                return
-            while True:
-                try:
-                    raw = await stream.readline()
-                except Exception as exc:  # pragma: no cover - defensive
-                    log("UIJob", f"{job_name} {stream_name} pump error: {type(exc).__name__}: {exc}")
-                    return
-                if not raw:
-                    return
-                _record(stream_name, raw.decode(errors="ignore"))
-
         try:
             if prelaunch is not None:
                 job["progress"] = max(int(job.get("progress") or 0), 10)
@@ -2269,77 +2638,37 @@ async def _spawn_pipeline_phase_job(
                 await prelaunch(job)
 
             cmd = _build_pipeline_job_command(target_phase)
-            log(
-                f"UIJob[{job_name}/spawn]",
-                f"target_phase={target_phase} cmd={' '.join(cmd)} cwd={APP_DIR}",
-            )
-            # This server process IS the per-project server the pipeline would
-            # otherwise try to bootstrap. Tell run_pipeline.py to skip the
-            # localhost:8000 boot/wait dance — on Railway the gateway owns that
-            # port, and even on dev we don't want two uvicorns for one project.
-            # Also point skills (sw_fresh_generation, sw_generate_frame, etc.)
-            # at THIS server via SW_SERVER_URL, so /internal/* image + video
-            # endpoints resolve to the right uvicorn instead of the hardcoded
-            # localhost:8000 fallback (which is the gateway on Railway).
-            child_env = dict(os.environ)
-            child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
-            sw_port = os.getenv("SW_PORT", "8000")
-            child_env.setdefault("SW_SERVER_URL", f"http://127.0.0.1:{sw_port}")
-            # The CC-produced graph currently fails NarrativeGraph pydantic
-            # validation on save — that bug stalls phase_2 at "ready" and
-            # blocks phase_4 frame generation. Skipping continuity validation
-            # lets the pipeline complete phases 2-3 and reach Replicate-backed
-            # asset/frame/video generation while the graph schema mismatch is
-            # investigated separately. Toggle via SCREENWIRE_SKIP_CONTINUITY.
-            child_env.setdefault("SCREENWIRE_SKIP_CONTINUITY", "1")
-            # After per-user scoping, PROJECT_DIR is PROJECTS_ROOT/{owner}/{id}.
-            # run_pipeline.py resolves PROJECTS_DIR/{args.project}, so we have
-            # to point SCREENWIRE_PROJECTS_ROOT at the owner directory (the
-            # parent of PROJECT_DIR), not the global /data/projects root.
-            # Otherwise the pipeline hits "Project not found" and exits rc=1.
-            child_env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
+            log("UIJob", "Launching local pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, command=cmd)
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=str(APP_DIR),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                env=child_env,
+                env=dict(os.environ),
             )
             job["process"] = proc
-            job["pid"] = proc.pid
-            log(f"UIJob[{job_name}/spawn]", f"pid={proc.pid} started")
 
-            stdout_task = asyncio.create_task(_pump(proc.stdout, "stdout"))
-            stderr_task = asyncio.create_task(_pump(proc.stderr, "stderr"))
-            wait_task = asyncio.create_task(proc.wait())
-
-            while not wait_task.done():
+            communicate_task = asyncio.create_task(proc.communicate())
+            while not communicate_task.done():
                 active_phase_now, progress_now = _job_checkpoint_progress(target_phase)
                 job["activePhase"] = active_phase_now
                 job["progress"] = progress_now
                 job["message"] = running_message or _default_job_running_message(job_name, target_phase, active_phase_now)
                 await asyncio.sleep(0.5)
 
-            # Drain pumps (subprocess has exited at this point).
-            await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
-            returncode = await wait_task
-            job["returncode"] = returncode
-            log(
-                f"UIJob[{job_name}/exit]",
-                f"returncode={returncode} "
-                f"stdout_lines={len(stdout_tail)} stderr_lines={len(stderr_tail)}",
-            )
+            stdout_data, stderr_data = await communicate_task
+            if stdout_data:
+                log("UIJob", stdout_data.decode(errors="ignore"))
+            if stderr_data:
+                log("UIJob", stderr_data.decode(errors="ignore"))
 
             if job.get("cancelRequested"):
                 return
-            if returncode != 0:
+            if proc.returncode != 0:
                 job["status"] = "error"
                 job["progress"] = 100
-                tail_snippet = " | ".join(stderr_tail[-3:]) or " | ".join(stdout_tail[-3:])
-                job["message"] = (
-                    f"{job['name']} failed (exit {returncode}) before phase {target_phase} completed"
-                    + (f" — last: {tail_snippet}" if tail_snippet else "")
-                )
+                job["message"] = f"{job['name']} failed before phase {target_phase} completed"
+                _schedule_job_sync(job)
                 return
 
             job["process"] = None
@@ -2351,26 +2680,8 @@ async def _spawn_pipeline_phase_job(
             job["progress"] = 100
             job["activePhase"] = target_phase
             job["message"] = completion_message or _default_job_complete_message(job_name, target_phase)
-            await _ensure_pipeline_catchup(PROJECT_DIR.name)
-            # Push the full project tree to Supabase Storage so another replica
-            # (or this one after a redeploy) can rehydrate on select. This is
-            # what actually guarantees durability when the Railway Volume
-            # isn't attached — Storage becomes the source of truth for the
-            # filesystem between phases. Best-effort: pipeline success is not
-            # gated on Storage round-trips.
-            if OWNER_USER_ID and _media_mirror.is_available():
-                try:
-                    mirror_result = await _media_mirror.upload_project_tree(
-                        OWNER_USER_ID, PROJECT_DIR.name, PROJECT_DIR
-                    )
-                    log(
-                        f"MediaMirror[tree/{job_name}]",
-                        f"uploaded={mirror_result['uploaded']} "
-                        f"failed={len(mirror_result['failed'])} "
-                        f"bytes={mirror_result['bytes']}",
-                    )
-                except Exception as exc:  # pragma: no cover - best-effort
-                    log("MediaMirror", f"tree upload after {job_name} failed: {type(exc).__name__}: {exc}")
+            _schedule_job_sync(job)
+            await _ensure_pipeline_catchup(project_id)
         except asyncio.CancelledError:
             return
         except Exception as exc:
@@ -2379,6 +2690,7 @@ async def _spawn_pipeline_phase_job(
             job["progress"] = 100
             job["message"] = f"{job['name']} failed: {exc}"
             log("UIJob", f"{job['name']} failed: {type(exc).__name__}: {exc}")
+            _schedule_job_sync(job)
 
     job["task"] = asyncio.create_task(_watch())
     return job
@@ -2390,34 +2702,37 @@ async def _spawn_pipeline_phase_job(
 
 @app.get("/health")
 async def health():
-    return {"status": "ok"}
+    return {
+        "status": "ok",
+        "mode": "hosted" if HOSTED_MODE else "single-project",
+        "executionMode": SCREENWIRE_EXECUTION_MODE,
+        "projectsRoot": str(PROJECTS_ROOT),
+    }
 
 
 @app.get("/api/project/current")
 async def get_current_project():
-    if reconciler.manifest_path.exists():
-        reconciler.manifest = json.loads(
-            reconciler.manifest_path.read_text(encoding="utf-8")
-        )
-    return reconciler.manifest
+    project_dir = await _ensure_default_project_dir_async()
+    token = _set_project_context(project_dir)
+    try:
+        if reconciler is not None and reconciler.project_dir == project_dir and reconciler.manifest_path.exists():
+            reconciler.manifest = json.loads(
+                reconciler.manifest_path.read_text(encoding="utf-8")
+            )
+            return reconciler.manifest
+        return load_json(project_dir / "project_manifest.json", {})
+    finally:
+        _project_dir_var.reset(token)
 
 
 @app.get("/api/project/file/{requested_path:path}")
 async def get_project_file(requested_path: str):
-    target = (PROJECT_DIR / requested_path).resolve()
-    if not str(target).startswith(str(PROJECT_DIR.resolve())):
-        raise HTTPException(status_code=403, detail="Requested path escapes project root")
-    if not target.exists() or not target.is_file():
-        raise HTTPException(status_code=404, detail="Project file not found")
-    return FileResponse(
-        target,
-        media_type=mimetypes.guess_type(str(target))[0] or "application/octet-stream",
-        headers={
-            "Cache-Control": "no-store, no-cache, max-age=0, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        },
-    )
+    project_dir = await _ensure_default_project_dir_async()
+    token = _set_project_context(project_dir)
+    try:
+        return await _project_file_response(project_dir, requested_path)
+    finally:
+        _project_dir_var.reset(token)
 
 
 @app.get("/api/project/thumbnail/{requested_path:path}")
@@ -2428,33 +2743,36 @@ async def get_project_thumbnail(
     fit: str = Query(default="cover"),
     format: str = Query(default="webp"),
 ):
-    return _thumbnail_response(
-        PROJECT_DIR,
-        requested_path,
-        width=w,
-        height=h,
-        fit=fit,
-        fmt=format,
-    )
+    project_dir = await _ensure_default_project_dir_async()
+    token = _set_project_context(project_dir)
+    try:
+        normalized = Path(requested_path).as_posix().lstrip("./")
+        target = (project_dir / normalized).resolve()
+        if (
+            not target.exists()
+            and get_supabase_persistence(http_client) is not None
+            and should_persist_rel_path(normalized)
+        ):
+            try:
+                target = await get_supabase_persistence(http_client).mirror_remote_asset_to_cache(project_dir, normalized)  # type: ignore[union-attr]
+            except FileNotFoundError:
+                pass
+        return _thumbnail_response(
+            project_dir if target == (project_dir / normalized).resolve() else project_dir / ".cache" / "supabase_mirror",
+            normalized if target == (project_dir / normalized).resolve() else normalized,
+            width=w,
+            height=h,
+            fit=fit,
+            fmt=format,
+        )
+    finally:
+        _project_dir_var.reset(token)
 
 
 @app.get("/api/projects/{project_id}/file/{requested_path:path}")
 async def get_project_scoped_file(project_id: str, requested_path: str):
     project_dir = _assert_project(project_id)
-    target = (project_dir / requested_path).resolve()
-    if not str(target).startswith(str(project_dir.resolve())):
-        raise HTTPException(status_code=403, detail="Requested path escapes project root")
-    if not target.exists() or not target.is_file():
-        raise HTTPException(status_code=404, detail="Project file not found")
-    return FileResponse(
-        target,
-        media_type=mimetypes.guess_type(str(target))[0] or "application/octet-stream",
-        headers={
-            "Cache-Control": "no-store, no-cache, max-age=0, must-revalidate",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        },
-    )
+    return await _project_file_response(project_dir, requested_path)
 
 
 @app.get("/api/projects/{project_id}/thumbnail/{requested_path:path}")
@@ -2467,9 +2785,20 @@ async def get_project_scoped_thumbnail(
     format: str = Query(default="webp"),
 ):
     project_dir = _assert_project(project_id)
+    normalized = Path(requested_path).as_posix().lstrip("./")
+    target = (project_dir / normalized).resolve()
+    if (
+        not target.exists()
+        and get_supabase_persistence(http_client) is not None
+        and should_persist_rel_path(normalized)
+    ):
+        try:
+            target = await get_supabase_persistence(http_client).mirror_remote_asset_to_cache(project_dir, normalized)  # type: ignore[union-attr]
+        except FileNotFoundError:
+            pass
     return _thumbnail_response(
-        project_dir,
-        requested_path,
+        project_dir if target == (project_dir / normalized).resolve() else project_dir / ".cache" / "supabase_mirror",
+        normalized if target == (project_dir / normalized).resolve() else normalized,
         width=w,
         height=h,
         fit=fit,
@@ -2480,7 +2809,7 @@ async def get_project_scoped_thumbnail(
 @app.get("/api/projects/{project_id}/workspace")
 async def get_workspace(project_id: str):
     await _ensure_pipeline_catchup(project_id)
-    return _workspace_snapshot(project_id)
+    return await _workspace_snapshot_async(project_id)
 
 
 @app.get("/api/projects/{project_id}/diagnostics")
@@ -2530,12 +2859,14 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
         onboarding["creativeFreedom"] = str(payload["creativityLevel"]).strip()
     onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
     mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_concept_update")
+    await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
 
     pitch_path = PROJECT_DIR / "source_files" / "pitch.md"
     source_text = payload.get("sourceText") or payload.get("synopsis") or ""
     if source_text:
         pitch_path.write_text(str(source_text).strip() + "\n", encoding="utf-8")
         mark_project_file_change(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR), source="ui_concept_update")
+        await _sync_project_asset_if_needed(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR))
 
     await _ensure_pipeline_catchup(project_id)
     return _workspace_snapshot(project_id)["creativeConcept"]
@@ -2549,6 +2880,7 @@ async def upload_project_concept_file(project_id: str, file: UploadFile = File(.
     target = source_dir / (file.filename or "upload.bin")
     content = await file.read()
     target.write_bytes(content)
+    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
 
     extracted_text = ""
     if target.suffix.lower() in {".md", ".txt", ".json"}:
@@ -2590,7 +2922,7 @@ async def approve_project_skeleton(project_id: str):
         3,
         display_name="Preproduction Build",
     )
-    return _workspace_snapshot(project_id)
+    return await _workspace_snapshot_async(project_id)
 
 
 @app.post("/api/projects/{project_id}/approve")
@@ -2607,7 +2939,7 @@ async def approve_project_gate(project_id: str, req: UIApprovalRequest):
         preflight_error = _video_generation_preflight_error()
         if preflight_error:
             await _spawn_video_preflight_repair_job()
-            return _workspace_snapshot(project_id)
+            return await _workspace_snapshot_async(project_id)
 
     if gate == "skeleton":
         await _spawn_pipeline_phase_job(
@@ -2630,7 +2962,7 @@ async def approve_project_gate(project_id: str, req: UIApprovalRequest):
             display_name="Video Generation",
         )
 
-    return _workspace_snapshot(project_id)
+    return await _workspace_snapshot_async(project_id)
 
 
 @app.post("/api/projects/{project_id}/request-changes")
@@ -2812,7 +3144,7 @@ async def patch_project_graph_node(project_id: str, node_type: str, node_id: str
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=f"{node_type}:{node_id} not found") from exc
     await _ensure_pipeline_catchup(project_id)
-    return _workspace_snapshot(project_id)
+    return await _workspace_snapshot_async(project_id)
 
 
 @app.post("/api/projects/{project_id}/entities/{entity_id}/upload")
@@ -2823,6 +3155,7 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     target = entity_upload_path(PROJECT_DIR, entity_id, entity["type"], image.filename or ".png")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(await image.read())
+    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
     attach_entity_image(PROJECT_DIR, entity["type"], entity_id, target, modified_by="ui_upload")
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
@@ -2839,6 +3172,7 @@ async def upload_storyboard_frame(project_id: str, frame_id: str, image: UploadF
     target = frame_upload_path(PROJECT_DIR, frame_id, image.filename or ".png")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(await image.read())
+    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
     _mark_frame_regeneration_dirty("storyboard_reference_uploaded", source="ui_storyboard_upload", subject_id=frame_id)
     await _ensure_pipeline_catchup(project_id)
     return {"imageUrl": _project_file_url(target.relative_to(PROJECT_DIR))}
@@ -3097,6 +3431,7 @@ async def upload_timeline_frame(project_id: str, frame_id: str, image: UploadFil
     target = frame_upload_path(PROJECT_DIR, frame_id, image.filename or ".png")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(await image.read())
+    await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
     overrides = _timeline_overrides()
     for item in overrides.get("expandedFrames") or []:
         if item.get("id") == frame_id:
@@ -3112,13 +3447,21 @@ async def upload_timeline_frame(project_id: str, frame_id: str, image: UploadFil
 async def get_project_workers(project_id: str):
     _assert_project(project_id)
     await _ensure_pipeline_catchup(project_id)
-    return _project_workers_payload()
+    return await _project_workers_payload_async(project_id)
 
 
 @app.post("/api/projects/{project_id}/workers/cancel")
 async def cancel_project_workers(project_id: str):
     _assert_project(project_id)
     cancelled_ids: list[str] = []
+    if _queue_execution_enabled():
+        for job in await _active_queue_jobs(project_id):
+            if _queue_job_stop_phase_and_approvals(job) is None:
+                continue
+            await _cancel_queue_job(job)
+            cancelled_ids.append(str(job.get("job_key") or ""))
+        return {"cancelled": cancelled_ids}
+
     for job in list(_running_cancellable_jobs()):
         await _cancel_ui_pipeline_job(job)
         cancelled_ids.append(str(job.get("id") or ""))
@@ -3127,6 +3470,19 @@ async def cancel_project_workers(project_id: str):
 
 @app.post("/api/workers/{worker_id}/cancel")
 async def cancel_worker(worker_id: str):
+    if _queue_execution_enabled():
+        persistence = get_supabase_persistence(http_client)
+        if persistence is None:
+            raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
+        job = await persistence.find_pipeline_job_by_key(worker_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+        status = str(job.get("status") or "")
+        if status not in {"queued", "running"} or _queue_job_stop_phase_and_approvals(job) is None:
+            raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
+        await _cancel_queue_job(job)
+        return {"cancelled": worker_id}
+
     job = ui_pipeline_jobs.get(worker_id)
     if job is None:
         raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
@@ -3134,89 +3490,6 @@ async def cancel_worker(worker_id: str):
         raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
     await _cancel_ui_pipeline_job(job)
     return {"cancelled": worker_id}
-
-
-# ---------------------------------------------------------------------------
-# Diagnostic / admin endpoints — for pipeline debugging on Railway.
-# These are intentionally scoped to pipeline-job introspection and force-kill;
-# they do not accept arbitrary code execution.
-# ---------------------------------------------------------------------------
-
-
-def _pipeline_job_diagnostic(job: dict[str, Any]) -> dict[str, Any]:
-    proc = job.get("process")
-    process_alive: bool | None = None
-    pid: int | None = job.get("pid")
-    returncode: int | None = job.get("returncode")
-    if proc is not None:
-        pid = pid or getattr(proc, "pid", None)
-        rc = getattr(proc, "returncode", None)
-        returncode = rc if rc is not None else returncode
-        process_alive = rc is None
-    stdout_tail = job.get("stdoutTail") or []
-    stderr_tail = job.get("stderrTail") or []
-    return {
-        "id": job.get("id"),
-        "name": job.get("name"),
-        "status": job.get("status"),
-        "progress": job.get("progress"),
-        "message": job.get("message"),
-        "targetPhase": job.get("targetPhase"),
-        "activePhase": job.get("activePhase"),
-        "startedAt": job.get("startedAt"),
-        "pid": pid,
-        "returncode": returncode,
-        "processAlive": process_alive,
-        "cancelRequested": bool(job.get("cancelRequested")),
-        "stdoutTail": list(stdout_tail[-50:]),
-        "stderrTail": list(stderr_tail[-50:]),
-    }
-
-
-@app.get("/admin/pipeline-jobs")
-async def admin_list_pipeline_jobs():
-    return {
-        "project": PROJECT_DIR.name,
-        "jobs": [_pipeline_job_diagnostic(job) for job in ui_pipeline_jobs.values()],
-    }
-
-
-@app.get("/admin/pipeline-jobs/{worker_id}")
-async def admin_get_pipeline_job(worker_id: str):
-    job = ui_pipeline_jobs.get(worker_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-    return _pipeline_job_diagnostic(job)
-
-
-@app.post("/admin/pipeline-jobs/{worker_id}/force-cancel")
-async def admin_force_cancel_pipeline_job(worker_id: str):
-    job = ui_pipeline_jobs.get(worker_id)
-    if job is None:
-        raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
-    proc = job.get("process")
-    job["cancelRequested"] = True
-    killed = False
-    if proc is not None and getattr(proc, "returncode", None) is None:
-        try:
-            proc.kill()
-            killed = True
-        except ProcessLookupError:
-            pass
-        except Exception as exc:  # pragma: no cover - defensive
-            log("UIJob", f"force-cancel {worker_id} kill error: {type(exc).__name__}: {exc}")
-    task = job.get("task")
-    if task is not None and not task.done():
-        task.cancel()
-    # If the job is a zombie (process is None but status still running), clear it
-    # so the UI is not blocked forever by a dead subprocess.
-    if job.get("status") == "running":
-        job["status"] = "cancelled"
-        job["progress"] = 100
-        job["message"] = f"{job.get('name') or worker_id} force-cancelled via admin endpoint"
-    ui_pipeline_jobs.pop(worker_id, None)
-    log("UIJob", f"force-cancel {worker_id} killed_process={killed}")
-    return {"cancelled": worker_id, "killedProcess": killed}
 
 
 @app.get("/api/projects/{project_id}/chat")
@@ -3269,13 +3542,16 @@ async def clear_project_chat(project_id: str):
 
 @app.websocket("/ws/projects/{project_id}")
 async def project_events_socket(websocket: WebSocket, project_id: str):
-    _assert_project(project_id)
+    project_dir = await _ensure_project_dir_async(project_id)
+    token = _set_project_context(project_dir)
     await websocket.accept()
     try:
+        log("WebSocket", "Accepted project websocket", project_id=project_id)
         await websocket.send_json({"type": "connected", "data": {"projectId": project_id}})
-        snapshot = _workspace_snapshot(project_id)
+        snapshot = await _workspace_snapshot_async(project_id)
+        worker_snapshot = await _project_workers_payload_async(project_id)
         await websocket.send_json({"type": "workspace_update", "data": snapshot})
-        await websocket.send_json({"type": "worker_snapshot", "data": _project_workers_payload()})
+        await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
         await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
         last_asset_revision = project_asset_revision
         last_full_push = time.monotonic()
@@ -3285,9 +3561,10 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
             except asyncio.TimeoutError:
                 if project_asset_revision != last_asset_revision:
                     last_asset_revision = project_asset_revision
-                    snapshot = _workspace_snapshot(project_id)
+                    snapshot = await _workspace_snapshot_async(project_id)
+                    worker_snapshot = await _project_workers_payload_async(project_id)
                     await websocket.send_json({"type": "workspace_update", "data": snapshot})
-                    await websocket.send_json({"type": "worker_snapshot", "data": _project_workers_payload()})
+                    await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
                     await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
                     if project_asset_event is not None:
                         await websocket.send_json(project_asset_event)
@@ -3295,15 +3572,25 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
                     continue
                 if time.monotonic() - last_full_push < 5.0:
                     continue
-                snapshot = _workspace_snapshot(project_id)
+                snapshot = await _workspace_snapshot_async(project_id)
+                worker_snapshot = await _project_workers_payload_async(project_id)
                 await websocket.send_json({"type": "workspace_update", "data": snapshot})
-                await websocket.send_json({"type": "worker_snapshot", "data": _project_workers_payload()})
+                await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
                 await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
-                for worker in _project_workers_payload():
+                for worker in worker_snapshot:
                     await websocket.send_json({"type": "worker_update", "data": worker})
                 last_full_push = time.monotonic()
     except WebSocketDisconnect:
+        log("WebSocket", "Project websocket disconnected", project_id=project_id)
         return
+    except Exception:
+        logging.getLogger("WebSocket").exception(
+            "Project websocket failed",
+            extra={"event": "websocket_failed", "project_id": project_id},
+        )
+        return
+    finally:
+        _project_dir_var.reset(token)
 
 
 @app.post("/api/images/tag-all")
@@ -3785,19 +4072,6 @@ async def fresh_generation(req: FreshGenerationRequest):
     """
     import time as _time
     _t0 = _time.monotonic()
-    prompt_preview = (req.prompt or "")[:120].replace("\n", " ")
-    log(
-        "FreshGen",
-        f"RECV size={req.size} refs={len(req.reference_images) if req.reference_images else 0} "
-        f"out={Path(req.output_path).name} phase={req.phase or '-'} "
-        f"tokenConfigured={bool(REPLICATE_API_TOKEN)} prompt='{prompt_preview}'",
-    )
-    if not REPLICATE_API_TOKEN:
-        log("FreshGen", "ABORT: REPLICATE_API_TOKEN is empty — set it in Railway env vars")
-        raise HTTPException(
-            status_code=503,
-            detail="REPLICATE_API_TOKEN is not configured on the backend; image generation is disabled.",
-        )
 
     output = _resolve_output(req.output_path)
 
@@ -3843,21 +4117,11 @@ async def fresh_generation(req: FreshGenerationRequest):
         "Prefer": "wait",
     }
 
-    try:
-        with activate_run_context(run_id=req.run_id or "", phase=req.phase):
-            result = await _generate_with_fallback(
-                pred_input, headers, output, req.prompt,
-                req.reference_images, aspect_ratio, _t0,
-            )
-    except HTTPException:
-        raise
-    except Exception as exc:
-        elapsed_ms = int((_time.monotonic() - _t0) * 1000)
-        log(
-            "FreshGen",
-            f"FAILED after {elapsed_ms}ms out={output.name} -> {type(exc).__name__}: {exc}",
+    with activate_run_context(run_id=req.run_id or "", phase=req.phase):
+        result = await _generate_with_fallback(
+            pred_input, headers, output, req.prompt,
+            req.reference_images, aspect_ratio, _t0,
         )
-        raise
 
     grounding = []
     if req.image_search:
@@ -3865,12 +4129,7 @@ async def fresh_generation(req: FreshGenerationRequest):
     if req.google_search:
         grounding.append("google_search")
 
-    elapsed_ms = int((_time.monotonic() - _t0) * 1000)
-    log(
-        "FreshGen",
-        f"OK {elapsed_ms}ms -> {output.name}"
-        + (f" grounding={','.join(grounding)}" if grounding else ""),
-    )
+    log("FreshGen", f"Generated → {output.name}" + (f" (grounding: {','.join(grounding)})" if grounding else ""))
     result["reference_count"] = len(req.reference_images)
     result["grounding"] = grounding
     return result
@@ -4824,71 +5083,19 @@ def _build_prediction_error(pred_data: dict, original_prompt: str) -> dict:
 # Internal helpers: Replicate API
 # ---------------------------------------------------------------------------
 
-_REPLICATE_CALL_COUNTER = 0
-
-
-def _next_replicate_call_id() -> str:
-    """Monotonically-increasing correlation id so one media generation can be
-    grepped through Railway logs from request -> response -> polling -> download."""
-    global _REPLICATE_CALL_COUNTER
-    _REPLICATE_CALL_COUNTER += 1
-    return f"rep{_REPLICATE_CALL_COUNTER:06d}"
-
-
 @_gateway_retry
 async def _replicate_predict(model: str, pred_input: dict, headers: dict) -> dict:
-    """Create a Replicate prediction with retry on 429/500/503.
-
-    Logs full request/response context to stdout (Railway captures) so
-    generation failures can be diagnosed without local reproduction. We log:
-    - request id + model + prompt preview + aspect + reference count
-    - response status + prediction id + latency
-    - full error body on 4xx/5xx so the caller tail shows Replicate's reason
-    """
-    import time as _time
-
-    call_id = _next_replicate_call_id()
-    prompt_preview = str(pred_input.get("prompt", ""))[:120].replace("\n", " ")
-    aspect = pred_input.get("aspect_ratio") or pred_input.get("size") or ""
-    ref_count = len(pred_input.get("image_input") or []) + (1 if pred_input.get("image") else 0)
-    has_token = bool(headers.get("Authorization", "").replace("Bearer ", "").strip())
-    log(
-        "Replicate",
-        f"[{call_id}] -> {model} aspect={aspect} refs={ref_count} tokenSet={has_token} prompt='{prompt_preview}'",
+    """Create a Replicate prediction with retry on 429/500/503."""
+    resp = await http_client.post(
+        f"https://api.replicate.com/v1/models/{model}/predictions",
+        json={"input": pred_input},
+        headers=headers,
     )
-
-    started = _time.monotonic()
-    try:
-        resp = await http_client.post(
-            f"https://api.replicate.com/v1/models/{model}/predictions",
-            json={"input": pred_input},
-            headers=headers,
-        )
-    except Exception as exc:
-        elapsed_ms = int((_time.monotonic() - started) * 1000)
-        log(
-            "Replicate",
-            f"[{call_id}] NETWORK ERROR after {elapsed_ms}ms -> {type(exc).__name__}: {exc}",
-        )
-        raise
-
-    elapsed_ms = int((_time.monotonic() - started) * 1000)
-    if resp.status_code >= 400:
-        body_preview = resp.text[:600].replace("\n", " ")
-        log(
-            "Replicate",
-            f"[{call_id}] FAILED HTTP {resp.status_code} in {elapsed_ms}ms -> {body_preview}",
-        )
+    if resp.status_code in (429, 500, 503):
         resp.raise_for_status()
-
-    data = resp.json()
-    prediction_id = data.get("id") or "?"
-    status = data.get("status") or "?"
-    log(
-        "Replicate",
-        f"[{call_id}] OK HTTP {resp.status_code} in {elapsed_ms}ms prediction={prediction_id} status={status}",
-    )
-    return data
+    elif resp.status_code >= 400:
+        resp.raise_for_status()
+    return resp.json()
 
 
 async def _upload_to_replicate(file_path: Path) -> str:
@@ -4938,6 +5145,34 @@ async def _download_file(url: str, output: Path) -> None:
                 f.write(chunk)
     os.replace(tmp, output)
     log("Download", f"Saved {output}")
+
+
+# ---------------------------------------------------------------------------
+# Static web hosting
+# ---------------------------------------------------------------------------
+
+if WEB_DIST_DIR.exists():
+    assets_dir = WEB_DIST_DIR / "assets"
+    if assets_dir.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="web-assets")
+
+    @app.get("/", include_in_schema=False)
+    async def serve_root_index():
+        return FileResponse(WEB_DIST_DIR / "index.html")
+
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_web_app(full_path: str):
+        normalized = str(full_path or "").lstrip("/")
+        if (
+            normalized.startswith(("api/", "internal/", "ws/", "health"))
+            or normalized == "health"
+        ):
+            raise HTTPException(status_code=404, detail="Route not found")
+        candidate = (WEB_DIST_DIR / normalized).resolve()
+        if str(candidate).startswith(str(WEB_DIST_DIR)) and candidate.exists() and candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(WEB_DIST_DIR / "index.html")
 
 
 # ---------------------------------------------------------------------------

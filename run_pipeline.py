@@ -125,7 +125,7 @@ PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects"))
 PROJECT_DIR: Path | None = None  # Set in main() via --project
 PROMPTS_DIR = APP_DIR / "agent_prompts"
 SKILLS_DIR = APP_DIR / "skills"
-SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
+SERVER_URL = "http://localhost:8000"
 SERVER_SCRIPT = APP_DIR / "server.py"
 
 PHASE_TIMEOUT = None       # No timeout — agents run until complete
@@ -391,16 +391,6 @@ def start_server(dry_run: bool) -> None:
     """Start the FastAPI server as a background subprocess unless already up."""
     global _server_proc, _server_log_fh
 
-    # When run_pipeline.py is spawned by an outer server (Railway web_gateway
-    # → per-project server.py → this subprocess), that outer server is already
-    # the source of truth for /health. Trying to bind another uvicorn on
-    # localhost:8000 there either races with the gateway or blocks for the
-    # health timeout and then respawns. Skip the bootstrap entirely when the
-    # host environment signals that a server is already available.
-    if os.getenv("SCREENWIRE_SKIP_SERVER_BOOT", "").strip().lower() in {"1", "true", "yes"}:
-        log_ok("Skipping server bootstrap (SCREENWIRE_SKIP_SERVER_BOOT set — running inside managed server)")
-        return
-
     if _server_already_running():
         log_ok("Server already running on port 8000 -- skipping start")
         return
@@ -446,10 +436,6 @@ def wait_for_server(dry_run: bool) -> None:
     """Poll /health until the server responds or times out."""
     if dry_run:
         log("[DRY-RUN] Would poll /health until ready", YELLOW)
-        return
-
-    if os.getenv("SCREENWIRE_SKIP_SERVER_BOOT", "").strip().lower() in {"1", "true", "yes"}:
-        # Matches the skip in start_server(): there is nothing to wait for.
         return
 
     import urllib.request
@@ -560,6 +546,30 @@ def mark_project_complete(export_path: str,
     manifest["version"] = manifest.get("version", 1) + 1
     write_manifest(manifest)
 
+    try:
+        from supabase_persistence import get_supabase_persistence
+
+        persistence = get_supabase_persistence()
+        if persistence is not None:
+            export_target = PROJECT_DIR / export_path
+            if export_target.exists():
+                import asyncio as _asyncio
+
+                _asyncio.run(
+                    persistence.ensure_asset_synced(
+                        PROJECT_DIR,
+                        export_path,
+                        local_path=export_target,
+                        metadata={
+                            "duration": round(export_duration, 2),
+                            "codec": export_codec,
+                            "resolution": export_resolution,
+                        },
+                    )
+                )
+    except Exception as exc:
+        log_warn(f"Supabase export sync skipped: {exc}")
+
 
 # ---------------------------------------------------------------------------
 # Phase report saving
@@ -657,13 +667,7 @@ def _deploy_shared_conventions(project_dir: Path) -> None:
 
 def _deploy_project_reporting_assets(project_dir: Path) -> None:
     """Ensure each project has the concatenation script and report dirs."""
-    # After per-user scoping, PROJECTS_DIR is the owner namespace — not the
-    # global projects root that holds _template. Honor SCREENWIRE_TEMPLATE_ROOT
-    # (set by the gateway/server to APP_DIR/projects/_template) before falling
-    # back to the legacy relative path.
-    template_env = os.getenv("SCREENWIRE_TEMPLATE_ROOT")
-    template_root = Path(template_env).resolve() if template_env else (PROJECTS_DIR / "_template")
-    template_script = template_root / "scripts" / "concatenate_project_snapshot.py"
+    template_script = PROJECTS_DIR / "_template" / "scripts" / "concatenate_project_snapshot.py"
     target_script = project_dir / "scripts" / "concatenate_project_snapshot.py"
     target_script.parent.mkdir(parents=True, exist_ok=True)
     (project_dir / "reports" / "archive").mkdir(parents=True, exist_ok=True)
@@ -3349,14 +3353,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     log_header("  STEP 2c — Self-Recovering Continuity Validation")
     t2c = Timer()
     MAX_FIX_PASSES = 2
-    # Escape hatch: when a NarrativeGraph save inside validate_continuity
-    # raises pydantic ValidationError on a CC-produced graph, the whole
-    # phase 2 dies rc=1 and never marks complete — which then blocks
-    # phase 4 (frame generation). Setting SCREENWIRE_SKIP_CONTINUITY=1
-    # lets us push through to media generation while the graph schema
-    # mismatch is investigated separately.
-    skip_continuity = os.getenv("SCREENWIRE_SKIP_CONTINUITY", "").strip().lower() in {"1", "true", "yes"}
-    if not dry_run and not skip_continuity:
+    if not dry_run:
         from graph.continuity_validator import validate_continuity
         from graph.frame_enricher import build_frame_enricher_inputs, apply_frame_enrichment
         from graph.store import GraphStore as _GraphStore
@@ -3428,8 +3425,6 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
         remaining_warns = [i for i in issues if i.get("severity") == "WARN" and not i.get("auto_fixed")]
         for w in remaining_warns[:5]:
             log(f"  [WARN] {w['check_name']}: {w['message']}", YELLOW)
-    elif skip_continuity:
-        log_warn("SKIP: continuity validation skipped (SCREENWIRE_SKIP_CONTINUITY=1)")
     else:
         log("[DRY-RUN] Would run self-recovering validate_continuity(fix=True) loop", YELLOW)
 

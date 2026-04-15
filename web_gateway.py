@@ -23,10 +23,12 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
+from runtime_logging import configure_logging, log_event
 
 
 APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR / ".env")
+LOGGER = configure_logging("screenwire-gateway")
 DEFAULT_PROJECTS_ROOT = Path("/data/projects") if Path("/data").exists() else APP_DIR / "projects"
 PROJECTS_ROOT = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
 TEMPLATE_ROOT = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", APP_DIR / "projects" / "_template")).resolve()
@@ -90,6 +92,28 @@ HOP_BY_HOP_HEADERS = {
     "transfer-encoding",
     "upgrade",
 }
+
+
+def _parse_allowed_origins() -> list[str]:
+    raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+    if raw:
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    return [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+        "https://app.morpheuswire.io",
+        "https://web-production-8fa2c.up.railway.app",
+    ]
+
+
+ALLOWED_ORIGINS = _parse_allowed_origins()
+ALLOW_CREDENTIALS = "*" not in ALLOWED_ORIGINS
+
+
+def gateway_log(level: int, event: str, /, **fields: Any) -> None:
+    log_event(LOGGER, level, event, **fields)
 
 
 class BridgeCreateProjectRequest(BaseModel):
@@ -754,9 +778,17 @@ class RuntimeManager:
     async def wait_until_ready(self, project_id: str, port: int, timeout_seconds: float = 15.0) -> None:
         url = f"http://127.0.0.1:{port}/api/project/current"
         start = asyncio.get_running_loop().time()
+        gateway_log(logging.INFO, "backend_wait_start", project_id=project_id, port=port, url=url)
         async with httpx.AsyncClient(timeout=2.0) as client:
             while asyncio.get_running_loop().time() - start < timeout_seconds:
                 if self.process and self.process.poll() is not None:
+                    gateway_log(
+                        logging.ERROR,
+                        "backend_wait_exit_early",
+                        project_id=project_id,
+                        port=port,
+                        return_code=self.process.returncode,
+                    )
                     raise RuntimeError(f"Backend exited early with code {self.process.returncode}")
                 try:
                     response = await client.get(url)
@@ -770,10 +802,12 @@ class RuntimeManager:
                             or slug == project_id.replace("_", "-")
                             or not manifest_project_id
                         ):
+                            gateway_log(logging.INFO, "backend_ready", project_id=project_id, port=port)
                             return
                 except Exception:
                     pass
                 await asyncio.sleep(0.4)
+        gateway_log(logging.ERROR, "backend_wait_timeout", project_id=project_id, port=port, timeout_seconds=timeout_seconds)
         raise RuntimeError(f"Backend for {project_id} did not become healthy in time.")
 
     async def stop(self) -> None:
@@ -788,6 +822,7 @@ class RuntimeManager:
             return
 
         process.terminate()
+        gateway_log(logging.INFO, "backend_stop_requested", project_id=self.current_project_id, port=self.current_port)
         try:
             await asyncio.wait_for(asyncio.to_thread(process.wait), timeout=5.0)
         except asyncio.TimeoutError:
@@ -828,6 +863,14 @@ class RuntimeManager:
                 stdout=sys.stdout,
                 stderr=sys.stderr,
             )
+            gateway_log(
+                logging.INFO,
+                "backend_spawned",
+                project_id=project_id,
+                port=port,
+                project_dir=str(project_dir),
+                pid=self.process.pid,
+            )
             self.current_project_id = project_id
             self.current_port = port
             await self.wait_until_ready(project_id, port)
@@ -838,13 +881,8 @@ runtime_manager = RuntimeManager()
 app = FastAPI(title="ScreenWire Web Gateway", version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://127.0.0.1:5173",
-        "http://localhost:5173",
-        "http://127.0.0.1:4173",
-        "http://localhost:4173",
-    ],
-    allow_credentials=False,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -853,6 +891,13 @@ app.add_middleware(
 @app.on_event("startup")
 async def startup_event() -> None:
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
+    gateway_log(
+        logging.INFO,
+        "gateway_startup",
+        projects_root=str(PROJECTS_ROOT),
+        template_root=str(TEMPLATE_ROOT),
+        allowed_origins=ALLOWED_ORIGINS,
+    )
     # Best-effort: make sure the Storage bucket used for media mirroring exists
     # on the current Supabase project. Failures are logged but do not abort
     # startup — the auth flows + /bridge/projects listing still work without
@@ -861,11 +906,12 @@ async def startup_event() -> None:
     try:
         await media_mirror.ensure_bucket_exists()
     except Exception as exc:  # pragma: no cover - defensive
-        print(f"[startup] media_mirror.ensure_bucket_exists failed: {exc}", flush=True)
+        gateway_log(logging.WARNING, "media_mirror_bucket_check_failed", error=str(exc))
 
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
+    gateway_log(logging.INFO, "gateway_shutdown")
     await runtime_manager.stop()
 
 
@@ -1165,13 +1211,22 @@ async def bridge_create_project(
             mirror_result = await media_mirror.upload_project_tree(
                 owner_user_id, project_id, project_dir
             )
-            print(
-                f"[mirror/create] {project_id} uploaded={mirror_result['uploaded']} "
-                f"failed={len(mirror_result['failed'])} bytes={mirror_result['bytes']}",
-                flush=True,
+            gateway_log(
+                logging.INFO,
+                "mirror_create_complete",
+                project_id=project_id,
+                uploaded=mirror_result["uploaded"],
+                failed=len(mirror_result["failed"]),
+                bytes=mirror_result["bytes"],
             )
         except Exception as exc:  # pragma: no cover - best-effort
-            print(f"[mirror/create] {project_id} FAILED: {type(exc).__name__}: {exc}", flush=True)
+            gateway_log(
+                logging.WARNING,
+                "mirror_create_failed",
+                project_id=project_id,
+                error_type=type(exc).__name__,
+                error=str(exc),
+            )
     return summary
 
 
@@ -1197,11 +1252,14 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
             try:
                 project_dir.mkdir(parents=True, exist_ok=True)
                 result = await media_mirror.download_project_tree(owner_user_id, project_id, project_dir)
-                print(
-                    f"[rehydrate] {project_id} downloaded={result['downloaded']} "
-                    f"missing={result['missing']} failed={len(result['failed'])} "
-                    f"bytes={result['bytes']}",
-                    flush=True,
+                gateway_log(
+                    logging.INFO,
+                    "mirror_rehydrate_complete",
+                    project_id=project_id,
+                    downloaded=result["downloaded"],
+                    missing=result["missing"],
+                    failed=len(result["failed"]),
+                    bytes=result["bytes"],
                 )
             except media_mirror.MediaMirrorUnavailable as exc:
                 raise HTTPException(status_code=503, detail=f"Storage rehydration unavailable: {exc}")
