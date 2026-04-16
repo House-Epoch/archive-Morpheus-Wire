@@ -933,6 +933,24 @@ app.add_middleware(
 )
 
 
+def _record_ui_route_audit(project_dir: Path | None, project_id: str | None, event: dict[str, Any]) -> None:
+    if project_dir is None or not project_id:
+        return
+    try:
+        append_ui_event(project_dir, event)
+        write_ui_phase_report(project_id, project_dir)
+    except Exception:
+        logging.getLogger("HTTP").warning(
+            "Failed to persist UI route audit",
+            extra={
+                "event": "ui_route_audit_failed",
+                "project_id": project_id,
+                "fields": {"path": event.get("path"), "method": event.get("method")},
+            },
+            exc_info=True,
+        )
+
+
 @app.middleware("http")
 async def ui_route_audit_middleware(request: Request, call_next):
     path = request.url.path
@@ -969,10 +987,11 @@ async def ui_route_audit_middleware(request: Request, call_next):
     except Exception as exc:
         if is_ui_route:
             duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
-            append_ui_event(
-                _current_project_dir(),
+            _record_ui_route_audit(
+                project_dir,
+                project_id or (project_dir.name if project_dir is not None else None),
                 {
-                    "projectId": _current_project_id(),
+                    "projectId": project_id or (project_dir.name if project_dir is not None else None),
                     "method": request.method,
                     "path": path,
                     "gate": classify_ui_gate(path),
@@ -982,7 +1001,6 @@ async def ui_route_audit_middleware(request: Request, call_next):
                     "error": str(exc),
                 },
             )
-            write_ui_phase_report(_current_project_id(), _current_project_dir())
         logging.getLogger("HTTP").exception(
             "Request failed",
             extra={
@@ -1002,10 +1020,11 @@ async def ui_route_audit_middleware(request: Request, call_next):
 
     if is_ui_route:
         duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
-        append_ui_event(
-            _current_project_dir(),
+        _record_ui_route_audit(
+            project_dir,
+            project_id or (project_dir.name if project_dir is not None else None),
             {
-                "projectId": _current_project_id(),
+                "projectId": project_id or (project_dir.name if project_dir is not None else None),
                 "method": request.method,
                 "path": path,
                 "gate": classify_ui_gate(path),
@@ -1014,7 +1033,6 @@ async def ui_route_audit_middleware(request: Request, call_next):
                 "durationMs": round(duration_ms, 2),
             },
         )
-        write_ui_phase_report(_current_project_id(), _current_project_dir())
 
     duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
     response.headers["x-request-id"] = request_id

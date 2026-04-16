@@ -742,3 +742,21 @@ def test_timeline_approval_starts_video_preflight_repair_when_direction_is_missi
 
     state = json.loads((tmp_path / "logs" / "ui_workspace_state.json").read_text(encoding="utf-8"))
     assert "timelineApprovedAt" in state["approvals"]
+
+
+def test_ui_route_audit_failures_do_not_break_chat_focus_route(tmp_path: Path, monkeypatch) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+    client = TestClient(server.app)
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("report write failed")
+
+    monkeypatch.setattr(server, "write_ui_phase_report", _boom)
+
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/chat/focus",
+        json={"focus": {"scope": "timeline", "entityId": "f_001"}},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}

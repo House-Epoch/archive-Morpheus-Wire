@@ -903,6 +903,23 @@ def _project_file_url(project_dir: Path, rel_path: str | Path | None) -> str | N
     return url
 
 
+def _safe_int(value: Any, fallback: int = 0) -> int:
+    try:
+        return int(value)
+    except Exception:
+        try:
+            return int(float(str(value).strip()))
+        except Exception:
+            return fallback
+
+
+def _safe_float(value: Any, fallback: float = 0.0) -> float:
+    try:
+        return float(value)
+    except Exception:
+        return fallback
+
+
 def _sequence_for_frame(frame: dict[str, Any], fallback: int) -> int:
     value = frame.get("sequenceIndex", fallback)
     try:
@@ -1074,21 +1091,22 @@ def _route_stats(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         bucket["route"] = route
         bucket["gate"] = str(event.get("gate") or classify_ui_gate(route))
         bucket["total"] += 1
-        if int(event.get("statusCode") or 0) < 400:
+        status_code = _safe_int(event.get("statusCode"), 0)
+        if status_code < 400:
             bucket["success"] += 1
         else:
             bucket["errors"] += 1
             if event.get("error"):
                 bucket["lastError"] = event.get("error")
-        duration_sums[route] += float(event.get("durationMs") or 0.0)
-        bucket["lastStatus"] = event.get("statusCode")
+        duration_sums[route] += _safe_float(event.get("durationMs"), 0.0)
+        bucket["lastStatus"] = status_code
         bucket["lastAt"] = event.get("timestamp")
     rows = []
     for route, bucket in buckets.items():
-        total = max(1, int(bucket["total"]))
+        total = max(1, _safe_int(bucket["total"], 1))
         bucket["avgDurationMs"] = round(duration_sums[route] / total, 2)
         rows.append(bucket)
-    rows.sort(key=lambda item: (-int(item["errors"]), -int(item["total"]), str(item["route"])))
+    rows.sort(key=lambda item: (-_safe_int(item["errors"]), -_safe_int(item["total"]), str(item["route"])))
     return rows
 
 
@@ -1111,7 +1129,7 @@ def _ui_break_findings(workflow: dict[str, Any], artifacts: dict[str, Any], rout
         artifacts["castReferenceCount"] + artifacts["locationReferenceCount"] + artifacts["propReferenceCount"] == 0
     ):
         add("error", "approved_without_references", "References were approved but no cast/location/prop reference images exist.")
-    expected_frames = int(artifacts.get("expectedFrameCount") or artifacts.get("frameCount") or 0)
+    expected_frames = _safe_int(artifacts.get("expectedFrameCount") or artifacts.get("frameCount"), 0)
     if approvals.get("timelineApprovedAt") and expected_frames and artifacts["composedFrameCount"] < expected_frames:
         add(
             "error",
@@ -1131,7 +1149,7 @@ def _ui_break_findings(workflow: dict[str, Any], artifacts: dict[str, Any], rout
     if artifacts["hasGraph"] and artifacts["sceneCount"] == 0:
         add("error", "empty_scene_graph", "Narrative graph exists but contains no scenes.")
 
-    failing_routes = [row for row in route_rows if int(row.get("errors") or 0) > 0]
+    failing_routes = [row for row in route_rows if _safe_int(row.get("errors"), 0) > 0]
     if failing_routes:
         top = failing_routes[0]
         add(
@@ -1165,7 +1183,7 @@ def build_ui_phase_report(project_id: str, project_dir: Path) -> dict[str, Any]:
         "artifacts": artifacts,
         "eventSummary": {
             "totalEvents": len(events),
-            "errorEvents": sum(1 for event in events if int(event.get("statusCode") or 0) >= 400),
+            "errorEvents": sum(1 for event in events if _safe_int(event.get("statusCode"), 0) >= 400),
             "lastEventAt": events[-1].get("timestamp") if events else None,
         },
         "routes": routes,
@@ -1303,7 +1321,7 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                 "description": scene.get("emotional_arc") or scene.get("entry_conditions") or scene.get("title") or "",
                 "location": location_id or "",
                 "characters": list(scene.get("cast_present") or []),
-                "estimatedFrames": int(scene.get("frame_count") or len(scene.get("frame_ids") or [])),
+                "estimatedFrames": _safe_int(scene.get("frame_count"), len(scene.get("frame_ids") or [])),
             }
         )
 
@@ -1386,7 +1404,7 @@ def _resolve_frame_image_rel(project_dir: Path, frame_id: str, declared: str | N
 def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     rel_image = override.get("imageRel") or _relative_image_path_from_url(source_frame.get("imageUrl"))
     rel_video = override.get("videoRel") or _relative_image_path_from_url(source_frame.get("videoUrl"))
-    source_duration = float(source_frame.get("duration") or 5)
+    source_duration = _safe_float(source_frame.get("duration"), 5.0)
     frame = {
         "id": override.get("id"),
         "storyboardId": override.get("storyboardId") or source_frame.get("storyboardId") or source_frame.get("id"),
@@ -1395,10 +1413,16 @@ def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], overr
         "videoUrl": _project_file_url(project_dir, rel_video),
         "prompt": override.get("prompt") or source_frame.get("prompt") or "",
         "status": "complete" if rel_image else "pending",
-        "duration": max(2, min(15, float(override.get("duration") or source_duration or 5))),
+        "duration": max(2, min(15, _safe_float(override.get("duration"), source_duration or 5.0))),
         "dialogueId": override.get("dialogueId", source_frame.get("dialogueId")),
-        "trimStart": float(override.get("trimStart") if override.get("trimStart") is not None else source_frame.get("trimStart") or 0),
-        "trimEnd": float(override.get("trimEnd") if override.get("trimEnd") is not None else source_frame.get("trimEnd") or 0),
+        "trimStart": _safe_float(
+            override.get("trimStart") if override.get("trimStart") is not None else source_frame.get("trimStart"),
+            0.0,
+        ),
+        "trimEnd": _safe_float(
+            override.get("trimEnd") if override.get("trimEnd") is not None else source_frame.get("trimEnd"),
+            0.0,
+        ),
         "sourceFrameId": override.get("sourceFrameId") or source_frame.get("sourceFrameId") or source_frame.get("id"),
         "isExpanded": True,
         "direction": override.get("direction"),
@@ -1801,6 +1825,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
 
         frame_override = frame_overrides.get(frame_id) or {}
         dialogue_id = frame_override.get("dialogueId", frame.get("dialogueRef"))
+        base_duration = _safe_float(video_prompt.get("duration") or frame.get("suggestedDuration"), 5.0)
 
         base = {
             "id": frame_id,
@@ -1810,20 +1835,10 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "videoUrl": _project_file_url(project_dir, video_rel),
             "prompt": image_prompt.get("prompt") or frame.get("narrativeBeat") or frame.get("sourceText") or "",
             "status": "complete" if image_rel else "pending",
-            "duration": max(
-                2,
-                min(
-                    15,
-                    float(
-                        video_prompt.get("duration")
-                        or frame.get("suggestedDuration")
-                        or 5
-                    ),
-                ),
-            ),
+            "duration": max(2, min(15, base_duration)),
             "dialogueId": dialogue_id,
-            "trimStart": max(0.0, float(frame_override.get("trimStart") or 0)),
-            "trimEnd": max(0.0, float(frame_override.get("trimEnd") or 0)),
+            "trimStart": max(0.0, _safe_float(frame_override.get("trimStart"), 0.0)),
+            "trimEnd": max(0.0, _safe_float(frame_override.get("trimEnd"), 0.0)),
             "sourceFrameId": frame_id,
             "isExpanded": False,
         }
@@ -1931,16 +1946,16 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
             continue
 
         sequences = sorted(frame_index[fid] for fid in linked_frame_ids)
-        duration = round(sum(frame_duration.get(fid, 0) for fid in linked_frame_ids), 1) or float(max(2, len(linked_frame_ids) * 2))
+        duration = round(sum(_safe_float(frame_duration.get(fid), 0.0) for fid in linked_frame_ids), 1) or float(max(2, len(linked_frame_ids) * 2))
         override = dialogue_overrides.get(dialogue_id) or {}
         blocks.append(
             {
                 "id": dialogue_id,
                 "text": override.get("text") or item.get("line") or item.get("rawLine") or "",
                 "character": override.get("character") or item.get("speaker") or item.get("castId") or "UNKNOWN",
-                "startFrame": int(override.get("startFrame") or sequences[0]),
-                "endFrame": int(override.get("endFrame") or sequences[-1]),
-                "duration": round(float(override.get("duration") or duration), 1),
+                "startFrame": _safe_int(override.get("startFrame"), sequences[0]),
+                "endFrame": _safe_int(override.get("endFrame"), sequences[-1]),
+                "duration": round(_safe_float(override.get("duration"), duration), 1),
                 "linkedFrameIds": linked_frame_ids,
             }
         )

@@ -783,6 +783,70 @@ def test_workspace_snapshot_prefers_dirty_preproduction_over_existing_complete_a
     assert snapshot["project"]["status"] == "skeleton_review"
 
 
+def test_workspace_snapshot_and_ui_phase_report_tolerate_malformed_numeric_fields(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    _write(
+        project_dir / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Malformed Numerics",
+                "phases": {"phase_2": {"status": "complete"}},
+                "frames": [
+                    {
+                        "frameId": "f_001",
+                        "sequenceIndex": "not-a-number",
+                        "narrativeBeat": "Nova scans the district.",
+                        "sourceText": "Nova scans the district.",
+                        "suggestedDuration": "fast-ish",
+                        "dialogueRef": "dlg_001",
+                    }
+                ],
+            },
+            indent=2,
+        ),
+    )
+    _write(
+        project_dir / "video" / "prompts" / "f_001_video.json",
+        json.dumps({"duration": "unknown"}, indent=2),
+    )
+    _write(
+        project_dir / "logs" / "ui_timeline_overrides.json",
+        json.dumps(
+            {
+                "frameOverrides": {"f_001": {"trimStart": "soon", "trimEnd": "later"}},
+                "dialogueOverrides": {"dlg_001": {"startFrame": "start", "endFrame": "end", "duration": "medium"}},
+            },
+            indent=2,
+        ),
+    )
+    append_ui_event(
+        project_dir,
+        {
+            "path": f"/api/projects/{project_id}/chat/focus",
+            "method": "POST",
+            "statusCode": "bad-status",
+            "durationMs": "slow",
+            "error": "noise",
+        },
+    )
+    _write(
+        project_dir / "dialogue.json",
+        json.dumps(
+            {"dialogue": [{"dialogueId": "dlg_001", "line": "Hold.", "speaker": "Nova", "frameId": "f_001"}]},
+            indent=2,
+        ),
+    )
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+    report_path = write_ui_phase_report(project_id, project_dir)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+
+    assert snapshot["timelineFrames"][0]["duration"] == 5.0
+    assert snapshot["timelineFrames"][0]["trimStart"] == 0.0
+    assert snapshot["dialogueBlocks"][0]["startFrame"] == 1
+    assert report["eventSummary"]["errorEvents"] == 0
+
+
 def test_clear_pipeline_invalidations_preserves_newer_dirty_state(tmp_path: Path) -> None:
     _, project_dir = _make_project(tmp_path)
     _write(

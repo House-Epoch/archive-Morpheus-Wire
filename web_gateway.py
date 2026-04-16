@@ -253,7 +253,19 @@ async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[
         response = await client.get(url, headers=headers, params=params)
 
     if response.status_code >= 400:
-        raise HTTPException(status_code=502, detail=f"Supabase query failed for {table}.")
+        snippet = response.text[:200]
+        gateway_log(
+            logging.ERROR,
+            "supabase_rest_select_failed",
+            table=table,
+            status_code=response.status_code,
+            params=params,
+            body=snippet,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=f"Supabase query failed for {table} (status {response.status_code}): {snippet}",
+        )
 
     payload = response.json()
     return payload if isinstance(payload, list) else []
@@ -570,6 +582,89 @@ def user_project_dir(owner_user_id: str, project_id: str) -> Path:
     return project_dir
 
 
+def _local_owner_project_dir(owner_user_id: str, project_id: str) -> Path | None:
+    try:
+        project_dir = user_project_dir(owner_user_id, project_id)
+    except HTTPException:
+        return None
+    if project_dir.exists() and project_dir.is_dir():
+        return project_dir
+    return None
+
+
+def _local_owner_project_summaries(owner_user_id: str) -> list[dict[str, Any]]:
+    try:
+        owner_root = (PROJECTS_ROOT / owner_user_id).resolve()
+    except Exception:
+        return []
+    if not str(owner_root).startswith(str(PROJECTS_ROOT.resolve())) or not owner_root.exists():
+        return []
+
+    summaries: list[dict[str, Any]] = []
+    for project_dir in owner_root.iterdir():
+        if not project_dir.is_dir() or project_dir.name == "_template":
+            continue
+        manifest_path = project_dir / "project_manifest.json"
+        if not manifest_path.exists():
+            continue
+        try:
+            summaries.append(_build_project_summary_from_dir(project_dir.name, project_dir))
+        except HTTPException:
+            continue
+    summaries.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
+    return summaries
+
+
+def _running_project_id_for_owner(owner_user_id: str) -> str | None:
+    current_project_id = runtime_manager.current_project_id()
+    if current_project_id:
+        current_handle = runtime_manager._handle(current_project_id)
+        if current_handle and current_handle.project_dir.parent.name == owner_user_id:
+            return current_project_id
+
+    for project_id in sorted(list(runtime_manager.backends.keys())):
+        handle = runtime_manager._handle(project_id)
+        if handle and handle.project_dir.parent.name == owner_user_id:
+            return project_id
+    return None
+
+
+async def resolve_authorized_project_dir(owner_user_id: str, project_id: str) -> Path:
+    if not auth_enabled():
+        return resolve_project_dir(project_id, owner_user_id)
+
+    try:
+        row = await fetch_user_project_row(owner_user_id, project_id)
+    except HTTPException as exc:
+        if exc.status_code < 500:
+            raise
+        local_dir = _local_owner_project_dir(owner_user_id, project_id)
+        if local_dir is not None:
+            gateway_log(
+                logging.WARNING,
+                "project_access_fallback_local",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                reason=str(exc.detail),
+            )
+            return local_dir
+        raise
+
+    if row is not None:
+        return user_project_dir(owner_user_id, project_id)
+
+    local_dir = _local_owner_project_dir(owner_user_id, project_id)
+    if local_dir is not None:
+        gateway_log(
+            logging.WARNING,
+            "project_access_missing_row_local_fallback",
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+        )
+        return local_dir
+    raise HTTPException(status_code=404, detail="Project not found.")
+
+
 def resolve_project_dir(project_id: str, owner_user_id: str | None = None) -> Path:
     """Resolve a project's on-disk dir across layouts.
 
@@ -811,11 +906,13 @@ class RuntimeManager:
     async def wait_until_ready(self, project_id: str, port: int, timeout_seconds: float = 15.0) -> None:
         url = f"http://127.0.0.1:{port}/api/project/current"
         start = asyncio.get_running_loop().time()
+        last_probe_error = ""
         gateway_log(logging.INFO, "backend_wait_start", project_id=project_id, port=port, url=url)
         async with httpx.AsyncClient(timeout=2.0) as client:
             while asyncio.get_running_loop().time() - start < timeout_seconds:
-                handle = self._handle(project_id)
+                handle = self.backends.get(project_id)
                 if handle and handle.process.poll() is not None:
+                    self.backends.pop(project_id, None)
                     gateway_log(
                         logging.ERROR,
                         "backend_wait_exit_early",
@@ -838,11 +935,22 @@ class RuntimeManager:
                         ):
                             gateway_log(logging.INFO, "backend_ready", project_id=project_id, port=port)
                             return
-                except Exception:
-                    pass
+                    last_probe_error = f"status {response.status_code}: {response.text[:200]}"
+                except Exception as exc:
+                    last_probe_error = f"{type(exc).__name__}: {exc}"
                 await asyncio.sleep(0.4)
-        gateway_log(logging.ERROR, "backend_wait_timeout", project_id=project_id, port=port, timeout_seconds=timeout_seconds)
-        raise RuntimeError(f"Backend for {project_id} did not become healthy in time.")
+        gateway_log(
+            logging.ERROR,
+            "backend_wait_timeout",
+            project_id=project_id,
+            port=port,
+            timeout_seconds=timeout_seconds,
+            last_probe_error=last_probe_error,
+        )
+        detail = f"Backend for {project_id} did not become healthy in time."
+        if last_probe_error:
+            detail = f"{detail} Last probe: {last_probe_error}"
+        raise RuntimeError(detail)
 
     async def stop(self) -> None:
         async with self.lock:
@@ -913,8 +1021,29 @@ class RuntimeManager:
                 pid=process.pid,
             )
             self.last_selected_project_id = project_id
-            await self.wait_until_ready(project_id, port)
+            try:
+                await self.wait_until_ready(project_id, port)
+            except Exception:
+                await self._stop_locked(project_id)
+                raise
             return port
+
+
+async def ensure_runtime_backend(project_id: str, project_dir: Path) -> int:
+    try:
+        return await runtime_manager.ensure_backend(project_id, project_root=project_dir)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        gateway_log(
+            logging.ERROR,
+            "backend_unavailable",
+            project_id=project_id,
+            project_dir=str(project_dir),
+            error_type=type(exc).__name__,
+            error=str(exc),
+        )
+        raise HTTPException(status_code=502, detail=f"Runtime backend unavailable: {exc}") from exc
 
 
 @dataclass(slots=True)
@@ -1105,7 +1234,29 @@ async def bridge_list_projects(
     limit = max(1, min(int(limit), 100))
     offset = max(0, int(offset))
 
-    all_rows = await fetch_user_projects_rows(owner_user_id)
+    try:
+        all_rows = await fetch_user_projects_rows(owner_user_id)
+    except HTTPException as exc:
+        if exc.status_code < 500:
+            raise
+        gateway_log(
+            logging.WARNING,
+            "bridge_list_projects_local_fallback",
+            owner_user_id=owner_user_id,
+            error=str(exc.detail),
+        )
+        summaries = _local_owner_project_summaries(owner_user_id)
+        total = len(summaries)
+        items = summaries[offset : offset + limit]
+        next_offset = offset + limit if offset + limit < total else None
+        return {
+            "items": items,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "nextOffset": next_offset,
+        }
+
     total = len(all_rows)
     page_rows = all_rows[offset : offset + limit]
 
@@ -1159,7 +1310,29 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
 async def bridge_backend_state(request: Request) -> dict[str, Any]:
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    rows = await fetch_user_projects_rows(owner_user_id)
+    try:
+        rows = await fetch_user_projects_rows(owner_user_id)
+    except HTTPException as exc:
+        if exc.status_code < 500:
+            raise
+        gateway_log(
+            logging.WARNING,
+            "bridge_backend_state_local_fallback",
+            owner_user_id=owner_user_id,
+            error=str(exc.detail),
+        )
+        current_project_id = _running_project_id_for_owner(owner_user_id)
+        running = current_project_id is not None
+        api_base_url = (
+            f"{str(request.base_url).rstrip('/')}/runtime/{current_project_id}"
+            if current_project_id
+            else str(request.base_url).rstrip("/")
+        )
+        return {
+            "currentProjectId": current_project_id,
+            "apiBaseUrl": api_base_url,
+            "running": running,
+        }
     current_project_id = None
     for row in sorted(
         rows,
@@ -1190,7 +1363,25 @@ async def bridge_backend_state(request: Request) -> dict[str, Any]:
 async def bridge_return_to_projects(request: Request) -> dict[str, Any]:
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    rows = await fetch_user_projects_rows(owner_user_id)
+    try:
+        rows = await fetch_user_projects_rows(owner_user_id)
+    except HTTPException as exc:
+        if exc.status_code < 500:
+            raise
+        gateway_log(
+            logging.WARNING,
+            "bridge_return_local_fallback",
+            owner_user_id=owner_user_id,
+            error=str(exc.detail),
+        )
+        current_project_id = _running_project_id_for_owner(owner_user_id)
+        if current_project_id:
+            await runtime_manager.stop_project(current_project_id)
+        return {
+            "currentProjectId": None,
+            "apiBaseUrl": str(request.base_url).rstrip("/"),
+            "running": False,
+        }
     for row in sorted(
         rows,
         key=lambda item: (
@@ -1321,13 +1512,7 @@ async def bridge_create_project(
 async def bridge_select_project(project_id: str, request: Request) -> dict[str, Any]:
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    # Ownership check: the project must belong to this user in Postgres. That
-    # stops user A from selecting user B's project by guessing the id, even
-    # though RuntimeManager would happily spawn it.
-    row = await fetch_user_project_row(owner_user_id, project_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
-    project_dir = user_project_dir(owner_user_id, project_id)
+    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
     manifest_path = project_dir / "project_manifest.json"
     if not manifest_path.exists():
         # Proper fix (replaces the previous 409 "not on this replica" guard):
@@ -1366,8 +1551,19 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
                     "initial files to be written, then retry."
                 ),
             )
-    await runtime_manager.ensure_backend(project_id, project_root=project_dir)
-    await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
+    await ensure_runtime_backend(project_id, project_dir)
+    try:
+        await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
+    except HTTPException as exc:
+        if exc.status_code < 500:
+            raise
+        gateway_log(
+            logging.WARNING,
+            "touch_user_project_row_failed",
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+            error=str(exc.detail),
+        )
     return {
         "projectId": project_id,
         "projectDir": str(project_dir),
@@ -1393,9 +1589,7 @@ async def bridge_media_signed_url(
     """
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    row = await fetch_user_project_row(owner_user_id, project_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
+    await resolve_authorized_project_dir(owner_user_id, project_id)
 
     kind_norm = (kind or "").strip().lower()
     if kind_norm not in {"covers", "cast", "locations", "props", "frames", "clips", "exports", "misc"}:
@@ -1419,10 +1613,7 @@ async def bridge_media_signed_url(
 async def bridge_delete_project(project_id: str, request: Request) -> dict[str, Any]:
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    row = await fetch_user_project_row(owner_user_id, project_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
-    project_dir = user_project_dir(owner_user_id, project_id)
+    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
     if project_dir.exists() and project_dir.is_dir():
         import shutil
 
@@ -1439,10 +1630,7 @@ async def bridge_project_cover(project_id: str, request: Request) -> FileRespons
     # file under any owner prefix.
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    row = await fetch_user_project_row(owner_user_id, project_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="Project not found.")
-    project_dir = user_project_dir(owner_user_id, project_id)
+    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
     cover_path = project_dir / "reports" / "project_cover.png"
     if not cover_path.exists():
         raise HTTPException(status_code=404, detail="Project cover not found.")
@@ -1456,15 +1644,9 @@ async def bridge_project_cover(project_id: str, request: Request) -> FileRespons
 async def proxy_runtime_http(project_id: str, full_path: str, request: Request) -> Response:
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    if auth_enabled():
-        row = await fetch_user_project_row(owner_user_id, project_id)
-        if row is None:
-            raise HTTPException(status_code=404, detail="Project not found.")
-        project_dir = user_project_dir(owner_user_id, project_id)
-    else:
-        project_dir = resolve_project_dir(project_id, owner_user_id)
+    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
-    port = await runtime_manager.ensure_backend(project_id, project_root=project_dir)
+    port = await ensure_runtime_backend(project_id, project_dir)
     target_path = full_path.lstrip("/")
     target_url = f"http://127.0.0.1:{port}/{target_path}"
     if request.url.query:
@@ -1476,13 +1658,16 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
         if key.lower() not in HOP_BY_HOP_HEADERS
     }
 
-    async with httpx.AsyncClient(timeout=None) as client:
-        upstream = await client.request(
-            request.method,
-            target_url,
-            headers=headers,
-            content=await request.body(),
-        )
+    try:
+        async with httpx.AsyncClient(timeout=None) as client:
+            upstream = await client.request(
+                request.method,
+                target_url,
+                headers=headers,
+                content=await request.body(),
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Runtime request failed: {exc}") from exc
 
     response_headers = {
         key: value
@@ -1503,26 +1688,14 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
     try:
         user = await require_authenticated_user(websocket)
         owner_user_id = str(user.get("id") or "")
-        if auth_enabled():
-            row = await fetch_user_project_row(owner_user_id, project_id)
-            if row is None:
-                await websocket.close(code=1008, reason="Project not found.")
-                return
-            project_dir = user_project_dir(owner_user_id, project_id)
-        else:
-            project_dir = resolve_project_dir(project_id, owner_user_id)
-    except HTTPException as exc:
-        reason = str(exc.detail) if exc.detail else "Authentication required."
-        await websocket.close(code=1008, reason=reason[:120])
-        return
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+        port = await ensure_runtime_backend(project_id, project_dir)
+        upstream_project_id = socket_project_id or project_id
+        upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
 
-    port = await runtime_manager.ensure_backend(project_id, project_root=project_dir)
-    upstream_project_id = socket_project_id or project_id
-    upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
-    await websocket.accept()
-
-    try:
         async with websockets.connect(upstream_url) as upstream:
+            await websocket.accept()
+
             async def client_to_upstream() -> None:
                 while True:
                     message = await websocket.receive()
@@ -1541,6 +1714,11 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
                         await websocket.send_text(message)
 
             await asyncio.gather(client_to_upstream(), upstream_to_client())
+    except HTTPException as exc:
+        reason = str(exc.detail) if exc.detail else "Authentication required."
+        code = 1008 if exc.status_code in {401, 403, 404} else 1011
+        await websocket.close(code=code, reason=reason[:120])
+        return
     except WebSocketDisconnect:
         return
     except Exception as exc:

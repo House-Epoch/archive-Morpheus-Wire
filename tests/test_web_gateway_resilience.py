@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+import asyncio
+import importlib
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi import HTTPException
+
+
+def _load_gateway(monkeypatch):
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("VITE_SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_ANON_KEY", raising=False)
+    monkeypatch.delenv("VITE_SUPABASE_ANON_KEY", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    sys.modules.pop("web_gateway", None)
+    import web_gateway
+
+    return importlib.reload(web_gateway)
+
+
+def test_resolve_authorized_project_dir_falls_back_to_local_owner_project(monkeypatch, tmp_path: Path) -> None:
+    gateway = _load_gateway(monkeypatch)
+    owner_user_id = "user_123"
+    project_id = "proj_123"
+    project_dir = tmp_path / owner_user_id / project_id
+    project_dir.mkdir(parents=True)
+
+    async def _boom(*_args, **_kwargs):
+        raise HTTPException(status_code=502, detail="supabase temporarily unavailable")
+
+    monkeypatch.setattr(gateway, "PROJECTS_ROOT", tmp_path)
+    monkeypatch.setattr(gateway, "SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setattr(gateway, "SUPABASE_ANON_KEY", "anon")
+    monkeypatch.setattr(gateway, "SUPABASE_SERVICE_ROLE_KEY", "service")
+    monkeypatch.setattr(gateway, "fetch_user_project_row", _boom)
+
+    resolved = asyncio.run(gateway.resolve_authorized_project_dir(owner_user_id, project_id))
+
+    assert resolved == project_dir.resolve()
+
+
+def test_wait_until_ready_reports_early_backend_exit(monkeypatch) -> None:
+    gateway = _load_gateway(monkeypatch)
+    manager = gateway.RuntimeManager()
+    process = subprocess.Popen([sys.executable, "-c", "import sys; sys.exit(3)"])
+    handle = gateway.RuntimeHandle(
+        project_id="proj_exit",
+        port=65530,
+        project_dir=Path.cwd(),
+        process=process,
+    )
+    manager.backends["proj_exit"] = handle
+
+    with pytest.raises(RuntimeError, match="Backend exited early with code 3"):
+        asyncio.run(manager.wait_until_ready("proj_exit", 65530, timeout_seconds=1.0))
+

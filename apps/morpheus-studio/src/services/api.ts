@@ -341,8 +341,32 @@ async function fetchApi<T>(
     ) {
       return fetchApi<T>(endpoint, options, false);
     }
-    const error = await response.json().catch(() => ({ message: 'Unknown error' }));
-    throw new Error(error.message || `HTTP ${response.status}`);
+    const raw = await response.text().catch(() => '');
+    let errorMessage = `HTTP ${response.status}`;
+    if (raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw) as {
+          detail?: unknown;
+          error?: unknown;
+          message?: unknown;
+        };
+        if (typeof parsed.detail === 'string' && parsed.detail.trim()) {
+          errorMessage = parsed.detail;
+        } else if (typeof parsed.message === 'string' && parsed.message.trim()) {
+          errorMessage = parsed.message;
+        } else if (typeof parsed.error === 'string' && parsed.error.trim()) {
+          errorMessage = parsed.error;
+        } else if (parsed.detail && typeof parsed.detail === 'object' && 'message' in parsed.detail) {
+          const nested = (parsed.detail as { message?: unknown }).message;
+          if (typeof nested === 'string' && nested.trim()) {
+            errorMessage = nested;
+          }
+        }
+      } catch {
+        errorMessage = raw.trim();
+      }
+    }
+    throw new Error(errorMessage);
   }
 
   if (response.status === 204) {
