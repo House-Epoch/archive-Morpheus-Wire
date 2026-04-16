@@ -1,17 +1,17 @@
 # Repo Snapshot Index
 
-- Generated at: `2026-04-16T07:41:49.638118+00:00`
+- Generated at: `2026-04-16T13:28:37.807684+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Included files: `369`
 - Text files embedded across parts: `336`
 - Binary files summarized across parts: `33`
-- Total bytes scanned: `7514869`
+- Total bytes scanned: `7530000`
 - Snapshot part count: `1`
 - Max snapshot part size: `26214400` bytes
 
 ## Snapshot Parts
 
-- `10_repo_snapshot_part_001.md`: part `1` of `1`, `4047397` bytes
+- `10_repo_snapshot_part_001.md`: part `1` of `1`, `4062676` bytes
 
 ## Notes
 

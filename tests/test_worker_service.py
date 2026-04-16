@@ -72,5 +72,5 @@ def test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_five
     active_phase, progress, message = worker._project_manifest_progress(tmp_path, 5)
 
     assert active_phase == 5
-    assert progress == 83
-    assert message == "Running pipeline phase 5"
+    assert progress == 80
+    assert message == "Generating approved video clips (0/1 complete)..."

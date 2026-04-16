@@ -169,6 +169,14 @@ export const generatingAssetsSnapshot = {
   },
 };
 
+export const skeletonReviewSnapshot = {
+  ...baseSnapshot('skeleton_review', 42),
+  workflow: {
+    approvals: {},
+    changeRequests: [],
+  },
+};
+
 export const referenceReviewSnapshot = {
   ...baseSnapshot('reference_review', 58),
   workflow: {

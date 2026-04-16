@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-16T07:41:49.633748+00:00`
+- Generated at: `2026-04-16T13:28:37.802041+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `369`
 - Text files embedded: `336`
 - Binary files summarized: `33`
-- Total bytes scanned: `7514869`
+- Total bytes scanned: `7530000`
 
 ## `.claude/launch.json`
 
@@ -6085,6 +6085,14 @@ export const generatingAssetsSnapshot = {
   },
 };
 
+export const skeletonReviewSnapshot = {
+  ...baseSnapshot('skeleton_review', 42),
+  workflow: {
+    approvals: {},
+    changeRequests: [],
+  },
+};
+
 export const referenceReviewSnapshot = {
   ...baseSnapshot('reference_review', 58),
   workflow: {
@@ -6845,6 +6853,7 @@ import {
   generatingFramesSnapshot,
   generatingVideoSnapshot,
   referenceReviewSnapshot,
+  skeletonReviewSnapshot,
   timelineReviewSnapshot,
 } from './fixtures/workflow-fixtures';
 import { buildPersistedStateFromSnapshot, mockWorkflowApi, seedPersistedState } from './helpers/morpheus';
@@ -6859,6 +6868,24 @@ test('preproduction build keeps the workspace in a loading state until reference
 
   await expect(page.getByTestId('worker-overlay')).toBeVisible();
   await expect(page.getByTestId('workflow-continue-button')).toBeDisabled();
+});
+
+test('skeleton review enables continue for the phase 1 approval handoff', async ({ page }) => {
+  await mockWorkflowApi(page, {
+    initialSnapshot: skeletonReviewSnapshot,
+    approvalResponses: {
+      skeleton: generatingAssetsSnapshot,
+    },
+  });
+  await seedPersistedState(page, buildPersistedStateFromSnapshot(skeletonReviewSnapshot));
+
+  await page.goto('/');
+
+  await expect(page.getByTestId('workflow-continue-button')).toBeEnabled();
+  await page.getByTestId('workflow-continue-button').click();
+
+  await expect(page.getByTestId('workflow-continue-button')).toBeDisabled();
+  await expect(page.getByTestId('worker-overlay')).toBeVisible();
 });
 
 test('reference gate advances to frame generation from the top-bar continue button', async ({ page }) => {
@@ -34154,7 +34181,10 @@ const PROJECT_STATUS_LABELS: Record<string, string> = {
   complete: 'Complete',
 };
 
-function getContinueGate(status?: string | null): 'references' | 'timeline' | null {
+function getContinueGate(status?: string | null): 'skeleton' | 'references' | 'timeline' | null {
+  if (status === 'skeleton_review') {
+    return 'skeleton';
+  }
   if (status === 'reference_review') {
     return 'references';
   }
@@ -34337,7 +34367,13 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
                     ? 'Export the current video output'
                     : 'Export becomes available once a render output exists'
                   : continueGate
-                  ? `Continue from ${continueGate === 'references' ? 'reference review' : 'timeline review'}`
+                  ? `Continue from ${
+                      continueGate === 'skeleton'
+                        ? 'skeleton review'
+                        : continueGate === 'references'
+                          ? 'reference review'
+                          : 'timeline review'
+                    }`
                   : 'Continue becomes available when the next review gate is ready'
               }
               onClick={showExportAction ? handleExport : () => void handleContinue()}
@@ -82912,6 +82948,7 @@ from workspace_api import (
     load_pipeline_invalidations,
     load_review_entity_changes,
     load_json,
+    pipeline_runtime_progress,
     load_timeline_overrides,
     load_ui_phase_report,
     load_workspace_state,
@@ -84752,22 +84789,18 @@ def _dirty_preproduction_start_phase(target_phase: int) -> int | None:
 
 
 def _job_checkpoint_progress(target_phase: int) -> tuple[int, int]:
-    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-    dirty_phases = set(dirty_pipeline_phases(PROJECT_DIR))
-    active_phase = target_phase
-    for phase_number in range(target_phase + 1):
-        if phase_number in dirty_phases or not _phase_complete(manifest, phase_number):
-            active_phase = phase_number
-            break
-
-    total_phases = max(target_phase + 1, 1)
-    completed = sum(
-        1
-        for phase_number in range(target_phase + 1)
-        if phase_number not in dirty_phases and _phase_complete(manifest, phase_number)
-    )
-    progress = min(95, max(5, round((completed / total_phases) * 100)))
+    active_phase, progress, _ = _job_progress_details(target_phase)
     return active_phase, progress
+
+
+def _job_progress_details(target_phase: int) -> tuple[int, int, str]:
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+    details = pipeline_runtime_progress(PROJECT_DIR, manifest, target_phase)
+    return (
+        int(details.get("activePhase") or target_phase),
+        int(details.get("progress") or 5),
+        str(details.get("message") or f"Running pipeline phase {target_phase}"),
+    )
 
 
 def _video_generation_preflight_error() -> str | None:
@@ -85617,14 +85650,14 @@ async def _spawn_pipeline_phase_job(
                 source=job_name,
             )
 
-        active_phase, progress = _job_checkpoint_progress(target_phase)
+        active_phase, progress, progress_message = _job_progress_details(target_phase)
         job = {
             "id": job_name,
             "projectId": project_id,
             "name": display_name or _default_job_name(job_name, target_phase),
             "status": "queued",
             "progress": progress,
-            "message": running_message or _default_job_running_message(job_name, target_phase, active_phase),
+            "message": running_message or progress_message,
             "phaseNumbers": phases,
             "activePhase": active_phase,
             "targetPhase": target_phase,
@@ -85649,7 +85682,7 @@ async def _spawn_pipeline_phase_job(
                 skipped=sync_result.get("skipped", 0),
             )
 
-            queue_message = f"Queued: {running_message or _default_job_running_message(job_name, target_phase, int(job.get('activePhase') or active_phase))}"
+            queue_message = f"Queued: {running_message or progress_message}"
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_name,
@@ -85696,7 +85729,7 @@ async def _spawn_pipeline_phase_job(
             source=job_name,
         )
 
-    active_phase, progress = _job_checkpoint_progress(target_phase)
+    active_phase, progress, progress_message = _job_progress_details(target_phase)
 
     job = {
         "id": job_name,
@@ -85705,9 +85738,9 @@ async def _spawn_pipeline_phase_job(
         "status": "running",
         "progress": progress,
         "message": (
-            f"Queue unavailable, running locally. {running_message or _default_job_running_message(job_name, target_phase, active_phase)}"
+            f"Queue unavailable, running locally. {running_message or progress_message}"
             if queue_fallback_reason
-            else running_message or _default_job_running_message(job_name, target_phase, active_phase)
+            else running_message or progress_message
         ),
         "process": None,
         "task": None,
@@ -85746,10 +85779,10 @@ async def _spawn_pipeline_phase_job(
 
             communicate_task = asyncio.create_task(proc.communicate())
             while not communicate_task.done():
-                active_phase_now, progress_now = _job_checkpoint_progress(target_phase)
+                active_phase_now, progress_now, progress_message_now = _job_progress_details(target_phase)
                 job["activePhase"] = active_phase_now
                 job["progress"] = progress_now
-                job["message"] = running_message or _default_job_running_message(job_name, target_phase, active_phase_now)
+                job["message"] = running_message or progress_message_now
                 await asyncio.sleep(0.5)
 
             stdout_data, stderr_data = await communicate_task
@@ -86691,6 +86724,8 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
         await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
         last_asset_revision = project_asset_revision
         last_full_push = time.monotonic()
+        last_worker_push = last_full_push
+        last_worker_snapshot = worker_snapshot
         while True:
             try:
                 await asyncio.wait_for(websocket.receive_text(), timeout=1.0)
@@ -86705,7 +86740,17 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
                     if project_asset_event is not None:
                         await websocket.send_json(project_asset_event)
                     last_full_push = time.monotonic()
+                    last_worker_push = last_full_push
+                    last_worker_snapshot = worker_snapshot
                     continue
+                if time.monotonic() - last_worker_push >= 1.0:
+                    worker_snapshot = await _project_workers_payload_async(project_id)
+                    if worker_snapshot != last_worker_snapshot:
+                        await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
+                        for worker in worker_snapshot:
+                            await websocket.send_json({"type": "worker_update", "data": worker})
+                        last_worker_snapshot = worker_snapshot
+                    last_worker_push = time.monotonic()
                 if time.monotonic() - last_full_push < 5.0:
                     continue
                 snapshot = await _workspace_snapshot_async(project_id)
@@ -86716,6 +86761,8 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
                 for worker in worker_snapshot:
                     await websocket.send_json({"type": "worker_update", "data": worker})
                 last_full_push = time.monotonic()
+                last_worker_push = last_full_push
+                last_worker_snapshot = worker_snapshot
     except WebSocketDisconnect:
         log("WebSocket", "Project websocket disconnected", project_id=project_id)
         return
@@ -106408,7 +106455,49 @@ def test_job_checkpoint_progress_treats_missing_frames_as_incomplete_phase_four(
     active_phase, progress = server._job_checkpoint_progress(4)
 
     assert active_phase == 4
-    assert progress == 80
+    assert progress == 76
+
+
+def test_job_progress_details_uses_phase_1_checkpoint_message(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Checkpoint Detail",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "running"},
+                    "phase_2": {"status": "ready"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    checkpoint_path = tmp_path / "logs" / "pipeline" / "phase_1_checkpoint.json"
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint_path.write_text(
+        json.dumps(
+            {
+                "phase": 1,
+                "stage": "skeleton_complete",
+                "expected_scene_count": 6,
+                "completed_scene_count": 3,
+                "missing_scene_count": 3,
+                "skeleton_exists": True,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    server = _load_server(monkeypatch, tmp_path)
+
+    active_phase, progress, message = server._job_progress_details(3)
+
+    assert active_phase == 1
+    assert progress > 30
+    assert message == "Writing scene prose (3/6 scenes complete)..."
 
 
 def test_next_pipeline_target_prefers_preproduction_until_phase_three_complete(tmp_path: Path, monkeypatch) -> None:
@@ -107436,8 +107525,8 @@ def test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_five
     active_phase, progress, message = worker._project_manifest_progress(tmp_path, 5)
 
     assert active_phase == 5
-    assert progress == 83
-    assert message == "Running pipeline phase 5"
+    assert progress == 80
+    assert message == "Generating approved video clips (0/1 complete)..."
 ```
 
 ## `tests/test_workspace_api.py`
@@ -107462,6 +107551,7 @@ from workspace_api import (
     load_workspace_state,
     mark_project_file_change,
     patch_graph_node,
+    pipeline_runtime_progress,
     rewind_manifest_phases,
     save_timeline_overrides,
     write_ui_phase_report,
@@ -107559,6 +107649,49 @@ def test_workspace_snapshot_reports_skeleton_review_after_initial_cc_completion(
     snapshot = build_workspace_snapshot(project_id, project_dir)
 
     assert snapshot["project"]["status"] == "skeleton_review"
+
+
+def test_pipeline_runtime_progress_reports_phase_1_scene_checkpoint(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Checkpoint Project",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "running"},
+                    "phase_2": {"status": "ready"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+    )
+    _write(tmp_path / "creative_output" / "outline_skeleton.md", "# Scene 1\n# Scene 2\n# Scene 3\n# Scene 4\n")
+    _write(
+        tmp_path / "logs" / "pipeline" / "phase_1_checkpoint.json",
+        json.dumps(
+            {
+                "phase": 1,
+                "stage": "skeleton_complete",
+                "expected_scene_count": 4,
+                "completed_scene_count": 2,
+                "missing_scene_count": 2,
+                "skeleton_exists": True,
+            },
+            indent=2,
+        ),
+    )
+
+    details = pipeline_runtime_progress(
+        tmp_path,
+        json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8")),
+        3,
+    )
+
+    assert details["activePhase"] == 1
+    assert details["progress"] > 30
+    assert details["message"] == "Writing scene prose (2/4 scenes complete)..."
 
 
 def test_workspace_snapshot_falls_back_to_graph_entities_and_frames(tmp_path: Path) -> None:
@@ -110813,7 +110946,7 @@ WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{o
 LOGGER = configure_logging("screenwire-worker")
 
 from supabase_persistence import get_supabase_persistence
-from workspace_api import phase_completion_state
+from workspace_api import pipeline_runtime_progress
 
 
 def _worker_health_enabled() -> bool:
@@ -110951,18 +111084,12 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
     except Exception:
         return target_phase, 5, f"Running pipeline phase {target_phase}"
 
-    completion_state = phase_completion_state(project_dir, manifest)
-    active_phase = target_phase
-    completed = 0
-    total = max(target_phase + 1, 1)
-    for phase_number in range(target_phase + 1):
-        if completion_state.get(phase_number):
-            completed += 1
-            continue
-        active_phase = phase_number
-        break
-    progress = min(95, max(5, round((completed / total) * 100)))
-    return active_phase, progress, f"Running pipeline phase {active_phase}"
+    details = pipeline_runtime_progress(project_dir, manifest, target_phase)
+    return (
+        int(details.get("activePhase") or target_phase),
+        int(details.get("progress") or 5),
+        str(details.get("message") or f"Running pipeline phase {target_phase}"),
+    )
 
 
 def _build_pipeline_command(project_id: str, target_phase: int) -> list[str]:
@@ -112186,6 +112313,270 @@ def pipeline_artifact_progress(
         "hasAnyClips": clip_count > 0,
         "allComposedFramesReady": expected_frame_count > 0 and composed_frame_count >= expected_frame_count,
         "allClipsReady": expected_frame_count > 0 and clip_count >= expected_frame_count,
+    }
+
+
+def _phase_checkpoint_path(project_dir: Path, phase_number: int) -> Path:
+    return project_dir / "logs" / "pipeline" / f"phase_{int(phase_number)}_checkpoint.json"
+
+
+def load_phase_checkpoint(project_dir: Path, phase_number: int) -> dict[str, Any]:
+    data = load_json(_phase_checkpoint_path(project_dir, phase_number), {})
+    return data if isinstance(data, dict) else {}
+
+
+def _safe_ratio(numerator: int, denominator: int) -> float:
+    if denominator <= 0:
+        return 0.0
+    return max(0.0, min(1.0, numerator / denominator))
+
+
+def _phase_runtime_progress_bounds(phase_number: int) -> tuple[int, int]:
+    if phase_number == 0:
+        return 5, 18
+    if phase_number == 1:
+        return 18, 46
+    if phase_number == 2:
+        return 46, 68
+    if phase_number == 3:
+        return 68, 95
+    if phase_number == 4:
+        return 72, 95
+    if phase_number == 5:
+        return 80, 95
+    return 88, 95
+
+
+def _phase_progress_value(phase_number: int, subprogress: float) -> int:
+    low, high = _phase_runtime_progress_bounds(phase_number)
+    clamped = max(0.0, min(1.0, float(subprogress)))
+    return int(round(low + (high - low) * clamped))
+
+
+def _phase_1_scene_state(project_dir: Path, checkpoint: dict[str, Any]) -> tuple[int, int, bool, bool]:
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    creative_output_path = project_dir / "creative_output" / "creative_output.md"
+    scenes_dir = project_dir / "creative_output" / "scenes"
+
+    expected_scene_count = _safe_int(checkpoint.get("expected_scene_count"), 0)
+    if expected_scene_count <= 0 and skeleton_path.exists():
+        skeleton_text = read_text(skeleton_path, "")
+        header_matches = {
+            int(match)
+            for match in re.findall(r"^\s*(?:#+\s*)?(?:SCENE|Scene)\s+(\d+)\b", skeleton_text, re.MULTILINE)
+        }
+        if header_matches:
+            expected_scene_count = len(header_matches)
+        else:
+            expected_scene_count = len(re.findall(r"^///SCENE:\s*", skeleton_text, re.MULTILINE))
+
+    completed_scene_count = _safe_int(checkpoint.get("completed_scene_count"), 0)
+    if completed_scene_count <= 0 and scenes_dir.exists():
+        completed_scene_count = len(
+            [
+                path
+                for path in scenes_dir.glob("scene_*_draft.md")
+                if path.is_file() and path.stat().st_size >= 200
+            ]
+        )
+
+    skeleton_exists = bool(checkpoint.get("skeleton_exists")) or (
+        skeleton_path.exists() and skeleton_path.stat().st_size > 0
+    )
+    creative_output_exists = bool(checkpoint.get("creative_output_exists")) or (
+        creative_output_path.exists() and creative_output_path.stat().st_size > 1000
+    )
+    return expected_scene_count, completed_scene_count, skeleton_exists, creative_output_exists
+
+
+def _lookup_nested(data: dict[str, Any], *paths: tuple[str, ...]) -> Any:
+    for path in paths:
+        current: Any = data
+        matched = True
+        for segment in path:
+            if not isinstance(current, dict) or segment not in current:
+                matched = False
+                break
+            current = current.get(segment)
+        if matched:
+            return current
+    return None
+
+
+def _frame_has_core_enrichment(frame: dict[str, Any]) -> bool:
+    action_summary = _lookup_nested(frame, ("action_summary",), ("actionSummary",))
+    if not str(action_summary or "").strip():
+        return False
+
+    prompt_block = _lookup_nested(
+        frame,
+        ("video_optimized_prompt_block",),
+        ("videoOptimizedPromptBlock",),
+    )
+    if not str(prompt_block or "").strip():
+        return False
+
+    visual_flow = _lookup_nested(frame, ("visual_flow_element",), ("visualFlowElement",))
+    if not visual_flow:
+        return False
+
+    shot = _lookup_nested(frame, ("composition", "shot"))
+    angle = _lookup_nested(frame, ("composition", "angle"))
+    movement = _lookup_nested(frame, ("composition", "movement"))
+    if not str(shot or "").strip() or not str(angle or "").strip() or not str(movement or "").strip():
+        return False
+
+    dramatic_purpose = _lookup_nested(frame, ("directing", "dramatic_purpose"), ("directing", "dramaticPurpose"))
+    beat_turn = _lookup_nested(frame, ("directing", "beat_turn"), ("directing", "beatTurn"))
+    pov_owner = _lookup_nested(frame, ("directing", "pov_owner"), ("directing", "povOwner"))
+    if not str(dramatic_purpose or "").strip() or not str(beat_turn or "").strip() or not str(pov_owner or "").strip():
+        return False
+
+    lighting_direction = _lookup_nested(
+        frame,
+        ("environment", "lighting", "direction"),
+    )
+    lighting_quality = _lookup_nested(
+        frame,
+        ("environment", "lighting", "quality"),
+    )
+    return lighting_direction is not None and lighting_quality is not None
+
+
+def _active_phase_detail(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    active_phase: int,
+    graph: dict[str, Any] | None = None,
+) -> tuple[int, str]:
+    graph_data = graph if graph is not None else _graph_data(project_dir)
+
+    if active_phase == 0:
+        return _phase_progress_value(0, 0.5), "Verifying project scaffold..."
+
+    if active_phase == 1:
+        checkpoint = load_phase_checkpoint(project_dir, 1)
+        stage = str(checkpoint.get("stage") or "").strip().lower()
+        expected_scene_count, completed_scene_count, skeleton_exists, creative_output_exists = _phase_1_scene_state(
+            project_dir,
+            checkpoint,
+        )
+        ratio = _safe_ratio(completed_scene_count, expected_scene_count)
+
+        if stage in {"assembly_complete", "assembly_rebuilt"} or (
+            creative_output_exists and expected_scene_count > 0 and completed_scene_count >= expected_scene_count
+        ):
+            return _phase_progress_value(1, 0.95), "Assembling creative output..."
+        if skeleton_exists and expected_scene_count > 0:
+            if completed_scene_count < expected_scene_count:
+                return (
+                    _phase_progress_value(1, 0.25 + (0.6 * ratio)),
+                    f"Writing scene prose ({completed_scene_count}/{expected_scene_count} scenes complete)...",
+                )
+            return _phase_progress_value(1, 0.9), "Assembling creative output..."
+        if stage == "phase_1_start":
+            return _phase_progress_value(1, 0.08), "Writing outline skeleton..."
+        return _phase_progress_value(1, 0.15), "Writing outline skeleton..."
+
+    if active_phase == 2:
+        frames = graph_data.get("frames") if isinstance(graph_data.get("frames"), dict) else {}
+        scenes = graph_data.get("scenes") if isinstance(graph_data.get("scenes"), dict) else {}
+        frame_count = len(frames)
+        enriched_count = sum(1 for frame in frames.values() if isinstance(frame, dict) and _frame_has_core_enrichment(frame))
+        if frame_count > 0:
+            ratio = _safe_ratio(enriched_count, frame_count)
+            if enriched_count < frame_count:
+                return (
+                    _phase_progress_value(2, 0.2 + (0.65 * ratio)),
+                    f"Enriching graph frames ({enriched_count}/{frame_count} complete)...",
+                )
+            return _phase_progress_value(2, 0.92), "Finalizing shot tags and prompt contracts..."
+        if scenes:
+            return _phase_progress_value(2, 0.28), f"Constructing narrative graph ({len(scenes)} scenes mapped)..."
+        return _phase_progress_value(2, 0.12), "Constructing narrative graph..."
+
+    if active_phase == 3:
+        reference_expected = _expected_reference_entity_count(project_dir, manifest, graph_data)
+        reference_ready = _completed_reference_entity_count(project_dir, manifest, graph_data)
+        if reference_expected > 0:
+            ratio = _safe_ratio(reference_ready, reference_expected)
+            return (
+                _phase_progress_value(3, ratio),
+                f"Generating entity references ({reference_ready}/{reference_expected} complete)...",
+            )
+        return _phase_progress_value(3, 0.6), "Generating entity references..."
+
+    artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_data)
+    expected_frame_count = _safe_int(artifact_progress.get("expectedFrameCount"), 0)
+
+    if active_phase == 4:
+        composed_frame_count = _safe_int(artifact_progress.get("composedFrameCount"), 0)
+        if expected_frame_count > 0:
+            ratio = _safe_ratio(composed_frame_count, expected_frame_count)
+            return (
+                _phase_progress_value(4, ratio),
+                f"Generating approved frames ({composed_frame_count}/{expected_frame_count} complete)...",
+            )
+        return _phase_progress_value(4, 0.4), "Generating approved frames..."
+
+    if active_phase == 5:
+        clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
+        if expected_frame_count > 0:
+            ratio = _safe_ratio(clip_count, expected_frame_count)
+            return (
+                _phase_progress_value(5, ratio),
+                f"Generating approved video clips ({clip_count}/{expected_frame_count} complete)...",
+            )
+        return _phase_progress_value(5, 0.4), "Generating approved video clips..."
+
+    final_export = _resolve_existing_rel_path(
+        project_dir,
+        [
+            "video/export/*_final.mp4",
+            "video/export/*_final.mov",
+            "video/export/*_final.webm",
+            "video/export/*.mp4",
+            "video/export/*.mov",
+            "video/export/*.webm",
+        ],
+        manifest.get("exportPath"),
+    )
+    if final_export:
+        return _phase_progress_value(6, 1.0), "Final export completed."
+    return _phase_progress_value(6, 0.55), "Exporting final sequence..."
+
+
+def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], target_phase: int) -> dict[str, Any]:
+    completion_state = phase_completion_state(project_dir, manifest)
+    dirty_phases = set(phase for phase in dirty_pipeline_phases(project_dir) if phase <= int(target_phase))
+    total_phases = max(int(target_phase) + 1, 1)
+    active_phase = int(target_phase)
+    completed = 0
+
+    for phase_number in range(int(target_phase) + 1):
+        if phase_number not in dirty_phases and completion_state.get(phase_number):
+            completed += 1
+            continue
+        active_phase = phase_number
+        break
+    else:
+        progress, message = _active_phase_detail(project_dir, manifest, active_phase)
+        return {
+            "activePhase": active_phase,
+            "progress": max(95, progress),
+            "message": "Finalizing pipeline state..." if completed >= total_phases else message,
+        }
+
+    progress, message = _active_phase_detail(project_dir, manifest, active_phase)
+    if completed > 0:
+        progress = max(
+            progress,
+            int(round((completed / total_phases) * 95)),
+        )
+    return {
+        "activePhase": active_phase,
+        "progress": min(95, max(5, progress)),
+        "message": message,
     }
 
 

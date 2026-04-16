@@ -65,6 +65,7 @@ from workspace_api import (
     load_pipeline_invalidations,
     load_review_entity_changes,
     load_json,
+    pipeline_runtime_progress,
     load_timeline_overrides,
     load_ui_phase_report,
     load_workspace_state,
@@ -1905,22 +1906,18 @@ def _dirty_preproduction_start_phase(target_phase: int) -> int | None:
 
 
 def _job_checkpoint_progress(target_phase: int) -> tuple[int, int]:
-    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-    dirty_phases = set(dirty_pipeline_phases(PROJECT_DIR))
-    active_phase = target_phase
-    for phase_number in range(target_phase + 1):
-        if phase_number in dirty_phases or not _phase_complete(manifest, phase_number):
-            active_phase = phase_number
-            break
-
-    total_phases = max(target_phase + 1, 1)
-    completed = sum(
-        1
-        for phase_number in range(target_phase + 1)
-        if phase_number not in dirty_phases and _phase_complete(manifest, phase_number)
-    )
-    progress = min(95, max(5, round((completed / total_phases) * 100)))
+    active_phase, progress, _ = _job_progress_details(target_phase)
     return active_phase, progress
+
+
+def _job_progress_details(target_phase: int) -> tuple[int, int, str]:
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+    details = pipeline_runtime_progress(PROJECT_DIR, manifest, target_phase)
+    return (
+        int(details.get("activePhase") or target_phase),
+        int(details.get("progress") or 5),
+        str(details.get("message") or f"Running pipeline phase {target_phase}"),
+    )
 
 
 def _video_generation_preflight_error() -> str | None:
@@ -2770,14 +2767,14 @@ async def _spawn_pipeline_phase_job(
                 source=job_name,
             )
 
-        active_phase, progress = _job_checkpoint_progress(target_phase)
+        active_phase, progress, progress_message = _job_progress_details(target_phase)
         job = {
             "id": job_name,
             "projectId": project_id,
             "name": display_name or _default_job_name(job_name, target_phase),
             "status": "queued",
             "progress": progress,
-            "message": running_message or _default_job_running_message(job_name, target_phase, active_phase),
+            "message": running_message or progress_message,
             "phaseNumbers": phases,
             "activePhase": active_phase,
             "targetPhase": target_phase,
@@ -2802,7 +2799,7 @@ async def _spawn_pipeline_phase_job(
                 skipped=sync_result.get("skipped", 0),
             )
 
-            queue_message = f"Queued: {running_message or _default_job_running_message(job_name, target_phase, int(job.get('activePhase') or active_phase))}"
+            queue_message = f"Queued: {running_message or progress_message}"
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_name,
@@ -2849,7 +2846,7 @@ async def _spawn_pipeline_phase_job(
             source=job_name,
         )
 
-    active_phase, progress = _job_checkpoint_progress(target_phase)
+    active_phase, progress, progress_message = _job_progress_details(target_phase)
 
     job = {
         "id": job_name,
@@ -2858,9 +2855,9 @@ async def _spawn_pipeline_phase_job(
         "status": "running",
         "progress": progress,
         "message": (
-            f"Queue unavailable, running locally. {running_message or _default_job_running_message(job_name, target_phase, active_phase)}"
+            f"Queue unavailable, running locally. {running_message or progress_message}"
             if queue_fallback_reason
-            else running_message or _default_job_running_message(job_name, target_phase, active_phase)
+            else running_message or progress_message
         ),
         "process": None,
         "task": None,
@@ -2899,10 +2896,10 @@ async def _spawn_pipeline_phase_job(
 
             communicate_task = asyncio.create_task(proc.communicate())
             while not communicate_task.done():
-                active_phase_now, progress_now = _job_checkpoint_progress(target_phase)
+                active_phase_now, progress_now, progress_message_now = _job_progress_details(target_phase)
                 job["activePhase"] = active_phase_now
                 job["progress"] = progress_now
-                job["message"] = running_message or _default_job_running_message(job_name, target_phase, active_phase_now)
+                job["message"] = running_message or progress_message_now
                 await asyncio.sleep(0.5)
 
             stdout_data, stderr_data = await communicate_task
@@ -3844,6 +3841,8 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
         await websocket.send_json({"type": "project_update", "data": snapshot["project"]})
         last_asset_revision = project_asset_revision
         last_full_push = time.monotonic()
+        last_worker_push = last_full_push
+        last_worker_snapshot = worker_snapshot
         while True:
             try:
                 await asyncio.wait_for(websocket.receive_text(), timeout=1.0)
@@ -3858,7 +3857,17 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
                     if project_asset_event is not None:
                         await websocket.send_json(project_asset_event)
                     last_full_push = time.monotonic()
+                    last_worker_push = last_full_push
+                    last_worker_snapshot = worker_snapshot
                     continue
+                if time.monotonic() - last_worker_push >= 1.0:
+                    worker_snapshot = await _project_workers_payload_async(project_id)
+                    if worker_snapshot != last_worker_snapshot:
+                        await websocket.send_json({"type": "worker_snapshot", "data": worker_snapshot})
+                        for worker in worker_snapshot:
+                            await websocket.send_json({"type": "worker_update", "data": worker})
+                        last_worker_snapshot = worker_snapshot
+                    last_worker_push = time.monotonic()
                 if time.monotonic() - last_full_push < 5.0:
                     continue
                 snapshot = await _workspace_snapshot_async(project_id)
@@ -3869,6 +3878,8 @@ async def project_events_socket(websocket: WebSocket, project_id: str):
                 for worker in worker_snapshot:
                     await websocket.send_json({"type": "worker_update", "data": worker})
                 last_full_push = time.monotonic()
+                last_worker_push = last_full_push
+                last_worker_snapshot = worker_snapshot
     except WebSocketDisconnect:
         log("WebSocket", "Project websocket disconnected", project_id=project_id)
         return

@@ -968,6 +968,270 @@ def pipeline_artifact_progress(
     }
 
 
+def _phase_checkpoint_path(project_dir: Path, phase_number: int) -> Path:
+    return project_dir / "logs" / "pipeline" / f"phase_{int(phase_number)}_checkpoint.json"
+
+
+def load_phase_checkpoint(project_dir: Path, phase_number: int) -> dict[str, Any]:
+    data = load_json(_phase_checkpoint_path(project_dir, phase_number), {})
+    return data if isinstance(data, dict) else {}
+
+
+def _safe_ratio(numerator: int, denominator: int) -> float:
+    if denominator <= 0:
+        return 0.0
+    return max(0.0, min(1.0, numerator / denominator))
+
+
+def _phase_runtime_progress_bounds(phase_number: int) -> tuple[int, int]:
+    if phase_number == 0:
+        return 5, 18
+    if phase_number == 1:
+        return 18, 46
+    if phase_number == 2:
+        return 46, 68
+    if phase_number == 3:
+        return 68, 95
+    if phase_number == 4:
+        return 72, 95
+    if phase_number == 5:
+        return 80, 95
+    return 88, 95
+
+
+def _phase_progress_value(phase_number: int, subprogress: float) -> int:
+    low, high = _phase_runtime_progress_bounds(phase_number)
+    clamped = max(0.0, min(1.0, float(subprogress)))
+    return int(round(low + (high - low) * clamped))
+
+
+def _phase_1_scene_state(project_dir: Path, checkpoint: dict[str, Any]) -> tuple[int, int, bool, bool]:
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    creative_output_path = project_dir / "creative_output" / "creative_output.md"
+    scenes_dir = project_dir / "creative_output" / "scenes"
+
+    expected_scene_count = _safe_int(checkpoint.get("expected_scene_count"), 0)
+    if expected_scene_count <= 0 and skeleton_path.exists():
+        skeleton_text = read_text(skeleton_path, "")
+        header_matches = {
+            int(match)
+            for match in re.findall(r"^\s*(?:#+\s*)?(?:SCENE|Scene)\s+(\d+)\b", skeleton_text, re.MULTILINE)
+        }
+        if header_matches:
+            expected_scene_count = len(header_matches)
+        else:
+            expected_scene_count = len(re.findall(r"^///SCENE:\s*", skeleton_text, re.MULTILINE))
+
+    completed_scene_count = _safe_int(checkpoint.get("completed_scene_count"), 0)
+    if completed_scene_count <= 0 and scenes_dir.exists():
+        completed_scene_count = len(
+            [
+                path
+                for path in scenes_dir.glob("scene_*_draft.md")
+                if path.is_file() and path.stat().st_size >= 200
+            ]
+        )
+
+    skeleton_exists = bool(checkpoint.get("skeleton_exists")) or (
+        skeleton_path.exists() and skeleton_path.stat().st_size > 0
+    )
+    creative_output_exists = bool(checkpoint.get("creative_output_exists")) or (
+        creative_output_path.exists() and creative_output_path.stat().st_size > 1000
+    )
+    return expected_scene_count, completed_scene_count, skeleton_exists, creative_output_exists
+
+
+def _lookup_nested(data: dict[str, Any], *paths: tuple[str, ...]) -> Any:
+    for path in paths:
+        current: Any = data
+        matched = True
+        for segment in path:
+            if not isinstance(current, dict) or segment not in current:
+                matched = False
+                break
+            current = current.get(segment)
+        if matched:
+            return current
+    return None
+
+
+def _frame_has_core_enrichment(frame: dict[str, Any]) -> bool:
+    action_summary = _lookup_nested(frame, ("action_summary",), ("actionSummary",))
+    if not str(action_summary or "").strip():
+        return False
+
+    prompt_block = _lookup_nested(
+        frame,
+        ("video_optimized_prompt_block",),
+        ("videoOptimizedPromptBlock",),
+    )
+    if not str(prompt_block or "").strip():
+        return False
+
+    visual_flow = _lookup_nested(frame, ("visual_flow_element",), ("visualFlowElement",))
+    if not visual_flow:
+        return False
+
+    shot = _lookup_nested(frame, ("composition", "shot"))
+    angle = _lookup_nested(frame, ("composition", "angle"))
+    movement = _lookup_nested(frame, ("composition", "movement"))
+    if not str(shot or "").strip() or not str(angle or "").strip() or not str(movement or "").strip():
+        return False
+
+    dramatic_purpose = _lookup_nested(frame, ("directing", "dramatic_purpose"), ("directing", "dramaticPurpose"))
+    beat_turn = _lookup_nested(frame, ("directing", "beat_turn"), ("directing", "beatTurn"))
+    pov_owner = _lookup_nested(frame, ("directing", "pov_owner"), ("directing", "povOwner"))
+    if not str(dramatic_purpose or "").strip() or not str(beat_turn or "").strip() or not str(pov_owner or "").strip():
+        return False
+
+    lighting_direction = _lookup_nested(
+        frame,
+        ("environment", "lighting", "direction"),
+    )
+    lighting_quality = _lookup_nested(
+        frame,
+        ("environment", "lighting", "quality"),
+    )
+    return lighting_direction is not None and lighting_quality is not None
+
+
+def _active_phase_detail(
+    project_dir: Path,
+    manifest: dict[str, Any],
+    active_phase: int,
+    graph: dict[str, Any] | None = None,
+) -> tuple[int, str]:
+    graph_data = graph if graph is not None else _graph_data(project_dir)
+
+    if active_phase == 0:
+        return _phase_progress_value(0, 0.5), "Verifying project scaffold..."
+
+    if active_phase == 1:
+        checkpoint = load_phase_checkpoint(project_dir, 1)
+        stage = str(checkpoint.get("stage") or "").strip().lower()
+        expected_scene_count, completed_scene_count, skeleton_exists, creative_output_exists = _phase_1_scene_state(
+            project_dir,
+            checkpoint,
+        )
+        ratio = _safe_ratio(completed_scene_count, expected_scene_count)
+
+        if stage in {"assembly_complete", "assembly_rebuilt"} or (
+            creative_output_exists and expected_scene_count > 0 and completed_scene_count >= expected_scene_count
+        ):
+            return _phase_progress_value(1, 0.95), "Assembling creative output..."
+        if skeleton_exists and expected_scene_count > 0:
+            if completed_scene_count < expected_scene_count:
+                return (
+                    _phase_progress_value(1, 0.25 + (0.6 * ratio)),
+                    f"Writing scene prose ({completed_scene_count}/{expected_scene_count} scenes complete)...",
+                )
+            return _phase_progress_value(1, 0.9), "Assembling creative output..."
+        if stage == "phase_1_start":
+            return _phase_progress_value(1, 0.08), "Writing outline skeleton..."
+        return _phase_progress_value(1, 0.15), "Writing outline skeleton..."
+
+    if active_phase == 2:
+        frames = graph_data.get("frames") if isinstance(graph_data.get("frames"), dict) else {}
+        scenes = graph_data.get("scenes") if isinstance(graph_data.get("scenes"), dict) else {}
+        frame_count = len(frames)
+        enriched_count = sum(1 for frame in frames.values() if isinstance(frame, dict) and _frame_has_core_enrichment(frame))
+        if frame_count > 0:
+            ratio = _safe_ratio(enriched_count, frame_count)
+            if enriched_count < frame_count:
+                return (
+                    _phase_progress_value(2, 0.2 + (0.65 * ratio)),
+                    f"Enriching graph frames ({enriched_count}/{frame_count} complete)...",
+                )
+            return _phase_progress_value(2, 0.92), "Finalizing shot tags and prompt contracts..."
+        if scenes:
+            return _phase_progress_value(2, 0.28), f"Constructing narrative graph ({len(scenes)} scenes mapped)..."
+        return _phase_progress_value(2, 0.12), "Constructing narrative graph..."
+
+    if active_phase == 3:
+        reference_expected = _expected_reference_entity_count(project_dir, manifest, graph_data)
+        reference_ready = _completed_reference_entity_count(project_dir, manifest, graph_data)
+        if reference_expected > 0:
+            ratio = _safe_ratio(reference_ready, reference_expected)
+            return (
+                _phase_progress_value(3, ratio),
+                f"Generating entity references ({reference_ready}/{reference_expected} complete)...",
+            )
+        return _phase_progress_value(3, 0.6), "Generating entity references..."
+
+    artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_data)
+    expected_frame_count = _safe_int(artifact_progress.get("expectedFrameCount"), 0)
+
+    if active_phase == 4:
+        composed_frame_count = _safe_int(artifact_progress.get("composedFrameCount"), 0)
+        if expected_frame_count > 0:
+            ratio = _safe_ratio(composed_frame_count, expected_frame_count)
+            return (
+                _phase_progress_value(4, ratio),
+                f"Generating approved frames ({composed_frame_count}/{expected_frame_count} complete)...",
+            )
+        return _phase_progress_value(4, 0.4), "Generating approved frames..."
+
+    if active_phase == 5:
+        clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
+        if expected_frame_count > 0:
+            ratio = _safe_ratio(clip_count, expected_frame_count)
+            return (
+                _phase_progress_value(5, ratio),
+                f"Generating approved video clips ({clip_count}/{expected_frame_count} complete)...",
+            )
+        return _phase_progress_value(5, 0.4), "Generating approved video clips..."
+
+    final_export = _resolve_existing_rel_path(
+        project_dir,
+        [
+            "video/export/*_final.mp4",
+            "video/export/*_final.mov",
+            "video/export/*_final.webm",
+            "video/export/*.mp4",
+            "video/export/*.mov",
+            "video/export/*.webm",
+        ],
+        manifest.get("exportPath"),
+    )
+    if final_export:
+        return _phase_progress_value(6, 1.0), "Final export completed."
+    return _phase_progress_value(6, 0.55), "Exporting final sequence..."
+
+
+def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], target_phase: int) -> dict[str, Any]:
+    completion_state = phase_completion_state(project_dir, manifest)
+    dirty_phases = set(phase for phase in dirty_pipeline_phases(project_dir) if phase <= int(target_phase))
+    total_phases = max(int(target_phase) + 1, 1)
+    active_phase = int(target_phase)
+    completed = 0
+
+    for phase_number in range(int(target_phase) + 1):
+        if phase_number not in dirty_phases and completion_state.get(phase_number):
+            completed += 1
+            continue
+        active_phase = phase_number
+        break
+    else:
+        progress, message = _active_phase_detail(project_dir, manifest, active_phase)
+        return {
+            "activePhase": active_phase,
+            "progress": max(95, progress),
+            "message": "Finalizing pipeline state..." if completed >= total_phases else message,
+        }
+
+    progress, message = _active_phase_detail(project_dir, manifest, active_phase)
+    if completed > 0:
+        progress = max(
+            progress,
+            int(round((completed / total_phases) * 95)),
+        )
+    return {
+        "activePhase": active_phase,
+        "progress": min(95, max(5, progress)),
+        "message": message,
+    }
+
+
 def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[int, bool]:
     phases = manifest.get("phases") or {}
     graph = _graph_data(project_dir)

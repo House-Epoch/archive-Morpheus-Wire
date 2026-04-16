@@ -4,6 +4,7 @@ import {
   generatingFramesSnapshot,
   generatingVideoSnapshot,
   referenceReviewSnapshot,
+  skeletonReviewSnapshot,
   timelineReviewSnapshot,
 } from './fixtures/workflow-fixtures';
 import { buildPersistedStateFromSnapshot, mockWorkflowApi, seedPersistedState } from './helpers/morpheus';
@@ -18,6 +19,24 @@ test('preproduction build keeps the workspace in a loading state until reference
 
   await expect(page.getByTestId('worker-overlay')).toBeVisible();
   await expect(page.getByTestId('workflow-continue-button')).toBeDisabled();
+});
+
+test('skeleton review enables continue for the phase 1 approval handoff', async ({ page }) => {
+  await mockWorkflowApi(page, {
+    initialSnapshot: skeletonReviewSnapshot,
+    approvalResponses: {
+      skeleton: generatingAssetsSnapshot,
+    },
+  });
+  await seedPersistedState(page, buildPersistedStateFromSnapshot(skeletonReviewSnapshot));
+
+  await page.goto('/');
+
+  await expect(page.getByTestId('workflow-continue-button')).toBeEnabled();
+  await page.getByTestId('workflow-continue-button').click();
+
+  await expect(page.getByTestId('workflow-continue-button')).toBeDisabled();
+  await expect(page.getByTestId('worker-overlay')).toBeVisible();
 });
 
 test('reference gate advances to frame generation from the top-bar continue button', async ({ page }) => {

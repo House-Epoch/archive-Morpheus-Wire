@@ -17,6 +17,7 @@ from workspace_api import (
     load_workspace_state,
     mark_project_file_change,
     patch_graph_node,
+    pipeline_runtime_progress,
     rewind_manifest_phases,
     save_timeline_overrides,
     write_ui_phase_report,
@@ -114,6 +115,49 @@ def test_workspace_snapshot_reports_skeleton_review_after_initial_cc_completion(
     snapshot = build_workspace_snapshot(project_id, project_dir)
 
     assert snapshot["project"]["status"] == "skeleton_review"
+
+
+def test_pipeline_runtime_progress_reports_phase_1_scene_checkpoint(tmp_path: Path) -> None:
+    _write(
+        tmp_path / "project_manifest.json",
+        json.dumps(
+            {
+                "projectName": "Checkpoint Project",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "running"},
+                    "phase_2": {"status": "ready"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+    )
+    _write(tmp_path / "creative_output" / "outline_skeleton.md", "# Scene 1\n# Scene 2\n# Scene 3\n# Scene 4\n")
+    _write(
+        tmp_path / "logs" / "pipeline" / "phase_1_checkpoint.json",
+        json.dumps(
+            {
+                "phase": 1,
+                "stage": "skeleton_complete",
+                "expected_scene_count": 4,
+                "completed_scene_count": 2,
+                "missing_scene_count": 2,
+                "skeleton_exists": True,
+            },
+            indent=2,
+        ),
+    )
+
+    details = pipeline_runtime_progress(
+        tmp_path,
+        json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8")),
+        3,
+    )
+
+    assert details["activePhase"] == 1
+    assert details["progress"] > 30
+    assert details["message"] == "Writing scene prose (2/4 scenes complete)..."
 
 
 def test_workspace_snapshot_falls_back_to_graph_entities_and_frames(tmp_path: Path) -> None:

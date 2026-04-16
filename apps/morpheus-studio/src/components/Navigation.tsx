@@ -18,7 +18,10 @@ const PROJECT_STATUS_LABELS: Record<string, string> = {
   complete: 'Complete',
 };
 
-function getContinueGate(status?: string | null): 'references' | 'timeline' | null {
+function getContinueGate(status?: string | null): 'skeleton' | 'references' | 'timeline' | null {
+  if (status === 'skeleton_review') {
+    return 'skeleton';
+  }
   if (status === 'reference_review') {
     return 'references';
   }
@@ -201,7 +204,13 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
                     ? 'Export the current video output'
                     : 'Export becomes available once a render output exists'
                   : continueGate
-                  ? `Continue from ${continueGate === 'references' ? 'reference review' : 'timeline review'}`
+                  ? `Continue from ${
+                      continueGate === 'skeleton'
+                        ? 'skeleton review'
+                        : continueGate === 'references'
+                          ? 'reference review'
+                          : 'timeline review'
+                    }`
                   : 'Continue becomes available when the next review gate is ready'
               }
               onClick={showExportAction ? handleExport : () => void handleContinue()}

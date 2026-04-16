@@ -80,7 +80,49 @@ def test_job_checkpoint_progress_treats_missing_frames_as_incomplete_phase_four(
     active_phase, progress = server._job_checkpoint_progress(4)
 
     assert active_phase == 4
-    assert progress == 80
+    assert progress == 76
+
+
+def test_job_progress_details_uses_phase_1_checkpoint_message(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Checkpoint Detail",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "running"},
+                    "phase_2": {"status": "ready"},
+                    "phase_3": {"status": "ready"},
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    checkpoint_path = tmp_path / "logs" / "pipeline" / "phase_1_checkpoint.json"
+    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint_path.write_text(
+        json.dumps(
+            {
+                "phase": 1,
+                "stage": "skeleton_complete",
+                "expected_scene_count": 6,
+                "completed_scene_count": 3,
+                "missing_scene_count": 3,
+                "skeleton_exists": True,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    server = _load_server(monkeypatch, tmp_path)
+
+    active_phase, progress, message = server._job_progress_details(3)
+
+    assert active_phase == 1
+    assert progress > 30
+    assert message == "Writing scene prose (3/6 scenes complete)..."
 
 
 def test_next_pipeline_target_prefers_preproduction_until_phase_three_complete(tmp_path: Path, monkeypatch) -> None:
