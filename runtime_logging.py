@@ -124,5 +124,41 @@ def configure_logging(service_name: str) -> logging.Logger:
     return logger
 
 
+def _build_extra(fields: dict[str, Any]) -> tuple[str | None, str | None, dict[str, Any]]:
+    request_id = fields.pop("request_id", None)
+    project_id = fields.pop("project_id", None)
+    return (
+        str(request_id).strip() if request_id else None,
+        str(project_id).strip() if project_id else None,
+        fields,
+    )
+
+
 def log_event(logger: logging.Logger, level: int, event: str, /, **fields: Any) -> None:
-    logger.log(level, event, extra={"event": event, "fields": fields})
+    message = str(fields.pop("message", event) or event)
+    request_id, project_id, payload_fields = _build_extra(fields)
+    extra: dict[str, Any] = {"event": event, "fields": payload_fields}
+    if request_id:
+        extra["request_id"] = request_id
+    if project_id:
+        extra["project_id"] = project_id
+    logger.log(level, message, extra=extra)
+
+
+def log_exception(
+    logger: logging.Logger,
+    event: str,
+    exc: BaseException,
+    /,
+    *,
+    level: int = logging.ERROR,
+    **fields: Any,
+) -> None:
+    message = str(fields.pop("message", str(exc) or event) or event)
+    request_id, project_id, payload_fields = _build_extra(fields)
+    extra: dict[str, Any] = {"event": event, "fields": payload_fields}
+    if request_id:
+        extra["request_id"] = request_id
+    if project_id:
+        extra["project_id"] = project_id
+    logger.log(level, message, exc_info=(type(exc), exc, exc.__traceback__), extra=extra)

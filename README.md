@@ -36,6 +36,8 @@ Recommended production values:
 - `SCREENWIRE_SERVICE_ROLE=web` on the web service
 - `SCREENWIRE_SERVICE_ROLE=worker` on the worker service
 - `ENABLE_INLINE_WORKER=false` when you run a dedicated worker
+- `SCREENWIRE_LOG_JSON=1` so Railway captures structured logs
+- `SCREENWIRE_LOG_LEVEL=INFO` normally, then raise to `DEBUG` while investigating Replicate, queue, or storage failures
 - `SUPABASE_ASSET_PUBLIC_URLS=false` unless you explicitly want public CDN asset URLs
 - `SUPABASE_ASSET_SIGNED_URL_TTL_SECONDS=3600`
 
@@ -75,6 +77,13 @@ npm run dev
 5. If you only want a single service temporarily, set `ENABLE_INLINE_WORKER=true` on the web service and skip the dedicated worker.
 6. Point your Supabase Auth redirect URL at the Railway domain.
 7. Run the pending Supabase migrations before or during first deploy.
+8. When debugging production pipeline incidents, set `SCREENWIRE_LOG_LEVEL=DEBUG` on both the web and worker services, redeploy, reproduce once, then inspect the structured Railway logs for:
+   - `queue_enqueue_failed`
+   - `supabase_request_failed`
+   - `replicate_prediction_create_failed`
+   - `replicate_prediction_poll_failed`
+   - `local_pipeline_job_failed`
+   - `worker_job_exception`
 
 Production behaviors now included:
 

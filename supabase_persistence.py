@@ -14,9 +14,9 @@ from urllib.parse import quote
 
 import httpx
 
-from runtime_logging import configure_logging
+from runtime_logging import configure_logging, log_event, log_exception
 
-configure_logging("screenwire-runtime")
+LOGGER = configure_logging("screenwire-runtime")
 
 SCREENWIRE_PROJECTS_TABLE = "screenwire_projects"
 SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
@@ -55,6 +55,39 @@ def _project_phase_status(manifest: dict[str, Any]) -> str:
 
 def _normalize_rel_path(value: str | Path) -> str:
     return Path(value).as_posix().lstrip("./")
+
+
+def _preview_text(value: Any, *, limit: int = 800) -> str:
+    text = str(value or "").strip()
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+
+
+def _request_debug_fields(kwargs: dict[str, Any]) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    params = kwargs.get("params")
+    json_payload = kwargs.get("json")
+    content = kwargs.get("content")
+    if params is not None:
+        fields["params"] = params
+    if isinstance(json_payload, dict):
+        fields["json_keys"] = sorted(str(key) for key in json_payload.keys())
+        project_id = json_payload.get("project_id")
+        if project_id:
+            fields["project_id"] = str(project_id)
+    elif isinstance(json_payload, list):
+        fields["json_item_count"] = len(json_payload)
+        if json_payload and isinstance(json_payload[0], dict):
+            fields["json_keys"] = sorted(str(key) for key in json_payload[0].keys())
+            project_id = json_payload[0].get("project_id")
+            if project_id:
+                fields["project_id"] = str(project_id)
+    elif json_payload is not None:
+        fields["json_type"] = type(json_payload).__name__
+    if content is not None:
+        fields["content_length"] = len(content) if hasattr(content, "__len__") else None
+    return fields
 
 
 def guess_asset_kind(rel_path: str | Path) -> str:
@@ -182,11 +215,41 @@ class SupabasePersistence:
             self._http_client = None
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
-        response = await self.client.request(method, f"{self.settings.url}{path}", **kwargs)
+        debug_fields = _request_debug_fields(dict(kwargs))
+        log_event(
+            LOGGER,
+            logging.DEBUG,
+            "supabase_request",
+            method=method,
+            path=path,
+            **debug_fields,
+        )
+        try:
+            response = await self.client.request(method, f"{self.settings.url}{path}", **kwargs)
+        except httpx.HTTPError as exc:
+            log_exception(
+                LOGGER,
+                "supabase_request_transport_failed",
+                exc,
+                method=method,
+                path=path,
+                **debug_fields,
+            )
+            raise RuntimeError(f"Supabase request transport failed: {method} {path}: {exc}") from exc
         try:
             response.raise_for_status()
         except httpx.HTTPStatusError as exc:
             details = response.text.strip()
+            log_exception(
+                LOGGER,
+                "supabase_request_failed",
+                exc,
+                method=method,
+                path=path,
+                status_code=response.status_code,
+                response_preview=_preview_text(details),
+                **debug_fields,
+            )
             raise RuntimeError(f"Supabase request failed: {method} {path} -> {response.status_code} {details}") from exc
         return response
 

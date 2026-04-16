@@ -663,6 +663,64 @@ def test_spawn_pipeline_job_queues_remote_work_when_execution_mode_is_queue(
     assert persistence.updated[0]["job_key"] == "frame_generation"
 
 
+def test_spawn_pipeline_job_falls_back_to_local_when_queue_enqueue_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Queue Fallback",
+                "phases": {"phase_0": {"status": "complete"}},
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    server = _load_server(monkeypatch, tmp_path)
+    hold = asyncio.Event()
+
+    class _FailingPersistence:
+        async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
+            return []
+
+        async def sync_project_tree(self, _project_dir: Path):
+            raise RuntimeError("storage sync unavailable")
+
+    class _FakeProc:
+        def __init__(self):
+            self.returncode = None
+
+        async def communicate(self):
+            await hold.wait()
+            self.returncode = 0
+            return (b"", b"")
+
+    async def _fake_create_subprocess_exec(*_args, **_kwargs):
+        return _FakeProc()
+
+    async def _fake_catchup(_project_id: str):
+        return None
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FailingPersistence())
+    monkeypatch.setattr(server.asyncio, "create_subprocess_exec", _fake_create_subprocess_exec)
+    monkeypatch.setattr(server, "_ensure_pipeline_catchup", _fake_catchup)
+    server.ui_pipeline_jobs.clear()
+
+    async def _exercise() -> None:
+        job = await server._spawn_pipeline_phase_job("preproduction_build", 3, display_name="Preproduction Build")
+        await asyncio.sleep(0.05)
+        workers = await server._project_workers_payload_async(tmp_path.name)
+        assert job["status"] == "running"
+        assert job["id"] == "preproduction_build"
+        assert "preproduction_build" in server.ui_pipeline_jobs
+        assert any(worker["id"] == "preproduction_build" and worker["status"] == "running" for worker in workers)
+        hold.set()
+        await asyncio.sleep(0.05)
+
+    asyncio.run(_exercise())
+
+
 def test_ensure_pipeline_catchup_does_not_duplicate_remote_queue_jobs(
     tmp_path: Path, monkeypatch
 ) -> None:

@@ -46,7 +46,7 @@ from watchdog.observers import Observer
 from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from llm.xai_client import SyncXAIClient
-from runtime_logging import configure_logging, log_event
+from runtime_logging import configure_logging, log_event, log_exception
 from telemetry import activate_run_context, current_phase, current_run_id, emit_event
 from workspace_api import (
     append_ui_event,
@@ -228,6 +228,61 @@ def log(module: str, message: str, **fields: Any) -> None:
         project_id=project_id,
         **fields,
     )
+
+
+def log_exception_with_context(
+    module: str,
+    event: str,
+    exc: BaseException,
+    *,
+    level: int = logging.ERROR,
+    **fields: Any,
+) -> None:
+    logger = logging.getLogger(module)
+    request_id = fields.pop("request_id", None) or _request_id_var.get()
+    project_id = fields.pop("project_id", None) or (_project_dir_var.get().name if _project_dir_var.get() else None)
+    log_exception(
+        logger,
+        event,
+        exc,
+        level=level,
+        request_id=request_id,
+        project_id=project_id,
+        **fields,
+    )
+
+
+def _tail_text(value: str | bytes | None, *, max_lines: int = 40, max_chars: int = 4000) -> str:
+    if value is None:
+        return ""
+    text = value.decode(errors="ignore") if isinstance(value, bytes) else str(value)
+    text = text.strip()
+    if not text:
+        return ""
+    lines = text.splitlines()
+    if len(lines) > max_lines:
+        text = "\n".join(lines[-max_lines:])
+    if len(text) > max_chars:
+        text = f"...<truncated {len(text) - max_chars} chars>\n{text[-max_chars:]}"
+    return text
+
+
+def _replicate_trace_fields(headers: dict[str, Any] | None = None, **fields: Any) -> dict[str, Any]:
+    payload = dict(fields)
+    headers = headers or {}
+    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
+    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
+    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
+    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
+    if run_id:
+        payload["run_id"] = run_id
+    if phase:
+        payload["phase"] = phase
+    if frame_id:
+        payload["frame_id"] = frame_id
+    if asset_id:
+        payload["asset_id"] = asset_id
+    return payload
 
 
 async def _ensure_project_dir_async(project_id: str) -> Path:
@@ -1312,7 +1367,14 @@ async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path)
     try:
         await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
     except Exception as exc:
-        log("SupabasePersistence", f"Asset sync failed for {project_dir.name}/{normalized}: {exc}")
+        log_exception_with_context(
+            "SupabasePersistence",
+            "asset_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_dir.name,
+            asset_path=normalized,
+        )
 
 
 async def _project_file_response(project_dir: Path, requested_path: str):
@@ -1329,7 +1391,14 @@ async def _project_file_response(project_dir: Path, requested_path: str):
         except FileNotFoundError:
             pass
         except Exception as exc:
-            log("SupabasePersistence", f"Signed URL resolution failed for {project_dir.name}/{normalized}: {exc}")
+            log_exception_with_context(
+                "SupabasePersistence",
+                "signed_url_resolution_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                asset_path=normalized,
+            )
 
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="Project file not found")
@@ -1644,19 +1713,36 @@ def _supabase_job_to_worker_payload(row: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]]:
+    local_workers = _local_project_workers_payload()
     if not _queue_execution_enabled():
-        return _local_project_workers_payload()
+        return local_workers
 
     persistence = get_supabase_persistence(http_client)
     if persistence is None:
-        return _local_project_workers_payload()
+        return local_workers
 
     try:
         rows = await persistence.list_pipeline_jobs(project_id, include_terminal=True)
     except Exception as exc:
-        log("SupabasePersistence", f"Worker list failed for {project_id}: {exc}")
-        return _local_project_workers_payload()
-    return [_supabase_job_to_worker_payload(row) for row in rows]
+        log_exception_with_context(
+            "SupabasePersistence",
+            "worker_list_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        return local_workers
+
+    workers = [_supabase_job_to_worker_payload(row) for row in rows]
+    if not local_workers:
+        return workers
+
+    seen_ids = {str(worker.get("id") or "") for worker in workers}
+    for worker in local_workers:
+        worker_id = str(worker.get("id") or "")
+        if worker_id and worker_id not in seen_ids:
+            workers.append(worker)
+    return workers
 
 
 async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
@@ -1683,7 +1769,16 @@ async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
             worker_name=str(job.get("workerName") or ""),
         )
     except Exception as exc:
-        log("SupabasePersistence", f"Job sync failed for {job.get('id')}: {exc}")
+        log_exception_with_context(
+            "SupabasePersistence",
+            "job_sync_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=str(job.get("projectId") or _current_project_id()),
+            job_key=str(job.get("id") or ""),
+            job_status=str(job.get("status") or ""),
+            target_phase=int(job.get("targetPhase") or 0) or None,
+        )
 
 
 def _schedule_job_sync(job: dict[str, Any]) -> None:
@@ -1965,7 +2060,13 @@ async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]]:
     try:
         return await persistence.list_pipeline_jobs(project_id, include_terminal=False)
     except Exception as exc:
-        log("SupabasePersistence", f"Active queue job lookup failed for {project_id}: {exc}")
+        log_exception_with_context(
+            "SupabasePersistence",
+            "active_queue_job_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
         return []
 
 
@@ -2282,6 +2383,18 @@ async def _run_project_script(*args: str, label: str, job: dict[str, Any] | None
             extra={"event": label, "project_id": _current_project_id(), "request_id": _request_id_var.get()},
         )
     if proc.returncode != 0:
+        log_event(
+            logging.getLogger(label),
+            logging.ERROR,
+            "project_script_failed",
+            project_id=_current_project_id(),
+            request_id=_request_id_var.get(),
+            label=label,
+            command=cmd,
+            return_code=proc.returncode,
+            stdout_tail=_tail_text(stdout_data),
+            stderr_tail=_tail_text(stderr_data),
+        )
         raise RuntimeError(f"{label} failed with exit {proc.returncode}")
 
 
@@ -2622,6 +2735,8 @@ async def _spawn_pipeline_phase_job(
     started_at = datetime.now(timezone.utc)
     project_id = _current_project_id()
     project_dir = _assert_project(project_id)
+    prelaunch_completed = False
+    queue_fallback_reason = ""
 
     if _queue_execution_enabled():
         persistence = get_supabase_persistence(http_client)
@@ -2673,37 +2788,51 @@ async def _spawn_pipeline_phase_job(
             job["progress"] = max(int(job.get("progress") or 0), 10)
             job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
             await prelaunch(job)
+            prelaunch_completed = True
 
-        sync_result = await persistence.sync_project_tree(project_dir)
-        log(
-            "Queue",
-            "Synced project tree for queued worker hydration",
-            project_id=project_id,
-            job_name=job_name,
-            target_phase=target_phase,
-            synced=sync_result.get("synced", 0),
-            skipped=sync_result.get("skipped", 0),
-        )
+        try:
+            sync_result = await persistence.sync_project_tree(project_dir)
+            log(
+                "Queue",
+                "Synced project tree for queued worker hydration",
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                synced=sync_result.get("synced", 0),
+                skipped=sync_result.get("skipped", 0),
+            )
 
-        queue_message = f"Queued: {running_message or _default_job_running_message(job_name, target_phase, int(job.get('activePhase') or active_phase))}"
-        await persistence.update_pipeline_job(
-            project_id=project_id,
-            job_key=job_name,
-            status="queued",
-            progress=int(job.get("progress") or 0),
-            message=queue_message,
-            active_phase=int(job.get("activePhase") or active_phase),
-            target_phase=target_phase,
-            cancel_requested=False,
-            payload={
-                "phaseNumbers": phases,
-                "cancelRequested": False,
-            },
-            worker_name="",
-        )
-        log("Queue", "Queued pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, phases=phases)
-        job["message"] = queue_message
-        return job
+            queue_message = f"Queued: {running_message or _default_job_running_message(job_name, target_phase, int(job.get('activePhase') or active_phase))}"
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_name,
+                status="queued",
+                progress=int(job.get("progress") or 0),
+                message=queue_message,
+                active_phase=int(job.get("activePhase") or active_phase),
+                target_phase=target_phase,
+                cancel_requested=False,
+                payload={
+                    "phaseNumbers": phases,
+                    "cancelRequested": False,
+                },
+                worker_name="",
+            )
+            log("Queue", "Queued pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, phases=phases)
+            job["message"] = queue_message
+            return job
+        except Exception as exc:
+            queue_fallback_reason = str(exc)
+            log_exception_with_context(
+                "Queue",
+                "queue_enqueue_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                fallback="local_execution",
+            )
 
     existing = ui_pipeline_jobs.get(job_name)
     if existing and existing.get("status") == "running" and (
@@ -2728,7 +2857,11 @@ async def _spawn_pipeline_phase_job(
         "name": display_name or _default_job_name(job_name, target_phase),
         "status": "running",
         "progress": progress,
-        "message": running_message or _default_job_running_message(job_name, target_phase, active_phase),
+        "message": (
+            f"Queue unavailable, running locally. {running_message or _default_job_running_message(job_name, target_phase, active_phase)}"
+            if queue_fallback_reason
+            else running_message or _default_job_running_message(job_name, target_phase, active_phase)
+        ),
         "process": None,
         "task": None,
         "cancelRequested": False,
@@ -2741,8 +2874,9 @@ async def _spawn_pipeline_phase_job(
     _schedule_job_sync(job)
 
     async def _watch() -> None:
+        cmd: list[str] | None = None
         try:
-            if prelaunch is not None:
+            if prelaunch is not None and not prelaunch_completed:
                 job["progress"] = max(int(job.get("progress") or 0), 10)
                 job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
                 await prelaunch(job)
@@ -2783,6 +2917,19 @@ async def _spawn_pipeline_phase_job(
                 job["status"] = "error"
                 job["progress"] = 100
                 job["message"] = f"{job['name']} failed before phase {target_phase} completed"
+                log_event(
+                    logging.getLogger("UIJob"),
+                    logging.ERROR,
+                    "local_pipeline_job_failed",
+                    project_id=project_id,
+                    job_name=job_name,
+                    target_phase=target_phase,
+                    return_code=proc.returncode,
+                    command=cmd,
+                    stdout_tail=_tail_text(stdout_data),
+                    stderr_tail=_tail_text(stderr_data),
+                    queue_fallback_reason=queue_fallback_reason or None,
+                )
                 _schedule_job_sync(job)
                 return
 
@@ -2804,7 +2951,16 @@ async def _spawn_pipeline_phase_job(
             job["status"] = "error"
             job["progress"] = 100
             job["message"] = f"{job['name']} failed: {exc}"
-            log("UIJob", f"{job['name']} failed: {type(exc).__name__}: {exc}")
+            log_exception_with_context(
+                "UIJob",
+                "local_pipeline_job_exception",
+                exc,
+                project_id=project_id,
+                job_name=job_name,
+                target_phase=target_phase,
+                command=cmd,
+                queue_fallback_reason=queue_fallback_reason or None,
+            )
             _schedule_job_sync(job)
 
     job["task"] = asyncio.create_task(_watch())
@@ -2993,12 +3149,24 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
         try:
             await persistence.ensure_project(PROJECT_DIR, include_graph_snapshot=True)
         except Exception as exc:
-            log("SupabasePersistence", f"Project ensure failed for {PROJECT_DIR.name}: {exc}")
+            log_exception_with_context(
+                "SupabasePersistence",
+                "concept_project_ensure_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=PROJECT_DIR.name,
+            )
 
     try:
         await _ensure_pipeline_catchup(project_id)
     except Exception as exc:
-        log("PipelineCatchup", f"Concept update catch-up failed for {project_id}: {exc}")
+        log_exception_with_context(
+            "PipelineCatchup",
+            "concept_update_catchup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
     return _creative_concept_payload(project_id)
 
 
@@ -5207,16 +5375,49 @@ def _build_prediction_error(pred_data: dict, original_prompt: str) -> dict:
 @_gateway_retry
 async def _replicate_predict(model: str, pred_input: dict, headers: dict) -> dict:
     """Create a Replicate prediction with retry on 429/500/503."""
-    resp = await http_client.post(
-        f"https://api.replicate.com/v1/models/{model}/predictions",
-        json={"input": pred_input},
-        headers=headers,
+    logger = logging.getLogger("Replicate")
+    log_event(
+        logger,
+        logging.DEBUG,
+        "replicate_prediction_create",
+        model=model,
+        input_keys=sorted(str(key) for key in pred_input.keys()),
+        **_replicate_trace_fields(headers),
     )
-    if resp.status_code in (429, 500, 503):
-        resp.raise_for_status()
-    elif resp.status_code >= 400:
-        resp.raise_for_status()
-    return resp.json()
+    try:
+        resp = await http_client.post(
+            f"https://api.replicate.com/v1/models/{model}/predictions",
+            json={"input": pred_input},
+            headers=headers,
+        )
+        if resp.status_code in (429, 500, 503):
+            resp.raise_for_status()
+        elif resp.status_code >= 400:
+            resp.raise_for_status()
+        payload = resp.json()
+        log_event(
+            logger,
+            logging.INFO,
+            "replicate_prediction_created",
+            model=model,
+            prediction_id=str(payload.get("id") or ""),
+            status=str(payload.get("status") or ""),
+            **_replicate_trace_fields(headers),
+        )
+        return payload
+    except Exception as exc:
+        response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+        log_exception(
+            logger,
+            "replicate_prediction_create_failed",
+            exc,
+            model=model,
+            input_keys=sorted(str(key) for key in pred_input.keys()),
+            status_code=response.status_code if response is not None else None,
+            response_preview=_tail_text(response.text if response is not None else ""),
+            **_replicate_trace_fields(headers),
+        )
+        raise
 
 
 async def _upload_to_replicate(file_path: Path) -> str:
@@ -5228,25 +5429,69 @@ async def _upload_to_replicate(file_path: Path) -> str:
     if not file_path.exists():
         raise HTTPException(status_code=400, detail=f"File not found: {file_path}")
 
-    mime_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
-    file_bytes = file_path.read_bytes()
-    size_mb = len(file_bytes) / (1024 * 1024)
-    if size_mb > 10:
-        log("Upload", f"WARNING: Large file ({size_mb:.1f} MB) being sent as data URI: {file_path.name}")
-    b64 = base64.b64encode(file_bytes).decode()
-    return f"data:{mime_type};base64,{b64}"
+    logger = logging.getLogger("Replicate")
+    try:
+        mime_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+        file_bytes = file_path.read_bytes()
+        size_mb = len(file_bytes) / (1024 * 1024)
+        log_event(
+            logger,
+            logging.DEBUG,
+            "replicate_upload_prepare",
+            file_path=str(file_path),
+            file_name=file_path.name,
+            mime_type=mime_type,
+            size_bytes=len(file_bytes),
+            size_mb=round(size_mb, 3),
+        )
+        if size_mb > 10:
+            log("Upload", f"WARNING: Large file ({size_mb:.1f} MB) being sent as data URI: {file_path.name}")
+        b64 = base64.b64encode(file_bytes).decode()
+        return f"data:{mime_type};base64,{b64}"
+    except Exception as exc:
+        log_exception_with_context(
+            "Replicate",
+            "replicate_upload_prepare_failed",
+            exc,
+            file_path=str(file_path),
+            file_name=file_path.name,
+        )
+        raise
 
 
 async def _poll_replicate_prediction(prediction_id: str, headers: dict) -> dict:
     """Poll a Replicate prediction until terminal state."""
     url = f"https://api.replicate.com/v1/predictions/{prediction_id}"
-    for _ in range(120):  # up to 10 minutes
+    logger = logging.getLogger("Replicate")
+    for attempt in range(1, 121):  # up to 10 minutes
         await asyncio.sleep(5)
-        resp = await http_client.get(url, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
+        try:
+            resp = await http_client.get(url, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as exc:
+            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+            log_exception(
+                logger,
+                "replicate_prediction_poll_failed",
+                exc,
+                prediction_id=prediction_id,
+                attempt=attempt,
+                status_code=response.status_code if response is not None else None,
+                response_preview=_tail_text(response.text if response is not None else ""),
+                **_replicate_trace_fields(headers),
+            )
+            raise
         status = data.get("status")
-        log("VideoGateway", f"Prediction {prediction_id}: {status}")
+        log_event(
+            logger,
+            logging.INFO,
+            "replicate_prediction_status",
+            prediction_id=prediction_id,
+            status=status,
+            attempt=attempt,
+            **_replicate_trace_fields(headers),
+        )
         if status in ("succeeded", "failed", "canceled"):
             return data
     return {"status": "timeout", "error": "Polling timed out after 10 minutes"}

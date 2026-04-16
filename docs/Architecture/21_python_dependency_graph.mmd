@@ -55,6 +55,7 @@ graph TD
     tests_test_project_report["tests.test_project_report"]
     tests_test_project_tools["tests.test_project_tools"]
     tests_test_prompt_refactor_unit["tests.test_prompt_refactor_unit"]
+    tests_test_runtime_logging["tests.test_runtime_logging"]
     tests_test_server_pipeline_jobs["tests.test_server_pipeline_jobs"]
     tests_test_supabase_persistence["tests.test_supabase_persistence"]
     tests_test_web_gateway_resilience["tests.test_web_gateway_resilience"]
@@ -124,6 +125,7 @@ graph TD
     handlers_base --> handlers_models
     handlers_base --> handlers_reference_pack
     handlers_base --> llm_xai_client
+    handlers_base --> runtime_logging
     handlers_base --> telemetry
     handlers_cast_image --> handlers_base
     handlers_cast_image --> handlers_models
@@ -221,6 +223,7 @@ graph TD
     tests_test_prompt_refactor_unit --> graph_reference_collector
     tests_test_prompt_refactor_unit --> graph_schema
     tests_test_prompt_refactor_unit --> tests_live_smoke_graph
+    tests_test_runtime_logging --> runtime_logging
     tests_test_server_pipeline_jobs --> server
     tests_test_supabase_persistence --> supabase_persistence
     tests_test_web_gateway_resilience --> web_gateway

@@ -41,6 +41,7 @@ from tenacity import (
 )
 
 from llm.xai_client import XAI_BASE_URL
+from runtime_logging import log_event, log_exception
 from telemetry import build_request_headers
 
 from .models import MODEL_ROUTES, ModelRoute
@@ -55,6 +56,31 @@ POLL_INTERVAL_S = 5
 POLL_MAX_ATTEMPTS = 120  # 10 minutes max
 XAI_IMAGE_RESCUE_MODEL = "grok-imagine-image-pro"
 XAI_IMAGE_MAX_INPUTS = 1
+
+
+def _tail_text(value: Any, *, limit: int = 1200) -> str:
+    text = str(value or "").strip()
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+
+
+def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:
+    payload = dict(fields)
+    headers = extra_headers or {}
+    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
+    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
+    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
+    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
+    if run_id:
+        payload["run_id"] = run_id
+    if phase:
+        payload["phase"] = phase
+    if frame_id:
+        payload["frame_id"] = frame_id
+    if asset_id:
+        payload["asset_id"] = asset_id
+    return payload
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -337,13 +363,46 @@ class BaseHandler(ABC):
         Uses ``Prefer: wait`` for synchronous responses. Retries on
         429 / 500 / 503 up to 3 times with exponential back-off.
         """
-        resp = await self.client.post(
-            f"{REPLICATE_API_BASE}/models/{model}/predictions",
-            json={"input": pred_input},
-            headers=self._replicate_headers(extra_headers),
+        headers = self._replicate_headers(extra_headers)
+        log_event(
+            logger,
+            logging.DEBUG,
+            "handler_replicate_prediction_create",
+            model=model,
+            input_keys=sorted(str(key) for key in pred_input.keys()),
+            **_trace_fields(extra_headers),
         )
-        resp.raise_for_status()
-        return resp.json()
+        try:
+            resp = await self.client.post(
+                f"{REPLICATE_API_BASE}/models/{model}/predictions",
+                json={"input": pred_input},
+                headers=headers,
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+            log_event(
+                logger,
+                logging.INFO,
+                "handler_replicate_prediction_created",
+                model=model,
+                prediction_id=str(payload.get("id") or ""),
+                status=str(payload.get("status") or ""),
+                **_trace_fields(extra_headers),
+            )
+            return payload
+        except Exception as exc:
+            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+            log_exception(
+                logger,
+                "handler_replicate_prediction_create_failed",
+                exc,
+                model=model,
+                input_keys=sorted(str(key) for key in pred_input.keys()),
+                status_code=response.status_code if response is not None else None,
+                response_preview=_tail_text(response.text if response is not None else ""),
+                **_trace_fields(extra_headers),
+            )
+            raise
 
     async def _poll_prediction(
         self,
@@ -354,11 +413,34 @@ class BaseHandler(ABC):
         """Poll a Replicate prediction until it reaches a terminal state."""
         url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}"
         headers = self._replicate_headers(extra_headers)
-        for _ in range(POLL_MAX_ATTEMPTS):
+        for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
             await asyncio.sleep(POLL_INTERVAL_S)
-            resp = await self.client.get(url, headers=headers)
-            resp.raise_for_status()
-            data = resp.json()
+            try:
+                resp = await self.client.get(url, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+            except Exception as exc:
+                response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+                log_exception(
+                    logger,
+                    "handler_replicate_prediction_poll_failed",
+                    exc,
+                    prediction_id=prediction_id,
+                    attempt=attempt,
+                    status_code=response.status_code if response is not None else None,
+                    response_preview=_tail_text(response.text if response is not None else ""),
+                    **_trace_fields(extra_headers),
+                )
+                raise
+            log_event(
+                logger,
+                logging.INFO,
+                "handler_replicate_prediction_status",
+                prediction_id=prediction_id,
+                status=str(data.get("status") or ""),
+                attempt=attempt,
+                **_trace_fields(extra_headers),
+            )
             if data.get("status") in ("succeeded", "failed", "canceled"):
                 return data
         return {"status": "timeout", "error": "Polling timed out after 10 minutes"}
@@ -470,8 +552,13 @@ class BaseHandler(ABC):
                 continue
 
             except RetryError:
-                logger.warning(
-                    "Model %s exhausted all retries, trying next in chain", model
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "handler_model_retries_exhausted",
+                    message=f"Model {model} exhausted all retries, trying next in chain",
+                    model=model,
+                    **_trace_fields(extra_headers),
                 )
                 last_error = {
                     "status": "failed",
@@ -481,10 +568,16 @@ class BaseHandler(ABC):
 
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code in (429, 502, 503):
-                    logger.warning(
-                        "Model %s HTTP %d after retries, trying next",
-                        model,
-                        exc.response.status_code,
+                    log_exception(
+                        logger,
+                        "handler_model_http_retry_exhausted",
+                        exc,
+                        level=logging.WARNING,
+                        message=f"Model {model} HTTP {exc.response.status_code} after retries, trying next",
+                        model=model,
+                        status_code=exc.response.status_code,
+                        response_preview=_tail_text(exc.response.text),
+                        **_trace_fields(extra_headers),
                     )
                     last_error = {"status": "failed", "error": str(exc)}
                     continue
@@ -531,7 +624,7 @@ class BaseHandler(ABC):
             if prediction.get("status") == "succeeded":
                 return prediction, model
         except Exception:
-            logger.warning("4K capacity rescue also failed for nano-banana-pro")
+            logger.exception("4K capacity rescue also failed for nano-banana-pro")
 
         return None
 
