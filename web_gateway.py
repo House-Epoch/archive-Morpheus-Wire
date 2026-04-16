@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from runtime_logging import configure_logging, log_event
+from workspace_api import phase_completion_state
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -432,11 +433,9 @@ def expected_reference_entity_count(manifest: dict[str, Any], graph: dict[str, A
 
 def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any], workspace_state: dict[str, Any]) -> dict[str, Any]:
     phases = manifest.get("phases") or {}
-    completed = 0
     total = 7
-    for idx in range(total):
-        if (phases.get(f"phase_{idx}") or {}).get("status") == "complete":
-            completed += 1
+    completion = phase_completion_state(project_dir, manifest)
+    completed = sum(1 for idx in range(total) if completion.get(idx))
 
     approvals = workspace_state.get("approvals") or {}
     creative_output = project_dir / "creative_output" / "creative_output.md"
@@ -479,12 +478,11 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
         return {"status": "generating_frames", "progress": max(58, progress)}
     if has_reference_assets:
         return {"status": "reference_review", "progress": max(45, progress)}
-    if (
-        approvals.get("skeletonApprovedAt")
-        or has_skeleton
-        or has_submitted_concept
-        or phase_1_started
-    ):
+    if approvals.get("skeletonApprovedAt"):
+        return {"status": "generating_assets", "progress": max(28, progress)}
+    if has_skeleton:
+        return {"status": "skeleton_review", "progress": max(24, progress)}
+    if has_submitted_concept or phase_1_started:
         return {"status": "generating_assets", "progress": max(28, progress)}
     return {"status": "onboarding", "progress": max(0, progress)}
 

@@ -2650,12 +2650,33 @@ def _phase_2_reuse_issues(project_dir: Path) -> list[str]:
     return _dedupe_issues(issues)
 
 
+def _phase_3_reuse_issues(project_dir: Path) -> list[str]:
+    return _dedupe_issues(list(quality_gate_phase_3(project_dir)))
+
+
+def _phase_4_reuse_issues(project_dir: Path) -> list[str]:
+    return _dedupe_issues(list(quality_gate_phase_4(project_dir)))
+
+
+def _phase_5_reuse_issues(project_dir: Path) -> list[str]:
+    return _dedupe_issues(list(quality_gate_phase_5(project_dir)))
+
+
 def _phase_reuse_status(phase_num: int, project_dir: Path) -> tuple[bool, list[str]]:
     if phase_num == 1:
         issues = _phase_1_reuse_issues(project_dir)
         return (not issues, issues)
     if phase_num == 2:
         issues = _phase_2_reuse_issues(project_dir)
+        return (not issues, issues)
+    if phase_num == 3:
+        issues = _phase_3_reuse_issues(project_dir)
+        return (not issues, issues)
+    if phase_num == 4:
+        issues = _phase_4_reuse_issues(project_dir)
+        return (not issues, issues)
+    if phase_num == 5:
+        issues = _phase_5_reuse_issues(project_dir)
         return (not issues, issues)
     return (True, [])
 
@@ -4627,6 +4648,8 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
     # ── Build frame work list
     frame_items = []
     missing = 0
+    existing_clip_skips = 0
+    video_updates: dict[str, str] = {}
     for i, fid in enumerate(frame_ids, 1):
         video_prompt_file = video_prompt_dir / f"{fid}_video.json"
         if graph is not None:
@@ -4645,7 +4668,13 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             log_warn(f"  [{i}/{total}] {fid}: composed frame missing — skipping")
             missing += 1
             continue
-        frame_items.append((i, fid, image_path, prompt_data, video_prompt_file))
+        out_path = clips_dir / f"{fid}.mp4"
+        if out_path.exists() and out_path.stat().st_size > 5000:
+            existing_clip_skips += 1
+            video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
+            log(f"  [{i}/{total}] {fid}: clip exists ({out_path.stat().st_size:,}B) — skipping refinement/generation")
+            continue
+        frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path))
 
     # ── Pipelined refine → generate
     import asyncio as _aio
@@ -4656,13 +4685,12 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
     stats = {"refined": 0, "refine_skipped": 0, "refine_failed": 0,
              "generated": 0, "gen_skipped": 0, "gen_failed": 0}
     stats_lock = threading.Lock()
-    video_updates: dict[str, str] = {}
     refine_started_at = time.time()
     gen_started_at = time.time()
 
     def _refine_and_enqueue(item):
         """Refine one frame's video prompt, then put it on the gen queue."""
-        idx, fid, image_path, prompt_data, video_prompt_file = item
+        idx, fid, image_path, prompt_data, video_prompt_file, out_path = item
         prompt_state = dict(prompt_data)
         prompt_state["refined_by"] = ""
 
@@ -4713,11 +4741,11 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             log_warn(f"  [{idx}/{total}] {fid}: dialogue wants "
                      f"{prompt_state.get('recommended_duration', dur)}s, capped to 15s")
 
-        out_path = clips_dir / f"{fid}.mp4"
         gen_queue.put((idx, fid, image_path, video_prompt, dialogue_text, dur, out_path))
 
     def _gen_from_queue():
         """Pull refined frames from queue and generate clips."""
+        total_generation_items = existing_clip_skips + len(frame_items)
         while True:
             item = gen_queue.get()
             if item is None:  # poison pill
@@ -4755,10 +4783,10 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             eta_suffix = _progress_eta_suffix(
                 started_at=gen_started_at,
                 completed=done,
-                total=len(frame_items),
+                total=max(total_generation_items, 1),
             )
             live_log(
-                f"  [Video {done}/{len(frame_items)}] {fid} {status} "
+                f"  [Video {done}/{max(total_generation_items, 1)}] {fid} {status} "
                 f"({generated_ok} generated, {generated_skipped} skipped, "
                 f"{generated_failed} failed{eta_suffix})",
                 color=color,
@@ -4812,7 +4840,8 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
 
     log_ok(f"Refine: {stats['refined']} refined, {stats['refine_skipped']} skipped, "
            f"{stats['refine_failed']} failed")
-    log_ok(f"Generate: {stats['generated']} generated, {stats['gen_skipped']} skipped, "
+    total_gen_skipped = existing_clip_skips + stats["gen_skipped"]
+    log_ok(f"Generate: {stats['generated']} generated, {total_gen_skipped} skipped, "
            f"{stats['gen_failed']} failed")
 
     if not dry_run and graph is not None and store is not None and video_updates:
@@ -5328,7 +5357,7 @@ def main() -> None:
             details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
         )
         try:
-            if only_phase is None and n in (1, 2):
+            if only_phase is None and n in (1, 2, 3, 4, 5):
                 reusable, issues = _phase_reuse_status(n, PROJECT_DIR)
                 if reusable:
                     log_ok(f"Skipping phase {n} — existing outputs are intact and reusable")

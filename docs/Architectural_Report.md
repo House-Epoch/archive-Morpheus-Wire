@@ -1,13 +1,13 @@
 # Architectural Report
 
-- Generated at: `2026-04-16T07:13:27.600645+00:00`
+- Generated at: `2026-04-16T07:41:49.665648+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Canonical artifact directory: `docs/Architecture`
-- Files scanned: `368`
-- Text files embedded in snapshot: `335`
+- Files scanned: `369`
+- Text files embedded in snapshot: `336`
 - Binary files summarized in snapshot: `33`
-- Python modules indexed: `68`
-- Internal dependency edges: `174`
+- Python modules indexed: `69`
+- Internal dependency edges: `177`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 

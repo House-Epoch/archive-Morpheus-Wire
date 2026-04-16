@@ -58,3 +58,25 @@ def test_wait_until_ready_reports_early_backend_exit(monkeypatch) -> None:
     with pytest.raises(RuntimeError, match="Backend exited early with code 3"):
         asyncio.run(manager.wait_until_ready("proj_exit", 65530, timeout_seconds=1.0))
 
+
+def test_derive_workflow_status_reports_skeleton_review_after_cc_completion(monkeypatch, tmp_path: Path) -> None:
+    gateway = _load_gateway(monkeypatch)
+    project_dir = tmp_path / "user_123" / "proj_123"
+    project_dir.mkdir(parents=True)
+    (project_dir / "creative_output").mkdir(parents=True, exist_ok=True)
+    (project_dir / "creative_output" / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")
+    (project_dir / "creative_output" / "creative_output.md").write_text("# Creative Output\n", encoding="utf-8")
+    (project_dir / "source_files").mkdir(parents=True, exist_ok=True)
+    (project_dir / "source_files" / "onboarding_config.json").write_text(
+        '{"projectName":"Project One","extraDetails":"Courier story."}\n',
+        encoding="utf-8",
+    )
+
+    status = gateway.derive_workflow_status(
+        project_dir,
+        {"projectName": "Project One", "phases": {"phase_0": {"status": "complete"}}},
+        {},
+        {"approvals": {}},
+    )
+
+    assert status["status"] == "skeleton_review"

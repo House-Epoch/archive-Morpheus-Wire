@@ -108,6 +108,14 @@ def test_workspace_snapshot_exposes_ui_phase_report_link(tmp_path: Path) -> None
     assert str(snapshot["reports"]["projectCover"]).startswith(f"/api/projects/{project_id}/file/reports/project_cover.png?v=")
 
 
+def test_workspace_snapshot_reports_skeleton_review_after_initial_cc_completion(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+
+    assert snapshot["project"]["status"] == "skeleton_review"
+
+
 def test_workspace_snapshot_falls_back_to_graph_entities_and_frames(tmp_path: Path) -> None:
     project_id = "proj_graph_only"
     project_dir = tmp_path / project_id
@@ -203,7 +211,7 @@ def test_workspace_snapshot_falls_back_to_graph_entities_and_frames(tmp_path: Pa
 
     snapshot = build_workspace_snapshot(project_id, project_dir)
 
-    assert snapshot["project"]["status"] == "generating_assets"
+    assert snapshot["project"]["status"] == "skeleton_review"
     assert [entity["id"] for entity in snapshot["entities"]] == ["cast_001", "loc_001", "prop_001"]
     entities = {entity["id"]: entity for entity in snapshot["entities"]}
     assert entities["cast_001"]["storySummary"] == "guarded courier"
@@ -382,7 +390,7 @@ def test_workspace_snapshot_waits_for_full_reference_pack_before_reference_revie
     cast_ref.write_bytes(b"png")
 
     snapshot = build_workspace_snapshot(project_id, project_dir)
-    assert snapshot["project"]["status"] == "generating_assets"
+    assert snapshot["project"]["status"] == "skeleton_review"
 
     location_ref = project_dir / "locations" / "primary" / "loc_001.png"
     location_ref.parent.mkdir(parents=True, exist_ok=True)

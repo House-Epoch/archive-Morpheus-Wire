@@ -968,14 +968,58 @@ def pipeline_artifact_progress(
     }
 
 
+def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[int, bool]:
+    phases = manifest.get("phases") or {}
+    graph = _graph_data(project_dir)
+    artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
+    reference_expected = _expected_reference_entity_count(project_dir, manifest, graph)
+    reference_ready = _completed_reference_entity_count(project_dir, manifest, graph)
+    final_export = _resolve_existing_rel_path(
+        project_dir,
+        [
+            "video/export/*_final.mp4",
+            "video/export/*_final.mov",
+            "video/export/*_final.webm",
+            "video/export/*.mp4",
+            "video/export/*.mov",
+            "video/export/*.webm",
+        ],
+        manifest.get("exportPath"),
+    )
+
+    state: dict[int, bool] = {}
+    for phase_number in range(7):
+        phase = phases.get(f"phase_{phase_number}", {}) or {}
+        is_complete = str(phase.get("status") or "").strip().lower() == "complete"
+        if not is_complete:
+            state[phase_number] = False
+            continue
+
+        if phase_number in {0, 1, 2}:
+            state[phase_number] = True
+        elif phase_number == 3:
+            state[phase_number] = reference_expected <= 0 or reference_ready >= reference_expected
+        elif phase_number == 4:
+            state[phase_number] = int(artifact_progress["expectedFrameCount"] or 0) <= 0 or artifact_progress["allComposedFramesReady"]
+        elif phase_number == 5:
+            state[phase_number] = int(artifact_progress["expectedFrameCount"] or 0) <= 0 or artifact_progress["allClipsReady"]
+        elif phase_number == 6:
+            state[phase_number] = bool(final_export)
+        else:
+            state[phase_number] = is_complete
+
+    return state
+
+
+def is_phase_artifact_complete(project_dir: Path, manifest: dict[str, Any], phase_number: int) -> bool:
+    return bool(phase_completion_state(project_dir, manifest).get(int(phase_number), False))
+
+
 def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tuple[str, int]:
     phases = manifest.get("phases") or {}
-    completed = 0
     total = 7
-    for idx in range(total):
-        phase = phases.get(f"phase_{idx}", {}) or {}
-        if phase.get("status") == "complete":
-            completed += 1
+    completion_state = phase_completion_state(project_dir, manifest)
+    completed = sum(1 for idx in range(total) if completion_state.get(idx))
 
     creative_output = project_dir / "creative_output" / "creative_output.md"
     skeleton = project_dir / "creative_output" / "outline_skeleton.md"
@@ -1023,8 +1067,10 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
         return "generating_frames", max(58, round((completed / total) * 100))
     if has_reference_assets:
         return "reference_review", max(45, round((completed / total) * 100))
-    if approvals.get("skeletonApprovedAt") or has_skeleton:
+    if approvals.get("skeletonApprovedAt"):
         return "generating_assets", max(28, round((completed / total) * 100))
+    if has_skeleton:
+        return "skeleton_review", max(24, round((completed / total) * 100))
     return "onboarding", max(0, round((completed / total) * 100))
 
 

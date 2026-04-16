@@ -63,6 +63,26 @@ def test_build_pipeline_job_command_runs_frame_generation_phase_directly(tmp_pat
     ]
 
 
+def test_job_checkpoint_progress_treats_missing_frames_as_incomplete_phase_four(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Checkpoint Frames",
+                "phases": {f"phase_{idx}": {"status": "complete"} for idx in range(5)},
+                "frames": [{"frameId": "f_001"}],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    server = _load_server(monkeypatch, tmp_path)
+
+    active_phase, progress = server._job_checkpoint_progress(4)
+
+    assert active_phase == 4
+    assert progress == 80
+
+
 def test_next_pipeline_target_prefers_preproduction_until_phase_three_complete(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
 

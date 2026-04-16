@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import socket
 import sys
+from pathlib import Path
 
 
 def _load_worker(monkeypatch):
@@ -47,3 +49,28 @@ def test_worker_health_server_serves_json(monkeypatch) -> None:
     assert "200 OK" in response
     assert '"mode":"worker"' in response
     assert '"status":"ok"' in response
+
+
+def test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_five(monkeypatch, tmp_path: Path) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Worker Progress",
+                "phases": {f"phase_{idx}": {"status": "complete"} for idx in range(6)},
+                "frames": [{"frameId": "f_001", "generatedImagePath": "frames/composed/f_001_gen.png"}],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    image_path = tmp_path / "frames" / "composed" / "f_001_gen.png"
+    image_path.parent.mkdir(parents=True, exist_ok=True)
+    image_path.write_bytes(b"png")
+
+    worker = _load_worker(monkeypatch)
+
+    active_phase, progress, message = worker._project_manifest_progress(tmp_path, 5)
+
+    assert active_phase == 5
+    assert progress == 83
+    assert message == "Running pipeline phase 5"

@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-16T07:13:27.572410+00:00`
+- Generated at: `2026-04-16T07:41:49.633748+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `368`
-- Text files embedded: `335`
+- Included files: `369`
+- Text files embedded: `336`
 - Binary files summarized: `33`
-- Total bytes scanned: `7505439`
+- Total bytes scanned: `7514869`
 
 ## `.claude/launch.json`
 
@@ -79585,12 +79585,33 @@ def _phase_2_reuse_issues(project_dir: Path) -> list[str]:
     return _dedupe_issues(issues)
 
 
+def _phase_3_reuse_issues(project_dir: Path) -> list[str]:
+    return _dedupe_issues(list(quality_gate_phase_3(project_dir)))
+
+
+def _phase_4_reuse_issues(project_dir: Path) -> list[str]:
+    return _dedupe_issues(list(quality_gate_phase_4(project_dir)))
+
+
+def _phase_5_reuse_issues(project_dir: Path) -> list[str]:
+    return _dedupe_issues(list(quality_gate_phase_5(project_dir)))
+
+
 def _phase_reuse_status(phase_num: int, project_dir: Path) -> tuple[bool, list[str]]:
     if phase_num == 1:
         issues = _phase_1_reuse_issues(project_dir)
         return (not issues, issues)
     if phase_num == 2:
         issues = _phase_2_reuse_issues(project_dir)
+        return (not issues, issues)
+    if phase_num == 3:
+        issues = _phase_3_reuse_issues(project_dir)
+        return (not issues, issues)
+    if phase_num == 4:
+        issues = _phase_4_reuse_issues(project_dir)
+        return (not issues, issues)
+    if phase_num == 5:
+        issues = _phase_5_reuse_issues(project_dir)
         return (not issues, issues)
     return (True, [])
 
@@ -81562,6 +81583,8 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
     # ── Build frame work list
     frame_items = []
     missing = 0
+    existing_clip_skips = 0
+    video_updates: dict[str, str] = {}
     for i, fid in enumerate(frame_ids, 1):
         video_prompt_file = video_prompt_dir / f"{fid}_video.json"
         if graph is not None:
@@ -81580,7 +81603,13 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             log_warn(f"  [{i}/{total}] {fid}: composed frame missing — skipping")
             missing += 1
             continue
-        frame_items.append((i, fid, image_path, prompt_data, video_prompt_file))
+        out_path = clips_dir / f"{fid}.mp4"
+        if out_path.exists() and out_path.stat().st_size > 5000:
+            existing_clip_skips += 1
+            video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
+            log(f"  [{i}/{total}] {fid}: clip exists ({out_path.stat().st_size:,}B) — skipping refinement/generation")
+            continue
+        frame_items.append((i, fid, image_path, prompt_data, video_prompt_file, out_path))
 
     # ── Pipelined refine → generate
     import asyncio as _aio
@@ -81591,13 +81620,12 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
     stats = {"refined": 0, "refine_skipped": 0, "refine_failed": 0,
              "generated": 0, "gen_skipped": 0, "gen_failed": 0}
     stats_lock = threading.Lock()
-    video_updates: dict[str, str] = {}
     refine_started_at = time.time()
     gen_started_at = time.time()
 
     def _refine_and_enqueue(item):
         """Refine one frame's video prompt, then put it on the gen queue."""
-        idx, fid, image_path, prompt_data, video_prompt_file = item
+        idx, fid, image_path, prompt_data, video_prompt_file, out_path = item
         prompt_state = dict(prompt_data)
         prompt_state["refined_by"] = ""
 
@@ -81648,11 +81676,11 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             log_warn(f"  [{idx}/{total}] {fid}: dialogue wants "
                      f"{prompt_state.get('recommended_duration', dur)}s, capped to 15s")
 
-        out_path = clips_dir / f"{fid}.mp4"
         gen_queue.put((idx, fid, image_path, video_prompt, dialogue_text, dur, out_path))
 
     def _gen_from_queue():
         """Pull refined frames from queue and generate clips."""
+        total_generation_items = existing_clip_skips + len(frame_items)
         while True:
             item = gen_queue.get()
             if item is None:  # poison pill
@@ -81690,10 +81718,10 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             eta_suffix = _progress_eta_suffix(
                 started_at=gen_started_at,
                 completed=done,
-                total=len(frame_items),
+                total=max(total_generation_items, 1),
             )
             live_log(
-                f"  [Video {done}/{len(frame_items)}] {fid} {status} "
+                f"  [Video {done}/{max(total_generation_items, 1)}] {fid} {status} "
                 f"({generated_ok} generated, {generated_skipped} skipped, "
                 f"{generated_failed} failed{eta_suffix})",
                 color=color,
@@ -81747,7 +81775,8 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
 
     log_ok(f"Refine: {stats['refined']} refined, {stats['refine_skipped']} skipped, "
            f"{stats['refine_failed']} failed")
-    log_ok(f"Generate: {stats['generated']} generated, {stats['gen_skipped']} skipped, "
+    total_gen_skipped = existing_clip_skips + stats["gen_skipped"]
+    log_ok(f"Generate: {stats['generated']} generated, {total_gen_skipped} skipped, "
            f"{stats['gen_failed']} failed")
 
     if not dry_run and graph is not None and store is not None and video_updates:
@@ -82263,7 +82292,7 @@ def main() -> None:
             details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
         )
         try:
-            if only_phase is None and n in (1, 2):
+            if only_phase is None and n in (1, 2, 3, 4, 5):
                 reusable, issues = _phase_reuse_status(n, PROJECT_DIR)
                 if reusable:
                     log_ok(f"Skipping phase {n} — existing outputs are intact and reusable")
@@ -82892,6 +82921,7 @@ from workspace_api import (
     rewind_manifest_phases,
     attach_entity_image,
     patch_graph_node,
+    is_phase_artifact_complete,
     save_timeline_overrides,
     save_workspace_state,
     write_ui_phase_report,
@@ -84654,8 +84684,7 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
 
 
 def _phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
-    phase = (manifest.get("phases") or {}).get(f"phase_{phase_number}", {})
-    return phase.get("status") == "complete"
+    return is_phase_artifact_complete(PROJECT_DIR, manifest, phase_number)
 
 
 def _phases_complete_through(manifest: dict[str, Any], target_phase: int) -> bool:
@@ -104307,6 +104336,96 @@ class TestSerializeVideoPromptTier1:
         assert "MOTION CONTINUITY:" in result
 ```
 
+## `tests/test_pipeline_resume.py`
+
+```python
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import run_pipeline
+
+
+def _write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def test_detect_resume_phase_reruns_phase_4_when_manifest_complete_but_artifacts_incomplete(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _write_json(
+        tmp_path / "project_manifest.json",
+        {
+            "phases": {
+                "phase_0": {"status": "complete"},
+                "phase_1": {"status": "complete"},
+                "phase_2": {"status": "complete"},
+                "phase_3": {"status": "complete"},
+                "phase_4": {"status": "complete"},
+                "phase_5": {"status": "ready"},
+            }
+        },
+    )
+
+    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", tmp_path / "project_manifest.json")
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(
+        run_pipeline,
+        "_phase_reuse_status",
+        lambda phase_num, _project_dir: (False, ["Only 0/1 frames composed"]) if phase_num == 4 else (True, []),
+    )
+
+    assert run_pipeline.detect_resume_phase() == 4
+
+
+def test_phase_5_video_skips_existing_clips_before_refinement(tmp_path: Path, monkeypatch) -> None:
+    _write_json(tmp_path / "project_manifest.json", {"frames": [{"frameId": "f_001"}]})
+    image_path = tmp_path / "frames" / "composed" / "f_001_gen.png"
+    image_path.parent.mkdir(parents=True, exist_ok=True)
+    image_path.write_bytes(b"png")
+    clip_path = tmp_path / "video" / "clips" / "f_001.mp4"
+    clip_path.parent.mkdir(parents=True, exist_ok=True)
+    clip_path.write_bytes(b"x" * 6000)
+    prompt_path = tmp_path / "video" / "prompts" / "f_001_video.json"
+    _write_json(
+        prompt_path,
+        {
+            "frame_id": "f_001",
+            "prompt": "graph prompt",
+            "duration": 4,
+            "input_image_path": "frames/composed/f_001_gen.png",
+        },
+    )
+
+    calls: list[str] = []
+
+    async def _fail_refine(*_args, **_kwargs):
+        calls.append("refine")
+        raise AssertionError("refine should be skipped when clip already exists")
+
+    monkeypatch.setattr(run_pipeline, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(run_pipeline, "MANIFEST_PATH", tmp_path / "project_manifest.json")
+    monkeypatch.setattr(run_pipeline, "collect_files_in", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(run_pipeline, "list_dir_files", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(run_pipeline, "save_phase_report", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(run_pipeline, "run_quality_gate", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(run_pipeline, "advance_phase", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        run_pipeline,
+        "_generate_video_clip",
+        lambda *_args, **_kwargs: calls.append("generate") or SimpleNamespace(returncode=0),
+    )
+    monkeypatch.setenv("XAI_API_KEY", "present")
+    monkeypatch.setattr("graph.frame_prompt_refiner.refine_video_prompt", _fail_refine)
+
+    run_pipeline.phase_5_video(False, {})
+
+    assert calls == []
+```
+
 ## `tests/test_pipeline_smoke_e2e.py`
 
 ```python
@@ -106272,6 +106391,26 @@ def test_build_pipeline_job_command_runs_frame_generation_phase_directly(tmp_pat
     ]
 
 
+def test_job_checkpoint_progress_treats_missing_frames_as_incomplete_phase_four(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Checkpoint Frames",
+                "phases": {f"phase_{idx}": {"status": "complete"} for idx in range(5)},
+                "frames": [{"frameId": "f_001"}],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    server = _load_server(monkeypatch, tmp_path)
+
+    active_phase, progress = server._job_checkpoint_progress(4)
+
+    assert active_phase == 4
+    assert progress == 80
+
+
 def test_next_pipeline_target_prefers_preproduction_until_phase_three_complete(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
 
@@ -107195,6 +107334,29 @@ def test_wait_until_ready_reports_early_backend_exit(monkeypatch) -> None:
 
     with pytest.raises(RuntimeError, match="Backend exited early with code 3"):
         asyncio.run(manager.wait_until_ready("proj_exit", 65530, timeout_seconds=1.0))
+
+
+def test_derive_workflow_status_reports_skeleton_review_after_cc_completion(monkeypatch, tmp_path: Path) -> None:
+    gateway = _load_gateway(monkeypatch)
+    project_dir = tmp_path / "user_123" / "proj_123"
+    project_dir.mkdir(parents=True)
+    (project_dir / "creative_output").mkdir(parents=True, exist_ok=True)
+    (project_dir / "creative_output" / "outline_skeleton.md").write_text("# Outline\n", encoding="utf-8")
+    (project_dir / "creative_output" / "creative_output.md").write_text("# Creative Output\n", encoding="utf-8")
+    (project_dir / "source_files").mkdir(parents=True, exist_ok=True)
+    (project_dir / "source_files" / "onboarding_config.json").write_text(
+        '{"projectName":"Project One","extraDetails":"Courier story."}\n',
+        encoding="utf-8",
+    )
+
+    status = gateway.derive_workflow_status(
+        project_dir,
+        {"projectName": "Project One", "phases": {"phase_0": {"status": "complete"}}},
+        {},
+        {"approvals": {}},
+    )
+
+    assert status["status"] == "skeleton_review"
 ```
 
 ## `tests/test_worker_service.py`
@@ -107204,8 +107366,10 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import socket
 import sys
+from pathlib import Path
 
 
 def _load_worker(monkeypatch):
@@ -107249,6 +107413,31 @@ def test_worker_health_server_serves_json(monkeypatch) -> None:
     assert "200 OK" in response
     assert '"mode":"worker"' in response
     assert '"status":"ok"' in response
+
+
+def test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_five(monkeypatch, tmp_path: Path) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Worker Progress",
+                "phases": {f"phase_{idx}": {"status": "complete"} for idx in range(6)},
+                "frames": [{"frameId": "f_001", "generatedImagePath": "frames/composed/f_001_gen.png"}],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    image_path = tmp_path / "frames" / "composed" / "f_001_gen.png"
+    image_path.parent.mkdir(parents=True, exist_ok=True)
+    image_path.write_bytes(b"png")
+
+    worker = _load_worker(monkeypatch)
+
+    active_phase, progress, message = worker._project_manifest_progress(tmp_path, 5)
+
+    assert active_phase == 5
+    assert progress == 83
+    assert message == "Running pipeline phase 5"
 ```
 
 ## `tests/test_workspace_api.py`
@@ -107364,6 +107553,14 @@ def test_workspace_snapshot_exposes_ui_phase_report_link(tmp_path: Path) -> None
     assert str(snapshot["reports"]["projectCover"]).startswith(f"/api/projects/{project_id}/file/reports/project_cover.png?v=")
 
 
+def test_workspace_snapshot_reports_skeleton_review_after_initial_cc_completion(tmp_path: Path) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+
+    snapshot = build_workspace_snapshot(project_id, project_dir)
+
+    assert snapshot["project"]["status"] == "skeleton_review"
+
+
 def test_workspace_snapshot_falls_back_to_graph_entities_and_frames(tmp_path: Path) -> None:
     project_id = "proj_graph_only"
     project_dir = tmp_path / project_id
@@ -107459,7 +107656,7 @@ def test_workspace_snapshot_falls_back_to_graph_entities_and_frames(tmp_path: Pa
 
     snapshot = build_workspace_snapshot(project_id, project_dir)
 
-    assert snapshot["project"]["status"] == "generating_assets"
+    assert snapshot["project"]["status"] == "skeleton_review"
     assert [entity["id"] for entity in snapshot["entities"]] == ["cast_001", "loc_001", "prop_001"]
     entities = {entity["id"]: entity for entity in snapshot["entities"]}
     assert entities["cast_001"]["storySummary"] == "guarded courier"
@@ -107638,7 +107835,7 @@ def test_workspace_snapshot_waits_for_full_reference_pack_before_reference_revie
     cast_ref.write_bytes(b"png")
 
     snapshot = build_workspace_snapshot(project_id, project_dir)
-    assert snapshot["project"]["status"] == "generating_assets"
+    assert snapshot["project"]["status"] == "skeleton_review"
 
     location_ref = project_dir / "locations" / "primary" / "loc_001.png"
     location_ref.parent.mkdir(parents=True, exist_ok=True)
@@ -108855,6 +109052,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from runtime_logging import configure_logging, log_event
+from workspace_api import phase_completion_state
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -109262,11 +109460,9 @@ def expected_reference_entity_count(manifest: dict[str, Any], graph: dict[str, A
 
 def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any], workspace_state: dict[str, Any]) -> dict[str, Any]:
     phases = manifest.get("phases") or {}
-    completed = 0
     total = 7
-    for idx in range(total):
-        if (phases.get(f"phase_{idx}") or {}).get("status") == "complete":
-            completed += 1
+    completion = phase_completion_state(project_dir, manifest)
+    completed = sum(1 for idx in range(total) if completion.get(idx))
 
     approvals = workspace_state.get("approvals") or {}
     creative_output = project_dir / "creative_output" / "creative_output.md"
@@ -109309,12 +109505,11 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
         return {"status": "generating_frames", "progress": max(58, progress)}
     if has_reference_assets:
         return {"status": "reference_review", "progress": max(45, progress)}
-    if (
-        approvals.get("skeletonApprovedAt")
-        or has_skeleton
-        or has_submitted_concept
-        or phase_1_started
-    ):
+    if approvals.get("skeletonApprovedAt"):
+        return {"status": "generating_assets", "progress": max(28, progress)}
+    if has_skeleton:
+        return {"status": "skeleton_review", "progress": max(24, progress)}
+    if has_submitted_concept or phase_1_started:
         return {"status": "generating_assets", "progress": max(28, progress)}
     return {"status": "onboarding", "progress": max(0, progress)}
 
@@ -110618,6 +110813,7 @@ WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{o
 LOGGER = configure_logging("screenwire-worker")
 
 from supabase_persistence import get_supabase_persistence
+from workspace_api import phase_completion_state
 
 
 def _worker_health_enabled() -> bool:
@@ -110755,14 +110951,12 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
     except Exception:
         return target_phase, 5, f"Running pipeline phase {target_phase}"
 
-    phases = manifest.get("phases") or {}
+    completion_state = phase_completion_state(project_dir, manifest)
     active_phase = target_phase
     completed = 0
     total = max(target_phase + 1, 1)
     for phase_number in range(target_phase + 1):
-        phase = phases.get(f"phase_{phase_number}") or {}
-        status = str(phase.get("status") or "").strip().lower()
-        if status == "complete":
+        if completion_state.get(phase_number):
             completed += 1
             continue
         active_phase = phase_number
@@ -111995,14 +112189,58 @@ def pipeline_artifact_progress(
     }
 
 
+def phase_completion_state(project_dir: Path, manifest: dict[str, Any]) -> dict[int, bool]:
+    phases = manifest.get("phases") or {}
+    graph = _graph_data(project_dir)
+    artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
+    reference_expected = _expected_reference_entity_count(project_dir, manifest, graph)
+    reference_ready = _completed_reference_entity_count(project_dir, manifest, graph)
+    final_export = _resolve_existing_rel_path(
+        project_dir,
+        [
+            "video/export/*_final.mp4",
+            "video/export/*_final.mov",
+            "video/export/*_final.webm",
+            "video/export/*.mp4",
+            "video/export/*.mov",
+            "video/export/*.webm",
+        ],
+        manifest.get("exportPath"),
+    )
+
+    state: dict[int, bool] = {}
+    for phase_number in range(7):
+        phase = phases.get(f"phase_{phase_number}", {}) or {}
+        is_complete = str(phase.get("status") or "").strip().lower() == "complete"
+        if not is_complete:
+            state[phase_number] = False
+            continue
+
+        if phase_number in {0, 1, 2}:
+            state[phase_number] = True
+        elif phase_number == 3:
+            state[phase_number] = reference_expected <= 0 or reference_ready >= reference_expected
+        elif phase_number == 4:
+            state[phase_number] = int(artifact_progress["expectedFrameCount"] or 0) <= 0 or artifact_progress["allComposedFramesReady"]
+        elif phase_number == 5:
+            state[phase_number] = int(artifact_progress["expectedFrameCount"] or 0) <= 0 or artifact_progress["allClipsReady"]
+        elif phase_number == 6:
+            state[phase_number] = bool(final_export)
+        else:
+            state[phase_number] = is_complete
+
+    return state
+
+
+def is_phase_artifact_complete(project_dir: Path, manifest: dict[str, Any], phase_number: int) -> bool:
+    return bool(phase_completion_state(project_dir, manifest).get(int(phase_number), False))
+
+
 def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tuple[str, int]:
     phases = manifest.get("phases") or {}
-    completed = 0
     total = 7
-    for idx in range(total):
-        phase = phases.get(f"phase_{idx}", {}) or {}
-        if phase.get("status") == "complete":
-            completed += 1
+    completion_state = phase_completion_state(project_dir, manifest)
+    completed = sum(1 for idx in range(total) if completion_state.get(idx))
 
     creative_output = project_dir / "creative_output" / "creative_output.md"
     skeleton = project_dir / "creative_output" / "outline_skeleton.md"
@@ -112050,8 +112288,10 @@ def _status_from_phase_files(project_dir: Path, manifest: dict[str, Any]) -> tup
         return "generating_frames", max(58, round((completed / total) * 100))
     if has_reference_assets:
         return "reference_review", max(45, round((completed / total) * 100))
-    if approvals.get("skeletonApprovedAt") or has_skeleton:
+    if approvals.get("skeletonApprovedAt"):
         return "generating_assets", max(28, round((completed / total) * 100))
+    if has_skeleton:
+        return "skeleton_review", max(24, round((completed / total) * 100))
     return "onboarding", max(0, round((completed / total) * 100))
 
 

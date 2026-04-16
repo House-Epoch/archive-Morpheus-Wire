@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-04-16T07:13:27.583947+00:00`
+- Generated at: `2026-04-16T07:41:49.645447+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
-- Python modules indexed: `68`
-- Internal dependency edges: `174`
+- Python modules indexed: `69`
+- Internal dependency edges: `177`
 - Standard-library modules referenced: `46`
 - Third-party packages referenced: `13`
 
@@ -16,23 +16,23 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `21` internal imports
 - `tests.test_alignment_contracts` -> `20` internal imports
 - `server` -> `14` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `handlers` -> `7` internal imports
-- `graph.prompt_assembler` -> `6` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `graph.reference_collector` -> `6` internal imports
+- `graph.prompt_assembler` -> `6` internal imports
 - `tests.test_prompt_refactor_unit` -> `5` internal imports
 - `handlers.base` -> `5` internal imports
-- `graph.materializer` -> `4` internal imports
-- `graph.runtime_state` -> `4` internal imports
 - `graph.grok_tagger` -> `4` internal imports
+- `graph.runtime_state` -> `4` internal imports
 - `graph.continuity_validator` -> `4` internal imports
+- `graph.materializer` -> `4` internal imports
 - `workspace_api` -> `4` internal imports
-- `graph.dialogue_validator` -> `3` internal imports
-- `graph.frame_enricher` -> `3` internal imports
+- `workers.supabase_pipeline_worker` -> `3` internal imports
 - `handlers.frame` -> `3` internal imports
-- `llm.project_tools` -> `3` internal imports
-- `graph.prompt_pair_validator` -> `3` internal imports
+- `graph.frame_enricher` -> `3` internal imports
+- `graph.dialogue_validator` -> `3` internal imports
 - `handlers.storyboard` -> `3` internal imports
+- `web_gateway` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
@@ -41,27 +41,27 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.api` <- `15` internal dependents
 - `llm.xai_client` <- `10` internal dependents
 - `handlers.models` <- `8` internal dependents
-- `handlers.base` <- `7` internal dependents
 - `supabase_persistence` <- `7` internal dependents
+- `handlers.base` <- `7` internal dependents
 - `telemetry` <- `7` internal dependents
 - `graph.reference_collector` <- `7` internal dependents
 - `runtime_logging` <- `6` internal dependents
-- `handlers.reference_pack` <- `4` internal dependents
-- `graph.prompt_assembler` <- `4` internal dependents
+- `workspace_api` <- `5` internal dependents
 - `graph.materializer` <- `4` internal dependents
-- `screenwire_contracts` <- `3` internal dependents
-- `run_pipeline` <- `3` internal dependents
+- `handlers.reference_pack` <- `4` internal dependents
+- `run_pipeline` <- `4` internal dependents
+- `graph.prompt_assembler` <- `4` internal dependents
+- `video_prompt_projection` <- `3` internal dependents
 - `graph.frame_enricher` <- `3` internal dependents
-- `graph.frame_prompt_refiner` <- `3` internal dependents
-- `workspace_api` <- `3` internal dependents
 - `tests.live_smoke_graph` <- `3` internal dependents
-- `handlers.location_grid` <- `3` internal dependents
+- `graph.feature_flags` <- `3` internal dependents
+- `graph.frame_prompt_refiner` <- `3` internal dependents
 
 ## Standard Library Modules
 
-- `pathlib` referenced `58` time(s)
-- `__future__` referenced `57` time(s)
-- `json` referenced `38` time(s)
+- `pathlib` referenced `60` time(s)
+- `__future__` referenced `58` time(s)
+- `json` referenced `40` time(s)
 - `typing` referenced `32` time(s)
 - `os` referenced `26` time(s)
 - `re` referenced `22` time(s)
@@ -83,6 +83,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tempfile` referenced `3` time(s)
 - `urllib` referenced `3` time(s)
 - `contextlib` referenced `3` time(s)
+- `types` referenced `3` time(s)
 - `socket` referenced `3` time(s)
 - `itertools` referenced `2` time(s)
 - `enum` referenced `2` time(s)
@@ -90,7 +91,6 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `signal` referenced `2` time(s)
 - `contextvars` referenced `2` time(s)
 - `uuid` referenced `2` time(s)
-- `types` referenced `2` time(s)
 - `ast` referenced `1` time(s)
 - `difflib` referenced `1` time(s)
 - `functools` referenced `1` time(s)
@@ -170,6 +170,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_api_reference_builder` -> `tests/test_api_reference_builder.py`
 - `tests.test_architecture_reports` -> `tests/test_architecture_reports.py`
 - `tests.test_corrective_fixes` -> `tests/test_corrective_fixes.py`
+- `tests.test_pipeline_resume` -> `tests/test_pipeline_resume.py`
 - `tests.test_pipeline_smoke_e2e` -> `tests/test_pipeline_smoke_e2e.py`
 - `tests.test_project_report` -> `tests/test_project_report.py`
 - `tests.test_project_tools` -> `tests/test_project_tools.py`
@@ -330,6 +331,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_architecture_reports` -> `build_architecture_reports`
 - `tests.test_corrective_fixes` -> `graph.prompt_assembler`
 - `tests.test_corrective_fixes` -> `run_pipeline`
+- `tests.test_pipeline_resume` -> `run_pipeline`
 - `tests.test_pipeline_smoke_e2e` -> `graph.api`
 - `tests.test_pipeline_smoke_e2e` -> `graph.grid_generate`
 - `tests.test_pipeline_smoke_e2e` -> `graph.materializer`
@@ -357,8 +359,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `train_agent` -> `llm.xai_client`
 - `web_gateway` -> `media_mirror`
 - `web_gateway` -> `runtime_logging`
+- `web_gateway` -> `workspace_api`
 - `workers.supabase_pipeline_worker` -> `runtime_logging`
 - `workers.supabase_pipeline_worker` -> `supabase_persistence`
+- `workers.supabase_pipeline_worker` -> `workspace_api`
 - `workspace_api` -> `graph.api`
 - `workspace_api` -> `graph.runtime_state`
 - `workspace_api` -> `graph.store`

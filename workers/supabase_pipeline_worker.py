@@ -25,6 +25,7 @@ WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{o
 LOGGER = configure_logging("screenwire-worker")
 
 from supabase_persistence import get_supabase_persistence
+from workspace_api import phase_completion_state
 
 
 def _worker_health_enabled() -> bool:
@@ -162,14 +163,12 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
     except Exception:
         return target_phase, 5, f"Running pipeline phase {target_phase}"
 
-    phases = manifest.get("phases") or {}
+    completion_state = phase_completion_state(project_dir, manifest)
     active_phase = target_phase
     completed = 0
     total = max(target_phase + 1, 1)
     for phase_number in range(target_phase + 1):
-        phase = phases.get(f"phase_{phase_number}") or {}
-        status = str(phase.get("status") or "").strip().lower()
-        if status == "complete":
+        if completion_state.get(phase_number):
             completed += 1
             continue
         active_phase = phase_number

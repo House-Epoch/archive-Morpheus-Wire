@@ -74,6 +74,7 @@ from workspace_api import (
     rewind_manifest_phases,
     attach_entity_image,
     patch_graph_node,
+    is_phase_artifact_complete,
     save_timeline_overrides,
     save_workspace_state,
     write_ui_phase_report,
@@ -1836,8 +1837,7 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
 
 
 def _phase_complete(manifest: dict[str, Any], phase_number: int) -> bool:
-    phase = (manifest.get("phases") or {}).get(f"phase_{phase_number}", {})
-    return phase.get("status") == "complete"
+    return is_phase_artifact_complete(PROJECT_DIR, manifest, phase_number)
 
 
 def _phases_complete_through(manifest: dict[str, Any], target_phase: int) -> bool:
