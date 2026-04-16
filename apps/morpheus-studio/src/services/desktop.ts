@@ -32,7 +32,7 @@ export function setBridgeAccessToken(token: string | null): void {
   bridgeAccessToken = token && token.trim() ? token : null;
 }
 
-function withBridgeAccessToken(url: string | null | undefined): string | null {
+export function withBridgeAccessToken(url: string | null | undefined): string | null {
   if (!url) {
     return null;
   }

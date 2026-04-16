@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-16T05:52:37.361817+00:00`
+- Generated at: `2026-04-16T05:54:52.118497+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `365`
 - Text files embedded: `333`
 - Binary files summarized: `32`
-- Total bytes scanned: `7459460`
+- Total bytes scanned: `7459553`
 
 ## `.claude/launch.json`
 
@@ -31097,6 +31097,7 @@ import {
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
 import { desktopService } from '../services';
+import { withBridgeAccessToken } from '../services/desktop';
 import type { Project } from '../types';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
@@ -31332,7 +31333,8 @@ export function HomeScreen() {
   const hasHiddenProjects = recentProjects.length > RECENT_PROJECT_LIMIT;
 
   const getProjectCover = (index: number) => PROJECT_COVERS[index % PROJECT_COVERS.length];
-  const coverForProject = (project: Project, index: number) => project.coverImageUrl || getProjectCover(index);
+  const coverForProject = (project: Project, index: number) =>
+    withBridgeAccessToken(project.coverImageUrl) || getProjectCover(index);
 
   const formatDate = (date: Date) =>
     new Intl.DateTimeFormat('en-US', {
@@ -50352,7 +50354,7 @@ export function setBridgeAccessToken(token: string | null): void {
   bridgeAccessToken = token && token.trim() ? token : null;
 }
 
-function withBridgeAccessToken(url: string | null | undefined): string | null {
+export function withBridgeAccessToken(url: string | null | undefined): string | null {
   if (!url) {
     return null;
   }

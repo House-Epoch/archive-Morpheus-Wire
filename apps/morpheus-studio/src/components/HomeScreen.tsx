@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
 import { desktopService } from '../services';
+import { withBridgeAccessToken } from '../services/desktop';
 import type { Project } from '../types';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
@@ -246,7 +247,8 @@ export function HomeScreen() {
   const hasHiddenProjects = recentProjects.length > RECENT_PROJECT_LIMIT;
 
   const getProjectCover = (index: number) => PROJECT_COVERS[index % PROJECT_COVERS.length];
-  const coverForProject = (project: Project, index: number) => project.coverImageUrl || getProjectCover(index);
+  const coverForProject = (project: Project, index: number) =>
+    withBridgeAccessToken(project.coverImageUrl) || getProjectCover(index);
 
   const formatDate = (date: Date) =>
     new Intl.DateTimeFormat('en-US', {
