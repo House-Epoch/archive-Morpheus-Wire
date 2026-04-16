@@ -1,6 +1,6 @@
 # Architectural Report
 
-- Generated at: `2026-04-16T05:19:29.436558+00:00`
+- Generated at: `2026-04-16T05:28:35.827345+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Canonical artifact directory: `docs/Architecture`
 - Files scanned: `365`

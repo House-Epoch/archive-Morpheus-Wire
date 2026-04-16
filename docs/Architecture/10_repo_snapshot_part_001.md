@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-16T05:19:29.408676+00:00`
+- Generated at: `2026-04-16T05:28:35.797433+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `365`
 - Text files embedded: `333`
 - Binary files summarized: `32`
-- Total bytes scanned: `7450220`
+- Total bytes scanned: `7456366`
 
 ## `.claude/launch.json`
 
@@ -49196,8 +49196,24 @@ function resolveDefaultWsBaseUrl(apiUrl: string) {
 let apiBaseUrl = resolveDefaultApiBaseUrl();
 let wsBaseUrl = resolveDefaultWsBaseUrl(apiBaseUrl);
 let apiAccessToken: string | null = null;
+const bridgeBaseUrl = (() => {
+  const explicit = import.meta.env.VITE_DESKTOP_BRIDGE_URL as string | undefined;
+  if (explicit) {
+    return explicit.replace(/\/+$/, '');
+  }
+  if (typeof window === 'undefined') {
+    return 'http://127.0.0.1:8000';
+  }
+  const { origin, hostname, port, protocol } = window.location;
+  if (port === '5173' || port === '4173') {
+    return `${protocol}//${hostname}:8000`;
+  }
+  return origin.replace(/\/+$/, '');
+})();
 const preloadedImageUrls = new Set<string>();
 const preloadedVideoUrls = new Set<string>();
+const mediaUrlCache = new Map<string, { url: string; expiresAt: number }>();
+const MEDIA_URL_CACHE_TTL_MS = 55 * 60 * 1000;
 
 function schedulePreload(task: () => void): void {
   if (typeof window === 'undefined') {
@@ -49236,6 +49252,101 @@ export function configureBackendBase(apiUrl: string): void {
 
 export function setApiAccessToken(token: string | null): void {
   apiAccessToken = token && token.trim() ? token.trim() : null;
+}
+
+type ResolvableMediaKind = 'covers' | 'cast' | 'locations' | 'props' | 'frames' | 'clips' | 'exports';
+
+function assetKindForRelativePath(relPath: string): ResolvableMediaKind | null {
+  const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (normalized.startsWith('reports/project_cover')) return 'covers';
+  if (normalized.startsWith('cast/')) return 'cast';
+  if (normalized.startsWith('locations/')) return 'locations';
+  if (normalized.startsWith('props/')) return 'props';
+  if (normalized.startsWith('frames/composed/')) return 'frames';
+  if (normalized.startsWith('video/clips/')) return 'clips';
+  if (normalized.startsWith('video/export/')) return 'exports';
+  return null;
+}
+
+function parseProjectMediaSource(url: string): { projectId: string; kind: ResolvableMediaKind; filename: string; cacheKey: string } | null {
+  try {
+    const parsed = new URL(url, apiBaseUrl);
+    const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+    const runtimeMatch = normalizedPath.match(/^\/runtime\/([^/]+)\/api\/projects\/([^/]+)\/(?:file|thumbnail)\/(.+)$/);
+    const directMatch = normalizedPath.match(/^\/api\/projects\/([^/]+)\/(?:file|thumbnail)\/(.+)$/);
+    const coverMatch = normalizedPath.match(/^\/(?:runtime\/[^/]+\/)?bridge\/projects\/([^/]+)\/cover$/);
+
+    if (coverMatch) {
+      const projectId = decodeURIComponent(coverMatch[1] || '');
+      return {
+        projectId,
+        kind: 'covers',
+        filename: 'project_cover.png',
+        cacheKey: parsed.toString(),
+      };
+    }
+
+    const match = runtimeMatch || directMatch;
+    if (!match) {
+      return null;
+    }
+
+    const projectId = decodeURIComponent((runtimeMatch ? match[2] : match[1]) || '');
+    const relPath = decodeURIComponent((runtimeMatch ? match[3] : match[2]) || '').replace(/^\/+/, '');
+    const kind = assetKindForRelativePath(relPath);
+    if (!projectId || !kind) {
+      return null;
+    }
+    return {
+      projectId,
+      kind,
+      filename: relPath.split('/').pop() || '',
+      cacheKey: parsed.toString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveProjectMediaUrl(url: string | null | undefined): Promise<string | undefined> {
+  const normalized = normalizeAssetUrl(url);
+  if (!normalized) {
+    return undefined;
+  }
+  if (/^(?:data:|blob:|https?:\/\/)/i.test(normalized)) {
+    return normalized;
+  }
+  const parsed = parseProjectMediaSource(normalized);
+  if (!parsed || !apiAccessToken || !parsed.filename) {
+    return normalized;
+  }
+
+  const cached = mediaUrlCache.get(parsed.cacheKey);
+  const now = Date.now();
+  if (cached && cached.expiresAt > now) {
+    return cached.url;
+  }
+
+  const response = await fetch(
+    `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?kind=${encodeURIComponent(parsed.kind)}&filename=${encodeURIComponent(parsed.filename)}`,
+    {
+      headers: {
+        Authorization: `Bearer ${apiAccessToken}`,
+      },
+    },
+  );
+  if (!response.ok) {
+    return normalized;
+  }
+
+  const payload = (await response.json()) as { signedUrl?: string; ttlSeconds?: number };
+  const signedUrl = typeof payload.signedUrl === 'string' && payload.signedUrl ? payload.signedUrl : normalized;
+  const ttlSeconds = typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60 ? payload.ttlSeconds : 3600;
+  mediaUrlCache.set(parsed.cacheKey, {
+    url: signedUrl,
+    expiresAt: now + ttlSeconds * 1000,
+  });
+  return signedUrl;
 }
 
 // ============================================================================
@@ -49467,22 +49578,64 @@ function normalizeAgentMessage(message: AgentMessage): AgentMessage {
   };
 }
 
-function normalizeWorkspace(snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
+async function normalizeProjectAsync(project: Project): Promise<Project> {
+  return {
+    ...normalizeProject(project),
+    coverImageUrl: await resolveProjectMediaUrl(project.coverImageUrl),
+  };
+}
+
+async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
+  const normalized = normalizeEntity(entity);
+  return {
+    ...normalized,
+    imageUrl: await resolveProjectMediaUrl(normalized.imageUrl),
+    thumbnailUrl: await resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl),
+  };
+}
+
+async function normalizeStoryboardFrameAsync(frame: StoryboardFrame): Promise<StoryboardFrame> {
+  const normalized = normalizeStoryboardFrame(frame);
+  return {
+    ...normalized,
+    imageUrl: await resolveProjectMediaUrl(normalized.imageUrl),
+    thumbnailUrl: await resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl),
+  };
+}
+
+async function normalizeTimelineFrameAsync(frame: TimelineFrame): Promise<TimelineFrame> {
+  const normalized = normalizeTimelineFrame(frame);
+  return {
+    ...normalized,
+    imageUrl: await resolveProjectMediaUrl(normalized.imageUrl),
+    thumbnailUrl: await resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl),
+    videoUrl: await resolveProjectMediaUrl(normalized.videoUrl),
+  };
+}
+
+async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
   if (!snapshot || typeof snapshot !== 'object' || !isProjectLike((snapshot as Partial<WorkspaceSnapshot>).project)) {
     throw new Error('Workspace payload is invalid or incomplete. The active runtime may not be selected yet.');
   }
+  const [project, entities, storyboardFrames, timelineFrames, reports] = await Promise.all([
+    normalizeProjectAsync(snapshot.project),
+    Promise.all((snapshot.entities || []).map(normalizeEntityAsync)),
+    Promise.all((snapshot.storyboardFrames || []).map(normalizeStoryboardFrameAsync)),
+    Promise.all((snapshot.timelineFrames || []).map(normalizeTimelineFrameAsync)),
+    snapshot.reports
+      ? Promise.all(
+          Object.entries(snapshot.reports).map(async ([key, value]) => [key, await resolveProjectMediaUrl(value) || normalizeAssetUrl(value)] as const)
+        ).then((entries) => Object.fromEntries(entries))
+      : Promise.resolve(snapshot.reports),
+  ]);
   return {
     ...snapshot,
-    project: normalizeProject(snapshot.project),
-    entities: (snapshot.entities || []).map(normalizeEntity),
-    storyboardFrames: (snapshot.storyboardFrames || []).map(normalizeStoryboardFrame),
-    timelineFrames: (snapshot.timelineFrames || []).map(normalizeTimelineFrame),
+    project,
+    entities,
+    storyboardFrames,
+    timelineFrames,
     messages: (snapshot.messages || []).map(normalizeAgentMessage),
-    reports: snapshot.reports
-      ? Object.fromEntries(
-          Object.entries(snapshot.reports).map(([key, value]) => [key, normalizeAssetUrl(value)])
-        )
-      : snapshot.reports,
+    reports,
   };
 }
 
@@ -49949,23 +50102,25 @@ export class WebSocketService {
     };
 
     this.ws.onmessage = (event) => {
-      try {
-        const message: WebSocketMessage = JSON.parse(event.data);
-        if (message.type === 'workspace_update') {
-          this.emit(message.type, normalizeWorkspace(message.data));
-          return;
+      void (async () => {
+        try {
+          const message: WebSocketMessage = JSON.parse(event.data);
+          if (message.type === 'workspace_update') {
+            this.emit(message.type, await normalizeWorkspace(message.data));
+            return;
+          }
+          if (message.type === 'frame_generated' || message.type === 'entity_image_generated' || message.type === 'storyboard_generated') {
+            this.emit(message.type, {
+              ...message.data,
+              imageUrl: (await resolveProjectMediaUrl(message.data.imageUrl)) || normalizeAssetUrl(message.data.imageUrl) || message.data.imageUrl,
+            });
+            return;
+          }
+          this.emit(message.type, message.data);
+        } catch (err) {
+          console.error('[WebSocket] Failed to parse message:', err);
         }
-        if (message.type === 'frame_generated' || message.type === 'entity_image_generated' || message.type === 'storyboard_generated') {
-          this.emit(message.type, {
-            ...message.data,
-            imageUrl: normalizeAssetUrl(message.data.imageUrl) || message.data.imageUrl,
-          });
-          return;
-        }
-        this.emit(message.type, message.data);
-      } catch (err) {
-        console.error('[WebSocket] Failed to parse message:', err);
-      }
+      })();
     };
 
     this.ws.onclose = () => {
@@ -50094,6 +50249,25 @@ export function setBridgeAccessToken(token: string | null): void {
   bridgeAccessToken = token && token.trim() ? token : null;
 }
 
+function withBridgeAccessToken(url: string | null | undefined): string | null {
+  if (!url) {
+    return null;
+  }
+  if (!bridgeAccessToken) {
+    return url;
+  }
+  try {
+    const parsed = new URL(url, bridgeBaseUrl);
+    if (parsed.pathname.startsWith('/bridge/')) {
+      parsed.searchParams.set('access_token', bridgeAccessToken);
+      return parsed.toString();
+    }
+  } catch {
+    return url;
+  }
+  return url;
+}
+
 async function bridgeFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const authHeaders: Record<string, string> = bridgeAccessToken
     ? { Authorization: `Bearer ${bridgeAccessToken}` }
@@ -50140,7 +50314,7 @@ function toProject(summary: DesktopProjectSummary): Project {
     creativityLevel: summary.creativityLevel,
     generationMode: summary.generationMode,
     progress: summary.progress,
-    coverImageUrl: summary.coverImageUrl ?? null,
+    coverImageUrl: withBridgeAccessToken(summary.coverImageUrl) ?? null,
     coverSummary: summary.coverSummary ?? null,
   };
 }

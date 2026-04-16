@@ -32,6 +32,25 @@ export function setBridgeAccessToken(token: string | null): void {
   bridgeAccessToken = token && token.trim() ? token : null;
 }
 
+function withBridgeAccessToken(url: string | null | undefined): string | null {
+  if (!url) {
+    return null;
+  }
+  if (!bridgeAccessToken) {
+    return url;
+  }
+  try {
+    const parsed = new URL(url, bridgeBaseUrl);
+    if (parsed.pathname.startsWith('/bridge/')) {
+      parsed.searchParams.set('access_token', bridgeAccessToken);
+      return parsed.toString();
+    }
+  } catch {
+    return url;
+  }
+  return url;
+}
+
 async function bridgeFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const authHeaders: Record<string, string> = bridgeAccessToken
     ? { Authorization: `Bearer ${bridgeAccessToken}` }
@@ -78,7 +97,7 @@ function toProject(summary: DesktopProjectSummary): Project {
     creativityLevel: summary.creativityLevel,
     generationMode: summary.generationMode,
     progress: summary.progress,
-    coverImageUrl: summary.coverImageUrl ?? null,
+    coverImageUrl: withBridgeAccessToken(summary.coverImageUrl) ?? null,
     coverSummary: summary.coverSummary ?? null,
   };
 }
