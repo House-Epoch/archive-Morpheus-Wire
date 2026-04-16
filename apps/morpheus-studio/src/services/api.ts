@@ -47,6 +47,7 @@ function resolveDefaultWsBaseUrl(apiUrl: string) {
 
 let apiBaseUrl = resolveDefaultApiBaseUrl();
 let wsBaseUrl = resolveDefaultWsBaseUrl(apiBaseUrl);
+let apiAccessToken: string | null = null;
 const preloadedImageUrls = new Set<string>();
 const preloadedVideoUrls = new Set<string>();
 
@@ -85,6 +86,10 @@ export function configureBackendBase(apiUrl: string): void {
   setWsBaseUrl(`${derivedWs}/ws`);
 }
 
+export function setApiAccessToken(token: string | null): void {
+  apiAccessToken = token && token.trim() ? token.trim() : null;
+}
+
 // ============================================================================
 // HTTP Client
 // ============================================================================
@@ -98,6 +103,9 @@ async function fetchApi<T>(
   const headers = new Headers(options.headers || {});
   if (!isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
+  }
+  if (apiAccessToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${apiAccessToken}`);
   }
 
   const response = await fetch(url, {
@@ -780,8 +788,11 @@ export class WebSocketService {
   private doConnect(): void {
     if (!this.projectId) return;
 
-    const url = `${wsBaseUrl}/projects/${this.projectId}`;
-    this.ws = new WebSocket(url);
+    const url = new URL(`${wsBaseUrl}/projects/${this.projectId}`);
+    if (apiAccessToken) {
+      url.searchParams.set('access_token', apiAccessToken);
+    }
+    this.ws = new WebSocket(url.toString());
 
     this.ws.onopen = () => {
       console.log('[WebSocket] Connected');

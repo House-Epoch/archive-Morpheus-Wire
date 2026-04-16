@@ -331,7 +331,8 @@ async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
 def bearer_token_from_request(request: Request | WebSocket) -> str | None:
     authorization = request.headers.get("authorization", "")
     if not authorization.lower().startswith("bearer "):
-        return None
+        query_token = request.query_params.get("access_token")
+        return query_token.strip() or None if query_token else None
     return authorization.split(" ", 1)[1].strip() or None
 
 

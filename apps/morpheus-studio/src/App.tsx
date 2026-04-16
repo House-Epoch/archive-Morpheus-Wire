@@ -11,7 +11,7 @@ import { AccessPortal } from './components/AccessPortal';
 import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
-import { desktopService, setBridgeAccessToken } from './services';
+import { desktopService, setApiAccessToken, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
   AUTH_CONFIRM_PATH,
@@ -277,11 +277,12 @@ function App() {
   const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(null);
   const [session, setSession] = useState<Session | null>(null);
 
-  // Forward every Supabase session change to the desktop bridge so list/create/
-  // select calls include the Authorization header expected by the user-scoped
-  // /bridge/projects endpoints on the backend.
+  // Forward every Supabase session change to both bridge and runtime clients so
+  // the gateway can authenticate /bridge/* and /runtime/* requests consistently.
   useEffect(() => {
-    setBridgeAccessToken(session?.access_token ?? null);
+    const accessToken = session?.access_token ?? null;
+    setBridgeAccessToken(accessToken);
+    setApiAccessToken(accessToken);
   }, [session]);
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
   const [email, setEmail] = useState('');

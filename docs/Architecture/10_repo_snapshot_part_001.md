@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-16T05:03:32.827388+00:00`
+- Generated at: `2026-04-16T05:19:29.408676+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `365`
 - Text files embedded: `333`
 - Binary files summarized: `32`
-- Total bytes scanned: `7449665`
+- Total bytes scanned: `7450220`
 
 ## `.claude/launch.json`
 
@@ -27770,7 +27770,7 @@ import { AccessPortal } from './components/AccessPortal';
 import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
-import { desktopService, setBridgeAccessToken } from './services';
+import { desktopService, setApiAccessToken, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
   AUTH_CONFIRM_PATH,
@@ -28036,11 +28036,12 @@ function App() {
   const [supabaseClient, setSupabaseClient] = useState<SupabaseClient | null>(null);
   const [session, setSession] = useState<Session | null>(null);
 
-  // Forward every Supabase session change to the desktop bridge so list/create/
-  // select calls include the Authorization header expected by the user-scoped
-  // /bridge/projects endpoints on the backend.
+  // Forward every Supabase session change to both bridge and runtime clients so
+  // the gateway can authenticate /bridge/* and /runtime/* requests consistently.
   useEffect(() => {
-    setBridgeAccessToken(session?.access_token ?? null);
+    const accessToken = session?.access_token ?? null;
+    setBridgeAccessToken(accessToken);
+    setApiAccessToken(accessToken);
   }, [session]);
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
   const [email, setEmail] = useState('');
@@ -49194,6 +49195,7 @@ function resolveDefaultWsBaseUrl(apiUrl: string) {
 
 let apiBaseUrl = resolveDefaultApiBaseUrl();
 let wsBaseUrl = resolveDefaultWsBaseUrl(apiBaseUrl);
+let apiAccessToken: string | null = null;
 const preloadedImageUrls = new Set<string>();
 const preloadedVideoUrls = new Set<string>();
 
@@ -49232,6 +49234,10 @@ export function configureBackendBase(apiUrl: string): void {
   setWsBaseUrl(`${derivedWs}/ws`);
 }
 
+export function setApiAccessToken(token: string | null): void {
+  apiAccessToken = token && token.trim() ? token.trim() : null;
+}
+
 // ============================================================================
 // HTTP Client
 // ============================================================================
@@ -49245,6 +49251,9 @@ async function fetchApi<T>(
   const headers = new Headers(options.headers || {});
   if (!isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
+  }
+  if (apiAccessToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${apiAccessToken}`);
   }
 
   const response = await fetch(url, {
@@ -49927,8 +49936,11 @@ export class WebSocketService {
   private doConnect(): void {
     if (!this.projectId) return;
 
-    const url = `${wsBaseUrl}/projects/${this.projectId}`;
-    this.ws = new WebSocket(url);
+    const url = new URL(`${wsBaseUrl}/projects/${this.projectId}`);
+    if (apiAccessToken) {
+      url.searchParams.set('access_token', apiAccessToken);
+    }
+    this.ws = new WebSocket(url.toString());
 
     this.ws.onopen = () => {
       console.log('[WebSocket] Connected');
@@ -50229,7 +50241,7 @@ export const desktopService = {
 ```typescript
 // Services Index - Export all backend integration services
 
-export { API, wsService, WebSocketService, configureBackendBase, setApiBaseUrl, setWsBaseUrl, backendConfig } from './api';
+export { API, wsService, WebSocketService, configureBackendBase, setApiAccessToken, setApiBaseUrl, setWsBaseUrl, backendConfig } from './api';
 export type { WebSocketMessage } from './api';
 export { desktopService, setBridgeAccessToken } from './desktop';
 
@@ -108689,7 +108701,8 @@ async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
 def bearer_token_from_request(request: Request | WebSocket) -> str | None:
     authorization = request.headers.get("authorization", "")
     if not authorization.lower().startswith("bearer "):
-        return None
+        query_token = request.query_params.get("access_token")
+        return query_token.strip() or None if query_token else None
     return authorization.split(" ", 1)[1].strip() or None
 
 
