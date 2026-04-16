@@ -1,6 +1,6 @@
 # Python Dependency Report
 
-- Generated at: `2026-04-16T06:51:32.945222+00:00`
+- Generated at: `2026-04-16T06:57:25.137366+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Python modules indexed: `67`
 - Internal dependency edges: `172`
@@ -16,23 +16,23 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `21` internal imports
 - `tests.test_alignment_contracts` -> `20` internal imports
 - `server` -> `14` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `handlers` -> `7` internal imports
-- `graph.reference_collector` -> `6` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `graph.prompt_assembler` -> `6` internal imports
+- `graph.reference_collector` -> `6` internal imports
 - `tests.test_prompt_refactor_unit` -> `5` internal imports
+- `graph.runtime_state` -> `4` internal imports
+- `graph.materializer` -> `4` internal imports
 - `graph.continuity_validator` -> `4` internal imports
 - `workspace_api` -> `4` internal imports
-- `graph.materializer` -> `4` internal imports
 - `graph.grok_tagger` -> `4` internal imports
-- `graph.runtime_state` -> `4` internal imports
 - `handlers.base` -> `4` internal imports
-- `llm.project_tools` -> `3` internal imports
-- `graph.frame_enricher` -> `3` internal imports
-- `handlers.frame` -> `3` internal imports
 - `graph.prompt_pair_validator` -> `3` internal imports
+- `handlers.frame` -> `3` internal imports
+- `handlers.storyboard` -> `3` internal imports
 - `tests.test_workspace_api` -> `3` internal imports
 - `graph.dialogue_validator` -> `3` internal imports
+- `graph.frame_enricher` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
@@ -41,21 +41,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.api` <- `15` internal dependents
 - `llm.xai_client` <- `10` internal dependents
 - `handlers.models` <- `8` internal dependents
-- `graph.reference_collector` <- `7` internal dependents
-- `telemetry` <- `7` internal dependents
 - `handlers.base` <- `7` internal dependents
+- `graph.reference_collector` <- `7` internal dependents
 - `supabase_persistence` <- `7` internal dependents
-- `runtime_logging` <- `4` internal dependents
-- `handlers.reference_pack` <- `4` internal dependents
+- `telemetry` <- `7` internal dependents
 - `graph.prompt_assembler` <- `4` internal dependents
+- `handlers.reference_pack` <- `4` internal dependents
+- `runtime_logging` <- `4` internal dependents
 - `graph.materializer` <- `4` internal dependents
-- `workspace_api` <- `3` internal dependents
-- `graph.feature_flags` <- `3` internal dependents
-- `screenwire_contracts` <- `3` internal dependents
-- `run_pipeline` <- `3` internal dependents
-- `graph.runtime_state` <- `3` internal dependents
+- `graph.frame_enricher` <- `3` internal dependents
 - `handlers.location_grid` <- `3` internal dependents
-- `tests.live_smoke_graph` <- `3` internal dependents
+- `llm.project_tools` <- `3` internal dependents
+- `screenwire_contracts` <- `3` internal dependents
+- `graph.runtime_state` <- `3` internal dependents
+- `workspace_api` <- `3` internal dependents
+- `graph.frame_prompt_refiner` <- `3` internal dependents
 
 ## Standard Library Modules
 

@@ -760,3 +760,43 @@ def test_ui_route_audit_failures_do_not_break_chat_focus_route(tmp_path: Path, m
 
     assert response.status_code == 200
     assert response.json() == {"ok": True}
+
+
+def test_set_project_concept_succeeds_when_sync_and_catchup_fail(tmp_path: Path, monkeypatch) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+    client = TestClient(server.app)
+
+    class _FailingPersistence:
+        async def ensure_project(self, *_args, **_kwargs):
+            raise RuntimeError("supabase unavailable")
+
+    async def _failing_catchup(_project_id: str):
+        raise RuntimeError("queue unavailable")
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FailingPersistence())
+    monkeypatch.setattr(server, "_ensure_pipeline_catchup", _failing_catchup)
+
+    response = client.post(
+        f"/api/projects/{tmp_path.name}/concept",
+        json={
+            "sourceText": "A courier uncovers a buried machine city beneath Phoenix.",
+            "mediaStyle": "live_clear",
+            "frameCount": "auto",
+            "creativityLevel": "balanced",
+            "genre": "Sci-Fi, Mystery",
+            "tone": "Tense, Wonder",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "title": tmp_path.name,
+        "logline": "A courier uncovers a buried machine city beneath Phoenix.",
+        "synopsis": "A courier uncovers a buried machine city beneath Phoenix.",
+        "tone": "Tense, Wonder",
+        "genre": "Sci-Fi, Mystery",
+    }
+    assert (tmp_path / "source_files" / "onboarding_config.json").exists()
+    assert (tmp_path / "source_files" / "pitch.md").read_text(encoding="utf-8").strip() == (
+        "A courier uncovers a buried machine city beneath Phoenix."
+    )

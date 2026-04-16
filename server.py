@@ -1129,6 +1129,43 @@ def _workspace_snapshot(project_id: str) -> dict[str, Any]:
     return snapshot
 
 
+def _creative_concept_payload(project_id: str) -> dict[str, Any]:
+    project_dir = _assert_project(project_id)
+    manifest = load_json(project_dir / "project_manifest.json", {})
+    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
+
+    pitch_md = ""
+    pitch_path = project_dir / "source_files" / "pitch.md"
+    if pitch_path.exists():
+        try:
+            pitch_md = pitch_path.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            pitch_md = ""
+
+    source_summary = onboarding.get("extraDetails") or pitch_md.strip()
+    first_line = next((line.strip() for line in str(source_summary).splitlines() if line.strip()), "")
+    genres = onboarding.get("genre") or onboarding.get("genres") or []
+    if isinstance(genres, str):
+        genre_text = genres
+    else:
+        genre_text = ", ".join(str(item) for item in genres if str(item).strip())
+
+    moods = onboarding.get("mood") or []
+    if isinstance(moods, str):
+        tone = moods
+    else:
+        tone = ", ".join(str(item) for item in moods if str(item).strip())
+
+    return {
+        "title": project_name,
+        "logline": first_line or f"{project_name} concept",
+        "synopsis": source_summary,
+        "tone": tone,
+        "genre": genre_text,
+    }
+
+
 async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
     snapshot = _workspace_snapshot(project_id)
     workers = await _project_workers_payload_async(project_id)
@@ -2912,13 +2949,14 @@ async def get_greenlight_report(project_id: str):
 
 @app.get("/api/projects/{project_id}/concept")
 async def get_project_concept(project_id: str):
-    return _workspace_snapshot(project_id)["creativeConcept"]
+    return _creative_concept_payload(project_id)
 
 
 @app.post("/api/projects/{project_id}/concept")
 async def set_project_concept(project_id: str, payload: dict[str, Any]):
     _assert_project(project_id)
     onboarding_path = PROJECT_DIR / "source_files" / "onboarding_config.json"
+    onboarding_path.parent.mkdir(parents=True, exist_ok=True)
     onboarding = load_json(onboarding_path, {})
     onboarding["extraDetails"] = payload.get("synopsis") or payload.get("sourceText") or onboarding.get("extraDetails", "")
     if payload.get("genre"):
@@ -2943,6 +2981,7 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
     await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
 
     pitch_path = PROJECT_DIR / "source_files" / "pitch.md"
+    pitch_path.parent.mkdir(parents=True, exist_ok=True)
     source_text = payload.get("sourceText") or payload.get("synopsis") or ""
     if source_text:
         pitch_path.write_text(str(source_text).strip() + "\n", encoding="utf-8")
@@ -2951,10 +2990,16 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
 
     persistence = get_supabase_persistence(http_client)
     if persistence is not None:
-        await persistence.ensure_project(PROJECT_DIR, include_graph_snapshot=True)
+        try:
+            await persistence.ensure_project(PROJECT_DIR, include_graph_snapshot=True)
+        except Exception as exc:
+            log("SupabasePersistence", f"Project ensure failed for {PROJECT_DIR.name}: {exc}")
 
-    await _ensure_pipeline_catchup(project_id)
-    return _workspace_snapshot(project_id)["creativeConcept"]
+    try:
+        await _ensure_pipeline_catchup(project_id)
+    except Exception as exc:
+        log("PipelineCatchup", f"Concept update catch-up failed for {project_id}: {exc}")
+    return _creative_concept_payload(project_id)
 
 
 @app.post("/api/projects/{project_id}/concept/upload")
