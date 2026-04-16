@@ -174,15 +174,14 @@ function StudioRuntime({
   onOpenTeamConsole(): void;
 }) {
   const { currentView, setCurrentView, currentProject, selectProject, setProjects } = useMorpheusStore();
-  const reconciledDesktopRef = useRef(false);
+  const autoSelectedBackendRef = useRef(false);
   const showNavigation = currentView !== 'onboarding';
 
   useEffect(() => {
-    if (!desktopService.isAvailable() || reconciledDesktopRef.current) {
+    if (!desktopService.isAvailable()) {
       return;
     }
     let cancelled = false;
-    reconciledDesktopRef.current = true;
 
     async function reconcileDesktopState() {
       try {
@@ -203,18 +202,35 @@ function StudioRuntime({
           ? desktopProjects.some((project) => project.id === currentProject.id)
           : false;
 
-        // Previously any reconcile would pull the user into the active
-        // project backend — so clicking "Back to projects" would silently
-        // snap them back into the workspace, and Team Console was unreachable
-        // once a project was active. Only auto-select on the very first
-        // reconcile (no currentProject yet) and only if they're still on the
-        // home view; user-initiated navigation wins after that.
-        if (!currentProject && currentView === 'home') {
+        const persistedProject = currentProject
+          ? desktopProjects.find((project) => project.id === currentProject.id) || currentProject
+          : null;
+
+        if (persistedProject && persistedStillValid) {
+          const activeProjectId = backendState?.currentProjectId || null;
+          if (activeProjectId !== persistedProject.id) {
+            const rebound = await desktopService.selectProject(persistedProject.id).catch(() => null);
+            if (cancelled) {
+              return;
+            }
+            if (rebound) {
+              selectProject(persistedProject);
+              return;
+            }
+          }
+        }
+
+        // Only auto-select the active backend once per app boot, and only
+        // while the user is still on the home surface. This still lets the
+        // app recover after auth/bootstrap finishes, but avoids snapping the
+        // user back into a project after they intentionally returned home.
+        if (!autoSelectedBackendRef.current && !currentProject && currentView === 'home') {
           const activeProjectId = backendState?.currentProjectId || null;
           const activeProject = activeProjectId
             ? desktopProjects.find((project) => project.id === activeProjectId) || null
             : null;
           if (activeProject) {
+            autoSelectedBackendRef.current = true;
             selectProject(activeProject);
             return;
           }
@@ -238,7 +254,7 @@ function StudioRuntime({
     return () => {
       cancelled = true;
     };
-  }, [currentProject, currentView, selectProject, setCurrentView, setProjects]);
+  }, [currentProject, currentView, selectProject, setCurrentView, setProjects, viewer.allowed, viewer.email]);
 
   useEffect(() => {
     if (!currentProject) {

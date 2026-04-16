@@ -193,7 +193,10 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
 
   const payload = (await response.json()) as { signedUrl?: string; ttlSeconds?: number };
   const signedUrl = typeof payload.signedUrl === 'string' && payload.signedUrl ? payload.signedUrl : normalized;
-  const ttlSeconds = typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60 ? payload.ttlSeconds : 3600;
+  const ttlSeconds =
+    typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
+      ? payload.ttlSeconds
+      : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
   mediaUrlCache.set(parsed.cacheKey, {
     url: signedUrl,
     expiresAt: now + ttlSeconds * 1000,

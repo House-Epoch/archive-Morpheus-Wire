@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-16T05:28:35.797433+00:00`
+- Generated at: `2026-04-16T05:40:12.980726+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `365`
 - Text files embedded: `333`
 - Binary files summarized: `32`
-- Total bytes scanned: `7456366`
+- Total bytes scanned: `7456848`
 
 ## `.claude/launch.json`
 
@@ -27933,15 +27933,14 @@ function StudioRuntime({
   onOpenTeamConsole(): void;
 }) {
   const { currentView, setCurrentView, currentProject, selectProject, setProjects } = useMorpheusStore();
-  const reconciledDesktopRef = useRef(false);
+  const autoSelectedBackendRef = useRef(false);
   const showNavigation = currentView !== 'onboarding';
 
   useEffect(() => {
-    if (!desktopService.isAvailable() || reconciledDesktopRef.current) {
+    if (!desktopService.isAvailable()) {
       return;
     }
     let cancelled = false;
-    reconciledDesktopRef.current = true;
 
     async function reconcileDesktopState() {
       try {
@@ -27962,18 +27961,35 @@ function StudioRuntime({
           ? desktopProjects.some((project) => project.id === currentProject.id)
           : false;
 
-        // Previously any reconcile would pull the user into the active
-        // project backend — so clicking "Back to projects" would silently
-        // snap them back into the workspace, and Team Console was unreachable
-        // once a project was active. Only auto-select on the very first
-        // reconcile (no currentProject yet) and only if they're still on the
-        // home view; user-initiated navigation wins after that.
-        if (!currentProject && currentView === 'home') {
+        const persistedProject = currentProject
+          ? desktopProjects.find((project) => project.id === currentProject.id) || currentProject
+          : null;
+
+        if (persistedProject && persistedStillValid) {
+          const activeProjectId = backendState?.currentProjectId || null;
+          if (activeProjectId !== persistedProject.id) {
+            const rebound = await desktopService.selectProject(persistedProject.id).catch(() => null);
+            if (cancelled) {
+              return;
+            }
+            if (rebound) {
+              selectProject(persistedProject);
+              return;
+            }
+          }
+        }
+
+        // Only auto-select the active backend once per app boot, and only
+        // while the user is still on the home surface. This still lets the
+        // app recover after auth/bootstrap finishes, but avoids snapping the
+        // user back into a project after they intentionally returned home.
+        if (!autoSelectedBackendRef.current && !currentProject && currentView === 'home') {
           const activeProjectId = backendState?.currentProjectId || null;
           const activeProject = activeProjectId
             ? desktopProjects.find((project) => project.id === activeProjectId) || null
             : null;
           if (activeProject) {
+            autoSelectedBackendRef.current = true;
             selectProject(activeProject);
             return;
           }
@@ -27997,7 +28013,7 @@ function StudioRuntime({
     return () => {
       cancelled = true;
     };
-  }, [currentProject, currentView, selectProject, setCurrentView, setProjects]);
+  }, [currentProject, currentView, selectProject, setCurrentView, setProjects, viewer.allowed, viewer.email]);
 
   useEffect(() => {
     if (!currentProject) {
@@ -49341,7 +49357,10 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
 
   const payload = (await response.json()) as { signedUrl?: string; ttlSeconds?: number };
   const signedUrl = typeof payload.signedUrl === 'string' && payload.signedUrl ? payload.signedUrl : normalized;
-  const ttlSeconds = typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60 ? payload.ttlSeconds : 3600;
+  const ttlSeconds =
+    typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
+      ? payload.ttlSeconds
+      : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
   mediaUrlCache.set(parsed.cacheKey, {
     url: signedUrl,
     expiresAt: now + ttlSeconds * 1000,
@@ -51666,12 +51685,11 @@ module.exports = {
 import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
-import { inspectAttr } from 'kimi-plugin-inspect-react'
 
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.MORPHEUS_VITE_BASE ?? '/',
-  plugins: [inspectAttr(), react()],
+  plugins: [react()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
