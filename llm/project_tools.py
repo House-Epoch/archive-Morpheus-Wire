@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -61,6 +62,11 @@ _SHELL_BLOCKLIST = (
     ":(){",
     "shutdown",
     "reboot",
+)
+
+_SHELL_VAR_PATH_PATTERNS = (
+    "SKILLS_DIR",
+    "PROJECT_DIR",
 )
 
 
@@ -321,13 +327,21 @@ def make_project_tool_executor(
         if any(token in lowered for token in _SHELL_BLOCKLIST):
             raise ValueError(f"blocked shell command: {command}")
         workdir = _resolve_cwd(cwd)
+        expanded_command = _expand_shell_command_paths(
+            command,
+            project_root=project_root,
+            skills_dir=skills_dir,
+        )
         env = {
             **os.environ,
             "PROJECT_DIR": str(project_root),
             "SKILLS_DIR": str(skills_dir),
         }
+        env["PATH"] = os.pathsep.join(
+            part for part in (str(repo_root), str(skills_dir), env.get("PATH", "")) if part
+        )
         proc = subprocess.run(
-            command,
+            expanded_command,
             cwd=workdir,
             env=env,
             shell=True,
@@ -337,6 +351,7 @@ def make_project_tool_executor(
         )
         payload = {
             "cwd": str(workdir),
+            "command": expanded_command,
             "returncode": proc.returncode,
             "stdout": proc.stdout[-12000:],
             "stderr": proc.stderr[-12000:],
@@ -448,3 +463,23 @@ def shutil_which(name: str) -> str | None:
     import shutil
 
     return shutil.which(name)
+
+
+def _expand_shell_command_paths(command: str, *, project_root: Path, skills_dir: Path) -> str:
+    """Resolve common bash-style repo variables so commands stay portable on Windows."""
+    expanded = command
+    replacements = {
+        "PROJECT_DIR": project_root,
+        "SKILLS_DIR": skills_dir,
+    }
+
+    for var_name, base_path in replacements.items():
+        # Expand $VAR/path/to/script into a quoted absolute path.
+        expanded = re.sub(
+            rf"\${var_name}/([^\s\"']+)",
+            lambda match: f"\"{(base_path / match.group(1).replace('/', os.sep)).resolve()}\"",
+            expanded,
+        )
+        expanded = expanded.replace(f"${var_name}", f"\"{base_path}\"")
+
+    return expanded

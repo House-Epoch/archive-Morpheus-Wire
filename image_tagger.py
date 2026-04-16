@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""image_tagger.py — Stamp entity names onto generated images.
+"""image_tagger.py - Stamp entity names onto generated images.
 
 Overlays bold yellow text with black outline in the upper-right corner.
 Used by the Sentinel watcher to auto-tag cast composites, location primaries,
@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, UnidentifiedImageError
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -32,8 +32,10 @@ OUTLINE_WIDTH = 3
 TEXT_COLOR = (255, 255, 0)  # Yellow fill
 OUTLINE_COLOR = (0, 0, 0)  # Black outline
 BG_COLOR = (0, 0, 0, 140)  # Semi-transparent black background
+OPEN_RETRY_ATTEMPTS = 8
+OPEN_RETRY_DELAY_S = 0.5
 
-# Directories to watch — ONLY reference images get tagged
+# Directories to watch - ONLY reference images get tagged
 TAGGED_DIRS = {
     "cast/composites": "cast",
     "locations/primary": "location",
@@ -79,6 +81,28 @@ def is_tagged(image_path: Path, project_dir: Path) -> bool:
     return str(image_path) in manifest
 
 
+def _open_image_for_tagging(image_path: Path) -> Image.Image:
+    """Open an image once it is fully readable.
+
+    Generated media can land on disk before the writer has fully flushed the
+    file contents. Retry a few times so the tagger does not permanently fail on
+    transient truncated-image reads.
+    """
+    last_error: Exception | None = None
+    for attempt in range(1, OPEN_RETRY_ATTEMPTS + 1):
+        try:
+            with Image.open(image_path) as raw:
+                raw.load()
+                return raw.convert("RGBA")
+        except (OSError, UnidentifiedImageError, ValueError) as exc:
+            last_error = exc
+            if attempt == OPEN_RETRY_ATTEMPTS:
+                break
+            time.sleep(OPEN_RETRY_DELAY_S)
+    assert last_error is not None
+    raise last_error
+
+
 def tag_image(image_path: Path, label: str, project_dir: Path | None = None) -> bool:
     """Overlay label text on image in upper-right corner. Overwrites in place.
 
@@ -93,7 +117,7 @@ def tag_image(image_path: Path, label: str, project_dir: Path | None = None) -> 
             return True
 
     try:
-        img = Image.open(image_path).convert("RGBA")
+        img = _open_image_for_tagging(image_path)
     except Exception as e:
         print(f"[ImageTagger] Cannot open {image_path.name}: {e}", file=sys.stderr)
         return False
@@ -145,7 +169,7 @@ def tag_image(image_path: Path, label: str, project_dir: Path | None = None) -> 
     # Composite and save
     tagged = Image.alpha_composite(img, overlay)
 
-    # Save back — convert to RGB if original was JPEG/PNG without alpha
+    # Save back - convert to RGB if original was JPEG/PNG without alpha
     original_format = image_path.suffix.lower()
     if original_format in (".jpg", ".jpeg"):
         tagged = tagged.convert("RGB")
@@ -153,7 +177,7 @@ def tag_image(image_path: Path, label: str, project_dir: Path | None = None) -> 
     else:
         tagged.save(image_path, "PNG")
 
-    print(f"[ImageTagger] Tagged: {image_path.name} → \"{label}\"")
+    print(f"[ImageTagger] Tagged: {image_path.name} -> \"{label}\"")
 
     # Record in manifest
     if project_dir is not None:
@@ -310,12 +334,12 @@ def verify_ref_images_tagged(project_dir: Path, ref_image_paths: list[str]) -> t
                 break
 
         if matched_type is None:
-            continue  # Not in a tagged directory — no tag expected
+            continue  # Not in a tagged directory - no tag expected
 
         # Attempt to tag now
         label = resolve_label(ref_path, matched_type, project_dir)
         if tag_image(ref_path, label, project_dir=project_dir):
-            print(f"[ImageTagger] Late-tagged: {ref_path.name} → \"{label}\"")
+            print(f"[ImageTagger] Late-tagged: {ref_path.name} -> \"{label}\"")
         else:
             problems.append(f"TAG_FAILED: {ref}")
 
@@ -342,7 +366,7 @@ def start_tag_watcher(project_dir: Path) -> "Observer | None":
         from watchdog.events import FileSystemEventHandler
         from watchdog.observers import Observer
     except ImportError:
-        print("[ImageTagger] watchdog not installed — auto-tagging disabled", file=sys.stderr)
+        print("[ImageTagger] watchdog not installed - auto-tagging disabled", file=sys.stderr)
         return None
 
     class _TagHandler(FileSystemEventHandler):

@@ -1,60 +1,65 @@
 # Architecture Summary
 
-- Generated at: `2026-04-12T19:24:42.750962+00:00`
-- Repo root: `/home/nikoles16/Documents/ScreenWire Environments/screenwire-pipeline`
+- Generated at: `2026-04-16T13:18:45.971267+00:00`
+- Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\Morpheus-Local`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
-- Files scanned: `125`
-- Python modules indexed: `51`
-- Internal dependency edges: `136`
+- Files scanned: `135`
+- Python modules indexed: `57`
+- Internal dependency edges: `145`
 - Repo snapshot parts: `1`
 - Repo snapshot max part size: `26214400` bytes
 
 ## Top-Level Directory Coverage
 
-- `skills`: `28` files, `127980` bytes
-- `.`: `18` files, `433324` bytes
-- `graph`: `17` files, `635165` bytes
-- `AGENT_READ_HERE_FIRST`: `15` files, `116617` bytes
-- `agent_prompts`: `12` files, `125453` bytes
-- `handlers`: `9` files, `101322` bytes
-- `tests`: `8` files, `153468` bytes
-- `build_specs`: `6` files, `71738` bytes
-- `docs`: `6` files, `411805` bytes
-- `llm`: `4` files, `36030` bytes
-- `PROJECT_STATUS`: `1` files, `2084` bytes
-- `logs`: `1` files, `365` bytes
+- `skills`: `28` files, `131450` bytes
+- `.`: `23` files, `461320` bytes
+- `graph`: `17` files, `651184` bytes
+- `AGENT_READ_HERE_FIRST`: `16` files, `119082` bytes
+- `tests`: `13` files, `170401` bytes
+- `agent_prompts`: `12` files, `128674` bytes
+- `handlers`: `9` files, `104543` bytes
+- `build_specs`: `6` files, `73353` bytes
+- `docs`: `6` files, `417168` bytes
+- `llm`: `4` files, `38211` bytes
+- `PROJECT_STATUS`: `1` files, `2117` bytes
 
 ## Largest Files
 
-- `run_pipeline.py`: `203726` bytes
+- `run_pipeline.py`: `212062` bytes
 - `docs/screenwire-operational-overview/screenwire-operational-overview.pdf`: `135850` bytes
-- `docs/Screewire-Corrective.md`: `132243` bytes
-- `graph/prompt_assembler.py`: `119221` bytes
-- `docs/screenwire-operational-overview/screenwire-operational-overview.md`: `90390` bytes
-- `graph/api.py`: `86020` bytes
-- `server.py`: `78758` bytes
-- `graph/cc_parser.py`: `73973` bytes
-- `tests/test_alignment_contracts.py`: `71798` bytes
-- `graph/grok_tagger.py`: `63668` bytes
-- `graph/schema.py`: `57019` bytes
-- `AGENT_READ_HERE_FIRST/screenwire_architecture.drawio.xml`: `56150` bytes
-- `agent_prompts/creative_coordinator.md`: `54823` bytes
-- `build_specs/cc_first_deterministic_spec.md`: `54147` bytes
-- `graph/frame_enricher.py`: `47610` bytes
-- `graph/prompt_pair_validator.py`: `42280` bytes
-- `graph/continuity_validator.py`: `38163` bytes
-- `docs/Archived/4-5-v3-lucid-graph-pipeline-plan.md`: `37062` bytes
-- `graph/reference_collector.py`: `35687` bytes
-- `skills/graph_validate_video_direction`: `29228` bytes
+- `docs/Screewire-Corrective.md`: `133819` bytes
+- `graph/prompt_assembler.py`: `121903` bytes
+- `docs/screenwire-operational-overview/screenwire-operational-overview.md`: `92940` bytes
+- `graph/api.py`: `88812` bytes
+- `server.py`: `80849` bytes
+- `graph/cc_parser.py`: `75803` bytes
+- `tests/test_alignment_contracts.py`: `75200` bytes
+- `graph/grok_tagger.py`: `64980` bytes
+- `graph/schema.py`: `58368` bytes
+- `AGENT_READ_HERE_FIRST/screenwire_architecture.drawio.xml`: `56758` bytes
+- `agent_prompts/creative_coordinator.md`: `56642` bytes
+- `build_specs/cc_first_deterministic_spec.md`: `55270` bytes
+- `graph/frame_enricher.py`: `48769` bytes
+- `graph/prompt_pair_validator.py`: `43327` bytes
+- `graph/continuity_validator.py`: `39103` bytes
+- `docs/Archived/4-5-v3-lucid-graph-pipeline-plan.md`: `37791` bytes
+- `graph/reference_collector.py`: `36619` bytes
+- `skills/graph_validate_video_direction`: `29894` bytes
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260412T192442Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260412T192442Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260412T192442Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260412T192442Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260412T192442Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260416T131844Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260416T131844Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260416T131844Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260416T131844Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260416T131844Z/21_python_dependency_graph.mmd`
+
+## Snapshot Scope
+
+- Includes repository source, docs, configuration, and `AGENT_READ_HERE_FIRST/` so agent guidance stays embedded in the snapshot.
+- Excludes generated architecture outputs, `.git`, caches, virtualenvs, and any directory named `projects` so project-local media/artifacts are not embedded.
+- Excludes `.env` and `docs/Architectural_Report.md`; secret-like key/token/password lines are redacted from embedded text files.
 
 ## Artifact Guide
 

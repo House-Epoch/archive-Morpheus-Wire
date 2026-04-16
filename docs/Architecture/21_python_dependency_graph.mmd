@@ -30,6 +30,7 @@ graph TD
     handlers_storyboard["handlers.storyboard"]
     handlers_video_clip["handlers.video_clip"]
     image_tagger["image_tagger"]
+    launch["launch"]
     llm["llm"]
     llm_agent_runner["llm.agent_runner"]
     llm_project_tools["llm.project_tools"]
@@ -45,10 +46,15 @@ graph TD
     tests_test_api_reference_builder["tests.test_api_reference_builder"]
     tests_test_architecture_reports["tests.test_architecture_reports"]
     tests_test_corrective_fixes["tests.test_corrective_fixes"]
+    tests_test_image_tagger["tests.test_image_tagger"]
+    tests_test_launch["tests.test_launch"]
     tests_test_pipeline_smoke_e2e["tests.test_pipeline_smoke_e2e"]
     tests_test_project_report["tests.test_project_report"]
     tests_test_prompt_refactor_unit["tests.test_prompt_refactor_unit"]
+    tests_test_update_architectural_report["tests.test_update_architectural_report"]
+    tests_test_windows_compat["tests.test_windows_compat"]
     train_agent["train_agent"]
+    update_architectural_report["update_architectural_report"]
     video_prompt_projection["video_prompt_projection"]
     create_project --> screenwire_contracts
     graph_api --> graph_schema
@@ -119,6 +125,8 @@ graph TD
     handlers_storyboard --> handlers_reference_pack
     handlers_video_clip --> handlers_base
     handlers_video_clip --> handlers_models
+    launch --> create_project
+    launch --> run_pipeline
     llm --> llm_xai_client
     llm_agent_runner --> llm_project_tools
     llm_agent_runner --> llm_xai_client
@@ -171,6 +179,8 @@ graph TD
     tests_test_architecture_reports --> build_architecture_reports
     tests_test_corrective_fixes --> graph_prompt_assembler
     tests_test_corrective_fixes --> run_pipeline
+    tests_test_image_tagger --> image_tagger
+    tests_test_launch --> launch
     tests_test_pipeline_smoke_e2e --> graph_api
     tests_test_pipeline_smoke_e2e --> graph_grid_generate
     tests_test_pipeline_smoke_e2e --> graph_materializer
@@ -185,4 +195,9 @@ graph TD
     tests_test_prompt_refactor_unit --> graph_reference_collector
     tests_test_prompt_refactor_unit --> graph_schema
     tests_test_prompt_refactor_unit --> tests_test_pipeline_smoke_e2e
+    tests_test_update_architectural_report --> update_architectural_report
+    tests_test_windows_compat --> build_architecture_reports
+    tests_test_windows_compat --> llm_project_tools
+    tests_test_windows_compat --> run_pipeline
     train_agent --> llm_xai_client
+    update_architectural_report --> build_architecture_reports

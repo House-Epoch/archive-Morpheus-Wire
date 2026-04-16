@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import xai_sdk
 from tenacity import (
     RetryError,
     retry,
@@ -45,6 +44,11 @@ from telemetry import build_request_headers
 
 from .models import MODEL_ROUTES, ModelRoute
 from .reference_pack import build_xai_rescue_sheet
+
+try:
+    import xai_sdk
+except Exception:  # pragma: no cover - optional runtime dependency
+    xai_sdk = None
 
 logger = logging.getLogger("handlers")
 
@@ -238,7 +242,7 @@ class BaseHandler(ABC):
         self.xai_key = xai_key or os.getenv("XAI_API_KEY", "")
         self._client = http_client
         self._owns_client = http_client is None
-        self._xai_sdk_client: xai_sdk.AsyncClient | None = None
+        self._xai_sdk_client: Any | None = None
 
     # ── Lifecycle ──────────────────────────────────────────────
 
@@ -253,8 +257,10 @@ class BaseHandler(ABC):
         return self._client
 
     @property
-    def xai_sdk_client(self) -> xai_sdk.AsyncClient:
+    def xai_sdk_client(self) -> Any:
         """Lazy async xAI SDK client for image rescue."""
+        if xai_sdk is None:
+            raise RuntimeError("xai-sdk is unavailable; image-edit rescue is disabled")
         if self._xai_sdk_client is None:
             self._xai_sdk_client = xai_sdk.AsyncClient(api_key=self.xai_key)
         return self._xai_sdk_client
@@ -614,6 +620,12 @@ class BaseHandler(ABC):
 
             existing_refs = [path for path in reference_paths if path.exists()]
             if existing_refs:
+                if xai_sdk is None:
+                    logger.warning(
+                        "xai-sdk unavailable; skipping reference-image rescue for %s",
+                        output_path.name,
+                    )
+                    return None
                 rescue_sheet = build_xai_rescue_sheet(
                     pack_dir=output_path.parent / f"{output_path.stem}_xai_rescue_pack",
                     reference_images=existing_refs,

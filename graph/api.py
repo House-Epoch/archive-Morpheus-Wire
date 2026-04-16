@@ -64,6 +64,15 @@ _HAND_ACTION_TOKENS = (
     "thumb",
     "forefinger",
 )
+_OFFSCREEN_HINT_TOKENS = (
+    "offscreen",
+    "off-screen",
+    "off camera",
+    "off-camera",
+    "out of frame",
+    "outside frame",
+    "outside the frame",
+)
 _SINGLE_SUBJECT_VISIBLE_TOKENS = (
     "single person",
     "single speaker",
@@ -543,6 +552,11 @@ def _looks_single_subject_visible_beat(frame: FrameNode, text: str) -> bool:
     return any(token in combined for token in _SINGLE_SUBJECT_VISIBLE_TOKENS)
 
 
+def _looks_offscreen_supporting_subject(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(token in lowered for token in _OFFSCREEN_HINT_TOKENS)
+
+
 def _infer_visible_cast_ids(
     graph: NarrativeGraph,
     *,
@@ -561,7 +575,9 @@ def _infer_visible_cast_ids(
     named_cast_ids = _mentioned_cast_ids(graph, text)
     single_subject_focus = _looks_single_subject_visible_beat(frame, text)
     if explicit_ids:
-        if single_subject_focus:
+        if single_subject_focus and (
+            len(explicit_ids) == 1 or _looks_offscreen_supporting_subject(text)
+        ):
             narrowed = _dedupe_preserve_order(primary_dialogue_ids + named_cast_ids + explicit_ids)
             return narrowed[:1] if narrowed else explicit_ids[:1]
         expanded_ids = _dedupe_preserve_order(explicit_ids + primary_dialogue_ids + named_cast_ids)
@@ -630,9 +646,9 @@ def _resolve_subject_count(
     text = _frame_subject_text(frame, ctx, audio)
     shot_implied_count = _shot_implied_subject_count(frame)
     textual_count = _parse_textual_count(text)
-    if _looks_single_subject_visible_beat(frame, text):
-        return 1
     if explicit_count:
+        if _looks_single_subject_visible_beat(frame, text) and _looks_offscreen_supporting_subject(text):
+            return 1
         if (
             len(inferred_visible_cast_ids) > explicit_count
             and (
@@ -643,6 +659,8 @@ def _resolve_subject_count(
         ):
             return len(inferred_visible_cast_ids)
         return explicit_count
+    if _looks_single_subject_visible_beat(frame, text):
+        return 1
 
     if inferred_visible_cast_ids:
         return len(inferred_visible_cast_ids)

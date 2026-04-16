@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-04-12T19:24:42.750372+00:00`
-- Repo root: `/home/nikoles16/Documents/ScreenWire Environments/screenwire-pipeline`
-- Python modules indexed: `51`
-- Internal dependency edges: `136`
+- Generated at: `2026-04-16T13:18:45.969263+00:00`
+- Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\Morpheus-Local`
+- Python modules indexed: `57`
+- Internal dependency edges: `145`
 - External packages referenced: `57`
 
 ## Mermaid Graph
@@ -20,18 +20,18 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.prompt_assembler` -> `6` internal imports
 - `server` -> `5` internal imports
 - `tests.test_prompt_refactor_unit` -> `5` internal imports
-- `graph.materializer` -> `4` internal imports
-- `graph.continuity_validator` -> `4` internal imports
 - `graph.runtime_state` -> `4` internal imports
 - `graph.grok_tagger` -> `4` internal imports
 - `handlers.base` -> `4` internal imports
-- `graph.frame_enricher` -> `3` internal imports
-- `handlers.frame` -> `3` internal imports
+- `graph.materializer` -> `4` internal imports
+- `graph.continuity_validator` -> `4` internal imports
 - `graph.prompt_pair_validator` -> `3` internal imports
-- `handlers.storyboard` -> `3` internal imports
 - `graph.dialogue_validator` -> `3` internal imports
-- `llm.agent_runner` -> `2` internal imports
-- `graph.grid_generate` -> `2` internal imports
+- `tests.test_windows_compat` -> `3` internal imports
+- `handlers.frame` -> `3` internal imports
+- `handlers.storyboard` -> `3` internal imports
+- `graph.frame_enricher` -> `3` internal imports
+- `tests.test_corrective_fixes` -> `2` internal imports
 
 ## Highest Fan-In Modules
 
@@ -43,47 +43,49 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `telemetry` <- `7` internal dependents
 - `handlers.base` <- `7` internal dependents
 - `graph.reference_collector` <- `6` internal dependents
+- `run_pipeline` <- `4` internal dependents
+- `graph.prompt_assembler` <- `4` internal dependents
 - `graph.materializer` <- `4` internal dependents
 - `handlers.reference_pack` <- `4` internal dependents
-- `graph.prompt_assembler` <- `4` internal dependents
-- `video_prompt_projection` <- `3` internal dependents
-- `graph.frame_prompt_refiner` <- `3` internal dependents
-- `graph.feature_flags` <- `3` internal dependents
 - `handlers.location_grid` <- `3` internal dependents
+- `graph.feature_flags` <- `3` internal dependents
+- `graph.frame_prompt_refiner` <- `3` internal dependents
 - `screenwire_contracts` <- `3` internal dependents
-- `handlers.storyboard` <- `2` internal dependents
-- `handlers` <- `2` internal dependents
-- `handlers.frame` <- `2` internal dependents
-- `graph.grid_generate` <- `2` internal dependents
+- `image_tagger` <- `3` internal dependents
+- `build_architecture_reports` <- `3` internal dependents
+- `video_prompt_projection` <- `3` internal dependents
+- `graph.continuity_validator` <- `2` internal dependents
 
 ## External Packages
 
-- `pathlib` referenced `43` time(s)
-- `__future__` referenced `40` time(s)
-- `json` referenced `27` time(s)
-- `typing` referenced `25` time(s)
-- `re` referenced `19` time(s)
-- `os` referenced `18` time(s)
-- `time` referenced `16` time(s)
-- `argparse` referenced `15` time(s)
-- `datetime` referenced `13` time(s)
-- `sys` referenced `13` time(s)
+- `pathlib` referenced `49` time(s)
+- `__future__` referenced `46` time(s)
+- `json` referenced `28` time(s)
+- `typing` referenced `26` time(s)
+- `re` referenced `21` time(s)
+- `os` referenced `20` time(s)
+- `argparse` referenced `17` time(s)
+- `time` referenced `17` time(s)
+- `sys` referenced `15` time(s)
+- `datetime` referenced `14` time(s)
+- `PIL` referenced `11` time(s)
+- `shutil` referenced `10` time(s)
 - `asyncio` referenced `10` time(s)
-- `PIL` referenced `10` time(s)
-- `shutil` referenced `9` time(s)
 - `logging` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
-- `dataclasses` referenced `6` time(s)
+- `dataclasses` referenced `7` time(s)
+- `subprocess` referenced `5` time(s)
 - `hashlib` referenced `4` time(s)
 - `collections` referenced `4` time(s)
 - `base64` referenced `4` time(s)
 - `math` referenced `4` time(s)
 - `pydantic` referenced `4` time(s)
 - `httpx` referenced `4` time(s)
-- `subprocess` referenced `4` time(s)
 - `dotenv` referenced `4` time(s)
 - `mimetypes` referenced `3` time(s)
 - `tempfile` referenced `3` time(s)
+- `threading` referenced `3` time(s)
+- `contextlib` referenced `3` time(s)
 - `pytest` referenced `3` time(s)
 - `itertools` referenced `2` time(s)
 - `enum` referenced `2` time(s)
@@ -92,12 +94,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `atexit` referenced `2` time(s)
 - `signal` referenced `2` time(s)
 - `urllib` referenced `2` time(s)
-- `contextlib` referenced `2` time(s)
 - `ast` referenced `1` time(s)
 - `fpdf` referenced `1` time(s)
 - `difflib` referenced `1` time(s)
 - `functools` referenced `1` time(s)
-- `abc` referenced `1` time(s)
 
 ## Module Inventory
 
@@ -132,6 +132,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `handlers.storyboard` -> `handlers/storyboard.py`
 - `handlers.video_clip` -> `handlers/video_clip.py`
 - `image_tagger` -> `image_tagger.py`
+- `launch` -> `launch.py`
 - `llm` -> `llm/__init__.py`
 - `llm.agent_runner` -> `llm/agent_runner.py`
 - `llm.project_tools` -> `llm/project_tools.py`
@@ -147,10 +148,15 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_api_reference_builder` -> `tests/test_api_reference_builder.py`
 - `tests.test_architecture_reports` -> `tests/test_architecture_reports.py`
 - `tests.test_corrective_fixes` -> `tests/test_corrective_fixes.py`
+- `tests.test_image_tagger` -> `tests/test_image_tagger.py`
+- `tests.test_launch` -> `tests/test_launch.py`
 - `tests.test_pipeline_smoke_e2e` -> `tests/test_pipeline_smoke_e2e.py`
 - `tests.test_project_report` -> `tests/test_project_report.py`
 - `tests.test_prompt_refactor_unit` -> `tests/test_prompt_refactor_unit.py`
+- `tests.test_update_architectural_report` -> `tests/test_update_architectural_report.py`
+- `tests.test_windows_compat` -> `tests/test_windows_compat.py`
 - `train_agent` -> `train_agent.py`
+- `update_architectural_report` -> `update_architectural_report.py`
 - `video_prompt_projection` -> `video_prompt_projection.py`
 
 ## Internal Dependency Edges
@@ -224,6 +230,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `handlers.storyboard` -> `handlers.reference_pack`
 - `handlers.video_clip` -> `handlers.base`
 - `handlers.video_clip` -> `handlers.models`
+- `launch` -> `create_project`
+- `launch` -> `run_pipeline`
 - `llm` -> `llm.xai_client`
 - `llm.agent_runner` -> `llm.project_tools`
 - `llm.agent_runner` -> `llm.xai_client`
@@ -276,6 +284,8 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_architecture_reports` -> `build_architecture_reports`
 - `tests.test_corrective_fixes` -> `graph.prompt_assembler`
 - `tests.test_corrective_fixes` -> `run_pipeline`
+- `tests.test_image_tagger` -> `image_tagger`
+- `tests.test_launch` -> `launch`
 - `tests.test_pipeline_smoke_e2e` -> `graph.api`
 - `tests.test_pipeline_smoke_e2e` -> `graph.grid_generate`
 - `tests.test_pipeline_smoke_e2e` -> `graph.materializer`
@@ -290,4 +300,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_prompt_refactor_unit` -> `graph.reference_collector`
 - `tests.test_prompt_refactor_unit` -> `graph.schema`
 - `tests.test_prompt_refactor_unit` -> `tests.test_pipeline_smoke_e2e`
+- `tests.test_update_architectural_report` -> `update_architectural_report`
+- `tests.test_windows_compat` -> `build_architecture_reports`
+- `tests.test_windows_compat` -> `llm.project_tools`
+- `tests.test_windows_compat` -> `run_pipeline`
 - `train_agent` -> `llm.xai_client`
+- `update_architectural_report` -> `build_architecture_reports`

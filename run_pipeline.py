@@ -47,6 +47,11 @@ from telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_r
 from video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 # ---------------------------------------------------------------------------
 # Process tracking & graceful shutdown
 # ---------------------------------------------------------------------------
@@ -258,6 +263,17 @@ def _stream_subprocess(
 
     Returns a subprocess.CompletedProcess with stdout/stderr populated.
     """
+    if os.name == "nt":
+        return _stream_subprocess_windows(
+            cmd,
+            cwd=cwd,
+            env=env,
+            timeout=timeout,
+            label=label,
+            echo_stdout=echo_stdout,
+            echo_stderr=echo_stderr,
+        )
+
     import fcntl as _fcntl
     import select as _sel
 
@@ -357,6 +373,107 @@ def _stream_subprocess(
     )
 
 
+def _stream_subprocess_windows(
+    cmd,
+    cwd=None,
+    env=None,
+    timeout=None,
+    label="process",
+    echo_stdout: bool = True,
+    echo_stderr: bool = True,
+):
+    """Windows-compatible streaming subprocess helper."""
+    import threading
+
+    if _shutting_down:
+        raise KeyboardInterrupt("Pipeline shutting down")
+
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(cwd) if cwd else None,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+    _register_proc(proc)
+
+    stdout_parts: list[str] = []
+    stderr_parts: list[str] = []
+    reader_errors: list[BaseException] = []
+
+    def _reader(stream, parts: list[str], *, color: str, should_echo: bool) -> None:
+        try:
+            for line in iter(stream.readline, ""):
+                parts.append(line)
+                if should_echo:
+                    if color:
+                        print(f"{DIM}[{label}]{RESET} {color}{line}{RESET}", end="", flush=True)
+                    else:
+                        print(f"{DIM}[{label}]{RESET} {line}", end="", flush=True)
+        except BaseException as exc:  # pragma: no cover - defensive guard
+            reader_errors.append(exc)
+        finally:
+            stream.close()
+
+    stdout_thread = threading.Thread(
+        target=_reader,
+        args=(proc.stdout, stdout_parts),
+        kwargs={"color": "", "should_echo": echo_stdout},
+        daemon=True,
+    )
+    stderr_thread = threading.Thread(
+        target=_reader,
+        args=(proc.stderr, stderr_parts),
+        kwargs={"color": RED, "should_echo": echo_stderr},
+        daemon=True,
+    )
+    stdout_thread.start()
+    stderr_thread.start()
+
+    start = time.time()
+    try:
+        while proc.poll() is None:
+            if _shutting_down:
+                proc.kill()
+                proc.wait()
+                raise KeyboardInterrupt("Pipeline shutting down")
+
+            if timeout and (time.time() - start) > timeout:
+                proc.kill()
+                proc.wait()
+                raise subprocess.TimeoutExpired(cmd, timeout)
+
+            time.sleep(0.1)
+
+        stdout_thread.join(timeout=2)
+        stderr_thread.join(timeout=2)
+        if reader_errors:
+            raise reader_errors[0]
+    except subprocess.TimeoutExpired:
+        _unregister_proc(proc)
+        raise
+    except KeyboardInterrupt:
+        _unregister_proc(proc)
+        raise
+    except Exception:
+        proc.kill()
+        proc.wait()
+        _unregister_proc(proc)
+        raise
+
+    _unregister_proc(proc)
+    return subprocess.CompletedProcess(
+        cmd,
+        returncode=proc.returncode,
+        stdout="".join(stdout_parts),
+        stderr="".join(stderr_parts),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Timing helpers
 # ---------------------------------------------------------------------------
@@ -393,10 +510,10 @@ def start_server(dry_run: bool) -> None:
         return
 
     if dry_run:
-        log(f"[DRY-RUN] Would start server: python3 {SERVER_SCRIPT}", YELLOW)
+        log(f"[DRY-RUN] Would start server: {sys.executable} {SERVER_SCRIPT}", YELLOW)
         return
 
-    log(f"Starting FastAPI server: python3 {SERVER_SCRIPT}")
+    log(f"Starting FastAPI server: {sys.executable} {SERVER_SCRIPT}")
 
     # Redirect server output to a log file instead of piping (avoids buffer deadlock)
     server_log_path = LOGS_DIR / "server.log"
@@ -653,7 +770,8 @@ def _deploy_project_reporting_assets(project_dir: Path) -> None:
     current_text = target_script.read_text(encoding="utf-8") if target_script.exists() else None
     if current_text != source_text:
         target_script.write_text(source_text, encoding="utf-8")
-        target_script.chmod(0o755)
+        if os.name != "nt":
+            target_script.chmod(0o755)
         log(f"Deployed project report script → {target_script.relative_to(project_dir)}")
 
 
@@ -4858,7 +4976,7 @@ def main() -> None:
     PROJECT_DIR = PROJECTS_DIR / args.project
     if not PROJECT_DIR.exists():
         fail(f"Project not found: {PROJECT_DIR}\n"
-             f"Create one with: python3 create_project.py --name 'My Story' --id {args.project}")
+             f"Create one with: {Path(sys.executable).name} create_project.py --name 'My Story' --id {args.project}")
     MANIFEST_PATH = PROJECT_DIR / "project_manifest.json"
     LOGS_DIR = PROJECT_DIR / "logs"
     PIPELINE_LOGS_DIR = LOGS_DIR / "pipeline"

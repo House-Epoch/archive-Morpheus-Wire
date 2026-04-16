@@ -202,6 +202,43 @@ def test_shot_packet_single_subject_focus_drops_offscreen_listener(tmp_path: Pat
     assert packet.visible_cast_ids == ["cast_nova"]
 
 
+def test_shot_packet_single_subject_focus_keeps_two_visible_subjects(tmp_path: Path) -> None:
+    graph = build_live_smoke_graph(tmp_path)
+    lyra = CastNode(
+        cast_id="cast_lyra",
+        name="Lyra",
+        identity=CastIdentity(
+            age_descriptor="30s",
+            physical_description="focused ally with a guarded stare",
+            wardrobe_description="dark jacket over a soft knit top",
+        ),
+        voice=CastVoice(),
+        provenance=Provenance(source_prose_chunk="Lyra remains visible beside Nova during the intrusion."),
+    )
+    graph.cast[lyra.cast_id] = lyra
+    graph.cast_frame_states["cast_lyra@f_002"] = CastFrameState(
+        cast_id=lyra.cast_id,
+        frame_id="f_002",
+        frame_role=CastFrameRole.SUBJECT,
+        posture=Posture.STANDING,
+        screen_position="frame_right",
+        looking_at="cast_nova",
+        provenance=Provenance(source_prose_chunk="Lyra stays visibly in frame right beside Nova."),
+    )
+    graph.frames["f_002"].cinematic_tag.ai_prompt_language = (
+        "Close-up of single person speaking, isolated framing, no other people visible, shallow depth of field, eye-level"
+    )
+    graph.frames["f_002"].cinematic_tag.definition = (
+        "Clean Single — Eye Level. CU or MCU, eye-level, shallow DOF, subject centered or rule-of-thirds."
+    )
+    graph.frames["f_002"].action_summary = "Nova warns Lyra while both remain clearly visible in frame."
+
+    packet = build_shot_packet(graph, "f_002")
+
+    assert packet.subject_count == 2
+    assert packet.visible_cast_ids == ["cast_nova", "cast_lyra"]
+
+
 def test_dialogue_validator_strict_flags_rewritten_line(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     graph.project.creative_freedom = "strict"

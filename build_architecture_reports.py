@@ -48,6 +48,7 @@ EXCLUDED_DIR_NAMES = {
 }
 EXCLUDED_FILE_NAMES = {
     ".env",
+    "Architectural_Report.md",
 }
 CODE_FENCE_LANG_BY_SUFFIX = {
     ".md": "md",
@@ -131,6 +132,14 @@ class DependencyAnalysis:
 class SnapshotPart:
     file_name: str
     content: str
+
+
+def snapshot_scope_lines() -> list[str]:
+    return [
+        "- Includes repository source, docs, configuration, and `AGENT_READ_HERE_FIRST/` so agent guidance stays embedded in the snapshot.",
+        "- Excludes generated architecture outputs, `.git`, caches, virtualenvs, and any directory named `projects` so project-local media/artifacts are not embedded.",
+        "- Excludes `.env` and `docs/Architectural_Report.md`; secret-like key/token/password lines are redacted from embedded text files.",
+    ]
 
 
 def utc_now() -> datetime:
@@ -594,8 +603,12 @@ def render_repo_snapshot_index(
             "",
             f"- Open the split snapshot files named `{SNAPSHOT_FILE_PREFIX}NNN.md` for the actual concatenated repo contents.",
             "- This index exists so the snapshot surface still has one stable top-level document even when the actual content is sharded.",
+            "",
+            "## Snapshot Scope",
+            "",
         ]
     )
+    lines.extend(snapshot_scope_lines())
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -727,6 +740,10 @@ def render_architecture_summary(
 
     lines.extend(
         [
+            "",
+            "## Snapshot Scope",
+            "",
+            *snapshot_scope_lines(),
             "",
             "## Artifact Guide",
             "",

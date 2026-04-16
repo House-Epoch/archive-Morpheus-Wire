@@ -180,7 +180,7 @@ def create_project(
     print(f"  Style:      {MEDIA_STYLE_DISPLAY.get(media_style, media_style)}")
     print(f"\nNext steps:")
     print(f"  1. Add your source material to {project_dir}/source_files/")
-    print(f"  2. Run: python3 run_pipeline.py --project {project_id}")
+    print(f"  2. Run: {Path(sys.executable).name} run_pipeline.py --project {project_id}")
 
     return project_dir
 
