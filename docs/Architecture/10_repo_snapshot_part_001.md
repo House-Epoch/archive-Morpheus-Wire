@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-16T05:54:52.118497+00:00`
+- Generated at: `2026-04-16T05:59:47.490258+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `365`
 - Text files embedded: `333`
 - Binary files summarized: `32`
-- Total bytes scanned: `7459553`
+- Total bytes scanned: `7459365`
 
 ## `.claude/launch.json`
 
@@ -49329,9 +49329,12 @@ export function setApiAccessToken(token: string | null): void {
 
 type ResolvableMediaKind = 'covers' | 'cast' | 'locations' | 'props' | 'frames' | 'clips' | 'exports';
 
+function isMirrorableMediaFilename(filename: string): boolean {
+  return /\.(png|jpe?g|webp|gif|mp4|webm|mov)$/i.test(filename);
+}
+
 function assetKindForRelativePath(relPath: string): ResolvableMediaKind | null {
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (normalized.startsWith('reports/project_cover')) return 'covers';
   if (normalized.startsWith('cast/')) return 'cast';
   if (normalized.startsWith('locations/')) return 'locations';
   if (normalized.startsWith('props/')) return 'props';
@@ -49347,17 +49350,6 @@ function parseProjectMediaSource(url: string): { projectId: string; kind: Resolv
     const normalizedPath = parsed.pathname.replace(/\/+$/, '');
     const runtimeMatch = normalizedPath.match(/^\/runtime\/([^/]+)\/api\/projects\/([^/]+)\/(?:file|thumbnail)\/(.+)$/);
     const directMatch = normalizedPath.match(/^\/api\/projects\/([^/]+)\/(?:file|thumbnail)\/(.+)$/);
-    const coverMatch = normalizedPath.match(/^\/(?:runtime\/[^/]+\/)?bridge\/projects\/([^/]+)\/cover$/);
-
-    if (coverMatch) {
-      const projectId = decodeURIComponent(coverMatch[1] || '');
-      return {
-        projectId,
-        kind: 'covers',
-        filename: 'project_cover.png',
-        cacheKey: parsed.toString(),
-      };
-    }
 
     const match = runtimeMatch || directMatch;
     if (!match) {
@@ -49370,10 +49362,14 @@ function parseProjectMediaSource(url: string): { projectId: string; kind: Resolv
     if (!projectId || !kind) {
       return null;
     }
+    const filename = relPath.split('/').pop() || '';
+    if (!isMirrorableMediaFilename(filename)) {
+      return null;
+    }
     return {
       projectId,
       kind,
-      filename: relPath.split('/').pop() || '',
+      filename,
       cacheKey: parsed.toString(),
     };
   } catch {

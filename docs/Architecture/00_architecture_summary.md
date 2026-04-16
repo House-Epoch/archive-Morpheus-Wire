@@ -1,6 +1,6 @@
 # Architecture Summary
 
-- Generated at: `2026-04-16T05:54:52.131306+00:00`
+- Generated at: `2026-04-16T05:59:47.503534+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Output directory: `docs/Architecture`
 - Generated artifacts: `00_architecture_summary.md, 10_repo_snapshot.md, 10_repo_snapshot_part_001.md, 20_python_dependency_report.md, 21_python_dependency_graph.mmd`
@@ -12,7 +12,7 @@
 
 ## Top-Level Directory Coverage
 
-- `apps`: `171` files, `4404473` bytes
+- `apps`: `171` files, `4404285` bytes
 - `.`: `34` files, `888600` bytes
 - `skills`: `31` files, `139425` bytes
 - `supabase`: `18` files, `96520` bytes
@@ -57,11 +57,11 @@
 
 ## Archived Prior Artifacts
 
-- `docs/Architecture/0_archived/20260416T055451Z/00_architecture_summary.md`
-- `docs/Architecture/0_archived/20260416T055451Z/10_repo_snapshot.md`
-- `docs/Architecture/0_archived/20260416T055451Z/10_repo_snapshot_part_001.md`
-- `docs/Architecture/0_archived/20260416T055451Z/20_python_dependency_report.md`
-- `docs/Architecture/0_archived/20260416T055451Z/21_python_dependency_graph.mmd`
+- `docs/Architecture/0_archived/20260416T055946Z/00_architecture_summary.md`
+- `docs/Architecture/0_archived/20260416T055946Z/10_repo_snapshot.md`
+- `docs/Architecture/0_archived/20260416T055946Z/10_repo_snapshot_part_001.md`
+- `docs/Architecture/0_archived/20260416T055946Z/20_python_dependency_report.md`
+- `docs/Architecture/0_archived/20260416T055946Z/21_python_dependency_graph.mmd`
 
 ## Artifact Guide
 

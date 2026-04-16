@@ -163,9 +163,12 @@ export function setApiAccessToken(token: string | null): void {
 
 type ResolvableMediaKind = 'covers' | 'cast' | 'locations' | 'props' | 'frames' | 'clips' | 'exports';
 
+function isMirrorableMediaFilename(filename: string): boolean {
+  return /\.(png|jpe?g|webp|gif|mp4|webm|mov)$/i.test(filename);
+}
+
 function assetKindForRelativePath(relPath: string): ResolvableMediaKind | null {
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-  if (normalized.startsWith('reports/project_cover')) return 'covers';
   if (normalized.startsWith('cast/')) return 'cast';
   if (normalized.startsWith('locations/')) return 'locations';
   if (normalized.startsWith('props/')) return 'props';
@@ -181,17 +184,6 @@ function parseProjectMediaSource(url: string): { projectId: string; kind: Resolv
     const normalizedPath = parsed.pathname.replace(/\/+$/, '');
     const runtimeMatch = normalizedPath.match(/^\/runtime\/([^/]+)\/api\/projects\/([^/]+)\/(?:file|thumbnail)\/(.+)$/);
     const directMatch = normalizedPath.match(/^\/api\/projects\/([^/]+)\/(?:file|thumbnail)\/(.+)$/);
-    const coverMatch = normalizedPath.match(/^\/(?:runtime\/[^/]+\/)?bridge\/projects\/([^/]+)\/cover$/);
-
-    if (coverMatch) {
-      const projectId = decodeURIComponent(coverMatch[1] || '');
-      return {
-        projectId,
-        kind: 'covers',
-        filename: 'project_cover.png',
-        cacheKey: parsed.toString(),
-      };
-    }
 
     const match = runtimeMatch || directMatch;
     if (!match) {
@@ -204,10 +196,14 @@ function parseProjectMediaSource(url: string): { projectId: string; kind: Resolv
     if (!projectId || !kind) {
       return null;
     }
+    const filename = relPath.split('/').pop() || '';
+    if (!isMirrorableMediaFilename(filename)) {
+      return null;
+    }
     return {
       projectId,
       kind,
-      filename: relPath.split('/').pop() || '',
+      filename,
       cacheKey: parsed.toString(),
     };
   } catch {
