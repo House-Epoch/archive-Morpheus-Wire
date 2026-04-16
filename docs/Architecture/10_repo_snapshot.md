@@ -1,17 +1,17 @@
 # Repo Snapshot Index
 
-- Generated at: `2026-04-13T07:24:10.755009+00:00`
-- Repo root: `/home/nikoles16/Documents/ScreenWire Environments/screenwire-pipeline`
-- Included files: `322`
-- Text files embedded across parts: `270`
-- Binary files summarized across parts: `52`
-- Total bytes scanned: `10751316`
+- Generated at: `2026-04-16T05:03:32.834100+00:00`
+- Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
+- Included files: `365`
+- Text files embedded across parts: `333`
+- Binary files summarized across parts: `32`
+- Total bytes scanned: `7449665`
 - Snapshot part count: `1`
 - Max snapshot part size: `26214400` bytes
 
 ## Snapshot Parts
 
-- `10_repo_snapshot_part_001.md`: part `1` of `1`, `3588085` bytes
+- `10_repo_snapshot_part_001.md`: part `1` of `1`, `4011297` bytes
 
 ## Notes
 

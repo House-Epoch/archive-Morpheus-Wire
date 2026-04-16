@@ -23,6 +23,8 @@ from typing import Iterable
 
 DEFAULT_OUTPUT_DIR = Path("docs/Architecture")
 DEFAULT_ARCHIVE_DIR = DEFAULT_OUTPUT_DIR / "0_archived"
+DEFAULT_COMPAT_REPORT_PATH = Path("docs/Architectural_Report.md")
+COMPAT_REPORT_FILE_NAME = "Architectural_Report.md"
 STATIC_OUTPUT_FILE_NAMES = (
     "00_architecture_summary.md",
     "10_repo_snapshot.md",
@@ -40,12 +42,14 @@ EXCLUDED_TOP_LEVEL_DIR_NAMES = {
     "docs",
 }
 EXCLUDED_DIR_NAMES = {
+    ".codex-runtime",
     ".git",
     ".idea",
     ".pytest_cache",
     ".qodo",
     ".venv",
     "__pycache__",
+    "dist",
     "node_modules",
     "projects",
     "venv",
@@ -772,6 +776,55 @@ def render_architecture_summary(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_compat_architectural_report(
+    root: Path,
+    output_dir: Path,
+    files: list[FileEntry],
+    analysis: DependencyAnalysis,
+    snapshot_parts: list[SnapshotPart],
+    *,
+    snapshot_max_bytes: int,
+) -> str:
+    output_rel = output_dir.relative_to(root).as_posix()
+    text_files = sum(1 for entry in files if not entry.is_binary)
+    binary_files = len(files) - text_files
+
+    lines = [
+        "# Architectural Report",
+        "",
+        f"- Generated at: `{iso_now()}`",
+        f"- Repo root: `{root}`",
+        f"- Canonical artifact directory: `{output_rel}`",
+        f"- Files scanned: `{len(files)}`",
+        f"- Text files embedded in snapshot: `{text_files}`",
+        f"- Binary files summarized in snapshot: `{binary_files}`",
+        f"- Python modules indexed: `{len(analysis.modules)}`",
+        f"- Internal dependency edges: `{len(analysis.internal_edges)}`",
+        f"- Repo snapshot parts: `{len(snapshot_parts)}`",
+        f"- Repo snapshot max part size: `{snapshot_max_bytes}` bytes",
+        "",
+        "## Scope",
+        "",
+        "- Includes the codebase and instruction folders such as `AGENT_READ_HERE_FIRST`.",
+        "- Excludes secrets and sensitive materials such as `.env` values.",
+        "- Excludes generated or non-representative artifacts such as `projects/`, `dist/`, `node_modules/`, `.codex-runtime/`, and generated `docs/Architecture/` outputs.",
+        "",
+        "## Canonical Artifacts",
+        "",
+        f"- `{output_rel}/00_architecture_summary.md`",
+        f"- `{output_rel}/10_repo_snapshot.md`",
+        *[f"- `{output_rel}/{part.file_name}`" for part in snapshot_parts],
+        f"- `{output_rel}/20_python_dependency_report.md`",
+        f"- `{output_rel}/21_python_dependency_graph.mmd`",
+        "",
+        "## Notes",
+        "",
+        f"- This file is the mandatory stable entrypoint required by the repo instructions.",
+        f"- The full concatenated snapshot lives in the sharded `{SNAPSHOT_FILE_PREFIX}NNN.md` artifacts so very large repos stay readable and diffable.",
+    ]
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def write_outputs(output_dir: Path, rendered: dict[str, str]) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     for file_name, content in rendered.items():
@@ -784,6 +837,7 @@ def build_reports(
     archive_dir: Path,
     *,
     snapshot_max_bytes: int,
+    compat_report_path: Path | None = None,
 ) -> dict[str, object]:
     output_dir.mkdir(parents=True, exist_ok=True)
     archived_paths = archive_existing_outputs(output_dir, archive_dir)
@@ -824,6 +878,19 @@ def build_reports(
         snapshot_max_bytes,
     )
     write_outputs(output_dir, rendered)
+    compat_target = compat_report_path or (root / DEFAULT_COMPAT_REPORT_PATH)
+    compat_target.parent.mkdir(parents=True, exist_ok=True)
+    compat_target.write_text(
+        render_compat_architectural_report(
+            root,
+            output_dir,
+            files,
+            analysis,
+            snapshot_parts,
+            snapshot_max_bytes=snapshot_max_bytes,
+        ),
+        encoding="utf-8",
+    )
 
     return {
         "archived_paths": archived_paths,
@@ -831,6 +898,7 @@ def build_reports(
         "modules_indexed": len(analysis.modules),
         "internal_edges": len(analysis.internal_edges),
         "snapshot_parts": len(snapshot_parts),
+        "compat_report_path": compat_target,
     }
 
 
@@ -860,17 +928,29 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_SNAPSHOT_MAX_BYTES,
         help="Maximum UTF-8 byte size per repo snapshot part.",
     )
+    parser.add_argument(
+        "--compat-report-path",
+        type=Path,
+        default=DEFAULT_COMPAT_REPORT_PATH,
+        help="Stable top-level architectural report path to refresh on each run.",
+    )
     args = parser.parse_args(argv)
 
     root = args.root.resolve()
     output_dir = (root / args.output_dir).resolve() if not args.output_dir.is_absolute() else args.output_dir.resolve()
     archive_dir = (root / args.archive_dir).resolve() if not args.archive_dir.is_absolute() else args.archive_dir.resolve()
+    compat_report_path = (
+        (root / args.compat_report_path).resolve()
+        if not args.compat_report_path.is_absolute()
+        else args.compat_report_path.resolve()
+    )
 
     result = build_reports(
         root,
         output_dir,
         archive_dir,
         snapshot_max_bytes=args.snapshot_max_bytes,
+        compat_report_path=compat_report_path,
     )
     print(
         "[architecture-reports] "
@@ -878,7 +958,8 @@ def main(argv: list[str] | None = None) -> int:
         f"indexed {result['modules_indexed']} python modules, "
         f"found {result['internal_edges']} internal edges, "
         f"wrote {result['snapshot_parts']} snapshot part(s), "
-        f"archived {len(result['archived_paths'])} prior artifact(s)"
+        f"archived {len(result['archived_paths'])} prior artifact(s), "
+        f"updated {Path(result['compat_report_path']).name}"
     )
     return 0
 

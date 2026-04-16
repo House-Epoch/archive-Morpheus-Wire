@@ -125,8 +125,14 @@ PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects"))
 PROJECT_DIR: Path | None = None  # Set in main() via --project
 PROMPTS_DIR = APP_DIR / "agent_prompts"
 SKILLS_DIR = APP_DIR / "skills"
-SERVER_URL = "http://localhost:8000"
+SERVER_URL = os.getenv("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
 SERVER_SCRIPT = APP_DIR / "server.py"
+SKIP_SERVER_BOOT = str(os.getenv("SCREENWIRE_SKIP_SERVER_BOOT") or "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
 
 PHASE_TIMEOUT = None       # No timeout — agents run until complete
 SERVER_START_TIMEOUT = 30  # seconds to wait for server to come up
@@ -391,8 +397,12 @@ def start_server(dry_run: bool) -> None:
     """Start the FastAPI server as a background subprocess unless already up."""
     global _server_proc, _server_log_fh
 
+    if SKIP_SERVER_BOOT:
+        log(f"Managed backend mode detected for {SERVER_URL} -- skipping server start")
+        return
+
     if _server_already_running():
-        log_ok("Server already running on port 8000 -- skipping start")
+        log_ok(f"Server already running at {SERVER_URL} -- skipping start")
         return
 
     if dry_run:
@@ -434,6 +444,10 @@ def _server_already_running() -> bool:
 
 def wait_for_server(dry_run: bool) -> None:
     """Poll /health until the server responds or times out."""
+    if SKIP_SERVER_BOOT:
+        log(f"Managed backend mode detected for {SERVER_URL} -- skipping health wait")
+        return
+
     if dry_run:
         log("[DRY-RUN] Would poll /health until ready", YELLOW)
         return

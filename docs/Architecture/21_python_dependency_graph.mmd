@@ -1,7 +1,9 @@
 graph TD
+    apps_morpheus_studio_scripts_generate_installer_icons["apps.morpheus-studio.scripts.generate_installer_icons"]
     build_api_reference["build_api_reference"]
     build_architecture_reports["build_architecture_reports"]
     create_project["create_project"]
+    generate_project_cover["generate_project_cover"]
     graph["graph"]
     graph_api["graph.api"]
     graph_cc_parser["graph.cc_parser"]
@@ -33,11 +35,15 @@ graph TD
     llm_agent_runner["llm.agent_runner"]
     llm_project_tools["llm.project_tools"]
     llm_xai_client["llm.xai_client"]
+    media_mirror["media_mirror"]
     project_report["project_report"]
     run_pipeline["run_pipeline"]
+    runtime_logging["runtime_logging"]
     screenwire_contracts["screenwire_contracts"]
+    scripts_sync_projects_to_supabase["scripts.sync_projects_to_supabase"]
     server["server"]
     skills["skills"]
+    supabase_persistence["supabase_persistence"]
     telemetry["telemetry"]
     tests_conftest["tests.conftest"]
     tests_live_smoke_graph["tests.live_smoke_graph"]
@@ -49,11 +55,18 @@ graph TD
     tests_test_project_report["tests.test_project_report"]
     tests_test_project_tools["tests.test_project_tools"]
     tests_test_prompt_refactor_unit["tests.test_prompt_refactor_unit"]
+    tests_test_server_pipeline_jobs["tests.test_server_pipeline_jobs"]
+    tests_test_supabase_persistence["tests.test_supabase_persistence"]
     tests_test_workspace_api["tests.test_workspace_api"]
+    tests_test_xai_client["tests.test_xai_client"]
     train_agent["train_agent"]
     video_prompt_projection["video_prompt_projection"]
+    web_gateway["web_gateway"]
+    workers_supabase_pipeline_worker["workers.supabase_pipeline_worker"]
     workspace_api["workspace_api"]
     create_project --> screenwire_contracts
+    create_project --> supabase_persistence
+    generate_project_cover --> run_pipeline
     graph_api --> graph_schema
     graph_api --> graph_store
     graph_cc_parser --> graph_api
@@ -147,15 +160,25 @@ graph TD
     run_pipeline --> image_tagger
     run_pipeline --> llm_xai_client
     run_pipeline --> screenwire_contracts
+    run_pipeline --> supabase_persistence
     run_pipeline --> telemetry
     run_pipeline --> video_prompt_projection
+    scripts_sync_projects_to_supabase --> supabase_persistence
+    server --> graph_api
+    server --> graph_frame_enricher
     server --> graph_frame_prompt_refiner
+    server --> graph_reference_collector
+    server --> graph_runtime_state
+    server --> graph_store
     server --> handlers
     server --> image_tagger
     server --> llm_project_tools
     server --> llm_xai_client
+    server --> runtime_logging
+    server --> supabase_persistence
     server --> telemetry
     server --> workspace_api
+    supabase_persistence --> runtime_logging
     tests_live_smoke_graph --> graph_schema
     tests_test_alignment_contracts --> graph_api
     tests_test_alignment_contracts --> graph_cc_parser
@@ -196,5 +219,18 @@ graph TD
     tests_test_prompt_refactor_unit --> graph_reference_collector
     tests_test_prompt_refactor_unit --> graph_schema
     tests_test_prompt_refactor_unit --> tests_live_smoke_graph
+    tests_test_server_pipeline_jobs --> server
+    tests_test_supabase_persistence --> supabase_persistence
+    tests_test_workspace_api --> graph_store
+    tests_test_workspace_api --> tests_live_smoke_graph
     tests_test_workspace_api --> workspace_api
+    tests_test_xai_client --> llm_xai_client
     train_agent --> llm_xai_client
+    web_gateway --> media_mirror
+    web_gateway --> runtime_logging
+    workers_supabase_pipeline_worker --> runtime_logging
+    workers_supabase_pipeline_worker --> supabase_persistence
+    workspace_api --> graph_api
+    workspace_api --> graph_runtime_state
+    workspace_api --> graph_store
+    workspace_api --> supabase_persistence

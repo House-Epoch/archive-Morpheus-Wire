@@ -328,7 +328,7 @@ async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
     }
 
 
-def bearer_token_from_request(request: Request) -> str | None:
+def bearer_token_from_request(request: Request | WebSocket) -> str | None:
     authorization = request.headers.get("authorization", "")
     if not authorization.lower().startswith("bearer "):
         return None
@@ -716,7 +716,7 @@ async def delete_user_project_row(owner_user_id: str, project_id: str) -> None:
     )
 
 
-async def require_authenticated_user(request: Request) -> dict[str, Any]:
+async def require_authenticated_user(request: Request | WebSocket) -> dict[str, Any]:
     """FastAPI dependency: resolves the Supabase user from the bearer token.
 
     Raises 401 when auth is configured but the caller is anonymous. In local
@@ -1445,7 +1445,17 @@ async def bridge_project_cover(project_id: str, request: Request) -> FileRespons
     methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
 )
 async def proxy_runtime_http(project_id: str, full_path: str, request: Request) -> Response:
-    port = await runtime_manager.ensure_backend(project_id)
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    if auth_enabled():
+        row = await fetch_user_project_row(owner_user_id, project_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Project not found.")
+        project_dir = user_project_dir(owner_user_id, project_id)
+    else:
+        project_dir = resolve_project_dir(project_id, owner_user_id)
+
+    port = await runtime_manager.ensure_backend(project_id, project_root=project_dir)
     target_path = full_path.lstrip("/")
     target_url = f"http://127.0.0.1:{port}/{target_path}"
     if request.url.query:
@@ -1481,7 +1491,23 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
 @app.websocket("/runtime/{project_id}/ws")
 @app.websocket("/runtime/{project_id}/ws/projects/{socket_project_id}")
 async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project_id: str | None = None) -> None:
-    port = await runtime_manager.ensure_backend(project_id)
+    try:
+        user = await require_authenticated_user(websocket)
+        owner_user_id = str(user.get("id") or "")
+        if auth_enabled():
+            row = await fetch_user_project_row(owner_user_id, project_id)
+            if row is None:
+                await websocket.close(code=1008, reason="Project not found.")
+                return
+            project_dir = user_project_dir(owner_user_id, project_id)
+        else:
+            project_dir = resolve_project_dir(project_id, owner_user_id)
+    except HTTPException as exc:
+        reason = str(exc.detail) if exc.detail else "Authentication required."
+        await websocket.close(code=1008, reason=reason[:120])
+        return
+
+    port = await runtime_manager.ensure_backend(project_id, project_root=project_dir)
     upstream_project_id = socket_project_id or project_id
     upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
     await websocket.accept()

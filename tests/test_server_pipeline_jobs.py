@@ -198,6 +198,38 @@ def test_next_pipeline_target_replays_dirty_video_phase_even_when_clips_exist(tm
     ) == ("video_generation", 5)
 
 
+def test_storyboard_and_timeline_compat_routes_delegate_to_gate_approval(tmp_path: Path, monkeypatch) -> None:
+    server = _load_server(monkeypatch, tmp_path)
+    client = TestClient(server.app)
+
+    calls: list[tuple[str, str]] = []
+
+    async def _fake_continue(project_id: str, gate: str) -> dict[str, object]:
+        calls.append((project_id, gate))
+        return {
+            "storyboardFrames": [{"id": "sb_001"}],
+            "timelineFrames": [{"id": "fr_001"}],
+        }
+
+    monkeypatch.setattr(server, "_continue_workflow_gate", _fake_continue)
+
+    storyboard_response = client.post(f"/api/projects/{tmp_path.name}/storyboard/approve")
+    timeline_generate_response = client.post(f"/api/projects/{tmp_path.name}/timeline/generate")
+    timeline_approve_response = client.post(f"/api/projects/{tmp_path.name}/timeline/approve")
+
+    assert storyboard_response.status_code == 200
+    assert storyboard_response.json() == [{"id": "sb_001"}]
+    assert timeline_generate_response.status_code == 200
+    assert timeline_generate_response.json() == [{"id": "fr_001"}]
+    assert timeline_approve_response.status_code == 200
+    assert timeline_approve_response.json() == [{"id": "fr_001"}]
+    assert calls == [
+        (tmp_path.name, "references"),
+        (tmp_path.name, "references"),
+        (tmp_path.name, "timeline"),
+    ]
+
+
 def test_ensure_pipeline_catchup_respawns_frame_generation_when_artifacts_are_partial(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
 

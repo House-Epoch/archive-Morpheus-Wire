@@ -115,11 +115,27 @@ async function fetchApi<T>(
   }
 
   const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('text/html')) {
+    throw new Error(`API returned HTML instead of JSON for ${endpoint}. Backend routing is not configured for the active project.`);
+  }
   if (contentType.includes('application/json')) {
     return response.json();
   }
 
   return (await response.text()) as T;
+}
+
+function isProjectLike(value: unknown): value is Project {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const candidate = value as Partial<Project>;
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.name === 'string' &&
+    typeof candidate.createdAt === 'string' &&
+    typeof candidate.updatedAt === 'string'
+  );
 }
 
 function normalizeProject(project: Project): Project {
@@ -296,6 +312,9 @@ function normalizeAgentMessage(message: AgentMessage): AgentMessage {
 }
 
 function normalizeWorkspace(snapshot: WorkspaceSnapshot): WorkspaceSnapshot {
+  if (!snapshot || typeof snapshot !== 'object' || !isProjectLike((snapshot as Partial<WorkspaceSnapshot>).project)) {
+    throw new Error('Workspace payload is invalid or incomplete. The active runtime may not be selected yet.');
+  }
   return {
     ...snapshot,
     project: normalizeProject(snapshot.project),

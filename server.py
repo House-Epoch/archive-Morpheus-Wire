@@ -2450,6 +2450,50 @@ def _approval_key(gate: str) -> str:
     return mapping[normalized]
 
 
+def _apply_gate_approval(state: dict[str, Any], gate: str) -> dict[str, Any]:
+    approvals = dict(state.get("approvals") or {})
+    approvals[_approval_key(gate)] = datetime.now(timezone.utc).isoformat()
+    state["approvals"] = approvals
+    _save_workspace_state_file(state)
+    return approvals
+
+
+async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
+    _assert_project(project_id)
+    state = _workspace_state()
+    _apply_gate_approval(state, gate)
+
+    normalized_gate = str(gate or "").strip().lower()
+    if normalized_gate == "timeline":
+        preflight_error = _video_generation_preflight_error()
+        if preflight_error:
+            await _spawn_video_preflight_repair_job()
+            return await _workspace_snapshot_async(project_id)
+
+    if normalized_gate == "skeleton":
+        await _spawn_pipeline_phase_job(
+            "preproduction_build",
+            3,
+            display_name="Preproduction Build",
+        )
+    elif normalized_gate in {"reference", "references"}:
+        await _spawn_pipeline_phase_job(
+            "frame_generation",
+            4,
+            display_name="Frame Generation",
+            prelaunch=_finalize_review_and_resume_phase4,
+            prelaunch_message="Applying review updates before frame generation...",
+        )
+    elif normalized_gate == "timeline":
+        await _spawn_pipeline_phase_job(
+            "video_generation",
+            5,
+            display_name="Video Generation",
+        )
+
+    return await _workspace_snapshot_async(project_id)
+
+
 def _run_morpheus_chat(
     content: str,
     focus_target: dict[str, Any] | None = None,
@@ -2638,13 +2682,18 @@ async def _spawn_pipeline_phase_job(
                 await prelaunch(job)
 
             cmd = _build_pipeline_job_command(target_phase)
+            child_env = dict(os.environ)
+            current_port = str(os.environ.get("SW_PORT", "8000")).strip() or "8000"
+            child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
+            child_env["SW_SERVER_URL"] = f"http://127.0.0.1:{current_port}"
+            child_env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
             log("UIJob", "Launching local pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, command=cmd)
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=str(APP_DIR),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-                env=dict(os.environ),
+                env=child_env,
             )
             job["process"] = proc
 
@@ -2927,42 +2976,8 @@ async def approve_project_skeleton(project_id: str):
 
 @app.post("/api/projects/{project_id}/approve")
 async def approve_project_gate(project_id: str, req: UIApprovalRequest):
-    _assert_project(project_id)
     gate = str(req.gate or "").strip().lower()
-    state = _workspace_state()
-    approvals = dict(state.get("approvals") or {})
-    approvals[_approval_key(gate)] = datetime.now(timezone.utc).isoformat()
-    state["approvals"] = approvals
-    _save_workspace_state_file(state)
-
-    if gate == "timeline":
-        preflight_error = _video_generation_preflight_error()
-        if preflight_error:
-            await _spawn_video_preflight_repair_job()
-            return await _workspace_snapshot_async(project_id)
-
-    if gate == "skeleton":
-        await _spawn_pipeline_phase_job(
-            "preproduction_build",
-            3,
-            display_name="Preproduction Build",
-        )
-    elif gate in {"reference", "references"}:
-        await _spawn_pipeline_phase_job(
-            "frame_generation",
-            4,
-            display_name="Frame Generation",
-            prelaunch=_finalize_review_and_resume_phase4,
-            prelaunch_message="Applying review updates before frame generation...",
-        )
-    elif gate == "timeline":
-        await _spawn_pipeline_phase_job(
-            "video_generation",
-            5,
-            display_name="Video Generation",
-        )
-
-    return await _workspace_snapshot_async(project_id)
+    return await _continue_workflow_gate(project_id, gate)
 
 
 @app.post("/api/projects/{project_id}/request-changes")
@@ -3166,6 +3181,19 @@ async def get_project_storyboard(project_id: str):
     return _workspace_snapshot(project_id)["storyboardFrames"]
 
 
+@app.post("/api/projects/{project_id}/storyboard/generate")
+async def generate_project_storyboard(project_id: str):
+    _assert_project(project_id)
+    await _ensure_pipeline_catchup(project_id)
+    return _workspace_snapshot(project_id)["storyboardFrames"]
+
+
+@app.post("/api/projects/{project_id}/storyboard/approve")
+async def approve_project_storyboard(project_id: str):
+    snapshot = await _continue_workflow_gate(project_id, "references")
+    return snapshot["storyboardFrames"]
+
+
 @app.post("/api/projects/{project_id}/storyboard/{frame_id}/upload")
 async def upload_storyboard_frame(project_id: str, frame_id: str, image: UploadFile = File(...)):
     _assert_project(project_id)
@@ -3186,6 +3214,18 @@ async def get_project_timeline(project_id: str):
 @app.get("/api/projects/{project_id}/timeline/dialogue")
 async def get_project_timeline_dialogue(project_id: str):
     return _workspace_snapshot(project_id)["dialogueBlocks"]
+
+
+@app.post("/api/projects/{project_id}/timeline/generate")
+async def generate_project_timeline(project_id: str):
+    snapshot = await _continue_workflow_gate(project_id, "references")
+    return snapshot["timelineFrames"]
+
+
+@app.post("/api/projects/{project_id}/timeline/approve")
+async def approve_project_timeline(project_id: str):
+    snapshot = await _continue_workflow_gate(project_id, "timeline")
+    return snapshot["timelineFrames"]
 
 
 @app.put("/api/projects/{project_id}/timeline/{frame_id}")

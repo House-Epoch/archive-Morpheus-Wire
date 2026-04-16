@@ -24,9 +24,13 @@ projects/*/
 # Runtime artifacts
 logs/
 dispatch/
+.codex-runtime/
 
 # Prompt verifier outputs (runtime generated)
 prompt_composition_verifier_*.md
+
+# Generated architecture archives
+docs/Architecture/0_archived/
 
 # IDE
 .idea/

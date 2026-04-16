@@ -6,6 +6,7 @@ from build_architecture_reports import (
     DependencyEdge,
     analyze_python_dependencies,
     archive_existing_outputs,
+    build_reports,
     collect_repo_files,
     render_repo_snapshot_index,
     render_repo_snapshot_parts,
@@ -22,7 +23,9 @@ def _write(path: Path, text: str | bytes) -> None:
 
 def test_collect_repo_files_excludes_docs_architecture_output_and_git(tmp_path: Path) -> None:
     _write(tmp_path / ".git" / "config", "ignored")
+    _write(tmp_path / ".codex-runtime" / "log.txt", "ignored")
     _write(tmp_path / ".env", "SECRET=value")
+    _write(tmp_path / "dist" / "bundle.js", "ignored")
     _write(tmp_path / "docs" / "guide.md", "ignored")
     _write(tmp_path / "docs" / "Architecture" / "0_archived" / "stamp" / "old.md", "ignored")
     _write(tmp_path / "docs" / "Architecture" / "10_repo_snapshot.md", "generated")
@@ -133,3 +136,23 @@ def test_archive_existing_outputs_rotates_prior_generated_files(tmp_path: Path) 
     assert (output_dir / "run_architecture_reports.sh").exists()
     assert (output_dir / "notes.md").exists()
     assert (output_dir / "nested" / "notes.md").exists()
+
+
+def test_build_reports_writes_stable_architectural_report_entrypoint(tmp_path: Path) -> None:
+    _write(tmp_path / "AGENT_READ_HERE_FIRST" / "README.md", "read me first\n")
+    _write(tmp_path / "src" / "module.py", "value = 1\n")
+
+    result = build_reports(
+        tmp_path,
+        tmp_path / "docs" / "Architecture",
+        tmp_path / "docs" / "Architecture" / "0_archived",
+        snapshot_max_bytes=1024,
+    )
+
+    compat_report = tmp_path / "docs" / "Architectural_Report.md"
+    assert compat_report.exists()
+    content = compat_report.read_text(encoding="utf-8")
+    assert "# Architectural Report" in content
+    assert "AGENT_READ_HERE_FIRST" in content
+    assert "10_repo_snapshot_part_001.md" in content
+    assert result["compat_report_path"] == compat_report
