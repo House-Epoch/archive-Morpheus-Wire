@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-16T05:59:47.490258+00:00`
+- Generated at: `2026-04-16T06:32:41.743383+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `365`
-- Text files embedded: `333`
+- Included files: `366`
+- Text files embedded: `334`
 - Binary files summarized: `32`
-- Total bytes scanned: `7459365`
+- Total bytes scanned: `7469581`
 
 ## `.claude/launch.json`
 
@@ -78,6 +78,7 @@ SCREENWIRE_LOG_LEVEL=INFO
 SCREENWIRE_LOG_JSON=1
 SCREENWIRE_LOG_DIR=
 SCREENWIRE_SERVICE_ROLE=web
+ENABLE_INLINE_WORKER=false
 SCREENWIRE_WEB_DIST_DIR=
 SCREENWIRE_EXECUTION_MODE=queue
 SCREENWIRE_WORKER_NAME=
@@ -2979,11 +2980,15 @@ Required values:
 
 Recommended production values:
 
-- `SERVICE_MODE=web` on the web service
-- `SERVICE_MODE=worker` on the worker service
+- `SCREENWIRE_SERVICE_ROLE=web` on the web service
+- `SCREENWIRE_SERVICE_ROLE=worker` on the worker service
 - `ENABLE_INLINE_WORKER=false` when you run a dedicated worker
 - `SUPABASE_ASSET_PUBLIC_URLS=false` unless you explicitly want public CDN asset URLs
 - `SUPABASE_ASSET_SIGNED_URL_TTL_SECONDS=3600`
+
+Legacy compatibility:
+
+- `SERVICE_MODE` is still accepted as a fallback by `bin/start-service.sh`, but `SCREENWIRE_SERVICE_ROLE` is the canonical env var for the Python deployment.
 
 ## Local development
 
@@ -3008,10 +3013,10 @@ npm run dev
 
 1. Add the repository to Railway from GitHub.
 2. Create a `web` service from this repo and keep:
-   - `SERVICE_MODE=web`
+   - `SCREENWIRE_SERVICE_ROLE=web`
    - `ENABLE_INLINE_WORKER=false`
 3. Create a second `worker` service from the same repo and set:
-   - `SERVICE_MODE=worker`
+   - `SCREENWIRE_SERVICE_ROLE=worker`
    - `PORT=8080`
 4. Share the Supabase and access-control variables across both services.
 5. If you only want a single service temporarily, set `ENABLE_INLINE_WORKER=true` on the web service and skip the dedicated worker.
@@ -3023,6 +3028,7 @@ Production behaviors now included:
 - DB-backed fixed-window rate limiting for contact, beta signup, project creation, and cover uploads
 - durable help/background job queue with retries
 - worker health endpoint at `/api/health`
+- worker health endpoint at `/health` for Railway service checks
 - paginated admin APIs:
   - `GET /api/admin/grants`
   - `GET /api/admin/contact-requests`
@@ -49231,6 +49237,9 @@ const bridgeBaseUrl = (() => {
 const preloadedImageUrls = new Set<string>();
 const preloadedVideoUrls = new Set<string>();
 const mediaUrlCache = new Map<string, { url: string; expiresAt: number }>();
+// Dedupe concurrent signed-URL requests for the same asset. A list of 20
+// projects all rendering at once should fire one signing fetch per asset, not 20.
+const mediaUrlInFlight = new Map<string, Promise<string>>();
 const MEDIA_URL_CACHE_TTL_MS = 55 * 60 * 1000;
 
 function projectIdFromEndpoint(endpoint: string): string | null {
@@ -49263,29 +49272,58 @@ function withAccessTokenQuery(url: string): string {
   }
 }
 
+// Dedupe concurrent rebind attempts per project, and back off briefly after a
+// failure so a down backend doesn't get hammered by every failing fetchApi.
+const rebindInFlight = new Map<string, Promise<boolean>>();
+const rebindCooldownUntil = new Map<string, number>();
+const REBIND_FAILURE_COOLDOWN_MS = 5000;
+
 async function rebindProjectRuntime(projectId: string): Promise<boolean> {
   if (!projectId || !apiAccessToken) {
     return false;
   }
-  try {
-    const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiAccessToken}`,
-      },
-    });
-    if (!response.ok) {
-      return false;
-    }
-    const payload = (await response.json()) as { apiBaseUrl?: string };
-    if (!payload.apiBaseUrl) {
-      return false;
-    }
-    configureBackendBase(payload.apiBaseUrl);
-    return true;
-  } catch {
+
+  const now = Date.now();
+  const cooldownUntil = rebindCooldownUntil.get(projectId) ?? 0;
+  if (cooldownUntil > now) {
     return false;
   }
+
+  const existing = rebindInFlight.get(projectId);
+  if (existing) {
+    return existing;
+  }
+
+  const attempt = (async (): Promise<boolean> => {
+    try {
+      const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiAccessToken}`,
+        },
+      });
+      if (!response.ok) {
+        rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
+        return false;
+      }
+      const payload = (await response.json()) as { apiBaseUrl?: string };
+      if (!payload.apiBaseUrl) {
+        rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
+        return false;
+      }
+      configureBackendBase(payload.apiBaseUrl);
+      rebindCooldownUntil.delete(projectId);
+      return true;
+    } catch {
+      rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
+      return false;
+    } finally {
+      rebindInFlight.delete(projectId);
+    }
+  })();
+
+  rebindInFlight.set(projectId, attempt);
+  return attempt;
 }
 
 function schedulePreload(task: () => void): void {
@@ -49396,32 +49434,49 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
     return cached.url;
   }
 
-  const response = await fetch(
-    `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?kind=${encodeURIComponent(parsed.kind)}&filename=${encodeURIComponent(parsed.filename)}`,
-    {
-      headers: {
-        Authorization: `Bearer ${apiAccessToken}`,
-      },
-    },
-  );
-  if (!response.ok) {
-    return withAccessTokenQuery(normalized);
+  const existing = mediaUrlInFlight.get(parsed.cacheKey);
+  if (existing) {
+    return existing;
   }
 
-  const payload = (await response.json()) as { signedUrl?: string; ttlSeconds?: number };
-  const signedUrl =
-    typeof payload.signedUrl === 'string' && payload.signedUrl
-      ? payload.signedUrl
-      : withAccessTokenQuery(normalized);
-  const ttlSeconds =
-    typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
-      ? payload.ttlSeconds
-      : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
-  mediaUrlCache.set(parsed.cacheKey, {
-    url: signedUrl,
-    expiresAt: now + ttlSeconds * 1000,
-  });
-  return signedUrl;
+  const fallback = withAccessTokenQuery(normalized);
+  const attempt = (async (): Promise<string> => {
+    try {
+      const response = await fetch(
+        `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?kind=${encodeURIComponent(parsed.kind)}&filename=${encodeURIComponent(parsed.filename)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${apiAccessToken}`,
+          },
+        },
+      );
+      if (!response.ok) {
+        return fallback;
+      }
+
+      const payload = (await response.json()) as { signedUrl?: string; ttlSeconds?: number };
+      const signedUrl =
+        typeof payload.signedUrl === 'string' && payload.signedUrl
+          ? payload.signedUrl
+          : fallback;
+      const ttlSeconds =
+        typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
+          ? payload.ttlSeconds
+          : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
+      mediaUrlCache.set(parsed.cacheKey, {
+        url: signedUrl,
+        expiresAt: Date.now() + ttlSeconds * 1000,
+      });
+      return signedUrl;
+    } catch {
+      return fallback;
+    } finally {
+      mediaUrlInFlight.delete(parsed.cacheKey);
+    }
+  })();
+
+  mediaUrlInFlight.set(parsed.cacheKey, attempt);
+  return attempt;
 }
 
 // ============================================================================
@@ -51786,7 +51841,8 @@ export default defineConfig({
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROLE="${SCREENWIRE_SERVICE_ROLE:-web}"
+ROLE="${SCREENWIRE_SERVICE_ROLE:-${SERVICE_MODE:-web}}"
+INLINE_WORKER="${ENABLE_INLINE_WORKER:-false}"
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
 export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-/data/projects}"
@@ -51802,6 +51858,25 @@ fi
 
 export PORT="${PORT:-8000}"
 export SW_PORT="${SW_PORT:-${PORT}}"
+
+if [[ "${INLINE_WORKER,,}" == "1" || "${INLINE_WORKER,,}" == "true" || "${INLINE_WORKER,,}" == "yes" || "${INLINE_WORKER,,}" == "on" ]]; then
+  SCREENWIRE_WORKER_HEALTH_ENABLED=0 python3 workers/supabase_pipeline_worker.py &
+  WORKER_PID=$!
+  python3 web_gateway.py &
+  WEB_PID=$!
+
+  cleanup() {
+    kill "${WORKER_PID}" "${WEB_PID}" 2>/dev/null || true
+  }
+
+  trap cleanup EXIT INT TERM
+  wait -n "${WORKER_PID}" "${WEB_PID}"
+  STATUS=$?
+  cleanup
+  wait "${WORKER_PID}" "${WEB_PID}" 2>/dev/null || true
+  exit "${STATUS}"
+fi
+
 exec python3 web_gateway.py
 ```
 
@@ -86023,6 +86098,17 @@ async def _spawn_pipeline_phase_job(
             job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
             await prelaunch(job)
 
+        sync_result = await persistence.sync_project_tree(project_dir)
+        log(
+            "Queue",
+            "Synced project tree for queued worker hydration",
+            project_id=project_id,
+            job_name=job_name,
+            target_phase=target_phase,
+            synced=sync_result.get("synced", 0),
+            skipped=sync_result.get("skipped", 0),
+        )
+
         queue_message = f"Queued: {running_message or _default_job_running_message(job_name, target_phase, int(job.get('activePhase') or active_phase))}"
         await persistence.update_pipeline_job(
             project_id=project_id,
@@ -86159,6 +86245,9 @@ async def health():
         "status": "ok",
         "mode": "hosted" if HOSTED_MODE else "single-project",
         "executionMode": SCREENWIRE_EXECUTION_MODE,
+        "supabaseConfigured": get_supabase_persistence(http_client) is not None,
+        "replicateConfigured": bool(REPLICATE_API_TOKEN),
+        "xaiConfigured": bool(XAI_API_KEY),
         "projectsRoot": str(PROJECTS_ROOT),
     }
 
@@ -106347,6 +106436,7 @@ import asyncio
 import importlib
 import json
 import sys
+import types
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -106355,6 +106445,17 @@ from PIL import Image
 
 def _load_server(monkeypatch, project_dir: Path):
     monkeypatch.setenv("PROJECT_DIR", str(project_dir))
+    fake_xai_sdk = types.ModuleType("xai_sdk")
+
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def close(self) -> None:
+            return None
+
+    fake_xai_sdk.AsyncClient = _FakeAsyncClient
+    sys.modules["xai_sdk"] = fake_xai_sdk
     sys.modules.pop("server", None)
     import server
 
@@ -106966,9 +107067,14 @@ def test_spawn_pipeline_job_queues_remote_work_when_execution_mode_is_queue(
     class _FakePersistence:
         def __init__(self) -> None:
             self.updated: list[dict[str, object]] = []
+            self.synced: list[Path] = []
 
         async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
             return []
+
+        async def sync_project_tree(self, project_dir: Path):
+            self.synced.append(project_dir)
+            return {"synced": 3, "skipped": 1}
 
         async def update_pipeline_job(self, **kwargs):
             self.updated.append(kwargs)
@@ -106983,6 +107089,7 @@ def test_spawn_pipeline_job_queues_remote_work_when_execution_mode_is_queue(
     assert job["status"] == "queued"
     assert job["id"] == "frame_generation"
     assert server.ui_pipeline_jobs == {}
+    assert persistence.synced == [tmp_path]
     assert persistence.updated
     assert persistence.updated[0]["status"] == "queued"
     assert persistence.updated[0]["job_key"] == "frame_generation"
@@ -107131,6 +107238,60 @@ def test_project_metadata_from_dir_reads_manifest_and_onboarding(tmp_path: Path)
     assert metadata["slug"] == "demo-project"
     assert metadata["status"] == "ready"
     assert metadata["metadata"]["frameBudget"] == 120
+```
+
+## `tests/test_worker_service.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+import importlib
+import socket
+import sys
+
+
+def _load_worker(monkeypatch):
+    sys.modules.pop("workers.supabase_pipeline_worker", None)
+    import workers.supabase_pipeline_worker as worker
+
+    return importlib.reload(worker)
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        return int(sock.getsockname()[1])
+
+
+def test_worker_health_server_serves_json(monkeypatch) -> None:
+    port = _free_port()
+    monkeypatch.setenv("SCREENWIRE_WORKER_HEALTH_ENABLED", "1")
+    monkeypatch.setenv("SCREENWIRE_WORKER_HEALTH_HOST", "127.0.0.1")
+    monkeypatch.setenv("SCREENWIRE_WORKER_HEALTH_PORT", str(port))
+    worker = _load_worker(monkeypatch)
+
+    async def _exercise() -> str:
+        server = await worker._start_worker_health_server()
+        assert server is not None
+        try:
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.write(b"GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            await writer.drain()
+            response = await reader.read()
+            writer.close()
+            await writer.wait_closed()
+        finally:
+            server.close()
+            await server.wait_closed()
+        return response.decode("utf-8", errors="ignore")
+
+    response = asyncio.run(_exercise())
+
+    assert "200 OK" in response
+    assert '"mode":"worker"' in response
+    assert '"status":"ok"' in response
 ```
 
 ## `tests/test_workspace_api.py`
@@ -109713,9 +109874,17 @@ async def auth_bootstrap(request: Request) -> dict[str, Any]:
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
+    service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or os.getenv("SERVICE_MODE") or "web").strip().lower() or "web"
+    inline_worker_enabled = str(os.getenv("ENABLE_INLINE_WORKER") or "").strip().lower() in {"1", "true", "yes", "on"}
     return {
         "ok": True,
         "mode": "screenwire-web-gateway",
+        "serviceRole": service_role,
+        "executionMode": str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "local").strip().lower(),
+        "supabaseConfigured": bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY),
+        "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
+        "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
+        "inlineWorkerEnabled": inline_worker_enabled,
         "activeProjectId": runtime_manager.current_project_id(),
         "running": runtime_manager.running_count() > 0,
         "runningProjectCount": runtime_manager.running_count(),
@@ -110232,7 +110401,9 @@ import logging
 import os
 import socket
 import sys
+from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -110248,6 +110419,131 @@ WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{o
 LOGGER = configure_logging("screenwire-worker")
 
 from supabase_persistence import get_supabase_persistence
+
+
+def _worker_health_enabled() -> bool:
+    return str(os.getenv("SCREENWIRE_WORKER_HEALTH_ENABLED") or "1").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def _worker_health_host() -> str:
+    return str(os.getenv("SCREENWIRE_WORKER_HEALTH_HOST") or "0.0.0.0").strip() or "0.0.0.0"
+
+
+def _worker_health_port() -> int:
+    raw = str(os.getenv("SCREENWIRE_WORKER_HEALTH_PORT") or os.getenv("PORT") or "8080").strip()
+    try:
+        port = int(raw)
+    except ValueError:
+        port = 8080
+    return max(1, min(port, 65535))
+
+
+def _worker_health_payload() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "mode": "worker",
+        "workerName": WORKER_NAME,
+        "projectsRoot": str(PROJECTS_DIR),
+        "pollIntervalSeconds": POLL_INTERVAL_SECONDS,
+        "supabaseConfigured": get_supabase_persistence() is not None,
+        "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
+        "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
+    }
+
+
+async def _write_health_response(
+    writer: asyncio.StreamWriter,
+    *,
+    status_line: str,
+    payload: dict[str, Any],
+    method: str = "GET",
+) -> None:
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    header = (
+        f"HTTP/1.1 {status_line}\r\n"
+        "Content-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        "Connection: close\r\n"
+        "\r\n"
+    ).encode("utf-8")
+    writer.write(header)
+    if method != "HEAD":
+        writer.write(body)
+    await writer.drain()
+
+
+async def _handle_health_request(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    method = "GET"
+    try:
+        request_line = await asyncio.wait_for(reader.readline(), timeout=5)
+        if not request_line:
+            return
+        parts = request_line.decode(errors="ignore").strip().split()
+        method = (parts[0].upper() if parts else "GET")
+        path = parts[1] if len(parts) > 1 else "/"
+        while True:
+            line = await asyncio.wait_for(reader.readline(), timeout=5)
+            if not line or line in {b"\r\n", b"\n"}:
+                break
+
+        normalized_path = path.split("?", 1)[0]
+        if method not in {"GET", "HEAD"}:
+            await _write_health_response(
+                writer,
+                status_line="405 Method Not Allowed",
+                payload={"status": "error", "detail": "Method not allowed"},
+                method=method,
+            )
+            return
+        if normalized_path not in {"/health", "/api/health"}:
+            await _write_health_response(
+                writer,
+                status_line="404 Not Found",
+                payload={"status": "error", "detail": "Not found"},
+                method=method,
+            )
+            return
+        await _write_health_response(
+            writer,
+            status_line="200 OK",
+            payload=_worker_health_payload(),
+            method=method,
+        )
+    except Exception as exc:
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_health_request_failed",
+            worker_name=WORKER_NAME,
+            error_type=type(exc).__name__,
+            error=str(exc),
+        )
+    finally:
+        writer.close()
+        with suppress(Exception):
+            await writer.wait_closed()
+
+
+async def _start_worker_health_server() -> asyncio.AbstractServer | None:
+    if not _worker_health_enabled():
+        return None
+    host = _worker_health_host()
+    port = _worker_health_port()
+    server = await asyncio.start_server(_handle_health_request, host=host, port=port)
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_health_listening",
+        worker_name=WORKER_NAME,
+        host=host,
+        port=port,
+    )
+    return server
 
 
 def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[int, int, str]:
@@ -110330,6 +110626,17 @@ async def run_claimed_job(job: dict) -> None:
 
     log_event(LOGGER, logging.INFO, "worker_job_start", project_id=project_id, job_key=job_key, target_phase=target_phase)
     project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
+    required_paths = (
+        project_dir / "project_manifest.json",
+        project_dir / "source_files" / "onboarding_config.json",
+    )
+    missing_paths = [path.relative_to(project_dir).as_posix() for path in required_paths if not path.exists()]
+    if missing_paths:
+        raise RuntimeError(
+            "Hydrated project tree is incomplete for queued execution; missing "
+            + ", ".join(missing_paths)
+            + ". Ensure the web runtime syncs the project tree before queueing the job."
+        )
     log_event(LOGGER, logging.INFO, "worker_project_hydrated", project_id=project_id, job_key=job_key, project_dir=str(project_dir))
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
@@ -110450,6 +110757,7 @@ async def main() -> None:
         raise SystemExit("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.")
 
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    health_server = await _start_worker_health_server()
     log_event(
         LOGGER,
         logging.INFO,
@@ -110457,49 +110765,58 @@ async def main() -> None:
         worker_name=WORKER_NAME,
         projects_root=str(PROJECTS_DIR),
         poll_interval_seconds=POLL_INTERVAL_SECONDS,
+        health_enabled=health_server is not None,
+        health_port=_worker_health_port() if health_server is not None else None,
+        replicate_configured=bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
+        xai_configured=bool(str(os.getenv("XAI_API_KEY") or "").strip()),
     )
 
-    while True:
-        job = await persistence.claim_pipeline_job(WORKER_NAME)
-        if not job:
-            await asyncio.sleep(POLL_INTERVAL_SECONDS)
-            continue
-        log_event(
-            LOGGER,
-            logging.INFO,
-            "worker_job_claimed",
-            worker_name=WORKER_NAME,
-            job_key=str(job.get("job_key") or ""),
-            project_id=str(job.get("project_id") or ""),
-            target_phase=int(job.get("target_phase") or 0),
-        )
-        try:
-            await run_claimed_job(job)
-        except Exception as exc:
-            project_id = str(job.get("project_id") or "")
-            job_key = str(job.get("job_key") or job.get("id") or "")
-            if project_id and job_key:
-                await persistence.update_pipeline_job(
-                    project_id=project_id,
-                    job_key=job_key,
-                    status="error",
-                    progress=100,
-                    message=f"Worker error: {exc}",
-                    active_phase=int(job.get("target_phase") or 0),
-                    target_phase=int(job.get("target_phase") or 0),
-                    worker_name=WORKER_NAME,
-                )
-            LOGGER.exception(
-                "Queued worker job failed",
-                extra={
-                    "event": "worker_job_exception",
-                    "project_id": project_id or None,
-                    "fields": {
-                        "job_key": job_key,
-                        "worker_name": WORKER_NAME,
-                    },
-                },
+    try:
+        while True:
+            job = await persistence.claim_pipeline_job(WORKER_NAME)
+            if not job:
+                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                continue
+            log_event(
+                LOGGER,
+                logging.INFO,
+                "worker_job_claimed",
+                worker_name=WORKER_NAME,
+                job_key=str(job.get("job_key") or ""),
+                project_id=str(job.get("project_id") or ""),
+                target_phase=int(job.get("target_phase") or 0),
             )
+            try:
+                await run_claimed_job(job)
+            except Exception as exc:
+                project_id = str(job.get("project_id") or "")
+                job_key = str(job.get("job_key") or job.get("id") or "")
+                if project_id and job_key:
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_key,
+                        status="error",
+                        progress=100,
+                        message=f"Worker error: {exc}",
+                        active_phase=int(job.get("target_phase") or 0),
+                        target_phase=int(job.get("target_phase") or 0),
+                        worker_name=WORKER_NAME,
+                    )
+                LOGGER.exception(
+                    "Queued worker job failed",
+                    extra={
+                        "event": "worker_job_exception",
+                        "project_id": project_id or None,
+                        "fields": {
+                            "job_key": job_key,
+                            "worker_name": WORKER_NAME,
+                        },
+                    },
+                )
+    finally:
+        if health_server is not None:
+            health_server.close()
+            await health_server.wait_closed()
 
 
 if __name__ == "__main__":

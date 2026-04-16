@@ -1065,9 +1065,17 @@ async def auth_bootstrap(request: Request) -> dict[str, Any]:
 
 @app.get("/health")
 async def health() -> dict[str, Any]:
+    service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or os.getenv("SERVICE_MODE") or "web").strip().lower() or "web"
+    inline_worker_enabled = str(os.getenv("ENABLE_INLINE_WORKER") or "").strip().lower() in {"1", "true", "yes", "on"}
     return {
         "ok": True,
         "mode": "screenwire-web-gateway",
+        "serviceRole": service_role,
+        "executionMode": str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "local").strip().lower(),
+        "supabaseConfigured": bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY),
+        "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
+        "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
+        "inlineWorkerEnabled": inline_worker_enabled,
         "activeProjectId": runtime_manager.current_project_id(),
         "running": runtime_manager.running_count() > 0,
         "runningProjectCount": runtime_manager.running_count(),

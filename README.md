@@ -33,11 +33,15 @@ Required values:
 
 Recommended production values:
 
-- `SERVICE_MODE=web` on the web service
-- `SERVICE_MODE=worker` on the worker service
+- `SCREENWIRE_SERVICE_ROLE=web` on the web service
+- `SCREENWIRE_SERVICE_ROLE=worker` on the worker service
 - `ENABLE_INLINE_WORKER=false` when you run a dedicated worker
 - `SUPABASE_ASSET_PUBLIC_URLS=false` unless you explicitly want public CDN asset URLs
 - `SUPABASE_ASSET_SIGNED_URL_TTL_SECONDS=3600`
+
+Legacy compatibility:
+
+- `SERVICE_MODE` is still accepted as a fallback by `bin/start-service.sh`, but `SCREENWIRE_SERVICE_ROLE` is the canonical env var for the Python deployment.
 
 ## Local development
 
@@ -62,10 +66,10 @@ npm run dev
 
 1. Add the repository to Railway from GitHub.
 2. Create a `web` service from this repo and keep:
-   - `SERVICE_MODE=web`
+   - `SCREENWIRE_SERVICE_ROLE=web`
    - `ENABLE_INLINE_WORKER=false`
 3. Create a second `worker` service from the same repo and set:
-   - `SERVICE_MODE=worker`
+   - `SCREENWIRE_SERVICE_ROLE=worker`
    - `PORT=8080`
 4. Share the Supabase and access-control variables across both services.
 5. If you only want a single service temporarily, set `ENABLE_INLINE_WORKER=true` on the web service and skip the dedicated worker.
@@ -77,6 +81,7 @@ Production behaviors now included:
 - DB-backed fixed-window rate limiting for contact, beta signup, project creation, and cover uploads
 - durable help/background job queue with retries
 - worker health endpoint at `/api/health`
+- worker health endpoint at `/health` for Railway service checks
 - paginated admin APIs:
   - `GET /api/admin/grants`
   - `GET /api/admin/contact-requests`

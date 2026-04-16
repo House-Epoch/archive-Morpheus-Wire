@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import json
 import sys
+import types
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -12,6 +13,17 @@ from PIL import Image
 
 def _load_server(monkeypatch, project_dir: Path):
     monkeypatch.setenv("PROJECT_DIR", str(project_dir))
+    fake_xai_sdk = types.ModuleType("xai_sdk")
+
+    class _FakeAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def close(self) -> None:
+            return None
+
+    fake_xai_sdk.AsyncClient = _FakeAsyncClient
+    sys.modules["xai_sdk"] = fake_xai_sdk
     sys.modules.pop("server", None)
     import server
 
@@ -623,9 +635,14 @@ def test_spawn_pipeline_job_queues_remote_work_when_execution_mode_is_queue(
     class _FakePersistence:
         def __init__(self) -> None:
             self.updated: list[dict[str, object]] = []
+            self.synced: list[Path] = []
 
         async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
             return []
+
+        async def sync_project_tree(self, project_dir: Path):
+            self.synced.append(project_dir)
+            return {"synced": 3, "skipped": 1}
 
         async def update_pipeline_job(self, **kwargs):
             self.updated.append(kwargs)
@@ -640,6 +657,7 @@ def test_spawn_pipeline_job_queues_remote_work_when_execution_mode_is_queue(
     assert job["status"] == "queued"
     assert job["id"] == "frame_generation"
     assert server.ui_pipeline_jobs == {}
+    assert persistence.synced == [tmp_path]
     assert persistence.updated
     assert persistence.updated[0]["status"] == "queued"
     assert persistence.updated[0]["job_key"] == "frame_generation"

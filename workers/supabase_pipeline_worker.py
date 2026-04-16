@@ -7,7 +7,9 @@ import logging
 import os
 import socket
 import sys
+from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -23,6 +25,131 @@ WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{o
 LOGGER = configure_logging("screenwire-worker")
 
 from supabase_persistence import get_supabase_persistence
+
+
+def _worker_health_enabled() -> bool:
+    return str(os.getenv("SCREENWIRE_WORKER_HEALTH_ENABLED") or "1").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def _worker_health_host() -> str:
+    return str(os.getenv("SCREENWIRE_WORKER_HEALTH_HOST") or "0.0.0.0").strip() or "0.0.0.0"
+
+
+def _worker_health_port() -> int:
+    raw = str(os.getenv("SCREENWIRE_WORKER_HEALTH_PORT") or os.getenv("PORT") or "8080").strip()
+    try:
+        port = int(raw)
+    except ValueError:
+        port = 8080
+    return max(1, min(port, 65535))
+
+
+def _worker_health_payload() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "mode": "worker",
+        "workerName": WORKER_NAME,
+        "projectsRoot": str(PROJECTS_DIR),
+        "pollIntervalSeconds": POLL_INTERVAL_SECONDS,
+        "supabaseConfigured": get_supabase_persistence() is not None,
+        "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
+        "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
+    }
+
+
+async def _write_health_response(
+    writer: asyncio.StreamWriter,
+    *,
+    status_line: str,
+    payload: dict[str, Any],
+    method: str = "GET",
+) -> None:
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    header = (
+        f"HTTP/1.1 {status_line}\r\n"
+        "Content-Type: application/json\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        "Connection: close\r\n"
+        "\r\n"
+    ).encode("utf-8")
+    writer.write(header)
+    if method != "HEAD":
+        writer.write(body)
+    await writer.drain()
+
+
+async def _handle_health_request(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    method = "GET"
+    try:
+        request_line = await asyncio.wait_for(reader.readline(), timeout=5)
+        if not request_line:
+            return
+        parts = request_line.decode(errors="ignore").strip().split()
+        method = (parts[0].upper() if parts else "GET")
+        path = parts[1] if len(parts) > 1 else "/"
+        while True:
+            line = await asyncio.wait_for(reader.readline(), timeout=5)
+            if not line or line in {b"\r\n", b"\n"}:
+                break
+
+        normalized_path = path.split("?", 1)[0]
+        if method not in {"GET", "HEAD"}:
+            await _write_health_response(
+                writer,
+                status_line="405 Method Not Allowed",
+                payload={"status": "error", "detail": "Method not allowed"},
+                method=method,
+            )
+            return
+        if normalized_path not in {"/health", "/api/health"}:
+            await _write_health_response(
+                writer,
+                status_line="404 Not Found",
+                payload={"status": "error", "detail": "Not found"},
+                method=method,
+            )
+            return
+        await _write_health_response(
+            writer,
+            status_line="200 OK",
+            payload=_worker_health_payload(),
+            method=method,
+        )
+    except Exception as exc:
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_health_request_failed",
+            worker_name=WORKER_NAME,
+            error_type=type(exc).__name__,
+            error=str(exc),
+        )
+    finally:
+        writer.close()
+        with suppress(Exception):
+            await writer.wait_closed()
+
+
+async def _start_worker_health_server() -> asyncio.AbstractServer | None:
+    if not _worker_health_enabled():
+        return None
+    host = _worker_health_host()
+    port = _worker_health_port()
+    server = await asyncio.start_server(_handle_health_request, host=host, port=port)
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_health_listening",
+        worker_name=WORKER_NAME,
+        host=host,
+        port=port,
+    )
+    return server
 
 
 def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[int, int, str]:
@@ -105,6 +232,17 @@ async def run_claimed_job(job: dict) -> None:
 
     log_event(LOGGER, logging.INFO, "worker_job_start", project_id=project_id, job_key=job_key, target_phase=target_phase)
     project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
+    required_paths = (
+        project_dir / "project_manifest.json",
+        project_dir / "source_files" / "onboarding_config.json",
+    )
+    missing_paths = [path.relative_to(project_dir).as_posix() for path in required_paths if not path.exists()]
+    if missing_paths:
+        raise RuntimeError(
+            "Hydrated project tree is incomplete for queued execution; missing "
+            + ", ".join(missing_paths)
+            + ". Ensure the web runtime syncs the project tree before queueing the job."
+        )
     log_event(LOGGER, logging.INFO, "worker_project_hydrated", project_id=project_id, job_key=job_key, project_dir=str(project_dir))
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
@@ -225,6 +363,7 @@ async def main() -> None:
         raise SystemExit("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.")
 
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    health_server = await _start_worker_health_server()
     log_event(
         LOGGER,
         logging.INFO,
@@ -232,49 +371,58 @@ async def main() -> None:
         worker_name=WORKER_NAME,
         projects_root=str(PROJECTS_DIR),
         poll_interval_seconds=POLL_INTERVAL_SECONDS,
+        health_enabled=health_server is not None,
+        health_port=_worker_health_port() if health_server is not None else None,
+        replicate_configured=bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
+        xai_configured=bool(str(os.getenv("XAI_API_KEY") or "").strip()),
     )
 
-    while True:
-        job = await persistence.claim_pipeline_job(WORKER_NAME)
-        if not job:
-            await asyncio.sleep(POLL_INTERVAL_SECONDS)
-            continue
-        log_event(
-            LOGGER,
-            logging.INFO,
-            "worker_job_claimed",
-            worker_name=WORKER_NAME,
-            job_key=str(job.get("job_key") or ""),
-            project_id=str(job.get("project_id") or ""),
-            target_phase=int(job.get("target_phase") or 0),
-        )
-        try:
-            await run_claimed_job(job)
-        except Exception as exc:
-            project_id = str(job.get("project_id") or "")
-            job_key = str(job.get("job_key") or job.get("id") or "")
-            if project_id and job_key:
-                await persistence.update_pipeline_job(
-                    project_id=project_id,
-                    job_key=job_key,
-                    status="error",
-                    progress=100,
-                    message=f"Worker error: {exc}",
-                    active_phase=int(job.get("target_phase") or 0),
-                    target_phase=int(job.get("target_phase") or 0),
-                    worker_name=WORKER_NAME,
-                )
-            LOGGER.exception(
-                "Queued worker job failed",
-                extra={
-                    "event": "worker_job_exception",
-                    "project_id": project_id or None,
-                    "fields": {
-                        "job_key": job_key,
-                        "worker_name": WORKER_NAME,
-                    },
-                },
+    try:
+        while True:
+            job = await persistence.claim_pipeline_job(WORKER_NAME)
+            if not job:
+                await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                continue
+            log_event(
+                LOGGER,
+                logging.INFO,
+                "worker_job_claimed",
+                worker_name=WORKER_NAME,
+                job_key=str(job.get("job_key") or ""),
+                project_id=str(job.get("project_id") or ""),
+                target_phase=int(job.get("target_phase") or 0),
             )
+            try:
+                await run_claimed_job(job)
+            except Exception as exc:
+                project_id = str(job.get("project_id") or "")
+                job_key = str(job.get("job_key") or job.get("id") or "")
+                if project_id and job_key:
+                    await persistence.update_pipeline_job(
+                        project_id=project_id,
+                        job_key=job_key,
+                        status="error",
+                        progress=100,
+                        message=f"Worker error: {exc}",
+                        active_phase=int(job.get("target_phase") or 0),
+                        target_phase=int(job.get("target_phase") or 0),
+                        worker_name=WORKER_NAME,
+                    )
+                LOGGER.exception(
+                    "Queued worker job failed",
+                    extra={
+                        "event": "worker_job_exception",
+                        "project_id": project_id or None,
+                        "fields": {
+                            "job_key": job_key,
+                            "worker_name": WORKER_NAME,
+                        },
+                    },
+                )
+    finally:
+        if health_server is not None:
+            health_server.close()
+            await health_server.wait_closed()
 
 
 if __name__ == "__main__":

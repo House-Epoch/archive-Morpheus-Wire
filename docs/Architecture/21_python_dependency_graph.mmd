@@ -57,6 +57,7 @@ graph TD
     tests_test_prompt_refactor_unit["tests.test_prompt_refactor_unit"]
     tests_test_server_pipeline_jobs["tests.test_server_pipeline_jobs"]
     tests_test_supabase_persistence["tests.test_supabase_persistence"]
+    tests_test_worker_service["tests.test_worker_service"]
     tests_test_workspace_api["tests.test_workspace_api"]
     tests_test_xai_client["tests.test_xai_client"]
     train_agent["train_agent"]
@@ -221,6 +222,7 @@ graph TD
     tests_test_prompt_refactor_unit --> tests_live_smoke_graph
     tests_test_server_pipeline_jobs --> server
     tests_test_supabase_persistence --> supabase_persistence
+    tests_test_worker_service --> workers_supabase_pipeline_worker
     tests_test_workspace_api --> graph_store
     tests_test_workspace_api --> tests_live_smoke_graph
     tests_test_workspace_api --> workspace_api

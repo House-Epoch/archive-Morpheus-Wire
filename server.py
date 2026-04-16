@@ -2619,6 +2619,17 @@ async def _spawn_pipeline_phase_job(
             job["message"] = prelaunch_message or f"Preparing {job['name'].lower()}..."
             await prelaunch(job)
 
+        sync_result = await persistence.sync_project_tree(project_dir)
+        log(
+            "Queue",
+            "Synced project tree for queued worker hydration",
+            project_id=project_id,
+            job_name=job_name,
+            target_phase=target_phase,
+            synced=sync_result.get("synced", 0),
+            skipped=sync_result.get("skipped", 0),
+        )
+
         queue_message = f"Queued: {running_message or _default_job_running_message(job_name, target_phase, int(job.get('activePhase') or active_phase))}"
         await persistence.update_pipeline_job(
             project_id=project_id,
@@ -2755,6 +2766,9 @@ async def health():
         "status": "ok",
         "mode": "hosted" if HOSTED_MODE else "single-project",
         "executionMode": SCREENWIRE_EXECUTION_MODE,
+        "supabaseConfigured": get_supabase_persistence(http_client) is not None,
+        "replicateConfigured": bool(REPLICATE_API_TOKEN),
+        "xaiConfigured": bool(XAI_API_KEY),
         "projectsRoot": str(PROJECTS_ROOT),
     }
 
