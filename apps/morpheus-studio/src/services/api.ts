@@ -65,6 +65,9 @@ const bridgeBaseUrl = (() => {
 const preloadedImageUrls = new Set<string>();
 const preloadedVideoUrls = new Set<string>();
 const mediaUrlCache = new Map<string, { url: string; expiresAt: number }>();
+// Dedupe concurrent signed-URL requests for the same asset. A list of 20
+// projects all rendering at once should fire one signing fetch per asset, not 20.
+const mediaUrlInFlight = new Map<string, Promise<string>>();
 const MEDIA_URL_CACHE_TTL_MS = 55 * 60 * 1000;
 
 function projectIdFromEndpoint(endpoint: string): string | null {
@@ -97,29 +100,58 @@ function withAccessTokenQuery(url: string): string {
   }
 }
 
+// Dedupe concurrent rebind attempts per project, and back off briefly after a
+// failure so a down backend doesn't get hammered by every failing fetchApi.
+const rebindInFlight = new Map<string, Promise<boolean>>();
+const rebindCooldownUntil = new Map<string, number>();
+const REBIND_FAILURE_COOLDOWN_MS = 5000;
+
 async function rebindProjectRuntime(projectId: string): Promise<boolean> {
   if (!projectId || !apiAccessToken) {
     return false;
   }
-  try {
-    const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiAccessToken}`,
-      },
-    });
-    if (!response.ok) {
-      return false;
-    }
-    const payload = (await response.json()) as { apiBaseUrl?: string };
-    if (!payload.apiBaseUrl) {
-      return false;
-    }
-    configureBackendBase(payload.apiBaseUrl);
-    return true;
-  } catch {
+
+  const now = Date.now();
+  const cooldownUntil = rebindCooldownUntil.get(projectId) ?? 0;
+  if (cooldownUntil > now) {
     return false;
   }
+
+  const existing = rebindInFlight.get(projectId);
+  if (existing) {
+    return existing;
+  }
+
+  const attempt = (async (): Promise<boolean> => {
+    try {
+      const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiAccessToken}`,
+        },
+      });
+      if (!response.ok) {
+        rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
+        return false;
+      }
+      const payload = (await response.json()) as { apiBaseUrl?: string };
+      if (!payload.apiBaseUrl) {
+        rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
+        return false;
+      }
+      configureBackendBase(payload.apiBaseUrl);
+      rebindCooldownUntil.delete(projectId);
+      return true;
+    } catch {
+      rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
+      return false;
+    } finally {
+      rebindInFlight.delete(projectId);
+    }
+  })();
+
+  rebindInFlight.set(projectId, attempt);
+  return attempt;
 }
 
 function schedulePreload(task: () => void): void {
@@ -230,32 +262,49 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
     return cached.url;
   }
 
-  const response = await fetch(
-    `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?kind=${encodeURIComponent(parsed.kind)}&filename=${encodeURIComponent(parsed.filename)}`,
-    {
-      headers: {
-        Authorization: `Bearer ${apiAccessToken}`,
-      },
-    },
-  );
-  if (!response.ok) {
-    return withAccessTokenQuery(normalized);
+  const existing = mediaUrlInFlight.get(parsed.cacheKey);
+  if (existing) {
+    return existing;
   }
 
-  const payload = (await response.json()) as { signedUrl?: string; ttlSeconds?: number };
-  const signedUrl =
-    typeof payload.signedUrl === 'string' && payload.signedUrl
-      ? payload.signedUrl
-      : withAccessTokenQuery(normalized);
-  const ttlSeconds =
-    typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
-      ? payload.ttlSeconds
-      : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
-  mediaUrlCache.set(parsed.cacheKey, {
-    url: signedUrl,
-    expiresAt: now + ttlSeconds * 1000,
-  });
-  return signedUrl;
+  const fallback = withAccessTokenQuery(normalized);
+  const attempt = (async (): Promise<string> => {
+    try {
+      const response = await fetch(
+        `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?kind=${encodeURIComponent(parsed.kind)}&filename=${encodeURIComponent(parsed.filename)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${apiAccessToken}`,
+          },
+        },
+      );
+      if (!response.ok) {
+        return fallback;
+      }
+
+      const payload = (await response.json()) as { signedUrl?: string; ttlSeconds?: number };
+      const signedUrl =
+        typeof payload.signedUrl === 'string' && payload.signedUrl
+          ? payload.signedUrl
+          : fallback;
+      const ttlSeconds =
+        typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
+          ? payload.ttlSeconds
+          : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
+      mediaUrlCache.set(parsed.cacheKey, {
+        url: signedUrl,
+        expiresAt: Date.now() + ttlSeconds * 1000,
+      });
+      return signedUrl;
+    } catch {
+      return fallback;
+    } finally {
+      mediaUrlInFlight.delete(parsed.cacheKey);
+    }
+  })();
+
+  mediaUrlInFlight.set(parsed.cacheKey, attempt);
+  return attempt;
 }
 
 // ============================================================================
