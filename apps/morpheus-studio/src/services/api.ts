@@ -67,6 +67,61 @@ const preloadedVideoUrls = new Set<string>();
 const mediaUrlCache = new Map<string, { url: string; expiresAt: number }>();
 const MEDIA_URL_CACHE_TTL_MS = 55 * 60 * 1000;
 
+function projectIdFromEndpoint(endpoint: string): string | null {
+  const match = endpoint.match(/^\/api\/projects\/([^/]+)/);
+  return match?.[1] ? decodeURIComponent(match[1]) : null;
+}
+
+function shouldAttachAccessToken(parsed: URL): boolean {
+  const path = parsed.pathname;
+  return (
+    path.startsWith('/bridge/projects/') ||
+    /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
+    /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path)
+  );
+}
+
+function withAccessTokenQuery(url: string): string {
+  if (!apiAccessToken) {
+    return url;
+  }
+  try {
+    const parsed = new URL(url, apiBaseUrl);
+    if (!shouldAttachAccessToken(parsed) || parsed.searchParams.has('access_token')) {
+      return parsed.toString();
+    }
+    parsed.searchParams.set('access_token', apiAccessToken);
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+async function rebindProjectRuntime(projectId: string): Promise<boolean> {
+  if (!projectId || !apiAccessToken) {
+    return false;
+  }
+  try {
+    const response = await fetch(`${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(projectId)}/select`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiAccessToken}`,
+      },
+    });
+    if (!response.ok) {
+      return false;
+    }
+    const payload = (await response.json()) as { apiBaseUrl?: string };
+    if (!payload.apiBaseUrl) {
+      return false;
+    }
+    configureBackendBase(payload.apiBaseUrl);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function schedulePreload(task: () => void): void {
   if (typeof window === 'undefined') {
     return;
@@ -165,12 +220,12 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
   if (!normalized) {
     return undefined;
   }
-  if (/^(?:data:|blob:|https?:\/\/)/i.test(normalized)) {
+  if (/^(?:data:|blob:)/i.test(normalized)) {
     return normalized;
   }
   const parsed = parseProjectMediaSource(normalized);
   if (!parsed || !apiAccessToken || !parsed.filename) {
-    return normalized;
+    return withAccessTokenQuery(normalized);
   }
 
   const cached = mediaUrlCache.get(parsed.cacheKey);
@@ -188,11 +243,14 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
     },
   );
   if (!response.ok) {
-    return normalized;
+    return withAccessTokenQuery(normalized);
   }
 
   const payload = (await response.json()) as { signedUrl?: string; ttlSeconds?: number };
-  const signedUrl = typeof payload.signedUrl === 'string' && payload.signedUrl ? payload.signedUrl : normalized;
+  const signedUrl =
+    typeof payload.signedUrl === 'string' && payload.signedUrl
+      ? payload.signedUrl
+      : withAccessTokenQuery(normalized);
   const ttlSeconds =
     typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
       ? payload.ttlSeconds
@@ -210,7 +268,8 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
 
 async function fetchApi<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  allowRebind = true,
 ): Promise<T> {
   const url = `${apiBaseUrl}${endpoint}`;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
@@ -226,8 +285,17 @@ async function fetchApi<T>(
     ...options,
     headers,
   });
+  const projectId = projectIdFromEndpoint(endpoint);
 
   if (!response.ok) {
+    if (
+      allowRebind &&
+      projectId &&
+      [401, 404, 405, 409, 502, 503].includes(response.status) &&
+      await rebindProjectRuntime(projectId)
+    ) {
+      return fetchApi<T>(endpoint, options, false);
+    }
     const error = await response.json().catch(() => ({ message: 'Unknown error' }));
     throw new Error(error.message || `HTTP ${response.status}`);
   }
@@ -238,6 +306,9 @@ async function fetchApi<T>(
 
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('text/html')) {
+    if (allowRebind && projectId && await rebindProjectRuntime(projectId)) {
+      return fetchApi<T>(endpoint, options, false);
+    }
     throw new Error(`API returned HTML instead of JSON for ${endpoint}. Backend routing is not configured for the active project.`);
   }
   if (contentType.includes('application/json')) {
@@ -274,12 +345,12 @@ function normalizeAssetUrl(url: string | null | undefined): string | undefined {
     return undefined;
   }
   if (/^(?:https?:)?\/\//i.test(url) || url.startsWith('data:') || url.startsWith('blob:')) {
-    return url;
+    return withAccessTokenQuery(url);
   }
   if (url.startsWith('/')) {
-    return `${apiBaseUrl}${url}`;
+    return withAccessTokenQuery(`${apiBaseUrl}${url}`);
   }
-  return url;
+  return withAccessTokenQuery(url);
 }
 
 function buildThumbnailUrl(
@@ -938,11 +1009,22 @@ export class WebSocketService {
   connect(projectId: string): void {
     this.projectId = projectId;
     this.reconnectAttempts = 0;
-    this.doConnect();
+    void this.doConnect();
   }
 
-  private doConnect(): void {
+  private async doConnect(): Promise<void> {
     if (!this.projectId) return;
+
+    if (apiAccessToken) {
+      try {
+        const currentPath = new URL(wsBaseUrl, window.location.origin).pathname;
+        if (!currentPath.startsWith(`/runtime/${this.projectId}/ws`)) {
+          await rebindProjectRuntime(this.projectId);
+        }
+      } catch {
+        await rebindProjectRuntime(this.projectId);
+      }
+    }
 
     const url = new URL(`${wsBaseUrl}/projects/${this.projectId}`);
     if (apiAccessToken) {
@@ -1001,7 +1083,9 @@ export class WebSocketService {
 
     console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
 
-    setTimeout(() => this.doConnect(), delay);
+    setTimeout(() => {
+      void this.doConnect();
+    }, delay);
   }
 
   disconnect(): void {

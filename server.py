@@ -2917,6 +2917,10 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
         mark_project_file_change(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR), source="ui_concept_update")
         await _sync_project_asset_if_needed(PROJECT_DIR, pitch_path.relative_to(PROJECT_DIR))
 
+    persistence = get_supabase_persistence(http_client)
+    if persistence is not None:
+        await persistence.ensure_project(PROJECT_DIR, include_graph_snapshot=True)
+
     await _ensure_pipeline_catchup(project_id)
     return _workspace_snapshot(project_id)["creativeConcept"]
 
