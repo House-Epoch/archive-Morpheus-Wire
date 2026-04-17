@@ -6,6 +6,8 @@ import json
 import logging
 import mimetypes
 import os
+import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,6 +28,8 @@ SCREENWIRE_PIPELINE_JOBS_TABLE = "screenwire_pipeline_jobs"
 SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
 SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
+DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
+_GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
 
 
 def _utc_now() -> str:
@@ -62,6 +66,15 @@ def _preview_text(value: Any, *, limit: int = 800) -> str:
     if len(text) <= limit:
         return text
     return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+
+
+def prefer_remote_graph_source() -> bool:
+    mode = str(os.getenv("SCREENWIRE_GRAPH_SOURCE") or "auto").strip().lower()
+    if mode in {"local", "filesystem"}:
+        return False
+    if mode in {"remote", "supabase", "sql"}:
+        return True
+    return SupabaseSettings.from_env() is not None and not str(os.getenv("PROJECT_DIR") or "").strip()
 
 
 def _request_debug_fields(kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -158,6 +171,26 @@ def project_metadata_from_dir(project_dir: Path) -> dict[str, Any]:
             "sourceFiles": onboarding.get("sourceFiles") or [],
         },
     }
+
+
+def stable_project_slug(base_slug: str, project_id: str) -> str:
+    def _slugify(value: str) -> str:
+        normalized = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower())
+        normalized = re.sub(r"-+", "-", normalized).strip("-")
+        return normalized or "project"
+
+    base = _slugify(base_slug)
+    scoped = _slugify(project_id)
+    if base == scoped or base.endswith(f"-{scoped}"):
+        return base
+    if scoped.startswith(f"{base}-"):
+        return scoped
+    return f"{base}-{scoped}"
+
+
+def is_screenwire_project_slug_conflict(exc: BaseException) -> bool:
+    text = str(exc)
+    return "screenwire_projects_slug_key" in text or ('Key (slug)=' in text and "screenwire_projects" in text)
 
 
 @dataclass(slots=True)
@@ -288,7 +321,28 @@ class SupabasePersistence:
 
     async def ensure_project(self, project_dir: Path, *, include_graph_snapshot: bool = False) -> dict[str, Any]:
         payload = project_metadata_from_dir(project_dir)
-        rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
+        existing = await self.fetch_project(payload["id"])
+        existing_slug = str((existing or {}).get("slug") or "").strip()
+        if existing_slug:
+            payload["slug"] = existing_slug
+        try:
+            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
+        except RuntimeError as exc:
+            if not is_screenwire_project_slug_conflict(exc):
+                raise
+            fallback_slug = stable_project_slug(str(payload.get("slug") or project_dir.name), project_dir.name)
+            if fallback_slug == str(payload.get("slug") or ""):
+                raise
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "ensure_project_slug_conflict_retry",
+                project_id=project_dir.name,
+                original_slug=payload.get("slug"),
+                fallback_slug=fallback_slug,
+            )
+            payload["slug"] = fallback_slug
+            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
         if include_graph_snapshot and (project_dir / "graph" / "narrative_graph.json").exists():
             await self.upsert_graph_snapshot(project_dir, reason="project_ensure")
         manifest = _read_json(project_dir / "project_manifest.json", {})
@@ -303,6 +357,23 @@ class SupabasePersistence:
         rows = await self.select_rows(
             SCREENWIRE_PROJECTS_TABLE,
             filters={"id": f"eq.{project_id}", "limit": "1"},
+        )
+        return rows[0] if rows else None
+
+    async def fetch_graph_snapshot(
+        self,
+        project_id: str,
+        *,
+        snapshot_kind: str = "current",
+    ) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+            filters={
+                "project_id": f"eq.{project_id}",
+                "snapshot_kind": f"eq.{snapshot_kind}",
+                "limit": "1",
+            },
+            columns="project_id,snapshot_kind,graph,graph_checksum,metadata,updated_at",
         )
         return rows[0] if rows else None
 
@@ -640,6 +711,89 @@ def get_supabase_persistence(http_client: httpx.AsyncClient | None = None) -> Su
     if http_client is not None and _PERSISTENCE.client is not http_client:
         _PERSISTENCE = SupabasePersistence(settings, http_client=http_client)
     return _PERSISTENCE
+
+
+def fetch_graph_snapshot_sync(
+    project_id: str,
+    *,
+    snapshot_kind: str = "current",
+) -> dict[str, Any] | None:
+    settings = SupabaseSettings.from_env()
+    if settings is None:
+        return None
+    headers = {
+        "apikey": settings.service_role_key,
+        "Authorization": f"Bearer {settings.service_role_key}",
+    }
+    params = {
+        "project_id": f"eq.{project_id}",
+        "snapshot_kind": f"eq.{snapshot_kind}",
+        "select": "project_id,snapshot_kind,graph,graph_checksum,metadata,updated_at",
+        "limit": "1",
+    }
+    with httpx.Client(timeout=30.0) as client:
+        response = client.get(
+            f"{settings.url}/rest/v1/{SCREENWIRE_GRAPH_SNAPSHOTS_TABLE}",
+            params=params,
+            headers=headers,
+        )
+        response.raise_for_status()
+        rows = response.json()
+    return rows[0] if isinstance(rows, list) and rows else None
+
+
+def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> bool:
+    if not prefer_remote_graph_source():
+        return False
+
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    cache_key = str(project_dir.resolve())
+    cache_entry = _GRAPH_SYNC_CACHE.get(cache_key) or {}
+    if (
+        not force
+        and graph_path.exists()
+        and cache_entry
+        and (time.monotonic() - float(cache_entry.get("fetched_at") or 0.0)) < DEFAULT_GRAPH_SYNC_TTL_SECONDS
+    ):
+        return False
+
+    try:
+        snapshot = fetch_graph_snapshot_sync(project_dir.name)
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "supabase_graph_snapshot_sync_failed",
+            exc,
+            project_id=project_dir.name,
+        )
+        return False
+
+    if not snapshot:
+        return False
+
+    graph_payload = snapshot.get("graph")
+    if not isinstance(graph_payload, dict):
+        return False
+
+    raw = json.dumps(graph_payload, indent=2) + "\n"
+    checksum = str(snapshot.get("graph_checksum") or hashlib.sha256(raw.encode("utf-8")).hexdigest())
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    if graph_path.exists():
+        existing_raw = graph_path.read_text(encoding="utf-8")
+        existing_checksum = hashlib.sha256(existing_raw.encode("utf-8")).hexdigest()
+        if existing_checksum == checksum:
+            _GRAPH_SYNC_CACHE[cache_key] = {
+                "checksum": checksum,
+                "fetched_at": time.monotonic(),
+            }
+            return False
+
+    graph_path.write_text(raw, encoding="utf-8")
+    _GRAPH_SYNC_CACHE[cache_key] = {
+        "checksum": checksum,
+        "fetched_at": time.monotonic(),
+    }
+    return True
 
 
 def schedule_graph_persistence(

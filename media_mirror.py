@@ -53,6 +53,10 @@ _KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
 # YAML) stays local because the browser never fetches it as media.
 _MIRRORABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
 
+_CANONICAL_REL_PATH_BY_KIND: dict[str, str] = {
+    "covers": "reports/project_cover.png",
+}
+
 
 class MediaMirrorUnavailable(RuntimeError):
     """Raised when Supabase Storage is not configured or reachable."""
@@ -83,6 +87,49 @@ def object_path(owner_user_id: str, project_id: str, kind: str, filename: str) -
         raise ValueError("owner_user_id, project_id, kind, and filename are required")
     safe_filename = Path(filename).name  # strip any directory traversal
     return f"{owner_user_id}/{project_id}/{kind}/{safe_filename}"
+
+
+def canonical_relative_media_path(kind: str, filename: str) -> str | None:
+    """Resolve a signed-url media request to its canonical on-disk relative path.
+
+    The browser signs by logical kind + basename, while the project tree stores
+    assets under deeper canonical directories such as `cast/composites/` and
+    `locations/primary/`. This mapping lets the gateway backfill a missing
+    Storage object from the local project copy on demand.
+    """
+    kind_norm = str(kind or "").strip().lower()
+    safe_filename = Path(filename).name
+    if not safe_filename:
+        return None
+    if kind_norm in _CANONICAL_REL_PATH_BY_KIND:
+        return _CANONICAL_REL_PATH_BY_KIND[kind_norm]
+    if kind_norm == "cast":
+        return f"cast/composites/{safe_filename}"
+    if kind_norm == "locations":
+        return f"locations/primary/{safe_filename}"
+    if kind_norm == "props":
+        return f"props/generated/{safe_filename}"
+    if kind_norm == "frames":
+        return f"frames/composed/{safe_filename}"
+    if kind_norm == "clips":
+        return f"video/clips/{safe_filename}"
+    if kind_norm == "exports":
+        return f"video/export/{safe_filename}"
+    return None
+
+
+def local_media_path(project_dir: Path, kind: str, filename: str) -> Path | None:
+    """Return the canonical local file path for a signed-url request."""
+    relative = canonical_relative_media_path(kind, filename)
+    if not relative:
+        return None
+    base_dir = project_dir.resolve()
+    target = (base_dir / relative).resolve()
+    try:
+        target.relative_to(base_dir)
+    except ValueError:
+        return None
+    return target
 
 
 async def upload_media_file(
@@ -140,30 +187,100 @@ async def upload_media_file(
     }
 
 
+# Supabase Storage's image transformation gateway lives under
+# /storage/v1/render/image/sign/{bucket}/{path} and accepts width/height/
+# resize/quality/format query strings. We use it for thumbnails so the browser
+# pulls a resized JPEG over the CDN instead of the full-res original. Anything
+# the gateway doesn't understand as an image (mp4, webm, mov, gif on some
+# tiers) just falls through to the regular signed URL path.
+_TRANSFORMABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+_TRANSFORM_RESIZE_MODES = {"cover", "contain", "fill"}
+
+
+def _supports_image_transform(object_key: str) -> bool:
+    suffix = Path(object_key).suffix.lower()
+    return suffix in _TRANSFORMABLE_SUFFIXES
+
+
+def _build_transform_payload(
+    *,
+    width: int | None,
+    height: int | None,
+    resize: str | None,
+    quality: int | None,
+    output_format: str | None,
+) -> dict[str, Any]:
+    """Match Supabase's /render/image/sign request schema."""
+    transform: dict[str, Any] = {}
+    if isinstance(width, int) and width > 0:
+        transform["width"] = max(16, min(width, 2048))
+    if isinstance(height, int) and height > 0:
+        transform["height"] = max(16, min(height, 2048))
+    if isinstance(resize, str) and resize.lower() in _TRANSFORM_RESIZE_MODES:
+        transform["resize"] = resize.lower()
+    if isinstance(quality, int) and 1 <= quality <= 100:
+        transform["quality"] = quality
+    if isinstance(output_format, str) and output_format.lower() in {"jpeg", "png", "webp"}:
+        transform["format"] = output_format.lower()
+    return transform
+
+
 async def create_signed_url(
     object_key: str,
     *,
     ttl_seconds: int = DEFAULT_SIGNED_URL_TTL_SECONDS,
+    width: int | None = None,
+    height: int | None = None,
+    resize: str | None = None,
+    quality: int | None = None,
+    output_format: str | None = None,
 ) -> dict[str, Any]:
     """Issue a time-limited CDN URL for a stored object.
 
-    The resulting URL can be handed to <img src=...> or <video src=...>
-    directly; Supabase Storage honors HTTP range requests for video playback.
+    When width/height are provided we sign against Supabase Storage's image
+    transformation endpoint so the browser receives a resized image directly
+    from the Supabase CDN. The resulting URL can be handed to <img src=...> or
+    <video src=...> directly; Supabase Storage honors HTTP range requests for
+    video playback.
     """
     if not is_available():
         raise MediaMirrorUnavailable("Supabase Storage is not configured.")
-    url = f"{SUPABASE_URL}/storage/v1/object/sign/{USER_MEDIA_BUCKET}/{object_key}"
+
+    transform = _build_transform_payload(
+        width=width,
+        height=height,
+        resize=resize,
+        quality=quality,
+        output_format=output_format,
+    )
+    use_transform = bool(transform) and _supports_image_transform(object_key)
+
+    if use_transform:
+        url = f"{SUPABASE_URL}/storage/v1/render/image/sign/{USER_MEDIA_BUCKET}/{object_key}"
+        body: dict[str, Any] = {"expiresIn": int(ttl_seconds), "transform": transform}
+    else:
+        url = f"{SUPABASE_URL}/storage/v1/object/sign/{USER_MEDIA_BUCKET}/{object_key}"
+        body = {"expiresIn": int(ttl_seconds)}
+
     headers = {
         "apikey": SUPABASE_SERVICE_ROLE_KEY,
         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
         "Content-Type": "application/json",
     }
     async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(
-            url,
-            headers=headers,
-            json={"expiresIn": int(ttl_seconds)},
-        )
+        response = await client.post(url, headers=headers, json=body)
+
+    if use_transform and response.status_code >= 400:
+        # Image transforms are an opt-in Supabase feature; if the project
+        # hasn't enabled it the endpoint 400s. Fall back to a plain signed URL
+        # so the browser still gets *something* renderable instead of a 502.
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(
+                f"{SUPABASE_URL}/storage/v1/object/sign/{USER_MEDIA_BUCKET}/{object_key}",
+                headers=headers,
+                json={"expiresIn": int(ttl_seconds)},
+            )
+
     if response.status_code >= 400:
         raise httpx.HTTPStatusError(
             f"Storage sign failed for {object_key}: HTTP {response.status_code} {response.text[:200]}",
@@ -185,6 +302,7 @@ async def create_signed_url(
         "objectKey": object_key,
         "bucket": USER_MEDIA_BUCKET,
         "ttlSeconds": int(ttl_seconds),
+        "transform": transform if use_transform else None,
     }
 
 

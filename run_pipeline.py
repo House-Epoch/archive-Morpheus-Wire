@@ -5429,14 +5429,25 @@ def main() -> None:
             # Full or resumed pipeline — run from start_phase through end_phase
             for phase_num in range(start_phase, end_phase + 1):
                 export_path = _run_phase(phase_num)
-    except Exception:
+    except Exception as exc:
         pipeline_failed = True
+        # Emit a structured pipeline_failed event with the exception class +
+        # message so Railway log aggregation can classify failures without
+        # parsing free-text stack traces. The traceback still goes to stderr
+        # via Python's default handler so we keep both views.
         emit_event(
             PROJECT_DIR,
             event="pipeline_failed",
             level="ERROR",
             run_id=PIPELINE_RUN_ID,
             phase=os.environ.get(PHASE_ENV, ""),
+            details={
+                "error_type": type(exc).__name__,
+                "error": str(exc)[:1000],
+                "start_phase": start_phase,
+                "end_phase": end_phase,
+                "only_phase": only_phase,
+            },
         )
         raise
 
@@ -5455,4 +5466,42 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        # Re-raise so the exit code propagates back to the worker subprocess.
+        raise
+    except KeyboardInterrupt:
+        try:
+            emit_event(
+                PROJECT_DIR,
+                event="pipeline_interrupted",
+                level="WARNING",
+                run_id=PIPELINE_RUN_ID,
+                phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
+            )
+        except Exception:
+            pass
+        sys.exit(130)
+    except Exception as exc:
+        # Last-resort guard: any exception escaping main() (init failure,
+        # missing env, unexpected error before the inner try) gets logged as
+        # a structured event so Railway "filter by event=pipeline_crashed"
+        # surfaces it. Without this, container exit looks like a plain Python
+        # traceback and operators can't distinguish boot failures from
+        # mid-phase crashes.
+        try:
+            emit_event(
+                PROJECT_DIR,
+                event="pipeline_crashed",
+                level="ERROR",
+                run_id=PIPELINE_RUN_ID,
+                phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
+                details={
+                    "error_type": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                },
+            )
+        except Exception:
+            pass
+        raise

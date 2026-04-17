@@ -243,7 +243,31 @@ function parseProjectMediaSource(url: string): { projectId: string; kind: Resolv
   }
 }
 
-async function resolveProjectMediaUrl(url: string | null | undefined): Promise<string | undefined> {
+export interface MediaTransformOptions {
+  width?: number;
+  height?: number;
+  resize?: 'cover' | 'contain' | 'fill';
+  quality?: number;
+  format?: 'jpeg' | 'png' | 'webp';
+}
+
+function transformCacheSuffix(transform?: MediaTransformOptions): string {
+  if (!transform) {
+    return '';
+  }
+  const parts: string[] = [];
+  if (transform.width) parts.push(`w${Math.round(transform.width)}`);
+  if (transform.height) parts.push(`h${Math.round(transform.height)}`);
+  if (transform.resize) parts.push(`r${transform.resize}`);
+  if (transform.quality) parts.push(`q${Math.round(transform.quality)}`);
+  if (transform.format) parts.push(`f${transform.format}`);
+  return parts.length ? `::${parts.join('-')}` : '';
+}
+
+async function resolveProjectMediaUrl(
+  url: string | null | undefined,
+  transform?: MediaTransformOptions,
+): Promise<string | undefined> {
   const normalized = normalizeAssetUrl(url);
   if (!normalized) {
     return undefined;
@@ -256,22 +280,36 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
     return withAccessTokenQuery(normalized);
   }
 
-  const cached = mediaUrlCache.get(parsed.cacheKey);
+  // Transform variants need their own cache slot so a 64x64 cast strip request
+  // doesn't poison a full-resolution detail-pane URL or vice versa.
+  const cacheKey = `${parsed.cacheKey}${transformCacheSuffix(transform)}`;
+
+  const cached = mediaUrlCache.get(cacheKey);
   const now = Date.now();
   if (cached && cached.expiresAt > now) {
     return cached.url;
   }
 
-  const existing = mediaUrlInFlight.get(parsed.cacheKey);
+  const existing = mediaUrlInFlight.get(cacheKey);
   if (existing) {
     return existing;
   }
+
+  const params = new URLSearchParams({
+    kind: parsed.kind,
+    filename: parsed.filename,
+  });
+  if (transform?.width) params.set('width', String(Math.round(transform.width)));
+  if (transform?.height) params.set('height', String(Math.round(transform.height)));
+  if (transform?.resize) params.set('resize', transform.resize);
+  if (transform?.quality) params.set('quality', String(Math.round(transform.quality)));
+  if (transform?.format) params.set('format', transform.format);
 
   const fallback = withAccessTokenQuery(normalized);
   const attempt = (async (): Promise<string> => {
     try {
       const response = await fetch(
-        `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?kind=${encodeURIComponent(parsed.kind)}&filename=${encodeURIComponent(parsed.filename)}`,
+        `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?${params.toString()}`,
         {
           headers: {
             Authorization: `Bearer ${apiAccessToken}`,
@@ -291,7 +329,7 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
         typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
           ? payload.ttlSeconds
           : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
-      mediaUrlCache.set(parsed.cacheKey, {
+      mediaUrlCache.set(cacheKey, {
         url: signedUrl,
         expiresAt: Date.now() + ttlSeconds * 1000,
       });
@@ -299,13 +337,31 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
     } catch {
       return fallback;
     } finally {
-      mediaUrlInFlight.delete(parsed.cacheKey);
+      mediaUrlInFlight.delete(cacheKey);
     }
   })();
 
-  mediaUrlInFlight.set(parsed.cacheKey, attempt);
+  mediaUrlInFlight.set(cacheKey, attempt);
   return attempt;
 }
+
+// Default transform sizes used across the UI. Centralising them here means the
+// API layer decides bandwidth/quality tradeoffs instead of every component
+// guessing. THUMBNAIL=cast strip / frame strip / left-rail card; PREVIEW=
+// detail panel preview; FULL=hero / fullscreen.
+export const MEDIA_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
+  width: 320,
+  height: 320,
+  resize: 'cover',
+  quality: 70,
+  format: 'webp',
+};
+export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
+  width: 960,
+  resize: 'contain',
+  quality: 80,
+  format: 'webp',
+};
 
 // ============================================================================
 // HTTP Client
@@ -576,35 +632,54 @@ function normalizeAgentMessage(message: AgentMessage): AgentMessage {
 async function normalizeProjectAsync(project: Project): Promise<Project> {
   return {
     ...normalizeProject(project),
-    coverImageUrl: await resolveProjectMediaUrl(project.coverImageUrl),
+    // Cover art is rendered both as a card thumbnail (project list) and as
+    // a hero image (project workspace). Prefer the preview transform —
+    // small-enough for cards, sharp-enough for the hero — so the same URL
+    // services both views without a round trip.
+    coverImageUrl: await resolveProjectMediaUrl(project.coverImageUrl, MEDIA_PREVIEW_TRANSFORM),
   };
 }
 
 async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   const normalized = normalizeEntity(entity);
+  const [imageUrl, thumbnailUrl] = await Promise.all([
+    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_PREVIEW_TRANSFORM),
+    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_THUMBNAIL_TRANSFORM),
+  ]);
   return {
     ...normalized,
-    imageUrl: await resolveProjectMediaUrl(normalized.imageUrl),
-    thumbnailUrl: await resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl),
+    imageUrl,
+    thumbnailUrl,
   };
 }
 
 async function normalizeStoryboardFrameAsync(frame: StoryboardFrame): Promise<StoryboardFrame> {
   const normalized = normalizeStoryboardFrame(frame);
+  const [imageUrl, thumbnailUrl] = await Promise.all([
+    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_PREVIEW_TRANSFORM),
+    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_THUMBNAIL_TRANSFORM),
+  ]);
   return {
     ...normalized,
-    imageUrl: await resolveProjectMediaUrl(normalized.imageUrl),
-    thumbnailUrl: await resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl),
+    imageUrl,
+    thumbnailUrl,
   };
 }
 
 async function normalizeTimelineFrameAsync(frame: TimelineFrame): Promise<TimelineFrame> {
   const normalized = normalizeTimelineFrame(frame);
+  const [imageUrl, thumbnailUrl, videoUrl] = await Promise.all([
+    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_PREVIEW_TRANSFORM),
+    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_THUMBNAIL_TRANSFORM),
+    // Videos can't be transformed, so leave them un-transformed; the helper
+    // skips the transform branch automatically for non-image suffixes.
+    resolveProjectMediaUrl(normalized.videoUrl),
+  ]);
   return {
     ...normalized,
-    imageUrl: await resolveProjectMediaUrl(normalized.imageUrl),
-    thumbnailUrl: await resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl),
-    videoUrl: await resolveProjectMediaUrl(normalized.videoUrl),
+    imageUrl,
+    thumbnailUrl,
+    videoUrl,
   };
 }
 

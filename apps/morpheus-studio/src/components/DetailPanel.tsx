@@ -229,6 +229,8 @@ export function DetailPanel() {
     : -1;
 
   useEffect(() => {
+    // First-paint warm-up: cover the visible tile in each tab so the user can
+    // switch from cast -> locations -> props without a thumbnail flash.
     preloadMediaWindow([
       ...cast.slice(0, ENTITY_PAGE_SIZES.cast).map((entity) => ({
         imageUrl: entity.thumbnailUrl || entity.imageUrl,
@@ -244,6 +246,58 @@ export function DetailPanel() {
       })),
     ]);
   }, [cast, locations, props, storyboardFrames]);
+
+  // Cross-tab background warm-up: once the active tab has rendered, schedule
+  // an idle pass that covers the OTHER tabs' content (deeper pages, frames,
+  // first video poster). The signed-URL cache + the in-flight dedup in api.ts
+  // means subsequent tab switches reuse the warmed entries instead of paying
+  // for a fresh signed-URL round trip.
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const win = window as Window & {
+      requestIdleCallback?: (callback: IdleRequestCallback) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    let idleHandle: number | null = null;
+    let timeoutHandle: number | null = null;
+    const run = () => {
+      const fullWindow = [
+        ...cast.slice(0, ENTITY_PAGE_SIZES.cast * 3).map((entity) => ({
+          imageUrl: entity.thumbnailUrl || entity.imageUrl,
+        })),
+        ...locations.slice(0, ENTITY_PAGE_SIZES.locations * 3).map((entity) => ({
+          imageUrl: entity.thumbnailUrl || entity.imageUrl,
+        })),
+        ...props.slice(0, ENTITY_PAGE_SIZES.props * 3).map((entity) => ({
+          imageUrl: entity.thumbnailUrl || entity.imageUrl,
+        })),
+        ...storyboardFrames.slice(0, STORYBOARD_PAGE_SIZE * 2).map((frame) => ({
+          imageUrl: frame.thumbnailUrl || frame.imageUrl,
+        })),
+        ...timelineFrames.slice(0, 12).map((frame) => ({
+          imageUrl: frame.thumbnailUrl || frame.imageUrl,
+          posterUrl: frame.thumbnailUrl || frame.imageUrl,
+          videoUrl: frame.videoUrl,
+        })),
+      ];
+      preloadMediaWindow(fullWindow);
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      idleHandle = win.requestIdleCallback(() => run(), { timeout: 2500 });
+    } else {
+      timeoutHandle = window.setTimeout(run, 1200);
+    }
+    return () => {
+      if (idleHandle !== null && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleHandle);
+      }
+      if (timeoutHandle !== null) {
+        window.clearTimeout(timeoutHandle);
+      }
+    };
+  }, [activeTab, cast, locations, props, storyboardFrames, timelineFrames]);
 
   useEffect(() => {
     setIsVideoPreviewPlaying(false);

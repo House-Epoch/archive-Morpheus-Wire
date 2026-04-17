@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-import xai_sdk
 from tenacity import (
     RetryError,
     retry,
@@ -264,7 +263,6 @@ class BaseHandler(ABC):
         self.xai_key = xai_key or os.getenv("XAI_API_KEY", "")
         self._client = http_client
         self._owns_client = http_client is None
-        self._xai_sdk_client: xai_sdk.AsyncClient | None = None
 
     # ── Lifecycle ──────────────────────────────────────────────
 
@@ -278,21 +276,11 @@ class BaseHandler(ABC):
             self._owns_client = True
         return self._client
 
-    @property
-    def xai_sdk_client(self) -> xai_sdk.AsyncClient:
-        """Lazy async xAI SDK client for image rescue."""
-        if self._xai_sdk_client is None:
-            self._xai_sdk_client = xai_sdk.AsyncClient(api_key=self.xai_key)
-        return self._xai_sdk_client
-
     async def close(self) -> None:
         """Close the HTTP client if we own it."""
         if self._owns_client and self._client is not None:
             await self._client.aclose()
             self._client = None
-        if self._xai_sdk_client is not None:
-            await self._xai_sdk_client.close()
-            self._xai_sdk_client = None
 
     async def __aenter__(self) -> "BaseHandler":
         return self
@@ -723,20 +711,22 @@ class BaseHandler(ABC):
                 image_uri = (await self.upload_many([rescue_sheet]))[0]
                 aspect_ratio = pred_input.get("aspect_ratio") or None
                 resolution = self._xai_resolution_for_resolution(pred_input.get("resolution"))
-                response = await self.xai_sdk_client.image.sample(
-                    prompt=pred_input.get("prompt", ""),
-                    model=XAI_IMAGE_RESCUE_MODEL,
-                    image_url=image_uri,
-                    image_format="base64",
-                    aspect_ratio=aspect_ratio,
-                    resolution=resolution,
+                response = await self._xai_image_request(
+                    endpoint="/images/edits",
+                    payload={
+                        "model": XAI_IMAGE_RESCUE_MODEL,
+                        "prompt": pred_input.get("prompt", ""),
+                        "image": {
+                            "url": image_uri,
+                        },
+                        "response_format": "b64_json",
+                        "output_format": pred_input.get("output_format", "png"),
+                        "n": 1,
+                        "aspect_ratio": aspect_ratio,
+                        "resolution": resolution,
+                    },
+                    extra_headers=extra_headers,
                 )
-                output_path.parent.mkdir(parents=True, exist_ok=True)
-                output_path.write_bytes(await response.image)
-                return {
-                    "status": "succeeded",
-                    "local_output_path": str(output_path),
-                }, XAI_IMAGE_RESCUE_MODEL
             else:
                 response = await self._xai_image_request(
                     endpoint="/images/generations",

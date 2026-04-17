@@ -11,9 +11,10 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+import httpx
 from dotenv import load_dotenv
 
-from runtime_logging import configure_logging, log_event
+from runtime_logging import configure_logging, log_event, log_exception
 
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 if str(APP_DIR) not in sys.path:
@@ -212,6 +213,52 @@ async def _stream_subprocess_output(
         )
 
 
+_SIDECAR_READY_EVENT = "worker_sidecar_ready"
+_SIDECAR_UNREACHABLE_EVENT = "worker_sidecar_unreachable"
+
+
+async def _wait_for_internal_sidecar(
+    server_url: str,
+    *,
+    attempts: int = 40,
+    delay_seconds: float = 1.0,
+) -> bool:
+    """Block until server.py's /health endpoint responds.
+
+    run_pipeline.py fans out to skills that POST to SW_SERVER_URL/internal/*.
+    If we enter the pipeline before the sidecar is bound the first skill gets
+    ConnectionRefused and the job fails on every asset, leaving Railway logs
+    full of red herrings. Poll briefly so the usual case (sidecar ready within
+    2-3s of container start) proceeds silently, but surface a structured event
+    when it really is down so the ops view makes the cause obvious.
+    """
+    url = server_url.rstrip("/") + "/health"
+    async with httpx.AsyncClient(timeout=2.0) as client:
+        for attempt in range(1, attempts + 1):
+            try:
+                response = await client.get(url)
+                if response.is_success:
+                    log_event(
+                        LOGGER,
+                        logging.INFO,
+                        _SIDECAR_READY_EVENT,
+                        sidecar_url=server_url,
+                        attempt=attempt,
+                    )
+                    return True
+            except Exception as exc:
+                if attempt == attempts:
+                    log_exception(
+                        LOGGER,
+                        _SIDECAR_UNREACHABLE_EVENT,
+                        exc,
+                        sidecar_url=server_url,
+                        attempts=attempts,
+                    )
+            await asyncio.sleep(delay_seconds)
+    return False
+
+
 async def run_claimed_job(job: dict) -> None:
     persistence = get_supabase_persistence()
     if persistence is None:
@@ -240,9 +287,59 @@ async def run_claimed_job(job: dict) -> None:
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
+    # The pipeline subprocess (run_pipeline.py) and the skills it spawns
+    # (skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
+    # POST to SW_SERVER_URL/internal/generate-*. In the worker container that
+    # URL must point at the server.py sidecar that bin/start-service.sh launched
+    # on SW_PORT, otherwise every Replicate call fails with connection refused
+    # and the job ends with "asset_generation_failed" for every entity.
+    sidecar_port = str(os.environ.get("SW_PORT") or "8000").strip() or "8000"
+    env.setdefault("SW_PORT", sidecar_port)
+    env.setdefault("SW_SERVER_URL", f"http://127.0.0.1:{sidecar_port}")
+    # Let the pipeline know the owner so media_mirror keys match the bucket RLS.
+    try:
+        owner_candidate = project_dir.resolve().parent
+        if owner_candidate != PROJECTS_DIR.resolve():
+            env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_candidate.name)
+    except Exception:
+        pass
+    env.setdefault("PROJECT_DIR", str(project_dir))
+
+    sidecar_url = env["SW_SERVER_URL"]
+    if not await _wait_for_internal_sidecar(sidecar_url):
+        # Fail fast with a crisp status rather than letting every asset fail
+        # with ConnectionRefused over a long pipeline run.
+        persistence_client = get_supabase_persistence()
+        if persistence_client is not None:
+            await persistence_client.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="error",
+                progress=100,
+                message=(
+                    "Replicate bridge unavailable: server.py sidecar did not respond on "
+                    f"{sidecar_url}. Check worker container logs for 'worker_sidecar_spawn'."
+                ),
+                active_phase=target_phase,
+                target_phase=target_phase,
+                worker_name=WORKER_NAME,
+            )
+        raise RuntimeError(
+            f"server.py sidecar unreachable at {sidecar_url}; cannot spawn pipeline."
+        )
 
     command = _build_pipeline_command(project_id, target_phase)
-    log_event(LOGGER, logging.INFO, "worker_pipeline_spawn", project_id=project_id, job_key=job_key, command=command)
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_pipeline_spawn",
+        project_id=project_id,
+        job_key=job_key,
+        command=command,
+        sidecar_url=sidecar_url,
+        replicate_configured=bool(str(env.get("REPLICATE_API_TOKEN") or "").strip()),
+        xai_configured=bool(str(env.get("XAI_API_KEY") or "").strip()),
+    )
     proc = await asyncio.create_subprocess_exec(
         *command,
         cwd=str(APP_DIR),
@@ -353,7 +450,33 @@ async def main() -> None:
     load_dotenv(APP_DIR / ".env")
     persistence = get_supabase_persistence()
     if persistence is None:
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_start_misconfigured",
+            reason="supabase_env_missing",
+            message="SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set on the worker service.",
+        )
         raise SystemExit("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.")
+
+    replicate_token = str(os.getenv("REPLICATE_API_TOKEN") or "").strip()
+    xai_key = str(os.getenv("XAI_API_KEY") or "").strip()
+    if not replicate_token or not xai_key:
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_start_misconfigured",
+            reason="generation_credentials_missing",
+            replicate_configured=bool(replicate_token),
+            xai_configured=bool(xai_key),
+            message=(
+                "REPLICATE_API_TOKEN and XAI_API_KEY are required on the worker service "
+                "so the pipeline can reach Replicate and xAI. Set both in Railway before "
+                "claiming jobs."
+            ),
+        )
+        # Don't exit — let the health endpoint stay up so operators can see the
+        # misconfiguration from the Railway dashboard. But refuse to claim jobs.
 
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
     health_server = await _start_worker_health_server()
@@ -366,12 +489,16 @@ async def main() -> None:
         poll_interval_seconds=POLL_INTERVAL_SECONDS,
         health_enabled=health_server is not None,
         health_port=_worker_health_port() if health_server is not None else None,
-        replicate_configured=bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
-        xai_configured=bool(str(os.getenv("XAI_API_KEY") or "").strip()),
+        replicate_configured=bool(replicate_token),
+        xai_configured=bool(xai_key),
+        sidecar_url=str(os.getenv("SW_SERVER_URL") or f"http://127.0.0.1:{os.getenv('SW_PORT', '8000')}"),
     )
 
     try:
         while True:
+            if not replicate_token or not xai_key:
+                await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
+                continue
             job = await persistence.claim_pipeline_job(WORKER_NAME)
             if not job:
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)

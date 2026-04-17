@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from supabase_persistence import schedule_graph_persistence
+from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
 
 
 def load_json(path: Path, fallback: Any) -> Any:
@@ -55,6 +55,7 @@ def graph_path(project_dir: Path) -> Path:
 
 
 def load_graph(project_dir: Path) -> dict[str, Any]:
+    sync_graph_snapshot_to_local(project_dir)
     return load_json(graph_path(project_dir), {})
 
 
@@ -108,6 +109,7 @@ def patch_graph_node(
     from graph.runtime_state import save_graph_projection
     from graph.store import GraphStore
 
+    sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
     graph = store.load()
     collection = getattr(graph, collection_name, None)
@@ -208,6 +210,7 @@ def create_graph_node(
 
     normalized_type = str(node_type or "").strip().lower().rstrip("s")
     collection_name, id_field = _entity_collection_and_id_field(normalized_type)
+    sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
     graph = store.load()
     registry = getattr(graph, collection_name)
@@ -296,6 +299,7 @@ def delete_graph_node(
 
     normalized_type = str(node_type or "").strip().lower().rstrip("s")
     collection_name, _id_field = _entity_collection_and_id_field(normalized_type)
+    sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
     graph = store.load()
     registry = getattr(graph, collection_name)

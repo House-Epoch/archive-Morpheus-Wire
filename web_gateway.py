@@ -1576,10 +1576,20 @@ async def bridge_media_signed_url(
     kind: str,
     filename: str,
     ttl: int = 3600,
+    width: int | None = None,
+    height: int | None = None,
+    resize: str | None = None,
+    quality: int | None = None,
+    format: str | None = None,
 ) -> dict[str, Any]:
     """Issue a Supabase Storage signed URL for one media object in this
     project. The browser calls this on demand (and on expiry) instead of going
     through the Railway proxy for every <img> / <video>.
+
+    When width/height/resize/quality/format are supplied, the URL is signed
+    against Supabase's image transformation endpoint so the browser pulls a
+    resized image straight from the CDN. That keeps thumbnail-heavy panels
+    (cast strip, frame grid) snappy without us proxying bytes through Railway.
 
     Ownership is enforced two ways: we look up the project in public.user_projects
     scoped to the caller, and the object key begins with the caller's user id so
@@ -1587,7 +1597,7 @@ async def bridge_media_signed_url(
     """
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    await resolve_authorized_project_dir(owner_user_id, project_id)
+    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
     kind_norm = (kind or "").strip().lower()
     if kind_norm not in {"covers", "cast", "locations", "props", "frames", "clips", "exports", "misc"}:
@@ -1597,13 +1607,96 @@ async def bridge_media_signed_url(
         raise HTTPException(status_code=400, detail="Filename is required.")
 
     ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
+    transform_kwargs: dict[str, Any] = {
+        "width": width,
+        "height": height,
+        "resize": resize,
+        "quality": quality,
+        "output_format": format,
+    }
     object_key = media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
+    local_path = media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
     try:
-        result = await media_mirror.create_signed_url(object_key, ttl_seconds=ttl_seconds)
+        result = await media_mirror.create_signed_url(
+            object_key,
+            ttl_seconds=ttl_seconds,
+            **transform_kwargs,
+        )
     except media_mirror.MediaMirrorUnavailable:
         raise HTTPException(status_code=503, detail="Media storage is not configured.")
     except httpx.HTTPStatusError as exc:
-        raise HTTPException(status_code=502, detail=f"Storage sign failed: {exc}")
+        status_code = exc.response.status_code if exc.response is not None else None
+        can_backfill = status_code in {400, 404} and local_path is not None and local_path.exists() and local_path.is_file()
+        if not can_backfill:
+            if local_path is not None and not local_path.exists():
+                gateway_log(
+                    logging.WARNING,
+                    "media_signed_url_missing",
+                    owner_user_id=owner_user_id,
+                    project_id=project_id,
+                    kind=kind_norm,
+                    filename=safe_filename,
+                    storage_status=status_code,
+                )
+                raise HTTPException(status_code=404, detail="Media asset not found.")
+            gateway_log(
+                logging.ERROR,
+                "media_signed_url_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                storage_status=status_code,
+                error=str(exc)[:500],
+            )
+            raise HTTPException(status_code=502, detail=f"Storage sign failed: {exc}")
+        try:
+            await media_mirror.upload_media_file(
+                owner_user_id,
+                project_id,
+                kind_norm,
+                local_path,
+                filename=safe_filename,
+            )
+            result = await media_mirror.create_signed_url(
+                object_key,
+                ttl_seconds=ttl_seconds,
+                **transform_kwargs,
+            )
+            gateway_log(
+                logging.INFO,
+                "media_signed_url_backfilled",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+            )
+        except media_mirror.MediaMirrorUnavailable:
+            raise HTTPException(status_code=503, detail="Media storage is not configured.")
+        except httpx.HTTPStatusError as retry_exc:
+            gateway_log(
+                logging.ERROR,
+                "media_signed_url_backfill_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                storage_status=retry_exc.response.status_code if retry_exc.response is not None else None,
+                error=str(retry_exc)[:500],
+            )
+            raise HTTPException(status_code=502, detail=f"Storage sign failed: {retry_exc}")
+        except Exception as backfill_exc:
+            gateway_log(
+                logging.ERROR,
+                "media_signed_url_backfill_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                error_type=type(backfill_exc).__name__,
+                error=str(backfill_exc)[:500],
+            )
+            raise HTTPException(status_code=502, detail=f"Storage backfill failed: {backfill_exc}")
     return result
 
 

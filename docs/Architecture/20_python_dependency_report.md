@@ -1,11 +1,11 @@
 # Python Dependency Report
 
-- Generated at: `2026-04-16T13:28:37.812739+00:00`
+- Generated at: `2026-04-16T16:29:00.560459+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
-- Python modules indexed: `69`
-- Internal dependency edges: `177`
+- Python modules indexed: `70`
+- Internal dependency edges: `178`
 - Standard-library modules referenced: `46`
-- Third-party packages referenced: `13`
+- Third-party packages referenced: `14`
 
 ## Mermaid Graph
 
@@ -18,21 +18,21 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `server` -> `14` internal imports
 - `handlers` -> `7` internal imports
 - `tests.test_pipeline_smoke_e2e` -> `7` internal imports
-- `graph.prompt_assembler` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
+- `graph.prompt_assembler` -> `6` internal imports
 - `handlers.base` -> `5` internal imports
 - `tests.test_prompt_refactor_unit` -> `5` internal imports
-- `graph.runtime_state` -> `4` internal imports
-- `graph.materializer` -> `4` internal imports
-- `graph.continuity_validator` -> `4` internal imports
 - `graph.grok_tagger` -> `4` internal imports
+- `graph.continuity_validator` -> `4` internal imports
+- `graph.materializer` -> `4` internal imports
+- `graph.runtime_state` -> `4` internal imports
 - `workspace_api` -> `4` internal imports
-- `graph.frame_enricher` -> `3` internal imports
-- `handlers.storyboard` -> `3` internal imports
-- `web_gateway` -> `3` internal imports
-- `graph.prompt_pair_validator` -> `3` internal imports
 - `tests.test_workspace_api` -> `3` internal imports
+- `workers.supabase_pipeline_worker` -> `3` internal imports
+- `graph.prompt_pair_validator` -> `3` internal imports
+- `graph.dialogue_validator` -> `3` internal imports
 - `handlers.frame` -> `3` internal imports
+- `handlers.storyboard` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
@@ -41,32 +41,32 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `graph.api` <- `15` internal dependents
 - `llm.xai_client` <- `10` internal dependents
 - `handlers.models` <- `8` internal dependents
-- `telemetry` <- `7` internal dependents
-- `graph.reference_collector` <- `7` internal dependents
 - `supabase_persistence` <- `7` internal dependents
 - `handlers.base` <- `7` internal dependents
+- `graph.reference_collector` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
 - `runtime_logging` <- `6` internal dependents
 - `workspace_api` <- `5` internal dependents
 - `run_pipeline` <- `4` internal dependents
-- `graph.materializer` <- `4` internal dependents
-- `graph.prompt_assembler` <- `4` internal dependents
 - `handlers.reference_pack` <- `4` internal dependents
-- `handlers.location_grid` <- `3` internal dependents
-- `graph.frame_prompt_refiner` <- `3` internal dependents
+- `graph.prompt_assembler` <- `4` internal dependents
+- `graph.materializer` <- `4` internal dependents
 - `graph.runtime_state` <- `3` internal dependents
+- `tests.live_smoke_graph` <- `3` internal dependents
 - `graph.feature_flags` <- `3` internal dependents
-- `video_prompt_projection` <- `3` internal dependents
+- `screenwire_contracts` <- `3` internal dependents
+- `graph.frame_enricher` <- `3` internal dependents
 
 ## Standard Library Modules
 
-- `pathlib` referenced `60` time(s)
-- `__future__` referenced `58` time(s)
+- `pathlib` referenced `61` time(s)
+- `__future__` referenced `59` time(s)
 - `json` referenced `40` time(s)
 - `typing` referenced `32` time(s)
 - `os` referenced `26` time(s)
-- `re` referenced `22` time(s)
+- `asyncio` referenced `24` time(s)
+- `re` referenced `23` time(s)
 - `sys` referenced `22` time(s)
-- `asyncio` referenced `22` time(s)
 - `datetime` referenced `19` time(s)
 - `time` referenced `18` time(s)
 - `logging` referenced `16` time(s)
@@ -103,9 +103,9 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 ## Third-Party Packages
 
 - `PIL` referenced `14` time(s)
-- `fastapi` referenced `9` time(s)
+- `fastapi` referenced `10` time(s)
+- `httpx` referenced `9` time(s)
 - `watchdog` referenced `8` time(s)
-- `httpx` referenced `8` time(s)
 - `dotenv` referenced `7` time(s)
 - `pydantic` referenced `5` time(s)
 - `pytest` referenced `4` time(s)
@@ -114,6 +114,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `uvicorn` referenced `2` time(s)
 - `xai_sdk` referenced `1` time(s)
 - `openai` referenced `1` time(s)
+- `starlette` referenced `1` time(s)
 - `websockets` referenced `1` time(s)
 
 ## Module Inventory
@@ -178,6 +179,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_runtime_logging` -> `tests/test_runtime_logging.py`
 - `tests.test_server_pipeline_jobs` -> `tests/test_server_pipeline_jobs.py`
 - `tests.test_supabase_persistence` -> `tests/test_supabase_persistence.py`
+- `tests.test_web_gateway_media` -> `tests/test_web_gateway_media.py`
 - `tests.test_web_gateway_resilience` -> `tests/test_web_gateway_resilience.py`
 - `tests.test_worker_service` -> `tests/test_worker_service.py`
 - `tests.test_workspace_api` -> `tests/test_workspace_api.py`
@@ -350,6 +352,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_runtime_logging` -> `runtime_logging`
 - `tests.test_server_pipeline_jobs` -> `server`
 - `tests.test_supabase_persistence` -> `supabase_persistence`
+- `tests.test_web_gateway_media` -> `web_gateway`
 - `tests.test_web_gateway_resilience` -> `web_gateway`
 - `tests.test_worker_service` -> `workers.supabase_pipeline_worker`
 - `tests.test_workspace_api` -> `graph.store`

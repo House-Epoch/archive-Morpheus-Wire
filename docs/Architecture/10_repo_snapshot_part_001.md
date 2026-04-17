@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-16T13:28:37.802041+00:00`
+- Generated at: `2026-04-16T16:29:00.548315+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `369`
-- Text files embedded: `336`
+- Included files: `372`
+- Text files embedded: `339`
 - Binary files summarized: `33`
-- Total bytes scanned: `7530000`
+- Total bytes scanned: `7543684`
 
 ## `.claude/launch.json`
 
@@ -84,6 +84,12 @@ SCREENWIRE_WEB_DIST_DIR=
 SCREENWIRE_EXECUTION_MODE=queue
 SCREENWIRE_WORKER_NAME=
 SCREENWIRE_WORKER_POLL_SECONDS=2
+```
+
+## `.gitattributes`
+
+```
+*.sh text eol=lf
 ```
 
 ## `.gitignore`
@@ -73390,6 +73396,10 @@ _KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
 # YAML) stays local because the browser never fetches it as media.
 _MIRRORABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
 
+_CANONICAL_REL_PATH_BY_KIND: dict[str, str] = {
+    "covers": "reports/project_cover.png",
+}
+
 
 class MediaMirrorUnavailable(RuntimeError):
     """Raised when Supabase Storage is not configured or reachable."""
@@ -73420,6 +73430,49 @@ def object_path(owner_user_id: str, project_id: str, kind: str, filename: str) -
         raise ValueError("owner_user_id, project_id, kind, and filename are required")
     safe_filename = Path(filename).name  # strip any directory traversal
     return f"{owner_user_id}/{project_id}/{kind}/{safe_filename}"
+
+
+def canonical_relative_media_path(kind: str, filename: str) -> str | None:
+    """Resolve a signed-url media request to its canonical on-disk relative path.
+
+    The browser signs by logical kind + basename, while the project tree stores
+    assets under deeper canonical directories such as `cast/composites/` and
+    `locations/primary/`. This mapping lets the gateway backfill a missing
+    Storage object from the local project copy on demand.
+    """
+    kind_norm = str(kind or "").strip().lower()
+    safe_filename = Path(filename).name
+    if not safe_filename:
+        return None
+    if kind_norm in _CANONICAL_REL_PATH_BY_KIND:
+        return _CANONICAL_REL_PATH_BY_KIND[kind_norm]
+    if kind_norm == "cast":
+        return f"cast/composites/{safe_filename}"
+    if kind_norm == "locations":
+        return f"locations/primary/{safe_filename}"
+    if kind_norm == "props":
+        return f"props/generated/{safe_filename}"
+    if kind_norm == "frames":
+        return f"frames/composed/{safe_filename}"
+    if kind_norm == "clips":
+        return f"video/clips/{safe_filename}"
+    if kind_norm == "exports":
+        return f"video/export/{safe_filename}"
+    return None
+
+
+def local_media_path(project_dir: Path, kind: str, filename: str) -> Path | None:
+    """Return the canonical local file path for a signed-url request."""
+    relative = canonical_relative_media_path(kind, filename)
+    if not relative:
+        return None
+    base_dir = project_dir.resolve()
+    target = (base_dir / relative).resolve()
+    try:
+        target.relative_to(base_dir)
+    except ValueError:
+        return None
+    return target
 
 
 async def upload_media_file(
@@ -98185,6 +98238,12 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
+## `supabase/.temp/cli-latest`
+
+```
+v2.90.0
+```
+
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -100683,6 +100742,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -100837,6 +100897,26 @@ def project_metadata_from_dir(project_dir: Path) -> dict[str, Any]:
     }
 
 
+def stable_project_slug(base_slug: str, project_id: str) -> str:
+    def _slugify(value: str) -> str:
+        normalized = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower())
+        normalized = re.sub(r"-+", "-", normalized).strip("-")
+        return normalized or "project"
+
+    base = _slugify(base_slug)
+    scoped = _slugify(project_id)
+    if base == scoped or base.endswith(f"-{scoped}"):
+        return base
+    if scoped.startswith(f"{base}-"):
+        return scoped
+    return f"{base}-{scoped}"
+
+
+def is_screenwire_project_slug_conflict(exc: BaseException) -> bool:
+    text = str(exc)
+    return "screenwire_projects_slug_key" in text or ('Key (slug)=' in text and "screenwire_projects" in text)
+
+
 @dataclass(slots=True)
 class SupabaseSettings:
     url: str
@@ -100965,7 +101045,28 @@ class SupabasePersistence:
 
     async def ensure_project(self, project_dir: Path, *, include_graph_snapshot: bool = False) -> dict[str, Any]:
         payload = project_metadata_from_dir(project_dir)
-        rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
+        existing = await self.fetch_project(payload["id"])
+        existing_slug = str((existing or {}).get("slug") or "").strip()
+        if existing_slug:
+            payload["slug"] = existing_slug
+        try:
+            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
+        except RuntimeError as exc:
+            if not is_screenwire_project_slug_conflict(exc):
+                raise
+            fallback_slug = stable_project_slug(str(payload.get("slug") or project_dir.name), project_dir.name)
+            if fallback_slug == str(payload.get("slug") or ""):
+                raise
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "ensure_project_slug_conflict_retry",
+                project_id=project_dir.name,
+                original_slug=payload.get("slug"),
+                fallback_slug=fallback_slug,
+            )
+            payload["slug"] = fallback_slug
+            rows = await self.upsert_rows(SCREENWIRE_PROJECTS_TABLE, payload, on_conflict="id")
         if include_graph_snapshot and (project_dir / "graph" / "narrative_graph.json").exists():
             await self.upsert_graph_snapshot(project_dir, reason="project_ensure")
         manifest = _read_json(project_dir / "project_manifest.json", {})
@@ -107302,10 +107403,18 @@ def test_set_project_concept_succeeds_when_sync_and_catchup_fail(tmp_path: Path,
 ```python
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
-from supabase_persistence import guess_asset_kind, project_metadata_from_dir, should_persist_rel_path
+from supabase_persistence import (
+    SupabasePersistence,
+    SupabaseSettings,
+    guess_asset_kind,
+    project_metadata_from_dir,
+    should_persist_rel_path,
+    stable_project_slug,
+)
 
 
 def test_guess_asset_kind_classifies_core_paths() -> None:
@@ -107359,6 +107468,223 @@ def test_project_metadata_from_dir_reads_manifest_and_onboarding(tmp_path: Path)
     assert metadata["slug"] == "demo-project"
     assert metadata["status"] == "ready"
     assert metadata["metadata"]["frameBudget"] == 120
+
+
+def test_stable_project_slug_scopes_duplicate_base_slug_to_project_id() -> None:
+    assert stable_project_slug("test", "test_1776322469443") == "test-1776322469443"
+    assert stable_project_slug("test-1776322469443", "test_1776322469443") == "test-1776322469443"
+
+
+def test_ensure_project_retries_with_project_scoped_slug_on_slug_conflict(tmp_path: Path) -> None:
+    project_dir = tmp_path / "test_1776322469443"
+    (project_dir / "source_files").mkdir(parents=True, exist_ok=True)
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Test Project", "slug": "test", "phases": {"phase_0": {"status": "complete"}}}),
+        encoding="utf-8",
+    )
+
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+    attempts: list[dict[str, str]] = []
+
+    async def fake_fetch_project(_project_id: str) -> dict | None:
+        return None
+
+    async def fake_upsert_rows(_table: str, payload: dict, *, on_conflict: str) -> list[dict]:
+        attempts.append({"slug": str(payload["slug"]), "on_conflict": on_conflict})
+        if len(attempts) == 1:
+            raise RuntimeError(
+                'Supabase request failed: POST /rest/v1/screenwire_projects -> 409 '
+                '{"message":"duplicate key value violates unique constraint \\"screenwire_projects_slug_key\\"","details":"Key (slug)=(test) already exists."}'
+            )
+        return [payload]
+
+    persistence.fetch_project = fake_fetch_project  # type: ignore[method-assign]
+    persistence.upsert_rows = fake_upsert_rows  # type: ignore[method-assign]
+
+    result = asyncio.run(persistence.ensure_project(project_dir))
+
+    assert attempts == [
+        {"slug": "test", "on_conflict": "id"},
+        {"slug": "test-1776322469443", "on_conflict": "id"},
+    ]
+    assert result["slug"] == "test-1776322469443"
+
+
+def test_ensure_project_reuses_existing_remote_slug_before_upsert(tmp_path: Path) -> None:
+    project_dir = tmp_path / "test_1776322469443"
+    (project_dir / "source_files").mkdir(parents=True, exist_ok=True)
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps({"projectName": "Test Project", "slug": "test", "phases": {"phase_0": {"status": "complete"}}}),
+        encoding="utf-8",
+    )
+
+    persistence = SupabasePersistence(
+        SupabaseSettings(
+            url="https://example.supabase.co",
+            service_role_key="service-role",
+            asset_bucket="project-assets",
+            export_bucket="project-exports",
+            signed_url_ttl_seconds=3600,
+        )
+    )
+
+    seen: list[str] = []
+
+    async def fake_fetch_project(_project_id: str) -> dict | None:
+        return {"id": project_dir.name, "slug": "test-test-1776322469443"}
+
+    async def fake_upsert_rows(_table: str, payload: dict, *, on_conflict: str) -> list[dict]:
+        seen.append(str(payload["slug"]))
+        return [payload]
+
+    persistence.fetch_project = fake_fetch_project  # type: ignore[method-assign]
+    persistence.upsert_rows = fake_upsert_rows  # type: ignore[method-assign]
+
+    result = asyncio.run(persistence.ensure_project(project_dir))
+
+    assert seen == ["test-test-1776322469443"]
+    assert result["slug"] == "test-test-1776322469443"
+```
+
+## `tests/test_web_gateway_media.py`
+
+```python
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import httpx
+from fastapi import HTTPException
+from starlette.requests import Request
+
+import web_gateway
+
+
+def _request(path: str) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": path,
+            "headers": [],
+            "query_string": b"",
+            "client": ("testclient", 1234),
+            "server": ("testserver", 80),
+            "scheme": "http",
+        }
+    )
+
+
+def _http_status_error(status_code: int, message: str = "missing object") -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "https://example.supabase.co/storage/v1/object/sign/user-media/demo")
+    response = httpx.Response(status_code, request=request, text=message)
+    return httpx.HTTPStatusError(message, request=request, response=response)
+
+
+def test_bridge_media_signed_url_backfills_missing_storage_object(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "project"
+    image_path = project_dir / "cast" / "composites" / "cast_lyron_ref.png"
+    image_path.parent.mkdir(parents=True, exist_ok=True)
+    image_path.write_bytes(b"png")
+
+    create_calls: list[str] = []
+    uploaded: list[tuple[str, str, str, Path, str | None]] = []
+
+    async def fake_require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-123"}
+
+    async def fake_resolve_authorized_project_dir(owner_user_id: str, project_id: str) -> Path:
+        assert owner_user_id == "user-123"
+        assert project_id == "proj-123"
+        return project_dir
+
+    async def fake_create_signed_url(object_key: str, *, ttl_seconds: int = 3600) -> dict[str, object]:
+        create_calls.append(object_key)
+        if len(create_calls) == 1:
+            raise _http_status_error(400)
+        return {
+            "signedUrl": "https://signed.example/cast_lyron_ref.png",
+            "objectKey": object_key,
+            "bucket": "user-media",
+            "ttlSeconds": ttl_seconds,
+        }
+
+    async def fake_upload_media_file(
+        owner_user_id: str,
+        project_id: str,
+        kind: str,
+        local_path: Path,
+        *,
+        filename: str | None = None,
+        content_type: str | None = None,
+        upsert: bool = True,
+    ) -> dict[str, object]:
+        uploaded.append((owner_user_id, project_id, kind, local_path, filename))
+        return {"path": "user-123/proj-123/cast/cast_lyron_ref.png", "bucket": "user-media"}
+
+    monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
+    monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
+    monkeypatch.setattr(web_gateway.media_mirror, "create_signed_url", fake_create_signed_url)
+    monkeypatch.setattr(web_gateway.media_mirror, "upload_media_file", fake_upload_media_file)
+
+    result = asyncio.run(
+        web_gateway.bridge_media_signed_url(
+            "proj-123",
+            _request("/bridge/projects/proj-123/media/signed-url"),
+            "cast",
+            "cast_lyron_ref.png",
+        )
+    )
+
+    assert result["signedUrl"] == "https://signed.example/cast_lyron_ref.png"
+    assert create_calls == [
+        "user-123/proj-123/cast/cast_lyron_ref.png",
+        "user-123/proj-123/cast/cast_lyron_ref.png",
+    ]
+    assert uploaded == [("user-123", "proj-123", "cast", image_path, "cast_lyron_ref.png")]
+
+
+def test_bridge_media_signed_url_returns_404_when_local_media_is_missing(tmp_path: Path, monkeypatch) -> None:
+    project_dir = tmp_path / "project"
+    project_dir.mkdir(parents=True, exist_ok=True)
+
+    async def fake_require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-123"}
+
+    async def fake_resolve_authorized_project_dir(_owner_user_id: str, _project_id: str) -> Path:
+        return project_dir
+
+    async def fake_create_signed_url(_object_key: str, *, ttl_seconds: int = 3600) -> dict[str, object]:
+        raise _http_status_error(400)
+
+    monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
+    monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
+    monkeypatch.setattr(web_gateway.media_mirror, "create_signed_url", fake_create_signed_url)
+
+    try:
+        asyncio.run(
+            web_gateway.bridge_media_signed_url(
+                "proj-123",
+                _request("/bridge/projects/proj-123/media/signed-url"),
+                "cast",
+                "cast_lyron_ref.png",
+            )
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 404
+        assert exc.detail == "Media asset not found."
+    else:
+        raise AssertionError("Expected missing local media to return 404")
 ```
 
 ## `tests/test_web_gateway_resilience.py`
@@ -110747,7 +111073,7 @@ async def bridge_media_signed_url(
     """
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    await resolve_authorized_project_dir(owner_user_id, project_id)
+    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
     kind_norm = (kind or "").strip().lower()
     if kind_norm not in {"covers", "cast", "locations", "props", "frames", "clips", "exports", "misc"}:
@@ -110758,12 +111084,51 @@ async def bridge_media_signed_url(
 
     ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
     object_key = media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
+    local_path = media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
     try:
         result = await media_mirror.create_signed_url(object_key, ttl_seconds=ttl_seconds)
     except media_mirror.MediaMirrorUnavailable:
         raise HTTPException(status_code=503, detail="Media storage is not configured.")
     except httpx.HTTPStatusError as exc:
-        raise HTTPException(status_code=502, detail=f"Storage sign failed: {exc}")
+        status_code = exc.response.status_code if exc.response is not None else None
+        can_backfill = status_code in {400, 404} and local_path is not None and local_path.exists() and local_path.is_file()
+        if not can_backfill:
+            if local_path is not None and not local_path.exists():
+                raise HTTPException(status_code=404, detail="Media asset not found.")
+            raise HTTPException(status_code=502, detail=f"Storage sign failed: {exc}")
+        try:
+            await media_mirror.upload_media_file(
+                owner_user_id,
+                project_id,
+                kind_norm,
+                local_path,
+                filename=safe_filename,
+            )
+            result = await media_mirror.create_signed_url(object_key, ttl_seconds=ttl_seconds)
+            gateway_log(
+                logging.INFO,
+                "media_signed_url_backfilled",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+            )
+        except media_mirror.MediaMirrorUnavailable:
+            raise HTTPException(status_code=503, detail="Media storage is not configured.")
+        except httpx.HTTPStatusError as retry_exc:
+            raise HTTPException(status_code=502, detail=f"Storage sign failed: {retry_exc}")
+        except Exception as backfill_exc:
+            gateway_log(
+                logging.ERROR,
+                "media_signed_url_backfill_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                error_type=type(backfill_exc).__name__,
+                error=str(backfill_exc),
+            )
+            raise HTTPException(status_code=502, detail=f"Storage backfill failed: {backfill_exc}")
     return result
 
 

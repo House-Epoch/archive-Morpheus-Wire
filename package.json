@@ -10,10 +10,9 @@
     "dev:gateway": "python web_gateway.py",
     "dev:web": "vite",
     "build": "vite build",
-    "start": "python web_gateway.py",
-    "start:web": "python web_gateway.py",
-    "start:worker": "python workers/supabase_pipeline_worker.py",
-    "worker:once": "python workers/supabase_pipeline_worker.py --once",
+    "start": "bash bin/start-service.sh",
+    "start:web": "SCREENWIRE_SERVICE_ROLE=web bash bin/start-service.sh",
+    "start:worker": "SCREENWIRE_SERVICE_ROLE=worker bash bin/start-service.sh",
     "check": "npm run build"
   },
   "engines": {
@@ -29,11 +28,6 @@
   "author": "House Epoch",
   "license": "MIT",
   "dependencies": {
-    "@supabase/supabase-js": "^2.103.0",
-    "cors": "^2.8.5",
-    "dotenv": "^17.4.2",
-    "express": "^5.2.1",
-    "multer": "^2.1.1",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
   },
