@@ -3,9 +3,9 @@ import { useMorpheusStore } from '../store';
 import { useWindowSize } from '../hooks/useWindowSize';
 import API from '../services/api';
 import { desktopService } from '../services';
-import { 
-  Lock, 
-  Scale, 
+import {
+  Lock,
+  Scale,
   Circle,
   Zap,
   Check,
@@ -14,7 +14,8 @@ import {
   Image,
   X,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Loader2
 } from 'lucide-react';
 import type { CreativityLevel, MediaStyle } from '../types';
 import { MEDIA_STYLES } from '../types';
@@ -139,12 +140,28 @@ export function OnboardingWizard() {
   const [step, setStep] = useState(1);
   const [isDragging, setIsDragging] = useState(false);
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
-  const [ideaText, setIdeaText] = useState('');
+  // Pre-fill from the create-modal description so the user doesn't have to
+  // retype what they already entered when the project was created. The
+  // backend stores the modal text on the project as `description` (sourced
+  // from onboarding_config.initialDescription), and the wizard's submit
+  // overwrites this with the real concept text.
+  const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
   const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
   const [showMediaDropdown, setShowMediaDropdown] = useState(false);
   const [frameCount, setFrameCount] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // Refresh the pre-fill when the user enters the wizard for a different
+  // project (or after currentProject hydrates post-create). Only do this when
+  // the user hasn't already typed something \u2014 we don't want to wipe their
+  // edits if a parallel snapshot fetch lands while they're typing.
+  useEffect(() => {
+    if (!currentProject?.description) {
+      return;
+    }
+    setIdeaText((current) => (current.trim() ? current : currentProject.description ?? ''));
+  }, [currentProject?.id, currentProject?.description]);
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mediaDropdownRef = useRef<HTMLDivElement>(null);
@@ -567,12 +584,24 @@ export function OnboardingWizard() {
           </button>
           <button
             type="button"
-            className="btn-accent" 
+            className="btn-accent"
             data-testid={step === 2 ? 'onboarding-submit' : 'onboarding-next'}
             onClick={handleNext}
             disabled={!canProceed() || isSubmitting}
+            aria-busy={isSubmitting}
           >
-            {step === 2 ? (isSubmitting ? 'Starting…' : 'Create Project') : 'Next'}
+            {step === 2 ? (
+              isSubmitting ? (
+                <>
+                  <Loader2 size={14} className="btn-spinner" />
+                  <span>Starting build…</span>
+                </>
+              ) : (
+                'Create Project'
+              )
+            ) : (
+              'Next'
+            )}
           </button>
         </div>
         </div>

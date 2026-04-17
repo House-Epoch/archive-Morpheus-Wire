@@ -3155,6 +3155,15 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
         onboarding["frameBudget"] = frame_count if frame_count not in ("", None) else onboarding.get("frameBudget", "auto")
     if payload.get("creativityLevel"):
         onboarding["creativeFreedom"] = str(payload["creativityLevel"]).strip()
+    # Stamp the submission marker derive_workflow_status looks for. Without
+    # this the project would still report status="onboarding" after the user
+    # finishes the wizard, and the frontend would re-open the wizard on
+    # every reload until the CC subprocess produced outline_skeleton.md.
+    if not onboarding.get("conceptSubmittedAt"):
+        onboarding["conceptSubmittedAt"] = datetime.now(timezone.utc).isoformat()
+    # The wizard's submission is the authoritative source of project intent;
+    # drop the modal pre-fill hint so future reads don't keep mixing them.
+    onboarding.pop("initialDescription", None)
     onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
     mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_concept_update")
     await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))

@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Clock3,
   FolderOpen,
+  Loader2,
   Plus,
   Sparkles,
 } from 'lucide-react';
@@ -58,6 +59,8 @@ export function HomeScreen() {
   const [newProjectDescription, setNewProjectDescription] = useState('');
   const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [isCreatingProject, setIsCreatingProject] = useState(false);
+  const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
   const [showAllProjects, setShowAllProjects] = useState(false);
   const [lastOpenedProjectId, setLastOpenedProjectId] = useState<string | null>(() =>
     getStoredProjectId(LAST_OPENED_PROJECT_KEY),
@@ -150,74 +153,81 @@ export function HomeScreen() {
 
   const handleCreateProject = async () => {
     setActionError(null);
-    if (!newProjectName.trim()) {
+    if (!newProjectName.trim() || isCreatingProject) {
       return;
     }
     if (desktopService.isElectronHost() && !desktopService.isAvailable()) {
       setActionError('Desktop bridge unavailable. Fully restart Morpheus and try again.');
       return;
     }
-    if (desktopService.isAvailable()) {
-      try {
-        const created = await desktopService.createProject({
-          name: newProjectName,
-          description: newProjectDescription,
-          creativityLevel: 'balanced',
-          frameBudget: 'auto',
-          mediaStyle: 'live_clear',
-        });
-        if (!created) {
-          setActionError('Project creation returned no project. Restart Morpheus and try again.');
-          return;
-        }
-        const selected = await desktopService.selectProject(created.id);
-        if (!selected) {
-          setActionError('Project backend failed to start. Check the local backend logs and try again.');
-          return;
-        }
-        rememberProject(created.id);
-        setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
-        selectProject(created);
-        setCurrentView('onboarding');
-      } catch (error) {
-        console.error('Failed to create desktop project:', error);
-        setActionError(error instanceof Error ? error.message : 'Failed to create project.');
-        return;
-      }
-    } else {
+    if (!desktopService.isAvailable()) {
       setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to create a project.');
       return;
     }
-    setShowNewProjectModal(false);
-    setNewProjectName('');
-    setNewProjectDescription('');
+    setIsCreatingProject(true);
+    try {
+      const created = await desktopService.createProject({
+        name: newProjectName,
+        description: newProjectDescription,
+        creativityLevel: 'balanced',
+        frameBudget: 'auto',
+        mediaStyle: 'live_clear',
+      });
+      if (!created) {
+        setActionError('Project creation returned no project. Restart Morpheus and try again.');
+        return;
+      }
+      const selected = await desktopService.selectProject(created.id);
+      if (!selected) {
+        setActionError('Project backend failed to start. Check the local backend logs and try again.');
+        return;
+      }
+      rememberProject(created.id);
+      setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
+      selectProject(created);
+      setCurrentView('onboarding');
+      setShowNewProjectModal(false);
+      setNewProjectName('');
+      setNewProjectDescription('');
+    } catch (error) {
+      console.error('Failed to create desktop project:', error);
+      setActionError(error instanceof Error ? error.message : 'Failed to create project.');
+    } finally {
+      setIsCreatingProject(false);
+    }
   };
 
   const handleProjectClick = async (project: Project) => {
+    if (openingProjectId) {
+      // Don't fire a second select while one is already in flight \u2014 the runtime
+      // backend can only spawn one project at a time and a double-click would
+      // otherwise race the response and surface a confusing 502.
+      return;
+    }
     setActionError(null);
     if (desktopService.isElectronHost() && !desktopService.isAvailable()) {
       setActionError('Desktop bridge unavailable. Fully restart Morpheus and try again.');
       return;
     }
-    if (desktopService.isAvailable()) {
-      try {
-        const selected = await desktopService.selectProject(project.id);
-        if (!selected) {
-          setActionError('Project backend failed to start. Check the local backend logs and try again.');
-          return;
-        }
-      } catch (error) {
-        console.error('Failed to select desktop project:', error);
-        setActionError(error instanceof Error ? error.message : 'Failed to open project.');
-        return;
-      }
-    }
     if (!desktopService.isAvailable()) {
       setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to open a project.');
       return;
     }
-    rememberProject(project.id);
-    selectProject(project);
+    setOpeningProjectId(project.id);
+    try {
+      const selected = await desktopService.selectProject(project.id);
+      if (!selected) {
+        setActionError('Project backend failed to start. Check the local backend logs and try again.');
+        return;
+      }
+      rememberProject(project.id);
+      selectProject(project);
+    } catch (error) {
+      console.error('Failed to select desktop project:', error);
+      setActionError(error instanceof Error ? error.message : 'Failed to open project.');
+    } finally {
+      setOpeningProjectId(null);
+    }
   };
 
   const sortedProjects = useMemo(
@@ -269,45 +279,56 @@ export function HomeScreen() {
       )
     : 0;
 
-  const renderProjectCard = (project: Project, index: number) => (
-    <button
-      type="button"
-      key={project.id}
-      className="directory-project-card"
-      data-testid={`project-card-${project.id}`}
-      onClick={() => void handleProjectClick(project)}
-    >
-      <div className="directory-project-card-cover">
-        <img src={coverForProject(project, index)} alt={project.name} className="directory-project-card-image" />
-        <div className="directory-project-card-gradient" />
-        <div className="directory-project-card-status">
-          <span
-            className="status-dot"
-            style={{
-              background:
-                project.status === 'complete'
-                  ? 'var(--success)'
-                  : project.status.includes('generating')
-                    ? 'var(--accent)'
-                    : 'var(--warning)',
-            }}
-          />
-          <span>{PROJECT_STATUS_LABELS[project.status]}</span>
+  const renderProjectCard = (project: Project, index: number) => {
+    const isOpening = openingProjectId === project.id;
+    return (
+      <button
+        type="button"
+        key={project.id}
+        className={`directory-project-card${isOpening ? ' is-opening' : ''}`}
+        data-testid={`project-card-${project.id}`}
+        onClick={() => void handleProjectClick(project)}
+        disabled={Boolean(openingProjectId) && !isOpening}
+        aria-busy={isOpening}
+      >
+        <div className="directory-project-card-cover">
+          <img src={coverForProject(project, index)} alt={project.name} className="directory-project-card-image" />
+          <div className="directory-project-card-gradient" />
+          {isOpening ? (
+            <div className="directory-project-card-loading" aria-hidden>
+              <Loader2 size={18} className="btn-spinner" />
+              <span>Opening…</span>
+            </div>
+          ) : null}
+          <div className="directory-project-card-status">
+            <span
+              className="status-dot"
+              style={{
+                background:
+                  project.status === 'complete'
+                    ? 'var(--success)'
+                    : project.status.includes('generating')
+                      ? 'var(--accent)'
+                      : 'var(--warning)',
+              }}
+            />
+            <span>{PROJECT_STATUS_LABELS[project.status]}</span>
+          </div>
         </div>
-      </div>
-      <div className="directory-project-card-body">
-        <div className="directory-project-card-head">
-          <span className="directory-project-card-title">{project.name}</span>
-          <span className="directory-project-card-progress">{project.progress}%</span>
+        <div className="directory-project-card-body">
+          <div className="directory-project-card-head">
+            <span className="directory-project-card-title">{project.name}</span>
+            <span className="directory-project-card-progress">{project.progress}%</span>
+          </div>
+          <p className="directory-project-card-summary">{projectSummary(project)}</p>
+          <div className="directory-project-card-meta">
+            <span>{formatDate(project.updatedAt)}</span>
+            <span>{project.creativityLevel}</span>
+          </div>
         </div>
-        <p className="directory-project-card-summary">{projectSummary(project)}</p>
-        <div className="directory-project-card-meta">
-          <span>{formatDate(project.updatedAt)}</span>
-          <span>{project.creativityLevel}</span>
-        </div>
-      </div>
-    </button>
-  );
+      </button>
+    );
+  };
 
   return (
     <div className="home-screen home-directory-screen">
@@ -371,8 +392,10 @@ export function HomeScreen() {
           <div className="project-directory-top">
             <button
               type="button"
-              className="directory-feature-card glass-panel"
+              className={`directory-feature-card glass-panel${openingProjectId === featuredProject.id ? ' is-opening' : ''}`}
               onClick={() => void handleProjectClick(featuredProject)}
+              disabled={Boolean(openingProjectId) && openingProjectId !== featuredProject.id}
+              aria-busy={openingProjectId === featuredProject.id}
             >
               <div className="directory-feature-visual">
                 <img
@@ -381,6 +404,12 @@ export function HomeScreen() {
                   className="directory-feature-image"
                 />
                 <div className="directory-feature-gradient" />
+                {openingProjectId === featuredProject.id ? (
+                  <div className="directory-project-card-loading" aria-hidden>
+                    <Loader2 size={18} className="btn-spinner" />
+                    <span>Opening…</span>
+                  </div>
+                ) : null}
                 <div className="directory-feature-badges">
                   <span className="directory-feature-chip">
                     {featuredProject.id === lastOpenedProjectId ? 'Last opened' : 'Latest update'}
@@ -403,8 +432,17 @@ export function HomeScreen() {
                   <span>{featuredProject.creativityLevel}</span>
                 </div>
                 <span className="directory-feature-cta">
-                  Open workspace
-                  <ArrowRight size={14} />
+                  {openingProjectId === featuredProject.id ? (
+                    <>
+                      <Loader2 size={14} className="btn-spinner" />
+                      Opening workspace…
+                    </>
+                  ) : (
+                    <>
+                      Open workspace
+                      <ArrowRight size={14} />
+                    </>
+                  )}
                 </span>
               </div>
             </button>
@@ -539,6 +577,7 @@ export function HomeScreen() {
                 className="btn-secondary"
                 data-testid="create-project-cancel"
                 onClick={() => setShowNewProjectModal(false)}
+                disabled={isCreatingProject}
               >
                 Cancel
               </button>
@@ -547,9 +586,16 @@ export function HomeScreen() {
                 className="btn-accent"
                 data-testid="create-project-submit"
                 onClick={() => void handleCreateProject()}
-                disabled={!newProjectName.trim()}
+                disabled={!newProjectName.trim() || isCreatingProject}
               >
-                Create Project
+                {isCreatingProject ? (
+                  <>
+                    <Loader2 size={14} className="btn-spinner" />
+                    <span>Creating…</span>
+                  </>
+                ) : (
+                  'Create Project'
+                )}
               </button>
             </div>
           </div>

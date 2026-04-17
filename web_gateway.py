@@ -392,6 +392,14 @@ def isoformat_from_timestamp(timestamp: float) -> str:
 
 
 def update_onboarding_description(project_dir: Path, description: str) -> None:
+    """Persist the description the user typed in the new-project modal.
+
+    Stored as `initialDescription` (a wizard pre-fill hint), NOT `extraDetails`.
+    Writing the modal text directly into `extraDetails` used to trip
+    derive_workflow_status's "concept submitted" heuristic, so the project
+    came back as `generating_assets` and the OnboardingWizard never rendered
+    \u2014 the user got dropped straight into the project workspace.
+    """
     normalized = description.strip()
     if not normalized:
         return
@@ -399,11 +407,8 @@ def update_onboarding_description(project_dir: Path, description: str) -> None:
     onboarding_path = project_dir / "source_files" / "onboarding_config.json"
     onboarding = read_json_if_exists(onboarding_path, {})
     if isinstance(onboarding, dict):
-        onboarding["extraDetails"] = normalized
+        onboarding["initialDescription"] = normalized
         onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
-
-    pitch_path = project_dir / "source_files" / "pitch.md"
-    pitch_path.write_text(f"{normalized}\n", encoding="utf-8")
 
 
 def count_completed_reference_assets(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
@@ -452,20 +457,16 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
     progress = round((completed / total) * 100) if total else 0
 
-    # An onboarding config with a real concept means the user already submitted
-    # the wizard — even if the CC subprocess hasn't produced outline_skeleton.md
-    # yet. Without this check, leaving a project mid-CC (before the skeleton
-    # file lands) makes derive_workflow_status report "onboarding", which makes
-    # the frontend re-open the OnboardingWizard and lose the user's place.
+    # An onboarding config with `conceptSubmittedAt` means the user reached the
+    # end of the OnboardingWizard and clicked Create Project. We need an
+    # explicit marker because `extraDetails`/`logline`/`synopsis` can be
+    # populated by the create-modal description, the seed file scaffolder, or
+    # other automation \u2014 and inferring "concept submitted" from any of those
+    # would make the wizard get skipped on freshly created projects.
+    # phase_1_started is kept as a defensive fallback for legacy projects that
+    # were created before the explicit marker existed.
     onboarding_cfg = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
-    has_submitted_concept = bool(
-        (onboarding_cfg.get("projectName") or "").strip()
-        and (
-            (onboarding_cfg.get("extraDetails") or "").strip()
-            or (onboarding_cfg.get("logline") or "").strip()
-            or (onboarding_cfg.get("synopsis") or "").strip()
-        )
-    )
+    has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
 
     if has_clips:
@@ -523,10 +524,18 @@ def _build_project_summary_from_dir(project_id: str, project_dir: Path) -> dict[
         or created_at
     )
     cover_path = project_dir / "reports" / "project_cover.png"
+    # Use whichever description field exists. extraDetails wins when the user
+    # has been through the wizard; otherwise initialDescription carries the
+    # text the user typed in the create-modal so the wizard can pre-fill.
+    description = (
+        onboarding.get("extraDetails")
+        or onboarding.get("initialDescription")
+        or ""
+    )
     return {
         "id": project_id,
         "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
-        "description": onboarding.get("extraDetails") or "",
+        "description": description,
         "status": phase_summary["status"],
         "createdAt": created_at,
         "updatedAt": updated_at,

@@ -4456,6 +4456,36 @@
   animation: worker-icon-spin 0.9s linear infinite;
 }
 
+/* Inline spinner for buttons (Create / Continue / Open). Uses the same
+   keyframe as the worker icon so the visual rhythm stays consistent across
+   the app, but with a tighter cadence appropriate for a compact button. */
+.btn-spinner {
+  animation: worker-icon-spin 0.7s linear infinite;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.directory-project-card.is-opening,
+.directory-feature-card.is-opening {
+  pointer-events: none;
+}
+
+.directory-project-card-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(8, 12, 22, 0.6);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  backdrop-filter: blur(2px);
+  z-index: 2;
+}
+
 .worker-icon-wrap.is-complete {
   background: rgba(59, 212, 160, 0.14);
   color: var(--success);

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { desktopService } from '../services';
-import { ChevronLeft, Plus } from 'lucide-react';
+import { ChevronLeft, Loader2, Plus } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import type { AuthViewerState } from '../types/auth';
 
@@ -133,9 +133,14 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               data-testid="nav-back-to-projects"
               onClick={() => void handleBackToProjects()}
               disabled={isLeavingProject}
+              aria-busy={isLeavingProject}
             >
-              <ChevronLeft size={18} />
-              {isLeavingProject ? 'Returning...' : 'Back to projects'}
+              {isLeavingProject ? (
+                <Loader2 size={16} className="btn-spinner" />
+              ) : (
+                <ChevronLeft size={18} />
+              )}
+              {isLeavingProject ? 'Returning…' : 'Back to projects'}
             </button>
             <div className="nav-project-meta">
               <span className="nav-project-label">Active project</span>
@@ -197,6 +202,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               type="button"
               data-testid="workflow-continue-button"
               disabled={continueDisabled}
+              aria-busy={isContinuing}
               aria-label={showExportAction ? 'Export video' : 'Continue pipeline'}
               title={
                 showExportAction
@@ -215,7 +221,16 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               }
               onClick={showExportAction ? handleExport : () => void handleContinue()}
             >
-              {showExportAction ? 'Export' : isContinuing ? 'Continuing...' : 'Continue'}
+              {showExportAction ? (
+                'Export'
+              ) : isContinuing ? (
+                <>
+                  <Loader2 size={14} className="btn-spinner" />
+                  <span>Continuing…</span>
+                </>
+              ) : (
+                'Continue'
+              )}
             </button>
             </>
           )}
