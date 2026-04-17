@@ -173,8 +173,20 @@ function StudioRuntime({
   viewer: AuthViewerState;
   onOpenTeamConsole(): void;
 }) {
-  const { currentView, setCurrentView, currentProject, selectProject, setProjects } = useMorpheusStore();
-  const autoSelectedBackendRef = useRef(false);
+  const {
+    currentView,
+    setCurrentView,
+    currentProject,
+    selectProject,
+    setProjects,
+    userDismissedAutoSelect,
+  } = useMorpheusStore();
+  // Init from the persisted "user wants home" flag so a fresh tab after the
+  // user explicitly went home doesn't re-trigger the auto-select branch on
+  // mount. Without this, the desktop reconciliation snaps the user back
+  // into the project they just left because returnToProjects() is async and
+  // the backend may still report the project as currentProjectId.
+  const autoSelectedBackendRef = useRef(userDismissedAutoSelect);
   const showNavigation = currentView !== 'onboarding';
 
   useEffect(() => {
@@ -224,7 +236,14 @@ function StudioRuntime({
         // while the user is still on the home surface. This still lets the
         // app recover after auth/bootstrap finishes, but avoids snapping the
         // user back into a project after they intentionally returned home.
-        if (!autoSelectedBackendRef.current && !currentProject && currentView === 'home') {
+        // userDismissedAutoSelect is the persisted version of that intent so
+        // the recovery doesn't trigger across page reloads either.
+        if (
+          !autoSelectedBackendRef.current
+          && !userDismissedAutoSelect
+          && !currentProject
+          && currentView === 'home'
+        ) {
           const activeProjectId = backendState?.currentProjectId || null;
           const activeProject = activeProjectId
             ? desktopProjects.find((project) => project.id === activeProjectId) || null
@@ -254,7 +273,16 @@ function StudioRuntime({
     return () => {
       cancelled = true;
     };
-  }, [currentProject, currentView, selectProject, setCurrentView, setProjects, viewer.allowed, viewer.email]);
+  }, [
+    currentProject,
+    currentView,
+    selectProject,
+    setCurrentView,
+    setProjects,
+    userDismissedAutoSelect,
+    viewer.allowed,
+    viewer.email,
+  ]);
 
   useEffect(() => {
     if (!currentProject) {
@@ -263,12 +291,21 @@ function StudioRuntime({
     if (currentView === 'project') {
       return;
     }
+    // The store persists currentProject so the user's last project is
+    // remembered across reloads. But we should NOT auto-jump back into the
+    // workspace if the user explicitly went home — they may have hit reload
+    // from the projects list intentionally. Treat the dismissed flag as
+    // "user wants the home surface" and clear the stale currentProject.
+    if (userDismissedAutoSelect) {
+      selectProject(null);
+      return;
+    }
     if (currentProject.status === 'onboarding' || currentProject.status === 'draft') {
       setCurrentView('onboarding');
     } else {
       setCurrentView('project');
     }
-  }, [currentProject, currentView, setCurrentView]);
+  }, [currentProject, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
 
   return (
     <div className="app">

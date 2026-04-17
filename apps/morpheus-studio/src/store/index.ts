@@ -32,6 +32,14 @@ interface MorpheusState {
   selectProject: (project: Project | null) => void;
   updateProjectStatus: (status: ProjectStatus) => void;
   updateProjectProgress: (progress: number) => void;
+  // True when the user explicitly clicked "back to projects". Persisted so
+  // page reloads don't undo the user's intent. The desktop reconciliation
+  // effect in App.tsx checks this flag before auto-selecting the active
+  // backend project — without it, leaving a project would just snap the
+  // user right back in because returnToProjects() is async and the backend
+  // may still report the prior project as active.
+  userDismissedAutoSelect: boolean;
+  setUserDismissedAutoSelect: (dismissed: boolean) => void;
 
   // Creative Concept
   creativeConcept: CreativeConcept | null;
@@ -177,6 +185,8 @@ export const useMorpheusStore = create<MorpheusState>()(
       projects: [],
       setProjects: (projects) => set({ projects }),
       currentProject: null,
+      userDismissedAutoSelect: false,
+      setUserDismissedAutoSelect: (dismissed) => set({ userDismissedAutoSelect: dismissed }),
       createProject: (name, description) => {
         const project: Project = {
           id: `proj-${Date.now()}`,
@@ -195,7 +205,15 @@ export const useMorpheusStore = create<MorpheusState>()(
         }));
         return project;
       },
-      selectProject: (project) => set({ currentProject: project }),
+      selectProject: (project) =>
+        set({
+          currentProject: project,
+          // Selecting a real project clears the "user wants to be on home"
+          // intent so the auto-recovery on next session can run again. The
+          // explicit Back-to-projects flow re-sets this to true via
+          // setUserDismissedAutoSelect after calling selectProject(null).
+          userDismissedAutoSelect: project === null ? true : false,
+        }),
       updateProjectStatus: (status) => {
         const { currentProject } = get();
         if (!currentProject) return;
@@ -503,6 +521,7 @@ export const useMorpheusStore = create<MorpheusState>()(
       partialize: (state) => ({
         projects: state.projects,
         currentProject: state.currentProject,
+        userDismissedAutoSelect: state.userDismissedAutoSelect,
         creativeConcept: state.creativeConcept,
         creativityLevel: state.creativityLevel,
         generationMode: state.generationMode,
