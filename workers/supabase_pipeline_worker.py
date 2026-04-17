@@ -17,11 +17,17 @@ from typing import Any
 import httpx
 from dotenv import load_dotenv
 
-from runtime_logging import configure_logging, log_event, log_exception
-
+# Add the repo root to sys.path BEFORE importing repo-root modules. Without
+# this, running `python3 workers/supabase_pipeline_worker.py` from /app puts
+# only /app/workers on sys.path, and `from runtime_logging` raises
+# ModuleNotFoundError. Previously this script was launched indirectly so the
+# bug stayed hidden; bin/start-service.sh now invokes it directly in worker
+# containers.
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
+
+from runtime_logging import configure_logging, log_event, log_exception  # noqa: E402
 
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 POLL_INTERVAL_SECONDS = float(os.getenv("SCREENWIRE_WORKER_POLL_SECONDS", "2"))
