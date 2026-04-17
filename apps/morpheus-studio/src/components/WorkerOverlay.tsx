@@ -11,9 +11,81 @@ import {
   MapPin,
   X,
 } from 'lucide-react';
-import type { WorkerStatus } from '../types';
+import type {
+  WorkerCurrentActivity,
+  WorkerLastCompleted,
+  WorkerStatus,
+  WorkerSubStage,
+} from '../types';
 import { getWorkerDisplayState } from './workerActivityState';
 import { WorkerStopButton } from './WorkerActivity';
+
+function humanizeAction(action: string | undefined): string {
+  if (!action) return 'working on';
+  return action.replace(/[_-]+/g, ' ').toLowerCase();
+}
+
+function formatDurationMs(durationMs: number | undefined): string {
+  if (!durationMs || durationMs <= 0) return '';
+  if (durationMs < 1000) return `${durationMs}ms`;
+  const seconds = durationMs / 1000;
+  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.round(seconds - minutes * 60);
+  return remainder ? `${minutes}m ${remainder}s` : `${minutes}m`;
+}
+
+function formatElapsedSince(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const started = Date.parse(iso);
+  if (Number.isNaN(started)) return '';
+  return formatDurationMs(Date.now() - started);
+}
+
+function ActivityRow({ activity }: { activity: WorkerCurrentActivity }) {
+  const target = activity.id || activity.kind || 'asset';
+  const action = humanizeAction(activity.action);
+  const elapsed = formatElapsedSince(activity.startedAt);
+  return (
+    <div className="worker-activity-row" data-testid="worker-activity-row">
+      <span className="worker-activity-dot" aria-hidden />
+      <span className="worker-activity-text">
+        <span className="worker-activity-action">{action}</span>{' '}
+        <span className="worker-activity-target">{target}</span>
+        {activity.model ? (
+          <span className="worker-activity-model"> · {activity.model}</span>
+        ) : null}
+        {elapsed ? <span className="worker-activity-elapsed"> · {elapsed}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+function LastCompletedRow({ entry }: { entry: WorkerLastCompleted }) {
+  const target = entry.id || entry.kind || 'asset';
+  const duration = formatDurationMs(entry.durationMs);
+  return (
+    <div className="worker-last-row" data-testid="worker-last-row">
+      <Check size={11} />
+      <span className="worker-last-text">
+        Last: <span className="worker-last-target">{target}</span>
+        {duration ? <span className="worker-last-duration"> · {duration}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+function SubStageRow({ subStage }: { subStage: WorkerSubStage }) {
+  if (!subStage.label) return null;
+  const elapsed = formatElapsedSince(subStage.startedAt);
+  return (
+    <div className="worker-substage-row" data-testid="worker-substage-row">
+      <span className="worker-substage-chip">Step {subStage.stage || subStage.phase}</span>
+      <span className="worker-substage-label">{subStage.label}</span>
+      {elapsed ? <span className="worker-substage-elapsed">{elapsed}</span> : null}
+    </div>
+  );
+}
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   const id = worker.id.toLowerCase();
@@ -194,10 +266,26 @@ export function WorkerOverlay() {
           />
         </div>
 
+        {primaryWorker?.subStage ? <SubStageRow subStage={primaryWorker.subStage} /> : null}
+        {primaryWorker?.currentActivity ? (
+          <ActivityRow activity={primaryWorker.currentActivity} />
+        ) : null}
+        {primaryWorker?.lastCompleted ? (
+          <LastCompletedRow entry={primaryWorker.lastCompleted} />
+        ) : null}
+
         <div className="worker-summary-meta">
           <span className="worker-summary-chip">{activeWorkers.length} active</span>
           <span className="worker-summary-chip">{completedWorkers.length} complete</span>
           <span className="worker-summary-chip">{displayWorkers.length} total</span>
+          {primaryWorker?.completedCount ? (
+            <span className="worker-summary-chip">{primaryWorker.completedCount} items done</span>
+          ) : null}
+          {primaryWorker?.failedCount ? (
+            <span className="worker-summary-chip is-warning">
+              {primaryWorker.failedCount} failed
+            </span>
+          ) : null}
         </div>
 
         <div className="worker-summary-actions">

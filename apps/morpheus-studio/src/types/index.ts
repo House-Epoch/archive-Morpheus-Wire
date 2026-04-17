@@ -248,6 +248,34 @@ export interface AgentMessage {
   };
 }
 
+export interface WorkerSubStage {
+  phase: string;
+  stage: string;
+  label: string;
+  startedAt?: string;
+}
+
+export interface WorkerCurrentActivity {
+  kind: string;
+  id: string;
+  action: string;
+  model?: string;
+  detail?: string;
+  startedAt?: string;
+}
+
+export interface WorkerLastCompleted {
+  kind: string;
+  id: string;
+  status: string;
+  path?: string;
+  model?: string;
+  durationMs?: number;
+  errorType?: string;
+  attempts?: number;
+  completedAt?: string;
+}
+
 export interface WorkerStatus {
   id: string;
   name: string;
@@ -255,7 +283,17 @@ export interface WorkerStatus {
   progress: number;
   message: string;
   targetPhase?: number;
+  activePhase?: number | null;
   cancellable?: boolean;
+  // Populated by the backend from pipeline [SUBSTAGE]/[ACTIVITY]/[CHECKPOINT]
+  // markers. null means the worker has not seen a relevant marker yet \u2014 the
+  // UI should fall back to `message` in that case.
+  subStage?: WorkerSubStage | null;
+  currentActivity?: WorkerCurrentActivity | null;
+  lastCompleted?: WorkerLastCompleted | null;
+  completedCount?: number;
+  failedCount?: number;
+  phaseStartedAt?: string | null;
 }
 
 export interface CreativityLevelDefinition {

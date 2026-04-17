@@ -115,7 +115,17 @@ export function WorkerNavStrip() {
     return null;
   }
 
-  const lineCopy = supportingMessage || headline;
+  // Prefer the live activity line over the static "supportingMessage" so the
+  // strip reflects what's happening *right now* (e.g. "calling replicate for
+  // cast_lyron") instead of a stale per-phase summary. Fall back through
+  // substage \u2192 message \u2192 headline so we always have something to show.
+  const activity = primaryWorker?.currentActivity ?? null;
+  const subStage = primaryWorker?.subStage ?? null;
+  const lineCopy = activity
+    ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
+    : subStage?.label
+      ? subStage.label
+      : (supportingMessage || headline);
 
   return (
     <div className="nav-worker-strip" data-testid="nav-worker-strip">

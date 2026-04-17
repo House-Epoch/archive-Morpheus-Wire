@@ -4,11 +4,24 @@
 import argparse
 import os
 import sys
+import time
 import httpx
 
 
 PROJECT_DIR_DEFAULT = os.getcwd()
 HTTP_TIMEOUT_S = float(os.environ.get("SCREENWIRE_VIDEO_HTTP_TIMEOUT", "1800"))
+
+
+def _emit_marker(kind: str, **fields: object) -> None:
+    parts = [f"[{kind}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
 
 
 def main():
@@ -44,6 +57,16 @@ def main():
     if args.image is not None:
         body["image_path"] = resolve(args.image)
 
+    video_marker_id = args.frame_id or os.path.basename(out_abs)
+    _emit_marker(
+        "ACTIVITY",
+        kind="video",
+        id=video_marker_id,
+        action="generate",
+        endpoint="generate-video",
+        duration=args.duration,
+    )
+    started = time.monotonic()
     try:
         server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
         resp = httpx.post(
@@ -54,6 +77,15 @@ def main():
         resp.raise_for_status()
         data = resp.json()
     except httpx.HTTPError as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="video",
+            id=video_marker_id,
+            status="failed",
+            error_type="HTTPError",
+            duration_ms=duration_ms,
+        )
         print(f"ERROR: HTTP request failed: {e}")
         response = getattr(e, "response", None)
         if response is not None:
@@ -63,9 +95,31 @@ def main():
                 pass
         sys.exit(1)
     except Exception as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="video",
+            id=video_marker_id,
+            status="failed",
+            error_type=type(e).__name__,
+            duration_ms=duration_ms,
+        )
         print(f"ERROR: {e}")
         sys.exit(1)
 
+    duration_ms = int((time.monotonic() - started) * 1000)
+    model_used = ""
+    if isinstance(data, dict):
+        model_used = str(data.get("model") or "")
+    _emit_marker(
+        "CHECKPOINT",
+        kind="video",
+        id=video_marker_id,
+        status="succeeded",
+        path=os.path.relpath(out_abs, project_dir) if os.path.commonpath([project_dir, out_abs]) == project_dir else os.path.basename(out_abs),
+        model=model_used,
+        duration_ms=duration_ms,
+    )
     print(f"SUCCESS: Video generated -> {out_abs}")
     print(f"  duration: {args.duration}s")
     if isinstance(data, dict):

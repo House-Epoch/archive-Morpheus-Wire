@@ -1678,9 +1678,19 @@ def _local_project_workers_payload() -> list[dict[str, Any]]:
                 "progress": job["progress"],
                 "message": job["message"],
                 "targetPhase": int(job.get("targetPhase") or 0),
+                "activePhase": int(job.get("activePhase") or 0) or None,
                 "cancellable": bool(
                     int(job.get("targetPhase") or 0) >= 4 and job.get("status") == "running"
                 ),
+                # Local UI mode never accumulates rich progress (no subprocess
+                # markers to scrape), so leave these null. The frontend treats
+                # null as "no detail available" and falls back to message.
+                "subStage": None,
+                "currentActivity": None,
+                "lastCompleted": None,
+                "completedCount": 0,
+                "failedCount": 0,
+                "phaseStartedAt": None,
             }
         )
     return workers
@@ -1703,6 +1713,11 @@ def _supabase_job_to_worker_payload(row: dict[str, Any]) -> dict[str, Any]:
     elif status == "cancel_requested":
         message = message or "Stopping background execution..."
 
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    sub_stage = payload.get("subStage") if isinstance(payload, dict) else None
+    current_activity = payload.get("currentActivity") if isinstance(payload, dict) else None
+    last_completed = payload.get("lastCompleted") if isinstance(payload, dict) else None
+
     return {
         "id": str(row.get("job_key") or row.get("id") or ""),
         "name": _default_job_name(str(row.get("job_key") or "job"), target_phase),
@@ -1710,7 +1725,18 @@ def _supabase_job_to_worker_payload(row: dict[str, Any]) -> dict[str, Any]:
         "progress": int(row.get("progress") or 0),
         "message": message,
         "targetPhase": target_phase,
+        "activePhase": int(row.get("active_phase") or 0) or None,
         "cancellable": bool(status == "running" and target_phase >= 4 and not bool(row.get("cancel_requested"))),
+        # Rich progress fields parsed from the pipeline's [SUBSTAGE]/[ACTIVITY]/
+        # [CHECKPOINT] markers by the worker. The UI reads these directly to
+        # render "Phase 3 \u2192 Cast composites" + "Currently calling Replicate
+        # for cast_lyron" + "Last completed cast_morgan (4.2s)".
+        "subStage": sub_stage if isinstance(sub_stage, dict) else None,
+        "currentActivity": current_activity if isinstance(current_activity, dict) else None,
+        "lastCompleted": last_completed if isinstance(last_completed, dict) else None,
+        "completedCount": int(payload.get("completedCount") or 0) if isinstance(payload, dict) else 0,
+        "failedCount": int(payload.get("failedCount") or 0) if isinstance(payload, dict) else 0,
+        "phaseStartedAt": payload.get("phaseStartedAt") if isinstance(payload, dict) else None,
     }
 
 

@@ -217,6 +217,28 @@ def _phase_label(phase_num: int) -> str:
     return f"phase_{phase_num}"
 
 
+def emit_substage(*, phase: int, stage: str, label: str, **extra: object) -> None:
+    """Emit a structured progress marker the worker scrapes from stdout.
+
+    Picked up by workers/supabase_pipeline_worker._stream_subprocess_output
+    and pushed into screenwire_pipeline_jobs.payload.subStage so the UI shows
+    "Phase 3 \u2192 Cast composites" instead of just "Phase 3". Skills already
+    emit ACTIVITY/CHECKPOINT for per-asset visibility; SUBSTAGE is for the
+    coarser sub-step labels.
+    """
+    parts = [f"[SUBSTAGE]", f"phase={phase}", f"stage={stage}"]
+    safe_label = str(label).replace('"', "'")
+    parts.append(f'label="{safe_label}"')
+    for key, value in extra.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
 def live_log(msg: str, color: str = CYAN) -> None:
     """Emit a console progress line only when live mode is enabled."""
     if LIVE_MODE:
@@ -2937,6 +2959,7 @@ def _restore_phase_1_from_matching_project(project_dir: Path) -> Path | None:
 def phase_0_verify(dry_run: bool) -> dict:
     """Phase 0 -- Scaffold already complete. Verify structure."""
     log_header("PHASE 0 -- Verify Scaffold")
+    emit_substage(phase=0, stage="0", label="Verifying project scaffold")
 
     # Check manifest exists and is valid JSON
     if not MANIFEST_PATH.exists():
@@ -3000,6 +3023,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
     """Phase 1 -- Creative Coordinator writes skeleton (contracts), then
     parallel Grok prose workers write prose per scene, then CC assembles."""
     log_header("PHASE 1 -- Narrative (Contracts + Parallel Prose)")
+    emit_substage(phase=1, stage="1", label="Writing the script")
     timer = Timer()
     phase_timers["phase_1"] = timer
 
@@ -3233,6 +3257,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     Optional:  Graph auditor agent spawned after Step 2c if --audit flag is set.
     """
     log_header("PHASE 2 -- CC-First Graph Build (Parser → Frame Enricher → Grok → Validator)")
+    emit_substage(phase=2, stage="2", label="Building the narrative graph")
     timer = Timer()
     phase_timers["phase_2"] = timer
 
@@ -4076,6 +4101,7 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
 
     # Step 3a: Programmatic generation of cast/location/prop base images
     log("--- Phase 3a: Programmatic asset generation (cast, locations, props) ---")
+    emit_substage(phase=3, stage="3a", label="Generating cast, location and prop references")
     if not dry_run:
         gen_result = _stream_subprocess(
             [sys.executable, str(SKILLS_DIR / "graph_generate_assets"),
@@ -4100,6 +4126,7 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
 
     # Step 3b: Programmatic image validation (no agent)
     log("--- Phase 3b: Programmatic image validation ---")
+    emit_substage(phase=3, stage="3b", label="Validating reference images")
     if not dry_run:
         base = PROJECT_DIR
         img_issues = _programmatic_image_checks(base)
@@ -4139,6 +4166,7 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
 
     # Step 3f: Storyboard generation (optional guidance layer)
     log("--- Phase 3f: Storyboard grid generation ---")
+    emit_substage(phase=3, stage="3f", label="Generating storyboard grids")
     if ENABLE_STORYBOARD_GUIDANCE:
         _generate_storyboard_grids_phase3(dry_run)
     else:
@@ -4146,6 +4174,7 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
 
     # Step 3g: Project cover artwork poster + summary
     log("--- Phase 3g: Project cover artwork poster ---")
+    emit_substage(phase=3, stage="3g", label="Generating project cover poster")
     if not dry_run:
         _generate_project_cover_art(PROJECT_DIR, dry_run=dry_run)
         _run_project_report(PROJECT_DIR)
@@ -4482,6 +4511,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 def phase_4_production(dry_run: bool, phase_timers: dict) -> None:
     """Phase 4 -- Generate final frames with a continuous worker pool."""
     log_header("PHASE 4 -- Continuous Final Frame Generation")
+    emit_substage(phase=4, stage="4", label="Generating final frames")
     timer = Timer()
     phase_timers["phase_4"] = timer
     base = PROJECT_DIR
@@ -4608,6 +4638,7 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
     queued for clip generation — no waiting for all frames to refine first.
     """
     log_header("PHASE 5 -- Video Generation (Pipelined Refine → Generate)")
+    emit_substage(phase=5, stage="5", label="Generating video clips")
     timer = Timer()
     phase_timers["phase_5"] = timer
     base = PROJECT_DIR
@@ -4909,6 +4940,7 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
       7. Manifest close
     """
     log_header("PHASE 6 -- Export (ffmpeg)")
+    emit_substage(phase=6, stage="6", label="Exporting final video")
     timer = Timer()
     phase_timers["phase_6"] = timer
 

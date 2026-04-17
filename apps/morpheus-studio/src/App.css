@@ -4522,6 +4522,110 @@
   text-transform: uppercase;
 }
 
+.worker-summary-chip.is-warning {
+  background: rgba(255, 165, 64, 0.18);
+  color: var(--warning, #ff9b3a);
+}
+
+.worker-substage-row {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.worker-substage-chip {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(120, 160, 255, 0.16);
+  color: var(--accent, #7aa2ff);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.worker-substage-label {
+  color: var(--text-primary);
+  font-weight: 500;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worker-substage-elapsed {
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+}
+
+.worker-activity-row {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.worker-activity-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent, #7aa2ff);
+  box-shadow: 0 0 0 0 currentColor;
+  animation: worker-activity-pulse 1.6s ease-out infinite;
+}
+
+@keyframes worker-activity-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(122, 162, 255, 0.5); }
+  100% { box-shadow: 0 0 0 8px rgba(122, 162, 255, 0); }
+}
+
+.worker-activity-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worker-activity-action {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.worker-activity-target {
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--text-primary);
+}
+
+.worker-activity-model,
+.worker-activity-elapsed {
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+}
+
+.worker-last-row {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.worker-last-target {
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--text-primary);
+}
+
+.worker-last-duration {
+  font-family: 'IBM Plex Mono', monospace;
+}
+
 .worker-row-message {
   margin-top: 6px;
   font-size: 10px;

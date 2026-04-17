@@ -41,6 +41,34 @@ SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/"
 MIN_VALID_SIZE = 10240
 
 
+def _emit_marker(kind: str, **fields: object) -> None:
+    """Print a structured marker the worker scrapes off stdout/stderr.
+
+    Format: [KIND] key=value key="value with spaces"
+    Quote any value that might contain spaces. The worker accumulates these
+    into the screenwire_pipeline_jobs.payload JSONB so the UI can show
+    \"currently calling Replicate for cast_lyron\" instead of a static
+    \"Generating entity references (3/15 complete)\" while the count is
+    waiting for a flushed file write.
+    """
+    parts = [f"[{kind}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
+_SUBSTAGE_LABELS = {
+    "cast": ("3a", "Cast composites"),
+    "locations": ("3a", "Location grids"),
+    "props": ("3a", "Prop references"),
+}
+
+
 def _build_prompt_data(graph, category: str, entity_id: str) -> dict:
     if category == "cast":
         return assemble_composite_prompt(graph, entity_id)
@@ -121,16 +149,41 @@ async def generate_one(
             if media_style:
                 body["media_style"] = media_style
 
+    import time as _time
+
+    started = _time.monotonic()
+    _emit_marker(
+        "ACTIVITY",
+        kind=category,
+        id=entity_id,
+        action="generate",
+        endpoint=endpoint.rsplit("/", 1)[-1],
+    )
     try:
         resp = await client.post(f"{SERVER_URL}{endpoint}", json=body, timeout=300)
+        duration_ms = int((_time.monotonic() - started) * 1000)
         if resp.status_code == 502:
             detail = "502 prediction failure"
+            error_type = "MODEL_ERROR"
             try:
                 payload = resp.json()
-                detail = payload.get("detail", detail)
+                detail_payload = payload.get("detail", detail)
+                if isinstance(detail_payload, dict):
+                    error_type = str(detail_payload.get("failure_type") or error_type)
+                    detail = str(detail_payload.get("error") or detail)
+                else:
+                    detail = str(detail_payload)
             except Exception:
                 if resp.text:
                     detail = resp.text
+            _emit_marker(
+                "CHECKPOINT",
+                kind=category,
+                id=entity_id,
+                status="failed",
+                error_type=error_type,
+                duration_ms=duration_ms,
+            )
             return {
                 "success": False,
                 "category": category,
@@ -139,6 +192,25 @@ async def generate_one(
                 "error": detail,
             }
         resp.raise_for_status()
+        try:
+            response_payload = resp.json() if resp.content else {}
+        except Exception:
+            response_payload = {}
+        model_used = str(response_payload.get("model") or "")
+        rel_path = ""
+        try:
+            rel_path = str(out_abs.relative_to(item.get("project_dir") or out_abs.parents[2]))
+        except Exception:
+            rel_path = out_abs.name
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=entity_id,
+            status="succeeded",
+            path=rel_path,
+            model=model_used,
+            duration_ms=duration_ms,
+        )
         return {
             "success": True,
             "category": category,
@@ -146,6 +218,15 @@ async def generate_one(
             "path": str(out_abs),
         }
     except Exception as exc:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=entity_id,
+            status="failed",
+            error_type=type(exc).__name__,
+            duration_ms=duration_ms,
+        )
         return {
             "success": False,
             "category": category,
@@ -277,10 +358,35 @@ def main() -> None:
             "locations": "Locations — Primary",
             "props": "Props",
         }[category]
+        substage_id, substage_label = _SUBSTAGE_LABELS.get(category, ("3a", label))
+        # Tell the worker we've moved into a new sub-step so the UI label
+        # changes from "Generating entity references" to e.g. "Cast composites".
+        _emit_marker(
+            "SUBSTAGE",
+            phase=3,
+            stage=substage_id,
+            label=label,
+            total=len(work_items) + len(projected_results),
+            existing=len(projected_results),
+            pending=len(work_items),
+        )
         print(f"\n--- {label} ({len(work_items) + len(projected_results)}) ---")
 
         for result in projected_results:
             print(f"  OK: {Path(result['path']).name} (existing)")
+            # Even pre-existing assets need a CHECKPOINT so the UI's
+            # completedItems list reflects the full run, not just freshly
+            # generated work. Skipping these would make a resumed run look
+            # like it had done very little.
+            _emit_marker(
+                "CHECKPOINT",
+                kind=result.get("category", category),
+                id=result.get("entity_id", ""),
+                status="succeeded",
+                path=Path(result["path"]).name,
+                existing="true",
+                duration_ms=0,
+            )
 
         success = len(projected_results)
         failed = 0

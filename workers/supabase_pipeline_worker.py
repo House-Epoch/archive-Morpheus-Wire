@@ -5,9 +5,12 @@ import asyncio
 import json
 import logging
 import os
+import re
 import socket
 import sys
+import time
 from contextlib import suppress
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +25,17 @@ if str(APP_DIR) not in sys.path:
 
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 POLL_INTERVAL_SECONDS = float(os.getenv("SCREENWIRE_WORKER_POLL_SECONDS", "2"))
+# Push partial work to Supabase Storage on this cadence so a worker crash never
+# loses more than ~30s of generated assets. The previous behaviour (sync only
+# on terminal status) meant a crash mid-phase 3 forced regeneration of every
+# already-finished cast/location image because the next claim hydrated from
+# the last successful sync, not from in-flight progress.
+MID_PHASE_SYNC_INTERVAL_SECONDS = float(
+    os.getenv("SCREENWIRE_WORKER_SYNC_INTERVAL_SECONDS") or "30"
+)
+# Cap the size of completedItems we keep in payload so the JSONB row stays
+# under Supabase's 1 MiB row limit on long projects (hundreds of frames).
+MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 LOGGER = configure_logging("screenwire-worker")
 
@@ -186,6 +200,148 @@ async def _current_job_row(persistence, project_id: str, job_key: str) -> dict |
     return await persistence.get_pipeline_job(project_id, job_key)
 
 
+# run_pipeline.py and the skills it spawns emit human log lines plus marker
+# lines that carry structured progress payloads. We sniff for [SUBSTAGE] /
+# [ACTIVITY] / [CHECKPOINT] prefixes so the worker can build the rich payload
+# the UI consumes without needing a side channel.
+#
+# Wire format (single line each, key=value pairs after the prefix):
+#   [SUBSTAGE] phase=3 stage=3a label="Cast composites"
+#   [ACTIVITY] kind=cast id=cast_lyron action=replicate_call model=prunaai/p-image
+#   [CHECKPOINT] kind=cast id=cast_lyron status=succeeded path=cast/composites/cast_lyron_ref.png duration_ms=4823
+#   [CHECKPOINT] kind=cast id=cast_morgan status=failed error_type=SAFETY_FILTER attempts=3
+_MARKER_PATTERN = re.compile(r"^\[(SUBSTAGE|ACTIVITY|CHECKPOINT)\]\s+(.*)$")
+_KV_PATTERN = re.compile(r'(\w+)=("([^"]*)"|(\S+))')
+
+
+def _parse_marker(text: str) -> tuple[str, dict[str, str]] | None:
+    match = _MARKER_PATTERN.match(text)
+    if not match:
+        return None
+    kind = match.group(1)
+    body = match.group(2)
+    fields: dict[str, str] = {}
+    for kv in _KV_PATTERN.finditer(body):
+        key = kv.group(1)
+        value = kv.group(3) if kv.group(3) is not None else kv.group(4)
+        if key:
+            fields[key] = value or ""
+    return kind, fields
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class JobProgressState:
+    """Accumulates rich progress for one running job.
+
+    Owned by the worker loop; the streaming readers feed it markers, the
+    update task reads it to build the Supabase payload. Nothing here is
+    serialised cross-process — if the worker dies, the next claim rebuilds
+    state from manifest + Supabase storage.
+    """
+
+    def __init__(self, *, target_phase: int) -> None:
+        self.target_phase = target_phase
+        self.sub_stage: dict[str, str] | None = None
+        self.current_activity: dict[str, Any] | None = None
+        self.last_completed: dict[str, Any] | None = None
+        self.completed_items: list[dict[str, Any]] = []
+        self.failed_items: list[dict[str, Any]] = []
+        self.completed_keys: set[str] = set()
+        self.started_at = _utc_iso()
+        self.dirty = True
+
+    def _key(self, fields: dict[str, str]) -> str:
+        return f"{fields.get('kind','')}::{fields.get('id','')}"
+
+    def apply_substage(self, fields: dict[str, str]) -> None:
+        self.sub_stage = {
+            "phase": fields.get("phase", str(self.target_phase)),
+            "stage": fields.get("stage", ""),
+            "label": fields.get("label", ""),
+            "startedAt": _utc_iso(),
+        }
+        # A new sub-stage clears any stale "currently doing X" indicator that
+        # would otherwise hang around if the prior sub-stage didn't emit a
+        # final CHECKPOINT (e.g. validation steps that finish in bulk).
+        self.current_activity = None
+        self.dirty = True
+
+    def apply_activity(self, fields: dict[str, str]) -> None:
+        self.current_activity = {
+            "kind": fields.get("kind", ""),
+            "id": fields.get("id", ""),
+            "action": fields.get("action", ""),
+            "model": fields.get("model", ""),
+            "detail": fields.get("detail", ""),
+            "startedAt": _utc_iso(),
+        }
+        self.dirty = True
+
+    def apply_checkpoint(self, fields: dict[str, str]) -> None:
+        status = (fields.get("status") or "succeeded").lower()
+        entry = {
+            "kind": fields.get("kind", ""),
+            "id": fields.get("id", ""),
+            "status": status,
+            "path": fields.get("path", ""),
+            "model": fields.get("model", ""),
+            "errorType": fields.get("error_type", ""),
+            "attempts": int(fields.get("attempts", "1") or "1"),
+            "durationMs": int(fields.get("duration_ms", "0") or "0"),
+            "completedAt": _utc_iso(),
+        }
+        key = self._key(fields)
+        if status == "succeeded":
+            if key not in self.completed_keys:
+                self.completed_keys.add(key)
+                self.completed_items.append(entry)
+                # Trim oldest first to stay under the JSONB row size budget.
+                if len(self.completed_items) > MAX_COMPLETED_ITEMS:
+                    drop = len(self.completed_items) - MAX_COMPLETED_ITEMS
+                    for stale in self.completed_items[:drop]:
+                        self.completed_keys.discard(self._key({"kind": stale["kind"], "id": stale["id"]}))
+                    self.completed_items = self.completed_items[drop:]
+            self.last_completed = entry
+        else:
+            self.failed_items.append(entry)
+        # Once an item finishes the "now doing" pointer should stop pointing
+        # at it — UI looks weird if "Currently: cast_lyron" lingers next to
+        # "Last completed: cast_lyron".
+        if (
+            self.current_activity
+            and self.current_activity.get("kind") == entry["kind"]
+            and self.current_activity.get("id") == entry["id"]
+        ):
+            self.current_activity = None
+        self.dirty = True
+
+    def absorb(self, marker_kind: str, fields: dict[str, str]) -> None:
+        if marker_kind == "SUBSTAGE":
+            self.apply_substage(fields)
+        elif marker_kind == "ACTIVITY":
+            self.apply_activity(fields)
+        elif marker_kind == "CHECKPOINT":
+            self.apply_checkpoint(fields)
+
+    def snapshot_payload(self, *, target_phase: int, cancel_requested: bool = False) -> dict[str, Any]:
+        self.dirty = False
+        return {
+            "phaseNumbers": [target_phase],
+            "cancelRequested": cancel_requested,
+            "subStage": self.sub_stage,
+            "currentActivity": self.current_activity,
+            "lastCompleted": self.last_completed,
+            "completedItems": list(self.completed_items[-50:]),
+            "failedItems": list(self.failed_items[-25:]),
+            "completedCount": len(self.completed_items),
+            "failedCount": len(self.failed_items),
+            "phaseStartedAt": self.started_at,
+        }
+
+
 async def _stream_subprocess_output(
     stream: asyncio.StreamReader | None,
     *,
@@ -193,6 +349,7 @@ async def _stream_subprocess_output(
     event: str,
     project_id: str,
     job_key: str,
+    progress_state: JobProgressState | None = None,
 ) -> None:
     if stream is None:
         return
@@ -203,6 +360,23 @@ async def _stream_subprocess_output(
         text = line.decode(errors="ignore").rstrip()
         if not text:
             continue
+        if progress_state is not None:
+            marker = _parse_marker(text)
+            if marker is not None:
+                marker_kind, fields = marker
+                progress_state.absorb(marker_kind, fields)
+                # Markers are noisy in logs; drop them down to DEBUG and skip
+                # the standard subprocess line event so Railway log search
+                # stays focused on the model/skill output.
+                log_event(
+                    LOGGER,
+                    logging.DEBUG,
+                    f"worker_pipeline_{marker_kind.lower()}",
+                    project_id=project_id,
+                    job_key=job_key,
+                    **{k: fields.get(k, "") for k in ("phase", "stage", "label", "kind", "id", "action", "status", "model", "error_type")},
+                )
+                continue
         log_event(
             LOGGER,
             level,
@@ -348,6 +522,8 @@ async def run_claimed_job(job: dict) -> None:
         stderr=asyncio.subprocess.PIPE,
     )
 
+    progress_state = JobProgressState(target_phase=target_phase)
+
     stdout_task = asyncio.create_task(
         _stream_subprocess_output(
             proc.stdout,
@@ -355,6 +531,7 @@ async def run_claimed_job(job: dict) -> None:
             event="worker_pipeline_stdout",
             project_id=project_id,
             job_key=job_key,
+            progress_state=progress_state,
         )
     )
     stderr_task = asyncio.create_task(
@@ -364,9 +541,11 @@ async def run_claimed_job(job: dict) -> None:
             event="worker_pipeline_stderr",
             project_id=project_id,
             job_key=job_key,
+            progress_state=progress_state,
         )
     )
     wait_task = asyncio.create_task(proc.wait())
+    last_sync_at = time.monotonic()
     try:
         while not wait_task.done():
             current = await _current_job_row(persistence, project_id, job_key)
@@ -377,6 +556,22 @@ async def run_claimed_job(job: dict) -> None:
                 except asyncio.TimeoutError:
                     proc.kill()
                     await proc.wait()
+                # Best-effort partial sync on user cancel so the user can see
+                # what was done before they hit stop.
+                try:
+                    await persistence.sync_project_tree(project_dir)
+                except Exception as sync_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_partial_sync_failed",
+                        sync_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                        phase="cancel",
+                    )
+                cancel_payload = progress_state.snapshot_payload(
+                    target_phase=target_phase, cancel_requested=True
+                )
                 await persistence.update_pipeline_job(
                     project_id=project_id,
                     job_key=job_key,
@@ -386,26 +581,62 @@ async def run_claimed_job(job: dict) -> None:
                     active_phase=target_phase,
                     target_phase=target_phase,
                     cancel_requested=True,
+                    payload=cancel_payload,
                     worker_name=WORKER_NAME,
                 )
                 log_event(LOGGER, logging.WARNING, "worker_job_cancelled", project_id=project_id, job_key=job_key)
                 return
 
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
+            payload = progress_state.snapshot_payload(target_phase=target_phase)
+            # Promote the most useful runtime context into the visible message
+            # so the UI's primary line stays informative without forcing the
+            # frontend to dig through the payload. Falls back to the
+            # manifest-derived message when nothing fresh has happened yet.
+            display_message = message
+            if progress_state.current_activity:
+                act = progress_state.current_activity
+                action = (act.get("action") or "working").replace("_", " ")
+                target_label = act.get("id") or act.get("kind") or "asset"
+                display_message = f"{message} · {action} {target_label}".strip(" ·")
+            elif progress_state.sub_stage and progress_state.sub_stage.get("label"):
+                display_message = f"{message} · {progress_state.sub_stage['label']}".strip(" ·")
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
                 status="running",
                 progress=progress,
-                message=message,
+                message=display_message,
                 active_phase=active_phase,
                 target_phase=target_phase,
-                payload={
-                    "phaseNumbers": [target_phase],
-                    "cancelRequested": False,
-                },
+                payload=payload,
                 worker_name=WORKER_NAME,
             )
+
+            now = time.monotonic()
+            if now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS:
+                try:
+                    sync_result = await persistence.sync_project_tree(project_dir)
+                    log_event(
+                        LOGGER,
+                        logging.INFO,
+                        "worker_mid_phase_sync",
+                        project_id=project_id,
+                        job_key=job_key,
+                        active_phase=active_phase,
+                        synced=int(sync_result.get("synced") or 0),
+                    )
+                    last_sync_at = now
+                except Exception as sync_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_mid_phase_sync_failed",
+                        sync_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                        active_phase=active_phase,
+                    )
+                    # Don't update last_sync_at on failure so we retry next tick.
             await asyncio.sleep(2)
 
         await wait_task
@@ -414,6 +645,7 @@ async def run_claimed_job(job: dict) -> None:
         if proc.returncode == 0:
             await persistence.sync_project_tree(project_dir)
             await persistence.upsert_graph_snapshot(project_dir, reason="worker_complete")
+            final_payload = progress_state.snapshot_payload(target_phase=target_phase)
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
@@ -422,11 +654,13 @@ async def run_claimed_job(job: dict) -> None:
                 message="Pipeline job completed",
                 active_phase=target_phase,
                 target_phase=target_phase,
+                payload=final_payload,
                 worker_name=WORKER_NAME,
             )
             log_event(LOGGER, logging.INFO, "worker_job_complete", project_id=project_id, job_key=job_key, return_code=proc.returncode)
         else:
             await persistence.sync_project_tree(project_dir)
+            failure_payload = progress_state.snapshot_payload(target_phase=target_phase)
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
@@ -435,6 +669,7 @@ async def run_claimed_job(job: dict) -> None:
                 message=f"Pipeline job failed with exit {proc.returncode}",
                 active_phase=target_phase,
                 target_phase=target_phase,
+                payload=failure_payload,
                 worker_name=WORKER_NAME,
             )
             log_event(LOGGER, logging.ERROR, "worker_job_failed", project_id=project_id, job_key=job_key, return_code=proc.returncode)
