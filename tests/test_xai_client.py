@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import json
+
+import pytest
+
 from pathlib import Path
 
-from llm.xai_client import XAIClient
+from llm.xai_client import XAIClient, _parse_json_response
 
 
 class _FakeCompletions:
@@ -56,3 +60,49 @@ def test_generate_json_with_image_builds_multimodal_request(tmp_path: Path) -> N
     assert user_content[0]["type"] == "image_url"
     assert user_content[0]["image_url"]["url"].startswith("data:image/png;base64,")
     assert user_content[1]["type"] == "text"
+
+
+class TestParseJsonResponse:
+    """_parse_json_response exists because Grok sometimes returns valid JSON
+    followed by extra text or wraps the payload in markdown fences despite
+    strict json_schema mode. Phase 2b frame enrichment was failing across
+    every frame on production with `Extra data: line 2 column 1` until this
+    helper was introduced."""
+
+    def test_plain_json(self) -> None:
+        assert _parse_json_response('{"a": 1}') == {"a": 1}
+
+    def test_object_followed_by_trailing_prose(self) -> None:
+        # This is the exact shape that broke production frame enrichment:
+        # a complete JSON object, then a newline, then extra text.
+        raw = '{"frame_id": "f_001", "composition": {"shot": "medium"}}\nThanks for the request!'
+        assert _parse_json_response(raw) == {
+            "frame_id": "f_001",
+            "composition": {"shot": "medium"},
+        }
+
+    def test_object_followed_by_second_object(self) -> None:
+        raw = '{"first": 1}\n{"second": 2}'
+        assert _parse_json_response(raw) == {"first": 1}
+
+    def test_markdown_json_fence(self) -> None:
+        raw = "```json\n{\"framing\": \"wide\"}\n```"
+        assert _parse_json_response(raw) == {"framing": "wide"}
+
+    def test_markdown_bare_fence(self) -> None:
+        raw = "```\n{\"framing\": \"wide\"}\n```"
+        assert _parse_json_response(raw) == {"framing": "wide"}
+
+    def test_leading_whitespace(self) -> None:
+        raw = "   \n\n{\"ok\": true}\n"
+        assert _parse_json_response(raw) == {"ok": True}
+
+    def test_unrecoverable_garbage_raises(self) -> None:
+        with pytest.raises(json.JSONDecodeError):
+            _parse_json_response("not json at all")
+
+    def test_bare_list_rejected_for_dict_caller(self) -> None:
+        # Callers expect dicts; surface the original error so the caller can
+        # retry rather than silently accepting a partial list.
+        with pytest.raises(json.JSONDecodeError):
+            _parse_json_response('[1, 2, 3]\nextra')

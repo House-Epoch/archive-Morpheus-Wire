@@ -5,10 +5,68 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import mimetypes
 import os
+import re
 from pathlib import Path
 from typing import Any, Callable, Optional
+
+logger = logging.getLogger("llm.xai_client")
+
+# Markdown fences Grok sometimes wraps JSON in despite strict json_schema mode.
+# Strip these before handing the payload to json.loads.
+_JSON_FENCE_RE = re.compile(
+    r"^\s*```(?:json|JSON)?\s*(.*?)\s*```\s*$",
+    re.DOTALL,
+)
+
+
+def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
+    """Parse a model JSON response tolerant of fences + trailing data.
+
+    Grok's `response_format.json_schema.strict=true` mode usually emits a
+    clean JSON object, but we have observed frame-enricher and other
+    multi-agent paths return either a fenced block (```json\\n{...}\\n```)
+    or a valid object followed by a newline and extra text. json.loads
+    rejects both with JSONDecodeError. Phase 2b used to fail with
+    `json_parse_error: Extra data: line 2 column 1 (char 202)` on every
+    single frame because of this, which forced the downstream video-direction
+    validator to block the whole run.
+
+    We:
+    1. Strip whitespace.
+    2. Strip a surrounding markdown fence if present.
+    3. Use JSONDecoder.raw_decode to parse the first JSON value and ignore
+       any trailing text. Trailing data is logged at DEBUG so we can tune
+       prompts later without spamming production logs.
+    """
+    text = (raw_text or "").strip()
+    fence_match = _JSON_FENCE_RE.match(text)
+    if fence_match:
+        text = fence_match.group(1).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        try:
+            payload, end_idx = json.JSONDecoder().raw_decode(text)
+        except json.JSONDecodeError:
+            raise exc
+        if not isinstance(payload, dict):
+            # Upstream callers expect dicts; if the model returned a bare
+            # list/string/number just surface the original error so the
+            # frame enricher retries with a more specific prompt.
+            raise exc
+        trailing = text[end_idx:].strip()
+        if trailing:
+            preview = trailing[:200]
+            logger.debug(
+                "Discarded %d trailing chars after first JSON object%s: %r",
+                len(trailing),
+                f" ({context})" if context else "",
+                preview,
+            )
+        return payload
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI, OpenAI
@@ -228,7 +286,7 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self.client.chat.completions.create(**request)
-        return json.loads(_extract_chat_text(response))
+        return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
     async def generate_json_with_image(
         self,
