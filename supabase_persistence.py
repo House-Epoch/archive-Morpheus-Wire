@@ -29,10 +29,12 @@ SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
 SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
 SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
-# Set false automatically when the table is missing (migration pending) so
-# the fire-and-forget writes become silent no-ops instead of 404-spamming
-# the logs. Flips back to true on successful write.
-_PIPELINE_EVENTS_AVAILABLE: bool = True
+# Disabled-until timestamp: set when the table is missing (migration not yet
+# applied) so we skip writes for a short cooldown window rather than
+# spamming 404s. Re-checks every 5 minutes so the sink self-heals once the
+# migration lands without needing a process restart.
+_PIPELINE_EVENTS_DISABLED_UNTIL: float = 0.0
+_PIPELINE_EVENTS_COOLDOWN_SECONDS = 300
 _PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
 DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
 _GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
@@ -729,8 +731,9 @@ class SupabasePersistence:
         rather than bubbling them: a logging failure must not cause the
         pipeline/handler/worker that emitted it to fail.
         """
-        global _PIPELINE_EVENTS_AVAILABLE
-        if not _PIPELINE_EVENTS_AVAILABLE:
+        global _PIPELINE_EVENTS_DISABLED_UNTIL
+        now_monotonic = time.monotonic()
+        if now_monotonic < _PIPELINE_EVENTS_DISABLED_UNTIL:
             return
         if not project_id or not event:
             return
@@ -772,14 +775,15 @@ class SupabasePersistence:
             )
         except RuntimeError as exc:
             text = str(exc)
-            # Migration hasn't been applied yet: suppress future writes so
-            # we don't spam the logs. The flag flips back to true on next
-            # successful write attempt after the table is created.
+            # Migration hasn't been applied yet: cool down for 5 minutes so
+            # we don't 404-spam the logs, but self-heal once the table
+            # lands — no process restart required.
             if "relation" in text and SCREENWIRE_PIPELINE_EVENTS_TABLE in text:
-                _PIPELINE_EVENTS_AVAILABLE = False
+                _PIPELINE_EVENTS_DISABLED_UNTIL = now_monotonic + _PIPELINE_EVENTS_COOLDOWN_SECONDS
                 LOGGER.warning(
-                    "screenwire_pipeline_events table missing; structured event "
-                    "log disabled until the 20260418060000 migration is applied."
+                    "screenwire_pipeline_events table missing; pausing event "
+                    "log writes for %ds (self-heals after migration).",
+                    _PIPELINE_EVENTS_COOLDOWN_SECONDS,
                 )
                 return
             # Any other transport failure is logged once at debug and dropped
@@ -800,7 +804,9 @@ class SupabasePersistence:
         """Read recent events for a project. Backs the /api/projects/{id}/events
         UI endpoint. Silently returns [] when the table is missing so the
         UI degrades gracefully during rollout."""
-        if not _PIPELINE_EVENTS_AVAILABLE or not project_id:
+        if not project_id:
+            return []
+        if time.monotonic() < _PIPELINE_EVENTS_DISABLED_UNTIL:
             return []
         filters: dict[str, str] = {
             "project_id": f"eq.{project_id}",
@@ -822,7 +828,9 @@ class SupabasePersistence:
             )
         except RuntimeError as exc:
             if "relation" in str(exc) and SCREENWIRE_PIPELINE_EVENTS_TABLE in str(exc):
-                globals()["_PIPELINE_EVENTS_AVAILABLE"] = False
+                globals()["_PIPELINE_EVENTS_DISABLED_UNTIL"] = (
+                    time.monotonic() + _PIPELINE_EVENTS_COOLDOWN_SECONDS
+                )
             return []
         except Exception:
             return []
