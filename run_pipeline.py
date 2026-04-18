@@ -1934,6 +1934,13 @@ def _parse_frame_enricher_worker_output(raw_text: str, frame_id: str) -> dict:
     async HTTP path in graph/frame_enricher. Before this shared helper, the
     CLI worker blew up every frame with "Extra data: line 2 column 1
     (char 202)" whenever Grok prefixed its JSON with a reasoning preamble.
+
+    After parsing, we also check that the response actually contains the
+    fields required by downstream Phase 2 validators. If the agent exits 0
+    but returns e.g. {"frame_id": "f_001"} with empty composition/directing
+    (seen in production when the CLI path missed the strict json_schema
+    decoder), we flip the result into an explicit error so the Phase 2
+    retry loop picks it up instead of silently skipping the frame.
     """
     from llm.xai_client import _parse_json_response
 
@@ -1949,6 +1956,52 @@ def _parse_frame_enricher_worker_output(raw_text: str, frame_id: str) -> dict:
     if not isinstance(result, dict):
         return {"frame_id": frame_id, "error": "non_object_json"}
     result["frame_id"] = frame_id
+
+    missing: list[str] = []
+
+    def _nonblank(value: object) -> bool:
+        if isinstance(value, str):
+            return bool(value.strip())
+        return value not in (None, "", [], {})
+
+    for top_field in (
+        "action_summary",
+        "video_optimized_prompt_block",
+        "emotional_arc",
+        "visual_flow_element",
+    ):
+        if not _nonblank(result.get(top_field)):
+            missing.append(top_field)
+
+    composition = result.get("composition") or {}
+    if not isinstance(composition, dict):
+        missing.append("composition")
+    else:
+        for sub in ("shot", "angle", "movement"):
+            if not _nonblank(composition.get(sub)):
+                missing.append(f"composition.{sub}")
+
+    directing = result.get("directing") or {}
+    if not isinstance(directing, dict):
+        missing.append("directing")
+    else:
+        for sub in ("dramatic_purpose", "beat_turn", "pov_owner", "camera_motivation"):
+            if not _nonblank(directing.get(sub)):
+                missing.append(f"directing.{sub}")
+
+    background = result.get("background") or {}
+    if not isinstance(background, dict):
+        missing.append("background")
+    elif not _nonblank(background.get("camera_facing")):
+        missing.append("background.camera_facing")
+
+    if missing:
+        return {
+            "frame_id": frame_id,
+            "error": "incomplete_enrichment: " + ", ".join(missing),
+            "partial": result,
+        }
+
     return result
 
 

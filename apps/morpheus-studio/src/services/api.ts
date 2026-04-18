@@ -75,6 +75,19 @@ function projectIdFromEndpoint(endpoint: string): string | null {
   return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
 
+function projectIdFromRuntimeBase(baseUrl: string): string | null {
+  // The gateway binds every runtime's API under /runtime/:projectId, so when
+  // apiBaseUrl is e.g. https://app.morpheuswire.io/runtime/test_123, we can
+  // pull "test_123" back out to cross-check against the endpoint's project.
+  try {
+    const parsed = new URL(baseUrl, typeof window === 'undefined' ? 'http://localhost' : window.location.origin);
+    const match = parsed.pathname.match(/^\/runtime\/([^/]+)/);
+    return match?.[1] ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
 function shouldAttachAccessToken(parsed: URL): boolean {
   const path = parsed.pathname;
   return (
@@ -372,6 +385,21 @@ async function fetchApi<T>(
   options: RequestInit = {},
   allowRebind = true,
 ): Promise<T> {
+  const endpointProjectId = projectIdFromEndpoint(endpoint);
+
+  // Pre-flight sanity check: if the endpoint is project-scoped (/api/projects/B/...)
+  // and the current apiBaseUrl is bound to a different project (/runtime/A/),
+  // we'd otherwise send the request to the wrong runtime container and get a
+  // 500 (see console log: /runtime/A/api/projects/B/workspace → 500). Rebind
+  // BEFORE firing the request when the IDs disagree to avoid the wasted round
+  // trip and the user-visible error.
+  if (allowRebind && endpointProjectId) {
+    const baseProjectId = projectIdFromRuntimeBase(apiBaseUrl);
+    if (baseProjectId && baseProjectId !== endpointProjectId) {
+      await rebindProjectRuntime(endpointProjectId);
+    }
+  }
+
   const url = `${apiBaseUrl}${endpoint}`;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = new Headers(options.headers || {});
@@ -386,13 +414,17 @@ async function fetchApi<T>(
     ...options,
     headers,
   });
-  const projectId = projectIdFromEndpoint(endpoint);
+  const projectId = endpointProjectId;
 
   if (!response.ok) {
     if (
       allowRebind &&
       projectId &&
-      [401, 404, 405, 409, 502, 503].includes(response.status) &&
+      // Added 500 to the rebindable-status list because cross-wired requests
+      // (apiBaseUrl=/runtime/A, path=/api/projects/B) come back as 500 from
+      // the gateway when project A's runtime tries to serve project B's
+      // payload. Without 500 here, the healer never fires.
+      [401, 404, 405, 409, 500, 502, 503].includes(response.status) &&
       await rebindProjectRuntime(projectId)
     ) {
       return fetchApi<T>(endpoint, options, false);

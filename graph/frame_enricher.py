@@ -113,6 +113,31 @@ field must be directly useful to an image/video generation model.
 Fill the structured enrichment form for the given frame. Return ONLY valid JSON — no markdown,
 no explanation, no commentary outside the JSON object.
 
+## HARD REQUIREMENTS (non-negotiable)
+
+The downstream validator rejects any frame missing these fields, which rolls the whole pipeline
+back. Every output MUST contain non-empty string values for:
+
+  - action_summary              (verb-first, e.g. "Watanabe hunches over oscilloscope")
+  - video_optimized_prompt_block (one dense cinematic sentence, <=500 chars)
+  - emotional_arc               (rising | falling | static | peak | release)
+  - visual_flow_element         (motion | dialogue | reaction | action | weight | establishment)
+  - composition.shot            (e.g. "medium_shot", "close_up", "wide")
+  - composition.angle           (e.g. "eye_level", "low", "high")
+  - composition.movement        (e.g. "static", "push", "pull", "tracking")
+  - environment.lighting.direction (front | side_left | side_right | back | overhead | under | ambient)
+  - environment.lighting.quality   (hard | soft | harsh | diffused | golden | flat | dappled | silhouette)
+  - background.camera_facing    (inherit from input staging_anchor.camera_facing if provided, else infer)
+  - directing.dramatic_purpose  (reveal | reaction | intimidation | intimacy | concealment | introduction | transition)
+  - directing.beat_turn         (one sentence summarising what changes by frame end)
+  - directing.pov_owner         (cast_id of the perspective owner, or "audience")
+  - directing.camera_motivation (why this framing/movement serves the beat)
+
+For each entry in cast_states, you MUST also provide: screen_position, looking_at,
+facing_direction, emotion, posture. Never emit null for any of the fields listed above. If you
+lack source evidence, pick the single most plausible cinematic default rather than leaving a
+field blank — the validator cannot tell null apart from "the model refused to enrich".
+
 ## CAST STATE ENRICHMENT
 
 For each character in `cast_in_frame`, fill their state in `cast_states`:
@@ -312,17 +337,25 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
     "additionalProperties": False,
     "properties": {
         "frame_id": {"type": "string"},
-        "action_summary": _nullable_string_schema(),
-        "video_optimized_prompt_block": _nullable_string_schema(),
-        "emotional_arc": _nullable_string_schema(),
-        "visual_flow_element": _nullable_string_schema(),
+        # NON-nullable mandatory frame-level fields. Null values here mean the
+        # model skipped the work; making them non-nullable forces Grok's strict
+        # json_schema decoder to emit concrete strings so downstream validators
+        # (graph_validate_video_direction, continuity_validator) get populated
+        # data instead of silently accepting nulls.
+        "action_summary": {"type": "string"},
+        "video_optimized_prompt_block": {"type": "string"},
+        "emotional_arc": {"type": "string"},
+        "visual_flow_element": {"type": "string"},
         "composition": {
             "type": "object",
             "additionalProperties": False,
             "properties": {
-                "shot": _nullable_string_schema(),
-                "angle": _nullable_string_schema(),
-                "movement": _nullable_string_schema(),
+                # shot/angle/movement are required by graph.continuity_validator
+                # _REQUIRED_FRAME_FIELDS. Keep these non-nullable so Phase 2c
+                # never sees an empty composition coming out of the enricher.
+                "shot": {"type": "string"},
+                "angle": {"type": "string"},
+                "movement": {"type": "string"},
                 "focus": _nullable_string_schema(),
                 "placement": _nullable_string_schema(),
                 "grouping": _nullable_string_schema(),
@@ -330,6 +363,7 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "transition": _nullable_string_schema(),
                 "rule": _nullable_string_schema(),
             },
+            "required": ["shot", "angle", "movement"],
         },
         "environment": {
             "type": "object",
@@ -339,12 +373,16 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                     "type": "object",
                     "additionalProperties": False,
                     "properties": {
-                        "direction": _nullable_string_schema(),
-                        "quality": _nullable_string_schema(),
+                        # lighting.direction + quality are required by
+                        # _frame_needs_frame_enrichment in run_pipeline.py so
+                        # mark them non-nullable too.
+                        "direction": {"type": "string"},
+                        "quality": {"type": "string"},
                         "color_temp": _nullable_string_schema(),
                         "motivated_source": _nullable_string_schema(),
                         "shadow_behavior": _nullable_string_schema(),
                     },
+                    "required": ["direction", "quality"],
                 },
                 "atmosphere": {
                     "type": "object",
@@ -361,26 +399,36 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "midground_detail": _nullable_string_schema(),
                 "background_depth": _nullable_string_schema(),
             },
+            "required": ["lighting"],
         },
         "background": {
             "type": "object",
             "additionalProperties": False,
             "properties": {
-                "camera_facing": _nullable_string_schema(),
+                # camera_facing is required by graph.continuity_validator
+                # _REQUIRED_FRAME_FIELDS. Inherit from the input if possible
+                # but the model MUST emit a concrete string.
+                "camera_facing": {"type": "string"},
                 "background_action": _nullable_string_schema(),
                 "background_sound": _nullable_string_schema(),
                 "background_music": _nullable_string_schema(),
                 "depth_layers": _STRING_LIST_SCHEMA,
             },
+            "required": ["camera_facing"],
         },
         "directing": {
             "type": "object",
             "additionalProperties": False,
             "properties": {
-                "dramatic_purpose": _nullable_string_schema(),
-                "beat_turn": _nullable_string_schema(),
-                "pov_owner": _nullable_string_schema(),
-                "camera_motivation": _nullable_string_schema(),
+                # dramatic_purpose/beat_turn/pov_owner/camera_motivation are
+                # required by graph_validate_video_direction in
+                # graph/video_direction_validator.py; marking them
+                # non-nullable prevents Grok from returning nulls that get
+                # silently dropped by apply_frame_enrichment.
+                "dramatic_purpose": {"type": "string"},
+                "beat_turn": {"type": "string"},
+                "pov_owner": {"type": "string"},
+                "camera_motivation": {"type": "string"},
                 "viewer_knowledge_delta": _nullable_string_schema(),
                 "power_dynamic": _nullable_string_schema(),
                 "tension_source": _nullable_string_schema(),
@@ -389,6 +437,7 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "reaction_target": _nullable_string_schema(),
                 "background_life": _nullable_string_schema(),
             },
+            "required": ["dramatic_purpose", "beat_turn", "pov_owner", "camera_motivation"],
         },
         "cast_states": {
             "type": "array",
@@ -397,12 +446,14 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "additionalProperties": False,
                 "properties": {
                     "cast_id": {"type": "string"},
-                    "screen_position": _nullable_string_schema(),
-                    "looking_at": _nullable_string_schema(),
-                    "facing_direction": _nullable_string_schema(),
-                    "emotion": _nullable_string_schema(),
+                    # screen_position/looking_at/facing_direction/emotion/posture
+                    # are required by continuity_validator._REQUIRED_CAST_STATE_FIELDS.
+                    "screen_position": {"type": "string"},
+                    "looking_at": {"type": "string"},
+                    "facing_direction": {"type": "string"},
+                    "emotion": {"type": "string"},
                     "emotion_intensity": _nullable_number_schema(),
-                    "posture": _nullable_string_schema(),
+                    "posture": {"type": "string"},
                     "action": _nullable_string_schema(),
                     "frame_role": _nullable_string_schema(),
                     "props_held": _STRING_LIST_SCHEMA,
@@ -413,11 +464,29 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                     "injury": _nullable_string_schema(),
                     "eye_direction": _nullable_string_schema(),
                 },
-                "required": ["cast_id"],
+                "required": [
+                    "cast_id",
+                    "screen_position",
+                    "looking_at",
+                    "facing_direction",
+                    "emotion",
+                    "posture",
+                ],
             },
         },
     },
-    "required": ["frame_id"],
+    "required": [
+        "frame_id",
+        "action_summary",
+        "video_optimized_prompt_block",
+        "emotional_arc",
+        "visual_flow_element",
+        "composition",
+        "environment",
+        "background",
+        "directing",
+        "cast_states",
+    ],
 }
 
 FRAME_ENRICHER_CACHE_KEY = build_prompt_cache_key(
