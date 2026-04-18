@@ -9,6 +9,7 @@ import {
   Loader2,
   Plus,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
 import { desktopService } from '../services';
@@ -52,7 +53,7 @@ function getStoredProjectId(key: string): string | null {
 }
 
 export function HomeScreen() {
-  const { projects, selectProject, setCurrentView } = useMorpheusStore();
+  const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
@@ -61,6 +62,8 @@ export function HomeScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
+  const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
   const [showAllProjects, setShowAllProjects] = useState(false);
   const [lastOpenedProjectId, setLastOpenedProjectId] = useState<string | null>(() =>
     getStoredProjectId(LAST_OPENED_PROJECT_KEY),
@@ -197,6 +200,31 @@ export function HomeScreen() {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deletingProjectId) {
+      return;
+    }
+    const targetId = deleteTarget.id;
+    setDeletingProjectId(targetId);
+    setActionError(null);
+    try {
+      await desktopService.deleteProject(targetId);
+      // Optimistic + authoritative: drop the card immediately, then pull
+      // the refreshed list on the next hydrate tick. Keeps the UI
+      // responsive even if Storage-object deletion is slow.
+      setDisplayProjects((prev) => prev.filter((project) => project.id !== targetId));
+      if (currentProject?.id === targetId) {
+        selectProject(null);
+      }
+      setDeleteTarget(null);
+    } catch (error) {
+      console.error('Failed to delete project:', error);
+      setActionError(error instanceof Error ? error.message : 'Failed to delete project.');
+    } finally {
+      setDeletingProjectId(null);
+    }
+  };
+
   const handleProjectClick = async (project: Project) => {
     if (openingProjectId) {
       // Don't fire a second select while one is already in flight \u2014 the runtime
@@ -281,52 +309,78 @@ export function HomeScreen() {
 
   const renderProjectCard = (project: Project, index: number) => {
     const isOpening = openingProjectId === project.id;
+    const isDeletingThis = deletingProjectId === project.id;
     return (
-      <button
-        type="button"
-        key={project.id}
-        className={`directory-project-card${isOpening ? ' is-opening' : ''}`}
-        data-testid={`project-card-${project.id}`}
-        onClick={() => void handleProjectClick(project)}
-        disabled={Boolean(openingProjectId) && !isOpening}
-        aria-busy={isOpening}
-      >
-        <div className="directory-project-card-cover">
-          <img src={coverForProject(project, index)} alt={project.name} className="directory-project-card-image" />
-          <div className="directory-project-card-gradient" />
-          {isOpening ? (
-            <div className="directory-project-card-loading" aria-hidden>
-              <Loader2 size={18} className="btn-spinner" />
-              <span>Opening…</span>
+      <div key={project.id} className="directory-project-card-wrap">
+        <button
+          type="button"
+          className={`directory-project-card${isOpening ? ' is-opening' : ''}`}
+          data-testid={`project-card-${project.id}`}
+          onClick={() => void handleProjectClick(project)}
+          disabled={(Boolean(openingProjectId) && !isOpening) || isDeletingThis}
+          aria-busy={isOpening || isDeletingThis}
+        >
+          <div className="directory-project-card-cover">
+            <img src={coverForProject(project, index)} alt={project.name} className="directory-project-card-image" />
+            <div className="directory-project-card-gradient" />
+            {isOpening ? (
+              <div className="directory-project-card-loading" aria-hidden>
+                <Loader2 size={18} className="btn-spinner" />
+                <span>Opening…</span>
+              </div>
+            ) : null}
+            {isDeletingThis ? (
+              <div className="directory-project-card-loading" aria-hidden>
+                <Loader2 size={18} className="btn-spinner" />
+                <span>Deleting…</span>
+              </div>
+            ) : null}
+            <div className="directory-project-card-status">
+              <span
+                className="status-dot"
+                style={{
+                  background:
+                    project.status === 'complete'
+                      ? 'var(--success)'
+                      : project.status.includes('generating')
+                        ? 'var(--accent)'
+                        : 'var(--warning)',
+                }}
+              />
+              <span>{PROJECT_STATUS_LABELS[project.status]}</span>
             </div>
-          ) : null}
-          <div className="directory-project-card-status">
-            <span
-              className="status-dot"
-              style={{
-                background:
-                  project.status === 'complete'
-                    ? 'var(--success)'
-                    : project.status.includes('generating')
-                      ? 'var(--accent)'
-                      : 'var(--warning)',
-              }}
-            />
-            <span>{PROJECT_STATUS_LABELS[project.status]}</span>
           </div>
-        </div>
-        <div className="directory-project-card-body">
-          <div className="directory-project-card-head">
-            <span className="directory-project-card-title">{project.name}</span>
-            <span className="directory-project-card-progress">{project.progress}%</span>
+          <div className="directory-project-card-body">
+            <div className="directory-project-card-head">
+              <span className="directory-project-card-title">{project.name}</span>
+              <span className="directory-project-card-progress">{project.progress}%</span>
+            </div>
+            <p className="directory-project-card-summary">{projectSummary(project)}</p>
+            <div className="directory-project-card-meta">
+              <span>{formatDate(project.updatedAt)}</span>
+              <span>{project.creativityLevel}</span>
+            </div>
           </div>
-          <p className="directory-project-card-summary">{projectSummary(project)}</p>
-          <div className="directory-project-card-meta">
-            <span>{formatDate(project.updatedAt)}</span>
-            <span>{project.creativityLevel}</span>
-          </div>
-        </div>
-      </button>
+        </button>
+        {/* Delete lives outside the card <button> so clicking the trash
+            doesn't also fire the open-project handler. stopPropagation is
+            paranoia for event bubbling edge cases. */}
+        <button
+          type="button"
+          className="directory-project-card-delete"
+          data-testid={`project-card-delete-${project.id}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            setDeleteTarget(project);
+          }}
+          disabled={isOpening || isDeletingThis || Boolean(deletingProjectId)}
+          aria-label={`Delete ${project.name}`}
+          title={`Delete ${project.name}`}
+        >
+          <Trash2 size={14} />
+        </button>
+      </div>
     );
   };
 
@@ -603,6 +657,45 @@ export function HomeScreen() {
       ) : null}
 
       <HowItWorksModal isOpen={showHowItWorks} onClose={() => setShowHowItWorks(false)} />
+
+      {deleteTarget ? (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="delete-project-title">
+          <div className="modal-dialog modal-dialog-danger">
+            <h2 id="delete-project-title" className="modal-title">Delete "{deleteTarget.name}"?</h2>
+            <p className="modal-body-text">
+              This removes the project from your directory, clears its generated frames,
+              clips, and references from storage, and deletes its database rows. This
+              cannot be undone.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setDeleteTarget(null)}
+                disabled={Boolean(deletingProjectId)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                data-testid="confirm-delete-project"
+                onClick={() => void handleConfirmDelete()}
+                disabled={Boolean(deletingProjectId)}
+              >
+                {deletingProjectId ? (
+                  <>
+                    <Loader2 size={14} className="btn-spinner" />
+                    <span>Deleting…</span>
+                  </>
+                ) : (
+                  'Delete project'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

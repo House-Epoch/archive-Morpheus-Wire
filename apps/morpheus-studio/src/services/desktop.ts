@@ -190,4 +190,15 @@ export const desktopService = {
     }
     await window.screenwire.openProjectFolder(projectId);
   },
+
+  // Cascading delete via the bridge. Clears user_projects, every
+  // screenwire_* row keyed on the project id, both Storage buckets, and
+  // the /data volume copy. Returns the server's full cleanup report so
+  // callers can surface per-table counts if they want.
+  async deleteProject(projectId: string): Promise<{ deleted: string } & Record<string, unknown>> {
+    return (await bridgeFetch<{ deleted: string } & Record<string, unknown>>(
+      `/bridge/projects/${encodeURIComponent(projectId)}`,
+      { method: 'DELETE' },
+    )) as { deleted: string } & Record<string, unknown>;
+  },
 };
