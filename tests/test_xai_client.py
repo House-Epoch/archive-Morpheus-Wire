@@ -101,8 +101,28 @@ class TestParseJsonResponse:
         with pytest.raises(json.JSONDecodeError):
             _parse_json_response("not json at all")
 
-    def test_bare_list_rejected_for_dict_caller(self) -> None:
-        # Callers expect dicts; surface the original error so the caller can
-        # retry rather than silently accepting a partial list.
+    def test_bare_list_without_recoverable_dict_re_raises(self) -> None:
+        # No recoverable dict embedded; original error surfaces so the caller
+        # can retry rather than silently accepting a partial list.
         with pytest.raises(json.JSONDecodeError):
             _parse_json_response('[1, 2, 3]\nextra')
+
+    def test_preamble_string_then_json_object(self) -> None:
+        # This is the exact shape we saw in production frame enrichment:
+        # a ~200-char bare string followed by a newline and the real JSON
+        # object. Previous helper version re-raised because raw_decode saw a
+        # string at position 0; new helper walks to the first `{` and parses
+        # the embedded object.
+        preamble = '"Let me analyze this frame carefully before returning structured data."'
+        obj = '{"frame_id": "f_001", "composition": {"shot": "medium"}}'
+        raw = f"{preamble}\n{obj}\nAll done!"
+        result = _parse_json_response(raw)
+        assert result == {"frame_id": "f_001", "composition": {"shot": "medium"}}
+
+    def test_reasoning_preamble_then_json(self) -> None:
+        raw = "I need to consider the character staging. Here's the answer:\n{\"ok\": true}"
+        assert _parse_json_response(raw) == {"ok": True}
+
+    def test_preamble_list_then_json_object(self) -> None:
+        raw = '[1, 2, 3]\n{"ok": true}'
+        assert _parse_json_response(raw) == {"ok": True}

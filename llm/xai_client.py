@@ -23,50 +23,98 @@ _JSON_FENCE_RE = re.compile(
 
 
 def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
-    """Parse a model JSON response tolerant of fences + trailing data.
+    """Parse a model JSON response tolerant of fences + trailing data + preamble.
 
     Grok's `response_format.json_schema.strict=true` mode usually emits a
     clean JSON object, but we have observed frame-enricher and other
-    multi-agent paths return either a fenced block (```json\\n{...}\\n```)
-    or a valid object followed by a newline and extra text. json.loads
-    rejects both with JSONDecodeError. Phase 2b used to fail with
-    `json_parse_error: Extra data: line 2 column 1 (char 202)` on every
-    single frame because of this, which forced the downstream video-direction
-    validator to block the whole run.
+    multi-agent paths return:
+    1. A fenced block (```json\\n{...}\\n```).
+    2. A valid object followed by a newline and extra text.
+    3. A preamble (reasoning prose, a bare string, or a bare list) followed
+       by the real JSON object on a later line \u2014 this is what produced
+       `Extra data: line 2 column 1 (char 202)` on every frame in Phase 2b.
 
     We:
-    1. Strip whitespace.
-    2. Strip a surrounding markdown fence if present.
-    3. Use JSONDecoder.raw_decode to parse the first JSON value and ignore
-       any trailing text. Trailing data is logged at DEBUG so we can tune
-       prompts later without spamming production logs.
+    1. Strip whitespace + surrounding markdown fences.
+    2. Try plain json.loads.
+    3. Fall back to raw_decode to parse the first JSON value and ignore any
+       trailing text.
+    4. If raw_decode returns a non-dict (preamble scenario), scan for the
+       first `{` that begins a balanced JSON object and retry from there.
+    5. Re-raise the original JSONDecodeError if nothing resembling a dict
+       can be recovered. A single ERROR-level preview is logged so the
+       offending response shape can be inspected without a redeploy.
     """
     text = (raw_text or "").strip()
     fence_match = _JSON_FENCE_RE.match(text)
     if fence_match:
         text = fence_match.group(1).strip()
+
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
-        try:
-            payload, end_idx = json.JSONDecoder().raw_decode(text)
-        except json.JSONDecodeError:
-            raise exc
-        if not isinstance(payload, dict):
-            # Upstream callers expect dicts; if the model returned a bare
-            # list/string/number just surface the original error so the
-            # frame enricher retries with a more specific prompt.
-            raise exc
-        trailing = text[end_idx:].strip()
-        if trailing:
-            preview = trailing[:200]
-            logger.debug(
-                "Discarded %d trailing chars after first JSON object%s: %r",
-                len(trailing),
+        decoder = json.JSONDecoder()
+
+        def _attempt(start: int) -> tuple[Any, int] | None:
+            if start < 0 or start >= len(text):
+                return None
+            try:
+                return decoder.raw_decode(text, start)
+            except json.JSONDecodeError:
+                return None
+
+        # First try raw_decode from the start.
+        result = _attempt(0)
+        if result is not None and isinstance(result[0], dict):
+            payload, end_idx = result
+            trailing = text[end_idx:].strip()
+            if trailing:
+                logger.debug(
+                    "Discarded %d trailing chars after first JSON object%s: %r",
+                    len(trailing),
+                    f" ({context})" if context else "",
+                    trailing[:200],
+                )
+            return payload
+
+        # Preamble scenario: something non-dict came before the object. Walk
+        # every '{' and try to decode from there until one balances into a
+        # dict. Covers "reasoning\u2026{json}" and "\"preamble string\"\\n{json}"
+        # shapes that otherwise silently re-raise as Extra data.
+        for idx in (i for i, ch in enumerate(text) if ch == "{"):
+            result = _attempt(idx)
+            if result is None:
+                continue
+            payload, end_idx = result
+            if not isinstance(payload, dict):
+                continue
+            preamble = text[:idx].strip()
+            trailing = text[end_idx:].strip()
+            logger.warning(
+                "Recovered JSON object from %d-char preamble%s; preview=%r",
+                len(preamble),
                 f" ({context})" if context else "",
-                preview,
+                (preamble[:160] + "\u2026") if len(preamble) > 160 else preamble,
             )
-        return payload
+            if trailing:
+                logger.debug(
+                    "Discarded %d trailing chars after recovered object: %r",
+                    len(trailing),
+                    trailing[:200],
+                )
+            return payload
+
+        # Truly unrecoverable: log enough context to diagnose without another
+        # redeploy, then surface the original error so the caller can retry.
+        preview = text[:300].replace("\n", "\\n")
+        logger.error(
+            "Failed to parse model JSON%s (len=%d, head=%r): %s",
+            f" ({context})" if context else "",
+            len(text),
+            preview,
+            exc,
+        )
+        raise exc
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI, OpenAI
