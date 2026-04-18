@@ -50,6 +50,7 @@ if __package__:
         GraphEdge,
         SceneNode,
         StagingBeat,
+        canonical_edge_id,
     )
 else:
     # Direct CLI execution: add repo root to path
@@ -66,6 +67,7 @@ else:
         GraphEdge,
         SceneNode,
         StagingBeat,
+        canonical_edge_id,
     )
 
 
@@ -646,8 +648,17 @@ def _check_cast_bible_alignment(
 # ─── Auto-fix helpers ─────────────────────────────────────────────────────────
 
 def _make_edge(source_id: str, edge_type: EdgeType, target_id: str) -> GraphEdge:
-    """Create a minimal auto-generated GraphEdge."""
+    """Create a minimal auto-generated GraphEdge.
+
+    edge_id is required downstream by NarrativeGraph's contract validator
+    (schema.py), which rejects edges with a missing or mismatched id. The
+    sister factory in cc_parser.py sets it via canonical_edge_id; this one
+    used to forget, which meant every auto-fixed APPEARS_IN / AT_LOCATION
+    / etc. edge blew up Phase 2 with
+    `Graph contract validation failed: edge missing edge_id: ...`.
+    """
     return GraphEdge(
+        edge_id=canonical_edge_id(source_id, edge_type, target_id),
         source_id=source_id,
         target_id=target_id,
         edge_type=edge_type,
