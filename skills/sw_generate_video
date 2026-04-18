@@ -12,8 +12,10 @@ PROJECT_DIR_DEFAULT = os.getcwd()
 HTTP_TIMEOUT_S = float(os.environ.get("SCREENWIRE_VIDEO_HTTP_TIMEOUT", "1800"))
 
 
-def _emit_marker(kind: str, **fields: object) -> None:
-    parts = [f"[{kind}]"]
+def _emit_marker(marker_type: str, **fields: object) -> None:
+    # See sw_generate_frame for context — callers pass kind="clip"/"frame"
+    # as a field, so the positional parameter must be renamed.
+    parts = [f"[{marker_type}]"]
     for key, value in fields.items():
         if value is None:
             continue
