@@ -1927,20 +1927,22 @@ def _rehydrate_phase_2_from_manifest(project_dir: Path, graph) -> int:
 
 
 def _parse_frame_enricher_worker_output(raw_text: str, frame_id: str) -> dict:
-    """Parse a CLI frame-enricher worker response into the enrichment contract."""
+    """Parse a CLI frame-enricher worker response into the enrichment contract.
+
+    Runs through llm.xai_client._parse_json_response so the CLI worker path
+    benefits from the same fence/preamble/trailing-text tolerance as the
+    async HTTP path in graph/frame_enricher. Before this shared helper, the
+    CLI worker blew up every frame with "Extra data: line 2 column 1
+    (char 202)" whenever Grok prefixed its JSON with a reasoning preamble.
+    """
+    from llm.xai_client import _parse_json_response
+
     text = (raw_text or "").strip()
     if not text:
         return {"frame_id": frame_id, "error": "empty_output"}
 
-    if text.startswith("```"):
-        lines = text.splitlines()
-        text = "\n".join(
-            line for line in lines
-            if not line.strip().startswith("```")
-        ).strip()
-
     try:
-        result = json.loads(text)
+        result = _parse_json_response(text, context=f"frame_enricher_cli:{frame_id}")
     except json.JSONDecodeError as exc:
         return {"frame_id": frame_id, "error": f"json_parse_error: {exc}"}
 

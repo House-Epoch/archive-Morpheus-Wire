@@ -25,6 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from runtime_logging import configure_logging, log_event
+from supabase_persistence import install_pipeline_event_sink
 from workspace_api import phase_completion_state
 
 
@@ -1091,6 +1092,10 @@ async def startup_event() -> None:
         await media_mirror.ensure_bucket_exists()
     except Exception as exc:  # pragma: no cover - defensive
         gateway_log(logging.WARNING, "media_mirror_bucket_check_failed", error=str(exc))
+    # Route every WARNING/ERROR log_event across the gateway into the
+    # structured Supabase events table so the UI + SQL queries see them
+    # without having to tail Railway stdout.
+    install_pipeline_event_sink()
 
 
 @app.on_event("shutdown")
@@ -1488,14 +1493,38 @@ async def bridge_create_project(
         cover_image_url=summary.get("coverImageUrl"),
     )
     # Mirror the freshly-scaffolded project tree to Supabase Storage so
-    # another replica (or the same one after a redeploy wipes /data) can
-    # rehydrate on select. Fire-and-forget: create still succeeds if the
-    # mirror fails, but we log the outcome for debugging.
+    # another replica (or the worker on a different container) can hydrate
+    # from Storage on claim. Previously this was fire-and-forget which made
+    # the worker claim an incomplete tree and raise "project_manifest.json
+    # missing" — we now block on the upload and fail the create if the
+    # worker-critical files (project_manifest.json + onboarding_config.json)
+    # didn't land. Everything else is still best-effort.
+    required_rel_paths = {"project_manifest.json", "source_files/onboarding_config.json"}
     if media_mirror.is_available():
         try:
             mirror_result = await media_mirror.upload_project_tree(
                 owner_user_id, project_id, project_dir
             )
+            failed_rel_paths = {
+                item.split(":", 1)[0] if isinstance(item, str) else ""
+                for item in (mirror_result.get("failed") or [])
+            }
+            required_missing = required_rel_paths & failed_rel_paths
+            if required_missing:
+                gateway_log(
+                    logging.ERROR,
+                    "mirror_create_required_file_missing",
+                    project_id=project_id,
+                    missing=sorted(required_missing),
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "Project scaffold did not fully sync to storage; the worker "
+                        f"will not be able to claim this project (missing: {', '.join(sorted(required_missing))}). "
+                        "Retry the create to regenerate the tree."
+                    ),
+                )
             gateway_log(
                 logging.INFO,
                 "mirror_create_complete",
@@ -1504,6 +1533,8 @@ async def bridge_create_project(
                 failed=len(mirror_result["failed"]),
                 bytes=mirror_result["bytes"],
             )
+        except HTTPException:
+            raise
         except Exception as exc:  # pragma: no cover - best-effort
             gateway_log(
                 logging.WARNING,

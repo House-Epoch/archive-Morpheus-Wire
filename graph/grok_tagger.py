@@ -57,12 +57,32 @@ def _log(tag: str, msg: str) -> None:
 # Taxonomy text — loaded from canonical path, used as Grok system prompt
 # ---------------------------------------------------------------------------
 
-_TAXONOMY_PATH = Path("/home/nikoles16/Downloads/cinematic-frame-tag-taxonomy.md")
+# Canonical taxonomy document. Search a few sensible locations in order so
+# we don't depend on a single machine-local absolute path. The Docker image
+# bakes the taxonomy into /app/docs; local dev keeps it at the repo root or
+# user Downloads. The inline fallback below is last-resort.
+_TAXONOMY_SEARCH_PATHS: tuple[Path, ...] = (
+    Path(__file__).resolve().parent.parent / "docs" / "cinematic-frame-tag-taxonomy.md",
+    Path(__file__).resolve().parent.parent / "cinematic-frame-tag-taxonomy.md",
+    Path(os.getenv("SCREENWIRE_APP_ROOT") or ".") / "docs" / "cinematic-frame-tag-taxonomy.md",
+    Path.home() / "Downloads" / "cinematic-frame-tag-taxonomy.md",
+)
+
+
+def _resolve_taxonomy_path() -> Path | None:
+    for candidate in _TAXONOMY_SEARCH_PATHS:
+        try:
+            if candidate.exists() and candidate.is_file():
+                return candidate
+        except Exception:
+            continue
+    return None
 
 
 def _load_taxonomy_text() -> str:
-    if _TAXONOMY_PATH.exists():
-        return _TAXONOMY_PATH.read_text(encoding="utf-8")
+    resolved = _resolve_taxonomy_path()
+    if resolved is not None:
+        return resolved.read_text(encoding="utf-8")
     # Fallback: compact inline version so module is self-contained
     return (
         "You are a cinematic crew sheet caller. "

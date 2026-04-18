@@ -1110,10 +1110,49 @@ export const AgentChatAPI = {
 // Workers API
 // ============================================================================
 
+export interface PipelineEvent {
+  id: string;
+  project_id: string;
+  job_key: string | null;
+  run_id: string | null;
+  phase: string | null;
+  stage: string | null;
+  event: string;
+  level: 'debug' | 'info' | 'warning' | 'error' | 'critical';
+  kind: string | null;
+  item_id: string | null;
+  message: string | null;
+  error_type: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface PipelineEventsResponse {
+  items: PipelineEvent[];
+  supported: boolean;
+  error?: string;
+}
+
 export const WorkersAPI = {
   // GET /api/projects/:id/workers - Get worker statuses
   getStatus: (projectId: string): Promise<WorkerStatus[]> =>
     fetchApi(`/api/projects/${projectId}/workers`),
+
+  // GET /api/projects/:id/events - Recent structured pipeline events
+  // (errors, warnings, checkpoints, substages) backed by the
+  // screenwire_pipeline_events table. Returns { supported: false } while
+  // the migration is pending; callers should hide the panel in that case.
+  getEvents: (
+    projectId: string,
+    params: { level?: 'warning' | 'error' | 'critical'; limit?: number; since?: string } = {},
+  ): Promise<PipelineEventsResponse> => {
+    const query = new URLSearchParams();
+    if (params.level) query.set('level', params.level);
+    if (params.limit) query.set('limit', String(params.limit));
+    if (params.since) query.set('since', params.since);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return fetchApi(`/api/projects/${projectId}/events${suffix}`);
+  },
 
   // POST /api/projects/:id/workers/cancel - Cancel all workers
   cancelAll: (projectId: string): Promise<void> =>

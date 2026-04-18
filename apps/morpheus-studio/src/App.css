@@ -4638,6 +4638,126 @@
   font-size: 10px;
 }
 
+/* Persistent error/activity feed panel inside the WorkerOverlay.
+   Hidden when screenwire_pipeline_events is empty (healthy run) and when
+   the migration hasn't been applied yet (supported=false). Collapses to a
+   single chip row so a clean state is quiet. */
+.worker-events-panel {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.worker-events-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 4px 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.worker-events-toggle:hover {
+  color: var(--text-primary);
+}
+
+.worker-events-toggle-label {
+  flex: 1;
+  text-align: left;
+  font-weight: 500;
+}
+
+.worker-events-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.worker-events-badge.is-warning {
+  background: rgba(255, 165, 64, 0.18);
+  color: var(--warning, #ff9b3a);
+}
+
+.worker-events-badge.is-error {
+  background: rgba(255, 80, 80, 0.2);
+  color: var(--danger, #ff6a6a);
+}
+
+.worker-events-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.worker-events-item {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 2px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+}
+
+.worker-events-item.is-warning {
+  border-left-color: var(--warning, #ff9b3a);
+}
+
+.worker-events-item.is-error,
+.worker-events-item.is-critical {
+  border-left-color: var(--danger, #ff6a6a);
+}
+
+.worker-events-item-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.worker-events-item-event {
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--text-primary);
+  font-size: 10px;
+}
+
+.worker-events-item-phase {
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.worker-events-item-time {
+  margin-left: auto;
+  color: var(--text-tertiary, rgba(255, 255, 255, 0.4));
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+}
+
+.worker-events-item-message {
+  margin-top: 3px;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.worker-events-item-subtle {
+  margin-top: 2px;
+  color: var(--text-tertiary, rgba(255, 255, 255, 0.4));
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+}
+
 .worker-last-row {
   margin-top: 4px;
   display: flex;

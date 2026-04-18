@@ -925,6 +925,15 @@ async def lifespan(app: FastAPI):
     http_client = httpx.AsyncClient(timeout=None)
     server_loop = asyncio.get_running_loop()
     persistence = get_supabase_persistence(http_client)
+    # Forward every WARNING+ log_event from handlers/base, web gateway,
+    # server.py, and the pipeline into screenwire_pipeline_events so the
+    # UI's Recent Failures panel and SQL queries see them all.
+    try:
+        from supabase_persistence import install_pipeline_event_sink
+
+        install_pipeline_event_sink()
+    except Exception:  # pragma: no cover - defensive, should never block boot
+        pass
 
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
     log(
@@ -3769,6 +3778,42 @@ async def get_project_workers(project_id: str):
     _assert_project(project_id)
     await _ensure_pipeline_catchup(project_id)
     return await _project_workers_payload_async(project_id)
+
+
+@app.get("/api/projects/{project_id}/events")
+async def get_project_events(
+    project_id: str,
+    level: str | None = None,
+    event: str | None = None,
+    since: str | None = None,
+    limit: int = 50,
+):
+    """Read recent structured pipeline events for this project. Backs the
+    Recent Failures / activity panel in the worker overlay. Returns [] when
+    the screenwire_pipeline_events table has not been created yet (graceful
+    degrade during migration rollout)."""
+    _assert_project(project_id)
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return {"items": [], "supported": False}
+    try:
+        rows = await persistence.list_pipeline_events(
+            project_id,
+            level=level,
+            event=event,
+            since=since,
+            limit=max(1, min(int(limit or 50), 500)),
+        )
+    except Exception as exc:
+        log_exception_with_context(
+            "SupabasePersistence",
+            "pipeline_events_read_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        return {"items": [], "supported": True, "error": "read_failed"}
+    return {"items": rows, "supported": True}
 
 
 @app.post("/api/projects/{project_id}/workers/cancel")

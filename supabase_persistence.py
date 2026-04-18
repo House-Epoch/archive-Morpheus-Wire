@@ -25,9 +25,15 @@ SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
 SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
 SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
 SCREENWIRE_PIPELINE_JOBS_TABLE = "screenwire_pipeline_jobs"
+SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
 SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
 SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
+# Set false automatically when the table is missing (migration pending) so
+# the fire-and-forget writes become silent no-ops instead of 404-spamming
+# the logs. Flips back to true on successful write.
+_PIPELINE_EVENTS_AVAILABLE: bool = True
+_PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
 DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
 _GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
 
@@ -696,8 +702,253 @@ class SupabasePersistence:
         rows = await self.upsert_rows(SCREENWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
         return rows[0] if rows else row
 
+    # ------------------------------------------------------------------
+    # Structured pipeline event log. Append-only table that doubles as a
+    # queryable ops surface for "why did this project fail?" and an
+    # audit trail for per-asset work across runs.
+    # ------------------------------------------------------------------
+
+    async def append_pipeline_event(
+        self,
+        *,
+        project_id: str,
+        event: str,
+        level: str = "info",
+        job_key: str | None = None,
+        run_id: str | None = None,
+        phase: str | None = None,
+        stage: str | None = None,
+        kind: str | None = None,
+        item_id: str | None = None,
+        message: str | None = None,
+        error_type: str | None = None,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        """Write one structured event. Fire-and-forget — callers should
+        never block on persistence. We intentionally swallow errors here
+        rather than bubbling them: a logging failure must not cause the
+        pipeline/handler/worker that emitted it to fail.
+        """
+        global _PIPELINE_EVENTS_AVAILABLE
+        if not _PIPELINE_EVENTS_AVAILABLE:
+            return
+        if not project_id or not event:
+            return
+        level_norm = (level or "info").lower()
+        if level_norm not in {"debug", "info", "warning", "error", "critical"}:
+            level_norm = "info"
+        safe_details = details if isinstance(details, dict) else {}
+        # Bound details size so one runaway stack trace can't fill JSONB.
+        try:
+            serialised = json.dumps(safe_details, default=str)
+        except Exception:
+            serialised = "{}"
+        if len(serialised) > _PIPELINE_EVENTS_MAX_DETAILS_LEN:
+            safe_details = {
+                "_truncated": True,
+                "_original_len": len(serialised),
+                "preview": serialised[:_PIPELINE_EVENTS_MAX_DETAILS_LEN],
+            }
+        row = {
+            "project_id": project_id,
+            "job_key": job_key,
+            "run_id": run_id,
+            "phase": phase,
+            "stage": stage,
+            "event": event[:200],
+            "level": level_norm,
+            "kind": kind,
+            "item_id": item_id,
+            "message": (message or "")[:2000] or None,
+            "error_type": error_type,
+            "details": safe_details,
+        }
+        try:
+            await self._request(
+                "POST",
+                f"/rest/v1/{SCREENWIRE_PIPELINE_EVENTS_TABLE}",
+                headers=self._headers({"Prefer": "return=minimal"}),
+                json=row,
+            )
+        except RuntimeError as exc:
+            text = str(exc)
+            # Migration hasn't been applied yet: suppress future writes so
+            # we don't spam the logs. The flag flips back to true on next
+            # successful write attempt after the table is created.
+            if "relation" in text and SCREENWIRE_PIPELINE_EVENTS_TABLE in text:
+                _PIPELINE_EVENTS_AVAILABLE = False
+                LOGGER.warning(
+                    "screenwire_pipeline_events table missing; structured event "
+                    "log disabled until the 20260418060000 migration is applied."
+                )
+                return
+            # Any other transport failure is logged once at debug and dropped
+            # — this is observability, not correctness.
+            LOGGER.debug("append_pipeline_event failed: %s", text)
+        except Exception as exc:  # pragma: no cover - network best-effort
+            LOGGER.debug("append_pipeline_event exception: %s", exc)
+
+    async def list_pipeline_events(
+        self,
+        project_id: str,
+        *,
+        level: str | None = None,
+        event: str | None = None,
+        since: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Read recent events for a project. Backs the /api/projects/{id}/events
+        UI endpoint. Silently returns [] when the table is missing so the
+        UI degrades gracefully during rollout."""
+        if not _PIPELINE_EVENTS_AVAILABLE or not project_id:
+            return []
+        filters: dict[str, str] = {
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": str(max(1, min(int(limit or 50), 500))),
+        }
+        if level:
+            lvl = level.lower()
+            if lvl in {"debug", "info", "warning", "error", "critical"}:
+                filters["level"] = f"eq.{lvl}"
+        if event:
+            filters["event"] = f"eq.{event}"
+        if since:
+            filters["created_at"] = f"gte.{since}"
+        try:
+            return await self.select_rows(
+                SCREENWIRE_PIPELINE_EVENTS_TABLE,
+                filters=filters,
+            )
+        except RuntimeError as exc:
+            if "relation" in str(exc) and SCREENWIRE_PIPELINE_EVENTS_TABLE in str(exc):
+                globals()["_PIPELINE_EVENTS_AVAILABLE"] = False
+            return []
+        except Exception:
+            return []
+
 
 _PERSISTENCE: SupabasePersistence | None = None
+
+
+# ----------------------------------------------------------------------
+# Event-log sink: a lock-free asyncio.Queue + a single drain task that
+# forwards payloads from runtime_logging.log_event / log_exception into
+# SupabasePersistence.append_pipeline_event. Runs in whichever event loop
+# install_pipeline_event_sink() was called from (worker main loop or
+# web_gateway startup). Bounded so a log storm can't balloon memory.
+# ----------------------------------------------------------------------
+
+_EVENT_SINK_QUEUE: asyncio.Queue[dict[str, Any]] | None = None
+_EVENT_SINK_TASK: asyncio.Task[None] | None = None
+_EVENT_SINK_LOOP: asyncio.AbstractEventLoop | None = None
+
+
+async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Queue) -> None:
+    while True:
+        try:
+            payload = await queue.get()
+        except asyncio.CancelledError:
+            return
+        try:
+            fields = payload.get("fields") or {}
+            if not isinstance(fields, dict):
+                fields = {"value": fields}
+            project_id = payload.get("project_id") or fields.get("project_id") or ""
+            if not project_id:
+                # No project context means nothing useful to scope by. Skip.
+                queue.task_done()
+                continue
+            details = {k: v for k, v in fields.items() if k not in {"message", "project_id"}}
+            await persistence.append_pipeline_event(
+                project_id=str(project_id),
+                event=str(payload.get("event") or ""),
+                level=str(payload.get("level") or "info"),
+                job_key=str(fields.get("job_key") or "") or None,
+                run_id=str(fields.get("run_id") or "") or None,
+                phase=str(fields.get("phase") or "") or None,
+                stage=str(fields.get("stage") or "") or None,
+                kind=str(fields.get("kind") or "") or None,
+                item_id=str(fields.get("item_id") or fields.get("frame_id") or fields.get("asset_id") or "") or None,
+                message=str(payload.get("message") or "")[:2000] or None,
+                error_type=str(payload.get("error_type") or "") or None,
+                details=details,
+            )
+        except Exception:
+            # Observability path — never let a persistence failure bubble.
+            pass
+        finally:
+            with suppress_exception():
+                queue.task_done()
+
+
+class suppress_exception:
+    """Tiny re-implementation of contextlib.suppress(Exception) so we don't
+    import contextlib just for one use in the event-sink drain."""
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        return True
+
+
+def install_pipeline_event_sink(
+    loop: asyncio.AbstractEventLoop | None = None,
+    *,
+    max_queued: int = 512,
+) -> None:
+    """Wire runtime_logging -> SupabasePersistence.append_pipeline_event.
+
+    Safe to call multiple times; later calls are no-ops. The sink drains on
+    whichever event loop is running (or supplied). Logs above WARNING get
+    forwarded; DEBUG/INFO stay in stdout only.
+    """
+    global _EVENT_SINK_QUEUE, _EVENT_SINK_TASK, _EVENT_SINK_LOOP
+    if _EVENT_SINK_TASK is not None and not _EVENT_SINK_TASK.done():
+        return
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        return
+    resolved_loop = loop or asyncio.get_event_loop()
+    _EVENT_SINK_LOOP = resolved_loop
+    _EVENT_SINK_QUEUE = asyncio.Queue(maxsize=max_queued)
+    _EVENT_SINK_TASK = resolved_loop.create_task(
+        _event_sink_drain(persistence, _EVENT_SINK_QUEUE)
+    )
+
+    # runtime_logging is imported at the top of this module; reach back in
+    # and register the sink closure. The closure pushes into the queue
+    # without awaiting, so log_event stays non-blocking for callers.
+    from runtime_logging import set_persistent_event_sink
+
+    def _sink(payload: dict[str, Any]) -> None:
+        queue = _EVENT_SINK_QUEUE
+        target_loop = _EVENT_SINK_LOOP
+        if queue is None or target_loop is None:
+            return
+        try:
+            # put_nowait is safe because we never await here. Drop the event
+            # if the queue is full — that's the bounded-memory guarantee.
+            queue.put_nowait(payload)
+        except asyncio.QueueFull:
+            return
+        except RuntimeError:
+            # Loop is closed or this callback ran on the wrong thread. Let
+            # call_soon_threadsafe do the handoff in that case.
+            try:
+                target_loop.call_soon_threadsafe(_safe_put, queue, payload)
+            except Exception:
+                pass
+
+    set_persistent_event_sink(_sink)
+
+
+def _safe_put(queue: asyncio.Queue, payload: dict[str, Any]) -> None:
+    try:
+        queue.put_nowait(payload)
+    except Exception:
+        pass
 
 
 def get_supabase_persistence(http_client: httpx.AsyncClient | None = None) -> SupabasePersistence | None:

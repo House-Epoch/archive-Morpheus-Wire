@@ -3,6 +3,8 @@ import { useMorpheusStore } from '../store';
 import {
   AlertCircle,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clock3,
   FileText,
   Film,
@@ -11,6 +13,7 @@ import {
   MapPin,
   X,
 } from 'lucide-react';
+import API, { type PipelineEvent } from '../services/api';
 import type {
   WorkerCurrentActivity,
   WorkerLastCompleted,
@@ -19,6 +22,101 @@ import type {
 } from '../types';
 import { getWorkerDisplayState } from './workerActivityState';
 import { WorkerStopButton } from './WorkerActivity';
+
+const RECENT_EVENT_POLL_INTERVAL_MS = 10_000;
+const RECENT_EVENT_LIMIT = 20;
+
+function RecentFailuresPanel({ projectId }: { projectId: string }) {
+  // Polls /api/projects/:id/events?level=warning for the latest structured
+  // pipeline problems, hydrated from screenwire_pipeline_events. Renders
+  // nothing when the migration is pending (supported=false) so the overlay
+  // stays quiet until the SQL lands. Collapses to a single chip until the
+  // user opens it — we don't want a distracting wall of red during a
+  // healthy run.
+  const [events, setEvents] = useState<PipelineEvent[]>([]);
+  const [supported, setSupported] = useState<boolean>(true);
+  const [expanded, setExpanded] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+
+    async function tick() {
+      try {
+        const response = await API.workers.getEvents(projectId, {
+          level: 'warning',
+          limit: RECENT_EVENT_LIMIT,
+        });
+        if (cancelled) return;
+        setSupported(response.supported);
+        setEvents(response.items || []);
+      } catch {
+        // Silent — the panel is a secondary surface; the main overlay
+        // will still render correctly.
+      }
+    }
+
+    void tick();
+    const timer = window.setInterval(() => void tick(), RECENT_EVENT_POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [projectId]);
+
+  if (!supported) return null;
+  if (!events.length) return null;
+
+  const errorCount = events.filter((e) => e.level === 'error' || e.level === 'critical').length;
+  const warningCount = events.length - errorCount;
+
+  return (
+    <div className="worker-events-panel" data-testid="worker-events-panel">
+      <button
+        type="button"
+        className="worker-events-toggle"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+      >
+        {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        <span className="worker-events-toggle-label">Recent events</span>
+        {errorCount > 0 ? (
+          <span className="worker-events-badge is-error">
+            {errorCount} {errorCount === 1 ? 'error' : 'errors'}
+          </span>
+        ) : null}
+        {warningCount > 0 ? (
+          <span className="worker-events-badge is-warning">
+            {warningCount} {warningCount === 1 ? 'warning' : 'warnings'}
+          </span>
+        ) : null}
+      </button>
+      {expanded ? (
+        <ul className="worker-events-list">
+          {events.map((event) => (
+            <li key={event.id} className={`worker-events-item is-${event.level}`}>
+              <div className="worker-events-item-head">
+                <span className="worker-events-item-event">{event.event}</span>
+                {event.phase ? (
+                  <span className="worker-events-item-phase">{event.phase}</span>
+                ) : null}
+                <span className="worker-events-item-time">
+                  {new Date(event.created_at).toLocaleTimeString()}
+                </span>
+              </div>
+              {event.message ? (
+                <div className="worker-events-item-message">{event.message}</div>
+              ) : null}
+              {event.error_type ? (
+                <div className="worker-events-item-subtle">{event.error_type}</div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
 
 function humanizeAction(action: string | undefined): string {
   if (!action) return 'working on';
@@ -287,6 +385,8 @@ export function WorkerOverlay() {
             </span>
           ) : null}
         </div>
+
+        {currentProject?.id ? <RecentFailuresPanel projectId={currentProject.id} /> : null}
 
         <div className="worker-summary-actions">
           <WorkerStopButton />

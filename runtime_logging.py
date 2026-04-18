@@ -1,17 +1,46 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import sys
+import threading
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 _CONFIGURED: set[str] = set()
 _ROOT_CONFIGURED = False
+
+# Pluggable persistent-event sink. When set, every log_event / log_exception
+# call with level >= WARNING is forwarded fire-and-forget into Supabase via
+# SupabasePersistence.append_pipeline_event. Defined as a callable so this
+# module has zero import dependency on supabase_persistence (supabase_persistence
+# imports runtime_logging; the reverse would be circular).
+_PERSIST_SINK: Callable[[dict[str, Any]], None] | None = None
+
+
+def set_persistent_event_sink(sink: Callable[[dict[str, Any]], None] | None) -> None:
+    """Register (or clear) the write-through sink that forwards structured
+    log events to Supabase. Called once at worker/web startup after the
+    persistence client is ready."""
+    global _PERSIST_SINK
+    _PERSIST_SINK = sink
+
+
+def _persist_event_safely(payload: dict[str, Any]) -> None:
+    """Invoke the sink, swallowing any exception so logging failures never
+    propagate to the caller. The sink itself is expected to be non-blocking."""
+    sink = _PERSIST_SINK
+    if sink is None:
+        return
+    try:
+        sink(payload)
+    except Exception:  # pragma: no cover - pure observability path
+        pass
 
 
 def _utc_now() -> str:
@@ -143,6 +172,20 @@ def log_event(logger: logging.Logger, level: int, event: str, /, **fields: Any) 
     if project_id:
         extra["project_id"] = project_id
     logger.log(level, message, extra=extra)
+    # Write-through: at WARNING or higher, forward to the persistent sink so
+    # every structured problem across the stack lands in one queryable table.
+    # DEBUG/INFO events stay local to stdout so the sink doesn't drown in noise.
+    if level >= logging.WARNING and _PERSIST_SINK is not None:
+        _persist_event_safely(
+            {
+                "event": event,
+                "level": _level_to_label(level),
+                "message": message,
+                "fields": payload_fields,
+                "project_id": project_id,
+                "request_id": request_id,
+            }
+        )
 
 
 def log_exception(
@@ -162,3 +205,27 @@ def log_exception(
     if project_id:
         extra["project_id"] = project_id
     logger.log(level, message, exc_info=(type(exc), exc, exc.__traceback__), extra=extra)
+    if level >= logging.WARNING and _PERSIST_SINK is not None:
+        _persist_event_safely(
+            {
+                "event": event,
+                "level": _level_to_label(level),
+                "message": message,
+                "fields": payload_fields,
+                "project_id": project_id,
+                "request_id": request_id,
+                "error_type": type(exc).__name__,
+            }
+        )
+
+
+def _level_to_label(level: int) -> str:
+    if level >= logging.CRITICAL:
+        return "critical"
+    if level >= logging.ERROR:
+        return "error"
+    if level >= logging.WARNING:
+        return "warning"
+    if level >= logging.INFO:
+        return "info"
+    return "debug"

@@ -45,7 +45,7 @@ MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 LOGGER = configure_logging("screenwire-worker")
 
-from supabase_persistence import get_supabase_persistence
+from supabase_persistence import get_supabase_persistence, install_pipeline_event_sink
 from workspace_api import pipeline_runtime_progress
 
 
@@ -729,6 +729,10 @@ async def main() -> None:
         # misconfiguration from the Railway dashboard. But refuse to claim jobs.
 
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    # Route runtime_logging.log_event / log_exception at WARNING+ through
+    # the structured Supabase events table so the UI's Recent Failures
+    # panel stays in sync with Railway stdout without needing to grep.
+    install_pipeline_event_sink()
     health_server = await _start_worker_health_server()
     log_event(
         LOGGER,
