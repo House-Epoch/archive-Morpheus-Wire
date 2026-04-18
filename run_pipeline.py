@@ -3443,8 +3443,11 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     log_header("  STEP 2b — Frame Enrichment (parallel per-frame)")
     t2b = Timer()
     if not dry_run:
+        import asyncio as _asyncio_phase2b
         from graph.frame_enricher import (
-            build_frame_enricher_inputs, apply_frame_enrichment,
+            apply_frame_enrichment,
+            build_frame_enricher_inputs,
+            frame_enricher_batch_enrich,
         )
 
         restored_from_manifest = _rehydrate_phase_2_from_manifest(PROJECT_DIR, graph)
@@ -3460,15 +3463,38 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             log_ok("All frames already contain core frame enrichment — skipping Step 2b")
             results = []
         else:
-            log(
-                f"Dispatching {len(pending_inputs)} frame enricher workers via local Grok runner "
-                f"(max_concurrent=20, skipped={len(inputs) - len(pending_inputs)} already enriched)..."
-            )
-            results = _run_frame_enricher_cli_batch(
-                pending_inputs,
-                dry_run=dry_run,
-                max_concurrent=20,
-            )
+            # HTTP path (frame_enricher_batch_enrich) uses Grok's strict json_schema
+            # decoder, which honors the non-nullable required fields we encode in
+            # FRAME_ENRICHER_RESPONSE_SCHEMA. Earlier production runs used the CLI
+            # agent runner instead — but that path bypasses strict json_schema, so
+            # Grok routinely returned {"frame_id": "..."} with every composition/
+            # directing field missing, Phase 2c caught 242 INCOMPLETE_FRAME_DATA
+            # errors, and the run died at _run_phase_2_postprocessing.
+            xai_key_phase2b = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
+            if not xai_key_phase2b:
+                log_warn(
+                    "XAI_API_KEY not set — falling back to the CLI frame enricher runner. "
+                    "Grok's strict json_schema will not be enforced, so frames may come "
+                    "back with empty composition/directing fields."
+                )
+                results = _run_frame_enricher_cli_batch(
+                    pending_inputs,
+                    dry_run=dry_run,
+                    max_concurrent=20,
+                )
+            else:
+                log(
+                    f"Dispatching {len(pending_inputs)} frame enricher workers via xAI HTTP "
+                    f"(strict json_schema, max_concurrent=20, "
+                    f"skipped={len(inputs) - len(pending_inputs)} already enriched)..."
+                )
+                results = _asyncio_phase2b.run(
+                    frame_enricher_batch_enrich(
+                        pending_inputs,
+                        api_key=xai_key_phase2b,
+                        max_concurrent=20,
+                    )
+                )
 
         h_successes = 0
         h_failures = 0
@@ -3513,14 +3539,20 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     t2c = Timer()
     MAX_FIX_PASSES = 2
     if not dry_run:
+        import asyncio as _asyncio_phase2c
         from graph.continuity_validator import validate_continuity
-        from graph.frame_enricher import build_frame_enricher_inputs, apply_frame_enrichment
+        from graph.frame_enricher import (
+            apply_frame_enrichment,
+            build_frame_enricher_inputs,
+            frame_enricher_batch_enrich,
+        )
         from graph.store import GraphStore as _GraphStore
 
         _store_cv = _GraphStore(PROJECT_DIR)
         graph_cv = _store_cv.load()
 
         unresolved_issues: list[dict] = []
+        xai_key_phase2c = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
 
         for pass_num in range(1, MAX_FIX_PASSES + 1):
             log(f"  [Pass {pass_num}/{MAX_FIX_PASSES}] Running validate_continuity(fix=True)...")
@@ -3551,11 +3583,24 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                     for input_dict in build_frame_enricher_inputs(graph_cv)
                     if str(input_dict.get("frame_id", "")).strip() in issue_frame_ids
                 ]
-                re_results = _run_frame_enricher_cli_batch(
-                    re_inputs,
-                    dry_run=dry_run,
-                    max_concurrent=10,
-                )
+                # Use the HTTP path (same as Phase 2b above) so re-enrichment
+                # goes through Grok's strict json_schema. The CLI path returns
+                # {"frame_id": "..."} on the re-enrichment retry too, which
+                # means we burn both MAX_FIX_PASSES without fixing anything.
+                if xai_key_phase2c:
+                    re_results = _asyncio_phase2c.run(
+                        frame_enricher_batch_enrich(
+                            re_inputs,
+                            api_key=xai_key_phase2c,
+                            max_concurrent=10,
+                        )
+                    )
+                else:
+                    re_results = _run_frame_enricher_cli_batch(
+                        re_inputs,
+                        dry_run=dry_run,
+                        max_concurrent=10,
+                    )
                 re_ok = 0
                 for r in re_results:
                     if "error" not in r:
