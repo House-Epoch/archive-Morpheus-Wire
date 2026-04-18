@@ -1740,7 +1740,6 @@ async def bridge_media_signed_url(
     return result
 
 
-@app.delete("/bridge/projects/{project_id}")
 async def _cascade_delete_project_state(
     owner_user_id: str,
     project_id: str,
@@ -1945,6 +1944,7 @@ async def _cascade_delete_project_state(
     return result
 
 
+@app.delete("/bridge/projects/{project_id}")
 async def bridge_delete_project(project_id: str, request: Request) -> dict[str, Any]:
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
