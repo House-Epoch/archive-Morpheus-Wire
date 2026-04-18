@@ -4607,8 +4607,29 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 graph_dirty = True
                 return
 
+            # Previously this branch just logged "final frame generation failed"
+            # and swallowed stdout/stderr from the sw_generate_frame subprocess,
+            # so production frame-gen runs showed 13/13 failed with no way to
+            # tell whether it was a missing ref image, a 5xx from Replicate, a
+            # sidecar-url misconfig, or something else. Attach the actual
+            # return-code and the tail of stderr (or stdout if stderr was
+            # empty) so Phase 4 failures are diagnosable from Railway logs.
             failed += 1
-            log_err(f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed")
+            rc = worker_result.get("returncode")
+            err_blob = str(worker_result.get("stderr") or "").strip()
+            out_blob = str(worker_result.get("stdout") or "").strip()
+            detail = err_blob or out_blob
+            if detail:
+                tail = "\n".join(detail.splitlines()[-6:])[-800:]
+                log_err(
+                    f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
+                    f"(exit={rc})\n{tail}"
+                )
+            else:
+                log_err(
+                    f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
+                    f"(exit={rc}, no stderr/stdout)"
+                )
 
         with ThreadPoolExecutor(max_workers=min(FRAME_GEN_CONCURRENCY, len(pending_jobs))) as executor:
             pending_iter = iter(pending_jobs)
