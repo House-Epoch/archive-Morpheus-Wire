@@ -1741,16 +1741,278 @@ async def bridge_media_signed_url(
 
 
 @app.delete("/bridge/projects/{project_id}")
-async def bridge_delete_project(project_id: str, request: Request) -> dict[str, Any]:
-    user = await require_authenticated_user(request)
-    owner_user_id = str(user.get("id") or "")
-    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-    if project_dir.exists() and project_dir.is_dir():
+async def _cascade_delete_project_state(
+    owner_user_id: str,
+    project_id: str,
+    project_dir: Path | None,
+) -> dict[str, Any]:
+    """Wipe every trace of a project across the storage surfaces it touches.
+
+    Before this existed, `bridge_delete_project` only deleted the
+    `user_projects` row. That cleared the directory listing but left
+    orphans in `screenwire_projects`, `screenwire_project_assets`,
+    `screenwire_project_graph_snapshots`, `screenwire_pipeline_jobs`,
+    `screenwire_pipeline_events`, both Storage buckets, and the Railway
+    volume. Operators could see they "disappeared" from the UI but the
+    backend accumulated dead state. This helper cascades cleanly.
+
+    Returns a report dict with counts per surface so the response is
+    self-describing.
+    """
+    result: dict[str, Any] = {
+        "project_id": project_id,
+        "owner_user_id": owner_user_id,
+        "rows_cleared": {},
+        "storage_objects_cleared": {},
+        "local_dir_removed": False,
+    }
+
+    # 1. Kill the Railway /data volume copy first so the worker stops
+    #    hitting it mid-cascade.
+    if project_dir is not None and project_dir.exists() and project_dir.is_dir():
         import shutil
 
         shutil.rmtree(project_dir, ignore_errors=True)
+        result["local_dir_removed"] = True
+
+    # 2. Storage — list + bulk-delete everything under owner/project_id in
+    #    both buckets. user-media uses owner-prefixed keys; project-assets
+    #    uses the legacy project-id-prefixed layout. Try both.
+    if media_mirror.is_available():
+        import httpx as _httpx
+
+        for bucket in ("user-media", "project-assets"):
+            for prefix in (
+                f"{owner_user_id}/{project_id}/",
+                f"{project_id}/",
+            ):
+                keys: list[str] = []
+                offset = 0
+                try:
+                    while True:
+                        async with _httpx.AsyncClient(timeout=30.0) as client:
+                            resp = await client.post(
+                                f"{SUPABASE_URL}/storage/v1/object/list/{bucket}",
+                                headers={
+                                    "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                                    "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+                                    "Content-Type": "application/json",
+                                },
+                                json={"prefix": prefix, "limit": 1000, "offset": offset},
+                            )
+                        if resp.status_code >= 400:
+                            break
+                        page = resp.json() or []
+                        if not isinstance(page, list) or not page:
+                            break
+                        keys.extend(
+                            f"{prefix}{item['name']}"
+                            for item in page
+                            if isinstance(item, dict) and item.get("name") and item.get("id") is not None
+                        )
+                        # Recurse into subfolders (id is None for folders).
+                        subfolders = [
+                            item["name"]
+                            for item in page
+                            if isinstance(item, dict) and item.get("id") is None and item.get("name")
+                        ]
+                        for sub in subfolders:
+                            sub_offset = 0
+                            while True:
+                                async with _httpx.AsyncClient(timeout=30.0) as sub_client:
+                                    sub_resp = await sub_client.post(
+                                        f"{SUPABASE_URL}/storage/v1/object/list/{bucket}",
+                                        headers={
+                                            "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                                            "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+                                            "Content-Type": "application/json",
+                                        },
+                                        json={"prefix": f"{prefix}{sub}/", "limit": 1000, "offset": sub_offset},
+                                    )
+                                if sub_resp.status_code >= 400:
+                                    break
+                                sub_page = sub_resp.json() or []
+                                if not isinstance(sub_page, list) or not sub_page:
+                                    break
+                                keys.extend(
+                                    f"{prefix}{sub}/{item['name']}"
+                                    for item in sub_page
+                                    if isinstance(item, dict) and item.get("name") and item.get("id") is not None
+                                )
+                                if len(sub_page) < 1000:
+                                    break
+                                sub_offset += 1000
+                        if len(page) < 1000:
+                            break
+                        offset += 1000
+                except Exception as exc:
+                    gateway_log(
+                        logging.WARNING,
+                        "delete_project_storage_list_failed",
+                        owner_user_id=owner_user_id,
+                        project_id=project_id,
+                        bucket=bucket,
+                        prefix=prefix,
+                        error=str(exc)[:300],
+                    )
+                    continue
+
+                if not keys:
+                    continue
+
+                # Batch delete — Supabase's DELETE /object/{bucket} accepts
+                # a prefixes list in the JSON body.
+                deleted = 0
+                for chunk_start in range(0, len(keys), 200):
+                    chunk = keys[chunk_start : chunk_start + 200]
+                    try:
+                        async with _httpx.AsyncClient(timeout=30.0) as client:
+                            del_resp = await client.request(
+                                "DELETE",
+                                f"{SUPABASE_URL}/storage/v1/object/{bucket}",
+                                headers={
+                                    "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                                    "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+                                    "Content-Type": "application/json",
+                                },
+                                json={"prefixes": chunk},
+                            )
+                        if del_resp.status_code < 400:
+                            deleted += len(chunk)
+                    except Exception as exc:
+                        gateway_log(
+                            logging.WARNING,
+                            "delete_project_storage_chunk_failed",
+                            owner_user_id=owner_user_id,
+                            project_id=project_id,
+                            bucket=bucket,
+                            chunk_size=len(chunk),
+                            error=str(exc)[:300],
+                        )
+                result["storage_objects_cleared"].setdefault(bucket, 0)
+                result["storage_objects_cleared"][bucket] += deleted
+
+    # 3. Supabase SQL rows — every table that references the project_id.
+    #    Order matters if FKs existed, but these tables aren't FK-linked,
+    #    so ordering is forgiving. Delete in a stable order anyway.
+    tables_to_clear = [
+        ("screenwire_pipeline_events", "project_id"),
+        ("screenwire_pipeline_jobs", "project_id"),
+        ("screenwire_project_graph_ops", "project_id"),
+        ("screenwire_project_graph_snapshots", "project_id"),
+        ("screenwire_project_exports", "project_id"),
+        ("screenwire_project_memberships", "project_id"),
+        ("screenwire_project_assets", "project_id"),
+        ("screenwire_projects", "id"),
+    ]
+    for table, key_col in tables_to_clear:
+        try:
+            rows = await supabase_rest_write(
+                "DELETE",
+                table,
+                params={f"{key_col}": f"eq.{project_id}"},
+                prefer="return=representation",
+            )
+            result["rows_cleared"][table] = len(rows) if isinstance(rows, list) else 0
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                result["rows_cleared"][table] = 0
+            else:
+                gateway_log(
+                    logging.WARNING,
+                    "delete_project_table_failed",
+                    owner_user_id=owner_user_id,
+                    project_id=project_id,
+                    table=table,
+                    error=str(exc.detail)[:300],
+                )
+                result["rows_cleared"][table] = None
+
+    # 4. Finally the user_projects row itself so the UI list updates last
+    #    (after related state is already gone, the UI never displays a
+    #    partially-deleted project).
     await delete_user_project_row(owner_user_id, project_id)
-    return {"deleted": project_id}
+    result["user_projects_deleted"] = True
+
+    gateway_log(
+        logging.INFO,
+        "project_deleted",
+        owner_user_id=owner_user_id,
+        project_id=project_id,
+        rows_cleared=result["rows_cleared"],
+        storage_objects_cleared=result["storage_objects_cleared"],
+    )
+    return result
+
+
+async def bridge_delete_project(project_id: str, request: Request) -> dict[str, Any]:
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    # Resolve-authorized will also verify ownership via user_projects; if
+    # the row has already been deleted we still want to run the cascade to
+    # clean up orphan state, so we fall back to a None project_dir.
+    try:
+        project_dir: Path | None = await resolve_authorized_project_dir(owner_user_id, project_id)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            project_dir = None
+        else:
+            raise
+    return {
+        "deleted": project_id,
+        **await _cascade_delete_project_state(owner_user_id, project_id, project_dir),
+    }
+
+
+@app.post("/bridge/projects/cleanup-orphans")
+async def bridge_cleanup_orphan_projects(request: Request) -> dict[str, Any]:
+    """Super-admin-only sweep: delete database/storage rows whose project_id
+    has no matching user_projects row. Fixes historic residue from before
+    the cascade delete was wired up.
+    """
+    user = await require_authenticated_user(request)
+    email = normalize_email(str(user.get("email") or ""))
+    if email not in SUPER_ADMIN_EMAILS:
+        raise HTTPException(status_code=403, detail="Super-admin only.")
+
+    live_rows = await supabase_rest_select(
+        "user_projects",
+        {"select": "id"},
+    )
+    live_ids = {row["id"] for row in live_rows if row.get("id")}
+
+    orphan_ids: set[str] = set()
+    for table, key_col in [
+        ("screenwire_projects", "id"),
+        ("screenwire_project_assets", "project_id"),
+        ("screenwire_project_graph_snapshots", "project_id"),
+        ("screenwire_project_graph_ops", "project_id"),
+        ("screenwire_pipeline_jobs", "project_id"),
+        ("screenwire_pipeline_events", "project_id"),
+        ("screenwire_project_exports", "project_id"),
+        ("screenwire_project_memberships", "project_id"),
+    ]:
+        try:
+            rows = await supabase_rest_select(
+                table,
+                {"select": key_col, "limit": "5000"},
+            )
+        except HTTPException:
+            continue
+        for row in rows:
+            pid = row.get(key_col)
+            if pid and pid not in live_ids:
+                orphan_ids.add(pid)
+
+    report: list[dict[str, Any]] = []
+    for pid in sorted(orphan_ids):
+        cleared = await _cascade_delete_project_state(
+            owner_user_id="",
+            project_id=pid,
+            project_dir=None,
+        )
+        report.append(cleared)
+    return {"orphan_count": len(orphan_ids), "cleared": report}
 
 
 @app.get("/bridge/projects/{project_id}/cover")
