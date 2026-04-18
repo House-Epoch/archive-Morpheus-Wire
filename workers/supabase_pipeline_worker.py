@@ -467,6 +467,15 @@ async def run_claimed_job(job: dict) -> None:
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
+    # The project-scaffolding template lives inside the image at
+    # /app/projects/_template, but PROJECTS_ROOT points at the mounted
+    # /data/projects volume which does NOT contain it. Code paths that look
+    # for `<PROJECTS_ROOT>/_template` (run_pipeline's project report, the
+    # create_project script, etc.) crash with "template missing" unless we
+    # point them at the image copy explicitly.
+    template_root = APP_DIR / "projects" / "_template"
+    if template_root.exists():
+        env.setdefault("SCREENWIRE_TEMPLATE_ROOT", str(template_root))
     # The pipeline subprocess (run_pipeline.py) and the skills it spawns
     # (skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
     # POST to SW_SERVER_URL/internal/generate-*. In the worker container that

@@ -701,16 +701,46 @@ def _deploy_shared_conventions(project_dir: Path) -> None:
     log(f"Deployed CLAUDE.md → {target.relative_to(project_dir)}")
 
 
-def _deploy_project_reporting_assets(project_dir: Path) -> None:
-    """Ensure each project has the concatenation script and report dirs."""
-    template_script = PROJECTS_DIR / "_template" / "scripts" / "concatenate_project_snapshot.py"
+def _resolve_report_template() -> Path | None:
+    """Locate concatenate_project_snapshot.py across install layouts.
+
+    In local dev PROJECTS_DIR and APP_DIR/projects are the same path, so the
+    template ships alongside other project scaffolding. In the Railway worker
+    container PROJECTS_DIR is /data/projects (the mounted volume) but the
+    template was only copied into the image at /app/projects/_template/. The
+    worker has historically crashed phase 2 here because _deploy_project_reporting_assets
+    warned-and-returned without deploying the script, and then _run_project_report
+    tried to execute a non-existent file and raised RuntimeError. Fall back to
+    the image copy so the worker can always find it.
+    """
+    candidates = [
+        PROJECTS_DIR / "_template" / "scripts" / "concatenate_project_snapshot.py",
+        APP_DIR / "projects" / "_template" / "scripts" / "concatenate_project_snapshot.py",
+    ]
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_file():
+            return candidate
+    return None
+
+
+def _deploy_project_reporting_assets(project_dir: Path) -> Path | None:
+    """Ensure each project has the concatenation script and report dirs.
+
+    Returns the path to the deployed script if it exists, or None if the
+    template couldn't be found in any known location.
+    """
     target_script = project_dir / "scripts" / "concatenate_project_snapshot.py"
     target_script.parent.mkdir(parents=True, exist_ok=True)
     (project_dir / "reports" / "archive").mkdir(parents=True, exist_ok=True)
 
-    if not template_script.exists():
-        log_warn(f"Project report template missing: {template_script}")
-        return
+    template_script = _resolve_report_template()
+    if template_script is None:
+        log_warn(
+            "Project report template missing; searched "
+            f"{PROJECTS_DIR / '_template' / 'scripts'} and "
+            f"{APP_DIR / 'projects' / '_template' / 'scripts'}."
+        )
+        return None
 
     source_text = template_script.read_text(encoding="utf-8")
     current_text = target_script.read_text(encoding="utf-8") if target_script.exists() else None
@@ -718,19 +748,33 @@ def _deploy_project_reporting_assets(project_dir: Path) -> None:
         target_script.write_text(source_text, encoding="utf-8")
         target_script.chmod(0o755)
         log(f"Deployed project report script → {target_script.relative_to(project_dir)}")
+    return target_script
 
 
 def _run_project_report(project_dir: Path) -> None:
-    """Generate the per-project concatenated report after prompts are assembled."""
-    _deploy_project_reporting_assets(project_dir)
-    report_script = project_dir / "scripts" / "concatenate_project_snapshot.py"
+    """Generate the per-project concatenated report after prompts are assembled.
+
+    The report is a convenience snapshot, not a correctness gate for later
+    phases. If the template can't be deployed (missing from every known
+    location), log a warning and skip rather than crashing the phase — the
+    worker container previously died here because PROJECTS_DIR=/data/projects
+    didn't contain the template scaffolding.
+    """
+    deployed_script = _deploy_project_reporting_assets(project_dir)
+    if deployed_script is None:
+        log_warn("Skipping project report generation — template unavailable.")
+        return
     report_result = _stream_subprocess(
-        [sys.executable, str(report_script), "--project-dir", str(project_dir)],
+        [sys.executable, str(deployed_script), "--project-dir", str(project_dir)],
         cwd=project_dir,
         label="project_report",
     )
     if report_result.returncode != 0:
-        raise RuntimeError("Project report generation failed after prompt assembly.")
+        log_warn(
+            "Project report subprocess exited "
+            f"{report_result.returncode}; continuing without the cosmetic report."
+        )
+        return
     generate_video_prompt_projection(project_dir)
     log_ok("Project report generated")
 
