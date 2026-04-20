@@ -25,7 +25,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from runtime_logging import configure_logging, log_event
-from supabase_persistence import install_pipeline_event_sink
+from supabase_persistence import (
+    get_supabase_persistence,
+    install_pipeline_event_sink,
+)
 from workspace_api import phase_completion_state
 
 
@@ -1589,6 +1592,42 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
                     "initial files to be written, then retry."
                 ),
             )
+
+    # Second rehydrate pass — pull anything the worker wrote to the
+    # authoritative `project-assets` bucket (tracked in
+    # screenwire_project_assets) that's not already on this replica.
+    # The media_mirror mirror at user-media/_fs/ is only populated on
+    # project create (scaffold files) — it's NEVER updated after a
+    # pipeline run. So the worker ends up with 232 files in
+    # project-assets (cast/, locations/, props/, graph/, frames/, etc.)
+    # while the web replica only has the 7 scaffold items from _fs/.
+    # Symptom: user opens a completed project, outline/script/cards
+    # render blank because the workspace snapshot reads from local /data
+    # which only has scaffold.
+    # persistence.hydrate_project_tree iterates screenwire_project_assets
+    # and pulls any row whose local file is missing — safe to run on a
+    # warm tree, it skips what's already there.
+    persistence = get_supabase_persistence(None)  # pulled via settings
+    if persistence is not None:
+        try:
+            owner_root = PROJECTS_ROOT / owner_user_id
+            owner_root.mkdir(parents=True, exist_ok=True)
+            hydrated_dir = await persistence.hydrate_project_tree(project_id, owner_root)
+            gateway_log(
+                logging.INFO,
+                "assets_hydrate_complete",
+                project_id=project_id,
+                owner_user_id=owner_user_id,
+                project_dir=str(hydrated_dir),
+            )
+        except Exception as exc:  # noqa: BLE001
+            gateway_log(
+                logging.WARNING,
+                "assets_hydrate_failed",
+                project_id=project_id,
+                error=str(exc),
+            )
+
     await ensure_runtime_backend(project_id, project_dir)
     try:
         await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
