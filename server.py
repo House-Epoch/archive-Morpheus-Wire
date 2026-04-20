@@ -1446,20 +1446,32 @@ def _thumbnail_cache_path(
     height: int,
     fit: str,
     fmt: str,
+    quality: int,
 ) -> Path:
     rel = target.relative_to(project_dir).as_posix()
-    signature = f"{rel}|{target.stat().st_mtime_ns}|{width}|{height}|{fit}|{fmt}"
+    # Quality is part of the cache key so q=70 and q=84 variants of the same
+    # source cache separately instead of returning whichever got rendered
+    # first. Cheap to include — sha1 digest size doesn't change.
+    signature = f"{rel}|{target.stat().st_mtime_ns}|{width}|{height}|{fit}|{fmt}|{quality}"
     digest = hashlib.sha1(signature.encode("utf-8")).hexdigest()
     _, suffix = THUMBNAIL_FORMAT_MAP[fmt]
     return project_dir / THUMBNAIL_CACHE_DIR / digest[:2] / f"{digest}{suffix}"
 
 
-def _render_thumbnail(project_dir: Path, target: Path, width: int, height: int, fit: str, fmt: str) -> Path:
+def _render_thumbnail(
+    project_dir: Path,
+    target: Path,
+    width: int,
+    height: int,
+    fit: str,
+    fmt: str,
+    quality: int = 84,
+) -> Path:
     target_suffix = target.suffix.lower()
     if target_suffix not in THUMBNAIL_SUPPORTED_SUFFIXES:
         raise HTTPException(status_code=415, detail="Thumbnail proxy only supports image assets")
 
-    cache_path = _thumbnail_cache_path(project_dir, target, width, height, fit, fmt)
+    cache_path = _thumbnail_cache_path(project_dir, target, width, height, fit, fmt, quality)
     if cache_path.exists() and cache_path.stat().st_size > 0:
         return cache_path
 
@@ -1483,7 +1495,7 @@ def _render_thumbnail(project_dir: Path, target: Path, width: int, height: int, 
 
     save_kwargs: dict[str, Any] = {"optimize": True}
     if pil_format == "WEBP":
-        save_kwargs.update({"quality": 84, "method": 6})
+        save_kwargs.update({"quality": quality, "method": 6})
     elif pil_format == "JPEG":
         thumb = thumb.convert("RGB")
         save_kwargs.update({"quality": 86, "progressive": True})
@@ -1502,6 +1514,7 @@ def _thumbnail_response(
     height: int | None,
     fit: str,
     fmt: str,
+    quality: int | None = None,
 ) -> FileResponse:
     target = (project_dir / requested_path).resolve()
     if not str(target).startswith(str(project_dir.resolve())):
@@ -1517,9 +1530,23 @@ def _thumbnail_response(
     if normalized_fmt not in THUMBNAIL_FORMAT_MAP:
         raise HTTPException(status_code=400, detail="Unsupported thumbnail format")
 
+    # Clamp quality to [50, 95]. 70 is the default for entity/timeline thumbs
+    # (set by the client; see apps/morpheus-studio/src/services/api.ts).
+    # 84 remains the default when the caller omits the param, matching the
+    # previous server behaviour.
+    clamped_quality = 84 if quality is None else max(50, min(95, int(quality)))
+
     thumb_width = _sanitize_thumbnail_dimension(width, 640)
     thumb_height = _sanitize_thumbnail_dimension(height, 360)
-    thumb_path = _render_thumbnail(project_dir, target, thumb_width, thumb_height, normalized_fit, normalized_fmt)
+    thumb_path = _render_thumbnail(
+        project_dir,
+        target,
+        thumb_width,
+        thumb_height,
+        normalized_fit,
+        normalized_fmt,
+        quality=clamped_quality,
+    )
     return FileResponse(
         thumb_path,
         media_type=_thumbnail_media_type(normalized_fmt),
@@ -3048,6 +3075,7 @@ async def get_project_thumbnail(
     h: int | None = Query(default=None),
     fit: str = Query(default="cover"),
     format: str = Query(default="webp"),
+    q: int | None = Query(default=None),
 ):
     project_dir = await _ensure_default_project_dir_async()
     token = _set_project_context(project_dir)
@@ -3070,6 +3098,7 @@ async def get_project_thumbnail(
             height=h,
             fit=fit,
             fmt=format,
+            quality=q,
         )
     finally:
         _project_dir_var.reset(token)
@@ -3089,6 +3118,7 @@ async def get_project_scoped_thumbnail(
     h: int | None = Query(default=None),
     fit: str = Query(default="cover"),
     format: str = Query(default="webp"),
+    q: int | None = Query(default=None),
 ):
     project_dir = _assert_project(project_id)
     normalized = Path(requested_path).as_posix().lstrip("./")
@@ -3109,6 +3139,7 @@ async def get_project_scoped_thumbnail(
         height=h,
         fit=fit,
         fmt=format,
+        quality=q,
     )
 
 

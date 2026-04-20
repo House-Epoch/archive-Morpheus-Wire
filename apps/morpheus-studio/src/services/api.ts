@@ -510,11 +510,29 @@ function normalizeAssetUrl(url: string | null | undefined): string | undefined {
   return withAccessTokenQuery(url);
 }
 
+// Thumbnail sizing policy
+// ------------------------
+// The per-project sidecar's /api/projects/:id/thumbnail/... endpoint renders
+// a resized webp and serves it with `Cache-Control: public, max-age=31536000,
+// immutable`. The URL is the cache key, so every size variant is cached
+// independently in the browser + any intermediary CDN. Picking tight sizes
+// here directly controls bandwidth and first-paint time — a 480x480 cast
+// thumb is ~65KB, the 300x300 variant lands around ~25KB at q70 webp.
+//
+// Targets (enforced below):
+//   - Timeline frame tile      cap 200 wide, 16:9            (MAX 200 × 113)
+//   - Entity card (cast/prop)  cap 300 square                (MAX 300 × 300)
+//   - Entity card (location)   cap 300 wide, 16:9            (MAX 300 × 169)
+//   - Storyboard detail preview is NOT capped here — it feeds the detail
+//     panel hero, which wants crisper pixels. Keeping 640x360 there.
+const THUMBNAIL_QUALITY = 70;
+
 function buildThumbnailUrl(
   sourceUrl: string | null | undefined,
   width: number,
   height: number,
   fit: 'cover' | 'contain' | 'inside' = 'cover',
+  quality: number = THUMBNAIL_QUALITY,
 ): string | undefined {
   const normalized = normalizeAssetUrl(sourceUrl);
   if (!normalized) {
@@ -529,10 +547,7 @@ function buildThumbnailUrl(
     const projectScoped = url.pathname.match(/^\/api\/projects\/([^/]+)\/file\/(.+)$/);
     const legacyScoped = url.pathname.match(/^\/api\/project\/file\/(.+)$/);
 
-    if (projectScoped) {
-      const [, projectId, requestedPath] = projectScoped;
-      const thumb = new URL(`${apiBaseUrl}/api/projects/${projectId}/thumbnail/${requestedPath}`);
-      const version = url.searchParams.get('v');
+    const applyParams = (thumb: URL, version: string | null) => {
       if (version) {
         thumb.searchParams.set('v', version);
       }
@@ -540,20 +555,20 @@ function buildThumbnailUrl(
       thumb.searchParams.set('h', String(height));
       thumb.searchParams.set('fit', fit);
       thumb.searchParams.set('format', 'webp');
+      thumb.searchParams.set('q', String(quality));
+    };
+
+    if (projectScoped) {
+      const [, projectId, requestedPath] = projectScoped;
+      const thumb = new URL(`${apiBaseUrl}/api/projects/${projectId}/thumbnail/${requestedPath}`);
+      applyParams(thumb, url.searchParams.get('v'));
       return thumb.toString();
     }
 
     if (legacyScoped) {
       const [, requestedPath] = legacyScoped;
       const thumb = new URL(`${apiBaseUrl}/api/project/thumbnail/${requestedPath}`);
-      const version = url.searchParams.get('v');
-      if (version) {
-        thumb.searchParams.set('v', version);
-      }
-      thumb.searchParams.set('w', String(width));
-      thumb.searchParams.set('h', String(height));
-      thumb.searchParams.set('fit', fit);
-      thumb.searchParams.set('format', 'webp');
+      applyParams(thumb, url.searchParams.get('v'));
       return thumb.toString();
     }
   } catch {
@@ -562,6 +577,15 @@ function buildThumbnailUrl(
 
   return normalized;
 }
+
+// Thumbnail dimension caps. Changing these is the single lever for entity-
+// card / timeline thumbnail size — keep them here so it's one edit site.
+export const TIMELINE_THUMB_W = 200;
+export const TIMELINE_THUMB_H = 113; // 16:9 at 200w
+export const ENTITY_THUMB_CAST = 300;
+export const ENTITY_THUMB_PROP = 300;
+export const ENTITY_THUMB_LOC_W = 300;
+export const ENTITY_THUMB_LOC_H = 169; // 16:9 at 300w
 
 function normalizeEntity(entity: Entity): Entity {
   const imageUrl = normalizeAssetUrl(entity.imageUrl);
@@ -572,8 +596,8 @@ function normalizeEntity(entity: Entity): Entity {
     imageUrl,
     thumbnailUrl: buildThumbnailUrl(
       imageUrl,
-      isLocation ? 720 : 480,
-      isLocation ? 405 : 480,
+      isLocation ? ENTITY_THUMB_LOC_W : ENTITY_THUMB_CAST,
+      isLocation ? ENTITY_THUMB_LOC_H : ENTITY_THUMB_PROP,
       fit,
     ),
   };
@@ -584,6 +608,9 @@ function normalizeStoryboardFrame(frame: StoryboardFrame): StoryboardFrame {
   return {
     ...frame,
     imageUrl,
+    // Storyboard thumbs feed the detail-panel storyboard grid, which renders
+    // at roughly 2x the timeline density — the 640x360 preview is still the
+    // right size there.
     thumbnailUrl: buildThumbnailUrl(imageUrl, 640, 360),
   };
 }
@@ -595,7 +622,7 @@ function normalizeTimelineFrame(frame: TimelineFrame): TimelineFrame {
     ...frame,
     imageUrl,
     videoUrl,
-    thumbnailUrl: buildThumbnailUrl(imageUrl, 360, 208),
+    thumbnailUrl: buildThumbnailUrl(imageUrl, TIMELINE_THUMB_W, TIMELINE_THUMB_H),
   };
 }
 
@@ -644,14 +671,54 @@ export function preloadMediaWindow(
     imageUrl?: string | null;
     videoUrl?: string | null;
     posterUrl?: string | null;
+    thumbnailUrl?: string | null;
   }>,
 ): void {
   items.forEach((item) => {
+    // Preload both the thumb and the full image when both are known. The
+    // thumb is what renders in card / timeline strips (cheap, small), and
+    // the full image is what the detail-panel hero pulls when the user
+    // clicks through. Prefetching both warms the browser cache for the
+    // common "scan the timeline, open one frame" flow without a round trip.
+    preloadImageAsset(item.thumbnailUrl);
     preloadImageAsset(item.imageUrl || item.posterUrl);
     if (item.videoUrl) {
       preloadVideoAsset(item.videoUrl, item.posterUrl || item.imageUrl);
     }
   });
+}
+
+// Called right after hydrateWorkspace() commits. Fires a background
+// <img decoding=async> for every entity / storyboard / timeline thumb
+// and a <video preload=metadata> for every clip poster. The browser's HTTP
+// cache keys on URL, so subsequent <img src=...> in LeftPanel / TimelineBar
+// / DetailPanel hit the same cached bytes without a network round trip.
+// Deduped across calls via preloadedImageUrls / preloadedVideoUrls Sets.
+export function precacheWorkspaceMedia(snapshot: {
+  project?: { coverImageUrl?: string | null } | null;
+  entities?: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }> | null;
+  storyboardFrames?: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }> | null;
+  timelineFrames?: Array<{
+    imageUrl?: string | null;
+    videoUrl?: string | null;
+    thumbnailUrl?: string | null;
+  }> | null;
+} | null | undefined): void {
+  if (!snapshot || typeof window === 'undefined') {
+    return;
+  }
+  if (snapshot.project?.coverImageUrl) {
+    preloadImageAsset(snapshot.project.coverImageUrl);
+  }
+  if (snapshot.entities) {
+    preloadMediaWindow(snapshot.entities);
+  }
+  if (snapshot.storyboardFrames) {
+    preloadMediaWindow(snapshot.storyboardFrames);
+  }
+  if (snapshot.timelineFrames) {
+    preloadMediaWindow(snapshot.timelineFrames);
+  }
 }
 
 function normalizeAgentMessage(message: AgentMessage): AgentMessage {

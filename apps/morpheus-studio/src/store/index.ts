@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { precacheWorkspaceMedia } from '../services/api';
 import type {
   Project,
   ProjectStatus,
@@ -419,7 +420,7 @@ export const useMorpheusStore = create<MorpheusState>()(
       workflow: { approvals: {}, changeRequests: [] },
       setWorkflow: (workflow) => set({ workflow }),
       reports: {},
-      hydrateWorkspace: (snapshot) =>
+      hydrateWorkspace: (snapshot) => {
         set((state) => ({
           currentProject: snapshot.project,
           projects: state.projects.some((project) => project.id === snapshot.project.id)
@@ -436,7 +437,20 @@ export const useMorpheusStore = create<MorpheusState>()(
           messages: snapshot.messages || state.messages,
           workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
           reports: snapshot.reports || {},
-        })),
+        }));
+        // Fire a background preload pass for every entity/storyboard/timeline
+        // thumb + clip poster as soon as the snapshot commits. Browser HTTP
+        // cache keys on URL, so when LeftPanel / TimelineBar / DetailPanel
+        // subsequently render their <img src=...> the bytes are already hot.
+        // Kicks off async after the set() so it can't block the render tick.
+        try {
+          precacheWorkspaceMedia(snapshot);
+        } catch (error) {
+          // Preloading is a pure optimisation — never let a preload error
+          // cascade into a broken workspace hydrate. Log and move on.
+          console.warn('precacheWorkspaceMedia failed:', error);
+        }
+      },
 
       // UI State
       isChatOpen: true,
