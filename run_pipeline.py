@@ -2262,6 +2262,42 @@ def quality_gate_phase_1(base: Path) -> list[str]:
             )
     else:
         issues.append("creative_output/scenes/ directory missing — no scene drafts found")
+
+    # ── Scene-map completeness check ────────────────────────────────────
+    # If a scene_map.json exists (produced by the Phase 1 pre-pass), the
+    # coordinator's creative_output MUST cover every scene in it. Previous
+    # failure mode: coordinator wrote 3 scenes × 5 frames on a
+    # frameBudget=15 project and stopped at act 2, dropping the ending
+    # entirely. The scene map gives us a ground-truth scene count; compare.
+    scene_map_path = base / "source_files" / "scene_map.json"
+    if scene_map_path.exists() and co.exists():
+        try:
+            scene_map = json.loads(scene_map_path.read_text(encoding="utf-8"))
+            expected_scene_count = len(scene_map.get("scenes") or [])
+        except Exception as exc:
+            log_warn(f"Could not parse scene_map.json for completeness check: {exc}")
+            expected_scene_count = 0
+        if expected_scene_count > 0:
+            creative_text = co.read_text(encoding="utf-8")
+            # Count ///SCENE: blocks in the produced output
+            scene_blocks = re.findall(r"^///SCENE:\s", creative_text, flags=re.MULTILINE)
+            actual_scene_count = len(scene_blocks)
+            coverage_ratio = actual_scene_count / expected_scene_count
+            if coverage_ratio < 0.8:
+                # Coordinator covered less than 80% of the mapped scenes —
+                # typical truncation symptom. Fail the gate so Phase 1
+                # retries with a correction prompt pointing at what's
+                # missing.
+                issues.append(
+                    f"Scene coverage too low: wrote {actual_scene_count}/{expected_scene_count} "
+                    f"scenes from scene_map.json ({coverage_ratio:.0%}). Outline likely "
+                    f"truncated before the ending."
+                )
+            else:
+                log(
+                    f"Scene coverage check passed: {actual_scene_count}/{expected_scene_count} "
+                    f"scenes covered ({coverage_ratio:.0%})"
+                )
     return issues
 
 
@@ -3214,6 +3250,106 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         return prose_results
 
     state = _checkpoint("phase_1_start")
+
+    # ── Step 0: Scene mapper pre-pass ─────────────────────────────────
+    # Produces source_files/scene_map.json — a structural index of
+    # every scene in the source. The coordinator reads this FIRST in
+    # its prompt (see agent_prompts/creative_coordinator.md "Scene Map
+    # Contract") and uses it to pre-allocate the frameBudget across the
+    # whole arc instead of front-loading frames into the opening acts.
+    # Cheap (one xAI json call) and cached by (project_id, source_hash)
+    # so retries are effectively free within the Grok prompt-cache TTL.
+    scene_map_path = base / "source_files" / "scene_map.json"
+    if scene_map_path.exists():
+        log_ok(
+            f"Skipping scene mapper — existing scene_map.json detected "
+            f"({scene_map_path.stat().st_size:,} bytes)"
+        )
+    elif dry_run:
+        log("[DRY-RUN] Would run scene mapper pre-pass", YELLOW)
+    else:
+        log("--- Phase 1 pre-pass: Scene mapper ---")
+        try:
+            xai_key_mapper = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
+            if not xai_key_mapper:
+                log_warn(
+                    "XAI_API_KEY not set — skipping scene mapper pre-pass. "
+                    "Coordinator will plan scenes without the structural map "
+                    "and may truncate the ending on small budgets."
+                )
+            else:
+                import asyncio as _asyncio_mapper
+                from graph.scene_mapper import build_scene_map, write_scene_map
+
+                # Concatenate every user-uploaded source file into one
+                # document so the mapper sees the full chronology.
+                source_dir = base / "source_files"
+                source_items: list[dict[str, Any]] = []
+                # Respect the order declared in onboarding_config.json
+                # when present — falls back to filesystem order.
+                onboarding = _read_onboarding_config(base)
+                declared_sources = onboarding.get("sourceFiles") or []
+                if isinstance(declared_sources, list) and declared_sources:
+                    ordered_names = [
+                        str(item).replace("source_files/", "").strip()
+                        for item in declared_sources
+                        if isinstance(item, str)
+                    ]
+                else:
+                    ordered_names = []
+                seen: set[str] = set()
+                def _collect(name: str) -> None:
+                    if not name or name in seen:
+                        return
+                    fpath = source_dir / name
+                    if not fpath.exists() or not fpath.is_file():
+                        return
+                    if name in {"onboarding_config.json", "scene_map.json"}:
+                        return
+                    try:
+                        content = fpath.read_text(encoding="utf-8")
+                    except UnicodeDecodeError:
+                        # Binary file — not the mapper's concern.
+                        return
+                    seen.add(name)
+                    source_items.append({"name": name, "content": content})
+
+                for name in ordered_names:
+                    _collect(name)
+                # Include any additional text uploads not listed in
+                # onboarding_config — e.g. pitch.md fallback.
+                if source_dir.exists():
+                    for candidate in sorted(source_dir.iterdir()):
+                        if candidate.is_file():
+                            _collect(candidate.name)
+
+                combined = "\n\n".join(item["content"] for item in source_items)
+                if not combined.strip():
+                    log_warn("No readable source files — skipping scene mapper.")
+                else:
+                    scene_map = _asyncio_mapper.run(
+                        build_scene_map(
+                            combined,
+                            project_id=base.name,
+                            api_key=xai_key_mapper,
+                            source_files=source_items,
+                        )
+                    )
+                    # Write scene_map.json next to the source files so
+                    # the coordinator can read it via its standard
+                    # read_file tool.
+                    primary_name = source_items[0]["name"] if source_items else ""
+                    out_path = write_scene_map(base, scene_map, primary_name)
+                    log_ok(
+                        f"Scene mapper: {scene_map.get('scene_count', 0)} scene(s) mapped "
+                        f"across {scene_map.get('source_line_count', 0)} source line(s) "
+                        f"→ {out_path.relative_to(base)}"
+                    )
+        except Exception as exc:
+            # Mapper is a convenience pass — if it fails, the coordinator
+            # falls back to reading the source directly. Log the warning
+            # but keep the pipeline moving.
+            log_warn(f"Scene mapper pre-pass failed ({exc}); continuing without scene_map.json")
 
     # Step 1: CC writes skeleton only (the contracts)
     if state["skeleton_exists"]:

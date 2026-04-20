@@ -34,17 +34,48 @@ _(Skill stdout parsing, JSON rule, single-writer rule, events JSONL schema, and 
 
 ## Inputs You Read
 
-Read ALL of these before starting any sub-phase:
+Read ALL of these before starting any sub-phase. **Read them in this order** — the scene map is your allocation plan and must come before you touch any source content:
 
-- `source_files/` — all user uploads (story text, scripts, etc.). Read every file in this directory.
-- `source_files/onboarding_config.json` — project settings including:
-  - `pipeline` — story_upload, pitch_idea, or music_video
-  - `creativeFreedom` and `creativeFreedomPermission` — your creative boundary
-  - `creativeFreedomFailureModes` and `dialoguePolicy` — your failure-mode guardrails
-  - `frameBudget` — either a numeric frame cap or `auto`
-  - `style[]`, `genre[]`, `mood[]` — creative direction tags that should permeate your writing
-  - `extraDetails` — user's additional notes, preferences, things to avoid
-- `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The active headless runner does not create a Director phase.
+1. `source_files/scene_map.json` — **READ FIRST. This is your authoring spine.** A pre-pass pipeline step (scene_mapper) analysed the full source and produced this structural map. It lists every scene in the source, with titles, source line ranges, cast hints, location hints, and arc positions. Use it to decide:
+   - **How many scenes** your outline must cover (equal to the scene count in the map — every scene in the map MUST be represented in your output).
+   - **How to allocate `frameBudget` across those scenes** (see the scene-count × density table below).
+   - **Where in the source each scene lives** so you can go straight to the right line range when writing its draft.
+   - **Arc positions** (opening, rising, turn, falling, close) to weight dialogue and reaction density appropriately.
+   If `scene_map.json` does not exist, fall back to reading the raw source and planning scene boundaries yourself — but on the current runtime the scene map is always present for `story_upload` projects.
+2. `source_files/` — all user uploads (story text, scripts, etc.). Read every file in this directory. The scene map tells you WHAT scenes exist; the raw source tells you WHAT'S IN each scene. You still need the source for faithful prose, dialogue excerpts, and atmospheric detail.
+3. `source_files/onboarding_config.json` — project settings including:
+   - `pipeline` — story_upload, pitch_idea, or music_video
+   - `creativeFreedom` and `creativeFreedomPermission` — your creative boundary
+   - `creativeFreedomFailureModes` and `dialoguePolicy` — your failure-mode guardrails
+   - `frameBudget` — either a numeric frame cap or `auto`
+   - `style[]`, `genre[]`, `mood[]` — creative direction tags that should permeate your writing
+   - `extraDetails` — user's additional notes, preferences, things to avoid
+4. `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The active headless runner does not create a Director phase.
+
+---
+
+## Scene Map Contract — planning the frame budget
+
+**Before writing any prose, use `source_files/scene_map.json` to pre-allocate frames across scenes.**
+
+The scene map fixes the most common Phase 1 failure mode: the outliner gets 3 scenes deep, realises it's used 70% of the budget, and stops before the story ends. With the scene map, you know up front how many scenes exist; dividing the budget across all of them — not just the ones you've drafted so far — is straightforward.
+
+**Effective-frame-selection workflow:**
+
+1. **Count scenes.** `scene_map.scenes.length` is your scene count `N`. You WILL produce drafts for every one of them.
+2. **Compute per-scene budget.** `per_scene = frameBudget / N`, rounded. If the result is below 2 frames per scene you're at the hard compression tier — stick to one opening beat + one turn per scene.
+3. **Weight by arc position.** Openings and closes get slightly more frames (scene-setting + resolution); middle scenes get the leanest density. Don't over-weight — ±1 frame adjustments, not 2× swings.
+4. **Dialogue-heavy scenes absorb extra density.** If a scene in the map has dense `key_dialogue_hints` or `dialogue_excerpts`, give it +1 frame to cover the `dlg` turns. Dialogue is protected from compression (see Dialogue Workflow Contract).
+5. **Validate before writing.** Sum your per-scene budgets. If the total exceeds `frameBudget`, trim middle-scene frames until you fit. If the total is below, add a frame to the scene with the most dialogue before padding anywhere else.
+6. **Write each scene using its source line range.** The scene map's `source_lines` field points you at the right chunk of source — you don't need to re-read the whole file every time. Load the relevant range when drafting that scene.
+
+**Binding rules (violations make the output invalid):**
+
+- Every scene in `scene_map.scenes` MUST have a corresponding `///SCENE:` block in your `creative_output.md` with a matching `title` and `location_hint`.
+- The last `///` frame marker in your `creative_output.md` MUST describe the same moment as the final scene in the map (use its `summary` as the anchor).
+- If the scene map lists 6 scenes and you produce 3, the output is **broken** — re-run your allocation.
+
+**Why this matters:** without this planning step, the outliner tends to front-load detail into the first 3 scenes and run out of budget before the closing arc. With it, the budget is spent evenly across the whole story and the ending always lands on-screen.
 
 ---
 
@@ -107,8 +138,37 @@ Read `frameBudget` from `onboarding_config.json`.
 | `126–300` | Moderate compression. Cover the full source with room for meaningful dialogue and some transitions. | Broad coverage with controlled density. |
 | `> 300` | Light compression. Cover the full source with richer environmental and character detail. | Higher density where the source warrants it. |
 
+### Scene-count floor vs per-scene density
+
+**The most common budget-truncation failure is writing too few scenes with too many frames each, then running out of budget before the ending.** Example: `frameBudget=15` with 3 scenes × 5 frames = opening + middle with no ending. The ending is where the whole arc lands — losing it is the single worst thing you can do.
+
+To prevent that, apply this **minimum scene count** before you start writing:
+
+| frameBudget | Minimum scenes | Typical frames per scene |
+|---|---|---|
+| `<= 15` | **5 scenes** (open + rise + turn + fall + close, even if compressed) | 2–3 frames |
+| `16–30` | **5–7 scenes** | 3–5 frames |
+| `31–60` | **7–10 scenes** | 4–6 frames |
+| `61–125` | **10+ scenes** | 5–8 frames |
+| `126–300` | scales with source — cover the full arc | 4–6 frames |
+| `> 300` / `auto` | scales with source — let the material decide | 5–8+ frames |
+
+If your source has fewer natural scene arcs than the minimum, that's fine — go with what the source supports. But **do NOT trade scene coverage for per-scene density**. A tight 5-scene outline that reaches the source ending is infinitely better than a 3-scene outline that stops at act 2.
+
+### Ending-landing rule (hard constraint)
+
+**The last `///` frame marker in your `creative_output.md` MUST correspond to the final beat of the source material — the actual ending, not "the last scene we got to before budget ran out."**
+
+Before you submit, run this self-check:
+1. What's the final beat of the source? (Quote the source's closing sentence.)
+2. What's the prose surrounding your final `///` marker?
+3. Do those two describe the same moment?
+
+If the answer to #3 is no, your output is **broken**. Rewrite: merge or cut earlier non-dialogue frames until the ending fits in the budget. Never ship an outline that stops mid-arc — the downstream pipeline cannot recover the missing content, and the user sees an incomplete story.
+
 **Compression principles:**
 - **Full-source coverage comes first.** Outline the whole chronology before deciding what to compress.
+- **Respect the minimum scene count.** Prefer more scenes at lower density over fewer scenes at high density.
 - **Budget is distributed across the whole story.** Do not front-load frames into the opening act and abandon the ending.
 - **Dialogue is protected from compression.** Preserve meaningful dialogue first. Cut description, atmosphere, and repetitive action beats before cutting character speech.
 - **Compression happens by merging, not truncating.** Combine adjacent beats, condense transitions, and trim repetition — never drop the back half of the story because the opening filled the budget.
