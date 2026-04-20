@@ -211,14 +211,28 @@ export interface FrameContext {
   locationStates: GraphLocationFrameState[];
 }
 
+export interface DialogueFrameSegment {
+  frameId: string;
+  text: string; // the chunk of the line captioned during this frame
+  order: number; // 0 = first chunk of the line
+}
+
 export interface DialogueBlock {
   id: string;
-  text: string;
+  text: string; // full line — fallback when frameSegments is absent
   character: string;
   startFrame: number;
   endFrame: number;
   duration: number; // Required duration in seconds
-  linkedFrameIds: string[]; // IDs of frames linked to this dialogue
+  linkedFrameIds: string[]; // Frames this line is audible / visible on
+  // When the line is long enough to span multiple frames, the parser
+  // splits the caption into word chunks so the viewer sees the line
+  // progress frame-by-frame. Empty / undefined means the line fits in
+  // one frame and the UI should render `text` whole on its primary
+  // frame.
+  frameSegments?: DialogueFrameSegment[];
+  primaryVisualFrameId?: string; // the lip-sync frame
+  reactionFrameIds?: string[]; // frames audible but not lip-sync
 }
 
 export interface SelectedItem {

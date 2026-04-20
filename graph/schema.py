@@ -942,6 +942,23 @@ class FrameNode(BaseModel):
 
 # ─── Dialogue ────────────────────────────────────────────────────────────────
 
+class DialogueFrameSegment(BaseModel):
+    """One frame's worth of captioned text inside a dialogue line.
+
+    A long line spread across N frames has N segments. Each segment's
+    `text` is the chunk to caption during `frame_id`. The UI renders
+    segments in order so viewers see the line progress across frames
+    instead of the full line blasted on every spanned frame. If a
+    dialogue line is short enough to fit one frame, frame_segments is
+    left empty and the UI falls back to rendering `raw_line` on
+    `primary_visual_frame`.
+    """
+
+    frame_id: str
+    text: str
+    order: int = 0  # Position in the split (0 = first chunk of the line)
+
+
 class DialogueNode(BaseModel):
     """A single dialogue line with full performance metadata.
 
@@ -978,6 +995,14 @@ class DialogueNode(BaseModel):
     raw_line: str = ""                      # Clean text, no brackets
     performance_direction: str = ""         # Extracted from brackets (before |)
     env_tags: str = ""                      # Extracted from brackets (after ENV:)
+
+    # Line-splitting: when a line is long enough to span multiple visual
+    # frames, this maps each frame in [start_frame..end_frame] to the
+    # word-chunk that should be captioned during that frame. Captions
+    # advance frame-by-frame — "next frame continues where the last left
+    # off." Empty list means the line renders whole on primary_visual_frame
+    # (the common case for short lines).
+    frame_segments: list["DialogueFrameSegment"] = Field(default_factory=list)
 
     # ENV tag breakdown (parsed from env_tags for direct graph queries)
     env_location: Optional[str] = None      # outdoor, indoor, jungle, etc.

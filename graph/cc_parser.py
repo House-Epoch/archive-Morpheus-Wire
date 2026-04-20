@@ -46,6 +46,7 @@ from .schema import (
     FrameNode,
     FrameBackground,
     DialogueNode,
+    DialogueFrameSegment,
     GraphEdge,
     EdgeType,
     NarrativeRole,
@@ -1098,6 +1099,78 @@ def _validate_fuzzy_anchors(
     return start_ok and end_ok
 
 
+# Tune: caption width per frame. At ~4s / frame (the pipeline's default
+# clip length) a 12-word chunk reads naturally without crowding. Longer
+# lines spill into adjacent frames via frame_segments so the caption
+# advances frame-by-frame instead of dumping all 30 words at once.
+_DIALOGUE_WORDS_PER_FRAME = 12
+
+
+def _split_dialogue_line_across_frames(
+    raw_line: str,
+    span_frame_ids: list[str],
+) -> list[DialogueFrameSegment]:
+    """Split `raw_line` into word-chunks across `span_frame_ids`.
+
+    Rules:
+      - If the line is short enough to fit _DIALOGUE_WORDS_PER_FRAME, return
+        an empty list — the UI will render the whole line on the primary
+        frame (the common case, no segments needed).
+      - Otherwise chunk by word count, trying to respect sentence/clause
+        boundaries (.  !  ?  ,) so a split doesn't land mid-phrase.
+      - If the line wants more frames than span_frame_ids has, pack the
+        remainder into the final frame's chunk (dialogue retention wins).
+    """
+    clean = (raw_line or "").strip()
+    if not clean or not span_frame_ids:
+        return []
+    words = clean.split()
+    if len(words) <= _DIALOGUE_WORDS_PER_FRAME:
+        return []  # fits one frame, no split needed
+
+    # Greedy chunking by word count with a sentence-boundary preference.
+    target = _DIALOGUE_WORDS_PER_FRAME
+    boundary_chars = (".", "!", "?", ",")
+    segments: list[DialogueFrameSegment] = []
+    cursor = 0
+    n = len(words)
+    frames_left = len(span_frame_ids)
+    for i, frame_id in enumerate(span_frame_ids):
+        frames_left = len(span_frame_ids) - i
+        is_last_frame = frames_left == 1
+        if is_last_frame:
+            # Flush remainder onto the final frame — retention > tidiness.
+            chunk_words = words[cursor:]
+        else:
+            # Aim for `target` words but prefer breaking at a punctuation
+            # boundary that falls within ±3 words of the target.
+            end = min(cursor + target, n)
+            # Scan [cursor+target-3 .. cursor+target+3] for last boundary.
+            scan_lo = max(cursor + 1, cursor + target - 3)
+            scan_hi = min(n, cursor + target + 3)
+            chosen = end
+            for j in range(scan_hi - 1, scan_lo - 1, -1):
+                w = words[j]
+                if w and w[-1] in boundary_chars:
+                    chosen = j + 1  # include the boundary word
+                    break
+            chunk_words = words[cursor:chosen]
+            if not chunk_words:
+                # Safety: always advance at least one word.
+                chunk_words = [words[cursor]]
+                chosen = cursor + 1
+            cursor = chosen
+        chunk_text = " ".join(chunk_words).strip()
+        if chunk_text:
+            segments.append(
+                DialogueFrameSegment(frame_id=frame_id, text=chunk_text, order=i)
+            )
+        if is_last_frame or cursor >= n:
+            break
+
+    return segments
+
+
 def extract_dialogue(
     skeleton_text: str,
     creative_text: str,
@@ -1113,12 +1186,92 @@ def extract_dialogue(
       3. Fuzzy-validate with src_start / src_end anchors (±5 lines).
       4. Assign temporal span = enclosing dlg frame (sequentially matched).
       5. Parse ENV tag fields.
+
+    Assignment contract (updated):
+      - One ///DLG tag → one DialogueNode → one dedicated primary_visual_frame.
+      - DLG tags map linearly: DLG #k → k-th `is_dialogue=True` frame in
+        graph order (start of text → start of scene).
+      - When the skeleton authored fewer dialogue frames than DLG tags,
+        we PROMOTE adjacent non-dialogue frames in the same scene to
+        is_dialogue=True until we've made room for every DLG. Dialogue
+        retention is prioritised over the outliner's original frame budget.
+      - Long lines can extend end_frame forward across adjacent frames and
+        populate DialogueNode.frame_segments so captions advance frame-by-
+        frame ("next frame continues where the last left off") without
+        stealing another DLG's primary frame.
     """
     creative_lines = creative_text.splitlines()
     dialogue_tag_matches = list(RE_DIALOGUE_TAG.finditer(skeleton_text))
 
-    # Sequential dlg frame iterator — DLG tags map to dlg frames in order
+    # ── Frame promotion: ensure >= one is_dialogue=True frame per DLG tag ───
+    # Count DLG tags grouped by scene (by proximity in the skeleton, since
+    # DLG tags don't self-declare a scene_id). We assume DLG tags appear
+    # AFTER the scene's ///SCENE block and BEFORE the next one. For the
+    # global promotion pass we just need the total count; per-scene promo
+    # is handled by the iterator below which only promotes frames whose
+    # scene_id matches the last-used dialogue frame's scene.
+    promoted_frame_ids: list[str] = []
+    tag_count = len(dialogue_tag_matches)
     dlg_frames = [f for f in frames if f.is_dialogue]
+    if tag_count > len(dlg_frames):
+        # Walk `frames` in order. Every time we see an is_dialogue=True
+        # frame, remember its scene. After the last dialogue frame in a
+        # scene, promote the very next non-dialogue frame in the SAME
+        # scene. Stop when we have enough dialogue frames for all tags.
+        deficit = tag_count - len(dlg_frames)
+        last_dlg_scene: Optional[str] = None
+        last_dlg_idx: int = -1
+        for idx, frame in enumerate(frames):
+            if frame.is_dialogue:
+                last_dlg_scene = frame.scene_id
+                last_dlg_idx = idx
+            elif (
+                deficit > 0
+                and last_dlg_scene is not None
+                and frame.scene_id == last_dlg_scene
+                and idx == last_dlg_idx + 1
+            ):
+                # Adjacent frame in same scene — promote.
+                frame.is_dialogue = True
+                promoted_frame_ids.append(frame.frame_id)
+                last_dlg_idx = idx
+                deficit -= 1
+        # Second pass: if we still have deficit, promote ANY same-scene
+        # non-dialogue frame (not just adjacent ones). Last-resort before
+        # piling onto existing frames.
+        if deficit > 0:
+            for idx, frame in enumerate(frames):
+                if deficit <= 0:
+                    break
+                if frame.is_dialogue:
+                    continue
+                # Does this scene already contain dialogue frames? If so,
+                # this frame is a reasonable promotion target.
+                scene_has_dlg = any(
+                    fr.scene_id == frame.scene_id and fr.is_dialogue
+                    for fr in frames
+                )
+                if scene_has_dlg:
+                    frame.is_dialogue = True
+                    promoted_frame_ids.append(frame.frame_id)
+                    deficit -= 1
+        if promoted_frame_ids:
+            warnings.append(
+                f"INFO: promoted {len(promoted_frame_ids)} non-dialogue frame(s) "
+                f"to is_dialogue=True to host all {tag_count} ///DLG tags "
+                f"({', '.join(promoted_frame_ids[:5])}"
+                f"{'...' if len(promoted_frame_ids) > 5 else ''})"
+            )
+        if deficit > 0:
+            warnings.append(
+                f"WARN: {deficit} ///DLG tag(s) will share a dialogue frame with "
+                f"another — skeleton under-budgets dialogue frames for this story. "
+                f"Dialogue retention preserved but captions will stack."
+            )
+        # Refresh the dlg_frames list after promotion.
+        dlg_frames = [f for f in frames if f.is_dialogue]
+
+    # Sequential dlg frame iterator — DLG tags map to dlg frames in order
     dlg_iter   = iter(dlg_frames)
     current_dlg_frame: Optional[FrameNode] = next(dlg_iter, None)
     last_used_dlg_frame: Optional[FrameNode] = current_dlg_frame
@@ -1240,6 +1393,48 @@ def extract_dialogue(
             assoc_frame_id = assoc_frame.frame_id if assoc_frame else 'f_001'
             assoc_scene_id = frame_to_scene.get(assoc_frame_id, '')
 
+            # ── Line-splitting headroom ────────────────────────────────────
+            # If the line is long enough to need multiple frames of caption
+            # ("next frame continues where the last left off"), look ahead
+            # for adjacent non-dialogue frames in the same scene that can
+            # carry the tail segments. We DON'T steal the next DLG's
+            # primary frame — the budget contract is strict: each DLG
+            # gets its own primary, spill frames come from non-dialogue
+            # neighbours.
+            word_count = len(raw_line.split())
+            span_frame_ids: list[str] = [assoc_frame_id]
+            reaction_frame_ids: list[str] = []
+            if word_count > _DIALOGUE_WORDS_PER_FRAME and assoc_frame is not None:
+                frames_needed = -(-word_count // _DIALOGUE_WORDS_PER_FRAME)  # ceil div
+                spill_needed = max(0, frames_needed - 1)
+                if spill_needed:
+                    # Walk forward from assoc_frame in the main `frames`
+                    # list, grabbing frames that are same-scene AND not
+                    # already flagged is_dialogue (don't collide with
+                    # another DLG's primary). Stop as soon as we satisfy
+                    # `spill_needed` or hit a scene boundary / dialogue
+                    # frame.
+                    try:
+                        anchor_idx = frames.index(assoc_frame)
+                    except ValueError:
+                        anchor_idx = -1
+                    if anchor_idx >= 0:
+                        for probe in frames[anchor_idx + 1:]:
+                            if spill_needed <= 0:
+                                break
+                            if probe.scene_id != assoc_scene_id:
+                                break
+                            if probe.is_dialogue:
+                                # Next DLG's primary — respect the
+                                # reserved slot, stop expanding.
+                                break
+                            span_frame_ids.append(probe.frame_id)
+                            reaction_frame_ids.append(probe.frame_id)
+                            spill_needed -= 1
+
+            frame_segments = _split_dialogue_line_across_frames(raw_line.strip(), span_frame_ids)
+            end_frame_id = span_frame_ids[-1] if span_frame_ids else assoc_frame_id
+
             dlg_counter += 1
             dialogue_id = f"dlg_{dlg_counter:03d}"
 
@@ -1250,8 +1445,9 @@ def extract_dialogue(
                 speaker=speaker,
                 cast_id=cast_id,
                 start_frame=assoc_frame_id,
-                end_frame=assoc_frame_id,
+                end_frame=end_frame_id,
                 primary_visual_frame=assoc_frame_id,
+                reaction_frame_ids=reaction_frame_ids,
                 raw_line=raw_line.strip(),
                 line=raw_line.strip(),
                 performance_direction=perf,
@@ -1261,17 +1457,29 @@ def extract_dialogue(
                 env_intensity=env_intensity,
                 env_medium=env_medium,
                 env_atmosphere=env_atmosphere,
+                frame_segments=frame_segments,
                 provenance=_make_provenance(raw),
             )
             dialogue_nodes.append(node)
 
-            # Register dialogue_id on the frame and advance to next dlg frame
+            # Register dialogue_id on every frame in the span so downstream
+            # lookups (workspace_api linkedFrameIds, validator DIALOGUE_SPANS
+            # edges) can find the dialogue from any of its visible frames.
             if assoc_frame is not None:
                 if dialogue_id not in assoc_frame.dialogue_ids:
                     assoc_frame.dialogue_ids.append(dialogue_id)
                 last_used_dlg_frame = assoc_frame
+                for reaction_fid in reaction_frame_ids:
+                    reaction_frame = next(
+                        (fr for fr in frames if fr.frame_id == reaction_fid), None
+                    )
+                    if reaction_frame and dialogue_id not in reaction_frame.dialogue_ids:
+                        reaction_frame.dialogue_ids.append(dialogue_id)
                 # Advance only once per DLG tag so multiple tags can share a frame
-                # if there's only one dlg frame left
+                # if there's only one dlg frame left. This advance moves us to
+                # the next PRIMARY frame for the next DLG — reaction frames we
+                # consumed above are non-dialogue neighbours and aren't in
+                # dlg_iter.
                 next_frame = next(dlg_iter, None)
                 if next_frame is not None:
                     current_dlg_frame = next_frame

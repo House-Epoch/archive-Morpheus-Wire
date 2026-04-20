@@ -188,32 +188,39 @@ export function MainStage() {
               </div>
             )}
 
-            {/* Dialogue Overlay */}
+            {/* Dialogue Overlay — renders the frame-specific caption chunk
+                when the line was split across multiple frames, otherwise
+                the full line on its primary frame. */}
             {selectedFrame && dialogueBlocks
               .filter(d => d.startFrame <= selectedFrame.sequence && d.endFrame >= selectedFrame.sequence)
-              .map(dialogue => (
-                <div 
-                  key={dialogue.id}
-                  style={{
-                    position: 'absolute',
-                    bottom: '80px',
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    background: 'rgba(11, 13, 16, 0.9)',
-                    padding: '12px 20px',
-                    borderRadius: '8px',
-                    borderLeft: '3px solid var(--accent)',
-                    maxWidth: '60%'
-                  }}
-                >
-                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    {dialogue.character}
-                  </p>
-                  <p style={{ fontFamily: 'IBM Plex Serif, serif', fontSize: '15px' }}>
-                    "{dialogue.text}"
-                  </p>
-                </div>
-              ))}
+              .map(dialogue => {
+                const chunk =
+                  dialogue.frameSegments?.find(seg => seg.frameId === selectedFrame.id)?.text
+                  ?? dialogue.text;
+                return (
+                  <div
+                    key={dialogue.id}
+                    style={{
+                      position: 'absolute',
+                      bottom: '80px',
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      background: 'rgba(11, 13, 16, 0.9)',
+                      padding: '12px 20px',
+                      borderRadius: '8px',
+                      borderLeft: '3px solid var(--accent)',
+                      maxWidth: '60%',
+                    }}
+                  >
+                    <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                      {dialogue.character}
+                    </p>
+                    <p style={{ fontFamily: 'IBM Plex Serif, serif', fontSize: '15px' }}>
+                      "{chunk}"
+                    </p>
+                  </div>
+                );
+              })}
 
             {/* Video Controls */}
             <div style={{

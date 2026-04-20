@@ -2229,16 +2229,34 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
                 "primaryVisualFrame": item.get("primary_visual_frame"),
                 "reactionFrameIds": item.get("reaction_frame_ids") or [],
                 "frameId": item.get("primary_visual_frame"),
+                # New: surface the temporal span + per-frame caption chunks
+                # so the UI can advance captions frame-by-frame instead of
+                # blasting the whole line on a single frame.
+                "startFrameId": item.get("start_frame"),
+                "endFrameId": item.get("end_frame"),
+                "frameSegments": [
+                    {
+                        "frameId": seg.get("frame_id"),
+                        "text": seg.get("text"),
+                        "order": seg.get("order", 0),
+                    }
+                    for seg in (item.get("frame_segments") or [])
+                    if isinstance(seg, dict) and seg.get("frame_id")
+                ],
             }
             for dialogue_id, item in graph_dialogue.items()
         ]
     frame_index = {frame["id"]: frame["sequence"] for frame in timeline_frames}
     frame_duration = {frame["id"]: frame["duration"] for frame in timeline_frames}
-    frames_by_dialogue: dict[str, list[str]] = {}
+
+    # Forward-compat back-reference: still pick up frame.dialogueId linkage
+    # for any dialogue authored via the legacy dialogue.json flow that
+    # hasn't been updated to carry startFrameId/endFrameId yet.
+    legacy_frames_by_dialogue: dict[str, list[str]] = {}
     for frame in timeline_frames:
         dialogue_id = frame.get("dialogueId")
         if dialogue_id:
-            frames_by_dialogue.setdefault(dialogue_id, []).append(frame["id"])
+            legacy_frames_by_dialogue.setdefault(dialogue_id, []).append(frame["id"])
 
     blocks: list[dict[str, Any]] = []
     for item in lines:
@@ -2247,21 +2265,68 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
         dialogue_id = item.get("dialogueId")
         if not dialogue_id:
             continue
-        linked_frame_ids = [fid for fid in frames_by_dialogue.get(dialogue_id, []) if fid in frame_index]
+
+        # Build linkedFrameIds from the dialogue's OWN span, not the
+        # frame-side back-reference. The prior implementation ran
+        # back-references through `frame.dialogueId` — one frame per
+        # dialogue — which hid multi-frame spans and, combined with the
+        # parser's "pile onto last frame" fallback, produced
+        # 3-lines-stacked-on-one-frame duplication.
+        start_frame_id = item.get("startFrameId") or item.get("primaryVisualFrame") or item.get("frameId")
+        end_frame_id = item.get("endFrameId") or start_frame_id
+        reaction_ids = [fid for fid in (item.get("reactionFrameIds") or []) if fid in frame_index]
+
+        span_ids: list[str] = []
+        # Walk timeline_frames in order and include every frame whose
+        # sequence sits inside [start_frame_id..end_frame_id]. This covers
+        # spans even when reaction_frame_ids wasn't populated.
+        if start_frame_id and end_frame_id and start_frame_id in frame_index and end_frame_id in frame_index:
+            start_seq = frame_index[start_frame_id]
+            end_seq = frame_index[end_frame_id]
+            span_ids = [
+                frame["id"]
+                for frame in timeline_frames
+                if start_seq <= frame["sequence"] <= end_seq
+            ]
+
+        # Union with explicit reaction frame ids and legacy back-ref.
+        linked_frame_ids = list(dict.fromkeys(span_ids + reaction_ids))
         if not linked_frame_ids:
             linked_frame_ids = [
-                fid
-                for fid in ([item.get("primaryVisualFrame"), *(item.get("reactionFrameIds") or [])] or [item.get("frameId")])
-                if fid and fid in frame_index
+                fid for fid in legacy_frames_by_dialogue.get(dialogue_id, []) if fid in frame_index
             ]
-        if not linked_frame_ids and item.get("frameId") in frame_index:
-            linked_frame_ids = [item.get("frameId")]
+        if not linked_frame_ids and start_frame_id and start_frame_id in frame_index:
+            linked_frame_ids = [start_frame_id]
         if not linked_frame_ids:
             continue
 
         sequences = sorted(frame_index[fid] for fid in linked_frame_ids)
         duration = round(sum(_safe_float(frame_duration.get(fid), 0.0) for fid in linked_frame_ids), 1) or float(max(2, len(linked_frame_ids) * 2))
         override = dialogue_overrides.get(dialogue_id) or {}
+
+        # frame_segments: prefer authored segments (from the parser's
+        # line-splitter), fall back to a single full-line segment on the
+        # primary frame so the UI always has a segment to render.
+        raw_segments = list(item.get("frameSegments") or [])
+        frame_segments: list[dict[str, Any]] = []
+        if raw_segments:
+            for seg in raw_segments:
+                if not isinstance(seg, dict):
+                    continue
+                seg_fid = seg.get("frameId")
+                seg_text = seg.get("text")
+                if not seg_fid or not seg_text:
+                    continue
+                if seg_fid not in frame_index:
+                    continue
+                frame_segments.append(
+                    {
+                        "frameId": seg_fid,
+                        "text": seg_text,
+                        "order": int(seg.get("order", len(frame_segments))),
+                    }
+                )
+
         blocks.append(
             {
                 "id": dialogue_id,
@@ -2271,6 +2336,9 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
                 "endFrame": _safe_int(override.get("endFrame"), sequences[-1]),
                 "duration": round(_safe_float(override.get("duration"), duration), 1),
                 "linkedFrameIds": linked_frame_ids,
+                "primaryVisualFrameId": start_frame_id,
+                "reactionFrameIds": reaction_ids,
+                "frameSegments": frame_segments,
             }
         )
 

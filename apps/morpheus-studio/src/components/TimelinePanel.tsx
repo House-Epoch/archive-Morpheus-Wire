@@ -40,7 +40,7 @@ export function TimelinePanel() {
     setShowFrameMenu(showFrameMenu === frameId ? null : frameId);
   };
 
-  const renderDialogueForFrame = (frameSequence: number) => {
+  const renderDialogueForFrame = (frameSequence: number, frameId?: string) => {
     const dialogues = dialogueBlocks.filter(
       d => d.startFrame <= frameSequence && d.endFrame >= frameSequence
     );
@@ -48,32 +48,39 @@ export function TimelinePanel() {
     if (dialogues.length === 0) return null;
 
     return (
-      <div style={{ 
-        position: 'absolute', 
-        top: '-32px', 
-        left: 0, 
+      <div style={{
+        position: 'absolute',
+        top: '-32px',
+        left: 0,
         right: 0,
         display: 'flex',
         flexDirection: 'column',
         gap: '4px'
       }}>
-        {dialogues.map((dialogue) => (
-          <div 
-            key={dialogue.id}
-            className="dialogue-block"
-            style={{
-              fontSize: '10px',
-              padding: '4px 8px',
-              maxWidth: '100%',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            <span style={{ color: 'var(--accent)', fontWeight: 500 }}>{dialogue.character}:</span>
-            <span style={{ marginLeft: '4px' }}>{dialogue.text}</span>
-          </div>
-        ))}
+        {dialogues.map((dialogue) => {
+          // Show only this frame's chunk when the line is split across
+          // multiple frames; fall back to the full line for short ones.
+          const chunk = frameId
+            ? (dialogue.frameSegments?.find(seg => seg.frameId === frameId)?.text ?? dialogue.text)
+            : dialogue.text;
+          return (
+            <div
+              key={dialogue.id}
+              className="dialogue-block"
+              style={{
+                fontSize: '10px',
+                padding: '4px 8px',
+                maxWidth: '100%',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              <span style={{ color: 'var(--accent)', fontWeight: 500 }}>{dialogue.character}:</span>
+              <span style={{ marginLeft: '4px' }}>{chunk}</span>
+            </div>
+          );
+        })}
       </div>
     );
   };
@@ -270,7 +277,7 @@ export function TimelinePanel() {
               className="timeline-frame"
               style={{ position: 'relative' }}
             >
-              {renderDialogueForFrame(frame.sequence)}
+              {renderDialogueForFrame(frame.sequence, frame.id)}
               
               <div
                 className={`timeline-frame-thumb ${selectedFrameId === frame.id ? 'selected' : ''}`}

@@ -407,6 +407,16 @@ After Phase 3 assembly produces the final `creative_output.md`, you MUST add `//
 
 **When to write `///DLG` tags:** After Phase 3 assembly produces the final `creative_output.md` with known line numbers. During Phase 1 skeleton drafting, use dialogue gists only. After assembly, scan the final output and add `///DLG` tags to the skeleton referencing the exact `src_lines` in the assembled file.
 
+**Dialogue-to-frame contract (read before writing `///DLG` tags):**
+
+Each `///DLG` tag is consumed linearly — the parser maps DLG #1 → the scene's 1st `dlg`-flagged beat, DLG #2 → 2nd `dlg` beat, and so on. To keep dialogue distribution coherent:
+
+1. **One `///DLG` tag per spoken exchange.** Don't collapse two speakers' turns into a single DLG; each spoken turn (even a one-word reply) gets its own tag. The parser will promote adjacent non-dialogue frames inside the scene to host them if the `dlg`-flagged beat count is short, but it's cleaner when the skeleton's `dlg` beat count already matches the DLG tag count.
+2. **A single block of dialogue = a single frame in the frame budget.** When you lay out the scene's numbered beats, each spoken turn you intend to tag is one beat. Budget accordingly — N DLG tags ⇒ at least N `dlg`-flagged beats in that scene.
+3. **Long lines are OK.** If a single DLG's line runs past ~12 words, the parser automatically splits the caption across the line's primary frame and adjacent non-dialogue frames so the on-screen caption advances frame-by-frame ("*I know you've been...*" → "*...watching me the whole time.*"). The line stays one DialogueNode, one audio take; only the caption is chunked. You don't have to split a long line into multiple DLG tags — write it naturally.
+4. **Preserve speaker turns.** Do not merge a back-and-forth exchange into one DLG even if the characters are saying compatible things. Each turn is its own tag, anchored to its own beat.
+5. **Retention beats compression.** If you're tempted to drop a DLG because frames feel tight, don't — the parser will find space. Only drop dialogue when the source materially does not support it.
+
 ##### Exit Conditions
 
 What state each character is in when this scene ends:

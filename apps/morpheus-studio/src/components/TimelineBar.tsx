@@ -231,6 +231,21 @@ export function TimelineBar() {
     });
   };
 
+  // Return the caption chunk that should render on a given frame for a
+  // given dialogue line. When the parser split the line across multiple
+  // frames (long-line case), each frame shows only its chunk — so frame
+  // N gets "I know you've been...", frame N+1 gets "...watching me the
+  // whole time." Falls back to the full `text` when no segments exist
+  // (short lines that fit in a single frame).
+  const captionTextForFrame = (frame: TimelineFrame, dialogue: DialogueBlock): string => {
+    const segments = dialogue.frameSegments;
+    if (segments && segments.length) {
+      const match = segments.find((seg) => seg.frameId === frame.id);
+      if (match) return match.text;
+    }
+    return dialogue.text;
+  };
+
   const setTimelineSelection = useCallback((frameId: string) => {
     setSelectedFrameId(frameId);
     const frameIndex = timelineFrames.findIndex((item) => item.id === frameId);
@@ -628,8 +643,11 @@ export function TimelineBar() {
       Math.min(MAX_FRAME_WIDTH, Math.round(timing.duration * PX_PER_SECOND)),
     );
     const frameHeight = isTimelineExpanded ? EXPANDED_FRAME_HEIGHT : COMPACT_FRAME_HEIGHT;
+    // Use the frame-specific caption chunk for font-sizing too — if the
+    // line was split, only the on-screen chunk affects layout.
     const dialogueChars = frameDialogues.reduce(
-      (total, dialogue) => total + `${dialogue.character}: ${dialogue.text}`.length,
+      (total, dialogue) =>
+        total + `${dialogue.character}: ${captionTextForFrame(frame, dialogue)}`.length,
       0,
     );
     const dialogueOverlayStyle: CSSProperties & Record<typeof TIMELINE_DIALOGUE_FONT_VAR, string> = {
@@ -696,7 +714,7 @@ export function TimelineBar() {
                   {frameDialogues.map((dialogue) => (
                     <div key={`${frame.id}-${dialogue.id}`} className="timeline-dialogue-line">
                       <span className="timeline-dialogue-speaker">{dialogue.character}:</span>{' '}
-                      <span className="timeline-dialogue-copy">{dialogue.text}</span>
+                      <span className="timeline-dialogue-copy">{captionTextForFrame(frame, dialogue)}</span>
                     </div>
                   ))}
                 </div>

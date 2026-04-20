@@ -115,16 +115,24 @@ function TimelineFrameCard({
             {frame.duration}s
           </span>
         </div>
-        {dialogue && (
-          <p style={{
-            fontSize: '10px',
-            color: 'var(--text-secondary)',
-            marginTop: '4px',
-            fontStyle: 'italic',
-          }}>
-            "{dialogue.text.substring(0, 40)}..."
-          </p>
-        )}
+        {dialogue && (() => {
+          // Show this frame's caption chunk when the line was split;
+          // fall back to the full line for short ones.
+          const chunk =
+            dialogue.frameSegments?.find(seg => seg.frameId === frame.id)?.text
+            ?? dialogue.text;
+          const preview = chunk.length > 40 ? `${chunk.substring(0, 40)}...` : chunk;
+          return (
+            <p style={{
+              fontSize: '10px',
+              color: 'var(--text-secondary)',
+              marginTop: '4px',
+              fontStyle: 'italic',
+            }}>
+              "{preview}"
+            </p>
+          );
+        })()}
       </div>
 
       {isPressing && (
