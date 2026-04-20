@@ -3279,12 +3279,44 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
     if payload.get("tone"):
         onboarding["mood"] = [item.strip() for item in str(payload["tone"]).split(",") if item.strip()]
     if payload.get("mediaStyle"):
-        onboarding["mediaStyle"] = str(payload["mediaStyle"]).strip()
+        style_slug = str(payload["mediaStyle"]).strip()
+        onboarding["mediaStyle"] = style_slug
+        # Refresh mediaStylePrefix from the authoritative lookup whenever
+        # mediaStyle changes. Previously this endpoint only updated the
+        # slug, so the prefix written by create_project.py (based on the
+        # payload.mediaStyle at that earlier time — often the default
+        # "live_clear") would stay stale. Result: a project picking
+        # "new_digital_anime" through the onboarding wizard still had a
+        # live-action prefix glued onto every Replicate image prompt, and
+        # every generated frame came out live-action regardless of the
+        # user's style selection.
+        from graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+        if style_slug in _STYLE_PREFIX_TABLE:
+            onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE[style_slug]
+        elif not onboarding.get("mediaStylePrefix"):
+            # Fall back to live_clear only if there's no prefix at all —
+            # don't overwrite an already-set prefix with the fallback.
+            onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get("live_clear", "")
     if payload.get("frameCount") is not None:
         frame_count = payload.get("frameCount")
         onboarding["frameBudget"] = frame_count if frame_count not in ("", None) else onboarding.get("frameBudget", "auto")
     if payload.get("creativityLevel"):
         onboarding["creativeFreedom"] = str(payload["creativityLevel"]).strip()
+    # Safety net: any concept submission without BOTH fields set is a
+    # bug trap — the pipeline's ProjectNode requires media_style_prefix
+    # to inject the style into every Replicate prompt, and downstream
+    # prompt assembly falls back to "live_clear" silently when it's
+    # missing. Default to the last-resort pair if either is empty so
+    # we never ship a manifest with mediaStyle=None / prefix="".
+    from graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+    if not onboarding.get("mediaStyle"):
+        onboarding["mediaStyle"] = "live_clear"
+    if not onboarding.get("mediaStylePrefix"):
+        style_slug = onboarding["mediaStyle"]
+        onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get(
+            style_slug, _STYLE_PREFIX_TABLE.get("live_clear", "")
+        )
+
     # Stamp the submission marker derive_workflow_status looks for. Without
     # this the project would still report status="onboarding" after the user
     # finishes the wizard, and the frontend would re-open the wizard on
