@@ -1040,7 +1040,55 @@ class RuntimeManager:
             return port
 
 
-async def ensure_runtime_backend(project_id: str, project_dir: Path) -> int:
+async def _hydrate_project_assets_for_replica(
+    project_id: str,
+    owner_user_id: str,
+    project_dir: Path,
+) -> None:
+    """Pull any `screenwire_project_assets` rows whose local file is missing.
+
+    The web replica only ever got scaffold files (via
+    media_mirror.download_project_tree from user-media/_fs/). Every artifact
+    the worker wrote post-scaffold lives in the project-assets bucket,
+    tracked in screenwire_project_assets. Without this pass, any endpoint
+    that reads local /data on a cold replica (workspace snapshot, status
+    detection, entity listing) sees only the scaffold and renders blank.
+
+    Called from ensure_runtime_backend so every runtime spawn — /select,
+    /runtime/... HTTP proxy, /runtime/.../ws WebSocket proxy — gets a
+    fully-hydrated tree. Idempotent: hydrate_project_tree skips files that
+    already exist locally, so repeat calls cost an asset-list query and no
+    downloads.
+    """
+    persistence = get_supabase_persistence(None)
+    if persistence is None:
+        return
+    try:
+        owner_root = PROJECTS_ROOT / owner_user_id if owner_user_id else PROJECTS_ROOT
+        owner_root.mkdir(parents=True, exist_ok=True)
+        await persistence.hydrate_project_tree(project_id, owner_root)
+    except Exception as exc:  # noqa: BLE001
+        gateway_log(
+            logging.WARNING,
+            "assets_hydrate_on_spawn_failed",
+            project_id=project_id,
+            project_dir=str(project_dir),
+            error=str(exc),
+        )
+
+
+async def ensure_runtime_backend(
+    project_id: str,
+    project_dir: Path,
+    *,
+    owner_user_id: str = "",
+) -> int:
+    # Always run a best-effort hydrate before the backend check. If the
+    # backend is already warm we waste one list_project_assets query; if
+    # it's cold we gain the guarantee that every sidecar sees a real
+    # filesystem instead of a 7-file scaffold ghost.
+    effective_owner = owner_user_id or (project_dir.parent.name if project_dir else "")
+    await _hydrate_project_assets_for_replica(project_id, effective_owner, project_dir)
     try:
         return await runtime_manager.ensure_backend(project_id, project_root=project_dir)
     except HTTPException:
@@ -1593,42 +1641,11 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
                 ),
             )
 
-    # Second rehydrate pass — pull anything the worker wrote to the
-    # authoritative `project-assets` bucket (tracked in
-    # screenwire_project_assets) that's not already on this replica.
-    # The media_mirror mirror at user-media/_fs/ is only populated on
-    # project create (scaffold files) — it's NEVER updated after a
-    # pipeline run. So the worker ends up with 232 files in
-    # project-assets (cast/, locations/, props/, graph/, frames/, etc.)
-    # while the web replica only has the 7 scaffold items from _fs/.
-    # Symptom: user opens a completed project, outline/script/cards
-    # render blank because the workspace snapshot reads from local /data
-    # which only has scaffold.
-    # persistence.hydrate_project_tree iterates screenwire_project_assets
-    # and pulls any row whose local file is missing — safe to run on a
-    # warm tree, it skips what's already there.
-    persistence = get_supabase_persistence(None)  # pulled via settings
-    if persistence is not None:
-        try:
-            owner_root = PROJECTS_ROOT / owner_user_id
-            owner_root.mkdir(parents=True, exist_ok=True)
-            hydrated_dir = await persistence.hydrate_project_tree(project_id, owner_root)
-            gateway_log(
-                logging.INFO,
-                "assets_hydrate_complete",
-                project_id=project_id,
-                owner_user_id=owner_user_id,
-                project_dir=str(hydrated_dir),
-            )
-        except Exception as exc:  # noqa: BLE001
-            gateway_log(
-                logging.WARNING,
-                "assets_hydrate_failed",
-                project_id=project_id,
-                error=str(exc),
-            )
-
-    await ensure_runtime_backend(project_id, project_dir)
+    # ensure_runtime_backend now internally pulls missing
+    # project-assets via _hydrate_project_assets_for_replica, so every
+    # spawn site (bridge_select + /runtime/... HTTP + WS) self-heals
+    # the on-disk tree before the sidecar comes up.
+    await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
     try:
         await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
     except HTTPException as exc:
@@ -2124,7 +2141,7 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
     owner_user_id = str(user.get("id") or "")
     project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
-    port = await ensure_runtime_backend(project_id, project_dir)
+    port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
     target_path = full_path.lstrip("/")
     target_url = f"http://127.0.0.1:{port}/{target_path}"
     if request.url.query:
@@ -2167,7 +2184,7 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
         user = await require_authenticated_user(websocket)
         owner_user_id = str(user.get("id") or "")
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-        port = await ensure_runtime_backend(project_id, project_dir)
+        port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
         upstream_project_id = socket_project_id or project_id
         upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
 
