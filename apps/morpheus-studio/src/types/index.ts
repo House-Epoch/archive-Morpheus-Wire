@@ -293,7 +293,11 @@ export interface WorkerLastCompleted {
 export interface WorkerStatus {
   id: string;
   name: string;
-  status: 'idle' | 'running' | 'complete' | 'error';
+  // `queued` means the job is waiting in the global worker queue — the
+  // worker hasn't claimed it yet. UI renders a "Waiting in queue"
+  // placeholder (with queue position) instead of a progress bar, so a
+  // queued job doesn't mislead the user into thinking work is happening.
+  status: 'queued' | 'idle' | 'running' | 'complete' | 'error';
   progress: number;
   message: string;
   targetPhase?: number;
@@ -308,6 +312,9 @@ export interface WorkerStatus {
   completedCount?: number;
   failedCount?: number;
   phaseStartedAt?: string | null;
+  // 1-based position in the global worker queue. 1 means "next up".
+  // Populated only when status === 'queued'; null / undefined otherwise.
+  queuePosition?: number | null;
 }
 
 export interface CreativityLevelDefinition {

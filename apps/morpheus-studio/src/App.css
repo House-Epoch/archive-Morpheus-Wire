@@ -4635,6 +4635,32 @@
   transition: width 140ms linear;
 }
 
+/* Queued job: no filled bar (that would read as "stuck at 0%"). Instead,
+   we draw an animated striped placeholder behind the track so the user
+   can see at a glance that the UI is alive and aware, just waiting for
+   a worker slot. Pairs with the "Waiting in queue" copy + queuePosition
+   in the stats row. */
+.worker-progress-track.is-queued {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.03) 0%,
+    rgba(255, 255, 255, 0.03) 50%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.09) 100%
+  );
+  background-size: 14px 14px;
+  animation: worker-queue-stripes 1.4s linear infinite;
+}
+@keyframes worker-queue-stripes {
+  from { background-position: 0 0; }
+  to   { background-position: 28px 0; }
+}
+
+.worker-icon-wrap.is-queued {
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
 .worker-summary-meta {
   margin-top: 12px;
   display: flex;

@@ -81,6 +81,7 @@ from workspace_api import (
     write_ui_phase_report,
 )
 from supabase_persistence import (
+    SCREENWIRE_PIPELINE_JOBS_TABLE,
     get_supabase_persistence,
     should_persist_rel_path,
 )
@@ -1732,33 +1733,71 @@ def _local_project_workers_payload() -> list[dict[str, Any]]:
     return workers
 
 
-def _supabase_job_to_worker_payload(row: dict[str, Any]) -> dict[str, Any]:
+def _supabase_job_to_worker_payload(
+    row: dict[str, Any],
+    *,
+    queue_position: int | None = None,
+) -> dict[str, Any]:
+    """Map a screenwire_pipeline_jobs row onto the WorkerStatus shape the
+    UI consumes. `queue_position` (1-based) is the number of jobs the
+    worker must finish before this one starts — 1 means "next up" after
+    the currently-running job. Pass None for non-queued jobs.
+    """
     status = str(row.get("status") or "queued").strip().lower()
-    worker_status = "idle"
+
+    # `queued` is a distinct frontend state from `idle` / `running`. The UI
+    # shows a pulsing placeholder bar + "Waiting in queue" copy instead of
+    # the green/amber running-progress bar. Previously `queued` was
+    # reported as `idle` which left the progress bar filled with a stale
+    # percentage from a prior attempt — misleading because it looked like
+    # active work.
     if status == "running":
         worker_status = "running"
     elif status == "complete":
         worker_status = "complete"
     elif status in {"error", "cancel_requested"}:
         worker_status = "error"
+    elif status == "queued":
+        worker_status = "queued"
+    else:
+        worker_status = "idle"
 
     target_phase = int(row.get("target_phase") or 0)
-    message = str(row.get("message") or "").strip()
-    if status == "queued" and not message:
-        message = "Queued for background execution..."
-    elif status == "cancel_requested":
-        message = message or "Stopping background execution..."
-
+    original_message = str(row.get("message") or "").strip()
     payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
     sub_stage = payload.get("subStage") if isinstance(payload, dict) else None
     current_activity = payload.get("currentActivity") if isinstance(payload, dict) else None
     last_completed = payload.get("lastCompleted") if isinstance(payload, dict) else None
 
+    # For queued rows, scrub stale in-progress detail from prior runs so
+    # the UI can't render a phase substage + percentage from when this
+    # job was previously running. Progress resets to 0 until a worker
+    # claims it and starts emitting real markers.
+    if worker_status == "queued":
+        progress_value = 0
+        sub_stage = None
+        current_activity = None
+        last_completed = None
+        if queue_position is None or queue_position <= 1:
+            message = "Waiting in queue — next up when the current job finishes"
+        else:
+            ahead = queue_position - 1
+            message = (
+                f"Waiting in queue — {ahead} job"
+                f"{'s' if ahead != 1 else ''} ahead"
+            )
+    elif status == "cancel_requested":
+        progress_value = int(row.get("progress") or 0)
+        message = original_message or "Stopping background execution..."
+    else:
+        progress_value = int(row.get("progress") or 0)
+        message = original_message
+
     return {
         "id": str(row.get("job_key") or row.get("id") or ""),
         "name": _default_job_name(str(row.get("job_key") or "job"), target_phase),
         "status": worker_status,
-        "progress": int(row.get("progress") or 0),
+        "progress": progress_value,
         "message": message,
         "targetPhase": target_phase,
         "activePhase": int(row.get("active_phase") or 0) or None,
@@ -1773,6 +1812,10 @@ def _supabase_job_to_worker_payload(row: dict[str, Any]) -> dict[str, Any]:
         "completedCount": int(payload.get("completedCount") or 0) if isinstance(payload, dict) else 0,
         "failedCount": int(payload.get("failedCount") or 0) if isinstance(payload, dict) else 0,
         "phaseStartedAt": payload.get("phaseStartedAt") if isinstance(payload, dict) else None,
+        # Position in the global queue. 1 = next up once the current
+        # running job finishes. None if the job isn't queued. The UI uses
+        # this to render "Waiting in queue — 2 jobs ahead" etc.
+        "queuePosition": queue_position,
     }
 
 
@@ -1797,7 +1840,54 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
         )
         return local_workers
 
-    workers = [_supabase_job_to_worker_payload(row) for row in rows]
+    # Queue-position lookup. The worker claim RPC orders by created_at ASC
+    # and claims one job at a time, so a job's position is:
+    #    1 + (# running jobs globally) + (# queued jobs created before it)
+    # We pull a minimal global slice of queued/running rows to compute it
+    # without making a separate RPC per job. One query for the whole list.
+    queue_positions: dict[str, int] = {}
+    try:
+        running_rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            filters={
+                "status": "eq.running",
+                "select": "id,created_at",
+                "order": "created_at.asc",
+                "limit": "200",
+            },
+        )
+        queued_rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            filters={
+                "status": "eq.queued",
+                "select": "id,created_at",
+                "order": "created_at.asc",
+                "limit": "500",
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        log_exception_with_context(
+            "SupabasePersistence",
+            "queue_position_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        running_rows = []
+        queued_rows = []
+
+    running_count = len(running_rows)
+    for idx, queued_row in enumerate(queued_rows):
+        # Position = running jobs already claimed + queued jobs ahead + 1
+        queue_positions[str(queued_row.get("id") or "")] = running_count + idx + 1
+
+    workers = [
+        _supabase_job_to_worker_payload(
+            row,
+            queue_position=queue_positions.get(str(row.get("id") or "")),
+        )
+        for row in rows
+    ]
     if not local_workers:
         return workers
 

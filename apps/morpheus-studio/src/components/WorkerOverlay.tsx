@@ -233,6 +233,7 @@ export function WorkerOverlay() {
     statusLabel,
     headline,
     supportingMessage,
+    isQueuedOnly,
   } = getWorkerDisplayState(currentProject, workers);
   const projectKey = currentProject?.id ?? 'no-project';
 
@@ -337,7 +338,9 @@ export function WorkerOverlay() {
                   ? 'is-complete'
                   : primaryWorker?.status === 'running'
                     ? 'is-running'
-                    : 'is-idle'
+                    : primaryWorker?.status === 'queued'
+                      ? 'is-queued'
+                      : 'is-idle'
               }`}
             >
               {primaryWorker ? getWorkerIcon(primaryWorker, 14) : <FileText size={14} />}
@@ -349,21 +352,48 @@ export function WorkerOverlay() {
           </div>
           <div className="worker-summary-stats">
             <span className="worker-summary-status">{statusLabel}</span>
-            <span className="worker-row-progress">{Math.round(displayProgress)}%</span>
+            {/* Queued jobs have no meaningful percent — suppress the 0%
+                number so it doesn't read as "stuck at 0%". Also suppress
+                the fill below so we render a flat placeholder track with
+                an animated stripe via CSS. */}
+            {isQueuedOnly ? (
+              primaryWorker?.queuePosition && primaryWorker.queuePosition > 1 ? (
+                <span className="worker-row-progress">
+                  #{primaryWorker.queuePosition} in queue
+                </span>
+              ) : (
+                <span className="worker-row-progress">Next up</span>
+              )
+            ) : (
+              <span className="worker-row-progress">{Math.round(displayProgress)}%</span>
+            )}
           </div>
         </div>
 
-        <div className="worker-progress-track is-large">
+        <div
+          className={`worker-progress-track is-large${isQueuedOnly ? ' is-queued' : ''}`}
+        >
           <div
             className="worker-progress-fill"
             style={{
-              width: `${displayProgress}%`,
+              // Queued: show an indeterminate-looking sliver instead of
+              // a 0% filled bar. The CSS `is-queued` modifier on the
+              // track draws a striped placeholder behind it. A 0-width
+              // fill would read as "no progress" which is misleading
+              // since the real answer is "waiting for a slot".
+              width: isQueuedOnly ? '0%' : `${displayProgress}%`,
               background:
-                completedWorkers.length === displayWorkers.length ? 'var(--success)' : 'var(--accent)',
+                completedWorkers.length === displayWorkers.length
+                  ? 'var(--success)'
+                  : 'var(--accent)',
             }}
           />
         </div>
 
+        {/* Queued jobs scrub out prior in-run detail from the backend
+            (subStage / currentActivity / lastCompleted are forced null
+            once status flips to queued), so these rows naturally drop
+            away. No frontend guard needed. */}
         {primaryWorker?.subStage ? <SubStageRow subStage={primaryWorker.subStage} /> : null}
         {primaryWorker?.currentActivity ? (
           <ActivityRow activity={primaryWorker.currentActivity} />

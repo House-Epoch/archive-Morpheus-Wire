@@ -40,35 +40,80 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   const displayWorkers = workers.length
     ? workers
     : fallbackWorkers(currentProject?.status, currentProject?.progress ?? 0);
-  const activeWorkers = displayWorkers.filter((worker) => worker.status === 'running' || worker.status === 'idle');
+  // activeWorkers surfaces anything ticking toward completion — including
+  // queued rows, so the overlay keeps rendering while we wait for the
+  // worker to claim the job. Queued jobs are visually distinct downstream
+  // (separate statusLabel + progress-bar styling).
+  const activeWorkers = displayWorkers.filter(
+    (worker) => worker.status === 'running' || worker.status === 'idle' || worker.status === 'queued',
+  );
   const completedWorkers = displayWorkers.filter((worker) => worker.status === 'complete');
-  const primaryWorker = activeWorkers.find((worker) => worker.status === 'running') ?? activeWorkers[0] ?? displayWorkers[0];
-  const derivedProgress = displayWorkers.reduce((total, worker) => {
-    const workerProgress = worker.status === 'complete' ? 100 : clampProgress(worker.progress);
-    return total + workerProgress;
-  }, 0) / Math.max(displayWorkers.length, 1);
+  // Prefer a running worker over a queued one when picking the primary —
+  // that way if the user has two jobs, one in flight and one waiting, the
+  // headline follows the one actually doing work. Falls back to the queued
+  // row if nothing is running yet.
+  const primaryWorker =
+    activeWorkers.find((worker) => worker.status === 'running') ??
+    activeWorkers.find((worker) => worker.status === 'queued') ??
+    activeWorkers[0] ??
+    displayWorkers[0];
+  const isQueuedOnly =
+    !!primaryWorker &&
+    primaryWorker.status === 'queued' &&
+    !displayWorkers.some((worker) => worker.status === 'running');
+
+  // Queued jobs report progress=0 from the backend, but if we included
+  // them in derivedProgress averaging we'd drag a running job's % down.
+  // Only average the ones that can make real progress.
+  const progressWorkers = displayWorkers.filter((worker) => worker.status !== 'queued');
+  const derivedProgress =
+    progressWorkers.length === 0
+      ? 0
+      : progressWorkers.reduce((total, worker) => {
+          const workerProgress = worker.status === 'complete' ? 100 : clampProgress(worker.progress);
+          return total + workerProgress;
+        }, 0) / progressWorkers.length;
   const targetProgress = clampProgress(
     Math.max(currentProject?.progress ?? 0, derivedProgress),
   );
+
   const statusLabel =
     completedWorkers.length === displayWorkers.length
       ? 'Complete'
       : primaryWorker?.status === 'running'
         ? 'In progress'
-        : primaryWorker?.status === 'idle'
-          ? 'Queued'
-          : primaryWorker?.status === 'error'
-            ? 'Issue'
-            : 'Standby';
+        : primaryWorker?.status === 'queued'
+          ? 'Waiting in queue'
+          : primaryWorker?.status === 'idle'
+            ? 'Queued'
+            : primaryWorker?.status === 'error'
+              ? 'Issue'
+              : 'Standby';
   const headline =
     completedWorkers.length === displayWorkers.length
       ? 'All workers complete'
       : primaryWorker?.name || 'Worker queue';
-  const supportingMessage =
-    primaryWorker?.message ||
-    (completedWorkers.length === displayWorkers.length
-      ? 'Pipeline pass finished successfully.'
-      : `${activeWorkers.length} worker${activeWorkers.length === 1 ? '' : 's'} active`);
+
+  // Queued jobs get a specific supporting message that includes the
+  // queue position when the backend supplied one. This is the primary
+  // "don't think work is happening yet" signal the user asked for.
+  let supportingMessage: string;
+  if (primaryWorker?.status === 'queued') {
+    const pos = primaryWorker.queuePosition ?? null;
+    if (pos && pos > 1) {
+      const ahead = pos - 1;
+      supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead. The worker handles one build at a time.`;
+    } else {
+      supportingMessage = 'Next up — will start as soon as the current job finishes.';
+    }
+  } else {
+    supportingMessage =
+      primaryWorker?.message ||
+      (completedWorkers.length === displayWorkers.length
+        ? 'Pipeline pass finished successfully.'
+        : `${activeWorkers.length} worker${activeWorkers.length === 1 ? '' : 's'} active`);
+  }
+
   const showAsActive =
     activeWorkers.length > 0 ||
     ['generating_assets', 'generating_frames', 'generating_video'].includes(currentProject?.status ?? '');
@@ -83,5 +128,9 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
     headline,
     supportingMessage,
     showAsActive,
+    // Flag for the overlay so it can switch to a "queue placeholder"
+    // visual (no filled progress bar, pulsing copy) instead of rendering
+    // a green/amber 0%→100% bar.
+    isQueuedOnly,
   };
 }
