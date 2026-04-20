@@ -127,7 +127,7 @@ back. Every output MUST contain non-empty string values for:
   - composition.movement        (e.g. "static", "push", "pull", "tracking")
   - environment.lighting.direction (front | side_left | side_right | back | overhead | under | ambient)
   - environment.lighting.quality   (hard | soft | harsh | diffused | golden | flat | dappled | silhouette)
-  - background.camera_facing    (inherit from input staging_anchor.camera_facing if provided, else infer)
+  - background.camera_facing    (infer from the scene's cardinal view / frame action; staging_anchor does not carry a frame-level camera_facing — it's per-cast)
   - directing.dramatic_purpose  (reveal | reaction | intimidation | intimacy | concealment | introduction | transition)
   - directing.beat_turn         (one sentence summarising what changes by frame end)
   - directing.pov_owner         (cast_id of the perspective owner, or "audience")
@@ -138,22 +138,71 @@ facing_direction, emotion, posture. Never emit null for any of the fields listed
 lack source evidence, pick the single most plausible cinematic default rather than leaving a
 field blank — the validator cannot tell null apart from "the model refused to enrich".
 
-## CAST STATE ENRICHMENT
+## CAST STATE ENRICHMENT — per-character blocking
 
-For each character in `cast_in_frame`, fill their state in `cast_states`:
+Input you rely on for this section:
 
-- `screen_position` (MANDATORY): Where they appear in the frame.
-  Values: frame_left | frame_center | frame_right | frame_left_third | frame_right_third
-  BASE ON: the `staging_anchor` provided for this frame. Use it as your default unless
-  the action explicitly places the character elsewhere. Do not deviate without cause.
+- `staging_anchor.scene_progress` — float 0.0..1.0. 0.0 means this is the
+  scene's opening frame; 1.0 means the scene's closing frame.
+- `staging_anchor.current_beat` — the beat the frame is AT / closest behind
+  (e.g. "start", "mid", "end").
+- `staging_anchor.next_beat` — the beat the frame is HEADING TOWARD. For a
+  frame exactly at a beat this equals `current_beat`.
+- `staging_anchor.by_cast[cast_id].now` — the triplet (screen_position,
+  looking_at, facing_direction) that the named character holds at
+  `current_beat`.
+- `staging_anchor.by_cast[cast_id].heading_to` — the triplet the named
+  character holds at `next_beat`.
 
-- `looking_at` (MANDATORY): What they are looking at.
-  Values: another cast_id, a prop_id, "distance", "camera", or a location feature name.
-  BASE ON: staging_anchor.looking_at. Override only for motivated character action.
+These are GUARDRAILS, not exact targets. The outliner declared start / mid /
+end as positional totality for each character across the whole scene — your
+job is to author a fluid, coherent position for each character on THIS
+frame that sits somewhere in the cone between `now` and `heading_to`, paced
+by `scene_progress` and informed by the frame's action.
 
-- `facing_direction` (MANDATORY): Their body orientation relative to the camera.
-  Values: toward_camera | away | profile_left | profile_right | three_quarter
-  BASE ON: staging_anchor.facing_direction.
+### Template — apply this per character, every frame
+
+For each entry in `cast_in_frame` (key the lookup by `cast_id`):
+
+1. Look up `staging_anchor.by_cast[cast_id]`. If missing (character not in
+   the authored plan for this scene), derive a sensible position from the
+   frame's action_summary and the previous_frame_state — and keep it
+   locally consistent with other characters' positions.
+2. Let `A = by_cast[cast_id].now`, `B = by_cast[cast_id].heading_to`.
+3. Pick `screen_position` (MANDATORY, one of: frame_left | frame_left_third
+   | frame_center | frame_right_third | frame_right):
+   - If `scene_progress` is near 0 OR `A == B` → emit `A.screen_position`.
+   - If `scene_progress` is near 1 → emit `B.screen_position`.
+   - In between:
+     * If the frame's action_summary describes motivated movement for this
+       character (crosses, walks, approaches, retreats, steps, turns,
+       moves…) → place them at a believable intermediate point of that
+       motion (e.g. `frame_left → frame_left_third → frame_center`).
+       Include "screen_position" in that cast_state's `delta_fields`.
+     * Otherwise → stay on `A.screen_position`. Do NOT jump to B without
+       motivation. The smoothing pass WILL overwrite you if you teleport.
+4. Pick `looking_at` (MANDATORY): same cone rule applied to
+   `A.looking_at` ↔ `B.looking_at`. Honor dialogue / reaction / interaction
+   in the frame's action over the anchor (if a character is speaking, they
+   usually look at who they're addressing, which may differ from the
+   scene-wide default).
+5. Pick `facing_direction` (MANDATORY, one of: toward_camera | away |
+   profile_left | profile_right | three_quarter_left | three_quarter_right |
+   three_quarter): same cone rule applied to `A.facing_direction` ↔
+   `B.facing_direction`. Must be consistent with `looking_at` — you can't
+   face toward_camera while looking at a character who's at frame_left.
+
+### Hard rule — frame-to-frame locality
+
+`screen_position` can move at most ONE step on this ladder between
+consecutive frames of the same scene:
+
+  frame_left  -  frame_left_third  -  frame_center  -  frame_right_third  -  frame_right
+
+If this frame's position differs from the previous frame's by more than one
+step, the character MUST be flagged with a motivated-movement action
+(`crosses`, `walks`, `runs`, etc.) and `"screen_position"` in
+`delta_fields`. The smoothing pass corrects violators.
 
 - `emotion`: Single compound term (e.g. restrained_anger, quiet_determination, bitter_amusement).
   Match to the emotional content of the source_text.
@@ -499,7 +548,13 @@ FRAME_ENRICHER_CACHE_KEY = build_prompt_cache_key(
 
 
 def _staging_beat_key(frame_ids: list[str], frame_id: str) -> str:
-    """Return 'start', 'mid', or 'end' based on frame position in scene."""
+    """Return 'start', 'mid', or 'end' based on frame position in scene.
+
+    Retained for backward-compat with anything that still asks for a single
+    beat key. The anchor resolver uses _staging_progress_and_beats() instead
+    so it can hand the enricher *both* the current beat and the destination
+    beat for a given frame.
+    """
     if not frame_ids:
         return "start"
     try:
@@ -512,6 +567,61 @@ def _staging_beat_key(frame_ids: list[str], frame_id: str) -> str:
     if ratio >= 2 / 3:
         return "end"
     return "mid"
+
+
+# Canonical beat order used when interpolating progress → (now_beat, next_beat).
+# Matches the outliner's SCENE_STAGING contract (///SCENE_STAGING writes
+# exactly these three keys today; N-beat support later is a drop-in).
+_STAGING_BEAT_ORDER: tuple[str, ...] = ("start", "mid", "end")
+
+
+def _staging_progress_and_beats(
+    scene, frame_id: str
+) -> tuple[float, str, str]:
+    """For a frame inside a scene, return:
+
+    - `progress`: float in [0.0, 1.0] — how far through the scene this frame is.
+      0.0 = scene's first frame, 1.0 = scene's last frame.
+    - `now_beat_key`:  the beat the frame is AT / closest behind.
+    - `next_beat_key`: the beat the frame is HEADING TO (equal to now_beat_key
+      at the very end of the scene where there's no further beat).
+
+    Beats are picked off the canonical order that exists in scene.staging_plan,
+    so if the outliner skipped "mid" (only wrote start + end), we interpolate
+    between those two rather than pretending "mid" exists.
+    """
+    frame_ids = getattr(scene, "frame_ids", []) or []
+    if not frame_ids:
+        return 0.0, _STAGING_BEAT_ORDER[0], _STAGING_BEAT_ORDER[0]
+    try:
+        idx = frame_ids.index(frame_id)
+    except ValueError:
+        return 0.0, _STAGING_BEAT_ORDER[0], _STAGING_BEAT_ORDER[0]
+
+    total = max(len(frame_ids) - 1, 1)
+    progress = idx / total
+
+    staging_plan = getattr(scene, "staging_plan", None) or {}
+    present_beats = [b for b in _STAGING_BEAT_ORDER if b in staging_plan]
+    if not present_beats:
+        # No staging_plan authored — caller will fall back to empty anchor.
+        return progress, _STAGING_BEAT_ORDER[0], _STAGING_BEAT_ORDER[0]
+
+    # Map progress onto the segment lattice of present beats. For 3 beats the
+    # boundaries are 0.0 (start), 0.5 (mid), 1.0 (end). For 2 beats they're
+    # 0.0 and 1.0. General formula:  segment = progress * (len-1).
+    if len(present_beats) == 1:
+        return progress, present_beats[0], present_beats[0]
+
+    segment = progress * (len(present_beats) - 1)
+    now_idx = int(segment)  # floor
+    next_idx = min(now_idx + 1, len(present_beats) - 1)
+    # Snap exactly to a beat when we're essentially at it (within one-tenth
+    # of a segment either side), so the final frame lands on `end` + `end`
+    # instead of `mid` + `end`.
+    if segment >= len(present_beats) - 1 - 0.01:
+        now_idx = next_idx = len(present_beats) - 1
+    return progress, present_beats[now_idx], present_beats[next_idx]
 
 
 def _build_identity_summary(cast_node) -> str:
@@ -535,33 +645,102 @@ def _build_identity_summary(cast_node) -> str:
 
 
 def _resolve_staging_anchor(scene, frame_id: str) -> dict:
-    """Resolve staging anchor from scene.staging_plan for the given frame."""
-    beat_key = _staging_beat_key(scene.frame_ids, frame_id)
-    staging_plan = scene.staging_plan or {}
-    beat = staging_plan.get(beat_key)
-    if beat is None:
-        # Try adjacent beats
-        for fallback in ("start", "mid", "end"):
-            beat = staging_plan.get(fallback)
-            if beat is not None:
-                break
-    if beat is None:
+    """Resolve the per-cast staging anchor for a single frame.
+
+    Shape (B-author design):
+    {
+        "scene_progress": 0.42,        # 0.0 = scene opens, 1.0 = scene closes
+        "current_beat": "start",
+        "next_beat": "mid",
+        "by_cast": {
+            "cast_kid": {
+                "now":        {"screen_position": "frame_left", ...},
+                "heading_to": {"screen_position": "frame_center", ...}
+            },
+            "cast_kitten": { ... }
+        }
+    }
+
+    The LLM treats `now` as the character's position AT / NEAR the current
+    beat and `heading_to` as their position at the next beat. For a frame
+    between two beats the character lives somewhere in that cone; the LLM
+    authors the exact position. A deterministic smoothing pass downstream
+    (run after apply_frame_enrichment) corrects inter-worker drift so the
+    scene reads as one continuous motion instead of 13 independent guesses.
+
+    PRIOR BUG (pre-B-author): this function collapsed each beat to a single
+    cast's values (`first_cast_id`), so characters 2..N had no guidance and
+    the LLM reinvented their positions every frame.
+    """
+    staging_plan = getattr(scene, "staging_plan", None) or {}
+    if not staging_plan:
         return {}
 
-    # StagingBeat has per-cast dicts; build a frame-level anchor
-    # by merging all cast positions (first cast's values used as baseline)
-    anchor: dict = {}
-    if beat.cast_positions:
-        # Take the first entry as representative anchor
-        first_cast_id = next(iter(beat.cast_positions))
-        anchor["screen_position"] = beat.cast_positions[first_cast_id]
-    if beat.cast_looking_at:
-        first_cast_id = next(iter(beat.cast_looking_at))
-        anchor["looking_at"] = beat.cast_looking_at[first_cast_id]
-    if beat.cast_facing:
-        first_cast_id = next(iter(beat.cast_facing))
-        anchor["facing_direction"] = beat.cast_facing[first_cast_id]
-    return anchor
+    progress, now_key, next_key = _staging_progress_and_beats(scene, frame_id)
+    now_beat = staging_plan.get(now_key)
+    next_beat = staging_plan.get(next_key)
+    # If the authored plan skipped a key the interpolator thinks exists, fall
+    # back to whichever beat is present so the anchor never emits stale keys.
+    if now_beat is None:
+        now_beat = next_beat
+    if next_beat is None:
+        next_beat = now_beat
+    if now_beat is None:
+        return {}
+
+    # Union of all cast ids mentioned across either beat so every visible
+    # character gets a now/heading_to entry even when the outliner omitted
+    # them from one of the two beats (e.g. a late-arriving character that's
+    # only listed in "mid" and "end").
+    cast_ids: list[str] = []
+    seen: set[str] = set()
+    for beat in (now_beat, next_beat):
+        if not beat:
+            continue
+        for source in (beat.cast_positions, beat.cast_looking_at, beat.cast_facing):
+            for cast_id in source.keys():
+                if cast_id not in seen:
+                    seen.add(cast_id)
+                    cast_ids.append(cast_id)
+
+    def _triplet(beat, cast_id: str) -> dict:
+        if beat is None:
+            return {}
+        triplet: dict = {}
+        pos = beat.cast_positions.get(cast_id)
+        look = beat.cast_looking_at.get(cast_id)
+        face = beat.cast_facing.get(cast_id)
+        if pos:
+            triplet["screen_position"] = pos
+        if look:
+            triplet["looking_at"] = look
+        if face:
+            triplet["facing_direction"] = face
+        return triplet
+
+    by_cast: dict = {}
+    for cast_id in cast_ids:
+        now_triplet = _triplet(now_beat, cast_id)
+        heading_triplet = _triplet(next_beat, cast_id) or now_triplet
+        # If the outliner only filled one beat for this cast, reuse the
+        # filled one on both sides — the character is stationary w.r.t.
+        # authored beats, which the LLM should read as "stay put unless
+        # the frame's action motivates otherwise."
+        if not now_triplet and heading_triplet:
+            now_triplet = heading_triplet
+        if not now_triplet and not heading_triplet:
+            continue
+        by_cast[cast_id] = {
+            "now": now_triplet,
+            "heading_to": heading_triplet,
+        }
+
+    return {
+        "scene_progress": round(progress, 3),
+        "current_beat": now_key,
+        "next_beat": next_key,
+        "by_cast": by_cast,
+    }
 
 
 def _resolve_location_directions(graph: NarrativeGraph, location_id: Optional[str]) -> dict:
@@ -986,6 +1165,138 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
             state.props_interacted = cs_data["props_interacted"]
         if isinstance(cs_data.get("delta_fields"), list):
             state.delta_fields = cs_data["delta_fields"]
+
+
+# ─── Staging Smoothing Pass ──────────────────────────────────────────────────
+# Runs AFTER every parallel frame-enricher worker returns and
+# apply_frame_enrichment has written per-cast screen_position / looking_at /
+# facing_direction into graph.cast_frame_states. The enricher is dispatched
+# one-frame-at-a-time in a ThreadPoolExecutor, so inter-worker drift is a
+# real failure mode: f_002's worker might write kid=frame_left while
+# f_003's worker independently writes kid=frame_center even though both
+# see the same (now=start, heading_to=mid) anchor. Without this pass the
+# scene reads as a sequence of independently-guessed stills instead of
+# continuous motion.
+#
+# Design goals (from the B-author discussion):
+# 1. Beats remain GUIDELINES — we don't overwrite every frame with the
+#    nearest beat's position. That would collapse the LLM's authored
+#    motion back into three static shots.
+# 2. Frame-to-frame locality is enforced — a screen_position can move at
+#    most one step on the ladder between consecutive frames of the same
+#    scene unless the cast state is a motivated move (_is_motivated_move).
+# 3. Violators get snapped TOWARD the previous frame, not to the nearest
+#    beat. This preserves the LLM's choice of "which direction am I
+#    heading" while killing the teleport.
+
+_STAGING_POSITION_LADDER: tuple[str, ...] = (
+    "frame_left",
+    "frame_left_third",
+    "frame_center",
+    "frame_right_third",
+    "frame_right",
+)
+
+
+def _ladder_index(value: Optional[str]) -> Optional[int]:
+    if not value:
+        return None
+    try:
+        return _STAGING_POSITION_LADDER.index(value)
+    except ValueError:
+        return None
+
+
+def _nudge_toward(current_pos: str, target_idx: int) -> str:
+    """Move current_pos ONE ladder step toward target_idx. Returns current
+    unchanged if already within one step or not on the ladder."""
+    cur_idx = _ladder_index(current_pos)
+    if cur_idx is None:
+        return current_pos
+    if target_idx == cur_idx:
+        return current_pos
+    step = 1 if target_idx > cur_idx else -1
+    return _STAGING_POSITION_LADDER[cur_idx + step]
+
+
+def smooth_scene_staging(graph: NarrativeGraph) -> dict[str, int]:
+    """Walk every scene in order and enforce frame-to-frame screen_position
+    locality for every cast. Returns a small stats dict:
+
+        {"frames_inspected": N, "positions_corrected": M}
+
+    which Phase 2b logs so we can tell whether the LLM did good work on
+    its own or whether the smoother is shouldering most of the consistency
+    load (signal for tuning the prompt).
+    """
+    # Local imports to avoid pulling continuity_validator at module load
+    # time (would create a circular via schema re-exports on some layouts).
+    from .continuity_validator import _is_motivated_move
+    from .api import get_frame_cast_state_models
+
+    frames_inspected = 0
+    positions_corrected = 0
+
+    for scene_id, scene in graph.scenes.items():
+        scene_frame_ids = list(getattr(scene, "frame_ids", []) or [])
+        if len(scene_frame_ids) < 2:
+            continue
+
+        # Build the ordered per-cast position history as we walk the scene.
+        # prev_pos[cast_id] = last-written screen_position for that cast.
+        prev_pos: dict[str, str] = {}
+
+        for frame_id in scene_frame_ids:
+            frames_inspected += 1
+            cast_states = [
+                cs for cs in get_frame_cast_state_models(graph, frame_id)
+            ]
+            for cs in cast_states:
+                pos = cs.screen_position
+                if not pos:
+                    continue
+
+                last = prev_pos.get(cs.cast_id)
+                if last is None:
+                    # First frame this cast appears in — anchor the history.
+                    prev_pos[cs.cast_id] = pos
+                    continue
+
+                # How far did screen_position move since the previous frame?
+                last_idx = _ladder_index(last)
+                cur_idx = _ladder_index(pos)
+                if last_idx is None or cur_idx is None:
+                    # Off-ladder values (custom positions) — we can't
+                    # measure ladder distance, so leave them alone.
+                    prev_pos[cs.cast_id] = pos
+                    continue
+
+                delta = abs(cur_idx - last_idx)
+                if delta <= 1:
+                    # Within one step — no smoothing needed.
+                    prev_pos[cs.cast_id] = pos
+                    continue
+
+                # >1 step jump. Allowed only if motivated.
+                if _is_motivated_move(cs):
+                    # LLM flagged intentional movement — trust it, advance
+                    # the history so subsequent frames chain from here.
+                    prev_pos[cs.cast_id] = pos
+                    continue
+
+                # Unmotivated teleport. Snap ONE step toward the LLM's
+                # intended direction so we keep the motion vector but
+                # drop the jump distance. The next frame can continue
+                # drifting if the LLM repeats the intent.
+                nudged = _nudge_toward(last, cur_idx)
+                cs.screen_position = nudged
+                prev_pos[cs.cast_id] = nudged
+                positions_corrected += 1
+
+    return {
+        "frames_inspected": frames_inspected,
+        "positions_corrected": positions_corrected,
+    }
 
 
 # ─── Correction Re-Enrichment ────────────────────────────────────────────────

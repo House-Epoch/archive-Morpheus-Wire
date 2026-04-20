@@ -286,28 +286,61 @@ For EACH scene, write a dispatchable spec using structured tags plus free-text b
 
 ##### Scene Staging — `///SCENE_STAGING` Tag
 
-Declares spatial staging with three beats (start, mid, end) defining character screen positions, eyelines, and body facing. Haiku workers use these as anchors.
+Declares the **positional totality** of every character across the scene via three boundary poses: where each character STARTS the scene, where they are at the TURN of the scene, where they END the scene. These three beats are not fixed positions for three specific frames — they are **guardrails** that the frame enricher (downstream prose writer) uses to author fluid, continuous motion between boundaries. A character whose start and end positions differ will be interpolated across intermediate frames by the enricher, with the frame enricher honoring motivated moves in the beat action text.
+
+**Authoring contract — read before writing:**
+
+1. **Every character in `///SCENE.cast` MUST appear in every beat (start/mid/end).** If a character is stationary the whole scene, repeat the same triplet across beats. The enricher treats missing cast entries as "position unknown" and will reinvent them, reintroducing the inconsistency this tag exists to prevent.
+2. **Reason across the scene, not one beat at a time.** Before writing start, imagine where each character will be at end and work backwards. The three beats are ONE choreographed trajectory per character, not three unrelated snapshots.
+3. **Screen positions must form a coherent path.** `start → mid → end` for any single cast should either hold (no movement) or walk the ladder `frame_left ↔ frame_left_third ↔ frame_center ↔ frame_right_third ↔ frame_right`. Jumps of more than two ladder steps across consecutive beats must be justified by a motivated move in the free-text beats below (e.g. beat #4 says "Mei crosses to the window").
+4. **Prop-driven blocking:** when two characters share a prop (table, object, vehicle), anchor their eyelines on it and stage them on opposite sides so the prop reads as a composition element.
+5. **Dialogue scenes:** when a character speaks, they usually look at the listener. Have `looking_at` honor the dialogue turn — during `///DLG` turns the frame enricher will override `looking_at` to the addressee anyway, but your beats should still model the steady state.
 
 **Format:**
 ```
 ///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
 | start: {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
-| mid: {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
-| end: {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
+| mid:   {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
+| end:   {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
 ```
 
 **Per-cast values within each beat:**
-- `screen_position` (MANDATORY): `frame_left` | `frame_center` | `frame_right` | `frame_left_third` | `frame_right_third`
-- `looking_at` (MANDATORY): another `cast_id`, a `prop_id`, a `loc_id`, `distance`, `camera`, or a location feature phrase
-- `facing_towards` (MANDATORY): `toward_camera` | `away` | `profile_left` | `profile_right` | `three_quarter_left` | `three_quarter_right`
+- `screen_position` (MANDATORY): one of `frame_left` | `frame_left_third` | `frame_center` | `frame_right_third` | `frame_right`. These are ordered — the enricher enforces one-step-at-a-time motion between consecutive frames unless a motivated move is authored.
+- `looking_at` (MANDATORY): another `cast_id`, a `prop_id`, a `loc_id`, `distance`, `camera`, or a short location-feature phrase (e.g. `window`, `doorway`). Dialogue scenes usually point to the addressee.
+- `facing_towards` (MANDATORY): `toward_camera` | `away` | `profile_left` | `profile_right` | `three_quarter_left` | `three_quarter_right`. Must be consistent with `looking_at` — you can't face `toward_camera` while looking at someone who is at `frame_left`.
 
-**Example:**
+**Template — fill one block per scene, one row per beat, one cell per cast:**
+```
+///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
+| start: {castA}={posA_start},{lookA_start},{faceA_start} | {castB}={posB_start},{lookB_start},{faceB_start}
+| mid:   {castA}={posA_mid},  {lookA_mid},  {faceA_mid}   | {castB}={posB_mid},  {lookB_mid},  {faceB_mid}
+| end:   {castA}={posA_end},  {lookA_end},  {faceA_end}   | {castB}={posB_end},  {lookB_end},  {faceB_end}
+```
+
+Before writing the block, fill out this mental checklist per character:
+
+- **Starting position:** where is {cast_id} when the scene opens? Who/what are they looking at? Which way is their body facing?
+- **Midpoint shift (if any):** does the scene's turn move them physically or only emotionally? If physically, to what position? If emotionally only, keep position identical and let eyeline/facing carry the turn.
+- **Ending position:** where does {cast_id} end up? Why? Does this set up the next scene's opening?
+- **Trajectory check:** walk start → mid → end on the ladder above. Is every step ≤1 on the ladder, OR is there a motivated-move beat in the free-text that justifies a larger jump? If neither, rewrite.
+
+**Worked example — two characters, one motivated move at mid:**
 ```
 ///SCENE_STAGING: id=scene_01 | location=loc_tea_house
 | start: cast_mei_lin=frame_right,cast_min_zhu,profile_left | cast_min_zhu=frame_left,prop_go_board,three_quarter_right
-| mid: cast_mei_lin=frame_left,cast_min_zhu,toward_camera | cast_min_zhu=frame_right,cast_mei_lin,three_quarter_left
-| end: cast_mei_lin=frame_center,prop_coin_pouch,three_quarter_right | cast_min_zhu=frame_left,loc_tea_house,profile_right
+| mid:   cast_mei_lin=frame_left,cast_min_zhu,toward_camera | cast_min_zhu=frame_right,cast_mei_lin,three_quarter_left
+| end:   cast_mei_lin=frame_center,prop_coin_pouch,three_quarter_right | cast_min_zhu=frame_left,loc_tea_house,profile_right
 ```
+*Reading the trajectory:* Mei walks `frame_right → frame_left → frame_center` — two two-step jumps, both justified by the free-text beats ("Mei approaches Min Zhu" at mid, "Mei pushes coin pouch to center of board" at end). Min Zhu walks `frame_left → frame_right → frame_left` — back-and-forth, both motivated. Both endings resolve on the go board (looking_at=prop_coin_pouch / loc_tea_house), cinching the composition.
+
+**Worked example — static conversation, emotional turn only:**
+```
+///SCENE_STAGING: id=scene_07 | location=loc_porch
+| start: cast_mei_lin=frame_right,cast_liu,profile_left | cast_liu=frame_left,cast_mei_lin,profile_right
+| mid:   cast_mei_lin=frame_right,distance,three_quarter_left | cast_liu=frame_left,cast_mei_lin,toward_camera
+| end:   cast_mei_lin=frame_right,cast_liu,toward_camera | cast_liu=frame_left,cast_mei_lin,three_quarter_right
+```
+*Reading the trajectory:* nobody physically moves (screen_position holds across all three beats) — the turn is carried by `looking_at` breaking away at mid (Mei looks to `distance`, signalling she's lost in thought) and Liu's facing rotating from profile to toward_camera (letting the audience see his reaction). The enricher will produce stable frame-by-frame blocking with subtle eyeline/facing variations.
 
 ##### Entry Conditions
 

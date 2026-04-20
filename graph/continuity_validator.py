@@ -510,8 +510,84 @@ def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
 
 # ─── Check f: Staging plan compliance ────────────────────────────────────────
 
+# Canonical ladder used to measure "one step" of lateral drift — same
+# order as the outliner's screen_position vocabulary. Two positions that
+# aren't on this ladder (or a cone of {now, heading_to}) fall back to
+# strict equality.
+_SCREEN_POSITION_LADDER: tuple[str, ...] = (
+    "frame_left",
+    "frame_left_third",
+    "frame_center",
+    "frame_right_third",
+    "frame_right",
+)
+
+
+def _position_ladder_distance(a: str, b: str) -> Optional[int]:
+    """Return |rank(a) - rank(b)| on the screen_position ladder, or None if
+    either value isn't on the ladder (custom values, etc. — strict equality
+    check will handle those).
+    """
+    try:
+        ai = _SCREEN_POSITION_LADDER.index(a)
+        bi = _SCREEN_POSITION_LADDER.index(b)
+    except ValueError:
+        return None
+    return abs(ai - bi)
+
+
+def _staging_cone_for_frame(
+    scene: SceneNode,
+    frame_position_ratio: float,
+) -> tuple[Optional["StagingBeat"], Optional["StagingBeat"], str, str]:
+    """Return (now_beat, next_beat, now_key, next_key) for a frame.
+
+    Mirrors frame_enricher._staging_progress_and_beats but operates on the
+    already-loaded SceneNode so the validator doesn't need to reach into
+    frame_enricher. Any beats absent from the authored plan fall through to
+    whichever is present.
+    """
+    staging_plan = scene.staging_plan or {}
+    present = [b for b in ("start", "mid", "end") if b in staging_plan]
+    if not present:
+        return None, None, "start", "start"
+    if len(present) == 1:
+        only = staging_plan.get(present[0])
+        return only, only, present[0], present[0]
+    segment = frame_position_ratio * (len(present) - 1)
+    now_idx = int(segment)
+    next_idx = min(now_idx + 1, len(present) - 1)
+    if segment >= len(present) - 1 - 0.01:
+        now_idx = next_idx = len(present) - 1
+    return (
+        staging_plan.get(present[now_idx]),
+        staging_plan.get(present[next_idx]),
+        present[now_idx],
+        present[next_idx],
+    )
+
+
 def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
-    """f. Flag STAGING_VIOLATION when CastFrameState contradicts the staging anchor."""
+    """f. Flag STAGING_VIOLATION when a CastFrameState drifts outside the
+    cone between the frame's current beat and its destination beat without
+    a motivated-move exemption.
+
+    Prior behaviour: snapped the frame to one of three beats (start/mid/end)
+    via a ratio cutoff and demanded EXACT equality between cs.screen_position
+    and beat.cast_positions[cast_id]. That fought with the B-author design
+    where beats are guardrails and the LLM is expected to author fluid
+    motion between them. A character drifting from frame_left at "start"
+    toward frame_center at "mid" would WARN on every intermediate frame
+    even when the motion was intended.
+
+    New behaviour: for each frame we pull BOTH the current beat's position
+    and the next beat's position for the cast. A screen_position that
+    matches EITHER is trivially fine. A position strictly between the two
+    on _SCREEN_POSITION_LADDER (e.g. frame_left_third when now=frame_left
+    and heading_to=frame_center) is also fine — that's the authored
+    interpolation we wanted. Anything outside that range without a
+    motivated move fires STAGING_VIOLATION.
+    """
     issues = []
 
     for scene_id, scene in graph.scenes.items():
@@ -524,45 +600,76 @@ def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
             continue
 
         for pos_idx, frame in enumerate(scene_frames):
-            ratio = pos_idx / total if total > 1 else 0.0
-            beat = _resolve_staging_beat(scene, ratio)
-            if beat is None:
+            ratio = pos_idx / max(total - 1, 1) if total > 1 else 0.0
+            now_beat, next_beat, now_key, next_key = _staging_cone_for_frame(scene, ratio)
+            if now_beat is None:
                 continue
-
-            beat_name = "start" if ratio < 0.34 else ("mid" if ratio < 0.67 else "end")
 
             for cs in get_frame_cast_state_models(graph, frame.frame_id):
                 if cs.frame_role == CastFrameRole.REFERENCED:
                     continue
-                cast_id = cs.cast_id
-
-                # Motivated movement — exempt from staging violation
                 if _is_motivated_move(cs):
                     continue
 
+                cast_id = cs.cast_id
                 label = _cast_label(graph, cast_id)
 
-                # screen_position vs staging anchor
-                anchor_pos = beat.cast_positions.get(cast_id)
-                if anchor_pos and cs.screen_position and cs.screen_position != anchor_pos:
-                    issues.append(_issue(
-                        "WARN",
-                        frame.frame_id,
-                        "STAGING_VIOLATION",
-                        f"{label} at '{cs.screen_position}' but staging {beat_name} anchor "
-                        f"expects '{anchor_pos}' in {frame.frame_id}",
-                    ))
+                # screen_position: accept anywhere in the cone between
+                # now_beat and next_beat. Strict equality where either
+                # endpoint isn't on the ladder.
+                anchor_now = now_beat.cast_positions.get(cast_id)
+                anchor_next = next_beat.cast_positions.get(cast_id) if next_beat else anchor_now
+                if cs.screen_position and (anchor_now or anchor_next):
+                    candidates = {p for p in (anchor_now, anchor_next) if p}
+                    if cs.screen_position not in candidates:
+                        # Within-cone check via ladder rank
+                        within_cone = False
+                        if anchor_now and anchor_next and anchor_now != anchor_next:
+                            try:
+                                lo = _SCREEN_POSITION_LADDER.index(
+                                    min(anchor_now, anchor_next, key=_SCREEN_POSITION_LADDER.index)
+                                )
+                                hi = _SCREEN_POSITION_LADDER.index(
+                                    max(anchor_now, anchor_next, key=_SCREEN_POSITION_LADDER.index)
+                                )
+                                actual = _SCREEN_POSITION_LADDER.index(cs.screen_position)
+                                within_cone = lo <= actual <= hi
+                            except ValueError:
+                                within_cone = False
+                        if not within_cone:
+                            beat_label = (
+                                now_key if now_key == next_key else f"{now_key}→{next_key}"
+                            )
+                            expected = (
+                                f"between '{anchor_now}' and '{anchor_next}'"
+                                if anchor_now and anchor_next and anchor_now != anchor_next
+                                else f"'{anchor_now or anchor_next}'"
+                            )
+                            issues.append(_issue(
+                                "WARN",
+                                frame.frame_id,
+                                "STAGING_VIOLATION",
+                                f"{label} at '{cs.screen_position}' but staging "
+                                f"{beat_label} cone expects {expected} in {frame.frame_id}",
+                            ))
 
-                # looking_at vs staging anchor
-                anchor_looking = beat.cast_looking_at.get(cast_id)
-                if anchor_looking and cs.looking_at and cs.looking_at != anchor_looking:
-                    issues.append(_issue(
-                        "WARN",
-                        frame.frame_id,
-                        "STAGING_VIOLATION",
-                        f"{label} looking_at '{cs.looking_at}' but staging {beat_name} anchor "
-                        f"expects '{anchor_looking}' in {frame.frame_id}",
-                    ))
+                # looking_at: accept either endpoint.
+                look_now = now_beat.cast_looking_at.get(cast_id)
+                look_next = next_beat.cast_looking_at.get(cast_id) if next_beat else look_now
+                if cs.looking_at and (look_now or look_next):
+                    candidates = {v for v in (look_now, look_next) if v}
+                    if cs.looking_at not in candidates:
+                        beat_label = (
+                            now_key if now_key == next_key else f"{now_key}→{next_key}"
+                        )
+                        issues.append(_issue(
+                            "WARN",
+                            frame.frame_id,
+                            "STAGING_VIOLATION",
+                            f"{label} looking_at '{cs.looking_at}' but staging "
+                            f"{beat_label} cone expects one of "
+                            f"{sorted(candidates)} in {frame.frame_id}",
+                        ))
 
     return issues
 

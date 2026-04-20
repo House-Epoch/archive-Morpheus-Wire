@@ -3505,6 +3505,32 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             else:
                 apply_frame_enrichment(graph, result)
                 h_successes += 1
+
+        # ── Step 2b (post): Deterministic staging smoothing pass ──────────
+        # Parallel enricher workers can produce inter-frame drift (f_002
+        # says kid=frame_left, f_003 independently says kid=frame_center
+        # without a motivated move). smooth_scene_staging walks every
+        # scene in frame order and snaps any position that jumps more than
+        # one ladder step between consecutive frames BACK toward the
+        # previous frame — preserving the LLM's motion intent but bounding
+        # its magnitude. Motivated moves (action contains "crosses",
+        # posture=walking, delta_fields carries screen_position, etc.) are
+        # exempt so authored motion survives.
+        from graph.frame_enricher import smooth_scene_staging
+
+        smoothing_stats = smooth_scene_staging(graph)
+        if smoothing_stats["positions_corrected"]:
+            log(
+                f"Staging smoother corrected {smoothing_stats['positions_corrected']} "
+                f"screen_position(s) across {smoothing_stats['frames_inspected']} frame(s) "
+                f"(inter-worker drift)"
+            )
+        else:
+            log_ok(
+                f"Staging smoother inspected {smoothing_stats['frames_inspected']} "
+                f"frame(s); no drift corrections needed"
+            )
+
         store.save(graph)
         log_ok(
             f"Frame enrichment complete in {t2b.elapsed_str()}: "
@@ -3606,7 +3632,15 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                     if "error" not in r:
                         apply_frame_enrichment(graph_cv, r)
                         re_ok += 1
-                log(f"  Re-enrichment complete: {re_ok}/{len(re_results)} succeeded")
+                # Re-run the staging smoother on the corrected graph too —
+                # if the re-enrichment touched any frame, its neighbours may
+                # now be off by more than one ladder step and need nudging.
+                from graph.frame_enricher import smooth_scene_staging as _smooth_cv
+                cv_stats = _smooth_cv(graph_cv)
+                log(
+                    f"  Re-enrichment complete: {re_ok}/{len(re_results)} succeeded "
+                    f"(smoother corrected {cv_stats['positions_corrected']})"
+                )
                 _store_cv.save(graph_cv)
                 continue  # re-validate on next pass
 
