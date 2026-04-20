@@ -5603,6 +5603,25 @@ def main() -> None:
                             "reason": "existing_outputs_reusable",
                         },
                     )
+                    # Even though we didn't re-run the phase, the artifacts
+                    # that satisfy it ARE on disk — so the manifest must
+                    # reflect that. Previously we returned early here
+                    # without calling advance_phase(n, n+1), which left
+                    # `manifest.phases.phase_N.status` at "ready"/"pending".
+                    # The server's PipelineCatchup read that stale status
+                    # on every workspace GET, decided the phase "wasn't
+                    # complete yet", and re-queued the whole preproduction
+                    # build. That re-run would then hit this same skip
+                    # branch, fall through, not flip the status, and the
+                    # loop would continue forever (see 2026-04-20 12:34
+                    # logs: Skipped catch-up ... active_job_count=1 firing
+                    # once per second because the row kept flipping
+                    # running↔complete↔running without ever mutating the
+                    # manifest). Call advance_phase so the manifest is
+                    # authoritative about which phases are done.
+                    next_phase = n + 1
+                    if next_phase <= 6:
+                        advance_phase(n, next_phase, dry_run)
                     return None
                 log_warn(
                     f"Re-running phase {n} to heal incomplete artifacts: "
