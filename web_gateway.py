@@ -1964,6 +1964,52 @@ async def bridge_delete_project(project_id: str, request: Request) -> dict[str, 
     }
 
 
+@app.post("/bridge/projects/{project_id}/cancel-jobs")
+async def bridge_cancel_project_jobs(
+    project_id: str,
+    request: Request,
+) -> dict[str, Any]:
+    """Fallback cancel path when the per-project runtime sidecar is 5xx/502.
+
+    The primary Stop button posts to /runtime/{project_id}/api/projects/{project_id}/workers/cancel,
+    which routes through the live sidecar. If the sidecar is wedged (e.g. a
+    stuck ProjectBackend process, a Railway restart in progress, or an
+    earlier 502 that poisoned the proxy) that cancel click silently fails —
+    the Supabase job row stays in status=running forever, the Stop button
+    keeps showing, and the user has no out.
+
+    This endpoint lives on the web gateway itself (not on the runtime) so
+    it's reachable even when the sidecar is dead. It sets
+    cancel_requested=true + status=cancel_requested on every queued/running
+    row for the project the caller owns. The queue worker's poll loop picks
+    that up, kills the pipeline subprocess, and marks the row error.
+    """
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+
+    # Verify ownership via user_projects the same way bridge_delete_project
+    # does; a 404 here means the project isn't ours OR doesn't exist, in
+    # which case there's nothing to cancel.
+    await resolve_authorized_project_dir(owner_user_id, project_id)
+
+    cancellable_statuses = "in.(queued,running)"
+    rows = await supabase_rest_write(
+        "PATCH",
+        "screenwire_pipeline_jobs",
+        params={
+            "project_id": f"eq.{project_id}",
+            "status": cancellable_statuses,
+        },
+        body={
+            "status": "cancel_requested",
+            "cancel_requested": True,
+            "message": "Cancellation requested from bridge fallback",
+        },
+    )
+    cancelled_ids = [str(row.get("job_key") or row.get("id") or "") for row in rows]
+    return {"cancelled": cancelled_ids, "count": len(cancelled_ids)}
+
+
 @app.post("/bridge/projects/cleanup-orphans")
 async def bridge_cleanup_orphan_projects(request: Request) -> dict[str, Any]:
     """Super-admin-only sweep: delete database/storage rows whose project_id

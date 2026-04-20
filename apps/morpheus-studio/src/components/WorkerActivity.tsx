@@ -15,6 +15,7 @@ import { useMorpheusStore } from '../store';
 import { getWorkerDisplayState } from './workerActivityState';
 import type { WorkerStatus } from '../types';
 import API from '../services/api';
+import { desktopService } from '../services/desktop';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -69,16 +70,39 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
 
   const handleStop = async () => {
     setIsStopping(true);
+    // Two-tier cancel. The primary path goes through the per-project
+    // runtime sidecar (which tears down the live pipeline subprocess in
+    // addition to flagging the row). But that sidecar can be wedged —
+    // earlier 502s on /bridge/.../media/signed-url showed the runtime
+    // partially down while the web gateway was healthy. In that state the
+    // first call errors out, isStopping flips back to false, and the user
+    // thinks Stop did nothing. The bridge fallback hits the web gateway
+    // directly and sets cancel_requested=true on every active pipeline_job
+    // so the worker's poll loop can still end the run on its own.
+    const projectId = currentProject.id;
+    let primaryError: unknown = null;
     try {
-      await API.workers.cancelAll(currentProject.id);
+      await API.workers.cancelAll(projectId);
+    } catch (error) {
+      primaryError = error;
+      console.warn('Runtime cancel failed, falling back to bridge:', error);
+      try {
+        await desktopService.cancelProjectJobsViaBridge(projectId);
+      } catch (fallbackError) {
+        console.error('Bridge cancel fallback also failed:', fallbackError);
+        setIsStopping(false);
+        return;
+      }
+    }
+    try {
       const [snapshot, workerState] = await Promise.all([
-        API.workspace.get(currentProject.id),
-        API.workers.getStatus(currentProject.id).catch(() => []),
+        API.workspace.get(projectId),
+        API.workers.getStatus(projectId).catch(() => []),
       ]);
       hydrateWorkspace({ ...snapshot, workers: workerState });
       setWorkers(workerState);
     } catch (error) {
-      console.error('Failed to stop workers:', error);
+      console.warn('Workspace hydrate after cancel failed:', error, '(primary=', primaryError, ')');
     } finally {
       setIsStopping(false);
     }

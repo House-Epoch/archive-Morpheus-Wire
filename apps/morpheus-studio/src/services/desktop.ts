@@ -201,4 +201,16 @@ export const desktopService = {
       { method: 'DELETE' },
     )) as { deleted: string } & Record<string, unknown>;
   },
+
+  // Fallback cancel that talks to the web gateway directly (not the
+  // per-project runtime sidecar) so Stop still works when the sidecar is
+  // wedged or returning 5xx. Sets cancel_requested=true on every queued
+  // or running pipeline_jobs row for the project; the queue worker picks
+  // that up on its next poll tick.
+  async cancelProjectJobsViaBridge(projectId: string): Promise<{ cancelled: string[]; count: number }> {
+    return (await bridgeFetch<{ cancelled: string[]; count: number }>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/cancel-jobs`,
+      { method: 'POST' },
+    )) as { cancelled: string[]; count: number };
+  },
 };
