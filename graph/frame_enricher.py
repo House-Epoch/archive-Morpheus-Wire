@@ -222,10 +222,62 @@ step, the character MUST be flagged with a motivated-movement action
 Optional fields (include only if relevant):
 - `props_held`: list of prop_ids currently in hand
 - `props_interacted`: list of prop_ids touched/used this frame
+- `prop_relations`: MAP of prop_id -> relation verb. This is the
+  authoritative per-frame record of how THIS cast member interacts with
+  props in this frame. Use one value from the PropRelation vocabulary:
+  holding | grasping | carrying | lifting | placing | dropping |
+  reaching_for | touching | pointing_at | passing | receiving |
+  sitting_on | standing_on | stepping_on | kneeling_beside | leaning_on |
+  leaning_against | wearing | looking_at | examining | using | aiming_at |
+  behind | in_front_of | near | adjacent_to.
+  Example: `{"prop_needle": "holding", "prop_workbench": "leaning_on"}`.
+  Always fill this when the cast touches or meaningfully engages a prop.
+  You MUST also emit a matching entry in the frame-level `prop_states`
+  array for the same prop — the two are mirrors of one relation.
 - `clothing_state`: base | damaged | wet | changed | removed (only if changed from identity)
 - `hair_state`: disheveled | wet | tied_back (only if changed from identity)
 - `injury`: description (only if new or changed)
 - `eye_direction`: downward | at_other_character | distant
+
+## PROP STATE ENRICHMENT — per-prop blocking
+
+For every prop that is VISIBLE or INTERACTED WITH in this frame, emit
+one entry in `prop_states`. Props not in this frame: omit.
+
+Required fields per prop entry:
+- `prop_id`: matches a prop_id from `props_in_scene` input.
+- `screen_position`: 16:9 frame slot on the same ladder as cast —
+  frame_left | frame_left_third | frame_center | frame_right_third | frame_right.
+  If the prop is held by a cast, default to that cast's screen_position.
+  If the prop rests on a surface, place it where the surface is in frame.
+  Foreground/midground/background are NOT valid values for this field.
+- `frame_role`: active_held | active_focal | passive_present | transferred | introduced
+
+Optional fields:
+- `condition`: intact | damaged | broken | shattered | burning | bloodied |
+  wet | opened | empty — only if different from previous frame.
+- `condition_detail`: freeform string if condition needs clarification.
+- `spatial_position`: on_table | in_hand | on_ground | mounted_on_wall | in_lap | ...
+- `holder_cast_id`: cast_id of the character currently holding it (if any).
+- `visibility`: visible | partially_hidden | concealed | off_frame (default visible).
+- `size_hint`: small | medium | large — rough screen footprint.
+- `interacting_cast`: MAP of cast_id -> relation verb (same vocabulary as
+  `prop_relations` above). Emit EVERY cast member who is interacting with
+  this prop, not just the holder. Example:
+  `{"cast_001_lyra": "holding", "cast_002_kael": "looking_at"}`.
+  Must be the exact mirror of each cast's `prop_relations` entry that
+  references this prop_id — the prompt builder reads from either side.
+- `delta_fields`: list of field names that changed from previous frame.
+
+### Consistency rule — continuity of cast↔prop relations
+
+If the previous frame shows `cast_001_lyra` holding `prop_needle`, the
+default for this frame is ALSO `cast_001_lyra: "holding"` on the needle,
+unless the source_text explicitly describes her setting it down, passing
+it, dropping it, etc. Do NOT silently drop prop relations between
+frames — the image model uses the overlay-tagged character ref plus
+this verb to render the correct action, and a missing relation causes
+the prop to "float" or disappear.
 
 ## COMPOSITION
 
@@ -364,6 +416,21 @@ Return exactly this JSON structure (add only the fields you are populating):
       "frame_role": "<role>",
       "props_held": [],
       "props_interacted": [],
+      "prop_relations": {},
+      "delta_fields": []
+    }
+  ],
+  "prop_states": [
+    {
+      "prop_id": "<prop_id>",
+      "screen_position": "<frame_left|frame_left_third|frame_center|frame_right_third|frame_right>",
+      "frame_role": "<active_held|active_focal|passive_present|transferred|introduced>",
+      "holder_cast_id": "<cast_id or null>",
+      "spatial_position": "<on_table|in_hand|...>",
+      "visibility": "<visible|partially_hidden|concealed|off_frame>",
+      "size_hint": "<small|medium|large>",
+      "interacting_cast": {"<cast_id>": "<relation_verb>"},
+      "condition": "<intact|damaged|...>",
       "delta_fields": []
     }
   ]
@@ -507,6 +574,13 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                     "frame_role": _nullable_string_schema(),
                     "props_held": _STRING_LIST_SCHEMA,
                     "props_interacted": _STRING_LIST_SCHEMA,
+                    # prop_relations: MAP of prop_id -> PropRelation verb.
+                    # Authoritative per-frame record of how this cast
+                    # engages props. Mirror of PropFrameState.interacting_cast.
+                    "prop_relations": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                    },
                     "delta_fields": _STRING_LIST_SCHEMA,
                     "clothing_state": _nullable_string_schema(),
                     "hair_state": _nullable_string_schema(),
@@ -521,6 +595,35 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                     "emotion",
                     "posture",
                 ],
+            },
+        },
+        "prop_states": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "prop_id": {"type": "string"},
+                    # screen_position uses the same 5-step ladder as cast
+                    # states so the prompt assembler can describe prop
+                    # position in the same coordinate system.
+                    "screen_position": _nullable_string_schema(),
+                    "frame_role": _nullable_string_schema(),
+                    "condition": _nullable_string_schema(),
+                    "condition_detail": _nullable_string_schema(),
+                    "holder_cast_id": _nullable_string_schema(),
+                    "spatial_position": _nullable_string_schema(),
+                    "visibility": _nullable_string_schema(),
+                    "size_hint": _nullable_string_schema(),
+                    # interacting_cast: MAP of cast_id -> PropRelation verb.
+                    # Mirror of each CastFrameState.prop_relations[prop_id].
+                    "interacting_cast": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                    },
+                    "delta_fields": _STRING_LIST_SCHEMA,
+                },
+                "required": ["prop_id"],
             },
         },
     },
@@ -878,18 +981,46 @@ def build_frame_enricher_inputs(graph: NarrativeGraph) -> list[dict]:
         )
 
         # ── Props in scene ─────────────────────────────────────────────────
+        # Include each prop's previous-frame state so the enricher can
+        # propagate cast↔prop relations instead of reinventing them per
+        # frame. Without this, a needle "held" in f_010 silently stops
+        # being held in f_011 because the enricher has no memory of the
+        # relation — this is the consistency failure the user flagged.
         props_in_scene: list[dict] = []
         if scene:
             for prop_id in scene.props_present:
                 prop = graph.props.get(prop_id)
-                if prop:
-                    props_in_scene.append(
-                        {
-                            "prop_id": prop_id,
-                            "name": prop.name,
-                            "description": prop.description or "",
+                if not prop:
+                    continue
+                prev_prop_state_summary = None
+                if frame.previous_frame_id:
+                    prev_key = f"{prop_id}@{frame.previous_frame_id}"
+                    prev_ps = graph.prop_frame_states.get(prev_key)
+                    if prev_ps is not None:
+                        prev_prop_state_summary = {
+                            "screen_position": prev_ps.screen_position,
+                            "holder_cast_id": prev_ps.holder_cast_id,
+                            "spatial_position": prev_ps.spatial_position,
+                            "frame_role": (
+                                prev_ps.frame_role.value
+                                if prev_ps.frame_role
+                                and hasattr(prev_ps.frame_role, "value")
+                                else str(prev_ps.frame_role)
+                                if prev_ps.frame_role
+                                else None
+                            ),
+                            "interacting_cast": dict(prev_ps.interacting_cast or {}),
+                            "condition": prev_ps.condition,
+                            "visibility": prev_ps.visibility,
                         }
-                    )
+                props_in_scene.append(
+                    {
+                        "prop_id": prop_id,
+                        "name": prop.name,
+                        "description": prop.description or "",
+                        "previous_frame_state": prev_prop_state_summary,
+                    }
+                )
 
         # ── Dialogue ──────────────────────────────────────────────────────
         dialogue_text = None
@@ -1165,6 +1296,112 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
             state.props_interacted = cs_data["props_interacted"]
         if isinstance(cs_data.get("delta_fields"), list):
             state.delta_fields = cs_data["delta_fields"]
+
+        # prop_relations: map of prop_id -> PropRelation verb. Mirror
+        # of PropFrameState.interacting_cast[cast_id]. We accept the
+        # map as-is; the prop_states pass below fills in the reverse
+        # mapping so both sides stay consistent.
+        if isinstance(cs_data.get("prop_relations"), dict):
+            # Strip any non-string values defensively — the JSON schema
+            # pins values to string but the JSON decoder could surface
+            # something odd if the model emits numbers by mistake.
+            relations = {
+                str(k): str(v)
+                for k, v in cs_data["prop_relations"].items()
+                if k and v is not None
+            }
+            state.prop_relations = relations
+
+    # ── Prop states ─────────────────────────────────────────────────────────
+    # Import locally to avoid circular imports at module load — the
+    # schema module imports back into graph.api in some paths.
+    from .schema import PropFrameRole, PropFrameState
+
+    prop_states_data = result.get("prop_states", [])
+    for ps_data in prop_states_data:
+        if not isinstance(ps_data, dict):
+            continue
+        prop_id = ps_data.get("prop_id")
+        if not prop_id:
+            continue
+        key = f"{prop_id}@{frame_id}"
+        existing = graph.prop_frame_states.get(key)
+        if existing is None:
+            existing = PropFrameState(prop_id=prop_id, frame_id=frame_id)
+            graph.prop_frame_states[key] = existing
+
+        # Scalar fields
+        for field in (
+            "screen_position",
+            "condition",
+            "condition_detail",
+            "holder_cast_id",
+            "spatial_position",
+            "visibility",
+            "size_hint",
+        ):
+            val = _coerce_text_scalar(ps_data.get(field))
+            if val is not None:
+                setattr(existing, field, val)
+
+        # frame_role enum
+        frame_role = _coerce_enum_token(ps_data.get("frame_role"))
+        if frame_role:
+            try:
+                existing.frame_role = PropFrameRole(frame_role)
+            except ValueError:
+                logger.debug(
+                    "Frame %s / %s: unknown prop frame_role '%s'",
+                    frame_id, prop_id, frame_role,
+                )
+
+        # interacting_cast map — mirror of each cast's prop_relations
+        # entry for this prop_id.
+        interacting_raw = ps_data.get("interacting_cast")
+        if isinstance(interacting_raw, dict):
+            interacting = {
+                str(k): str(v)
+                for k, v in interacting_raw.items()
+                if k and v is not None
+            }
+            existing.interacting_cast = interacting
+            # Sync forward: ensure every cast listed here also has a
+            # matching prop_relations[prop_id] entry on its
+            # CastFrameState. The enricher SHOULD emit both sides but
+            # this guards against drift when the model skips one map.
+            for cast_id, relation in interacting.items():
+                cast_key = f"{cast_id}@{frame_id}"
+                cast_state = graph.cast_frame_states.get(cast_key)
+                if cast_state is None:
+                    continue
+                if cast_state.prop_relations.get(prop_id) != relation:
+                    cast_state.prop_relations[prop_id] = relation
+
+        if isinstance(ps_data.get("delta_fields"), list):
+            existing.delta_fields = ps_data["delta_fields"]
+
+    # ── Bidirectional mirror: every cast.prop_relations entry needs a
+    #    matching prop_frame_state.interacting_cast entry. The enricher
+    #    emits both sides but handle the case where it only filled
+    #    prop_relations — upsert a minimal PropFrameState so downstream
+    #    reads don't have to check two places.
+    for cs_data in cast_states_data:
+        if not isinstance(cs_data, dict):
+            continue
+        cast_id = cs_data.get("cast_id")
+        relations = cs_data.get("prop_relations") or {}
+        if not cast_id or not isinstance(relations, dict):
+            continue
+        for prop_id, relation in relations.items():
+            if not prop_id or not relation:
+                continue
+            key = f"{prop_id}@{frame_id}"
+            existing = graph.prop_frame_states.get(key)
+            if existing is None:
+                existing = PropFrameState(prop_id=prop_id, frame_id=frame_id)
+                graph.prop_frame_states[key] = existing
+            if existing.interacting_cast.get(cast_id) != relation:
+                existing.interacting_cast[cast_id] = str(relation)
 
 
 # ─── Staging Smoothing Pass ──────────────────────────────────────────────────
