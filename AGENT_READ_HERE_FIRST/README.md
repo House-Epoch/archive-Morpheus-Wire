@@ -10,6 +10,7 @@ After major code changes or architectural decisions, refresh the mandatory repo 
 1. **REMEMBER.md** — Architectural decisions, lessons learned, critical context
 2. **Build spec** — `build_specs/cc_first_deterministic_spec.md` (1072 lines, the active implementation spec)
 3. **PROJECT_STATUS/** — at repo root (`PROJECT_STATUS/ACTIVE_OBJECTS.md`) for current work items
+4. **OBSERVABILITY.md** — where to read live error logs, Team Console usage tables, Railway stdout, and `/data` volume JSONL (read before debugging a production incident)
 
 ## Active Pipeline (high level)
 
