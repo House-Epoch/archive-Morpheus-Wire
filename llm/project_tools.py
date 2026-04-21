@@ -7,14 +7,17 @@ import os
 import re
 import shlex
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 from graph.api import get_frame_context, query_graph
+from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 from graph.store import GraphStore
 from workspace_api import create_graph_node, delete_graph_node, get_graph_node, mark_project_file_change, patch_graph_node
+from video_prompt_projection import build_video_request_projection
 
 
 _TEXT_EXTENSIONS = {
@@ -102,6 +105,37 @@ def build_project_tools() -> list[dict[str, Any]]:
                     "frame_id": {"type": "string"},
                 },
                 "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_full_graph_snapshot",
+            "description": (
+                "Return the full narrative graph as JSON. Use sparingly because large projects can produce a very large payload."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "max_chars": {"type": "integer", "minimum": 1000},
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "query_graph_relations",
+            "description": (
+                "Traverse graph edges for a node id and return matching related nodes. "
+                "Use this when exact-match node queries are not enough."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "start_node": {"type": "string"},
+                    "edge_type": {"type": "string"},
+                    "direction": {"type": "string", "enum": ["out", "in", "both"]},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["start_node"],
             },
         },
         {
@@ -360,6 +394,39 @@ def build_project_tools() -> list[dict[str, Any]]:
                 "required": ["video_path", "output_path"],
             },
         },
+        {
+            "type": "function",
+            "name": "regenerate_frame_image",
+            "description": (
+                "Rebuild a frame image from the current graph-assembled prompt, persist the prompt JSON, "
+                "generate the image, and update graph + manifest asset pointers."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_video_clip",
+            "description": (
+                "Rebuild a frame video clip from the current graph-assembled video prompt, persist the prompt JSON, "
+                "generate the clip, and update graph + manifest asset pointers."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "duration": {"type": "integer", "minimum": 2, "maximum": 15},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["frame_id"],
+            },
+        },
     ]
 
 
@@ -432,6 +499,89 @@ def make_project_tool_executor(
     def _backend_base_url() -> str:
         port = os.environ.get("SW_PORT", "8000").strip() or "8000"
         return f"http://127.0.0.1:{port}"
+
+    def _load_graph_store() -> Any:
+        store = GraphStore(project_root)
+        if not store.exists():
+            raise FileNotFoundError("narrative graph not found")
+        return store.load()
+
+    def _project_relative(path: Path) -> str:
+        return path.resolve().relative_to(project_root).as_posix()
+
+    def _graph_registries(graph: Any) -> dict[str, Any]:
+        return {
+            "project": {"project": graph.project},
+            "world": {"world": graph.world},
+            "visual": {"visual": graph.visual},
+            "cast": graph.cast,
+            "location": graph.locations,
+            "prop": graph.props,
+            "scene": graph.scenes,
+            "frame": graph.frames,
+            "dialogue": graph.dialogue,
+            "cast_frame_state": graph.cast_frame_states,
+            "prop_frame_state": graph.prop_frame_states,
+            "location_frame_state": graph.location_frame_states,
+            "storyboard_grid": graph.storyboard_grids,
+        }
+
+    def _find_graph_node(graph: Any, node_id: str) -> tuple[str, dict[str, Any]] | None:
+        for node_type, registry in _graph_registries(graph).items():
+            if not isinstance(registry, dict):
+                continue
+            node = registry.get(node_id)
+            if node is None:
+                continue
+            if hasattr(node, "model_dump"):
+                return node_type, node.model_dump(mode="json")
+            if isinstance(node, dict):
+                return node_type, node
+        return None
+
+    def _save_prompt_json(path: Path, payload: dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, _project_relative(path), source="morpheus_prompt_refresh")
+
+    def _update_manifest_frame_asset(frame_id: str, field_name: str, rel_path: str) -> None:
+        manifest_path = project_root / "project_manifest.json"
+        if not manifest_path.exists():
+            return
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {}
+        if not isinstance(manifest, dict):
+            manifest = {}
+        frames = manifest.get("frames")
+        if not isinstance(frames, list):
+            frames = []
+            manifest["frames"] = frames
+        target_frame: dict[str, Any] | None = None
+        for item in frames:
+            if isinstance(item, dict) and str(item.get("frameId") or "").strip() == frame_id:
+                target_frame = item
+                break
+        if target_frame is None:
+            target_frame = {"frameId": frame_id}
+            frames.append(target_frame)
+        target_frame[field_name] = rel_path
+        manifest["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    def _persist_frame_asset(frame_id: str, *, image_rel: str | None = None, video_rel: str | None = None) -> None:
+        updates: dict[str, Any] = {}
+        if image_rel:
+            updates["composed_image_path"] = image_rel
+            _update_manifest_frame_asset(frame_id, "generatedImagePath", image_rel)
+            mark_project_file_change(project_root, image_rel, source="morpheus_regenerate_frame")
+        if video_rel:
+            updates["video_path"] = video_rel
+            _update_manifest_frame_asset(frame_id, "videoPath", video_rel)
+            mark_project_file_change(project_root, video_rel, source="morpheus_regenerate_video")
+        if updates:
+            patch_graph_node(project_root, "frame", frame_id, updates, modified_by="morpheus_apply_mode")
 
     def _list_directory(path: str = ".") -> str:
         target = _resolve_cwd(path)
@@ -563,12 +713,62 @@ def make_project_tool_executor(
         return json.dumps(results, ensure_ascii=False, indent=2)
 
     def _get_frame_context_tool(frame_id: str) -> str:
-        store = GraphStore(project_root)
-        if not store.exists():
-            raise FileNotFoundError("narrative graph not found")
-        graph = store.load()
+        graph = _load_graph_store()
         context = get_frame_context(graph, frame_id)
         return json.dumps(context, ensure_ascii=False, indent=2, default=str)
+
+    def _get_full_graph_snapshot(max_chars: int | None = None) -> str:
+        graph = _load_graph_store()
+        payload = json.dumps(graph.model_dump(mode="json"), ensure_ascii=False, indent=2)
+        limit = max_chars or 200000
+        if len(payload) > limit:
+            payload = payload[:limit] + "\n...TRUNCATED..."
+        return payload
+
+    def _query_graph_relations(
+        start_node: str,
+        edge_type: str | None = None,
+        direction: str = "out",
+        max_results: int | None = None,
+    ) -> str:
+        graph = _load_graph_store()
+        direction_normalized = str(direction or "out").strip().lower()
+        if direction_normalized not in {"out", "in", "both"}:
+            raise ValueError(f"unsupported relation direction: {direction}")
+
+        relations: list[dict[str, Any]] = []
+        for edge in graph.edges:
+            edge_payload = edge.model_dump(mode="json") if hasattr(edge, "model_dump") else dict(edge)
+            edge_kind = str(edge_payload.get("edge_type") or "").strip()
+            if edge_type and edge_kind != edge_type:
+                continue
+            if direction_normalized in {"out", "both"} and edge_payload.get("source_id") == start_node:
+                related_id = str(edge_payload.get("target_id") or "")
+                related = _find_graph_node(graph, related_id)
+                relations.append(
+                    {
+                        "direction": "out",
+                        "edge": edge_payload,
+                        "related_node_type": related[0] if related else None,
+                        "related_node_id": related_id,
+                        "related_node": related[1] if related else None,
+                    }
+                )
+            if direction_normalized in {"in", "both"} and edge_payload.get("target_id") == start_node:
+                related_id = str(edge_payload.get("source_id") or "")
+                related = _find_graph_node(graph, related_id)
+                relations.append(
+                    {
+                        "direction": "in",
+                        "edge": edge_payload,
+                        "related_node_type": related[0] if related else None,
+                        "related_node_id": related_id,
+                        "related_node": related[1] if related else None,
+                    }
+                )
+        if max_results:
+            relations = relations[: max(1, int(max_results))]
+        return json.dumps(relations, ensure_ascii=False, indent=2)
 
     def _grep_project_research(
         pattern: str,
@@ -704,6 +904,85 @@ def make_project_tool_executor(
         }
         return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
 
+    def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
+        graph = _load_graph_store()
+        prompt_payload = assemble_image_prompt(graph, frame_id, project_dir=project_root)
+        output_rel = str(prompt_payload.get("out_path") or f"frames/composed/{frame_id}_gen.png")
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "frames" / "prompts" / f"{frame_id}_image.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+        reference_images = [
+            str(_resolve_read_path(path_value))
+            for path_value in (prompt_payload.get("reference_images") or [])
+            if str(path_value or "").strip()
+        ]
+        storyboard_image = prompt_payload.get("storyboard_image")
+        resolved_storyboard = (
+            str(_resolve_read_path(str(storyboard_image)))
+            if str(storyboard_image or "").strip()
+            else None
+        )
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "landscape_16_9",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": reference_images,
+                    "storyboard_image": resolved_storyboard,
+                    "frame_id": frame_id,
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        _persist_frame_asset(frame_id, image_rel=rel_output)
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_video_clip(frame_id: str, duration: int | None = None, force: bool = False) -> str:
+        graph = _load_graph_store()
+        prompt_payload = assemble_video_prompt(graph, frame_id, project_dir=project_root)
+        if duration is not None:
+            prompt_payload["duration"] = max(2, min(15, int(duration)))
+        prompt_path = project_root / "video" / "prompts" / f"{frame_id}_video.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+        projected = build_video_request_projection(prompt_payload)
+        output_rel = f"video/clips/{frame_id}.mp4"
+        output_abs = _resolve_write_path(output_rel)
+        input_image_path = str(projected.get("input_image_path") or f"frames/composed/{frame_id}_gen.png")
+        resolved_input_image = str(_resolve_read_path(input_image_path))
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-video",
+                {
+                    "image_path": resolved_input_image,
+                    "prompt": projected.get("motion_prompt") or prompt_payload.get("prompt") or "",
+                    "dialogue_text": projected.get("dialogue_text") or "",
+                    "output_path": str(output_abs),
+                    "duration": int(projected.get("duration") or prompt_payload.get("duration") or 5),
+                    "frame_id": frame_id,
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        _persist_frame_asset(frame_id, video_rel=rel_output)
+        response["graph_video_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
     def _get_graph_node(node_type: str, node_id: str) -> str:
         node = get_graph_node(project_root, node_type, node_id)
         if node is None:
@@ -729,6 +1008,13 @@ def make_project_tool_executor(
             max_results=kwargs.get("max_results"),
         ),
         "get_frame_context": lambda **kwargs: _get_frame_context_tool(kwargs["frame_id"]),
+        "get_full_graph_snapshot": lambda **kwargs: _get_full_graph_snapshot(kwargs.get("max_chars")),
+        "query_graph_relations": lambda **kwargs: _query_graph_relations(
+            kwargs["start_node"],
+            edge_type=kwargs.get("edge_type"),
+            direction=kwargs.get("direction", "out"),
+            max_results=kwargs.get("max_results"),
+        ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
         "create_graph_node": lambda **kwargs: _create_graph_node(
             kwargs["node_type"],
@@ -799,6 +1085,15 @@ def make_project_tool_executor(
             kwargs["output_path"],
             prompt=kwargs.get("prompt", ""),
             duration=kwargs.get("duration", 5),
+        ),
+        "regenerate_frame_image": lambda **kwargs: _regenerate_frame_image(
+            kwargs["frame_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_video_clip": lambda **kwargs: _regenerate_video_clip(
+            kwargs["frame_id"],
+            duration=kwargs.get("duration"),
+            force=bool(kwargs.get("force", False)),
         ),
     }
 

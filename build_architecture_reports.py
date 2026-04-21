@@ -57,6 +57,23 @@ EXCLUDED_DIR_NAMES = {
 EXCLUDED_FILE_NAMES = {
     ".env",
 }
+EXCLUDED_RELATIVE_PREFIXES = (
+    "audio/",
+    "cast/composites/",
+    "dispatch/",
+    "frames/composed/",
+    "frames/prompts/",
+    "locations/primary/",
+    "logs/",
+    "projects/",
+    "props/generated/",
+    "reports/",
+    "storyboard/",
+    "video/assembled/",
+    "video/clips/",
+    "video/export/",
+    "video/prompts/",
+)
 CODE_FENCE_LANG_BY_SUFFIX = {
     ".md": "md",
     ".py": "python",
@@ -202,17 +219,23 @@ def collect_repo_files(root: Path, *, output_dir: Path) -> list[FileEntry]:
         )
         for file_name in sorted(file_names):
             path = current_path / file_name
-            if file_name in EXCLUDED_FILE_NAMES:
+            try:
+                relative_path = path.relative_to(root).as_posix()
+            except ValueError:
+                relative_path = path.as_posix()
+            if file_name in EXCLUDED_FILE_NAMES or file_name.startswith(".env."):
                 continue
             if is_within(path, output_dir):
                 continue
             if should_exclude_dir(path.parent, root=root, output_dir=output_dir):
                 continue
+            if any(relative_path.startswith(prefix) for prefix in EXCLUDED_RELATIVE_PREFIXES):
+                continue
             stat = path.stat()
             entries.append(
                 FileEntry(
                     path=path,
-                    relative_path=path.relative_to(root).as_posix(),
+                    relative_path=relative_path,
                     size_bytes=stat.st_size,
                     is_binary=looks_binary(path),
                 )
@@ -806,8 +829,8 @@ def render_compat_architectural_report(
         "## Scope",
         "",
         "- Includes the codebase and instruction folders such as `AGENT_READ_HERE_FIRST`.",
-        "- Excludes secrets and sensitive materials such as `.env` values.",
-        "- Excludes generated or non-representative artifacts such as `projects/`, `dist/`, `node_modules/`, `.codex-runtime/`, and generated `docs/Architecture/` outputs.",
+        "- Excludes secrets and sensitive materials such as `.env` and `.env.*` values.",
+        "- Excludes generated or non-representative runtime artifacts such as `projects/`, `logs/`, `dispatch/`, generated media under `frames/`, `video/`, `audio/`, and generated `docs/Architecture/` outputs.",
         "",
         "## Canonical Artifacts",
         "",
@@ -820,6 +843,7 @@ def render_compat_architectural_report(
         "## Notes",
         "",
         f"- This file is the mandatory stable entrypoint required by the repo instructions.",
+        "- Re-run the architecture report script after major code changes or architectural decisions so this entrypoint stays current.",
         f"- The full concatenated snapshot lives in the sharded `{SNAPSHOT_FILE_PREFIX}NNN.md` artifacts so very large repos stay readable and diffable.",
     ]
     return "\n".join(lines).rstrip() + "\n"

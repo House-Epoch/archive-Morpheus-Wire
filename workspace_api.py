@@ -3,13 +3,44 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
+
+
+_WORKSPACE_SNAPSHOT_TTL_SECONDS = 60.0
+_WORKSPACE_SNAPSHOT_CACHE: dict[str, tuple[float, tuple[tuple[str, int, int, int], ...], dict[str, Any]]] = {}
+_WORKSPACE_SNAPSHOT_KEY_FILES = (
+    "project_manifest.json",
+    "source_files/onboarding_config.json",
+    "creative_output/outline_skeleton.md",
+    "creative_output/creative_output.md",
+    "graph/narrative_graph.json",
+    "logs/ui_workspace_state.json",
+    "logs/ui_timeline_overrides.json",
+    "logs/ui_chat_history.json",
+    "logs/pipeline/ui_phase_report.json",
+    "reports/project_report.md",
+    "reports/video_prompt_projection.md",
+    "reports/project_cover_summary.md",
+    "reports/project_cover.png",
+    "reports/project_cover_meta.json",
+)
+_WORKSPACE_SNAPSHOT_KEY_DIRS = (
+    "cast/composites",
+    "locations/primary",
+    "props/generated",
+    "frames/composed",
+    "frames/prompts",
+    "video/clips",
+    "video/export",
+)
 
 
 def load_json(path: Path, fallback: Any) -> Any:
@@ -63,6 +94,7 @@ def save_graph(project_dir: Path, graph: dict[str, Any]) -> None:
     path = graph_path(project_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(graph, indent=2) + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
 
 
 def graph_collection_name(node_type: str) -> str:
@@ -518,6 +550,51 @@ def ui_phase_report_path(project_dir: Path) -> Path:
     return path
 
 
+def _workspace_snapshot_cache_key(project_dir: Path) -> str:
+    return str(project_dir.resolve())
+
+
+def invalidate_workspace_snapshot_cache(project_dir: Path) -> None:
+    _WORKSPACE_SNAPSHOT_CACHE.pop(_workspace_snapshot_cache_key(project_dir), None)
+
+
+def _path_signature(path: Path) -> tuple[int, int, int]:
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return (0, 0, 0)
+
+    if path.is_file():
+        return (1, stat.st_mtime_ns, stat.st_size)
+
+    latest_mtime = stat.st_mtime_ns
+    file_count = 0
+    total_size = 0
+    for current_root, _dir_names, file_names in os.walk(path):
+        for file_name in file_names:
+            child = Path(current_root) / file_name
+            try:
+                child_stat = child.stat()
+            except FileNotFoundError:
+                continue
+            file_count += 1
+            total_size += child_stat.st_size
+            if child_stat.st_mtime_ns > latest_mtime:
+                latest_mtime = child_stat.st_mtime_ns
+    return (file_count, latest_mtime, total_size)
+
+
+def _workspace_snapshot_signature(project_dir: Path) -> tuple[tuple[str, int, int, int], ...]:
+    parts: list[tuple[str, int, int, int]] = []
+    for rel_path in _WORKSPACE_SNAPSHOT_KEY_FILES:
+        exists_or_count, mtime_ns, size_or_total = _path_signature(project_dir / rel_path)
+        parts.append((rel_path, exists_or_count, mtime_ns, size_or_total))
+    for rel_path in _WORKSPACE_SNAPSHOT_KEY_DIRS:
+        file_count, mtime_ns, total_size = _path_signature(project_dir / rel_path)
+        parts.append((rel_path, file_count, mtime_ns, total_size))
+    return tuple(parts)
+
+
 def load_workspace_state(project_dir: Path) -> dict[str, Any]:
     data = load_json(
         workspace_state_path(project_dir),
@@ -546,6 +623,7 @@ def save_workspace_state(project_dir: Path, state: dict[str, Any]) -> None:
         "pipelineInvalidations": _normalize_pipeline_invalidations(state.get("pipelineInvalidations")),
     }
     workspace_state_path(project_dir).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
 
 
 def _normalize_pipeline_invalidations(value: Any) -> dict[str, dict[str, Any]]:
@@ -711,6 +789,7 @@ def mark_project_file_change(
     normalized = Path(rel_path).as_posix().lstrip("./")
     if not normalized:
         return None
+    invalidate_workspace_snapshot_cache(project_dir)
 
     if normalized.startswith("source_files/"):
         reason = "concept_source_updated"
@@ -805,6 +884,32 @@ def mark_project_file_change(
         )
         return {"startPhase": 5, "reason": reason}
 
+    if normalized.startswith("video/clips/"):
+        reason = "video_clip_updated"
+        mark_pipeline_invalidation(
+            project_dir,
+            6,
+            reason,
+            source=source,
+            subject_type="file",
+            subject_id=normalized,
+            clear_approvals=("videoApprovedAt",),
+        )
+        return {"startPhase": 6, "reason": reason}
+
+    if normalized.startswith("video/export/"):
+        reason = "video_export_updated"
+        mark_pipeline_invalidation(
+            project_dir,
+            6,
+            reason,
+            source=source,
+            subject_type="file",
+            subject_id=normalized,
+            clear_approvals=("videoApprovedAt",),
+        )
+        return {"startPhase": 6, "reason": reason}
+
     return None
 
 
@@ -868,6 +973,7 @@ def save_timeline_overrides(project_dir: Path, overrides: dict[str, Any], *, mar
         "dialogueOverrides": dict(overrides.get("dialogueOverrides") or {}),
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
     if mark_dirty:
         mark_pipeline_invalidation(
             project_dir,
@@ -1509,6 +1615,7 @@ def write_ui_phase_report(project_id: str, project_dir: Path) -> Path:
     report = build_ui_phase_report(project_id, project_dir)
     path = ui_phase_report_path(project_dir)
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
     return path
 
 
@@ -2364,7 +2471,7 @@ def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
     return history if isinstance(history, list) else []
 
 
-def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, Any]:
+def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     manifest = load_json(project_dir / "project_manifest.json", {})
     onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
     project = _build_project_summary(project_id, project_dir, manifest, onboarding)
@@ -2418,6 +2525,21 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
             "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
         },
     }
+
+
+def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, Any]:
+    cache_key = _workspace_snapshot_cache_key(project_dir)
+    signature = _workspace_snapshot_signature(project_dir)
+    cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached is not None:
+        cached_at, cached_signature, snapshot = cached
+        if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
+            return snapshot
+
+    snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
+    _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, signature, snapshot)
+    return snapshot
 
 
 def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:

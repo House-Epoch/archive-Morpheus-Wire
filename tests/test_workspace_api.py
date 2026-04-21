@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import workspace_api
 from graph.store import GraphStore
 from tests.live_smoke_graph import build_live_smoke_graph
 from workspace_api import (
@@ -107,6 +109,31 @@ def test_workspace_snapshot_exposes_ui_phase_report_link(tmp_path: Path) -> None
     assert snapshot["reports"]["greenlightReport"] == f"/api/projects/{project_id}/file/logs/pipeline/ui_phase_report.json"
     assert snapshot["reports"]["uiPhaseReport"] == f"/api/projects/{project_id}/file/logs/pipeline/ui_phase_report.json"
     assert str(snapshot["reports"]["projectCover"]).startswith(f"/api/projects/{project_id}/file/reports/project_cover.png?v=")
+
+
+def test_workspace_snapshot_reuses_cache_until_signature_changes(tmp_path: Path, monkeypatch) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    call_count = 0
+    real_builder = workspace_api._build_workspace_snapshot_uncached
+
+    def _counting_builder(project_id_arg: str, project_dir_arg: Path) -> dict:
+        nonlocal call_count
+        call_count += 1
+        return real_builder(project_id_arg, project_dir_arg)
+
+    monkeypatch.setattr(workspace_api, "_build_workspace_snapshot_uncached", _counting_builder)
+
+    build_workspace_snapshot(project_id, project_dir)
+    build_workspace_snapshot(project_id, project_dir)
+
+    assert call_count == 1
+
+    time.sleep(0.02)
+    _write(project_dir / "creative_output" / "creative_output.md", "# Creative Output\nUpdated beat\n")
+    refreshed = build_workspace_snapshot(project_id, project_dir)
+
+    assert call_count == 2
+    assert refreshed["scriptText"].endswith("Updated beat\n")
 
 
 def test_workspace_snapshot_reports_skeleton_review_after_initial_cc_completion(tmp_path: Path) -> None:

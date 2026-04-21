@@ -2394,6 +2394,26 @@ def quality_gate_phase_2(base: Path) -> list[str]:
 
         store = GraphStore(str(base))
         graph = store.load()
+        skeleton_path = base / "creative_output" / "outline_skeleton.md"
+        if skeleton_path.exists():
+            skeleton_text = skeleton_path.read_text(encoding="utf-8")
+            authored_dialogue_tags = len(re.findall(r"^///DLG:\s", skeleton_text, flags=re.MULTILINE))
+            if authored_dialogue_tags and authored_dialogue_tags != len(graph.dialogue):
+                issues.append(
+                    f"Dialogue tag mismatch: outline_skeleton.md contains {authored_dialogue_tags} ///DLG tag(s) "
+                    f"but graph.dialogue has {len(graph.dialogue)} node(s)"
+                )
+
+        primary_dialogue_frames = {
+            str(dialogue_node.primary_visual_frame or "").strip()
+            for dialogue_node in graph.dialogue.values()
+            if str(dialogue_node.primary_visual_frame or "").strip()
+        }
+        if len(graph.dialogue) > len(primary_dialogue_frames):
+            issues.append(
+                f"Dialogue coverage mismatch: {len(graph.dialogue)} dialogue node(s) but only "
+                f"{len(primary_dialogue_frames)} primary dialogue frame(s)"
+            )
 
         scene_cast_conflicts: list[str] = []
         manifest_cast_conflicts: list[str] = []
@@ -5502,6 +5522,23 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
             f"size={file_size // (1024*1024)}MB  "
             f"codec={codec_str}  res={res}"
         )
+
+        try:
+            from graph.cc_parser import adjust_dialogue_segments_from_real_durations
+            from graph.store import GraphStore
+
+            graph_store = GraphStore(str(base))
+            graph = graph_store.load()
+            adjusted_dialogue_lines = adjust_dialogue_segments_from_real_durations(base, graph)
+            if adjusted_dialogue_lines:
+                log_ok(
+                    "Dialogue timing refreshed from real clip durations -- "
+                    f"{adjusted_dialogue_lines} line(s) updated"
+                )
+            else:
+                log("Dialogue timing refresh skipped -- no multi-frame caption changes detected", DIM)
+        except Exception as exc:
+            log_warn(f"Dialogue timing refresh failed -- continuing: {exc}")
 
         # ------------------------------------------------------------------
         # Step 7 -- Manifest close (re-reads manifest fresh)

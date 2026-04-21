@@ -25,10 +25,13 @@ def test_collect_repo_files_excludes_docs_architecture_output_and_git(tmp_path: 
     _write(tmp_path / ".git" / "config", "ignored")
     _write(tmp_path / ".codex-runtime" / "log.txt", "ignored")
     _write(tmp_path / ".env", "SECRET=value")
+    _write(tmp_path / ".env.local", "OTHER_SECRET=value")
     _write(tmp_path / "dist" / "bundle.js", "ignored")
     _write(tmp_path / "docs" / "guide.md", "ignored")
     _write(tmp_path / "docs" / "Architecture" / "0_archived" / "stamp" / "old.md", "ignored")
     _write(tmp_path / "docs" / "Architecture" / "10_repo_snapshot.md", "generated")
+    _write(tmp_path / "video" / "clips" / "f_001.mp4", b"clip")
+    _write(tmp_path / "logs" / "runtime.log", "ignored")
     _write(tmp_path / "projects" / "demo.txt", "ignored")
     _write(tmp_path / "tests" / "projects" / "fixture.txt", "ignored")
     _write(tmp_path / "src" / "module.py", "print('ok')\n")
@@ -155,4 +158,5 @@ def test_build_reports_writes_stable_architectural_report_entrypoint(tmp_path: P
     assert "# Architectural Report" in content
     assert "AGENT_READ_HERE_FIRST" in content
     assert "10_repo_snapshot_part_001.md" in content
+    assert "Re-run the architecture report script after major code changes" in content
     assert result["compat_report_path"] == compat_report

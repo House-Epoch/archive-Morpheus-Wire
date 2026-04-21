@@ -19,6 +19,7 @@ graph TD
     graph_prompt_pair_validator["graph.prompt_pair_validator"]
     graph_reference_collector["graph.reference_collector"]
     graph_runtime_state["graph.runtime_state"]
+    graph_scene_mapper["graph.scene_mapper"]
     graph_schema["graph.schema"]
     graph_store["graph.store"]
     handlers["handlers"]
@@ -75,6 +76,7 @@ graph TD
     graph_api --> graph_schema
     graph_api --> graph_store
     graph_cc_parser --> graph_api
+    graph_cc_parser --> graph_runtime_state
     graph_cc_parser --> graph_schema
     graph_continuity_validator --> graph_api
     graph_continuity_validator --> graph_reference_collector
@@ -83,6 +85,8 @@ graph TD
     graph_dialogue_validator --> graph_api
     graph_dialogue_validator --> graph_store
     graph_dialogue_validator --> screenwire_contracts
+    graph_frame_enricher --> graph_api
+    graph_frame_enricher --> graph_continuity_validator
     graph_frame_enricher --> graph_schema
     graph_frame_enricher --> graph_store
     graph_frame_enricher --> llm_xai_client
@@ -116,6 +120,7 @@ graph TD
     graph_runtime_state --> graph_schema
     graph_runtime_state --> graph_store
     graph_runtime_state --> telemetry
+    graph_scene_mapper --> llm_xai_client
     graph_store --> graph_schema
     handlers --> handlers_base
     handlers --> handlers_cast_image
@@ -145,7 +150,9 @@ graph TD
     llm_agent_runner --> llm_project_tools
     llm_agent_runner --> llm_xai_client
     llm_project_tools --> graph_api
+    llm_project_tools --> graph_prompt_assembler
     llm_project_tools --> graph_store
+    llm_project_tools --> video_prompt_projection
     llm_project_tools --> workspace_api
     project_report --> video_prompt_projection
     run_pipeline --> graph_api
@@ -161,6 +168,7 @@ graph TD
     run_pipeline --> graph_prompt_pair_validator
     run_pipeline --> graph_reference_collector
     run_pipeline --> graph_runtime_state
+    run_pipeline --> graph_scene_mapper
     run_pipeline --> graph_schema
     run_pipeline --> graph_store
     run_pipeline --> image_tagger
@@ -173,6 +181,7 @@ graph TD
     server --> graph_api
     server --> graph_frame_enricher
     server --> graph_frame_prompt_refiner
+    server --> graph_prompt_assembler
     server --> graph_reference_collector
     server --> graph_runtime_state
     server --> graph_store
@@ -239,6 +248,7 @@ graph TD
     train_agent --> llm_xai_client
     web_gateway --> media_mirror
     web_gateway --> runtime_logging
+    web_gateway --> supabase_persistence
     web_gateway --> workspace_api
     workers_supabase_pipeline_worker --> runtime_logging
     workers_supabase_pipeline_worker --> supabase_persistence

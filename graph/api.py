@@ -18,9 +18,11 @@ down the graph.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from itertools import chain
 from typing import Any, Optional
 import re
+import weakref
 
 from .schema import (
     NarrativeGraph,
@@ -107,6 +109,7 @@ _GROUP_OF_RE = re.compile(
     + r")\b",
     re.IGNORECASE,
 )
+_GRAPH_INDEX_CACHE: dict[int, tuple[weakref.ReferenceType, tuple[int, int, int, int, int], dict[str, Any]]] = {}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -151,7 +154,7 @@ def query_graph(
 
     results = []
     for key, node in registry.items():
-        node_dict = node.model_dump() if hasattr(node, "model_dump") else node
+        node_dict = node.model_dump(mode="json") if hasattr(node, "model_dump") else node
         if filters:
             match = all(
                 node_dict.get(field) == value
@@ -164,6 +167,121 @@ def query_graph(
     return results
 
 
+def _graph_index_signature(graph: NarrativeGraph) -> tuple[int, int, int, int, int]:
+    return (
+        len(graph.frames),
+        len(graph.frame_order),
+        len(graph.cast_frame_states),
+        len(graph.prop_frame_states),
+        len(graph.dialogue),
+    )
+
+
+def _frame_span_ids_from_index(
+    graph: NarrativeGraph,
+    start_frame: str,
+    end_frame: str,
+    frame_order_index: dict[str, int],
+) -> list[str]:
+    if not start_frame:
+        return []
+    if start_frame == end_frame or not end_frame:
+        return [start_frame]
+    start_index = frame_order_index.get(start_frame)
+    end_index = frame_order_index.get(end_frame)
+    if start_index is None or end_index is None:
+        return [start_frame]
+    if end_index < start_index:
+        start_index, end_index = end_index, start_index
+    return list(graph.frame_order[start_index : end_index + 1])
+
+
+def _dialogue_frame_ids_for_index(
+    graph: NarrativeGraph,
+    dialogue_node: DialogueNode,
+    frame_order_index: dict[str, int],
+) -> list[str]:
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    for frame_id in _frame_span_ids_from_index(
+        graph,
+        dialogue_node.start_frame,
+        dialogue_node.end_frame,
+        frame_order_index,
+    ):
+        if frame_id and frame_id not in seen:
+            ordered.append(frame_id)
+            seen.add(frame_id)
+
+    segments = sorted(
+        dialogue_node.frame_segments or [],
+        key=lambda segment: getattr(segment, "order", 0),
+    )
+    for segment in segments:
+        frame_id = str(getattr(segment, "frame_id", "") or "").strip()
+        if frame_id and frame_id not in seen:
+            ordered.append(frame_id)
+            seen.add(frame_id)
+
+    primary_frame = str(dialogue_node.primary_visual_frame or "").strip()
+    if primary_frame and primary_frame not in seen:
+        ordered.append(primary_frame)
+
+    return ordered
+
+
+def _get_graph_indexes(graph: NarrativeGraph) -> dict[str, Any]:
+    cache_key = id(graph)
+    signature = _graph_index_signature(graph)
+    cached = _GRAPH_INDEX_CACHE.get(cache_key)
+    if cached is not None:
+        cached_ref, cached_signature, cached_indexes = cached
+        if cached_ref() is graph and cached_signature == signature:
+            return cached_indexes
+        _GRAPH_INDEX_CACHE.pop(cache_key, None)
+
+    if len(_GRAPH_INDEX_CACHE) > 32:
+        _GRAPH_INDEX_CACHE.clear()
+
+    cast_states_by_frame: dict[str, list[CastFrameState]] = defaultdict(list)
+    for state in graph.cast_frame_states.values():
+        cast_states_by_frame[str(state.frame_id)].append(state)
+    for states in cast_states_by_frame.values():
+        states.sort(key=lambda item: (str(item.cast_id), str(getattr(item, "frame_role", ""))))
+
+    prop_states_by_frame: dict[str, list[PropFrameState]] = defaultdict(list)
+    for state in graph.prop_frame_states.values():
+        prop_states_by_frame[str(state.frame_id)].append(state)
+    for states in prop_states_by_frame.values():
+        states.sort(key=lambda item: str(item.prop_id))
+
+    frame_order_index = {frame_id: index for index, frame_id in enumerate(graph.frame_order)}
+
+    dialogue_ids_by_frame: dict[str, list[str]] = defaultdict(list)
+    seen_dialogue_ids: set[str] = set()
+    ordered_dialogue_ids = [dialogue_id for dialogue_id in graph.dialogue_order if dialogue_id in graph.dialogue]
+    ordered_dialogue_ids.extend(
+        dialogue_id for dialogue_id in graph.dialogue.keys() if dialogue_id not in seen_dialogue_ids and dialogue_id not in graph.dialogue_order
+    )
+    for dialogue_id in ordered_dialogue_ids:
+        dialogue_node = graph.dialogue.get(dialogue_id)
+        if dialogue_node is None:
+            continue
+        for frame_id in _dialogue_frame_ids_for_index(graph, dialogue_node, frame_order_index):
+            if dialogue_id not in dialogue_ids_by_frame[frame_id]:
+                dialogue_ids_by_frame[frame_id].append(dialogue_id)
+
+    indexes = {
+        "cast_states_by_frame": cast_states_by_frame,
+        "prop_states_by_frame": prop_states_by_frame,
+        "frame_order_index": frame_order_index,
+        "dialogue_ids_by_frame": dialogue_ids_by_frame,
+    }
+    _GRAPH_INDEX_CACHE[cache_key] = (weakref.ref(graph), signature, indexes)
+    return indexes
+
+
 def get_frame_cast_state_models(
     graph: NarrativeGraph,
     frame_id: str,
@@ -171,11 +289,8 @@ def get_frame_cast_state_models(
     """Return cast states for a frame from the canonical flat registry."""
     if graph.frames.get(frame_id) is None:
         raise KeyError(f"Frame {frame_id} not found in graph")
-    suffix = f"@{frame_id}"
-    return [
-        state for key, state in graph.cast_frame_states.items()
-        if key.endswith(suffix)
-    ]
+    indexes = _get_graph_indexes(graph)
+    return list(indexes["cast_states_by_frame"].get(frame_id, []))
 
 
 def get_frame_prop_state_models(
@@ -185,11 +300,8 @@ def get_frame_prop_state_models(
     """Return prop states for a frame from the canonical flat registry."""
     if graph.frames.get(frame_id) is None:
         raise KeyError(f"Frame {frame_id} not found in graph")
-    suffix = f"@{frame_id}"
-    return [
-        state for key, state in graph.prop_frame_states.items()
-        if key.endswith(suffix)
-    ]
+    indexes = _get_graph_indexes(graph)
+    return list(indexes["prop_states_by_frame"].get(frame_id, []))
 
 
 def get_frame_location_state_model(
@@ -228,6 +340,7 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     frame = graph.frames.get(frame_id)
     if frame is None:
         raise KeyError(f"Frame {frame_id} not found in graph")
+    indexes = _get_graph_indexes(graph)
 
     # Scene
     scene = graph.scenes.get(frame.scene_id)
@@ -252,24 +365,41 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     # Dialogue for this frame — each frame gets its unique chunk of any
     # multi-frame dialogue.  No words are repeated across frames.
     dialogue_by_id: dict[str, dict] = {}
-    # 1. Direct dialogue_ids on the frame (Morpheus-assigned)
-    for did in (frame.dialogue_ids or []):
-        dnode = graph.dialogue.get(did)
-        if dnode:
-            dialogue_by_id[did] = dnode.model_dump()
-    # 2. Scan all dialogue whose temporal span covers this frame
-    for did, dnode in graph.dialogue.items():
-        if did not in dialogue_by_id:
-            if dnode.primary_visual_frame == frame_id or \
-               _frame_in_span(graph, frame_id, dnode.start_frame, dnode.end_frame):
-                dialogue_by_id[did] = dnode.model_dump()
+    dialogue_ids_for_frame: list[str] = []
+    seen_dialogue_ids: set[str] = set()
+    for dialogue_id in frame.dialogue_ids or []:
+        if dialogue_id and dialogue_id not in seen_dialogue_ids:
+            dialogue_ids_for_frame.append(dialogue_id)
+            seen_dialogue_ids.add(dialogue_id)
+    for dialogue_id in indexes["dialogue_ids_by_frame"].get(frame_id, []):
+        if dialogue_id and dialogue_id not in seen_dialogue_ids:
+            dialogue_ids_for_frame.append(dialogue_id)
+            seen_dialogue_ids.add(dialogue_id)
+    for dialogue_id in dialogue_ids_for_frame:
+        dialogue_node = graph.dialogue.get(dialogue_id)
+        if dialogue_node:
+            dialogue_by_id[dialogue_id] = dialogue_node.model_dump()
 
     # Split multi-frame dialogue so each frame gets a unique word chunk
     for did, ddict in dialogue_by_id.items():
+        frame_segments = ddict.get("frame_segments") or []
+        segment_text = next(
+            (
+                str(segment.get("text") or "").strip()
+                for segment in frame_segments
+                if str(segment.get("frame_id") or "").strip() == frame_id
+            ),
+            "",
+        )
+        if segment_text:
+            for text_key in ("raw_line", "line"):
+                if ddict.get(text_key):
+                    ddict[text_key] = segment_text
+            continue
         start_f = ddict.get("start_frame", "")
         end_f = ddict.get("end_frame", "")
         if start_f and end_f and start_f != end_f:
-            span_frames = _get_span_frame_ids(graph, start_f, end_f)
+            span_frames = _frame_span_ids_from_index(graph, start_f, end_f, indexes["frame_order_index"])
             if len(span_frames) > 1 and frame_id in span_frames:
                 frame_idx = span_frames.index(frame_id)
                 for text_key in ("raw_line", "line"):

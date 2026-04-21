@@ -2740,15 +2740,52 @@ async def _finalize_review_and_resume_phase4(job: dict[str, Any] | None = None) 
         clear_review_entity_changes(PROJECT_DIR)
 
 
+def _focus_target_context_summary(target: dict[str, Any]) -> str:
+    target_type = str(target.get("type") or "").strip().lower()
+    target_id = str(target.get("id") or "").strip()
+    if target_type not in {"frame", "storyboard"} or not target_id:
+        return ""
+    try:
+        context = build_frame_context(PROJECT_DIR, target_id)
+    except Exception:
+        context = None
+    if not context:
+        return ""
+
+    frame = context.get("frame") or {}
+    image_path = str(frame.get("composed_image_path") or f"frames/composed/{target_id}_gen.png")
+    video_path = str(frame.get("video_path") or f"video/clips/{target_id}.mp4")
+    scene_id = str(frame.get("scene_id") or "")
+    dialogue_ids = ", ".join(str(item) for item in frame.get("dialogue_ids") or [] if str(item).strip()) or "none"
+    action_summary = str(frame.get("action_summary") or frame.get("narrative_beat") or frame.get("source_text") or "").strip()
+    if len(action_summary) > 220:
+        action_summary = action_summary[:220].rstrip() + "..."
+    return (
+        f" Focused frame asset context for {target_id}: "
+        f"image_path={image_path}; video_path={video_path}; "
+        f"image_prompt=frames/prompts/{target_id}_image.json; "
+        f"video_prompt=video/prompts/{target_id}_video.json; "
+        f"scene_id={scene_id or 'unknown'}; dialogue_ids={dialogue_ids}; "
+        f"action_summary={action_summary or 'n/a'}."
+    )
+
+
 def _focus_summary(focus_target: dict[str, Any] | None, focus_targets: list[dict[str, Any]] | None = None) -> str:
     focus_targets = [item for item in (focus_targets or []) if isinstance(item, dict) and item.get("id")]
     if focus_targets:
         ordered = [f"{item.get('type')}::{item.get('id')} ({item.get('name')})" for item in focus_targets]
-        return " Current focus selection: " + "; ".join(ordered) + ". Prioritize these items together."
+        frame_context = ""
+        for item in focus_targets:
+            context_summary = _focus_target_context_summary(item)
+            if context_summary:
+                frame_context = context_summary
+                break
+        return " Current focus selection: " + "; ".join(ordered) + ". Prioritize these items together." + frame_context
     if focus_target:
         return (
             f" Current focus target: {focus_target.get('type')}::{focus_target.get('id')} "
             f"({focus_target.get('name')}). Prioritize that context."
+            f"{_focus_target_context_summary(focus_target)}"
         )
     return ""
 
@@ -2849,6 +2886,14 @@ def _run_morpheus_chat(
     system_prompt += (
         " Greenlight is the QA and diagnostics lane. Use Greenlight reports for health findings, "
         "but keep your own role focused on assisting the user's creative and operational intent."
+    )
+    system_prompt += (
+        " To modify the graph, always use create_graph_node, update_graph_node, delete_graph_node, "
+        "get_graph_node, query_graph_database, or query_graph_relations instead of inventing your own schema writes."
+        " To inspect a whole graph, use get_full_graph_snapshot only when targeted graph queries are insufficient."
+        " For frame image changes, prefer regenerate_frame_image or edit_image_with_nanobanana."
+        " For frame video changes, prefer regenerate_video_clip, generate_video_with_grok, or extend_video_with_grok."
+        " When a focused frame context is present, treat the provided image_path, video_path, and prompt JSON paths as the authoritative working paths."
     )
     system_prompt += _focus_summary(focus_target, focus_targets)
 

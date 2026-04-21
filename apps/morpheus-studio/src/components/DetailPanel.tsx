@@ -81,6 +81,16 @@ const ENTITY_PAGE_SIZES = {
 
 type EntityTabKey = keyof typeof ENTITY_PAGE_SIZES;
 
+interface VideoPlayerSlot {
+  src: string | null;
+  poster: string | null;
+}
+
+const EMPTY_VIDEO_PLAYER_SLOT: VideoPlayerSlot = {
+  src: null,
+  poster: null,
+};
+
 export function DetailPanel() {
   const { 
     activeTab, 
@@ -106,7 +116,7 @@ export function DetailPanel() {
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const videoPreviewRef = useRef<HTMLVideoElement>(null);
+  const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
   const [editorTitle, setEditorTitle] = useState('');
   const [editorDescription, setEditorDescription] = useState('');
@@ -128,6 +138,11 @@ export function DetailPanel() {
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
+  const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);
+  const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([
+    { ...EMPTY_VIDEO_PLAYER_SLOT },
+    { ...EMPTY_VIDEO_PLAYER_SLOT },
+  ]);
   const [sceneStartPositions, setSceneStartPositions] = useState('{}');
   const [sceneStartLooking, setSceneStartLooking] = useState('{}');
   const [sceneStartFacing, setSceneStartFacing] = useState('{}');
@@ -202,14 +217,25 @@ export function DetailPanel() {
     (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null) ??
     timelineFrames.find((frame) => frame.videoUrl) ??
     null;
-  const previewVideoUrl = reports.finalExport || previewVideoFrame?.videoUrl || null;
+  const useFinalExportForPreview = videoPlaybackMode === 'playthrough' && Boolean(reports.finalExport);
+  const previewVideoUrl = useFinalExportForPreview
+    ? reports.finalExport || null
+    : previewVideoFrame?.videoUrl || reports.finalExport || null;
   const previewPosterUrl = previewVideoFrame?.thumbnailUrl || previewVideoFrame?.imageUrl;
-  const previewVideoLabel = reports.finalExport ? 'Final Export' : previewVideoFrame ? 'Timeline Clip' : 'Video Preview';
-  const previewVideoTitle = reports.finalExport
+  const previewVideoLabel = useFinalExportForPreview
+    ? 'Final Export'
+    : previewVideoFrame
+      ? 'Timeline Clip'
+      : reports.finalExport
+        ? 'Final Export'
+        : 'Video Preview';
+  const previewVideoTitle = useFinalExportForPreview
     ? currentProject?.name || 'Final export'
     : previewVideoFrame
       ? `Frame ${previewVideoFrame.sequence}`
-      : 'Render output pending';
+      : reports.finalExport
+        ? currentProject?.name || 'Final export'
+        : 'Render output pending';
   const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
   const selectedFrameIds = new Set(
     selectedItems
@@ -227,6 +253,15 @@ export function DetailPanel() {
   const currentPlaybackQueueIndex = previewVideoFrame
     ? playbackQueue.findIndex((frame) => frame.id === previewVideoFrame.id)
     : -1;
+  const inactiveVideoSlot = activeVideoSlot === 0 ? 1 : 0;
+  const queuedPlaybackFrame =
+    !useFinalExportForPreview &&
+    currentPlaybackQueueIndex >= 0 &&
+    currentPlaybackQueueIndex < playbackQueue.length - 1
+      ? playbackQueue[currentPlaybackQueueIndex + 1]
+      : null;
+
+  const getVideoPlayer = (slot: 0 | 1) => videoPreviewRefs.current[slot];
 
   useEffect(() => {
     // First-paint warm-up: cover the visible tile in each tab so the user can
@@ -304,6 +339,59 @@ export function DetailPanel() {
   }, [previewVideoUrl]);
 
   useEffect(() => {
+    const currentSlot: VideoPlayerSlot = previewVideoUrl
+      ? {
+          src: previewVideoUrl,
+          poster: previewPosterUrl || null,
+        }
+      : { ...EMPTY_VIDEO_PLAYER_SLOT };
+    const queuedSlot: VideoPlayerSlot = queuedPlaybackFrame?.videoUrl
+      ? {
+          src: queuedPlaybackFrame.videoUrl,
+          poster: queuedPlaybackFrame.thumbnailUrl || queuedPlaybackFrame.imageUrl || null,
+        }
+      : { ...EMPTY_VIDEO_PLAYER_SLOT };
+
+    setVideoPlayerSlots((previous) => {
+      const nextSlots: [VideoPlayerSlot, VideoPlayerSlot] = [...previous] as [VideoPlayerSlot, VideoPlayerSlot];
+      const activeChanged =
+        previous[activeVideoSlot].src !== currentSlot.src ||
+        previous[activeVideoSlot].poster !== currentSlot.poster;
+      const inactiveChanged =
+        previous[inactiveVideoSlot].src !== queuedSlot.src ||
+        previous[inactiveVideoSlot].poster !== queuedSlot.poster;
+
+      if (!activeChanged && !inactiveChanged) {
+        return previous;
+      }
+
+      nextSlots[activeVideoSlot] = currentSlot;
+      nextSlots[inactiveVideoSlot] = queuedSlot;
+      return nextSlots;
+    });
+  }, [
+    activeVideoSlot,
+    inactiveVideoSlot,
+    previewPosterUrl,
+    previewVideoUrl,
+    queuedPlaybackFrame?.id,
+    queuedPlaybackFrame?.imageUrl,
+    queuedPlaybackFrame?.thumbnailUrl,
+    queuedPlaybackFrame?.videoUrl,
+  ]);
+
+  useEffect(() => {
+    const queuedPlayer = getVideoPlayer(inactiveVideoSlot);
+    const queuedSource = videoPlayerSlots[inactiveVideoSlot];
+    if (!queuedPlayer || !queuedSource.src) {
+      return;
+    }
+    queuedPlayer.pause();
+    queuedPlayer.currentTime = 0;
+    queuedPlayer.load();
+  }, [inactiveVideoSlot, videoPlayerSlots]);
+
+  useEffect(() => {
     if (videoPlaybackMode !== 'isolate' || isolatedPlayableFrames.length === 0) {
       return;
     }
@@ -313,13 +401,16 @@ export function DetailPanel() {
   }, [isolatedPlayableFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
 
   useEffect(() => {
-    if (!shouldAutoplayQueuedVideo || !previewVideoUrl) {
+    if (!shouldAutoplayQueuedVideo || !videoPlayerSlots[activeVideoSlot].src) {
       return;
     }
     const timeoutId = window.setTimeout(() => {
-      const player = videoPreviewRef.current;
+      const player = getVideoPlayer(activeVideoSlot);
       if (!player) {
         return;
+      }
+      if (player.readyState === 0) {
+        player.load();
       }
       if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
         player.currentTime = 0;
@@ -330,7 +421,7 @@ export function DetailPanel() {
       setShouldAutoplayQueuedVideo(false);
     }, 80);
     return () => window.clearTimeout(timeoutId);
-  }, [previewVideoUrl, shouldAutoplayQueuedVideo]);
+  }, [activeVideoSlot, shouldAutoplayQueuedVideo, videoPlayerSlots]);
 
   useEffect(() => {
     if (activeTab === 'cast') {
@@ -623,7 +714,7 @@ export function DetailPanel() {
   };
 
   const handlePlayVideoPreview = () => {
-    const player = videoPreviewRef.current;
+    const player = getVideoPlayer(activeVideoSlot);
     if (!player) {
       return;
     }
@@ -640,11 +731,13 @@ export function DetailPanel() {
 
   const handleVideoPreviewEnded = () => {
     setIsVideoPreviewPlaying(false);
-    if (currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {
+    if (useFinalExportForPreview || currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {
       return;
     }
     const nextFrame = playbackQueue[currentPlaybackQueueIndex + 1];
+    const nextSlot = activeVideoSlot === 0 ? 1 : 0;
     setSelectedFrameId(nextFrame.id);
+    setActiveVideoSlot(nextSlot);
     setShouldAutoplayQueuedVideo(true);
   };
 
@@ -1043,19 +1136,42 @@ export function DetailPanel() {
           <div className="video-panel-shell">
             <div className={`video-panel-stage ${previewVideoUrl ? 'has-video' : 'is-empty'}`.trim()}>
               {previewVideoUrl ? (
-                <video
-                  key={previewVideoUrl}
-                  ref={videoPreviewRef}
-                  className="video-panel-player"
-                  src={previewVideoUrl}
-                  poster={previewPosterUrl}
-                  preload="auto"
-                  controls
-                  playsInline
-                  onPlay={() => setIsVideoPreviewPlaying(true)}
-                  onPause={() => setIsVideoPreviewPlaying(false)}
-                  onEnded={handleVideoPreviewEnded}
-                />
+                <div className="video-panel-player-stack">
+                  {videoPlayerSlots.map((slot, slotIndex) => {
+                    const isActiveSlot = slotIndex === activeVideoSlot;
+                    return (
+                      <video
+                        key={`video-slot-${slotIndex}`}
+                        ref={(node) => {
+                          videoPreviewRefs.current[slotIndex] = node;
+                        }}
+                        className={`video-panel-player ${isActiveSlot ? 'is-active' : 'is-preloaded'}`.trim()}
+                        src={slot.src || undefined}
+                        poster={slot.poster || undefined}
+                        preload="auto"
+                        controls={isActiveSlot}
+                        playsInline
+                        aria-hidden={!isActiveSlot}
+                        tabIndex={isActiveSlot ? 0 : -1}
+                        onPlay={() => {
+                          if (isActiveSlot) {
+                            setIsVideoPreviewPlaying(true);
+                          }
+                        }}
+                        onPause={() => {
+                          if (isActiveSlot) {
+                            setIsVideoPreviewPlaying(false);
+                          }
+                        }}
+                        onEnded={() => {
+                          if (isActiveSlot) {
+                            handleVideoPreviewEnded();
+                          }
+                        }}
+                      />
+                    );
+                  })}
+                </div>
               ) : (
                 <div className="video-panel-empty-state">
                   <div className="video-panel-empty-icon">

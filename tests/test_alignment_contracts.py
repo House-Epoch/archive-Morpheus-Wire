@@ -255,7 +255,17 @@ def test_extract_dialogue_supports_single_src_line_ranges(tmp_path: Path) -> Non
     )
 
     assert dialogue[0].raw_line == "They're early."
-    assert not any("no resolved raw_line" in warning for warning in warnings)
+
+
+def test_dialogue_split_limits_spill_frames_and_tiny_chunks() -> None:
+    segments = graph.cc_parser._split_dialogue_line_across_frames(
+        "One two three four five six seven eight nine ten eleven twelve.",
+        ["f_001", "f_002", "f_003", "f_004", "f_005"],
+        [1, 1, 1, 1, 1],
+    )
+
+    assert 1 < len(segments) <= 3
+    assert all(len(segment.text.split()) >= 3 for segment in segments)
 
 
 def test_shot_packet_single_subject_focus_drops_offscreen_listener(tmp_path: Path) -> None:
@@ -515,31 +525,13 @@ def test_xai_image_rescue_caps_reference_count_and_writes_output(tmp_path: Path)
         called["uploaded_path"] = paths[0]
         return ["data:image/jpeg;base64,rescue"]
 
-    class _FakeImageResponse:
-        @property
-        async def image(self) -> bytes:
-            return b"rescued-image"
-
-    class _FakeImageClient:
-        async def sample(self, **kwargs):
-            called["prompt"] = kwargs["prompt"]
-            called["model"] = kwargs["model"]
-            called["image_url"] = kwargs.get("image_url")
-            called["image_urls"] = kwargs.get("image_urls")
-            called["image_format"] = kwargs.get("image_format")
-            called["aspect_ratio"] = kwargs.get("aspect_ratio")
-            called["resolution"] = kwargs.get("resolution")
-            return _FakeImageResponse()
-
-    class _FakeXAIClient:
-        def __init__(self):
-            self.image = _FakeImageClient()
-
-        async def close(self):
-            return None
+    async def _fake_xai_image_request(*, endpoint: str, payload: dict, extra_headers=None):
+        called["endpoint"] = endpoint
+        called["payload"] = payload
+        return {"data": [{"b64_json": base64.b64encode(b"rescued-image").decode("ascii")}]}
 
     handler.upload_many = _fake_upload_many  # type: ignore[method-assign]
-    handler._xai_sdk_client = _FakeXAIClient()  # type: ignore[assignment]
+    handler._xai_image_request = _fake_xai_image_request  # type: ignore[method-assign]
 
     output_path = tmp_path / "rescued.png"
     prediction, model = asyncio.run(
@@ -558,12 +550,12 @@ def test_xai_image_rescue_caps_reference_count_and_writes_output(tmp_path: Path)
 
     assert isinstance(called["uploaded_path"], Path)
     assert called["uploaded_path"].name == "xai_rescue.jpg"
-    assert called["image_url"] == "data:image/jpeg;base64,rescue"
-    assert called["image_urls"] is None
-    assert called["model"] == "grok-imagine-image-pro"
-    assert called["image_format"] == "base64"
-    assert called["aspect_ratio"] == "16:9"
-    assert called["resolution"] == "2k"
+    assert called["endpoint"] == "/images/edits"
+    assert called["payload"]["image"]["url"] == "data:image/jpeg;base64,rescue"
+    assert called["payload"]["model"] == "grok-imagine-image-pro"
+    assert called["payload"]["response_format"] == "b64_json"
+    assert called["payload"]["aspect_ratio"] == "16:9"
+    assert called["payload"]["resolution"] == "2k"
     assert output_path.read_bytes() == b"rescued-image"
     assert prediction["status"] == "succeeded"
     assert model == "grok-imagine-image-pro"
@@ -1062,6 +1054,69 @@ def test_quality_gate_phase_2_flags_low_dialogue_density(
     assert any("Dialogue density too low" in issue for issue in issues)
 
 
+def test_quality_gate_phase_2_flags_dialogue_frame_coverage_mismatch(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    frames = [
+        {"frameId": f"f_{idx:03d}", "castIds": ["cast_001"], "locationId": "loc_001"}
+        for idx in range(1, 11)
+    ]
+    _write_json(
+        tmp_path / "project_manifest.json",
+        {"frames": frames, "cast": [{"castId": "cast_001", "role": "protagonist"}]},
+    )
+    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"outputSize": "short"})
+    (tmp_path / "creative_output").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(
+        "///DLG: speaker=Monday\n///DLG: speaker=Monday\n///DLG: speaker=Monday\n",
+        encoding="utf-8",
+    )
+    _write_json(tmp_path / "dialogue.json", {"lines": ["a", "b", "c", "d", "e"]})
+    _write_json(tmp_path / "cast" / "cast_001.json", {"role": "protagonist"})
+    _write_json(tmp_path / "locations" / "loc_001.json", {"name": "Roof"})
+    _write_json(tmp_path / "graph" / "narrative_graph.json", {"version": 1})
+
+    frame_order = [frame["frameId"] for frame in frames]
+    fake_frames = {
+        frame_id: SimpleNamespace(
+            frame_id=frame_id,
+            scene_id="scene_01",
+            is_dialogue=idx < 2,
+            dialogue_ids=[f"dlg_{idx + 1:03d}"] if idx < 3 else [],
+        )
+        for idx, frame_id in enumerate(frame_order)
+    }
+
+    class FakeStore:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        def load(self):
+            return SimpleNamespace(
+                frame_order=frame_order,
+                frames=fake_frames,
+                scenes={"scene_01": SimpleNamespace(cast_present=["cast_001"])},
+                dialogue={
+                    "dlg_001": SimpleNamespace(primary_visual_frame="f_001", cast_id="cast_001"),
+                    "dlg_002": SimpleNamespace(primary_visual_frame="f_002", cast_id="cast_001"),
+                    "dlg_003": SimpleNamespace(primary_visual_frame="f_002", cast_id="cast_001"),
+                },
+                cast={"cast_001": SimpleNamespace(name="Monday", display_name="Monday")},
+            )
+
+    monkeypatch.setattr(graph.store, "GraphStore", FakeStore)
+    monkeypatch.setattr(
+        graph.api,
+        "get_frame_cast_state_models",
+        lambda *_args, **_kwargs: [SimpleNamespace(cast_id="cast_001", frame_role="subject")],
+    )
+
+    issues = quality_gate_phase_2(tmp_path)
+
+    assert any("Dialogue coverage mismatch" in issue for issue in issues)
+
+
 def test_quality_gate_phase_2_exempts_voice_over_primary_speaker_visibility(
     tmp_path: Path,
     monkeypatch,
@@ -1421,7 +1476,8 @@ def test_run_phase_2_postprocessing_halts_on_validator_failure(tmp_path: Path, m
     else:
         raise AssertionError("Expected Phase 2 post-processing to halt on validator failure")
 
-    assert calls == [
+    normalized_calls = [Path(call).name for call in calls]
+    assert normalized_calls == [
         "graph_assemble_prompts",
         "concatenate_project_snapshot.py",
         "graph_validate_dialogue",

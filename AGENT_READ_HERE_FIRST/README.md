@@ -2,6 +2,10 @@
 
 Priority 0 onboarding for agents working in the screenwire-pipeline.
 
+## Required Snapshot Refresh
+
+After major code changes or architectural decisions, refresh the mandatory repo snapshot entrypoint by running `docs\Architecture\run_architecture_reports.bat` on Windows or `bash docs/Architecture/run_architecture_reports.sh` on Linux/macOS. The generated stable entrypoint is `docs/Architectural_Report.md`.
+
 ## Read Order
 1. **REMEMBER.md** — Architectural decisions, lessons learned, critical context
 2. **Build spec** — `build_specs/cc_first_deterministic_spec.md` (1072 lines, the active implementation spec)

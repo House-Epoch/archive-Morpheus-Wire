@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import re
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -1113,6 +1114,57 @@ _DEFAULT_FRAME_DURATION_SEC = 4.0
 # upper bound (~12 words per ~4s frame = ~3 words/sec) rather than a
 # hard ceiling.
 _DIALOGUE_WORDS_PER_FRAME = 12
+_DIALOGUE_MAX_SPILL_FRAMES = 3
+_DIALOGUE_MIN_WORDS_PER_CHUNK = 3
+
+
+def _merge_dialogue_segments(
+    segments: list[DialogueFrameSegment],
+) -> list[DialogueFrameSegment]:
+    merged = [
+        {
+            "frame_id": segment.frame_id,
+            "text": str(segment.text or "").strip(),
+        }
+        for segment in segments
+        if str(segment.text or "").strip()
+    ]
+    if len(merged) <= 1:
+        return []
+
+    while len(merged) > _DIALOGUE_MAX_SPILL_FRAMES:
+        merge_index = max(0, len(merged) - 2)
+        merged[merge_index + 1]["text"] = (
+            f"{merged[merge_index]['text']} {merged[merge_index + 1]['text']}"
+        ).strip()
+        del merged[merge_index]
+
+    changed = True
+    while changed and len(merged) > 1:
+        changed = False
+        for index, segment in enumerate(list(merged)):
+            if len(segment["text"].split()) >= _DIALOGUE_MIN_WORDS_PER_CHUNK:
+                continue
+            if index < len(merged) - 1:
+                merged[index + 1]["text"] = (
+                    f"{segment['text']} {merged[index + 1]['text']}"
+                ).strip()
+                del merged[index]
+            else:
+                merged[index - 1]["text"] = (
+                    f"{merged[index - 1]['text']} {segment['text']}"
+                ).strip()
+                del merged[index]
+            changed = True
+            break
+
+    if len(merged) <= 1:
+        return []
+
+    return [
+        DialogueFrameSegment(frame_id=segment["frame_id"], text=segment["text"], order=index)
+        for index, segment in enumerate(merged)
+    ]
 
 
 def _split_dialogue_line_across_frames(
@@ -1220,7 +1272,7 @@ def _split_dialogue_line_across_frames(
         if is_last_frame or cursor >= n:
             break
 
-    return segments
+    return _merge_dialogue_segments(segments)
 
 
 def _estimate_dialogue_duration_sec(raw_line: str) -> float:
@@ -1236,6 +1288,94 @@ def _estimate_dialogue_duration_sec(raw_line: str) -> float:
     if not words:
         return 0.0
     return len(words) / _DIALOGUE_WORDS_PER_SECOND
+
+
+def adjust_dialogue_segments_from_real_durations(
+    project_dir: Path,
+    graph: NarrativeGraph,
+) -> int:
+    """Re-split multi-frame dialogue using actual rendered clip durations.
+
+    Runs after clip generation on the worker so caption chunks align to the
+    real exported clip lengths instead of the authored estimates.
+    """
+    from .runtime_state import save_graph_projection
+
+    updated = 0
+    project_path = Path(project_dir)
+    for dialogue_id, dialogue_node in graph.dialogue.items():
+        if not dialogue_node.frame_segments:
+            continue
+
+        segment_frame_ids = [
+            str(segment.frame_id or "").strip()
+            for segment in sorted(dialogue_node.frame_segments, key=lambda item: getattr(item, "order", 0))
+            if str(segment.frame_id or "").strip()
+        ]
+        if len(segment_frame_ids) <= 1:
+            continue
+
+        real_durations: list[float] = []
+        for frame_id in segment_frame_ids:
+            frame_node = graph.frames.get(frame_id)
+            if frame_node is None:
+                real_durations = []
+                break
+            clip_rel = str(frame_node.video_path or f"video/clips/{frame_id}.mp4").strip()
+            clip_path = Path(clip_rel)
+            if not clip_path.is_absolute():
+                clip_path = project_path / clip_path
+            if not clip_path.exists():
+                real_durations = []
+                break
+            probe = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "default=noprint_wrappers=1:nokey=1",
+                    str(clip_path),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            try:
+                real_duration = float((probe.stdout or "").strip())
+            except ValueError:
+                real_duration = 0.0
+            if real_duration <= 0:
+                real_durations = []
+                break
+            real_durations.append(real_duration)
+
+        if len(real_durations) != len(segment_frame_ids):
+            continue
+
+        new_segments = _split_dialogue_line_across_frames(
+            dialogue_node.raw_line,
+            segment_frame_ids,
+            real_durations,
+        )
+        existing_payload = [
+            segment.model_dump() if hasattr(segment, "model_dump") else dict(segment)
+            for segment in dialogue_node.frame_segments
+        ]
+        new_payload = [
+            segment.model_dump() if hasattr(segment, "model_dump") else dict(segment)
+            for segment in new_segments
+        ]
+        if new_payload and new_payload != existing_payload:
+            dialogue_node.frame_segments = new_segments
+            updated += 1
+            log.info("Adjusted dialogue frame segments from real clip durations for %s", dialogue_id)
+
+    if updated:
+        save_graph_projection(graph, project_path)
+    return updated
 
 
 def extract_dialogue(

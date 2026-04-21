@@ -20,7 +20,14 @@ from typing import Optional
 
 from pydantic import BaseModel
 
-from .schema import CastBible, CharacterSheet, NarrativeGraph, PoseState, ProjectNode
+from .schema import (
+    GRAPH_SCHEMA_VERSION,
+    CastBible,
+    CharacterSheet,
+    NarrativeGraph,
+    PoseState,
+    ProjectNode,
+)
 
 
 def _now_iso() -> str:
@@ -43,6 +50,17 @@ def _raw_model_data(value):
     if isinstance(value, (list, tuple, set)):
         return [_raw_model_data(item) for item in value]
     return value
+
+
+def migrate_graph_payload(raw: dict) -> dict:
+    """Normalize older graph payloads before schema validation."""
+    if not isinstance(raw, dict):
+        return raw
+    migrated = dict(raw)
+    version = int(migrated.get("schema_version") or 1)
+    if version < GRAPH_SCHEMA_VERSION:
+        migrated["schema_version"] = GRAPH_SCHEMA_VERSION
+    return migrated
 
 
 class GraphStore:
@@ -78,7 +96,7 @@ class GraphStore:
                 f"No master graph at {self.graph_path}. "
                 "Use initialize() to create one."
             )
-        raw = json.loads(self.graph_path.read_text(encoding="utf-8"))
+        raw = migrate_graph_payload(json.loads(self.graph_path.read_text(encoding="utf-8")))
         self._graph = NarrativeGraph.model_validate(raw)
         return self._graph
 

@@ -34,6 +34,9 @@ from typing import Any, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
+GRAPH_SCHEMA_VERSION = 3
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # ENUMS — Controlled vocabularies
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1278,6 +1281,8 @@ class GraphEdge(BaseModel):
 class NarrativeGraph(BaseModel):
     """The complete narrative graph for a project.
     Morpheus builds this incrementally. Downstream agents query it."""
+
+    schema_version: int = GRAPH_SCHEMA_VERSION
 
     # Root — onboarding details only
     project: ProjectNode

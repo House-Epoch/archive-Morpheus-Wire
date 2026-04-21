@@ -10,6 +10,8 @@ def test_build_project_tools_exposes_morpheus_media_and_research_tools() -> None
     names = {tool["name"] for tool in project_tools.build_project_tools()}
     assert "query_graph_database" in names
     assert "get_frame_context" in names
+    assert "get_full_graph_snapshot" in names
+    assert "query_graph_relations" in names
     assert "create_graph_node" in names
     assert "delete_graph_node" in names
     assert "grep_project_research" in names
@@ -17,6 +19,8 @@ def test_build_project_tools_exposes_morpheus_media_and_research_tools() -> None
     assert "edit_image_with_nanobanana" in names
     assert "generate_video_with_grok" in names
     assert "extend_video_with_grok" in names
+    assert "regenerate_frame_image" in names
+    assert "regenerate_video_clip" in names
 
 
 def test_tool_executor_supports_query_and_grep(tmp_path: Path, monkeypatch) -> None:
@@ -168,8 +172,86 @@ def test_tool_executor_media_routes_hit_internal_handlers(tmp_path: Path, monkey
         "/internal/generate-video",
         "/internal/extend-video",
     ]
-    assert calls[1][1]["input_path"].endswith("inputs/source.png")
-    assert calls[3][1]["video_path"].endswith("inputs/clip.mp4")
+    assert calls[1][1]["input_path"].replace("\\", "/").endswith("/inputs/source.png")
+    assert calls[3][1]["video_path"].replace("\\", "/").endswith("/inputs/clip.mp4")
+
+
+def test_tool_executor_supports_full_graph_snapshot_and_relations(tmp_path: Path, monkeypatch) -> None:
+    project_root = tmp_path / "project"
+    repo_root = tmp_path / "repo"
+    skills_dir = repo_root / "skills"
+    for path in (project_root, repo_root, skills_dir):
+        path.mkdir(parents=True, exist_ok=True)
+
+    class _Model:
+        def __init__(self, **payload):
+            self._payload = payload
+            for key, value in payload.items():
+                setattr(self, key, value)
+
+        def model_dump(self, **_kwargs):
+            return dict(self._payload)
+
+    class _FakeGraph:
+        def __init__(self) -> None:
+            self.project = _Model(project_id="demo")
+            self.world = _Model()
+            self.visual = _Model()
+            self.cast = {}
+            self.locations = {}
+            self.props = {}
+            self.scenes = {"scene_001": _Model(scene_id="scene_001", title="Intro")}
+            self.frames = {"f_001": _Model(frame_id="f_001", scene_id="scene_001")}
+            self.dialogue = {}
+            self.cast_frame_states = {}
+            self.prop_frame_states = {}
+            self.location_frame_states = {}
+            self.storyboard_grids = {}
+            self.edges = [
+                _Model(
+                    edge_id="scene_001__contains__f_001",
+                    source_id="scene_001",
+                    target_id="f_001",
+                    edge_type="contains",
+                )
+            ]
+
+        def model_dump(self, **_kwargs):
+            return {
+                "project": self.project.model_dump(),
+                "frames": {"f_001": self.frames["f_001"].model_dump()},
+                "edges": [edge.model_dump() for edge in self.edges],
+            }
+
+    class _FakeStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def exists(self):
+            return True
+
+        def load(self):
+            return _FakeGraph()
+
+    monkeypatch.setattr(project_tools, "GraphStore", _FakeStore)
+
+    execute = project_tools.make_project_tool_executor(
+        project_root=project_root,
+        repo_root=repo_root,
+        skills_dir=skills_dir,
+    )
+
+    snapshot = json.loads(execute("get_full_graph_snapshot", json.dumps({})))
+    relations = json.loads(
+        execute(
+            "query_graph_relations",
+            json.dumps({"start_node": "scene_001", "edge_type": "contains"}),
+        )
+    )
+
+    assert snapshot["frames"]["f_001"]["frame_id"] == "f_001"
+    assert relations[0]["related_node_type"] == "frame"
+    assert relations[0]["related_node_id"] == "f_001"
 
 
 def test_tool_executor_marks_pipeline_dirty_for_project_writes(tmp_path: Path) -> None:

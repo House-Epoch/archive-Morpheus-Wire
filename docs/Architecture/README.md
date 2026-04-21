@@ -43,3 +43,10 @@ What it does:
 - rebuilds the architecture summary
 - rebuilds the Python dependency report and Mermaid graph
 - rebuilds the repo snapshot index plus 25 MB max split parts
+
+Repo rule:
+
+- `docs/Architectural_Report.md` is the mandatory stable entrypoint for architecture context.
+- Re-run the architecture report launcher after major code changes or architectural decisions.
+- The snapshot includes code and instruction folders such as `AGENT_READ_HERE_FIRST/`.
+- The snapshot excludes `.env`, `.env.*`, secrets, generated media, runtime artifacts, and other non-representative outputs.

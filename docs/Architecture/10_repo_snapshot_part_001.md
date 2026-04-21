@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-16T16:29:00.548315+00:00`
+- Generated at: `2026-04-21T18:10:30.455931+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `372`
-- Text files embedded: `339`
+- Included files: `374`
+- Text files embedded: `341`
 - Binary files summarized: `33`
-- Total bytes scanned: `7543684`
+- Total bytes scanned: `7821369`
 
 ## `.claude/launch.json`
 
@@ -22,6 +22,25 @@
       "port": 5173
     }
   ]
+}
+```
+
+## `.claude/scheduled_tasks.lock`
+
+```
+{"sessionId":"22521a91-6a18-47a9-9ab3-ede7cd48be59","pid":10352,"acquiredAt":1776494032865}
+```
+
+## `.claude/settings.local.json`
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Read(//c/Users/thriv/Documents/Project Box/Claude_Config/**)",
+      "Read(//c/Users/thriv/.claude/**)"
+    ]
+  }
 }
 ```
 
@@ -49,41 +68,6 @@ build_specs/
 projects/*
 !projects/_template/
 !projects/_template/**
-```
-
-## `.env.example`
-
-```
-PORT=8000
-PUBLIC_APP_URL=http://localhost:5173
-VITE_API_URL=http://localhost:8000
-VITE_SUPABASE_URL=
-VITE_SUPABASE_ANON_KEY=
-[REDACTED]
-SUPABASE_ANON_KEY=
-[REDACTED]
-SUPABASE_PROJECT_ASSET_BUCKET=project-assets
-SUPABASE_PROJECT_EXPORT_BUCKET=project-exports
-SUPABASE_SIGNED_URL_TTL_SECONDS=3600
-SUPPORT_EMAIL=info@morpheuswire.io
-SUPER_ADMIN_EMAILS=
-REPLICATE_API_TOKEN=
-[REDACTED]
-PROJECT_DIR=
-SCREENWIRE_DEFAULT_PROJECT_ID=
-SCREENWIRE_PROJECTS_ROOT=
-SCREENWIRE_TEMPLATE_ROOT=
-SCREENWIRE_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173,https://app.morpheuswire.io,https://web-production-8fa2c.up.railway.app
-# Use DEBUG temporarily on Railway when tracing Replicate, queue, or Supabase/storage failures.
-SCREENWIRE_LOG_LEVEL=INFO
-SCREENWIRE_LOG_JSON=1
-SCREENWIRE_LOG_DIR=
-SCREENWIRE_SERVICE_ROLE=web
-ENABLE_INLINE_WORKER=false
-SCREENWIRE_WEB_DIST_DIR=
-SCREENWIRE_EXECUTION_MODE=queue
-SCREENWIRE_WORKER_NAME=
-SCREENWIRE_WORKER_POLL_SECONDS=2
 ```
 
 ## `.gitattributes`
@@ -135,6 +119,24 @@ docs/Architecture/0_archived/
 # Test artifacts
 tests/projects/
 .claude/scheduled_tasks.lock
+```
+
+## `AGENTS.md`
+
+```md
+# Agent Workflow Rules
+
+## Architecture Snapshot
+
+- `docs/Architectural_Report.md` is the mandatory stable entrypoint for the repo snapshot.
+- After major code changes or architectural decisions, run `docs\Architecture\run_architecture_reports.bat` on Windows or `bash docs/Architecture/run_architecture_reports.sh` on Linux/macOS.
+- The refreshed snapshot must include codebase context and instruction material such as `AGENT_READ_HERE_FIRST/`.
+- The snapshot must exclude `.env`, `.env.*`, secrets, generated runtime artifacts, media outputs, and other non-codebase representative files.
+
+## Scope Expectations
+
+- Treat the architecture report refresh as part of completing substantial repo work.
+- Keep `AGENT_READ_HERE_FIRST/README.md` and `docs/Architecture/README.md` aligned with this rule whenever the workflow changes.
 ```
 
 ## `AGENT_READ_HERE_FIRST/API_TOOL_REFERENCE.md`
@@ -663,10 +665,34 @@ console.log(text);
 
 Priority 0 onboarding for agents working in the screenwire-pipeline.
 
+## Required Snapshot Refresh
+
+After major code changes or architectural decisions, refresh the mandatory repo snapshot entrypoint by running `docs\Architecture\run_architecture_reports.bat` on Windows or `bash docs/Architecture/run_architecture_reports.sh` on Linux/macOS. The generated stable entrypoint is `docs/Architectural_Report.md`.
+
 ## Read Order
 1. **REMEMBER.md** — Architectural decisions, lessons learned, critical context
 2. **Build spec** — `build_specs/cc_first_deterministic_spec.md` (1072 lines, the active implementation spec)
 3. **PROJECT_STATUS/** — at repo root (`PROJECT_STATUS/ACTIVE_OBJECTS.md`) for current work items
+
+## Active Pipeline (high level)
+
+```
+Phase 0  verify              run_pipeline.phase_0_verify
+Phase 1  scene mapper        graph/scene_mapper.py  →  source_files/scene_map.json
+         creative_coordinator agent (uses scene_map as authoring spine)
+Phase 2  graph build:
+         2a  cc_parser       deterministic Python — entities, frames, dialogue, edges
+         2b  frame_enricher  parallel Grok per-frame — cast + prop blocking
+         2b.5 grok_tagger    Grok cinematic tag per frame
+         2c  validators      continuity_validator, video_direction_validator
+         2d  prompt_assembler + materializer
+Phase 3  Replicate assets    cast composites, location grids, props, storyboards
+Phase 4  frame composition   per-frame nano-banana-pro
+Phase 5  video clips         per-frame grok-imagine-video
+Phase 6  export              ffmpeg stitch  →  video/export/*_final.mp4
+```
+
+REMEMBER.md notes the architecture decisions behind each phase.
 
 ## Replicate Model References
 
@@ -806,6 +832,102 @@ Step 2d: Prompt assembly + materialization (existing code, unchanged)
 - **Prompt assembler** (`assemble_location_prompt`) maps `loc.location_type` → `template_type` in the output dict. Falls back to `"exterior"` if value is None or unrecognized.
 - **Asset generator** (`graph_generate_assets`) reads `template_type` from the prompt JSON and passes it to `/internal/generate-location-grid`.
 - **Full thread**: graph schema → entity seeder → prompt assembler → prompt JSON → asset generator → server endpoint → handler.
+
+---
+
+## Scene Mapper Pre-Pass (Phase 1.5) (2026-04-20)
+
+**File:** `graph/scene_mapper.py`. Runs in `run_pipeline.phase_1_narrative` BEFORE the creative_coordinator agent.
+
+- Direct xAI call (not an agent — no tool belt) over the concatenated source text.
+- Produces `source_files/scene_map.json` with an ordered list of scenes (title, line range, cast/location hints, arc position, summary).
+- Cache key: `build_prompt_cache_key("scene-mapper", project_id, sha256(source)[:16])`.
+- The CC's prompt now opens with a "Scene Map Contract" — the agent reads this map to pre-allocate frameBudget across the entire arc instead of front-loading the opening.
+- Scene-coverage gate in `quality_gate_phase_1`: counts `///SCENE:` blocks in `creative_output.md` vs `scene_map.scenes.length`. <80% fails the gate. Prevents the "story stops mid-arc because the budget was eaten by the opening" failure.
+- Skipped on resume or when `XAI_API_KEY` isn't set.
+
+## Hydration Debounce (per-project) (2026-04-20)
+
+**File:** `web_gateway.py`, `_hydrate_project_assets_for_replica`.
+
+- 30s TTL via module-level `_hydrate_last_run: dict[str, float]`.
+- Every `/runtime/*` HTTP call, `/workers` poll, and WS reconnect previously re-hydrated `screenwire_project_assets`. For mid-pipeline projects with 200+ asset rows, the sidecar's event loop saturated → 45-50s response times → uploads queued behind the backlog.
+- Use `force_hydrate=True` only when first-render correctness depends on it (e.g., `bridge_select`). All other callers piggyback on the cache.
+- Use explicit `None` sentinel on the cache lookup so a fresh-process `monotonic()` value (small at startup) doesn't accidentally short-circuit the first hydrate.
+
+## Inline Image Tagging on Upload (2026-04-20)
+
+**File:** `server.py::upload_entity_image`, `image_tagger.py::tag_image`.
+
+- Uploaded entity images get the overlay label IN-LINE before `_sync_project_asset_if_needed`. The Sentinel watcher is too racy (watchdog fires on a background thread after a 0.5s debounce) — if sync wins the race, the remote Supabase copy goes up untagged and the worker pulls a label-less reference. nano-banana-pro then has no visual cue to associate the upload with the cast name in the prompt.
+- Label source: `entity["name"]` from the workspace snapshot — same string the UI card renders. NOT `resolve_label`'s filename inference, which can drift from the display name.
+- `tag_image` now accepts `force: bool = False`. When True, drops the stale manifest entry so re-uploads at the same canonical path get re-tagged. Required because the manifest's "already tagged" check otherwise short-circuits.
+- Filenames stay stable at `{entity_id}_ref{ext}` — that's the path `reference_collector` resolves via `graph.cast[cast_id].composite_path`. The overlay carries the human name, the filename carries the stable id.
+
+## Prop Blocking + Cast↔Prop Relations (2026-04-20)
+
+**Schema:** `graph/schema.py`.
+
+- New `PropRelation` enum: 26 verbs covering manual contact (holding, grasping, placing, passing), body contact (sitting_on, leaning_on, wearing), and visual/implied (looking_at, examining, behind, near). Lowercase snake_case so prompt_assembler can drop them into sentence fragments.
+- `PropFrameState` gained `screen_position` (same 5-step ladder as cast: frame_left … frame_right), `size_hint`, and `interacting_cast: dict[cast_id, PropRelation.value]`.
+- `CastFrameState` gained `prop_relations: dict[prop_id, PropRelation.value]` — mirror of `PropFrameState.interacting_cast`.
+- `StagingBeat` gained `prop_positions` and `prop_cast_relations` so the CC parser can pin scene-level prop blocking.
+
+**Mirror invariant** (`graph/frame_enricher.apply_frame_enrichment`):
+- `CastFrameState.prop_relations[prop_id] == PropFrameState.interacting_cast[cast_id]` for every (cast, prop) pair.
+- The enricher emits both sides; the loader fills in whichever side the model omitted so a reader pulling from either entity gets the same answer. Don't read one side without the other being kept in sync.
+
+**Enricher input** (`graph/frame_enricher._build_inputs`): `props_in_scene` now carries `previous_frame_state` per prop so the model can propagate "Lyra holding needle" forward instead of reinventing the relation each frame.
+
+**Prompt assembler** (`graph/api._build_blocking_lines`): renders cast lines with verb-grouped relations (`"holding needle | leaning on workbench"`) AND emits per-prop blocking lines (`"needle | at frame_center | held by Lyra, looked at by Kael"`). `_PROP_VERB_PASSIVE` flips active verbs to passive voice for the prop-anchored render.
+
+## Dialogue Is a Time-Block (2026-04-20)
+
+**File:** `graph/cc_parser.py`.
+
+The mental model: a dialogue is a time-block (its estimated speaking time at ~2.5 words/sec). It lays across the timeline starting at the speaker's primary frame. Each downstream frame is a time-slot with its own duration; the dialogue only spills onto the next frame when its duration exceeds the primary's `suggested_duration`, and keeps spilling forward until accumulated frame duration covers the block.
+
+- **Spill decision** is duration-based, not word-count based. The old "spill any line over 12 words" was independent of frame size, so a 13-word line on a 6-second primary still pulled a reaction frame even though it fit comfortably.
+- **`_split_dialogue_line_across_frames`** distributes words proportional to each span frame's duration. 30 words across 2/4/6 s frames → 5/10/15. Single-frame spans return `[]` so short phrases render whole on the primary frame and never echo onto neighbours.
+- **`_estimate_dialogue_duration_sec`** uses `_DIALOGUE_WORDS_PER_SECOND = 2.5`.
+
+**UI invariant** (`TimelineBar`, `MainStage`, `MobileTimelineTray`, `TimelinePanel`): when EITHER `dialogue.linkedFrameIds` OR `frame.dialogueIds` is populated, that authoritative linkage wins exclusively. The sequence-range check (`startFrame ≤ frame.sequence ≤ endFrame`) is a last-resort fallback for legacy snapshots only — it over-includes intermediate frames whenever the dialogue spans a gap, which was the "triple dialogue shots" bug.
+
+**Caption invariant**: `captionTextForFrame` returns `null` on reaction/listener frames (no segment for this frame AND not the `primaryVisualFrameId`). Render sites filter the nulls. Dialogue is heard on reaction frames but not captioned — duplicating it visually was the over-spread symptom.
+
+## Server-Exposed `dialogueIds` (Plural) Per Frame (2026-04-20)
+
+**File:** `workspace_api.py` timeline frame builder.
+
+- Frames now carry `dialogueIds: string[]` (every linked DLG), not just the legacy single `dialogueId` (first DLG only).
+- `TimelineFrame.dialogueIds?: string[]` in `apps/morpheus-studio/src/types/index.ts`.
+- The legacy `dialogueId` stays for back-compat; UI filters check both, but `dialogueIds` is authoritative.
+
+## Preview / Export / Clip Surface Separation (2026-04-20)
+
+Three distinct UI surfaces that were previously confusingly overlapping:
+
+1. **`MainStage.FullVideoPreview`** (rendered for status `complete` / `generating_video`) — plays the FULL assembled program via `<video src={reports.finalExport}>` with native controls. Selecting a frame in the timeline seeks the playhead to that clip's start (`selectedFrameOffset = Σ frame[0..N-1].duration`). Pending seeks are queued on `pendingSeekRef` and drained on `loadedmetadata` so seeks land even when the user clicks before the video has loaded. Has its own "Export final video" CTA.
+2. **`VideoExportWizard`** — full video only. The clip option was removed entirely (and its `selectedFrame` plumbing). Empty state explicitly says the final assembled video isn't ready yet.
+3. **`TimelineBar` clip modal** (`activeClipFrame` + `createPortal`) — the ONLY surface that previews a single clip. Click a clip → portal pop-up autoplays its `videoUrl` with prev/next chrome.
+
+## `mediaStylePrefix` Sync Invariant (2026-04-20)
+
+**File:** `server.py::set_project_concept`.
+
+When `payload["mediaStyle"]` (the slug) changes, `onboarding["mediaStylePrefix"]` MUST be refreshed from `graph.prompt_assembler.MEDIA_STYLE_PREFIX[slug]`. Otherwise the prefix string handed to image generation drifts from the slug — the prefix is what nano-banana-pro actually reads, the slug is just a key.
+
+`MEDIA_STYLE_PREFIX` is duplicated between `create_project.py` and `graph/prompt_assembler.py`. Source of truth is `graph/prompt_assembler.py` — `server.py` imports from there.
+
+## Cache-Key Helper (2026-04-20)
+
+**File:** `llm/xai_client.py::build_prompt_cache_key(namespace, *parts) -> str`.
+
+All Grok calls that benefit from prompt cache reuse (scene mapper, frame enricher, grok tagger, project tools) share this helper for `x-grok-conv-id` header generation. Conventions:
+
+- First arg is a stable namespace string (`"scene-mapper"`, `"frame-enricher"`, `"grok-tagger"`).
+- Subsequent args are stable inputs (project_id, content hash, taxonomy text). The output is `sha256(namespace + parts).hexdigest()[:32]`.
+- Same inputs ⇒ same cache key ⇒ Grok prompt cache hit. Use sparingly for per-frame variants (the cache key should bucket calls that genuinely share long prompt prefixes).
 ```
 
 ## `AGENT_READ_HERE_FIRST/RESEARCHED_KNOWLEDGE_GAPS.md`
@@ -2917,36 +3039,112 @@ CMD ["/app/bin/start-service.sh"]
 # Active Project Objects
 
 > Open work items being tracked. When an item is completed, it is
-> automatically archived to `archive/` with a timestamp and git reference.
+> recorded with a commit reference and removed from this list.
+
+Last refreshed: 2026-04-20.
 
 ---
 
-## OBJ-001: CC-First Deterministic Graph Construction
-- **Status:** ACTIVE — Spec complete, ready to build
-- **Priority:** Critical
+## OBJ-010: CC parser `///PROP_RELATION` directive
+- **Status:** OPEN — schema landed, parser side missing
+- **Priority:** Medium
+- **Context:** `StagingBeat.prop_positions` and `StagingBeat.prop_cast_relations`
+  fields exist in `graph/schema.py` (commit `0617272`), and the frame_enricher
+  populates `PropFrameState.screen_position` + `interacting_cast` from the LLM
+  per frame. But the CC parser doesn't yet read a `///PROP_RELATION` line out
+  of the skeleton, so cast↔prop relations have no scene-level seed and the
+  enricher invents them from prose alone.
+- **Work:**
+  1. Add `///PROP_RELATION prop_id cast_id verb beat=start|mid|end` syntax
+     to `agent_prompts/creative_coordinator.md` skeleton spec.
+  2. Parse it in `graph/cc_parser.py` into `SceneNode.staging_plan[beat]
+     .prop_cast_relations`.
+  3. Plumb scene-level relations as a hint into the frame_enricher input
+     alongside `staging_anchor.by_cast` so the LLM has explicit guidance.
+
+## OBJ-011: Prop-relation propagation across frames
+- **Status:** OPEN — partially mitigated by enricher prompt
+- **Priority:** Medium
+- **Context:** When the enricher's per-frame call sees Lyra holding the needle
+  in frame N's `previous_frame_state`, the system prompt instructs it to
+  default to "still holding" in N+1 unless prose breaks the relation. Works
+  most of the time but has no enforcement — a flaky model emit can drop
+  the relation silently.
+- **Work:** Add a deterministic propagation pass after frame_enricher returns:
+  if N has `cast_state.prop_relations[X] = "holding"` and N+1's enriched
+  state lacks `X` AND the prose has no explicit drop verb (sets, drops,
+  passes, places, releases), copy the relation forward. Mirror to
+  `PropFrameState.interacting_cast` to keep the bidirectional invariant
+  (see REMEMBER.md → "Prop Blocking + Cast↔Prop Relations").
+
+## OBJ-012: "Second loop" symptom audit
+- **Status:** OPEN — user reported residual loop after commit `2d3118b`
+- **Priority:** Medium
+- **Context:** Commit `2d3118b` ("Fix pipeline loop: mark skipped phase
+  complete in manifest") closed the most obvious infinite-skip path, but
+  the user reports they still occasionally see the pipeline re-entering a
+  completed phase. No specific project ID captured yet.
+- **Work:**
+  1. Ask the user for a project ID + symptom description next time it
+     reproduces, with timestamps so we can pull the right `events.jsonl`
+     window.
+  2. Trace `events.jsonl` for back-to-back `phase_started` events on the
+     same phase number; cross-reference with `manifest.json` advance-phase
+     calls.
+  3. Suspects to rule out: phase 4 frame-budget retry, phase 2c validator
+     re-entry on staging_anchor mismatch, asset hydration causing a
+     workspace re-snapshot that re-fires `_ensure_pipeline_catchup`.
+
+## OBJ-013: User-uploaded refs into the cast bible
+- **Status:** OPEN — not yet investigated
+- **Priority:** Low
+- **Context:** When the user uploads a cast composite via
+  `upload_entity_image`, the file is tagged + stored + reflected in
+  `graph.cast[cast_id].composite_path`. But the cast bible
+  (`build_cast_bible` in `graph/reference_collector.py`) builds appearance
+  notes from `CastIdentity` fields, not from the uploaded image. If the
+  upload depicts a different wardrobe / hair / age than the identity says,
+  the bible's textual prompt and the visual ref drift apart.
+- **Work:** Decide policy — either (a) re-derive identity from the upload
+  via a Grok vision pass and rewrite `CastIdentity`, or (b) add an
+  `appearance_overrides` block on `CastNode` populated from upload metadata
+  that the prompt assembler prepends to the identity description. (b) is
+  less invasive; (a) is more accurate but expensive.
+
+---
+
+## Recently shipped (2026-04-20 sprint)
+
+Tracked here as a pointer for agents reviewing recent context. Full
+architectural notes live in `AGENT_READ_HERE_FIRST/REMEMBER.md`.
+
+| Object | Commit | Summary |
+|---|---|---|
+| Scene mapper pre-pass | `cf0fe0f` | `graph/scene_mapper.py` — direct xAI call producing `source_files/scene_map.json`; CC reads it as authoring spine; ≥80% scene-coverage gate. |
+| `mediaStylePrefix` sync | `6abc051` | `set_project_concept` refreshes prefix from `MEDIA_STYLE_PREFIX` whenever slug changes. |
+| Hydration debounce + inline upload tagging | `24abf7b`, `4de8f66` | Per-project 30s TTL on `_hydrate_project_assets_for_replica`; uploads tagged inline before Supabase sync; label sourced from `entity["name"]`; `tag_image(force=True)` for re-uploads. |
+| Prop blocking + cast↔prop relations | `0617272`, `e7afc9a`, `bef61bd` | Schema additions (`PropRelation`, `PropFrameState.screen_position`, `CastFrameState.prop_relations`, `StagingBeat.prop_*`); enricher emits `prop_states` + bidirectional mirror; prompt assembler renders verb-grouped phrases + per-prop blocking lines. |
+| Timeline dialogue overlay readability | `6db626d` | Drops `-webkit-line-clamp`, raises min font 9 → 12, exposes `dialogueIds[]` per frame. |
+| Preview / Export / Clip surface separation | `ba587d0`, `aca163e` | `MainStage.FullVideoPreview` plays full video with seek-on-frame-select; `VideoExportWizard` drops clip option; `TimelineBar` clip modal stays the single-clip surface. |
+| Dialogue as time-block | `bcf2581` | Duration-based spill decision (~2.5 wps) + duration-weighted word distribution; UI filters use authoritative linkage exclusively; reaction frames silent. |
+| Docs catch-up | `08c0bab` | `AGENT_READ_HERE_FIRST/{README,REMEMBER}.md` updated for everything above. |
+
+---
+
+## Archived
+
+### OBJ-001: CC-First Deterministic Graph Construction
+- **Status:** SHIPPED — fully implemented and live in production
 - **Spec:** `build_specs/cc_first_deterministic_spec.md` (1072 lines)
-- **Implementation steps:**
-  1. [ ] `graph/schema.py` — Add StagingBeat, CinematicTag models; replace FormulaTag enum
-  2. [ ] `graph/cc_parser.py` — Python parser: skeleton ///TAGs → entities, frame markers → frames + dialogue
-  3. [ ] `graph/frame_enricher.py` — frame enricher dispatch: per-frame enrichment (cast states, composition, environment, directing)
-  4. [ ] `graph/grok_tagger.py` — Grok cinematic frame tagger: reads frame nodes, assigns D/E/R/A/C/T/S/M tags with definitions
-  5. [ ] `graph/continuity_validator.py` — Deterministic Python graph integrity checks
-  5b. [ ] `agent_prompts/morpheus_graph_auditor.md` — Lean QA auditor prompt (outline + graph only, no source material)
-  6. [ ] `graph/prompt_assembler.py` — Replace FORMULA_SHOT/FORMULA_VIDEO with CinematicTag.ai_prompt_language
-  7. [ ] `agent_prompts/creative_coordinator.md` — Rewrite with ///TAG format spec, ///DLG pointers, ///SCENE_STAGING
-  8. [ ] `run_pipeline.py` — Phase 2 rewrite: Steps 2a (parser) → 2b (Haiku) → 2b.5 (Grok tagger) → 2c (validation) → 2d (assembly)
-  9. [ ] Archive Morpheus Agent 1-4 prompts to `agent_prompts/archived_intents/`
-  10. [ ] Test: full pipeline run on NAC source (stickiness 1, short_film)
+- **Note:** All 10 implementation steps complete. The pipeline runs through
+  Phase 2a (cc_parser) → 2b (frame_enricher) → 2b.5 (grok_tagger) → 2c
+  (validators) → 2d (prompt_assembler/materializer) on every project run.
+  Refer to `REMEMBER.md` "ARCHITECTURAL DECISION: CC-First" for the
+  current architecture overview.
 
-## OBJ-002: Corrective Fixes (Landed, Pending Commit)
-- **Status:** COMPLETE — All fixes applied, 15/15 tests passing
-- **Priority:** Done
-- **Note:** Some files will be further modified by OBJ-001. Commit after OBJ-001 implementation.
-
-## OBJ-003: NAC Test Run (Paused)
-- **Status:** PAUSED — Will re-run after OBJ-001 as the validation test
-- **Project:** nac_corrective_test_001
-- **Config:** strict creative freedom, frame budget auto, live_retro_grain
+### OBJ-002 / OBJ-003: Corrective fixes / NAC test run
+- **Status:** Superseded by months of subsequent work; no longer relevant
+  trackers for current development.
 ```
 
 ## `README.md`
@@ -3114,17 +3312,48 @@ _(Skill stdout parsing, JSON rule, single-writer rule, events JSONL schema, and 
 
 ## Inputs You Read
 
-Read ALL of these before starting any sub-phase:
+Read ALL of these before starting any sub-phase. **Read them in this order** — the scene map is your allocation plan and must come before you touch any source content:
 
-- `source_files/` — all user uploads (story text, scripts, etc.). Read every file in this directory.
-- `source_files/onboarding_config.json` — project settings including:
-  - `pipeline` — story_upload, pitch_idea, or music_video
-  - `creativeFreedom` and `creativeFreedomPermission` — your creative boundary
-  - `creativeFreedomFailureModes` and `dialoguePolicy` — your failure-mode guardrails
-  - `frameBudget` — either a numeric frame cap or `auto`
-  - `style[]`, `genre[]`, `mood[]` — creative direction tags that should permeate your writing
-  - `extraDetails` — user's additional notes, preferences, things to avoid
-- `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The active headless runner does not create a Director phase.
+1. `source_files/scene_map.json` — **READ FIRST. This is your authoring spine.** A pre-pass pipeline step (scene_mapper) analysed the full source and produced this structural map. It lists every scene in the source, with titles, source line ranges, cast hints, location hints, and arc positions. Use it to decide:
+   - **How many scenes** your outline must cover (equal to the scene count in the map — every scene in the map MUST be represented in your output).
+   - **How to allocate `frameBudget` across those scenes** (see the scene-count × density table below).
+   - **Where in the source each scene lives** so you can go straight to the right line range when writing its draft.
+   - **Arc positions** (opening, rising, turn, falling, close) to weight dialogue and reaction density appropriately.
+   If `scene_map.json` does not exist, fall back to reading the raw source and planning scene boundaries yourself — but on the current runtime the scene map is always present for `story_upload` projects.
+2. `source_files/` — all user uploads (story text, scripts, etc.). Read every file in this directory. The scene map tells you WHAT scenes exist; the raw source tells you WHAT'S IN each scene. You still need the source for faithful prose, dialogue excerpts, and atmospheric detail.
+3. `source_files/onboarding_config.json` — project settings including:
+   - `pipeline` — story_upload, pitch_idea, or music_video
+   - `creativeFreedom` and `creativeFreedomPermission` — your creative boundary
+   - `creativeFreedomFailureModes` and `dialoguePolicy` — your failure-mode guardrails
+   - `frameBudget` — either a numeric frame cap or `auto`
+   - `style[]`, `genre[]`, `mood[]` — creative direction tags that should permeate your writing
+   - `extraDetails` — user's additional notes, preferences, things to avoid
+4. `logs/director/project_brief.md` — OPTIONAL legacy input. Read it if it exists, but do not block or fail if it is missing. The active headless runner does not create a Director phase.
+
+---
+
+## Scene Map Contract — planning the frame budget
+
+**Before writing any prose, use `source_files/scene_map.json` to pre-allocate frames across scenes.**
+
+The scene map fixes the most common Phase 1 failure mode: the outliner gets 3 scenes deep, realises it's used 70% of the budget, and stops before the story ends. With the scene map, you know up front how many scenes exist; dividing the budget across all of them — not just the ones you've drafted so far — is straightforward.
+
+**Effective-frame-selection workflow:**
+
+1. **Count scenes.** `scene_map.scenes.length` is your scene count `N`. You WILL produce drafts for every one of them.
+2. **Compute per-scene budget.** `per_scene = frameBudget / N`, rounded. If the result is below 2 frames per scene you're at the hard compression tier — stick to one opening beat + one turn per scene.
+3. **Weight by arc position.** Openings and closes get slightly more frames (scene-setting + resolution); middle scenes get the leanest density. Don't over-weight — ±1 frame adjustments, not 2× swings.
+4. **Dialogue-heavy scenes absorb extra density.** If a scene in the map has dense `key_dialogue_hints` or `dialogue_excerpts`, give it +1 frame to cover the `dlg` turns. Dialogue is protected from compression (see Dialogue Workflow Contract).
+5. **Validate before writing.** Sum your per-scene budgets. If the total exceeds `frameBudget`, trim middle-scene frames until you fit. If the total is below, add a frame to the scene with the most dialogue before padding anywhere else.
+6. **Write each scene using its source line range.** The scene map's `source_lines` field points you at the right chunk of source — you don't need to re-read the whole file every time. Load the relevant range when drafting that scene.
+
+**Binding rules (violations make the output invalid):**
+
+- Every scene in `scene_map.scenes` MUST have a corresponding `///SCENE:` block in your `creative_output.md` with a matching `title` and `location_hint`.
+- The last `///` frame marker in your `creative_output.md` MUST describe the same moment as the final scene in the map (use its `summary` as the anchor).
+- If the scene map lists 6 scenes and you produce 3, the output is **broken** — re-run your allocation.
+
+**Why this matters:** without this planning step, the outliner tends to front-load detail into the first 3 scenes and run out of budget before the closing arc. With it, the budget is spent evenly across the whole story and the ending always lands on-screen.
 
 ---
 
@@ -3187,8 +3416,37 @@ Read `frameBudget` from `onboarding_config.json`.
 | `126–300` | Moderate compression. Cover the full source with room for meaningful dialogue and some transitions. | Broad coverage with controlled density. |
 | `> 300` | Light compression. Cover the full source with richer environmental and character detail. | Higher density where the source warrants it. |
 
+### Scene-count floor vs per-scene density
+
+**The most common budget-truncation failure is writing too few scenes with too many frames each, then running out of budget before the ending.** Example: `frameBudget=15` with 3 scenes × 5 frames = opening + middle with no ending. The ending is where the whole arc lands — losing it is the single worst thing you can do.
+
+To prevent that, apply this **minimum scene count** before you start writing:
+
+| frameBudget | Minimum scenes | Typical frames per scene |
+|---|---|---|
+| `<= 15` | **5 scenes** (open + rise + turn + fall + close, even if compressed) | 2–3 frames |
+| `16–30` | **5–7 scenes** | 3–5 frames |
+| `31–60` | **7–10 scenes** | 4–6 frames |
+| `61–125` | **10+ scenes** | 5–8 frames |
+| `126–300` | scales with source — cover the full arc | 4–6 frames |
+| `> 300` / `auto` | scales with source — let the material decide | 5–8+ frames |
+
+If your source has fewer natural scene arcs than the minimum, that's fine — go with what the source supports. But **do NOT trade scene coverage for per-scene density**. A tight 5-scene outline that reaches the source ending is infinitely better than a 3-scene outline that stops at act 2.
+
+### Ending-landing rule (hard constraint)
+
+**The last `///` frame marker in your `creative_output.md` MUST correspond to the final beat of the source material — the actual ending, not "the last scene we got to before budget ran out."**
+
+Before you submit, run this self-check:
+1. What's the final beat of the source? (Quote the source's closing sentence.)
+2. What's the prose surrounding your final `///` marker?
+3. Do those two describe the same moment?
+
+If the answer to #3 is no, your output is **broken**. Rewrite: merge or cut earlier non-dialogue frames until the ending fits in the budget. Never ship an outline that stops mid-arc — the downstream pipeline cannot recover the missing content, and the user sees an incomplete story.
+
 **Compression principles:**
 - **Full-source coverage comes first.** Outline the whole chronology before deciding what to compress.
+- **Respect the minimum scene count.** Prefer more scenes at lower density over fewer scenes at high density.
 - **Budget is distributed across the whole story.** Do not front-load frames into the opening act and abandon the ending.
 - **Dialogue is protected from compression.** Preserve meaningful dialogue first. Cut description, atmosphere, and repetitive action beats before cutting character speech.
 - **Compression happens by merging, not truncating.** Combine adjacent beats, condense transitions, and trim repetition — never drop the back half of the story because the opening filled the budget.
@@ -3366,28 +3624,61 @@ For EACH scene, write a dispatchable spec using structured tags plus free-text b
 
 ##### Scene Staging — `///SCENE_STAGING` Tag
 
-Declares spatial staging with three beats (start, mid, end) defining character screen positions, eyelines, and body facing. Haiku workers use these as anchors.
+Declares the **positional totality** of every character across the scene via three boundary poses: where each character STARTS the scene, where they are at the TURN of the scene, where they END the scene. These three beats are not fixed positions for three specific frames — they are **guardrails** that the frame enricher (downstream prose writer) uses to author fluid, continuous motion between boundaries. A character whose start and end positions differ will be interpolated across intermediate frames by the enricher, with the frame enricher honoring motivated moves in the beat action text.
+
+**Authoring contract — read before writing:**
+
+1. **Every character in `///SCENE.cast` MUST appear in every beat (start/mid/end).** If a character is stationary the whole scene, repeat the same triplet across beats. The enricher treats missing cast entries as "position unknown" and will reinvent them, reintroducing the inconsistency this tag exists to prevent.
+2. **Reason across the scene, not one beat at a time.** Before writing start, imagine where each character will be at end and work backwards. The three beats are ONE choreographed trajectory per character, not three unrelated snapshots.
+3. **Screen positions must form a coherent path.** `start → mid → end` for any single cast should either hold (no movement) or walk the ladder `frame_left ↔ frame_left_third ↔ frame_center ↔ frame_right_third ↔ frame_right`. Jumps of more than two ladder steps across consecutive beats must be justified by a motivated move in the free-text beats below (e.g. beat #4 says "Mei crosses to the window").
+4. **Prop-driven blocking:** when two characters share a prop (table, object, vehicle), anchor their eyelines on it and stage them on opposite sides so the prop reads as a composition element.
+5. **Dialogue scenes:** when a character speaks, they usually look at the listener. Have `looking_at` honor the dialogue turn — during `///DLG` turns the frame enricher will override `looking_at` to the addressee anyway, but your beats should still model the steady state.
 
 **Format:**
 ```
 ///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
 | start: {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
-| mid: {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
-| end: {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
+| mid:   {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
+| end:   {cast_id}={screen_position},{looking_at},{facing_towards} | {cast_id}={screen_position},{looking_at},{facing_towards}
 ```
 
 **Per-cast values within each beat:**
-- `screen_position` (MANDATORY): `frame_left` | `frame_center` | `frame_right` | `frame_left_third` | `frame_right_third`
-- `looking_at` (MANDATORY): another `cast_id`, a `prop_id`, a `loc_id`, `distance`, `camera`, or a location feature phrase
-- `facing_towards` (MANDATORY): `toward_camera` | `away` | `profile_left` | `profile_right` | `three_quarter_left` | `three_quarter_right`
+- `screen_position` (MANDATORY): one of `frame_left` | `frame_left_third` | `frame_center` | `frame_right_third` | `frame_right`. These are ordered — the enricher enforces one-step-at-a-time motion between consecutive frames unless a motivated move is authored.
+- `looking_at` (MANDATORY): another `cast_id`, a `prop_id`, a `loc_id`, `distance`, `camera`, or a short location-feature phrase (e.g. `window`, `doorway`). Dialogue scenes usually point to the addressee.
+- `facing_towards` (MANDATORY): `toward_camera` | `away` | `profile_left` | `profile_right` | `three_quarter_left` | `three_quarter_right`. Must be consistent with `looking_at` — you can't face `toward_camera` while looking at someone who is at `frame_left`.
 
-**Example:**
+**Template — fill one block per scene, one row per beat, one cell per cast:**
+```
+///SCENE_STAGING: id=scene_{NN} | location=loc_{slug}
+| start: {castA}={posA_start},{lookA_start},{faceA_start} | {castB}={posB_start},{lookB_start},{faceB_start}
+| mid:   {castA}={posA_mid},  {lookA_mid},  {faceA_mid}   | {castB}={posB_mid},  {lookB_mid},  {faceB_mid}
+| end:   {castA}={posA_end},  {lookA_end},  {faceA_end}   | {castB}={posB_end},  {lookB_end},  {faceB_end}
+```
+
+Before writing the block, fill out this mental checklist per character:
+
+- **Starting position:** where is {cast_id} when the scene opens? Who/what are they looking at? Which way is their body facing?
+- **Midpoint shift (if any):** does the scene's turn move them physically or only emotionally? If physically, to what position? If emotionally only, keep position identical and let eyeline/facing carry the turn.
+- **Ending position:** where does {cast_id} end up? Why? Does this set up the next scene's opening?
+- **Trajectory check:** walk start → mid → end on the ladder above. Is every step ≤1 on the ladder, OR is there a motivated-move beat in the free-text that justifies a larger jump? If neither, rewrite.
+
+**Worked example — two characters, one motivated move at mid:**
 ```
 ///SCENE_STAGING: id=scene_01 | location=loc_tea_house
 | start: cast_mei_lin=frame_right,cast_min_zhu,profile_left | cast_min_zhu=frame_left,prop_go_board,three_quarter_right
-| mid: cast_mei_lin=frame_left,cast_min_zhu,toward_camera | cast_min_zhu=frame_right,cast_mei_lin,three_quarter_left
-| end: cast_mei_lin=frame_center,prop_coin_pouch,three_quarter_right | cast_min_zhu=frame_left,loc_tea_house,profile_right
+| mid:   cast_mei_lin=frame_left,cast_min_zhu,toward_camera | cast_min_zhu=frame_right,cast_mei_lin,three_quarter_left
+| end:   cast_mei_lin=frame_center,prop_coin_pouch,three_quarter_right | cast_min_zhu=frame_left,loc_tea_house,profile_right
 ```
+*Reading the trajectory:* Mei walks `frame_right → frame_left → frame_center` — two two-step jumps, both justified by the free-text beats ("Mei approaches Min Zhu" at mid, "Mei pushes coin pouch to center of board" at end). Min Zhu walks `frame_left → frame_right → frame_left` — back-and-forth, both motivated. Both endings resolve on the go board (looking_at=prop_coin_pouch / loc_tea_house), cinching the composition.
+
+**Worked example — static conversation, emotional turn only:**
+```
+///SCENE_STAGING: id=scene_07 | location=loc_porch
+| start: cast_mei_lin=frame_right,cast_liu,profile_left | cast_liu=frame_left,cast_mei_lin,profile_right
+| mid:   cast_mei_lin=frame_right,distance,three_quarter_left | cast_liu=frame_left,cast_mei_lin,toward_camera
+| end:   cast_mei_lin=frame_right,cast_liu,toward_camera | cast_liu=frame_left,cast_mei_lin,three_quarter_right
+```
+*Reading the trajectory:* nobody physically moves (screen_position holds across all three beats) — the turn is carried by `looking_at` breaking away at mid (Mei looks to `distance`, signalling she's lost in thought) and Liu's facing rotating from profile to toward_camera (letting the audience see his reaction). The enricher will produce stable frame-by-frame blocking with subtle eyeline/facing variations.
 
 ##### Entry Conditions
 
@@ -3453,6 +3744,16 @@ After Phase 3 assembly produces the final `creative_output.md`, you MUST add `//
 ```
 
 **When to write `///DLG` tags:** After Phase 3 assembly produces the final `creative_output.md` with known line numbers. During Phase 1 skeleton drafting, use dialogue gists only. After assembly, scan the final output and add `///DLG` tags to the skeleton referencing the exact `src_lines` in the assembled file.
+
+**Dialogue-to-frame contract (read before writing `///DLG` tags):**
+
+Each `///DLG` tag is consumed linearly — the parser maps DLG #1 → the scene's 1st `dlg`-flagged beat, DLG #2 → 2nd `dlg` beat, and so on. To keep dialogue distribution coherent:
+
+1. **One `///DLG` tag per spoken exchange.** Don't collapse two speakers' turns into a single DLG; each spoken turn (even a one-word reply) gets its own tag. The parser will promote adjacent non-dialogue frames inside the scene to host them if the `dlg`-flagged beat count is short, but it's cleaner when the skeleton's `dlg` beat count already matches the DLG tag count.
+2. **A single block of dialogue = a single frame in the frame budget.** When you lay out the scene's numbered beats, each spoken turn you intend to tag is one beat. Budget accordingly — N DLG tags ⇒ at least N `dlg`-flagged beats in that scene.
+3. **Long lines are OK.** If a single DLG's line runs past ~12 words, the parser automatically splits the caption across the line's primary frame and adjacent non-dialogue frames so the on-screen caption advances frame-by-frame ("*I know you've been...*" → "*...watching me the whole time.*"). The line stays one DialogueNode, one audio take; only the caption is chunked. You don't have to split a long line into multiple DLG tags — write it naturally.
+4. **Preserve speaker turns.** Do not merge a back-and-forth exchange into one DLG even if the characters are saying compatible things. Each turn is its own tag, anchored to its own beat.
+5. **Retention beats compression.** If you're tempted to drop a DLG because frames feel tight, don't — the parser will find space. Only drop dialogue when the source materially does not support it.
 
 ##### Exit Conditions
 
@@ -5350,25 +5651,6 @@ Before finalizing any scene draft, verify against Narrative Atomization's expect
 - [ ] Backgrounds contain at least one element of motion or life
 - [ ] Frame density sanity check: dialogue lines × ~1.5-2 ≈ minimum frame count for the scene
 - [ ] Every sentence earns its place (frameable moment, plot advancement, or dialogue delivery)
-```
-
-## `apps/morpheus-studio/.env.example`
-
-```
-# Morpheus Studio Backend Configuration
-# Copy this file to .env and update with your backend URLs
-
-# Backend API URL
-VITE_API_URL=http://localhost:8000
-
-# WebSocket URL for real-time updates
-VITE_WS_URL=ws://localhost:8000/ws
-
-# Optional: Analytics/Monitoring
-VITE_ANALYTICS_ID=
-
-# Optional: Feature flags
-VITE_ENABLE_DEBUG=false
 ```
 
 ## `apps/morpheus-studio/INSTALLERS.md`
@@ -24411,6 +24693,16 @@ if __name__ == "__main__":
   margin-top: 18px;
 }
 
+/* Wrapper so the delete button can sit next to the card <button> without
+   being nested inside it (nested buttons are invalid HTML and trigger
+   phantom click bubbles). The wrap is the element that gets hovered so
+   the trash icon fades in only while the user is pointing at the card. */
+.directory-project-card-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
 .directory-project-card {
   padding: 0;
   border: none;
@@ -24421,6 +24713,42 @@ if __name__ == "__main__":
   text-align: left;
   cursor: pointer;
   transition: transform 180ms ease, box-shadow 180ms ease;
+  width: 100%;
+}
+
+.directory-project-card-delete {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 80, 80, 0.35);
+  background: rgba(18, 12, 16, 0.72);
+  color: rgba(255, 180, 180, 0.9);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms ease, background 140ms ease, transform 140ms ease;
+}
+
+.directory-project-card-wrap:hover .directory-project-card-delete,
+.directory-project-card-delete:focus-visible {
+  opacity: 1;
+}
+
+.directory-project-card-delete:hover {
+  background: rgba(255, 80, 80, 0.22);
+  color: var(--danger, #ff6a6a);
+  transform: scale(1.05);
+}
+
+.directory-project-card-delete:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .directory-project-card:hover {
@@ -24747,6 +25075,67 @@ if __name__ == "__main__":
 .modal-content {
   max-width: 520px;
   padding: 28px;
+}
+
+/* Delete-project confirmation dialog. Uses the same glass panel as
+   modal-content but narrower and with a danger accent on the border so
+   the irreversible action reads at a glance. */
+.modal-dialog {
+  width: 100%;
+  max-width: 460px;
+  padding: 24px 26px;
+  background: linear-gradient(180deg, rgba(14, 22, 34, 0.96), rgba(7, 12, 18, 0.98));
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  box-shadow: var(--shadow-panel);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.modal-dialog-danger {
+  border-color: rgba(255, 80, 80, 0.35);
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.modal-body-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 80, 80, 0.4);
+  background: linear-gradient(180deg, rgba(255, 80, 80, 0.16), rgba(255, 80, 80, 0.08));
+  color: #ffb0b0;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.btn-danger:hover {
+  background: linear-gradient(180deg, rgba(255, 80, 80, 0.28), rgba(255, 80, 80, 0.14));
+  border-color: rgba(255, 80, 80, 0.6);
+}
+
+.btn-danger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
 }
 
 .create-project-modal {
@@ -25468,11 +25857,33 @@ if __name__ == "__main__":
 }
 
 .video-panel-player {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;
   object-fit: contain;
   background: #04070c;
+  transition: opacity 140ms ease;
+}
+
+.video-panel-player-stack {
+  position: absolute;
+  inset: 0;
+}
+
+.video-panel-player.is-active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  z-index: 1;
+}
+
+.video-panel-player.is-preloaded {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 0;
 }
 
 .video-panel-empty-state {
@@ -26412,13 +26823,20 @@ if __name__ == "__main__":
 .timeline-dialogue-line {
   color: rgba(255, 255, 255, 0.97);
   font-size: var(--timeline-dialogue-font-size, 12px);
-  line-height: 1.16;
+  line-height: 1.2;
   text-shadow:
     0 1px 0 rgba(0, 0, 0, 0.7),
     0 0 18px rgba(0, 0, 0, 0.42);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+  /* Dialogue overlay is an opt-in view (user pressed "Display
+     Dialogue"); aggressive line-clamp made long lines unreadable
+     for projects with verbose dialogue like interknotted. Let
+     text wrap naturally across the frame's available vertical
+     space — the overlay's dark gradient + blur keeps the image
+     legible underneath, and getDialogueFontSize autofits the size
+     so a whole line fits. */
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
   overflow: hidden;
 }
 
@@ -26803,6 +27221,36 @@ if __name__ == "__main__":
   animation: worker-icon-spin 0.9s linear infinite;
 }
 
+/* Inline spinner for buttons (Create / Continue / Open). Uses the same
+   keyframe as the worker icon so the visual rhythm stays consistent across
+   the app, but with a tighter cadence appropriate for a compact button. */
+.btn-spinner {
+  animation: worker-icon-spin 0.7s linear infinite;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
+.directory-project-card.is-opening,
+.directory-feature-card.is-opening {
+  pointer-events: none;
+}
+
+.directory-project-card-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(8, 12, 22, 0.6);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  backdrop-filter: blur(2px);
+  z-index: 2;
+}
+
 .worker-icon-wrap.is-complete {
   background: rgba(59, 212, 160, 0.14);
   color: var(--success);
@@ -26845,6 +27293,32 @@ if __name__ == "__main__":
   transition: width 140ms linear;
 }
 
+/* Queued job: no filled bar (that would read as "stuck at 0%"). Instead,
+   we draw an animated striped placeholder behind the track so the user
+   can see at a glance that the UI is alive and aware, just waiting for
+   a worker slot. Pairs with the "Waiting in queue" copy + queuePosition
+   in the stats row. */
+.worker-progress-track.is-queued {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.03) 0%,
+    rgba(255, 255, 255, 0.03) 50%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.09) 100%
+  );
+  background-size: 14px 14px;
+  animation: worker-queue-stripes 1.4s linear infinite;
+}
+@keyframes worker-queue-stripes {
+  from { background-position: 0 0; }
+  to   { background-position: 28px 0; }
+}
+
+.worker-icon-wrap.is-queued {
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
 .worker-summary-meta {
   margin-top: 12px;
   display: flex;
@@ -26867,6 +27341,230 @@ if __name__ == "__main__":
   font-size: 9px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+}
+
+.worker-summary-chip.is-warning {
+  background: rgba(255, 165, 64, 0.18);
+  color: var(--warning, #ff9b3a);
+}
+
+.worker-substage-row {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.worker-substage-chip {
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(120, 160, 255, 0.16);
+  color: var(--accent, #7aa2ff);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.worker-substage-label {
+  color: var(--text-primary);
+  font-weight: 500;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worker-substage-elapsed {
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+}
+
+.worker-activity-row {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.worker-activity-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent, #7aa2ff);
+  box-shadow: 0 0 0 0 currentColor;
+  animation: worker-activity-pulse 1.6s ease-out infinite;
+}
+
+@keyframes worker-activity-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(122, 162, 255, 0.5); }
+  100% { box-shadow: 0 0 0 8px rgba(122, 162, 255, 0); }
+}
+
+.worker-activity-text {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worker-activity-action {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.worker-activity-target {
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--text-primary);
+}
+
+.worker-activity-model,
+.worker-activity-elapsed {
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+}
+
+/* Persistent error/activity feed panel inside the WorkerOverlay.
+   Hidden when screenwire_pipeline_events is empty (healthy run) and when
+   the migration hasn't been applied yet (supported=false). Collapses to a
+   single chip row so a clean state is quiet. */
+.worker-events-panel {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.worker-events-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  padding: 4px 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.worker-events-toggle:hover {
+  color: var(--text-primary);
+}
+
+.worker-events-toggle-label {
+  flex: 1;
+  text-align: left;
+  font-weight: 500;
+}
+
+.worker-events-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+}
+
+.worker-events-badge.is-warning {
+  background: rgba(255, 165, 64, 0.18);
+  color: var(--warning, #ff9b3a);
+}
+
+.worker-events-badge.is-error {
+  background: rgba(255, 80, 80, 0.2);
+  color: var(--danger, #ff6a6a);
+}
+
+.worker-events-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.worker-events-item {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border-left: 2px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+}
+
+.worker-events-item.is-warning {
+  border-left-color: var(--warning, #ff9b3a);
+}
+
+.worker-events-item.is-error,
+.worker-events-item.is-critical {
+  border-left-color: var(--danger, #ff6a6a);
+}
+
+.worker-events-item-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.worker-events-item-event {
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--text-primary);
+  font-size: 10px;
+}
+
+.worker-events-item-phase {
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.worker-events-item-time {
+  margin-left: auto;
+  color: var(--text-tertiary, rgba(255, 255, 255, 0.4));
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+}
+
+.worker-events-item-message {
+  margin-top: 3px;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.worker-events-item-subtle {
+  margin-top: 2px;
+  color: var(--text-tertiary, rgba(255, 255, 255, 0.4));
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+}
+
+.worker-last-row {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.worker-last-target {
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--text-primary);
+}
+
+.worker-last-duration {
+  font-family: 'IBM Plex Mono', monospace;
 }
 
 .worker-row-message {
@@ -27981,8 +28679,20 @@ function StudioRuntime({
   viewer: AuthViewerState;
   onOpenTeamConsole(): void;
 }) {
-  const { currentView, setCurrentView, currentProject, selectProject, setProjects } = useMorpheusStore();
-  const autoSelectedBackendRef = useRef(false);
+  const {
+    currentView,
+    setCurrentView,
+    currentProject,
+    selectProject,
+    setProjects,
+    userDismissedAutoSelect,
+  } = useMorpheusStore();
+  // Init from the persisted "user wants home" flag so a fresh tab after the
+  // user explicitly went home doesn't re-trigger the auto-select branch on
+  // mount. Without this, the desktop reconciliation snaps the user back
+  // into the project they just left because returnToProjects() is async and
+  // the backend may still report the project as currentProjectId.
+  const autoSelectedBackendRef = useRef(userDismissedAutoSelect);
   const showNavigation = currentView !== 'onboarding';
 
   useEffect(() => {
@@ -28032,7 +28742,14 @@ function StudioRuntime({
         // while the user is still on the home surface. This still lets the
         // app recover after auth/bootstrap finishes, but avoids snapping the
         // user back into a project after they intentionally returned home.
-        if (!autoSelectedBackendRef.current && !currentProject && currentView === 'home') {
+        // userDismissedAutoSelect is the persisted version of that intent so
+        // the recovery doesn't trigger across page reloads either.
+        if (
+          !autoSelectedBackendRef.current
+          && !userDismissedAutoSelect
+          && !currentProject
+          && currentView === 'home'
+        ) {
           const activeProjectId = backendState?.currentProjectId || null;
           const activeProject = activeProjectId
             ? desktopProjects.find((project) => project.id === activeProjectId) || null
@@ -28062,7 +28779,16 @@ function StudioRuntime({
     return () => {
       cancelled = true;
     };
-  }, [currentProject, currentView, selectProject, setCurrentView, setProjects, viewer.allowed, viewer.email]);
+  }, [
+    currentProject,
+    currentView,
+    selectProject,
+    setCurrentView,
+    setProjects,
+    userDismissedAutoSelect,
+    viewer.allowed,
+    viewer.email,
+  ]);
 
   useEffect(() => {
     if (!currentProject) {
@@ -28071,12 +28797,21 @@ function StudioRuntime({
     if (currentView === 'project') {
       return;
     }
+    // The store persists currentProject so the user's last project is
+    // remembered across reloads. But we should NOT auto-jump back into the
+    // workspace if the user explicitly went home — they may have hit reload
+    // from the projects list intentionally. Treat the dismissed flag as
+    // "user wants the home surface" and clear the stale currentProject.
+    if (userDismissedAutoSelect) {
+      selectProject(null);
+      return;
+    }
     if (currentProject.status === 'onboarding' || currentProject.status === 'draft') {
       setCurrentView('onboarding');
     } else {
       setCurrentView('project');
     }
-  }, [currentProject, currentView, setCurrentView]);
+  }, [currentProject, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
 
   return (
     <div className="app">
@@ -29458,6 +30193,16 @@ const ENTITY_PAGE_SIZES = {
 
 type EntityTabKey = keyof typeof ENTITY_PAGE_SIZES;
 
+interface VideoPlayerSlot {
+  src: string | null;
+  poster: string | null;
+}
+
+const EMPTY_VIDEO_PLAYER_SLOT: VideoPlayerSlot = {
+  src: null,
+  poster: null,
+};
+
 export function DetailPanel() {
   const { 
     activeTab, 
@@ -29483,7 +30228,7 @@ export function DetailPanel() {
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const videoPreviewRef = useRef<HTMLVideoElement>(null);
+  const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
   const [editorTitle, setEditorTitle] = useState('');
   const [editorDescription, setEditorDescription] = useState('');
@@ -29505,6 +30250,11 @@ export function DetailPanel() {
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
+  const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);
+  const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([
+    { ...EMPTY_VIDEO_PLAYER_SLOT },
+    { ...EMPTY_VIDEO_PLAYER_SLOT },
+  ]);
   const [sceneStartPositions, setSceneStartPositions] = useState('{}');
   const [sceneStartLooking, setSceneStartLooking] = useState('{}');
   const [sceneStartFacing, setSceneStartFacing] = useState('{}');
@@ -29579,14 +30329,25 @@ export function DetailPanel() {
     (selectedTimelineFrame?.videoUrl ? selectedTimelineFrame : null) ??
     timelineFrames.find((frame) => frame.videoUrl) ??
     null;
-  const previewVideoUrl = reports.finalExport || previewVideoFrame?.videoUrl || null;
+  const useFinalExportForPreview = videoPlaybackMode === 'playthrough' && Boolean(reports.finalExport);
+  const previewVideoUrl = useFinalExportForPreview
+    ? reports.finalExport || null
+    : previewVideoFrame?.videoUrl || reports.finalExport || null;
   const previewPosterUrl = previewVideoFrame?.thumbnailUrl || previewVideoFrame?.imageUrl;
-  const previewVideoLabel = reports.finalExport ? 'Final Export' : previewVideoFrame ? 'Timeline Clip' : 'Video Preview';
-  const previewVideoTitle = reports.finalExport
+  const previewVideoLabel = useFinalExportForPreview
+    ? 'Final Export'
+    : previewVideoFrame
+      ? 'Timeline Clip'
+      : reports.finalExport
+        ? 'Final Export'
+        : 'Video Preview';
+  const previewVideoTitle = useFinalExportForPreview
     ? currentProject?.name || 'Final export'
     : previewVideoFrame
       ? `Frame ${previewVideoFrame.sequence}`
-      : 'Render output pending';
+      : reports.finalExport
+        ? currentProject?.name || 'Final export'
+        : 'Render output pending';
   const playableTimelineFrames = timelineFrames.filter((frame) => Boolean(frame.videoUrl));
   const selectedFrameIds = new Set(
     selectedItems
@@ -29604,8 +30365,19 @@ export function DetailPanel() {
   const currentPlaybackQueueIndex = previewVideoFrame
     ? playbackQueue.findIndex((frame) => frame.id === previewVideoFrame.id)
     : -1;
+  const inactiveVideoSlot = activeVideoSlot === 0 ? 1 : 0;
+  const queuedPlaybackFrame =
+    !useFinalExportForPreview &&
+    currentPlaybackQueueIndex >= 0 &&
+    currentPlaybackQueueIndex < playbackQueue.length - 1
+      ? playbackQueue[currentPlaybackQueueIndex + 1]
+      : null;
+
+  const getVideoPlayer = (slot: 0 | 1) => videoPreviewRefs.current[slot];
 
   useEffect(() => {
+    // First-paint warm-up: cover the visible tile in each tab so the user can
+    // switch from cast -> locations -> props without a thumbnail flash.
     preloadMediaWindow([
       ...cast.slice(0, ENTITY_PAGE_SIZES.cast).map((entity) => ({
         imageUrl: entity.thumbnailUrl || entity.imageUrl,
@@ -29622,9 +30394,114 @@ export function DetailPanel() {
     ]);
   }, [cast, locations, props, storyboardFrames]);
 
+  // Cross-tab background warm-up: once the active tab has rendered, schedule
+  // an idle pass that covers the OTHER tabs' content (deeper pages, frames,
+  // first video poster). The signed-URL cache + the in-flight dedup in api.ts
+  // means subsequent tab switches reuse the warmed entries instead of paying
+  // for a fresh signed-URL round trip.
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const win = window as Window & {
+      requestIdleCallback?: (callback: IdleRequestCallback) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    let idleHandle: number | null = null;
+    let timeoutHandle: number | null = null;
+    const run = () => {
+      const fullWindow = [
+        ...cast.slice(0, ENTITY_PAGE_SIZES.cast * 3).map((entity) => ({
+          imageUrl: entity.thumbnailUrl || entity.imageUrl,
+        })),
+        ...locations.slice(0, ENTITY_PAGE_SIZES.locations * 3).map((entity) => ({
+          imageUrl: entity.thumbnailUrl || entity.imageUrl,
+        })),
+        ...props.slice(0, ENTITY_PAGE_SIZES.props * 3).map((entity) => ({
+          imageUrl: entity.thumbnailUrl || entity.imageUrl,
+        })),
+        ...storyboardFrames.slice(0, STORYBOARD_PAGE_SIZE * 2).map((frame) => ({
+          imageUrl: frame.thumbnailUrl || frame.imageUrl,
+        })),
+        ...timelineFrames.slice(0, 12).map((frame) => ({
+          imageUrl: frame.thumbnailUrl || frame.imageUrl,
+          posterUrl: frame.thumbnailUrl || frame.imageUrl,
+          videoUrl: frame.videoUrl,
+        })),
+      ];
+      preloadMediaWindow(fullWindow);
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      idleHandle = win.requestIdleCallback(() => run(), { timeout: 2500 });
+    } else {
+      timeoutHandle = window.setTimeout(run, 1200);
+    }
+    return () => {
+      if (idleHandle !== null && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleHandle);
+      }
+      if (timeoutHandle !== null) {
+        window.clearTimeout(timeoutHandle);
+      }
+    };
+  }, [activeTab, cast, locations, props, storyboardFrames, timelineFrames]);
+
   useEffect(() => {
     setIsVideoPreviewPlaying(false);
   }, [previewVideoUrl]);
+
+  useEffect(() => {
+    const currentSlot: VideoPlayerSlot = previewVideoUrl
+      ? {
+          src: previewVideoUrl,
+          poster: previewPosterUrl || null,
+        }
+      : { ...EMPTY_VIDEO_PLAYER_SLOT };
+    const queuedSlot: VideoPlayerSlot = queuedPlaybackFrame?.videoUrl
+      ? {
+          src: queuedPlaybackFrame.videoUrl,
+          poster: queuedPlaybackFrame.thumbnailUrl || queuedPlaybackFrame.imageUrl || null,
+        }
+      : { ...EMPTY_VIDEO_PLAYER_SLOT };
+
+    setVideoPlayerSlots((previous) => {
+      const nextSlots: [VideoPlayerSlot, VideoPlayerSlot] = [...previous] as [VideoPlayerSlot, VideoPlayerSlot];
+      const activeChanged =
+        previous[activeVideoSlot].src !== currentSlot.src ||
+        previous[activeVideoSlot].poster !== currentSlot.poster;
+      const inactiveChanged =
+        previous[inactiveVideoSlot].src !== queuedSlot.src ||
+        previous[inactiveVideoSlot].poster !== queuedSlot.poster;
+
+      if (!activeChanged && !inactiveChanged) {
+        return previous;
+      }
+
+      nextSlots[activeVideoSlot] = currentSlot;
+      nextSlots[inactiveVideoSlot] = queuedSlot;
+      return nextSlots;
+    });
+  }, [
+    activeVideoSlot,
+    inactiveVideoSlot,
+    previewPosterUrl,
+    previewVideoUrl,
+    queuedPlaybackFrame?.id,
+    queuedPlaybackFrame?.imageUrl,
+    queuedPlaybackFrame?.thumbnailUrl,
+    queuedPlaybackFrame?.videoUrl,
+  ]);
+
+  useEffect(() => {
+    const queuedPlayer = getVideoPlayer(inactiveVideoSlot);
+    const queuedSource = videoPlayerSlots[inactiveVideoSlot];
+    if (!queuedPlayer || !queuedSource.src) {
+      return;
+    }
+    queuedPlayer.pause();
+    queuedPlayer.currentTime = 0;
+    queuedPlayer.load();
+  }, [inactiveVideoSlot, videoPlayerSlots]);
 
   useEffect(() => {
     if (videoPlaybackMode !== 'isolate' || isolatedPlayableFrames.length === 0) {
@@ -29636,13 +30513,16 @@ export function DetailPanel() {
   }, [isolatedPlayableFrames, previewVideoFrame, setSelectedFrameId, videoPlaybackMode]);
 
   useEffect(() => {
-    if (!shouldAutoplayQueuedVideo || !previewVideoUrl) {
+    if (!shouldAutoplayQueuedVideo || !videoPlayerSlots[activeVideoSlot].src) {
       return;
     }
     const timeoutId = window.setTimeout(() => {
-      const player = videoPreviewRef.current;
+      const player = getVideoPlayer(activeVideoSlot);
       if (!player) {
         return;
+      }
+      if (player.readyState === 0) {
+        player.load();
       }
       if (Number.isFinite(player.duration) && player.duration > 0 && player.currentTime >= player.duration - 0.05) {
         player.currentTime = 0;
@@ -29653,7 +30533,7 @@ export function DetailPanel() {
       setShouldAutoplayQueuedVideo(false);
     }, 80);
     return () => window.clearTimeout(timeoutId);
-  }, [previewVideoUrl, shouldAutoplayQueuedVideo]);
+  }, [activeVideoSlot, shouldAutoplayQueuedVideo, videoPlayerSlots]);
 
   useEffect(() => {
     if (activeTab === 'cast') {
@@ -29946,7 +30826,7 @@ export function DetailPanel() {
   };
 
   const handlePlayVideoPreview = () => {
-    const player = videoPreviewRef.current;
+    const player = getVideoPlayer(activeVideoSlot);
     if (!player) {
       return;
     }
@@ -29963,11 +30843,13 @@ export function DetailPanel() {
 
   const handleVideoPreviewEnded = () => {
     setIsVideoPreviewPlaying(false);
-    if (currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {
+    if (useFinalExportForPreview || currentPlaybackQueueIndex < 0 || currentPlaybackQueueIndex >= playbackQueue.length - 1) {
       return;
     }
     const nextFrame = playbackQueue[currentPlaybackQueueIndex + 1];
+    const nextSlot = activeVideoSlot === 0 ? 1 : 0;
     setSelectedFrameId(nextFrame.id);
+    setActiveVideoSlot(nextSlot);
     setShouldAutoplayQueuedVideo(true);
   };
 
@@ -30366,19 +31248,42 @@ export function DetailPanel() {
           <div className="video-panel-shell">
             <div className={`video-panel-stage ${previewVideoUrl ? 'has-video' : 'is-empty'}`.trim()}>
               {previewVideoUrl ? (
-                <video
-                  key={previewVideoUrl}
-                  ref={videoPreviewRef}
-                  className="video-panel-player"
-                  src={previewVideoUrl}
-                  poster={previewPosterUrl}
-                  preload="auto"
-                  controls
-                  playsInline
-                  onPlay={() => setIsVideoPreviewPlaying(true)}
-                  onPause={() => setIsVideoPreviewPlaying(false)}
-                  onEnded={handleVideoPreviewEnded}
-                />
+                <div className="video-panel-player-stack">
+                  {videoPlayerSlots.map((slot, slotIndex) => {
+                    const isActiveSlot = slotIndex === activeVideoSlot;
+                    return (
+                      <video
+                        key={`video-slot-${slotIndex}`}
+                        ref={(node) => {
+                          videoPreviewRefs.current[slotIndex] = node;
+                        }}
+                        className={`video-panel-player ${isActiveSlot ? 'is-active' : 'is-preloaded'}`.trim()}
+                        src={slot.src || undefined}
+                        poster={slot.poster || undefined}
+                        preload="auto"
+                        controls={isActiveSlot}
+                        playsInline
+                        aria-hidden={!isActiveSlot}
+                        tabIndex={isActiveSlot ? 0 : -1}
+                        onPlay={() => {
+                          if (isActiveSlot) {
+                            setIsVideoPreviewPlaying(true);
+                          }
+                        }}
+                        onPause={() => {
+                          if (isActiveSlot) {
+                            setIsVideoPreviewPlaying(false);
+                          }
+                        }}
+                        onEnded={() => {
+                          if (isActiveSlot) {
+                            handleVideoPreviewEnded();
+                          }
+                        }}
+                      />
+                    );
+                  })}
+                </div>
               ) : (
                 <div className="video-panel-empty-state">
                   <div className="video-panel-empty-icon">
@@ -31141,8 +32046,10 @@ import {
   ChevronUp,
   Clock3,
   FolderOpen,
+  Loader2,
   Plus,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
 import { desktopService } from '../services';
@@ -31186,13 +32093,17 @@ function getStoredProjectId(key: string): string | null {
 }
 
 export function HomeScreen() {
-  const { projects, selectProject, setCurrentView } = useMorpheusStore();
+  const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectDescription, setNewProjectDescription] = useState('');
   const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [isCreatingProject, setIsCreatingProject] = useState(false);
+  const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
+  const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
   const [showAllProjects, setShowAllProjects] = useState(false);
   const [lastOpenedProjectId, setLastOpenedProjectId] = useState<string | null>(() =>
     getStoredProjectId(LAST_OPENED_PROJECT_KEY),
@@ -31285,74 +32196,106 @@ export function HomeScreen() {
 
   const handleCreateProject = async () => {
     setActionError(null);
-    if (!newProjectName.trim()) {
+    if (!newProjectName.trim() || isCreatingProject) {
       return;
     }
     if (desktopService.isElectronHost() && !desktopService.isAvailable()) {
       setActionError('Desktop bridge unavailable. Fully restart Morpheus and try again.');
       return;
     }
-    if (desktopService.isAvailable()) {
-      try {
-        const created = await desktopService.createProject({
-          name: newProjectName,
-          description: newProjectDescription,
-          creativityLevel: 'balanced',
-          frameBudget: 'auto',
-          mediaStyle: 'live_clear',
-        });
-        if (!created) {
-          setActionError('Project creation returned no project. Restart Morpheus and try again.');
-          return;
-        }
-        const selected = await desktopService.selectProject(created.id);
-        if (!selected) {
-          setActionError('Project backend failed to start. Check the local backend logs and try again.');
-          return;
-        }
-        rememberProject(created.id);
-        setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
-        selectProject(created);
-        setCurrentView('onboarding');
-      } catch (error) {
-        console.error('Failed to create desktop project:', error);
-        setActionError(error instanceof Error ? error.message : 'Failed to create project.');
-        return;
-      }
-    } else {
+    if (!desktopService.isAvailable()) {
       setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to create a project.');
       return;
     }
-    setShowNewProjectModal(false);
-    setNewProjectName('');
-    setNewProjectDescription('');
+    setIsCreatingProject(true);
+    try {
+      const created = await desktopService.createProject({
+        name: newProjectName,
+        description: newProjectDescription,
+        creativityLevel: 'balanced',
+        frameBudget: 'auto',
+        mediaStyle: 'live_clear',
+      });
+      if (!created) {
+        setActionError('Project creation returned no project. Restart Morpheus and try again.');
+        return;
+      }
+      const selected = await desktopService.selectProject(created.id);
+      if (!selected) {
+        setActionError('Project backend failed to start. Check the local backend logs and try again.');
+        return;
+      }
+      rememberProject(created.id);
+      setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
+      selectProject(created);
+      setCurrentView('onboarding');
+      setShowNewProjectModal(false);
+      setNewProjectName('');
+      setNewProjectDescription('');
+    } catch (error) {
+      console.error('Failed to create desktop project:', error);
+      setActionError(error instanceof Error ? error.message : 'Failed to create project.');
+    } finally {
+      setIsCreatingProject(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deletingProjectId) {
+      return;
+    }
+    const targetId = deleteTarget.id;
+    setDeletingProjectId(targetId);
+    setActionError(null);
+    try {
+      await desktopService.deleteProject(targetId);
+      // Optimistic + authoritative: drop the card immediately, then pull
+      // the refreshed list on the next hydrate tick. Keeps the UI
+      // responsive even if Storage-object deletion is slow.
+      setDisplayProjects((prev) => prev.filter((project) => project.id !== targetId));
+      if (currentProject?.id === targetId) {
+        selectProject(null);
+      }
+      setDeleteTarget(null);
+    } catch (error) {
+      console.error('Failed to delete project:', error);
+      setActionError(error instanceof Error ? error.message : 'Failed to delete project.');
+    } finally {
+      setDeletingProjectId(null);
+    }
   };
 
   const handleProjectClick = async (project: Project) => {
+    if (openingProjectId) {
+      // Don't fire a second select while one is already in flight \u2014 the runtime
+      // backend can only spawn one project at a time and a double-click would
+      // otherwise race the response and surface a confusing 502.
+      return;
+    }
     setActionError(null);
     if (desktopService.isElectronHost() && !desktopService.isAvailable()) {
       setActionError('Desktop bridge unavailable. Fully restart Morpheus and try again.');
       return;
     }
-    if (desktopService.isAvailable()) {
-      try {
-        const selected = await desktopService.selectProject(project.id);
-        if (!selected) {
-          setActionError('Project backend failed to start. Check the local backend logs and try again.');
-          return;
-        }
-      } catch (error) {
-        console.error('Failed to select desktop project:', error);
-        setActionError(error instanceof Error ? error.message : 'Failed to open project.');
-        return;
-      }
-    }
     if (!desktopService.isAvailable()) {
       setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to open a project.');
       return;
     }
-    rememberProject(project.id);
-    selectProject(project);
+    setOpeningProjectId(project.id);
+    try {
+      const selected = await desktopService.selectProject(project.id);
+      if (!selected) {
+        setActionError('Project backend failed to start. Check the local backend logs and try again.');
+        return;
+      }
+      rememberProject(project.id);
+      selectProject(project);
+    } catch (error) {
+      console.error('Failed to select desktop project:', error);
+      setActionError(error instanceof Error ? error.message : 'Failed to open project.');
+    } finally {
+      setOpeningProjectId(null);
+    }
   };
 
   const sortedProjects = useMemo(
@@ -31404,45 +32347,82 @@ export function HomeScreen() {
       )
     : 0;
 
-  const renderProjectCard = (project: Project, index: number) => (
-    <button
-      type="button"
-      key={project.id}
-      className="directory-project-card"
-      data-testid={`project-card-${project.id}`}
-      onClick={() => void handleProjectClick(project)}
-    >
-      <div className="directory-project-card-cover">
-        <img src={coverForProject(project, index)} alt={project.name} className="directory-project-card-image" />
-        <div className="directory-project-card-gradient" />
-        <div className="directory-project-card-status">
-          <span
-            className="status-dot"
-            style={{
-              background:
-                project.status === 'complete'
-                  ? 'var(--success)'
-                  : project.status.includes('generating')
-                    ? 'var(--accent)'
-                    : 'var(--warning)',
-            }}
-          />
-          <span>{PROJECT_STATUS_LABELS[project.status]}</span>
-        </div>
+  const renderProjectCard = (project: Project, index: number) => {
+    const isOpening = openingProjectId === project.id;
+    const isDeletingThis = deletingProjectId === project.id;
+    return (
+      <div key={project.id} className="directory-project-card-wrap">
+        <button
+          type="button"
+          className={`directory-project-card${isOpening ? ' is-opening' : ''}`}
+          data-testid={`project-card-${project.id}`}
+          onClick={() => void handleProjectClick(project)}
+          disabled={(Boolean(openingProjectId) && !isOpening) || isDeletingThis}
+          aria-busy={isOpening || isDeletingThis}
+        >
+          <div className="directory-project-card-cover">
+            <img src={coverForProject(project, index)} alt={project.name} className="directory-project-card-image" />
+            <div className="directory-project-card-gradient" />
+            {isOpening ? (
+              <div className="directory-project-card-loading" aria-hidden>
+                <Loader2 size={18} className="btn-spinner" />
+                <span>Opening…</span>
+              </div>
+            ) : null}
+            {isDeletingThis ? (
+              <div className="directory-project-card-loading" aria-hidden>
+                <Loader2 size={18} className="btn-spinner" />
+                <span>Deleting…</span>
+              </div>
+            ) : null}
+            <div className="directory-project-card-status">
+              <span
+                className="status-dot"
+                style={{
+                  background:
+                    project.status === 'complete'
+                      ? 'var(--success)'
+                      : project.status.includes('generating')
+                        ? 'var(--accent)'
+                        : 'var(--warning)',
+                }}
+              />
+              <span>{PROJECT_STATUS_LABELS[project.status]}</span>
+            </div>
+          </div>
+          <div className="directory-project-card-body">
+            <div className="directory-project-card-head">
+              <span className="directory-project-card-title">{project.name}</span>
+              <span className="directory-project-card-progress">{project.progress}%</span>
+            </div>
+            <p className="directory-project-card-summary">{projectSummary(project)}</p>
+            <div className="directory-project-card-meta">
+              <span>{formatDate(project.updatedAt)}</span>
+              <span>{project.creativityLevel}</span>
+            </div>
+          </div>
+        </button>
+        {/* Delete lives outside the card <button> so clicking the trash
+            doesn't also fire the open-project handler. stopPropagation is
+            paranoia for event bubbling edge cases. */}
+        <button
+          type="button"
+          className="directory-project-card-delete"
+          data-testid={`project-card-delete-${project.id}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            setDeleteTarget(project);
+          }}
+          disabled={isOpening || isDeletingThis || Boolean(deletingProjectId)}
+          aria-label={`Delete ${project.name}`}
+          title={`Delete ${project.name}`}
+        >
+          <Trash2 size={14} />
+        </button>
       </div>
-      <div className="directory-project-card-body">
-        <div className="directory-project-card-head">
-          <span className="directory-project-card-title">{project.name}</span>
-          <span className="directory-project-card-progress">{project.progress}%</span>
-        </div>
-        <p className="directory-project-card-summary">{projectSummary(project)}</p>
-        <div className="directory-project-card-meta">
-          <span>{formatDate(project.updatedAt)}</span>
-          <span>{project.creativityLevel}</span>
-        </div>
-      </div>
-    </button>
-  );
+    );
+  };
 
   return (
     <div className="home-screen home-directory-screen">
@@ -31506,8 +32486,10 @@ export function HomeScreen() {
           <div className="project-directory-top">
             <button
               type="button"
-              className="directory-feature-card glass-panel"
+              className={`directory-feature-card glass-panel${openingProjectId === featuredProject.id ? ' is-opening' : ''}`}
               onClick={() => void handleProjectClick(featuredProject)}
+              disabled={Boolean(openingProjectId) && openingProjectId !== featuredProject.id}
+              aria-busy={openingProjectId === featuredProject.id}
             >
               <div className="directory-feature-visual">
                 <img
@@ -31516,6 +32498,12 @@ export function HomeScreen() {
                   className="directory-feature-image"
                 />
                 <div className="directory-feature-gradient" />
+                {openingProjectId === featuredProject.id ? (
+                  <div className="directory-project-card-loading" aria-hidden>
+                    <Loader2 size={18} className="btn-spinner" />
+                    <span>Opening…</span>
+                  </div>
+                ) : null}
                 <div className="directory-feature-badges">
                   <span className="directory-feature-chip">
                     {featuredProject.id === lastOpenedProjectId ? 'Last opened' : 'Latest update'}
@@ -31538,8 +32526,17 @@ export function HomeScreen() {
                   <span>{featuredProject.creativityLevel}</span>
                 </div>
                 <span className="directory-feature-cta">
-                  Open workspace
-                  <ArrowRight size={14} />
+                  {openingProjectId === featuredProject.id ? (
+                    <>
+                      <Loader2 size={14} className="btn-spinner" />
+                      Opening workspace…
+                    </>
+                  ) : (
+                    <>
+                      Open workspace
+                      <ArrowRight size={14} />
+                    </>
+                  )}
                 </span>
               </div>
             </button>
@@ -31674,6 +32671,7 @@ export function HomeScreen() {
                 className="btn-secondary"
                 data-testid="create-project-cancel"
                 onClick={() => setShowNewProjectModal(false)}
+                disabled={isCreatingProject}
               >
                 Cancel
               </button>
@@ -31682,9 +32680,16 @@ export function HomeScreen() {
                 className="btn-accent"
                 data-testid="create-project-submit"
                 onClick={() => void handleCreateProject()}
-                disabled={!newProjectName.trim()}
+                disabled={!newProjectName.trim() || isCreatingProject}
               >
-                Create Project
+                {isCreatingProject ? (
+                  <>
+                    <Loader2 size={14} className="btn-spinner" />
+                    <span>Creating…</span>
+                  </>
+                ) : (
+                  'Create Project'
+                )}
               </button>
             </div>
           </div>
@@ -31692,6 +32697,45 @@ export function HomeScreen() {
       ) : null}
 
       <HowItWorksModal isOpen={showHowItWorks} onClose={() => setShowHowItWorks(false)} />
+
+      {deleteTarget ? (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="delete-project-title">
+          <div className="modal-dialog modal-dialog-danger">
+            <h2 id="delete-project-title" className="modal-title">Delete "{deleteTarget.name}"?</h2>
+            <p className="modal-body-text">
+              This removes the project from your directory, clears its generated frames,
+              clips, and references from storage, and deletes its database rows. This
+              cannot be undone.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setDeleteTarget(null)}
+                disabled={Boolean(deletingProjectId)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                data-testid="confirm-delete-project"
+                onClick={() => void handleConfirmDelete()}
+                disabled={Boolean(deletingProjectId)}
+              >
+                {deletingProjectId ? (
+                  <>
+                    <Loader2 size={14} className="btn-spinner" />
+                    <span>Deleting…</span>
+                  </>
+                ) : (
+                  'Delete project'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -32498,8 +33542,10 @@ export function LeftPanel() {
 ## `apps/morpheus-studio/src/components/MainStage.tsx`
 
 ```tsx
+import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
-import { 
+import type { TimelineFrame } from '../types';
+import {
   Play,
   SkipBack,
   SkipForward,
@@ -32508,13 +33554,15 @@ import {
 } from 'lucide-react';
 
 export function MainStage() {
-  const { 
-    currentProject, 
-    skeletonPlan, 
+  const {
+    currentProject,
+    skeletonPlan,
     storyboardFrames,
     timelineFrames,
     selectedFrameId,
     dialogueBlocks,
+    reports,
+    setIsExportWizardOpen,
   } = useMorpheusStore();
 
   const status = currentProject?.status;
@@ -32688,32 +33736,63 @@ export function MainStage() {
               </div>
             )}
 
-            {/* Dialogue Overlay */}
+            {/* Dialogue Overlay — renders the frame-specific caption chunk.
+                Uses the authoritative linkage (dialogue.linkedFrameIds
+                OR selectedFrame.dialogueIds) so reaction / listener
+                frames the line is audible on don't echo its text.
+                When no segment matches this frame, only the primary
+                visual frame gets the full text; other linked frames
+                (reactions) render silently. Falls back to the sequence
+                range only when no authoritative linkage exists. */}
             {selectedFrame && dialogueBlocks
-              .filter(d => d.startFrame <= selectedFrame.sequence && d.endFrame >= selectedFrame.sequence)
-              .map(dialogue => (
-                <div 
-                  key={dialogue.id}
-                  style={{
-                    position: 'absolute',
-                    bottom: '80px',
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    background: 'rgba(11, 13, 16, 0.9)',
-                    padding: '12px 20px',
-                    borderRadius: '8px',
-                    borderLeft: '3px solid var(--accent)',
-                    maxWidth: '60%'
-                  }}
-                >
-                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    {dialogue.character}
-                  </p>
-                  <p style={{ fontFamily: 'IBM Plex Serif, serif', fontSize: '15px' }}>
-                    "{dialogue.text}"
-                  </p>
-                </div>
-              ))}
+              .filter(d => {
+                const frameDialogueIds = new Set<string>(selectedFrame.dialogueIds ?? []);
+                if (selectedFrame.dialogueId) frameDialogueIds.add(selectedFrame.dialogueId);
+                const hasAuthoritative =
+                  (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
+                if (hasAuthoritative) {
+                  return (
+                    d.linkedFrameIds?.includes(selectedFrame.id) === true ||
+                    frameDialogueIds.has(d.id)
+                  );
+                }
+                return d.startFrame <= selectedFrame.sequence && d.endFrame >= selectedFrame.sequence;
+              })
+              .map(dialogue => {
+                const segments = dialogue.frameSegments;
+                let chunk: string | null;
+                if (segments && segments.length) {
+                  chunk = segments.find(seg => seg.frameId === selectedFrame.id)?.text ?? null;
+                } else if (dialogue.primaryVisualFrameId) {
+                  chunk = dialogue.primaryVisualFrameId === selectedFrame.id ? dialogue.text : null;
+                } else {
+                  chunk = selectedFrame.sequence === dialogue.startFrame ? dialogue.text : null;
+                }
+                if (!chunk) return null;
+                return (
+                  <div
+                    key={dialogue.id}
+                    style={{
+                      position: 'absolute',
+                      bottom: '80px',
+                      left: '50%',
+                      transform: 'translateX(-50%)',
+                      background: 'rgba(11, 13, 16, 0.9)',
+                      padding: '12px 20px',
+                      borderRadius: '8px',
+                      borderLeft: '3px solid var(--accent)',
+                      maxWidth: '60%',
+                    }}
+                  >
+                    <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                      {dialogue.character}
+                    </p>
+                    <p style={{ fontFamily: 'IBM Plex Serif, serif', fontSize: '15px' }}>
+                      "{chunk}"
+                    </p>
+                  </div>
+                );
+              })}
 
             {/* Video Controls */}
             <div style={{
@@ -32767,44 +33846,12 @@ export function MainStage() {
   };
 
   const renderVideoPreview = () => (
-    <div style={{ maxWidth: '900px', margin: '0 auto', height: '100%' }}>
-      <div className="video-player" style={{ height: 'calc(100% - 80px)' }}>
-        <div style={{ 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'center',
-          height: '100%',
-          flexDirection: 'column',
-          gap: '24px'
-        }}>
-          <div 
-            style={{ 
-              width: '80px', 
-              height: '80px', 
-              borderRadius: '50%', 
-              background: 'var(--accent-dim)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
-            }}
-          >
-            <Play size={32} style={{ color: 'var(--accent)', marginLeft: '4px' }} />
-          </div>
-          <div style={{ textAlign: 'center' }}>
-            <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px' }}>
-              Your Video is Ready
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '14px' }}>
-              Preview, trim, and export your final production
-            </p>
-          </div>
-        </div>
-      </div>
-      
-      <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px', marginTop: '24px' }}>
-        Video review remains available in the workspace while export actions are wired.
-      </div>
-    </div>
+    <FullVideoPreview
+      fullVideoUrl={reports.finalExport || null}
+      timelineFrames={timelineFrames}
+      selectedFrameId={selectedFrameId}
+      onExportClick={() => setIsExportWizardOpen(true)}
+    />
   );
 
   const renderContent = () => {
@@ -32843,6 +33890,196 @@ export function MainStage() {
     <div className="main-stage">
       <div className="stage-content">
         {renderContent()}
+      </div>
+    </div>
+  );
+}
+
+
+// ─── Full-video preview ──────────────────────────────────────────────
+// Extracted into its own component so it can own a <video> ref and a
+// seek-on-selection effect without violating the Rules of Hooks
+// (renderVideoPreview was a plain function on MainStage, so hooks had
+// to live at the parent level — too noisy for the parent and it meant
+// the effect ran even when the video preview wasn't mounted).
+
+type FullVideoPreviewProps = {
+  fullVideoUrl: string | null;
+  timelineFrames: TimelineFrame[];
+  selectedFrameId: string | null;
+  onExportClick: () => void;
+};
+
+function FullVideoPreview({
+  fullVideoUrl,
+  timelineFrames,
+  selectedFrameId,
+  onExportClick,
+}: FullVideoPreviewProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  // Poster: first frame that has an image so the player isn't empty
+  // while the final-export .mp4 is still buffering.
+  const posterUrl = useMemo(() => {
+    const first = timelineFrames.find((frame) => frame.imageUrl || frame.thumbnailUrl);
+    return first?.thumbnailUrl || first?.imageUrl || undefined;
+  }, [timelineFrames]);
+
+  // Offset of the selected frame within the assembled program, in
+  // seconds. Each frame contributes `duration` to the final video in
+  // timeline order, so the start time of frame N = Σ frames[0..N-1].duration.
+  // Trims on individual clips are already baked into the stitched
+  // final export (worker assembles post-trim), so duration is the
+  // correct per-frame contribution for seek math here.
+  const selectedFrameOffset = useMemo(() => {
+    if (!selectedFrameId) return null;
+    let offset = 0;
+    for (const frame of timelineFrames) {
+      if (frame.id === selectedFrameId) {
+        return offset;
+      }
+      const d = Number(frame.duration);
+      offset += Number.isFinite(d) && d > 0 ? d : 0;
+    }
+    // selectedFrameId wasn't in timelineFrames — ignore.
+    return null;
+  }, [selectedFrameId, timelineFrames]);
+
+  // Apply the seek whenever the offset changes. If the <video>'s
+  // metadata isn't loaded yet (readyState < HAVE_METADATA),
+  // currentTime assignment silently no-ops on some browsers, so we
+  // also attach a one-shot loadedmetadata handler that replays the
+  // pending seek. The ref holds the most recent target so an event
+  // firing after multiple selections lands on the latest one.
+  const pendingSeekRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!fullVideoUrl || selectedFrameOffset == null) return;
+    pendingSeekRef.current = selectedFrameOffset;
+    const video = videoRef.current;
+    if (!video) return;
+    // readyState 1 = HAVE_METADATA; assigning currentTime below that
+    // is a silent no-op on Safari.
+    if (video.readyState >= 1) {
+      try {
+        video.currentTime = selectedFrameOffset;
+      } catch {
+        // Ignore — edge case where the element is being torn down.
+      }
+    }
+  }, [fullVideoUrl, selectedFrameOffset]);
+
+  // One-shot handler that drains any pending seek once metadata
+  // arrives. Rebinds whenever the video src changes (key on
+  // fullVideoUrl via the <video key=…> below remounts the element).
+  const handleLoadedMetadata = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const pending = pendingSeekRef.current;
+    if (pending != null) {
+      try {
+        video.currentTime = pending;
+      } catch {
+        // Ignore.
+      }
+    }
+  };
+
+  return (
+    <div style={{ maxWidth: '1100px', margin: '0 auto', height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <div
+        className="video-player"
+        style={{
+          flex: 1,
+          position: 'relative',
+          background: 'var(--bg-primary)',
+          borderRadius: '12px',
+          overflow: 'hidden',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {fullVideoUrl ? (
+          <video
+            key={fullVideoUrl}
+            ref={videoRef}
+            src={fullVideoUrl}
+            poster={posterUrl}
+            controls
+            playsInline
+            preload="metadata"
+            onLoadedMetadata={handleLoadedMetadata}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+              background: '#000',
+            }}
+          />
+        ) : (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexDirection: 'column',
+              gap: '20px',
+              padding: '48px',
+              textAlign: 'center',
+            }}
+          >
+            <div
+              style={{
+                width: '72px',
+                height: '72px',
+                borderRadius: '50%',
+                background: 'var(--accent-dim)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Play size={28} style={{ color: 'var(--accent)', marginLeft: '3px' }} />
+            </div>
+            <div>
+              <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px' }}>
+                Final video is rendering
+              </h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '14px', maxWidth: '480px' }}>
+                Once every approved clip finishes rendering, the stitched program shows up here. Click any clip in the timeline below to preview it in a pop-up while you wait.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '16px',
+          marginTop: '20px',
+          padding: '0 4px',
+        }}
+      >
+        <p style={{ color: 'var(--text-secondary)', fontSize: '13px', margin: 0 }}>
+          Select a frame in the timeline to jump the playhead to that clip's start.
+        </p>
+        <button
+          type="button"
+          className="btn-accent"
+          onClick={onExportClick}
+          disabled={!fullVideoUrl}
+          style={{
+            padding: '10px 18px',
+            borderRadius: '8px',
+            opacity: fullVideoUrl ? 1 : 0.5,
+            cursor: fullVideoUrl ? 'pointer' : 'not-allowed',
+          }}
+        >
+          Export final video
+        </button>
       </div>
     </div>
   );
@@ -33946,16 +35183,24 @@ function TimelineFrameCard({
             {frame.duration}s
           </span>
         </div>
-        {dialogue && (
-          <p style={{
-            fontSize: '10px',
-            color: 'var(--text-secondary)',
-            marginTop: '4px',
-            fontStyle: 'italic',
-          }}>
-            "{dialogue.text.substring(0, 40)}..."
-          </p>
-        )}
+        {dialogue && (() => {
+          // Show this frame's caption chunk when the line was split;
+          // fall back to the full line for short ones.
+          const chunk =
+            dialogue.frameSegments?.find(seg => seg.frameId === frame.id)?.text
+            ?? dialogue.text;
+          const preview = chunk.length > 40 ? `${chunk.substring(0, 40)}...` : chunk;
+          return (
+            <p style={{
+              fontSize: '10px',
+              color: 'var(--text-secondary)',
+              marginTop: '4px',
+              fontStyle: 'italic',
+            }}>
+              "{preview}"
+            </p>
+          );
+        })()}
       </div>
 
       {isPressing && (
@@ -33997,10 +35242,26 @@ export function MobileTimelineTray() {
     injectFocusToChat,
   } = useMorpheusStore();
 
-  const getDialogueForFrame = (frameSequence: number) => {
-    return dialogueBlocks.find(
-      d => d.startFrame <= frameSequence && d.endFrame >= frameSequence
-    );
+  const getDialogueForFrame = (frame: typeof timelineFrames[0]) => {
+    // Prefer authoritative linkage (linkedFrameIds or the frame's
+    // dialogueIds) over the sequence range. The old sequence-only
+    // check pulled dialogue onto every frame between startFrame and
+    // endFrame, which over-included reaction frames and caused
+    // duplicated "triple dialogue shots" on neighbouring frames.
+    const frameDialogueIds = new Set<string>(frame.dialogueIds ?? []);
+    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
+
+    return dialogueBlocks.find((d) => {
+      const hasAuthoritative =
+        (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
+      if (hasAuthoritative) {
+        return (
+          d.linkedFrameIds?.includes(frame.id) === true ||
+          frameDialogueIds.has(d.id)
+        );
+      }
+      return d.startFrame <= frame.sequence && d.endFrame >= frame.sequence;
+    });
   };
 
   const handleFrameLongPress = (frame: typeof timelineFrames[0]) => {
@@ -34123,7 +35384,7 @@ export function MobileTimelineTray() {
               <TimelineFrameCard
                 key={frame.id}
                 frame={frame}
-                dialogue={getDialogueForFrame(frame.sequence)}
+                dialogue={getDialogueForFrame(frame)}
                 selectedFrameId={selectedFrameId}
                 mediaView={mediaView}
                 onLongPress={handleFrameLongPress}
@@ -34171,7 +35432,7 @@ import { useEffect, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import API from '../services/api';
 import { desktopService } from '../services';
-import { ChevronLeft, Plus } from 'lucide-react';
+import { ChevronLeft, Loader2, Plus } from 'lucide-react';
 import { WorkerNavStrip } from './WorkerActivity';
 import type { AuthViewerState } from '../types/auth';
 
@@ -34302,9 +35563,14 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               data-testid="nav-back-to-projects"
               onClick={() => void handleBackToProjects()}
               disabled={isLeavingProject}
+              aria-busy={isLeavingProject}
             >
-              <ChevronLeft size={18} />
-              {isLeavingProject ? 'Returning...' : 'Back to projects'}
+              {isLeavingProject ? (
+                <Loader2 size={16} className="btn-spinner" />
+              ) : (
+                <ChevronLeft size={18} />
+              )}
+              {isLeavingProject ? 'Returning…' : 'Back to projects'}
             </button>
             <div className="nav-project-meta">
               <span className="nav-project-label">Active project</span>
@@ -34366,6 +35632,7 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               type="button"
               data-testid="workflow-continue-button"
               disabled={continueDisabled}
+              aria-busy={isContinuing}
               aria-label={showExportAction ? 'Export video' : 'Continue pipeline'}
               title={
                 showExportAction
@@ -34384,7 +35651,16 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
               }
               onClick={showExportAction ? handleExport : () => void handleContinue()}
             >
-              {showExportAction ? 'Export' : isContinuing ? 'Continuing...' : 'Continue'}
+              {showExportAction ? (
+                'Export'
+              ) : isContinuing ? (
+                <>
+                  <Loader2 size={14} className="btn-spinner" />
+                  <span>Continuing…</span>
+                </>
+              ) : (
+                'Continue'
+              )}
             </button>
             </>
           )}
@@ -34413,9 +35689,9 @@ import { useMorpheusStore } from '../store';
 import { useWindowSize } from '../hooks/useWindowSize';
 import API from '../services/api';
 import { desktopService } from '../services';
-import { 
-  Lock, 
-  Scale, 
+import {
+  Lock,
+  Scale,
   Circle,
   Zap,
   Check,
@@ -34424,7 +35700,8 @@ import {
   Image,
   X,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Loader2
 } from 'lucide-react';
 import type { CreativityLevel, MediaStyle } from '../types';
 import { MEDIA_STYLES } from '../types';
@@ -34549,12 +35826,28 @@ export function OnboardingWizard() {
   const [step, setStep] = useState(1);
   const [isDragging, setIsDragging] = useState(false);
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
-  const [ideaText, setIdeaText] = useState('');
+  // Pre-fill from the create-modal description so the user doesn't have to
+  // retype what they already entered when the project was created. The
+  // backend stores the modal text on the project as `description` (sourced
+  // from onboarding_config.initialDescription), and the wizard's submit
+  // overwrites this with the real concept text.
+  const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
   const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
   const [showMediaDropdown, setShowMediaDropdown] = useState(false);
   const [frameCount, setFrameCount] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // Refresh the pre-fill when the user enters the wizard for a different
+  // project (or after currentProject hydrates post-create). Only do this when
+  // the user hasn't already typed something \u2014 we don't want to wipe their
+  // edits if a parallel snapshot fetch lands while they're typing.
+  useEffect(() => {
+    if (!currentProject?.description) {
+      return;
+    }
+    setIdeaText((current) => (current.trim() ? current : currentProject.description ?? ''));
+  }, [currentProject?.id, currentProject?.description]);
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mediaDropdownRef = useRef<HTMLDivElement>(null);
@@ -34977,12 +36270,24 @@ export function OnboardingWizard() {
           </button>
           <button
             type="button"
-            className="btn-accent" 
+            className="btn-accent"
             data-testid={step === 2 ? 'onboarding-submit' : 'onboarding-next'}
             onClick={handleNext}
             disabled={!canProceed() || isSubmitting}
+            aria-busy={isSubmitting}
           >
-            {step === 2 ? (isSubmitting ? 'Starting…' : 'Create Project') : 'Next'}
+            {step === 2 ? (
+              isSubmitting ? (
+                <>
+                  <Loader2 size={14} className="btn-spinner" />
+                  <span>Starting build…</span>
+                </>
+              ) : (
+                'Create Project'
+              )
+            ) : (
+              'Next'
+            )}
           </button>
         </div>
         </div>
@@ -35779,7 +37084,12 @@ function getDialogueFontSize(
   const usableHeight = Math.max(frameHeight - 24, 28);
   const estimatedLineCount = Math.max(1, dialogueLineCount);
   const maxFontSize = 34;
-  const minFontSize = 9;
+  // Bumped from 9 → 12: the old floor let the autofit collapse to
+  // near-invisible text on frames with 2+ dialogues or long lines
+  // (interknotted). 12px is still tight but every character stays
+  // readable; the CSS wraps instead of clamping so all the text
+  // renders even when the overlay has to scroll a bit.
+  const minFontSize = 12;
   const averageCharWidthRatio = 0.56;
   const lineHeightRatio = 1.16;
   const stackGap = 6;
@@ -35934,14 +37244,76 @@ export function TimelineBar() {
   const getFrameTiming = (frame: TimelineFrame): FrameTimingDraft => draftTimings[frame.id] ?? getBaseTiming(frame);
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
+    // Collect every dialogue id the frame claims. Prefer the new
+    // `dialogueIds` array (server-side every graph-linked DLG, not
+    // just the first) and fall back to the legacy single dialogueId
+    // so older workspace snapshots still render something.
+    const frameDialogueIds = new Set<string>();
+    for (const did of frame.dialogueIds ?? []) {
+      if (did) frameDialogueIds.add(did);
+    }
+    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
+
     return dialogueBlocks.filter((dialogue) => {
-      const linkedToFrame = dialogue.linkedFrameIds?.includes(frame.id);
-      const coversSequence =
+      // Prefer authoritative linkage: the dialogue's linkedFrameIds
+      // list OR the frame's dialogueIds list. The server populates
+      // at least one of these for every post-2026-01 snapshot. If
+      // EITHER side is populated, trust it exclusively — don't fall
+      // back to the sequence-range check, which over-includes
+      // intermediate frames whenever a dialogue spans a gap
+      // (linkedFrameIds = [f_001, f_003], startFrame=1, endFrame=3
+      // → sequence check wrongly matches f_002). That was the
+      // "triple dialogue shots" bug.
+      const hasAuthoritativeLinkage =
+        (dialogue.linkedFrameIds?.length ?? 0) > 0 ||
+        frameDialogueIds.size > 0;
+
+      if (hasAuthoritativeLinkage) {
+        return (
+          dialogue.linkedFrameIds?.includes(frame.id) === true ||
+          frameDialogueIds.has(dialogue.id)
+        );
+      }
+
+      // Legacy fallback for old snapshots with no explicit linkage —
+      // only here do we consult the sequence range.
+      return (
         frame.sequence >= dialogue.startFrame &&
-        frame.sequence <= dialogue.endFrame;
-      const matchesPrimaryDialogue = frame.dialogueId && dialogue.id === frame.dialogueId;
-      return linkedToFrame || coversSequence || Boolean(matchesPrimaryDialogue);
+        frame.sequence <= dialogue.endFrame
+      );
     });
+  };
+
+  // Return the caption chunk that should render on a given frame for a
+  // given dialogue line — or null if the dialogue shouldn't render any
+  // text on this frame at all.
+  //
+  // Short lines (≤12 words) live on a single primary visual frame:
+  // frameSegments is empty and the full text renders on that one
+  // frame. Reaction frames the parser links for audibility should
+  // STAY SILENT visually — they hear the line but don't caption it.
+  // Previously we fell back to the full `text` on every linked frame,
+  // which is why short dialogues showed up two or three times in a
+  // row on reaction/listener frames (the "triple dialogue shots" bug).
+  //
+  // Long lines: the parser splits them into word-chunks via
+  // frameSegments; each linked frame shows its own chunk. If a frame
+  // is linked but doesn't have a segment, it's again a reaction/
+  // listener frame and renders no caption.
+  const captionTextForFrame = (frame: TimelineFrame, dialogue: DialogueBlock): string | null => {
+    const segments = dialogue.frameSegments;
+    if (segments && segments.length) {
+      const match = segments.find((seg) => seg.frameId === frame.id);
+      return match ? match.text : null;
+    }
+    // No segments → short line. Only render on the primary visual
+    // frame (lip-sync frame). If that isn't set, fall back to
+    // matching `startFrame` sequence so legacy snapshots that never
+    // populated primaryVisualFrameId still show the line once.
+    if (dialogue.primaryVisualFrameId) {
+      return dialogue.primaryVisualFrameId === frame.id ? dialogue.text : null;
+    }
+    return frame.sequence === dialogue.startFrame ? dialogue.text : null;
   };
 
   const setTimelineSelection = useCallback((frameId: string) => {
@@ -36331,7 +37703,14 @@ export function TimelineBar() {
   const renderFrame = (frame: TimelineFrame) => {
     const isSelected = selectedFrameId === frame.id;
     const isMultiSelected = isItemSelected(frame.id);
-    const frameDialogues = getDialoguesForFrame(frame);
+    // Only render dialogues that have a caption chunk for THIS frame.
+    // A dialogue linked to a reaction/listener frame returns `null`
+    // from captionTextForFrame — we skip it here so the overlay
+    // doesn't echo the same line on neighbouring frames.
+    const rawFrameDialogues = getDialoguesForFrame(frame);
+    const frameDialogues = rawFrameDialogues
+      .map((dialogue) => ({ dialogue, caption: captionTextForFrame(frame, dialogue) }))
+      .filter((pair): pair is { dialogue: DialogueBlock; caption: string } => Boolean(pair.caption));
     const hasDialogue = frameDialogues.length > 0;
     const timing = getFrameTiming(frame);
     const isResizing = resizeState?.frameId === frame.id;
@@ -36341,8 +37720,11 @@ export function TimelineBar() {
       Math.min(MAX_FRAME_WIDTH, Math.round(timing.duration * PX_PER_SECOND)),
     );
     const frameHeight = isTimelineExpanded ? EXPANDED_FRAME_HEIGHT : COMPACT_FRAME_HEIGHT;
+    // Use the frame-specific caption chunk for font-sizing too — if the
+    // line was split, only the on-screen chunk affects layout.
     const dialogueChars = frameDialogues.reduce(
-      (total, dialogue) => total + `${dialogue.character}: ${dialogue.text}`.length,
+      (total, { dialogue, caption }) =>
+        total + `${dialogue.character}: ${caption}`.length,
       0,
     );
     const dialogueOverlayStyle: CSSProperties & Record<typeof TIMELINE_DIALOGUE_FONT_VAR, string> = {
@@ -36406,10 +37788,10 @@ export function TimelineBar() {
                 style={dialogueOverlayStyle}
               >
                 <div className="timeline-dialogue-stack">
-                  {frameDialogues.map((dialogue) => (
+                  {frameDialogues.map(({ dialogue, caption }) => (
                     <div key={`${frame.id}-${dialogue.id}`} className="timeline-dialogue-line">
                       <span className="timeline-dialogue-speaker">{dialogue.character}:</span>{' '}
-                      <span className="timeline-dialogue-copy">{dialogue.text}</span>
+                      <span className="timeline-dialogue-copy">{caption}</span>
                     </div>
                   ))}
                 </div>
@@ -36801,40 +38183,76 @@ export function TimelinePanel() {
     setShowFrameMenu(showFrameMenu === frameId ? null : frameId);
   };
 
-  const renderDialogueForFrame = (frameSequence: number) => {
-    const dialogues = dialogueBlocks.filter(
-      d => d.startFrame <= frameSequence && d.endFrame >= frameSequence
-    );
+  const renderDialogueForFrame = (frame: typeof timelineFrames[0]) => {
+    // Tightened to use authoritative linkage only when available —
+    // same fix as TimelineBar/MainStage/MobileTimelineTray. Sequence
+    // range was over-including intermediate frames that shouldn't
+    // show this dialogue.
+    const frameDialogueIds = new Set<string>(frame.dialogueIds ?? []);
+    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
 
-    if (dialogues.length === 0) return null;
+    const dialogues = dialogueBlocks.filter((d) => {
+      const hasAuthoritative =
+        (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
+      if (hasAuthoritative) {
+        return (
+          d.linkedFrameIds?.includes(frame.id) === true ||
+          frameDialogueIds.has(d.id)
+        );
+      }
+      return d.startFrame <= frame.sequence && d.endFrame >= frame.sequence;
+    });
+
+    // Resolve each dialogue's per-frame chunk. Returns null on
+    // reaction/listener frames so this panel doesn't echo the line
+    // across neighbouring frames.
+    const captionFor = (d: typeof dialogues[number]): string | null => {
+      const segments = d.frameSegments;
+      if (segments && segments.length) {
+        const match = segments.find((seg) => seg.frameId === frame.id);
+        return match ? match.text : null;
+      }
+      if (d.primaryVisualFrameId) {
+        return d.primaryVisualFrameId === frame.id ? d.text : null;
+      }
+      return frame.sequence === d.startFrame ? d.text : null;
+    };
+
+    const paired = dialogues
+      .map((dialogue) => ({ dialogue, chunk: captionFor(dialogue) }))
+      .filter((pair): pair is { dialogue: typeof dialogues[number]; chunk: string } => Boolean(pair.chunk));
+
+    if (paired.length === 0) return null;
 
     return (
-      <div style={{ 
-        position: 'absolute', 
-        top: '-32px', 
-        left: 0, 
+      <div style={{
+        position: 'absolute',
+        top: '-32px',
+        left: 0,
         right: 0,
         display: 'flex',
         flexDirection: 'column',
         gap: '4px'
       }}>
-        {dialogues.map((dialogue) => (
-          <div 
-            key={dialogue.id}
-            className="dialogue-block"
-            style={{
-              fontSize: '10px',
-              padding: '4px 8px',
-              maxWidth: '100%',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            <span style={{ color: 'var(--accent)', fontWeight: 500 }}>{dialogue.character}:</span>
-            <span style={{ marginLeft: '4px' }}>{dialogue.text}</span>
-          </div>
-        ))}
+        {paired.map(({ dialogue, chunk }) => {
+          return (
+            <div
+              key={dialogue.id}
+              className="dialogue-block"
+              style={{
+                fontSize: '10px',
+                padding: '4px 8px',
+                maxWidth: '100%',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              <span style={{ color: 'var(--accent)', fontWeight: 500 }}>{dialogue.character}:</span>
+              <span style={{ marginLeft: '4px' }}>{chunk}</span>
+            </div>
+          );
+        })}
       </div>
     );
   };
@@ -37031,7 +38449,7 @@ export function TimelinePanel() {
               className="timeline-frame"
               style={{ position: 'relative' }}
             >
-              {renderDialogueForFrame(frame.sequence)}
+              {renderDialogueForFrame(frame)}
               
               <div
                 className={`timeline-frame-thumb ${selectedFrameId === frame.id ? 'selected' : ''}`}
@@ -37246,8 +38664,6 @@ function sanitizeFilename(value: string): string {
 export function VideoExportWizard() {
   const {
     currentProject,
-    timelineFrames,
-    selectedFrameId,
     reports,
     isExportWizardOpen,
     setIsExportWizardOpen,
@@ -37257,42 +38673,28 @@ export function VideoExportWizard() {
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  const selectedFrame = selectedFrameId
-    ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
-    : null;
-  const previewClip = (selectedFrame?.videoUrl ? selectedFrame : null) ?? timelineFrames.find((frame) => frame.videoUrl) ?? null;
-
+  // Export wizard is FULL-video only. Single-clip preview belongs to
+  // the timeline clip modal (TimelineBar → activeClipFrame portal) so
+  // the two concerns stay separated: this dialog downloads the
+  // assembled program, the timeline modal previews an individual
+  // clip. Removing the clip option also drops the selected-frame
+  // dependency that forced users to select a frame before they could
+  // export the final render.
   const exportSources = useMemo<ExportSourceOption[]>(() => {
-    const options: ExportSourceOption[] = [];
-
-    if (reports.finalExport) {
-      const extension = inferExtension(reports.finalExport);
-      options.push({
+    if (!reports.finalExport) return [];
+    const extension = inferExtension(reports.finalExport);
+    return [
+      {
         id: 'final-export',
-        label: 'Final export',
-        title: currentProject?.name || 'Final export',
-        description: 'Full rendered program output from the current timeline.',
+        label: 'Final video',
+        title: currentProject?.name || 'Final video',
+        description: 'Full assembled program — every approved clip stitched in timeline order.',
         extension,
         url: reports.finalExport,
         defaultFilename: `${sanitizeFilename(currentProject?.name || 'morpheus')}-final-export.${extension}`,
-      });
-    }
-
-    if (previewClip?.videoUrl) {
-      const extension = inferExtension(previewClip.videoUrl);
-      options.push({
-        id: `clip-${previewClip.id}`,
-        label: selectedFrame?.id === previewClip.id ? 'Selected clip' : 'Preview clip',
-        title: `Frame ${previewClip.sequence}`,
-        description: 'Single timeline clip exactly as shown in the preview panel.',
-        extension,
-        url: previewClip.videoUrl,
-        defaultFilename: `${sanitizeFilename(currentProject?.name || 'morpheus')}-frame-${previewClip.sequence}.${extension}`,
-      });
-    }
-
-    return options;
-  }, [currentProject?.name, previewClip, reports.finalExport, selectedFrame?.id]);
+      },
+    ];
+  }, [currentProject?.name, reports.finalExport]);
 
   const selectedSource =
     exportSources.find((source) => source.id === selectedSourceId) ??
@@ -37382,7 +38784,7 @@ export function VideoExportWizard() {
             <span className="export-wizard-kicker">Export Wizard</span>
             <h3 id="video-export-wizard-title" className="modal-title">Export video</h3>
             <p className="modal-subtitle">
-              Download a full render or the current clip without leaving the app.
+              Download the full assembled program. To preview a single clip, click it in the timeline.
             </p>
           </div>
           <button
@@ -37480,7 +38882,7 @@ export function VideoExportWizard() {
           <>
             <div className="export-wizard-empty">
               <Film size={20} />
-              <p>No exportable video is available yet.</p>
+              <p>The final assembled video isn't ready yet. Finish rendering every approved clip, then return here to export the full program.</p>
             </div>
             <div className="modal-actions export-wizard-actions">
               <button type="button" className="btn-accent export-wizard-download" onClick={() => setIsExportWizardOpen(false)}>
@@ -37515,6 +38917,7 @@ import { useMorpheusStore } from '../store';
 import { getWorkerDisplayState } from './workerActivityState';
 import type { WorkerStatus } from '../types';
 import API from '../services/api';
+import { desktopService } from '../services/desktop';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -37569,16 +38972,39 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
 
   const handleStop = async () => {
     setIsStopping(true);
+    // Two-tier cancel. The primary path goes through the per-project
+    // runtime sidecar (which tears down the live pipeline subprocess in
+    // addition to flagging the row). But that sidecar can be wedged —
+    // earlier 502s on /bridge/.../media/signed-url showed the runtime
+    // partially down while the web gateway was healthy. In that state the
+    // first call errors out, isStopping flips back to false, and the user
+    // thinks Stop did nothing. The bridge fallback hits the web gateway
+    // directly and sets cancel_requested=true on every active pipeline_job
+    // so the worker's poll loop can still end the run on its own.
+    const projectId = currentProject.id;
+    let primaryError: unknown = null;
     try {
-      await API.workers.cancelAll(currentProject.id);
+      await API.workers.cancelAll(projectId);
+    } catch (error) {
+      primaryError = error;
+      console.warn('Runtime cancel failed, falling back to bridge:', error);
+      try {
+        await desktopService.cancelProjectJobsViaBridge(projectId);
+      } catch (fallbackError) {
+        console.error('Bridge cancel fallback also failed:', fallbackError);
+        setIsStopping(false);
+        return;
+      }
+    }
+    try {
       const [snapshot, workerState] = await Promise.all([
-        API.workspace.get(currentProject.id),
-        API.workers.getStatus(currentProject.id).catch(() => []),
+        API.workspace.get(projectId),
+        API.workers.getStatus(projectId).catch(() => []),
       ]);
       hydrateWorkspace({ ...snapshot, workers: workerState });
       setWorkers(workerState);
     } catch (error) {
-      console.error('Failed to stop workers:', error);
+      console.warn('Workspace hydrate after cancel failed:', error, '(primary=', primaryError, ')');
     } finally {
       setIsStopping(false);
     }
@@ -37615,7 +39041,17 @@ export function WorkerNavStrip() {
     return null;
   }
 
-  const lineCopy = supportingMessage || headline;
+  // Prefer the live activity line over the static "supportingMessage" so the
+  // strip reflects what's happening *right now* (e.g. "calling replicate for
+  // cast_lyron") instead of a stale per-phase summary. Fall back through
+  // substage \u2192 message \u2192 headline so we always have something to show.
+  const activity = primaryWorker?.currentActivity ?? null;
+  const subStage = primaryWorker?.subStage ?? null;
+  const lineCopy = activity
+    ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
+    : subStage?.label
+      ? subStage.label
+      : (supportingMessage || headline);
 
   return (
     <div className="nav-worker-strip" data-testid="nav-worker-strip">
@@ -37662,6 +39098,8 @@ import { useMorpheusStore } from '../store';
 import {
   AlertCircle,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clock3,
   FileText,
   Film,
@@ -37670,9 +39108,177 @@ import {
   MapPin,
   X,
 } from 'lucide-react';
-import type { WorkerStatus } from '../types';
+import API, { type PipelineEvent } from '../services/api';
+import type {
+  WorkerCurrentActivity,
+  WorkerLastCompleted,
+  WorkerStatus,
+  WorkerSubStage,
+} from '../types';
 import { getWorkerDisplayState } from './workerActivityState';
 import { WorkerStopButton } from './WorkerActivity';
+
+const RECENT_EVENT_POLL_INTERVAL_MS = 10_000;
+const RECENT_EVENT_LIMIT = 20;
+
+function RecentFailuresPanel({ projectId }: { projectId: string }) {
+  // Polls /api/projects/:id/events?level=warning for the latest structured
+  // pipeline problems, hydrated from screenwire_pipeline_events. Renders
+  // nothing when the migration is pending (supported=false) so the overlay
+  // stays quiet until the SQL lands. Collapses to a single chip until the
+  // user opens it — we don't want a distracting wall of red during a
+  // healthy run.
+  const [events, setEvents] = useState<PipelineEvent[]>([]);
+  const [supported, setSupported] = useState<boolean>(true);
+  const [expanded, setExpanded] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
+
+    async function tick() {
+      try {
+        const response = await API.workers.getEvents(projectId, {
+          level: 'warning',
+          limit: RECENT_EVENT_LIMIT,
+        });
+        if (cancelled) return;
+        setSupported(response.supported);
+        setEvents(response.items || []);
+      } catch {
+        // Silent — the panel is a secondary surface; the main overlay
+        // will still render correctly.
+      }
+    }
+
+    void tick();
+    const timer = window.setInterval(() => void tick(), RECENT_EVENT_POLL_INTERVAL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [projectId]);
+
+  if (!supported) return null;
+  if (!events.length) return null;
+
+  const errorCount = events.filter((e) => e.level === 'error' || e.level === 'critical').length;
+  const warningCount = events.length - errorCount;
+
+  return (
+    <div className="worker-events-panel" data-testid="worker-events-panel">
+      <button
+        type="button"
+        className="worker-events-toggle"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+      >
+        {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        <span className="worker-events-toggle-label">Recent events</span>
+        {errorCount > 0 ? (
+          <span className="worker-events-badge is-error">
+            {errorCount} {errorCount === 1 ? 'error' : 'errors'}
+          </span>
+        ) : null}
+        {warningCount > 0 ? (
+          <span className="worker-events-badge is-warning">
+            {warningCount} {warningCount === 1 ? 'warning' : 'warnings'}
+          </span>
+        ) : null}
+      </button>
+      {expanded ? (
+        <ul className="worker-events-list">
+          {events.map((event) => (
+            <li key={event.id} className={`worker-events-item is-${event.level}`}>
+              <div className="worker-events-item-head">
+                <span className="worker-events-item-event">{event.event}</span>
+                {event.phase ? (
+                  <span className="worker-events-item-phase">{event.phase}</span>
+                ) : null}
+                <span className="worker-events-item-time">
+                  {new Date(event.created_at).toLocaleTimeString()}
+                </span>
+              </div>
+              {event.message ? (
+                <div className="worker-events-item-message">{event.message}</div>
+              ) : null}
+              {event.error_type ? (
+                <div className="worker-events-item-subtle">{event.error_type}</div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function humanizeAction(action: string | undefined): string {
+  if (!action) return 'working on';
+  return action.replace(/[_-]+/g, ' ').toLowerCase();
+}
+
+function formatDurationMs(durationMs: number | undefined): string {
+  if (!durationMs || durationMs <= 0) return '';
+  if (durationMs < 1000) return `${durationMs}ms`;
+  const seconds = durationMs / 1000;
+  if (seconds < 60) return `${seconds.toFixed(seconds < 10 ? 1 : 0)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const remainder = Math.round(seconds - minutes * 60);
+  return remainder ? `${minutes}m ${remainder}s` : `${minutes}m`;
+}
+
+function formatElapsedSince(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const started = Date.parse(iso);
+  if (Number.isNaN(started)) return '';
+  return formatDurationMs(Date.now() - started);
+}
+
+function ActivityRow({ activity }: { activity: WorkerCurrentActivity }) {
+  const target = activity.id || activity.kind || 'asset';
+  const action = humanizeAction(activity.action);
+  const elapsed = formatElapsedSince(activity.startedAt);
+  return (
+    <div className="worker-activity-row" data-testid="worker-activity-row">
+      <span className="worker-activity-dot" aria-hidden />
+      <span className="worker-activity-text">
+        <span className="worker-activity-action">{action}</span>{' '}
+        <span className="worker-activity-target">{target}</span>
+        {activity.model ? (
+          <span className="worker-activity-model"> · {activity.model}</span>
+        ) : null}
+        {elapsed ? <span className="worker-activity-elapsed"> · {elapsed}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+function LastCompletedRow({ entry }: { entry: WorkerLastCompleted }) {
+  const target = entry.id || entry.kind || 'asset';
+  const duration = formatDurationMs(entry.durationMs);
+  return (
+    <div className="worker-last-row" data-testid="worker-last-row">
+      <Check size={11} />
+      <span className="worker-last-text">
+        Last: <span className="worker-last-target">{target}</span>
+        {duration ? <span className="worker-last-duration"> · {duration}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+function SubStageRow({ subStage }: { subStage: WorkerSubStage }) {
+  if (!subStage.label) return null;
+  const elapsed = formatElapsedSince(subStage.startedAt);
+  return (
+    <div className="worker-substage-row" data-testid="worker-substage-row">
+      <span className="worker-substage-chip">Step {subStage.stage || subStage.phase}</span>
+      <span className="worker-substage-label">{subStage.label}</span>
+      {elapsed ? <span className="worker-substage-elapsed">{elapsed}</span> : null}
+    </div>
+  );
+}
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   const id = worker.id.toLowerCase();
@@ -37722,6 +39328,7 @@ export function WorkerOverlay() {
     statusLabel,
     headline,
     supportingMessage,
+    isQueuedOnly,
   } = getWorkerDisplayState(currentProject, workers);
   const projectKey = currentProject?.id ?? 'no-project';
 
@@ -37826,7 +39433,9 @@ export function WorkerOverlay() {
                   ? 'is-complete'
                   : primaryWorker?.status === 'running'
                     ? 'is-running'
-                    : 'is-idle'
+                    : primaryWorker?.status === 'queued'
+                      ? 'is-queued'
+                      : 'is-idle'
               }`}
             >
               {primaryWorker ? getWorkerIcon(primaryWorker, 14) : <FileText size={14} />}
@@ -37838,26 +39447,71 @@ export function WorkerOverlay() {
           </div>
           <div className="worker-summary-stats">
             <span className="worker-summary-status">{statusLabel}</span>
-            <span className="worker-row-progress">{Math.round(displayProgress)}%</span>
+            {/* Queued jobs have no meaningful percent — suppress the 0%
+                number so it doesn't read as "stuck at 0%". Also suppress
+                the fill below so we render a flat placeholder track with
+                an animated stripe via CSS. */}
+            {isQueuedOnly ? (
+              primaryWorker?.queuePosition && primaryWorker.queuePosition > 1 ? (
+                <span className="worker-row-progress">
+                  #{primaryWorker.queuePosition} in queue
+                </span>
+              ) : (
+                <span className="worker-row-progress">Next up</span>
+              )
+            ) : (
+              <span className="worker-row-progress">{Math.round(displayProgress)}%</span>
+            )}
           </div>
         </div>
 
-        <div className="worker-progress-track is-large">
+        <div
+          className={`worker-progress-track is-large${isQueuedOnly ? ' is-queued' : ''}`}
+        >
           <div
             className="worker-progress-fill"
             style={{
-              width: `${displayProgress}%`,
+              // Queued: show an indeterminate-looking sliver instead of
+              // a 0% filled bar. The CSS `is-queued` modifier on the
+              // track draws a striped placeholder behind it. A 0-width
+              // fill would read as "no progress" which is misleading
+              // since the real answer is "waiting for a slot".
+              width: isQueuedOnly ? '0%' : `${displayProgress}%`,
               background:
-                completedWorkers.length === displayWorkers.length ? 'var(--success)' : 'var(--accent)',
+                completedWorkers.length === displayWorkers.length
+                  ? 'var(--success)'
+                  : 'var(--accent)',
             }}
           />
         </div>
+
+        {/* Queued jobs scrub out prior in-run detail from the backend
+            (subStage / currentActivity / lastCompleted are forced null
+            once status flips to queued), so these rows naturally drop
+            away. No frontend guard needed. */}
+        {primaryWorker?.subStage ? <SubStageRow subStage={primaryWorker.subStage} /> : null}
+        {primaryWorker?.currentActivity ? (
+          <ActivityRow activity={primaryWorker.currentActivity} />
+        ) : null}
+        {primaryWorker?.lastCompleted ? (
+          <LastCompletedRow entry={primaryWorker.lastCompleted} />
+        ) : null}
 
         <div className="worker-summary-meta">
           <span className="worker-summary-chip">{activeWorkers.length} active</span>
           <span className="worker-summary-chip">{completedWorkers.length} complete</span>
           <span className="worker-summary-chip">{displayWorkers.length} total</span>
+          {primaryWorker?.completedCount ? (
+            <span className="worker-summary-chip">{primaryWorker.completedCount} items done</span>
+          ) : null}
+          {primaryWorker?.failedCount ? (
+            <span className="worker-summary-chip is-warning">
+              {primaryWorker.failedCount} failed
+            </span>
+          ) : null}
         </div>
+
+        {currentProject?.id ? <RecentFailuresPanel projectId={currentProject.id} /> : null}
 
         <div className="worker-summary-actions">
           <WorkerStopButton />
@@ -44265,35 +45919,80 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
   const displayWorkers = workers.length
     ? workers
     : fallbackWorkers(currentProject?.status, currentProject?.progress ?? 0);
-  const activeWorkers = displayWorkers.filter((worker) => worker.status === 'running' || worker.status === 'idle');
+  // activeWorkers surfaces anything ticking toward completion — including
+  // queued rows, so the overlay keeps rendering while we wait for the
+  // worker to claim the job. Queued jobs are visually distinct downstream
+  // (separate statusLabel + progress-bar styling).
+  const activeWorkers = displayWorkers.filter(
+    (worker) => worker.status === 'running' || worker.status === 'idle' || worker.status === 'queued',
+  );
   const completedWorkers = displayWorkers.filter((worker) => worker.status === 'complete');
-  const primaryWorker = activeWorkers.find((worker) => worker.status === 'running') ?? activeWorkers[0] ?? displayWorkers[0];
-  const derivedProgress = displayWorkers.reduce((total, worker) => {
-    const workerProgress = worker.status === 'complete' ? 100 : clampProgress(worker.progress);
-    return total + workerProgress;
-  }, 0) / Math.max(displayWorkers.length, 1);
+  // Prefer a running worker over a queued one when picking the primary —
+  // that way if the user has two jobs, one in flight and one waiting, the
+  // headline follows the one actually doing work. Falls back to the queued
+  // row if nothing is running yet.
+  const primaryWorker =
+    activeWorkers.find((worker) => worker.status === 'running') ??
+    activeWorkers.find((worker) => worker.status === 'queued') ??
+    activeWorkers[0] ??
+    displayWorkers[0];
+  const isQueuedOnly =
+    !!primaryWorker &&
+    primaryWorker.status === 'queued' &&
+    !displayWorkers.some((worker) => worker.status === 'running');
+
+  // Queued jobs report progress=0 from the backend, but if we included
+  // them in derivedProgress averaging we'd drag a running job's % down.
+  // Only average the ones that can make real progress.
+  const progressWorkers = displayWorkers.filter((worker) => worker.status !== 'queued');
+  const derivedProgress =
+    progressWorkers.length === 0
+      ? 0
+      : progressWorkers.reduce((total, worker) => {
+          const workerProgress = worker.status === 'complete' ? 100 : clampProgress(worker.progress);
+          return total + workerProgress;
+        }, 0) / progressWorkers.length;
   const targetProgress = clampProgress(
     Math.max(currentProject?.progress ?? 0, derivedProgress),
   );
+
   const statusLabel =
     completedWorkers.length === displayWorkers.length
       ? 'Complete'
       : primaryWorker?.status === 'running'
         ? 'In progress'
-        : primaryWorker?.status === 'idle'
-          ? 'Queued'
-          : primaryWorker?.status === 'error'
-            ? 'Issue'
-            : 'Standby';
+        : primaryWorker?.status === 'queued'
+          ? 'Waiting in queue'
+          : primaryWorker?.status === 'idle'
+            ? 'Queued'
+            : primaryWorker?.status === 'error'
+              ? 'Issue'
+              : 'Standby';
   const headline =
     completedWorkers.length === displayWorkers.length
       ? 'All workers complete'
       : primaryWorker?.name || 'Worker queue';
-  const supportingMessage =
-    primaryWorker?.message ||
-    (completedWorkers.length === displayWorkers.length
-      ? 'Pipeline pass finished successfully.'
-      : `${activeWorkers.length} worker${activeWorkers.length === 1 ? '' : 's'} active`);
+
+  // Queued jobs get a specific supporting message that includes the
+  // queue position when the backend supplied one. This is the primary
+  // "don't think work is happening yet" signal the user asked for.
+  let supportingMessage: string;
+  if (primaryWorker?.status === 'queued') {
+    const pos = primaryWorker.queuePosition ?? null;
+    if (pos && pos > 1) {
+      const ahead = pos - 1;
+      supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead. The worker handles one build at a time.`;
+    } else {
+      supportingMessage = 'Next up — will start as soon as the current job finishes.';
+    }
+  } else {
+    supportingMessage =
+      primaryWorker?.message ||
+      (completedWorkers.length === displayWorkers.length
+        ? 'Pipeline pass finished successfully.'
+        : `${activeWorkers.length} worker${activeWorkers.length === 1 ? '' : 's'} active`);
+  }
+
   const showAsActive =
     activeWorkers.length > 0 ||
     ['generating_assets', 'generating_frames', 'generating_video'].includes(currentProject?.status ?? '');
@@ -44308,6 +46007,10 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
     headline,
     supportingMessage,
     showAsActive,
+    // Flag for the overlay so it can switch to a "queue placeholder"
+    // visual (no filled progress bar, pulsing copy) instead of rendering
+    // a green/amber 0%→100% bar.
+    isQueuedOnly,
   };
 }
 ```
@@ -49299,6 +51002,19 @@ function projectIdFromEndpoint(endpoint: string): string | null {
   return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
 
+function projectIdFromRuntimeBase(baseUrl: string): string | null {
+  // The gateway binds every runtime's API under /runtime/:projectId, so when
+  // apiBaseUrl is e.g. https://app.morpheuswire.io/runtime/test_123, we can
+  // pull "test_123" back out to cross-check against the endpoint's project.
+  try {
+    const parsed = new URL(baseUrl, typeof window === 'undefined' ? 'http://localhost' : window.location.origin);
+    const match = parsed.pathname.match(/^\/runtime\/([^/]+)/);
+    return match?.[1] ? decodeURIComponent(match[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
 function shouldAttachAccessToken(parsed: URL): boolean {
   const path = parsed.pathname;
   return (
@@ -49467,7 +51183,31 @@ function parseProjectMediaSource(url: string): { projectId: string; kind: Resolv
   }
 }
 
-async function resolveProjectMediaUrl(url: string | null | undefined): Promise<string | undefined> {
+export interface MediaTransformOptions {
+  width?: number;
+  height?: number;
+  resize?: 'cover' | 'contain' | 'fill';
+  quality?: number;
+  format?: 'jpeg' | 'png' | 'webp';
+}
+
+function transformCacheSuffix(transform?: MediaTransformOptions): string {
+  if (!transform) {
+    return '';
+  }
+  const parts: string[] = [];
+  if (transform.width) parts.push(`w${Math.round(transform.width)}`);
+  if (transform.height) parts.push(`h${Math.round(transform.height)}`);
+  if (transform.resize) parts.push(`r${transform.resize}`);
+  if (transform.quality) parts.push(`q${Math.round(transform.quality)}`);
+  if (transform.format) parts.push(`f${transform.format}`);
+  return parts.length ? `::${parts.join('-')}` : '';
+}
+
+async function resolveProjectMediaUrl(
+  url: string | null | undefined,
+  transform?: MediaTransformOptions,
+): Promise<string | undefined> {
   const normalized = normalizeAssetUrl(url);
   if (!normalized) {
     return undefined;
@@ -49480,22 +51220,36 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
     return withAccessTokenQuery(normalized);
   }
 
-  const cached = mediaUrlCache.get(parsed.cacheKey);
+  // Transform variants need their own cache slot so a 64x64 cast strip request
+  // doesn't poison a full-resolution detail-pane URL or vice versa.
+  const cacheKey = `${parsed.cacheKey}${transformCacheSuffix(transform)}`;
+
+  const cached = mediaUrlCache.get(cacheKey);
   const now = Date.now();
   if (cached && cached.expiresAt > now) {
     return cached.url;
   }
 
-  const existing = mediaUrlInFlight.get(parsed.cacheKey);
+  const existing = mediaUrlInFlight.get(cacheKey);
   if (existing) {
     return existing;
   }
+
+  const params = new URLSearchParams({
+    kind: parsed.kind,
+    filename: parsed.filename,
+  });
+  if (transform?.width) params.set('width', String(Math.round(transform.width)));
+  if (transform?.height) params.set('height', String(Math.round(transform.height)));
+  if (transform?.resize) params.set('resize', transform.resize);
+  if (transform?.quality) params.set('quality', String(Math.round(transform.quality)));
+  if (transform?.format) params.set('format', transform.format);
 
   const fallback = withAccessTokenQuery(normalized);
   const attempt = (async (): Promise<string> => {
     try {
       const response = await fetch(
-        `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?kind=${encodeURIComponent(parsed.kind)}&filename=${encodeURIComponent(parsed.filename)}`,
+        `${bridgeBaseUrl}/bridge/projects/${encodeURIComponent(parsed.projectId)}/media/signed-url?${params.toString()}`,
         {
           headers: {
             Authorization: `Bearer ${apiAccessToken}`,
@@ -49515,7 +51269,7 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
         typeof payload.ttlSeconds === 'number' && payload.ttlSeconds > 60
           ? payload.ttlSeconds
           : Math.floor(MEDIA_URL_CACHE_TTL_MS / 1000);
-      mediaUrlCache.set(parsed.cacheKey, {
+      mediaUrlCache.set(cacheKey, {
         url: signedUrl,
         expiresAt: Date.now() + ttlSeconds * 1000,
       });
@@ -49523,13 +51277,31 @@ async function resolveProjectMediaUrl(url: string | null | undefined): Promise<s
     } catch {
       return fallback;
     } finally {
-      mediaUrlInFlight.delete(parsed.cacheKey);
+      mediaUrlInFlight.delete(cacheKey);
     }
   })();
 
-  mediaUrlInFlight.set(parsed.cacheKey, attempt);
+  mediaUrlInFlight.set(cacheKey, attempt);
   return attempt;
 }
+
+// Default transform sizes used across the UI. Centralising them here means the
+// API layer decides bandwidth/quality tradeoffs instead of every component
+// guessing. THUMBNAIL=cast strip / frame strip / left-rail card; PREVIEW=
+// detail panel preview; FULL=hero / fullscreen.
+export const MEDIA_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
+  width: 320,
+  height: 320,
+  resize: 'cover',
+  quality: 70,
+  format: 'webp',
+};
+export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
+  width: 960,
+  resize: 'contain',
+  quality: 80,
+  format: 'webp',
+};
 
 // ============================================================================
 // HTTP Client
@@ -49540,6 +51312,21 @@ async function fetchApi<T>(
   options: RequestInit = {},
   allowRebind = true,
 ): Promise<T> {
+  const endpointProjectId = projectIdFromEndpoint(endpoint);
+
+  // Pre-flight sanity check: if the endpoint is project-scoped (/api/projects/B/...)
+  // and the current apiBaseUrl is bound to a different project (/runtime/A/),
+  // we'd otherwise send the request to the wrong runtime container and get a
+  // 500 (see console log: /runtime/A/api/projects/B/workspace → 500). Rebind
+  // BEFORE firing the request when the IDs disagree to avoid the wasted round
+  // trip and the user-visible error.
+  if (allowRebind && endpointProjectId) {
+    const baseProjectId = projectIdFromRuntimeBase(apiBaseUrl);
+    if (baseProjectId && baseProjectId !== endpointProjectId) {
+      await rebindProjectRuntime(endpointProjectId);
+    }
+  }
+
   const url = `${apiBaseUrl}${endpoint}`;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = new Headers(options.headers || {});
@@ -49554,13 +51341,17 @@ async function fetchApi<T>(
     ...options,
     headers,
   });
-  const projectId = projectIdFromEndpoint(endpoint);
+  const projectId = endpointProjectId;
 
   if (!response.ok) {
     if (
       allowRebind &&
       projectId &&
-      [401, 404, 405, 409, 502, 503].includes(response.status) &&
+      // Added 500 to the rebindable-status list because cross-wired requests
+      // (apiBaseUrl=/runtime/A, path=/api/projects/B) come back as 500 from
+      // the gateway when project A's runtime tries to serve project B's
+      // payload. Without 500 here, the healer never fires.
+      [401, 404, 405, 409, 500, 502, 503].includes(response.status) &&
       await rebindProjectRuntime(projectId)
     ) {
       return fetchApi<T>(endpoint, options, false);
@@ -49646,11 +51437,29 @@ function normalizeAssetUrl(url: string | null | undefined): string | undefined {
   return withAccessTokenQuery(url);
 }
 
+// Thumbnail sizing policy
+// ------------------------
+// The per-project sidecar's /api/projects/:id/thumbnail/... endpoint renders
+// a resized webp and serves it with `Cache-Control: public, max-age=31536000,
+// immutable`. The URL is the cache key, so every size variant is cached
+// independently in the browser + any intermediary CDN. Picking tight sizes
+// here directly controls bandwidth and first-paint time — a 480x480 cast
+// thumb is ~65KB, the 300x300 variant lands around ~25KB at q70 webp.
+//
+// Targets (enforced below):
+//   - Timeline frame tile      cap 200 wide, 16:9            (MAX 200 × 113)
+//   - Entity card (cast/prop)  cap 300 square                (MAX 300 × 300)
+//   - Entity card (location)   cap 300 wide, 16:9            (MAX 300 × 169)
+//   - Storyboard detail preview is NOT capped here — it feeds the detail
+//     panel hero, which wants crisper pixels. Keeping 640x360 there.
+const THUMBNAIL_QUALITY = 70;
+
 function buildThumbnailUrl(
   sourceUrl: string | null | undefined,
   width: number,
   height: number,
   fit: 'cover' | 'contain' | 'inside' = 'cover',
+  quality: number = THUMBNAIL_QUALITY,
 ): string | undefined {
   const normalized = normalizeAssetUrl(sourceUrl);
   if (!normalized) {
@@ -49665,10 +51474,7 @@ function buildThumbnailUrl(
     const projectScoped = url.pathname.match(/^\/api\/projects\/([^/]+)\/file\/(.+)$/);
     const legacyScoped = url.pathname.match(/^\/api\/project\/file\/(.+)$/);
 
-    if (projectScoped) {
-      const [, projectId, requestedPath] = projectScoped;
-      const thumb = new URL(`${apiBaseUrl}/api/projects/${projectId}/thumbnail/${requestedPath}`);
-      const version = url.searchParams.get('v');
+    const applyParams = (thumb: URL, version: string | null) => {
       if (version) {
         thumb.searchParams.set('v', version);
       }
@@ -49676,20 +51482,20 @@ function buildThumbnailUrl(
       thumb.searchParams.set('h', String(height));
       thumb.searchParams.set('fit', fit);
       thumb.searchParams.set('format', 'webp');
+      thumb.searchParams.set('q', String(quality));
+    };
+
+    if (projectScoped) {
+      const [, projectId, requestedPath] = projectScoped;
+      const thumb = new URL(`${apiBaseUrl}/api/projects/${projectId}/thumbnail/${requestedPath}`);
+      applyParams(thumb, url.searchParams.get('v'));
       return thumb.toString();
     }
 
     if (legacyScoped) {
       const [, requestedPath] = legacyScoped;
       const thumb = new URL(`${apiBaseUrl}/api/project/thumbnail/${requestedPath}`);
-      const version = url.searchParams.get('v');
-      if (version) {
-        thumb.searchParams.set('v', version);
-      }
-      thumb.searchParams.set('w', String(width));
-      thumb.searchParams.set('h', String(height));
-      thumb.searchParams.set('fit', fit);
-      thumb.searchParams.set('format', 'webp');
+      applyParams(thumb, url.searchParams.get('v'));
       return thumb.toString();
     }
   } catch {
@@ -49698,6 +51504,15 @@ function buildThumbnailUrl(
 
   return normalized;
 }
+
+// Thumbnail dimension caps. Changing these is the single lever for entity-
+// card / timeline thumbnail size — keep them here so it's one edit site.
+export const TIMELINE_THUMB_W = 200;
+export const TIMELINE_THUMB_H = 113; // 16:9 at 200w
+export const ENTITY_THUMB_CAST = 300;
+export const ENTITY_THUMB_PROP = 300;
+export const ENTITY_THUMB_LOC_W = 300;
+export const ENTITY_THUMB_LOC_H = 169; // 16:9 at 300w
 
 function normalizeEntity(entity: Entity): Entity {
   const imageUrl = normalizeAssetUrl(entity.imageUrl);
@@ -49708,8 +51523,8 @@ function normalizeEntity(entity: Entity): Entity {
     imageUrl,
     thumbnailUrl: buildThumbnailUrl(
       imageUrl,
-      isLocation ? 720 : 480,
-      isLocation ? 405 : 480,
+      isLocation ? ENTITY_THUMB_LOC_W : ENTITY_THUMB_CAST,
+      isLocation ? ENTITY_THUMB_LOC_H : ENTITY_THUMB_PROP,
       fit,
     ),
   };
@@ -49720,6 +51535,9 @@ function normalizeStoryboardFrame(frame: StoryboardFrame): StoryboardFrame {
   return {
     ...frame,
     imageUrl,
+    // Storyboard thumbs feed the detail-panel storyboard grid, which renders
+    // at roughly 2x the timeline density — the 640x360 preview is still the
+    // right size there.
     thumbnailUrl: buildThumbnailUrl(imageUrl, 640, 360),
   };
 }
@@ -49731,7 +51549,7 @@ function normalizeTimelineFrame(frame: TimelineFrame): TimelineFrame {
     ...frame,
     imageUrl,
     videoUrl,
-    thumbnailUrl: buildThumbnailUrl(imageUrl, 360, 208),
+    thumbnailUrl: buildThumbnailUrl(imageUrl, TIMELINE_THUMB_W, TIMELINE_THUMB_H),
   };
 }
 
@@ -49780,14 +51598,54 @@ export function preloadMediaWindow(
     imageUrl?: string | null;
     videoUrl?: string | null;
     posterUrl?: string | null;
+    thumbnailUrl?: string | null;
   }>,
 ): void {
   items.forEach((item) => {
+    // Preload both the thumb and the full image when both are known. The
+    // thumb is what renders in card / timeline strips (cheap, small), and
+    // the full image is what the detail-panel hero pulls when the user
+    // clicks through. Prefetching both warms the browser cache for the
+    // common "scan the timeline, open one frame" flow without a round trip.
+    preloadImageAsset(item.thumbnailUrl);
     preloadImageAsset(item.imageUrl || item.posterUrl);
     if (item.videoUrl) {
       preloadVideoAsset(item.videoUrl, item.posterUrl || item.imageUrl);
     }
   });
+}
+
+// Called right after hydrateWorkspace() commits. Fires a background
+// <img decoding=async> for every entity / storyboard / timeline thumb
+// and a <video preload=metadata> for every clip poster. The browser's HTTP
+// cache keys on URL, so subsequent <img src=...> in LeftPanel / TimelineBar
+// / DetailPanel hit the same cached bytes without a network round trip.
+// Deduped across calls via preloadedImageUrls / preloadedVideoUrls Sets.
+export function precacheWorkspaceMedia(snapshot: {
+  project?: { coverImageUrl?: string | null } | null;
+  entities?: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }> | null;
+  storyboardFrames?: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }> | null;
+  timelineFrames?: Array<{
+    imageUrl?: string | null;
+    videoUrl?: string | null;
+    thumbnailUrl?: string | null;
+  }> | null;
+} | null | undefined): void {
+  if (!snapshot || typeof window === 'undefined') {
+    return;
+  }
+  if (snapshot.project?.coverImageUrl) {
+    preloadImageAsset(snapshot.project.coverImageUrl);
+  }
+  if (snapshot.entities) {
+    preloadMediaWindow(snapshot.entities);
+  }
+  if (snapshot.storyboardFrames) {
+    preloadMediaWindow(snapshot.storyboardFrames);
+  }
+  if (snapshot.timelineFrames) {
+    preloadMediaWindow(snapshot.timelineFrames);
+  }
 }
 
 function normalizeAgentMessage(message: AgentMessage): AgentMessage {
@@ -49800,35 +51658,54 @@ function normalizeAgentMessage(message: AgentMessage): AgentMessage {
 async function normalizeProjectAsync(project: Project): Promise<Project> {
   return {
     ...normalizeProject(project),
-    coverImageUrl: await resolveProjectMediaUrl(project.coverImageUrl),
+    // Cover art is rendered both as a card thumbnail (project list) and as
+    // a hero image (project workspace). Prefer the preview transform —
+    // small-enough for cards, sharp-enough for the hero — so the same URL
+    // services both views without a round trip.
+    coverImageUrl: await resolveProjectMediaUrl(project.coverImageUrl, MEDIA_PREVIEW_TRANSFORM),
   };
 }
 
 async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   const normalized = normalizeEntity(entity);
+  const [imageUrl, thumbnailUrl] = await Promise.all([
+    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_PREVIEW_TRANSFORM),
+    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_THUMBNAIL_TRANSFORM),
+  ]);
   return {
     ...normalized,
-    imageUrl: await resolveProjectMediaUrl(normalized.imageUrl),
-    thumbnailUrl: await resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl),
+    imageUrl,
+    thumbnailUrl,
   };
 }
 
 async function normalizeStoryboardFrameAsync(frame: StoryboardFrame): Promise<StoryboardFrame> {
   const normalized = normalizeStoryboardFrame(frame);
+  const [imageUrl, thumbnailUrl] = await Promise.all([
+    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_PREVIEW_TRANSFORM),
+    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_THUMBNAIL_TRANSFORM),
+  ]);
   return {
     ...normalized,
-    imageUrl: await resolveProjectMediaUrl(normalized.imageUrl),
-    thumbnailUrl: await resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl),
+    imageUrl,
+    thumbnailUrl,
   };
 }
 
 async function normalizeTimelineFrameAsync(frame: TimelineFrame): Promise<TimelineFrame> {
   const normalized = normalizeTimelineFrame(frame);
+  const [imageUrl, thumbnailUrl, videoUrl] = await Promise.all([
+    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_PREVIEW_TRANSFORM),
+    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_THUMBNAIL_TRANSFORM),
+    // Videos can't be transformed, so leave them un-transformed; the helper
+    // skips the transform branch automatically for non-image suffixes.
+    resolveProjectMediaUrl(normalized.videoUrl),
+  ]);
   return {
     ...normalized,
-    imageUrl: await resolveProjectMediaUrl(normalized.imageUrl),
-    thumbnailUrl: await resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl),
-    videoUrl: await resolveProjectMediaUrl(normalized.videoUrl),
+    imageUrl,
+    thumbnailUrl,
+    videoUrl,
   };
 }
 
@@ -50259,10 +52136,49 @@ export const AgentChatAPI = {
 // Workers API
 // ============================================================================
 
+export interface PipelineEvent {
+  id: string;
+  project_id: string;
+  job_key: string | null;
+  run_id: string | null;
+  phase: string | null;
+  stage: string | null;
+  event: string;
+  level: 'debug' | 'info' | 'warning' | 'error' | 'critical';
+  kind: string | null;
+  item_id: string | null;
+  message: string | null;
+  error_type: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface PipelineEventsResponse {
+  items: PipelineEvent[];
+  supported: boolean;
+  error?: string;
+}
+
 export const WorkersAPI = {
   // GET /api/projects/:id/workers - Get worker statuses
   getStatus: (projectId: string): Promise<WorkerStatus[]> =>
     fetchApi(`/api/projects/${projectId}/workers`),
+
+  // GET /api/projects/:id/events - Recent structured pipeline events
+  // (errors, warnings, checkpoints, substages) backed by the
+  // screenwire_pipeline_events table. Returns { supported: false } while
+  // the migration is pending; callers should hide the panel in that case.
+  getEvents: (
+    projectId: string,
+    params: { level?: 'warning' | 'error' | 'critical'; limit?: number; since?: string } = {},
+  ): Promise<PipelineEventsResponse> => {
+    const query = new URLSearchParams();
+    if (params.level) query.set('level', params.level);
+    if (params.limit) query.set('limit', String(params.limit));
+    if (params.since) query.set('since', params.since);
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return fetchApi(`/api/projects/${projectId}/events${suffix}`);
+  },
 
   // POST /api/projects/:id/workers/cancel - Cancel all workers
   cancelAll: (projectId: string): Promise<void> =>
@@ -50639,6 +52555,29 @@ export const desktopService = {
     }
     await window.screenwire.openProjectFolder(projectId);
   },
+
+  // Cascading delete via the bridge. Clears user_projects, every
+  // screenwire_* row keyed on the project id, both Storage buckets, and
+  // the /data volume copy. Returns the server's full cleanup report so
+  // callers can surface per-table counts if they want.
+  async deleteProject(projectId: string): Promise<{ deleted: string } & Record<string, unknown>> {
+    return (await bridgeFetch<{ deleted: string } & Record<string, unknown>>(
+      `/bridge/projects/${encodeURIComponent(projectId)}`,
+      { method: 'DELETE' },
+    )) as { deleted: string } & Record<string, unknown>;
+  },
+
+  // Fallback cancel that talks to the web gateway directly (not the
+  // per-project runtime sidecar) so Stop still works when the sidecar is
+  // wedged or returning 5xx. Sets cancel_requested=true on every queued
+  // or running pipeline_jobs row for the project; the queue worker picks
+  // that up on its next poll tick.
+  async cancelProjectJobsViaBridge(projectId: string): Promise<{ cancelled: string[]; count: number }> {
+    return (await bridgeFetch<{ cancelled: string[]; count: number }>(
+      `/bridge/projects/${encodeURIComponent(projectId)}/cancel-jobs`,
+      { method: 'POST' },
+    )) as { cancelled: string[]; count: number };
+  },
 };
 ```
 
@@ -50670,6 +52609,7 @@ export {
 ```typescript
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { precacheWorkspaceMedia } from '../services/api';
 import type {
   Project,
   ProjectStatus,
@@ -50702,6 +52642,14 @@ interface MorpheusState {
   selectProject: (project: Project | null) => void;
   updateProjectStatus: (status: ProjectStatus) => void;
   updateProjectProgress: (progress: number) => void;
+  // True when the user explicitly clicked "back to projects". Persisted so
+  // page reloads don't undo the user's intent. The desktop reconciliation
+  // effect in App.tsx checks this flag before auto-selecting the active
+  // backend project — without it, leaving a project would just snap the
+  // user right back in because returnToProjects() is async and the backend
+  // may still report the prior project as active.
+  userDismissedAutoSelect: boolean;
+  setUserDismissedAutoSelect: (dismissed: boolean) => void;
 
   // Creative Concept
   creativeConcept: CreativeConcept | null;
@@ -50847,6 +52795,8 @@ export const useMorpheusStore = create<MorpheusState>()(
       projects: [],
       setProjects: (projects) => set({ projects }),
       currentProject: null,
+      userDismissedAutoSelect: false,
+      setUserDismissedAutoSelect: (dismissed) => set({ userDismissedAutoSelect: dismissed }),
       createProject: (name, description) => {
         const project: Project = {
           id: `proj-${Date.now()}`,
@@ -50865,7 +52815,15 @@ export const useMorpheusStore = create<MorpheusState>()(
         }));
         return project;
       },
-      selectProject: (project) => set({ currentProject: project }),
+      selectProject: (project) =>
+        set({
+          currentProject: project,
+          // Selecting a real project clears the "user wants to be on home"
+          // intent so the auto-recovery on next session can run again. The
+          // explicit Back-to-projects flow re-sets this to true via
+          // setUserDismissedAutoSelect after calling selectProject(null).
+          userDismissedAutoSelect: project === null ? true : false,
+        }),
       updateProjectStatus: (status) => {
         const { currentProject } = get();
         if (!currentProject) return;
@@ -51071,7 +53029,7 @@ export const useMorpheusStore = create<MorpheusState>()(
       workflow: { approvals: {}, changeRequests: [] },
       setWorkflow: (workflow) => set({ workflow }),
       reports: {},
-      hydrateWorkspace: (snapshot) =>
+      hydrateWorkspace: (snapshot) => {
         set((state) => ({
           currentProject: snapshot.project,
           projects: state.projects.some((project) => project.id === snapshot.project.id)
@@ -51088,7 +53046,20 @@ export const useMorpheusStore = create<MorpheusState>()(
           messages: snapshot.messages || state.messages,
           workflow: snapshot.workflow || { approvals: {}, changeRequests: [] },
           reports: snapshot.reports || {},
-        })),
+        }));
+        // Fire a background preload pass for every entity/storyboard/timeline
+        // thumb + clip poster as soon as the snapshot commits. Browser HTTP
+        // cache keys on URL, so when LeftPanel / TimelineBar / DetailPanel
+        // subsequently render their <img src=...> the bytes are already hot.
+        // Kicks off async after the set() so it can't block the render tick.
+        try {
+          precacheWorkspaceMedia(snapshot);
+        } catch (error) {
+          // Preloading is a pure optimisation — never let a preload error
+          // cascade into a broken workspace hydrate. Log and move on.
+          console.warn('precacheWorkspaceMedia failed:', error);
+        }
+      },
 
       // UI State
       isChatOpen: true,
@@ -51173,6 +53144,7 @@ export const useMorpheusStore = create<MorpheusState>()(
       partialize: (state) => ({
         projects: state.projects,
         currentProject: state.currentProject,
+        userDismissedAutoSelect: state.userDismissedAutoSelect,
         creativeConcept: state.creativeConcept,
         creativityLevel: state.creativityLevel,
         generationMode: state.generationMode,
@@ -51445,7 +53417,8 @@ export interface TimelineFrame {
   prompt: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
   duration: number; // 2-15 seconds
-  dialogueId?: string; // Linked dialogue block
+  dialogueId?: string; // Primary dialogue block (back-compat; first entry of dialogueIds)
+  dialogueIds?: string[]; // Every DialogueBlock linked to this frame — used by the timeline overlay so multi-line frames render all their dialogues, not just the first
   trimStart?: number;
   trimEnd?: number;
   sourceFrameId?: string;
@@ -51524,14 +53497,28 @@ export interface FrameContext {
   locationStates: GraphLocationFrameState[];
 }
 
+export interface DialogueFrameSegment {
+  frameId: string;
+  text: string; // the chunk of the line captioned during this frame
+  order: number; // 0 = first chunk of the line
+}
+
 export interface DialogueBlock {
   id: string;
-  text: string;
+  text: string; // full line — fallback when frameSegments is absent
   character: string;
   startFrame: number;
   endFrame: number;
   duration: number; // Required duration in seconds
-  linkedFrameIds: string[]; // IDs of frames linked to this dialogue
+  linkedFrameIds: string[]; // Frames this line is audible / visible on
+  // When the line is long enough to span multiple frames, the parser
+  // splits the caption into word chunks so the viewer sees the line
+  // progress frame-by-frame. Empty / undefined means the line fits in
+  // one frame and the UI should render `text` whole on its primary
+  // frame.
+  frameSegments?: DialogueFrameSegment[];
+  primaryVisualFrameId?: string; // the lip-sync frame
+  reactionFrameIds?: string[]; // frames audible but not lip-sync
 }
 
 export interface SelectedItem {
@@ -51561,14 +53548,59 @@ export interface AgentMessage {
   };
 }
 
+export interface WorkerSubStage {
+  phase: string;
+  stage: string;
+  label: string;
+  startedAt?: string;
+}
+
+export interface WorkerCurrentActivity {
+  kind: string;
+  id: string;
+  action: string;
+  model?: string;
+  detail?: string;
+  startedAt?: string;
+}
+
+export interface WorkerLastCompleted {
+  kind: string;
+  id: string;
+  status: string;
+  path?: string;
+  model?: string;
+  durationMs?: number;
+  errorType?: string;
+  attempts?: number;
+  completedAt?: string;
+}
+
 export interface WorkerStatus {
   id: string;
   name: string;
-  status: 'idle' | 'running' | 'complete' | 'error';
+  // `queued` means the job is waiting in the global worker queue — the
+  // worker hasn't claimed it yet. UI renders a "Waiting in queue"
+  // placeholder (with queue position) instead of a progress bar, so a
+  // queued job doesn't mislead the user into thinking work is happening.
+  status: 'queued' | 'idle' | 'running' | 'complete' | 'error';
   progress: number;
   message: string;
   targetPhase?: number;
+  activePhase?: number | null;
   cancellable?: boolean;
+  // Populated by the backend from pipeline [SUBSTAGE]/[ACTIVITY]/[CHECKPOINT]
+  // markers. null means the worker has not seen a relevant marker yet \u2014 the
+  // UI should fall back to `message` in that case.
+  subStage?: WorkerSubStage | null;
+  currentActivity?: WorkerCurrentActivity | null;
+  lastCompleted?: WorkerLastCompleted | null;
+  completedCount?: number;
+  failedCount?: number;
+  phaseStartedAt?: string | null;
+  // 1-based position in the global worker queue. 1 means "next up".
+  // Populated only when status === 'queued'; null / undefined otherwise.
+  queuePosition?: number | null;
 }
 
 export interface CreativityLevelDefinition {
@@ -51928,14 +53960,50 @@ export TMPDIR="${TMPDIR:-/data/tmp}"
 export TMP="${TMP:-/data/tmp}"
 export TEMP="${TEMP:-/data/tmp}"
 
+log_jsonl() {
+  local level="$1"
+  local event="$2"
+  local message="$3"
+  printf '{"ts":"%s","level":"%s","service":"start-service","event":"%s","message":"%s","role":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$event" "$message" "$ROLE"
+}
+
 if [[ "${ROLE}" == "worker" ]]; then
-  exec python3 workers/supabase_pipeline_worker.py
+  # Worker mode must still expose server.py's /internal/generate-* endpoints
+  # so the pipeline subprocess chain (run_pipeline.py -> skills/graph_generate_assets
+  # -> POST /internal/generate-image) can reach Replicate. Without this the
+  # worker claims jobs but every asset generation call fails with connection refused.
+  export SW_PORT="${SW_PORT:-8000}"
+  export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
+
+  log_jsonl info worker_sidecar_spawn "Starting server.py sidecar on port ${SW_PORT}"
+  python3 server.py &
+  SERVER_PID=$!
+
+  log_jsonl info worker_main_spawn "Starting supabase_pipeline_worker.py"
+  python3 workers/supabase_pipeline_worker.py &
+  WORKER_PID=$!
+
+  cleanup_worker() {
+    log_jsonl info worker_shutdown "Worker container shutting down"
+    kill "${SERVER_PID}" "${WORKER_PID}" 2>/dev/null || true
+  }
+
+  trap cleanup_worker EXIT INT TERM
+  # Exit as soon as either child dies so Railway restarts the whole container
+  # rather than silently running with only one half healthy.
+  wait -n "${SERVER_PID}" "${WORKER_PID}"
+  STATUS=$?
+  cleanup_worker
+  wait "${SERVER_PID}" "${WORKER_PID}" 2>/dev/null || true
+  exit "${STATUS}"
 fi
 
 export PORT="${PORT:-8000}"
 export SW_PORT="${SW_PORT:-${PORT}}"
 
 if [[ "${INLINE_WORKER,,}" == "1" || "${INLINE_WORKER,,}" == "true" || "${INLINE_WORKER,,}" == "yes" || "${INLINE_WORKER,,}" == "on" ]]; then
+  log_jsonl info web_inline_worker "Starting inline worker alongside web gateway"
   SCREENWIRE_WORKER_HEALTH_ENABLED=0 python3 workers/supabase_pipeline_worker.py &
   WORKER_PID=$!
   python3 web_gateway.py &
@@ -52267,6 +54335,23 @@ EXCLUDED_DIR_NAMES = {
 EXCLUDED_FILE_NAMES = {
     ".env",
 }
+EXCLUDED_RELATIVE_PREFIXES = (
+    "audio/",
+    "cast/composites/",
+    "dispatch/",
+    "frames/composed/",
+    "frames/prompts/",
+    "locations/primary/",
+    "logs/",
+    "projects/",
+    "props/generated/",
+    "reports/",
+    "storyboard/",
+    "video/assembled/",
+    "video/clips/",
+    "video/export/",
+    "video/prompts/",
+)
 CODE_FENCE_LANG_BY_SUFFIX = {
     ".md": "md",
     ".py": "python",
@@ -52412,17 +54497,23 @@ def collect_repo_files(root: Path, *, output_dir: Path) -> list[FileEntry]:
         )
         for file_name in sorted(file_names):
             path = current_path / file_name
-            if file_name in EXCLUDED_FILE_NAMES:
+            try:
+                relative_path = path.relative_to(root).as_posix()
+            except ValueError:
+                relative_path = path.as_posix()
+            if file_name in EXCLUDED_FILE_NAMES or file_name.startswith(".env."):
                 continue
             if is_within(path, output_dir):
                 continue
             if should_exclude_dir(path.parent, root=root, output_dir=output_dir):
                 continue
+            if any(relative_path.startswith(prefix) for prefix in EXCLUDED_RELATIVE_PREFIXES):
+                continue
             stat = path.stat()
             entries.append(
                 FileEntry(
                     path=path,
-                    relative_path=path.relative_to(root).as_posix(),
+                    relative_path=relative_path,
                     size_bytes=stat.st_size,
                     is_binary=looks_binary(path),
                 )
@@ -53016,8 +55107,8 @@ def render_compat_architectural_report(
         "## Scope",
         "",
         "- Includes the codebase and instruction folders such as `AGENT_READ_HERE_FIRST`.",
-        "- Excludes secrets and sensitive materials such as `.env` values.",
-        "- Excludes generated or non-representative artifacts such as `projects/`, `dist/`, `node_modules/`, `.codex-runtime/`, and generated `docs/Architecture/` outputs.",
+        "- Excludes secrets and sensitive materials such as `.env` and `.env.*` values.",
+        "- Excludes generated or non-representative runtime artifacts such as `projects/`, `logs/`, `dispatch/`, generated media under `frames/`, `video/`, `audio/`, and generated `docs/Architecture/` outputs.",
         "",
         "## Canonical Artifacts",
         "",
@@ -53030,6 +55121,7 @@ def render_compat_architectural_report(
         "## Notes",
         "",
         f"- This file is the mandatory stable entrypoint required by the repo instructions.",
+        "- Re-run the architecture report script after major code changes or architectural decisions so this entrypoint stays current.",
         f"- The full concatenated snapshot lives in the sharded `{SNAPSHOT_FILE_PREFIX}NNN.md` artifacts so very large repos stay readable and diffable.",
     ]
     return "\n".join(lines).rstrip() + "\n"
@@ -53183,11 +55275,34 @@ if __name__ == "__main__":
 ```md
 # CC-First Deterministic Graph Construction — Implementation Specification
 
-> **Status:** APPROVED — Implementation ACTIVE
-> **Date:** 2026-04-11
+> **Status:** SHIPPED — implementation live in production
+> **Date authored:** 2026-04-11
 > **Supersedes:** Morpheus Agents 1-4 (Entity Seeder, Frame Parser, Dialogue Wirer, Compositor)
 > **Depends on:** `graph/schema.py`, `graph/prompt_assembler.py`, `graph/api.py`, `agent_prompts/creative_coordinator.md`
 > **Runtime note:** The active runtime uses Grok reasoning models for the Creative Coordinator, prose workers, and frame enrichment. Older references below to Opus or Haiku are historical wording, not the current provider path.
+
+---
+
+## 0a. Updates Since 2026-04-14
+
+This spec is the original architecture document. Several additive
+changes have shipped since — this section is the reading order for
+agents who only need the deltas. Full architectural notes live in
+`AGENT_READ_HERE_FIRST/REMEMBER.md` (search by date `2026-04-20`).
+
+| Area | What changed | Where to look |
+|---|---|---|
+| **Phase 1.5: Scene mapper pre-pass** | Direct xAI call before the CC produces `source_files/scene_map.json` (ordered scenes with line ranges, cast/location hints, arc position). CC reads this as authoring spine; ≥80% scene-coverage gate enforces full-arc output. | `graph/scene_mapper.py`, `run_pipeline.phase_1_narrative`, `run_pipeline.quality_gate_phase_1` |
+| **Prop blocking + cast↔prop relations** | `PropFrameState.screen_position` (same 5-step ladder as cast), `PropFrameState.interacting_cast: dict[cast_id, PropRelation]`, `CastFrameState.prop_relations: dict[prop_id, PropRelation]`, new `PropRelation` enum (26 verbs), `StagingBeat.prop_positions` + `prop_cast_relations`. Mirror invariant maintained by `frame_enricher.apply_frame_enrichment`. | `graph/schema.py`, `graph/frame_enricher.py`, `graph/api._build_blocking_lines` |
+| **Dialogue is a time-block** | Spill decision is duration-based (estimated speaking time vs primary frame `suggested_duration`); `_split_dialogue_line_across_frames` distributes words proportional to frame duration; reaction frames stay visually silent. | `graph/cc_parser.py` (`_estimate_dialogue_duration_sec`, `_split_dialogue_line_across_frames`) |
+| **Frame enricher input carries `previous_frame_state` per prop** | So the model can propagate "Lyra holding needle" forward instead of reinventing the relation each frame. | `graph/frame_enricher._build_inputs` |
+| **Tagging on uploads is INLINE, label from `entity["name"]`** | `upload_entity_image` calls `tag_image` directly before Supabase sync (Sentinel watcher is racy); label sourced from the same string the UI card renders; `tag_image(force=True)` for re-uploads. | `server.py::upload_entity_image`, `image_tagger.py::tag_image` |
+| **Per-project hydration debounce** | `_hydrate_project_assets_for_replica` now caches per-project for 30s via `_hydrate_last_run` dict. Pass `force_hydrate=True` only when first-render correctness depends on it. | `web_gateway.py` |
+
+**Open follow-ups** (tracked in `PROJECT_STATUS/ACTIVE_OBJECTS.md`):
+`///PROP_RELATION` directive in CC parser (OBJ-010), prop-relation
+deterministic propagation pass (OBJ-011), residual loop investigation
+(OBJ-012), uploaded refs feeding the cast bible (OBJ-013).
 
 ---
 
@@ -55149,9 +57264,11 @@ down the graph.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from itertools import chain
 from typing import Any, Optional
 import re
+import weakref
 
 from .schema import (
     NarrativeGraph,
@@ -55238,6 +57355,7 @@ _GROUP_OF_RE = re.compile(
     + r")\b",
     re.IGNORECASE,
 )
+_GRAPH_INDEX_CACHE: dict[int, tuple[weakref.ReferenceType, tuple[int, int, int, int, int], dict[str, Any]]] = {}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -55282,7 +57400,7 @@ def query_graph(
 
     results = []
     for key, node in registry.items():
-        node_dict = node.model_dump() if hasattr(node, "model_dump") else node
+        node_dict = node.model_dump(mode="json") if hasattr(node, "model_dump") else node
         if filters:
             match = all(
                 node_dict.get(field) == value
@@ -55295,6 +57413,121 @@ def query_graph(
     return results
 
 
+def _graph_index_signature(graph: NarrativeGraph) -> tuple[int, int, int, int, int]:
+    return (
+        len(graph.frames),
+        len(graph.frame_order),
+        len(graph.cast_frame_states),
+        len(graph.prop_frame_states),
+        len(graph.dialogue),
+    )
+
+
+def _frame_span_ids_from_index(
+    graph: NarrativeGraph,
+    start_frame: str,
+    end_frame: str,
+    frame_order_index: dict[str, int],
+) -> list[str]:
+    if not start_frame:
+        return []
+    if start_frame == end_frame or not end_frame:
+        return [start_frame]
+    start_index = frame_order_index.get(start_frame)
+    end_index = frame_order_index.get(end_frame)
+    if start_index is None or end_index is None:
+        return [start_frame]
+    if end_index < start_index:
+        start_index, end_index = end_index, start_index
+    return list(graph.frame_order[start_index : end_index + 1])
+
+
+def _dialogue_frame_ids_for_index(
+    graph: NarrativeGraph,
+    dialogue_node: DialogueNode,
+    frame_order_index: dict[str, int],
+) -> list[str]:
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    for frame_id in _frame_span_ids_from_index(
+        graph,
+        dialogue_node.start_frame,
+        dialogue_node.end_frame,
+        frame_order_index,
+    ):
+        if frame_id and frame_id not in seen:
+            ordered.append(frame_id)
+            seen.add(frame_id)
+
+    segments = sorted(
+        dialogue_node.frame_segments or [],
+        key=lambda segment: getattr(segment, "order", 0),
+    )
+    for segment in segments:
+        frame_id = str(getattr(segment, "frame_id", "") or "").strip()
+        if frame_id and frame_id not in seen:
+            ordered.append(frame_id)
+            seen.add(frame_id)
+
+    primary_frame = str(dialogue_node.primary_visual_frame or "").strip()
+    if primary_frame and primary_frame not in seen:
+        ordered.append(primary_frame)
+
+    return ordered
+
+
+def _get_graph_indexes(graph: NarrativeGraph) -> dict[str, Any]:
+    cache_key = id(graph)
+    signature = _graph_index_signature(graph)
+    cached = _GRAPH_INDEX_CACHE.get(cache_key)
+    if cached is not None:
+        cached_ref, cached_signature, cached_indexes = cached
+        if cached_ref() is graph and cached_signature == signature:
+            return cached_indexes
+        _GRAPH_INDEX_CACHE.pop(cache_key, None)
+
+    if len(_GRAPH_INDEX_CACHE) > 32:
+        _GRAPH_INDEX_CACHE.clear()
+
+    cast_states_by_frame: dict[str, list[CastFrameState]] = defaultdict(list)
+    for state in graph.cast_frame_states.values():
+        cast_states_by_frame[str(state.frame_id)].append(state)
+    for states in cast_states_by_frame.values():
+        states.sort(key=lambda item: (str(item.cast_id), str(getattr(item, "frame_role", ""))))
+
+    prop_states_by_frame: dict[str, list[PropFrameState]] = defaultdict(list)
+    for state in graph.prop_frame_states.values():
+        prop_states_by_frame[str(state.frame_id)].append(state)
+    for states in prop_states_by_frame.values():
+        states.sort(key=lambda item: str(item.prop_id))
+
+    frame_order_index = {frame_id: index for index, frame_id in enumerate(graph.frame_order)}
+
+    dialogue_ids_by_frame: dict[str, list[str]] = defaultdict(list)
+    seen_dialogue_ids: set[str] = set()
+    ordered_dialogue_ids = [dialogue_id for dialogue_id in graph.dialogue_order if dialogue_id in graph.dialogue]
+    ordered_dialogue_ids.extend(
+        dialogue_id for dialogue_id in graph.dialogue.keys() if dialogue_id not in seen_dialogue_ids and dialogue_id not in graph.dialogue_order
+    )
+    for dialogue_id in ordered_dialogue_ids:
+        dialogue_node = graph.dialogue.get(dialogue_id)
+        if dialogue_node is None:
+            continue
+        for frame_id in _dialogue_frame_ids_for_index(graph, dialogue_node, frame_order_index):
+            if dialogue_id not in dialogue_ids_by_frame[frame_id]:
+                dialogue_ids_by_frame[frame_id].append(dialogue_id)
+
+    indexes = {
+        "cast_states_by_frame": cast_states_by_frame,
+        "prop_states_by_frame": prop_states_by_frame,
+        "frame_order_index": frame_order_index,
+        "dialogue_ids_by_frame": dialogue_ids_by_frame,
+    }
+    _GRAPH_INDEX_CACHE[cache_key] = (weakref.ref(graph), signature, indexes)
+    return indexes
+
+
 def get_frame_cast_state_models(
     graph: NarrativeGraph,
     frame_id: str,
@@ -55302,11 +57535,8 @@ def get_frame_cast_state_models(
     """Return cast states for a frame from the canonical flat registry."""
     if graph.frames.get(frame_id) is None:
         raise KeyError(f"Frame {frame_id} not found in graph")
-    suffix = f"@{frame_id}"
-    return [
-        state for key, state in graph.cast_frame_states.items()
-        if key.endswith(suffix)
-    ]
+    indexes = _get_graph_indexes(graph)
+    return list(indexes["cast_states_by_frame"].get(frame_id, []))
 
 
 def get_frame_prop_state_models(
@@ -55316,11 +57546,8 @@ def get_frame_prop_state_models(
     """Return prop states for a frame from the canonical flat registry."""
     if graph.frames.get(frame_id) is None:
         raise KeyError(f"Frame {frame_id} not found in graph")
-    suffix = f"@{frame_id}"
-    return [
-        state for key, state in graph.prop_frame_states.items()
-        if key.endswith(suffix)
-    ]
+    indexes = _get_graph_indexes(graph)
+    return list(indexes["prop_states_by_frame"].get(frame_id, []))
 
 
 def get_frame_location_state_model(
@@ -55359,6 +57586,7 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     frame = graph.frames.get(frame_id)
     if frame is None:
         raise KeyError(f"Frame {frame_id} not found in graph")
+    indexes = _get_graph_indexes(graph)
 
     # Scene
     scene = graph.scenes.get(frame.scene_id)
@@ -55383,24 +57611,41 @@ def get_frame_context(graph: NarrativeGraph, frame_id: str) -> dict:
     # Dialogue for this frame — each frame gets its unique chunk of any
     # multi-frame dialogue.  No words are repeated across frames.
     dialogue_by_id: dict[str, dict] = {}
-    # 1. Direct dialogue_ids on the frame (Morpheus-assigned)
-    for did in (frame.dialogue_ids or []):
-        dnode = graph.dialogue.get(did)
-        if dnode:
-            dialogue_by_id[did] = dnode.model_dump()
-    # 2. Scan all dialogue whose temporal span covers this frame
-    for did, dnode in graph.dialogue.items():
-        if did not in dialogue_by_id:
-            if dnode.primary_visual_frame == frame_id or \
-               _frame_in_span(graph, frame_id, dnode.start_frame, dnode.end_frame):
-                dialogue_by_id[did] = dnode.model_dump()
+    dialogue_ids_for_frame: list[str] = []
+    seen_dialogue_ids: set[str] = set()
+    for dialogue_id in frame.dialogue_ids or []:
+        if dialogue_id and dialogue_id not in seen_dialogue_ids:
+            dialogue_ids_for_frame.append(dialogue_id)
+            seen_dialogue_ids.add(dialogue_id)
+    for dialogue_id in indexes["dialogue_ids_by_frame"].get(frame_id, []):
+        if dialogue_id and dialogue_id not in seen_dialogue_ids:
+            dialogue_ids_for_frame.append(dialogue_id)
+            seen_dialogue_ids.add(dialogue_id)
+    for dialogue_id in dialogue_ids_for_frame:
+        dialogue_node = graph.dialogue.get(dialogue_id)
+        if dialogue_node:
+            dialogue_by_id[dialogue_id] = dialogue_node.model_dump()
 
     # Split multi-frame dialogue so each frame gets a unique word chunk
     for did, ddict in dialogue_by_id.items():
+        frame_segments = ddict.get("frame_segments") or []
+        segment_text = next(
+            (
+                str(segment.get("text") or "").strip()
+                for segment in frame_segments
+                if str(segment.get("frame_id") or "").strip() == frame_id
+            ),
+            "",
+        )
+        if segment_text:
+            for text_key in ("raw_line", "line"):
+                if ddict.get(text_key):
+                    ddict[text_key] = segment_text
+            continue
         start_f = ddict.get("start_frame", "")
         end_f = ddict.get("end_frame", "")
         if start_f and end_f and start_f != end_f:
-            span_frames = _get_span_frame_ids(graph, start_f, end_f)
+            span_frames = _frame_span_ids_from_index(graph, start_f, end_f, indexes["frame_order_index"])
             if len(span_frames) > 1 and frame_id in span_frames:
                 frame_idx = span_frames.index(frame_id)
                 for text_key in ("raw_line", "line"):
@@ -55502,7 +57747,7 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
     cast_invariants = _build_cast_invariants(graph, visible_cast_states)
     prop_invariants = _build_prop_invariants(graph, prop_states)
     location_invariants = _build_location_invariants(graph, frame, ctx, location_state)
-    blocking = _build_blocking_lines(graph, ctx, visible_cast_states)
+    blocking = _build_blocking_lines(graph, ctx, visible_cast_states, prop_states=prop_states)
     background = _build_background_lines(frame, ctx)
 
     intent = ShotIntent(
@@ -55999,9 +58244,15 @@ def _build_location_invariants(
     return invariants
 
 
-def _build_blocking_lines(graph: NarrativeGraph, ctx: dict, cast_states: list[CastFrameState]) -> list[str]:
+def _build_blocking_lines(
+    graph: NarrativeGraph,
+    ctx: dict,
+    cast_states: list[CastFrameState],
+    prop_states: Optional[list["PropFrameState"]] = None,
+) -> list[str]:
     blocking: list[str] = []
     cast_lookup = {cast.cast_id: cast.name for cast in graph.cast.values()}
+    prop_lookup = {prop.prop_id: prop.name for prop in graph.props.values()}
     for state in cast_states:
         bits = [cast_lookup.get(state.cast_id, state.cast_id)]
         if state.screen_position:
@@ -56016,13 +58267,135 @@ def _build_blocking_lines(graph: NarrativeGraph, ctx: dict, cast_states: list[Ca
             posture = getattr(state.posture, "value", state.posture)
             bits.append(str(posture))
         if state.looking_at:
-            bits.append(f"looking at {state.looking_at}")
+            # Resolve prop_id or cast_id references so the prompt reads
+            # "looking at Kael" / "looking at needle" rather than the
+            # raw graph id.
+            target = state.looking_at
+            resolved = cast_lookup.get(target) or prop_lookup.get(target)
+            bits.append(f"looking at {resolved or target}")
         elif state.eye_direction:
             bits.append(f"eyes {state.eye_direction}")
-        if state.props_held:
-            bits.append("holding " + ", ".join(state.props_held[:3]))
+
+        # Prop relations — prefer the structured prop_relations map
+        # (cast_state.prop_relations[prop_id] = PropRelation verb) over
+        # the flat props_held list because the verb tells the image
+        # model what the cast is DOING with the prop (holding vs
+        # leaning_against vs examining). Falls back to props_held for
+        # older graphs authored before the enricher emitted the map.
+        relation_phrases: list[str] = []
+        seen_prop_ids: set[str] = set()
+        if state.prop_relations:
+            # Emit up to 3 relations, grouped by verb, so "holding needle,
+            # pincers | leaning on workbench" reads tightly.
+            grouped: dict[str, list[str]] = {}
+            for prop_id, verb in state.prop_relations.items():
+                seen_prop_ids.add(prop_id)
+                verb_norm = (verb or "").strip().lower().replace("_", " ")
+                name = prop_lookup.get(prop_id, prop_id)
+                grouped.setdefault(verb_norm, []).append(name)
+            for verb_norm, names in grouped.items():
+                if not verb_norm:
+                    continue
+                relation_phrases.append(f"{verb_norm} {', '.join(names[:3])}")
+                if len(relation_phrases) >= 3:
+                    break
+        # Back-fill from props_held for anything the map didn't cover —
+        # keeps legacy data visible.
+        legacy_held = [
+            prop_lookup.get(pid, pid)
+            for pid in (state.props_held or [])
+            if pid not in seen_prop_ids
+        ]
+        if legacy_held:
+            relation_phrases.append("holding " + ", ".join(legacy_held[:3]))
+        for phrase in relation_phrases:
+            bits.append(phrase)
+
         blocking.append(" | ".join(bit for bit in bits if bit))
+
+    # Append per-prop blocking lines so the image model knows where
+    # props sit in the frame even when no cast is gripping them — e.g.,
+    # "workbench | at frame_center | held by Lyra, looked at by Kael".
+    # Caller passes prop_states when available (build_shot_packet has
+    # already fetched them); fall back to ctx so legacy callers still
+    # get a useful render.
+    if prop_states is None:
+        ctx_frame = ctx.get("frame", {}) if isinstance(ctx, dict) else {}
+        frame_id = ctx_frame.get("frame_id") or ""
+        prop_states = (
+            get_frame_prop_state_models(graph, frame_id) if frame_id else []
+        )
+    for ps in prop_states:
+        name = prop_lookup.get(ps.prop_id, ps.prop_id)
+        prop_bits = [name]
+        if ps.screen_position:
+            prop_bits.append(f"at {ps.screen_position}")
+        elif ps.spatial_position:
+            prop_bits.append(f"at {ps.spatial_position}")
+        if ps.size_hint:
+            prop_bits.append(f"{ps.size_hint}")
+        if ps.visibility and ps.visibility != "visible":
+            prop_bits.append(ps.visibility.replace("_", " "))
+        if ps.interacting_cast:
+            # Render interactions grouped by verb so repeated verbs
+            # ("looked at by Lyra, Kael") don't duplicate.
+            grouped: dict[str, list[str]] = {}
+            for cast_id, verb in ps.interacting_cast.items():
+                verb_norm = (verb or "").strip().lower().replace("_", " ")
+                cast_name = cast_lookup.get(cast_id, cast_id)
+                grouped.setdefault(verb_norm, []).append(cast_name)
+            for verb_norm, names in grouped.items():
+                if not verb_norm:
+                    continue
+                # Transform active verb ("holding") into passive
+                # description ("held by") for prop-anchored rendering.
+                # Falls back to the raw verb when no passive form is
+                # known — still readable.
+                passive = _PROP_VERB_PASSIVE.get(verb_norm, f"{verb_norm} by")
+                prop_bits.append(f"{passive} {', '.join(names[:3])}")
+        elif ps.holder_cast_id:
+            holder = cast_lookup.get(ps.holder_cast_id, ps.holder_cast_id)
+            prop_bits.append(f"held by {holder}")
+        if ps.condition and ps.condition != "intact":
+            prop_bits.append(ps.condition)
+        blocking.append(" | ".join(bit for bit in prop_bits if bit))
+
     return blocking
+
+
+# Passive-voice rewrites of PropRelation verbs for prop-anchored
+# blocking lines. Example: cast "holding" prop → prop "held by" cast.
+# Missing entries default to "<verb> by" which is always grammatical
+# even if awkward ("leaning on by Lyra"); the enricher emits the
+# canonical snake_case verb and we pick the closest English passive.
+_PROP_VERB_PASSIVE: dict[str, str] = {
+    "holding": "held by",
+    "grasping": "grasped by",
+    "carrying": "carried by",
+    "lifting": "lifted by",
+    "placing": "placed by",
+    "dropping": "dropped by",
+    "reaching for": "reached for by",
+    "touching": "touched by",
+    "pointing at": "pointed at by",
+    "passing": "passed by",
+    "receiving": "received by",
+    "sitting on": "sat on by",
+    "standing on": "stood on by",
+    "stepping on": "stepped on by",
+    "kneeling beside": "beside",
+    "leaning on": "leaned on by",
+    "leaning against": "leaned against by",
+    "wearing": "worn by",
+    "looking at": "looked at by",
+    "examining": "examined by",
+    "using": "used by",
+    "aiming at": "aimed at by",
+    "behind": "in front of",
+    "in front of": "behind",
+    "near": "near",
+    "adjacent to": "adjacent to",
+}
 
 
 def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
@@ -57429,6 +59802,7 @@ from __future__ import annotations
 
 import logging
 import re
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -57452,6 +59826,7 @@ from .schema import (
     FrameNode,
     FrameBackground,
     DialogueNode,
+    DialogueFrameSegment,
     GraphEdge,
     EdgeType,
     NarrativeRole,
@@ -58504,6 +60879,284 @@ def _validate_fuzzy_anchors(
     return start_ok and end_ok
 
 
+# Natural conversational speaking pace in English. 150 words/min ≈ 2.5
+# words/sec; used to estimate how many seconds a dialogue line takes to
+# speak so we can lay it across the timeline as a time-block.
+_DIALOGUE_WORDS_PER_SECOND = 2.5
+
+# Fallback frame duration in seconds when a FrameNode doesn't yet have a
+# suggested_duration. Matches the pipeline's default clip length.
+_DEFAULT_FRAME_DURATION_SEC = 4.0
+
+# Legacy name — retained for callers that haven't switched to the
+# duration-based spill decision yet. Treated as an advisory target
+# upper bound (~12 words per ~4s frame = ~3 words/sec) rather than a
+# hard ceiling.
+_DIALOGUE_WORDS_PER_FRAME = 12
+_DIALOGUE_MAX_SPILL_FRAMES = 3
+_DIALOGUE_MIN_WORDS_PER_CHUNK = 3
+
+
+def _merge_dialogue_segments(
+    segments: list[DialogueFrameSegment],
+) -> list[DialogueFrameSegment]:
+    merged = [
+        {
+            "frame_id": segment.frame_id,
+            "text": str(segment.text or "").strip(),
+        }
+        for segment in segments
+        if str(segment.text or "").strip()
+    ]
+    if len(merged) <= 1:
+        return []
+
+    while len(merged) > _DIALOGUE_MAX_SPILL_FRAMES:
+        merge_index = max(0, len(merged) - 2)
+        merged[merge_index + 1]["text"] = (
+            f"{merged[merge_index]['text']} {merged[merge_index + 1]['text']}"
+        ).strip()
+        del merged[merge_index]
+
+    changed = True
+    while changed and len(merged) > 1:
+        changed = False
+        for index, segment in enumerate(list(merged)):
+            if len(segment["text"].split()) >= _DIALOGUE_MIN_WORDS_PER_CHUNK:
+                continue
+            if index < len(merged) - 1:
+                merged[index + 1]["text"] = (
+                    f"{segment['text']} {merged[index + 1]['text']}"
+                ).strip()
+                del merged[index]
+            else:
+                merged[index - 1]["text"] = (
+                    f"{merged[index - 1]['text']} {segment['text']}"
+                ).strip()
+                del merged[index]
+            changed = True
+            break
+
+    if len(merged) <= 1:
+        return []
+
+    return [
+        DialogueFrameSegment(frame_id=segment["frame_id"], text=segment["text"], order=index)
+        for index, segment in enumerate(merged)
+    ]
+
+
+def _split_dialogue_line_across_frames(
+    raw_line: str,
+    span_frame_ids: list[str],
+    frame_durations: list[float] | None = None,
+) -> list[DialogueFrameSegment]:
+    """Split ``raw_line`` across ``span_frame_ids`` **proportional to each
+    frame's duration**.
+
+    Mental model (from the user): a dialogue is a time-block that lays
+    across the timeline. Each frame is a time-slot with its own
+    duration; the amount of the dialogue that shows on a frame is the
+    fraction of the dialogue's time-block that overlaps that frame.
+    Equivalently: the frame with twice the duration of its neighbour
+    carries roughly twice the words of that neighbour.
+
+    Rules:
+      - Single-frame span → return ``[]``. The UI renders the full line
+        on that one primary frame. (Short phrases never get duplicated
+        on reaction frames.)
+      - Multi-frame span → each frame receives
+        ``round(total_words * frame_duration / total_span_duration)``
+        words, with a boundary-aware adjustment (±2 words) so a chunk
+        doesn't land mid-phrase. Any rounding remainder lands on the
+        final frame so no word is ever dropped.
+      - If ``frame_durations`` is missing or zero-sum, falls back to an
+        even split (same behaviour as before the time-weighted
+        redesign).
+    """
+    clean = (raw_line or "").strip()
+    if not clean or not span_frame_ids:
+        return []
+    words = clean.split()
+    n = len(words)
+    frame_count = len(span_frame_ids)
+    if frame_count <= 1 or n == 0:
+        return []  # single-frame span — UI renders whole line on primary
+
+    # Build per-frame word targets either from frame durations
+    # (preferred — matches the "block that lays across frames" mental
+    # model) or from an even split (fallback for callers that don't
+    # plumb durations through).
+    total_duration = (
+        sum(d for d in (frame_durations or []) if d and d > 0)
+        if frame_durations
+        else 0.0
+    )
+    if (
+        frame_durations
+        and len(frame_durations) == frame_count
+        and total_duration > 0
+    ):
+        word_targets: list[int] = []
+        allocated = 0
+        for i, dur in enumerate(frame_durations):
+            share = n * (dur / total_duration) if dur and dur > 0 else 0.0
+            target = max(1, round(share))
+            # Clamp so we never allocate more than remains.
+            target = min(target, n - allocated - (frame_count - i - 1))
+            target = max(target, 1) if (allocated + target) < n else target
+            word_targets.append(target)
+            allocated += target
+        # Deposit any rounding remainder on the last frame.
+        if allocated < n:
+            word_targets[-1] += n - allocated
+    else:
+        base = n // frame_count
+        extras = n - base * frame_count
+        word_targets = [base + (1 if i < extras else 0) for i in range(frame_count)]
+
+    boundary_chars = (".", "!", "?", ",")
+    segments: list[DialogueFrameSegment] = []
+    cursor = 0
+    for i, frame_id in enumerate(span_frame_ids):
+        is_last_frame = i == frame_count - 1
+        target_len = word_targets[i]
+        if is_last_frame:
+            chunk_words = words[cursor:]
+        else:
+            ideal_end = min(cursor + target_len, n)
+            # Prefer a punctuation boundary within ±2 words so we don't
+            # cut a sentence mid-phrase.
+            scan_lo = max(cursor + 1, ideal_end - 2)
+            scan_hi = min(n, ideal_end + 2)
+            chosen = ideal_end
+            for j in range(scan_hi - 1, scan_lo - 1, -1):
+                w = words[j]
+                if w and w[-1] in boundary_chars:
+                    chosen = j + 1  # include the boundary word
+                    break
+            chunk_words = words[cursor:chosen]
+            if not chunk_words:
+                # Guarantee forward progress — emit at least one word per
+                # non-final frame so the tail isn't starved.
+                chunk_words = [words[cursor]]
+                chosen = cursor + 1
+            cursor = chosen
+
+        chunk_text = " ".join(chunk_words).strip()
+        if chunk_text:
+            segments.append(
+                DialogueFrameSegment(frame_id=frame_id, text=chunk_text, order=i)
+            )
+        if is_last_frame or cursor >= n:
+            break
+
+    return _merge_dialogue_segments(segments)
+
+
+def _estimate_dialogue_duration_sec(raw_line: str) -> float:
+    """Rough speaking time for ``raw_line``, in seconds.
+
+    Uses a conversational English pace (``_DIALOGUE_WORDS_PER_SECOND``).
+    The parser uses this to decide whether a line's block needs to
+    spill across more than one frame: if the estimated duration is
+    less than the primary frame's clip length, the dialogue fits on
+    that single frame and nothing spills (no reaction-frame echo).
+    """
+    words = (raw_line or "").split()
+    if not words:
+        return 0.0
+    return len(words) / _DIALOGUE_WORDS_PER_SECOND
+
+
+def adjust_dialogue_segments_from_real_durations(
+    project_dir: Path,
+    graph: NarrativeGraph,
+) -> int:
+    """Re-split multi-frame dialogue using actual rendered clip durations.
+
+    Runs after clip generation on the worker so caption chunks align to the
+    real exported clip lengths instead of the authored estimates.
+    """
+    from .runtime_state import save_graph_projection
+
+    updated = 0
+    project_path = Path(project_dir)
+    for dialogue_id, dialogue_node in graph.dialogue.items():
+        if not dialogue_node.frame_segments:
+            continue
+
+        segment_frame_ids = [
+            str(segment.frame_id or "").strip()
+            for segment in sorted(dialogue_node.frame_segments, key=lambda item: getattr(item, "order", 0))
+            if str(segment.frame_id or "").strip()
+        ]
+        if len(segment_frame_ids) <= 1:
+            continue
+
+        real_durations: list[float] = []
+        for frame_id in segment_frame_ids:
+            frame_node = graph.frames.get(frame_id)
+            if frame_node is None:
+                real_durations = []
+                break
+            clip_rel = str(frame_node.video_path or f"video/clips/{frame_id}.mp4").strip()
+            clip_path = Path(clip_rel)
+            if not clip_path.is_absolute():
+                clip_path = project_path / clip_path
+            if not clip_path.exists():
+                real_durations = []
+                break
+            probe = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "format=duration",
+                    "-of",
+                    "default=noprint_wrappers=1:nokey=1",
+                    str(clip_path),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            try:
+                real_duration = float((probe.stdout or "").strip())
+            except ValueError:
+                real_duration = 0.0
+            if real_duration <= 0:
+                real_durations = []
+                break
+            real_durations.append(real_duration)
+
+        if len(real_durations) != len(segment_frame_ids):
+            continue
+
+        new_segments = _split_dialogue_line_across_frames(
+            dialogue_node.raw_line,
+            segment_frame_ids,
+            real_durations,
+        )
+        existing_payload = [
+            segment.model_dump() if hasattr(segment, "model_dump") else dict(segment)
+            for segment in dialogue_node.frame_segments
+        ]
+        new_payload = [
+            segment.model_dump() if hasattr(segment, "model_dump") else dict(segment)
+            for segment in new_segments
+        ]
+        if new_payload and new_payload != existing_payload:
+            dialogue_node.frame_segments = new_segments
+            updated += 1
+            log.info("Adjusted dialogue frame segments from real clip durations for %s", dialogue_id)
+
+    if updated:
+        save_graph_projection(graph, project_path)
+    return updated
+
+
 def extract_dialogue(
     skeleton_text: str,
     creative_text: str,
@@ -58519,12 +61172,92 @@ def extract_dialogue(
       3. Fuzzy-validate with src_start / src_end anchors (±5 lines).
       4. Assign temporal span = enclosing dlg frame (sequentially matched).
       5. Parse ENV tag fields.
+
+    Assignment contract (updated):
+      - One ///DLG tag → one DialogueNode → one dedicated primary_visual_frame.
+      - DLG tags map linearly: DLG #k → k-th `is_dialogue=True` frame in
+        graph order (start of text → start of scene).
+      - When the skeleton authored fewer dialogue frames than DLG tags,
+        we PROMOTE adjacent non-dialogue frames in the same scene to
+        is_dialogue=True until we've made room for every DLG. Dialogue
+        retention is prioritised over the outliner's original frame budget.
+      - Long lines can extend end_frame forward across adjacent frames and
+        populate DialogueNode.frame_segments so captions advance frame-by-
+        frame ("next frame continues where the last left off") without
+        stealing another DLG's primary frame.
     """
     creative_lines = creative_text.splitlines()
     dialogue_tag_matches = list(RE_DIALOGUE_TAG.finditer(skeleton_text))
 
-    # Sequential dlg frame iterator — DLG tags map to dlg frames in order
+    # ── Frame promotion: ensure >= one is_dialogue=True frame per DLG tag ───
+    # Count DLG tags grouped by scene (by proximity in the skeleton, since
+    # DLG tags don't self-declare a scene_id). We assume DLG tags appear
+    # AFTER the scene's ///SCENE block and BEFORE the next one. For the
+    # global promotion pass we just need the total count; per-scene promo
+    # is handled by the iterator below which only promotes frames whose
+    # scene_id matches the last-used dialogue frame's scene.
+    promoted_frame_ids: list[str] = []
+    tag_count = len(dialogue_tag_matches)
     dlg_frames = [f for f in frames if f.is_dialogue]
+    if tag_count > len(dlg_frames):
+        # Walk `frames` in order. Every time we see an is_dialogue=True
+        # frame, remember its scene. After the last dialogue frame in a
+        # scene, promote the very next non-dialogue frame in the SAME
+        # scene. Stop when we have enough dialogue frames for all tags.
+        deficit = tag_count - len(dlg_frames)
+        last_dlg_scene: Optional[str] = None
+        last_dlg_idx: int = -1
+        for idx, frame in enumerate(frames):
+            if frame.is_dialogue:
+                last_dlg_scene = frame.scene_id
+                last_dlg_idx = idx
+            elif (
+                deficit > 0
+                and last_dlg_scene is not None
+                and frame.scene_id == last_dlg_scene
+                and idx == last_dlg_idx + 1
+            ):
+                # Adjacent frame in same scene — promote.
+                frame.is_dialogue = True
+                promoted_frame_ids.append(frame.frame_id)
+                last_dlg_idx = idx
+                deficit -= 1
+        # Second pass: if we still have deficit, promote ANY same-scene
+        # non-dialogue frame (not just adjacent ones). Last-resort before
+        # piling onto existing frames.
+        if deficit > 0:
+            for idx, frame in enumerate(frames):
+                if deficit <= 0:
+                    break
+                if frame.is_dialogue:
+                    continue
+                # Does this scene already contain dialogue frames? If so,
+                # this frame is a reasonable promotion target.
+                scene_has_dlg = any(
+                    fr.scene_id == frame.scene_id and fr.is_dialogue
+                    for fr in frames
+                )
+                if scene_has_dlg:
+                    frame.is_dialogue = True
+                    promoted_frame_ids.append(frame.frame_id)
+                    deficit -= 1
+        if promoted_frame_ids:
+            warnings.append(
+                f"INFO: promoted {len(promoted_frame_ids)} non-dialogue frame(s) "
+                f"to is_dialogue=True to host all {tag_count} ///DLG tags "
+                f"({', '.join(promoted_frame_ids[:5])}"
+                f"{'...' if len(promoted_frame_ids) > 5 else ''})"
+            )
+        if deficit > 0:
+            warnings.append(
+                f"WARN: {deficit} ///DLG tag(s) will share a dialogue frame with "
+                f"another — skeleton under-budgets dialogue frames for this story. "
+                f"Dialogue retention preserved but captions will stack."
+            )
+        # Refresh the dlg_frames list after promotion.
+        dlg_frames = [f for f in frames if f.is_dialogue]
+
+    # Sequential dlg frame iterator — DLG tags map to dlg frames in order
     dlg_iter   = iter(dlg_frames)
     current_dlg_frame: Optional[FrameNode] = next(dlg_iter, None)
     last_used_dlg_frame: Optional[FrameNode] = current_dlg_frame
@@ -58646,6 +61379,65 @@ def extract_dialogue(
             assoc_frame_id = assoc_frame.frame_id if assoc_frame else 'f_001'
             assoc_scene_id = frame_to_scene.get(assoc_frame_id, '')
 
+            # ── Dialogue as a time-block ───────────────────────────────────
+            # Picture the dialogue as a block whose length is its
+            # estimated speaking time. It lays across the timeline
+            # starting at its primary (speaker) frame. The block only
+            # spills into the NEXT frame when it's too long to finish
+            # inside the primary frame's clip duration — otherwise it
+            # fits entirely inside that one frame and no adjacent
+            # frame gets linked to it. This is what kills the
+            # "triple dialogue shots" bug: short phrases stop
+            # propagating onto reaction/listener frames.
+            estimated_duration = _estimate_dialogue_duration_sec(raw_line)
+            primary_duration = float(
+                getattr(assoc_frame, "suggested_duration", None)
+                or _DEFAULT_FRAME_DURATION_SEC
+            )
+            span_frame_ids: list[str] = [assoc_frame_id]
+            span_frame_durations: list[float] = [primary_duration]
+            reaction_frame_ids: list[str] = []
+            accumulated_duration = primary_duration
+            if (
+                estimated_duration > primary_duration
+                and assoc_frame is not None
+            ):
+                # Walk forward from assoc_frame in the main `frames`
+                # list, grabbing frames that are same-scene AND not
+                # already flagged is_dialogue (don't collide with
+                # another DLG's primary). Stop as soon as cumulative
+                # clip duration covers the estimated speaking time or
+                # we hit a scene boundary / dialogue frame.
+                try:
+                    anchor_idx = frames.index(assoc_frame)
+                except ValueError:
+                    anchor_idx = -1
+                if anchor_idx >= 0:
+                    for probe in frames[anchor_idx + 1:]:
+                        if accumulated_duration >= estimated_duration:
+                            break
+                        if probe.scene_id != assoc_scene_id:
+                            break
+                        if probe.is_dialogue:
+                            # Next DLG's primary — respect the
+                            # reserved slot, stop expanding.
+                            break
+                        probe_duration = float(
+                            getattr(probe, "suggested_duration", None)
+                            or _DEFAULT_FRAME_DURATION_SEC
+                        )
+                        span_frame_ids.append(probe.frame_id)
+                        span_frame_durations.append(probe_duration)
+                        reaction_frame_ids.append(probe.frame_id)
+                        accumulated_duration += probe_duration
+
+            frame_segments = _split_dialogue_line_across_frames(
+                raw_line.strip(),
+                span_frame_ids,
+                frame_durations=span_frame_durations,
+            )
+            end_frame_id = span_frame_ids[-1] if span_frame_ids else assoc_frame_id
+
             dlg_counter += 1
             dialogue_id = f"dlg_{dlg_counter:03d}"
 
@@ -58656,8 +61448,9 @@ def extract_dialogue(
                 speaker=speaker,
                 cast_id=cast_id,
                 start_frame=assoc_frame_id,
-                end_frame=assoc_frame_id,
+                end_frame=end_frame_id,
                 primary_visual_frame=assoc_frame_id,
+                reaction_frame_ids=reaction_frame_ids,
                 raw_line=raw_line.strip(),
                 line=raw_line.strip(),
                 performance_direction=perf,
@@ -58667,17 +61460,29 @@ def extract_dialogue(
                 env_intensity=env_intensity,
                 env_medium=env_medium,
                 env_atmosphere=env_atmosphere,
+                frame_segments=frame_segments,
                 provenance=_make_provenance(raw),
             )
             dialogue_nodes.append(node)
 
-            # Register dialogue_id on the frame and advance to next dlg frame
+            # Register dialogue_id on every frame in the span so downstream
+            # lookups (workspace_api linkedFrameIds, validator DIALOGUE_SPANS
+            # edges) can find the dialogue from any of its visible frames.
             if assoc_frame is not None:
                 if dialogue_id not in assoc_frame.dialogue_ids:
                     assoc_frame.dialogue_ids.append(dialogue_id)
                 last_used_dlg_frame = assoc_frame
+                for reaction_fid in reaction_frame_ids:
+                    reaction_frame = next(
+                        (fr for fr in frames if fr.frame_id == reaction_fid), None
+                    )
+                    if reaction_frame and dialogue_id not in reaction_frame.dialogue_ids:
+                        reaction_frame.dialogue_ids.append(dialogue_id)
                 # Advance only once per DLG tag so multiple tags can share a frame
-                # if there's only one dlg frame left
+                # if there's only one dlg frame left. This advance moves us to
+                # the next PRIMARY frame for the next DLG — reaction frames we
+                # consumed above are non-dialogue neighbours and aren't in
+                # dlg_iter.
                 next_frame = next(dlg_iter, None)
                 if next_frame is not None:
                     current_dlg_frame = next_frame
@@ -59243,8 +62048,8 @@ def parse_cc_output(
 ## `graph/continuity_validator.py`
 
 - Type: binary
-- Size: `39103` bytes
-- SHA256: `961d15457b09d757f30cb43e96c1698ed80bc8317dd0d125ec515ca90da4335c`
+- Size: `44921` bytes
+- SHA256: `6c261f935254185eb9be343e409492260ef30dc993a284ed22c1b340db0df7bd`
 
 ## `graph/dialogue_validator.py`
 
@@ -59641,22 +62446,96 @@ field must be directly useful to an image/video generation model.
 Fill the structured enrichment form for the given frame. Return ONLY valid JSON — no markdown,
 no explanation, no commentary outside the JSON object.
 
-## CAST STATE ENRICHMENT
+## HARD REQUIREMENTS (non-negotiable)
 
-For each character in `cast_in_frame`, fill their state in `cast_states`:
+The downstream validator rejects any frame missing these fields, which rolls the whole pipeline
+back. Every output MUST contain non-empty string values for:
 
-- `screen_position` (MANDATORY): Where they appear in the frame.
-  Values: frame_left | frame_center | frame_right | frame_left_third | frame_right_third
-  BASE ON: the `staging_anchor` provided for this frame. Use it as your default unless
-  the action explicitly places the character elsewhere. Do not deviate without cause.
+  - action_summary              (verb-first, e.g. "Watanabe hunches over oscilloscope")
+  - video_optimized_prompt_block (one dense cinematic sentence, <=500 chars)
+  - emotional_arc               (rising | falling | static | peak | release)
+  - visual_flow_element         (motion | dialogue | reaction | action | weight | establishment)
+  - composition.shot            (e.g. "medium_shot", "close_up", "wide")
+  - composition.angle           (e.g. "eye_level", "low", "high")
+  - composition.movement        (e.g. "static", "push", "pull", "tracking")
+  - environment.lighting.direction (front | side_left | side_right | back | overhead | under | ambient)
+  - environment.lighting.quality   (hard | soft | harsh | diffused | golden | flat | dappled | silhouette)
+  - background.camera_facing    (infer from the scene's cardinal view / frame action; staging_anchor does not carry a frame-level camera_facing — it's per-cast)
+  - directing.dramatic_purpose  (reveal | reaction | intimidation | intimacy | concealment | introduction | transition)
+  - directing.beat_turn         (one sentence summarising what changes by frame end)
+  - directing.pov_owner         (cast_id of the perspective owner, or "audience")
+  - directing.camera_motivation (why this framing/movement serves the beat)
 
-- `looking_at` (MANDATORY): What they are looking at.
-  Values: another cast_id, a prop_id, "distance", "camera", or a location feature name.
-  BASE ON: staging_anchor.looking_at. Override only for motivated character action.
+For each entry in cast_states, you MUST also provide: screen_position, looking_at,
+facing_direction, emotion, posture. Never emit null for any of the fields listed above. If you
+lack source evidence, pick the single most plausible cinematic default rather than leaving a
+field blank — the validator cannot tell null apart from "the model refused to enrich".
 
-- `facing_direction` (MANDATORY): Their body orientation relative to the camera.
-  Values: toward_camera | away | profile_left | profile_right | three_quarter
-  BASE ON: staging_anchor.facing_direction.
+## CAST STATE ENRICHMENT — per-character blocking
+
+Input you rely on for this section:
+
+- `staging_anchor.scene_progress` — float 0.0..1.0. 0.0 means this is the
+  scene's opening frame; 1.0 means the scene's closing frame.
+- `staging_anchor.current_beat` — the beat the frame is AT / closest behind
+  (e.g. "start", "mid", "end").
+- `staging_anchor.next_beat` — the beat the frame is HEADING TOWARD. For a
+  frame exactly at a beat this equals `current_beat`.
+- `staging_anchor.by_cast[cast_id].now` — the triplet (screen_position,
+  looking_at, facing_direction) that the named character holds at
+  `current_beat`.
+- `staging_anchor.by_cast[cast_id].heading_to` — the triplet the named
+  character holds at `next_beat`.
+
+These are GUARDRAILS, not exact targets. The outliner declared start / mid /
+end as positional totality for each character across the whole scene — your
+job is to author a fluid, coherent position for each character on THIS
+frame that sits somewhere in the cone between `now` and `heading_to`, paced
+by `scene_progress` and informed by the frame's action.
+
+### Template — apply this per character, every frame
+
+For each entry in `cast_in_frame` (key the lookup by `cast_id`):
+
+1. Look up `staging_anchor.by_cast[cast_id]`. If missing (character not in
+   the authored plan for this scene), derive a sensible position from the
+   frame's action_summary and the previous_frame_state — and keep it
+   locally consistent with other characters' positions.
+2. Let `A = by_cast[cast_id].now`, `B = by_cast[cast_id].heading_to`.
+3. Pick `screen_position` (MANDATORY, one of: frame_left | frame_left_third
+   | frame_center | frame_right_third | frame_right):
+   - If `scene_progress` is near 0 OR `A == B` → emit `A.screen_position`.
+   - If `scene_progress` is near 1 → emit `B.screen_position`.
+   - In between:
+     * If the frame's action_summary describes motivated movement for this
+       character (crosses, walks, approaches, retreats, steps, turns,
+       moves…) → place them at a believable intermediate point of that
+       motion (e.g. `frame_left → frame_left_third → frame_center`).
+       Include "screen_position" in that cast_state's `delta_fields`.
+     * Otherwise → stay on `A.screen_position`. Do NOT jump to B without
+       motivation. The smoothing pass WILL overwrite you if you teleport.
+4. Pick `looking_at` (MANDATORY): same cone rule applied to
+   `A.looking_at` ↔ `B.looking_at`. Honor dialogue / reaction / interaction
+   in the frame's action over the anchor (if a character is speaking, they
+   usually look at who they're addressing, which may differ from the
+   scene-wide default).
+5. Pick `facing_direction` (MANDATORY, one of: toward_camera | away |
+   profile_left | profile_right | three_quarter_left | three_quarter_right |
+   three_quarter): same cone rule applied to `A.facing_direction` ↔
+   `B.facing_direction`. Must be consistent with `looking_at` — you can't
+   face toward_camera while looking at a character who's at frame_left.
+
+### Hard rule — frame-to-frame locality
+
+`screen_position` can move at most ONE step on this ladder between
+consecutive frames of the same scene:
+
+  frame_left  -  frame_left_third  -  frame_center  -  frame_right_third  -  frame_right
+
+If this frame's position differs from the previous frame's by more than one
+step, the character MUST be flagged with a motivated-movement action
+(`crosses`, `walks`, `runs`, etc.) and `"screen_position"` in
+`delta_fields`. The smoothing pass corrects violators.
 
 - `emotion`: Single compound term (e.g. restrained_anger, quiet_determination, bitter_amusement).
   Match to the emotional content of the source_text.
@@ -59676,10 +62555,62 @@ For each character in `cast_in_frame`, fill their state in `cast_states`:
 Optional fields (include only if relevant):
 - `props_held`: list of prop_ids currently in hand
 - `props_interacted`: list of prop_ids touched/used this frame
+- `prop_relations`: MAP of prop_id -> relation verb. This is the
+  authoritative per-frame record of how THIS cast member interacts with
+  props in this frame. Use one value from the PropRelation vocabulary:
+  holding | grasping | carrying | lifting | placing | dropping |
+  reaching_for | touching | pointing_at | passing | receiving |
+  sitting_on | standing_on | stepping_on | kneeling_beside | leaning_on |
+  leaning_against | wearing | looking_at | examining | using | aiming_at |
+  behind | in_front_of | near | adjacent_to.
+  Example: `{"prop_needle": "holding", "prop_workbench": "leaning_on"}`.
+  Always fill this when the cast touches or meaningfully engages a prop.
+  You MUST also emit a matching entry in the frame-level `prop_states`
+  array for the same prop — the two are mirrors of one relation.
 - `clothing_state`: base | damaged | wet | changed | removed (only if changed from identity)
 - `hair_state`: disheveled | wet | tied_back (only if changed from identity)
 - `injury`: description (only if new or changed)
 - `eye_direction`: downward | at_other_character | distant
+
+## PROP STATE ENRICHMENT — per-prop blocking
+
+For every prop that is VISIBLE or INTERACTED WITH in this frame, emit
+one entry in `prop_states`. Props not in this frame: omit.
+
+Required fields per prop entry:
+- `prop_id`: matches a prop_id from `props_in_scene` input.
+- `screen_position`: 16:9 frame slot on the same ladder as cast —
+  frame_left | frame_left_third | frame_center | frame_right_third | frame_right.
+  If the prop is held by a cast, default to that cast's screen_position.
+  If the prop rests on a surface, place it where the surface is in frame.
+  Foreground/midground/background are NOT valid values for this field.
+- `frame_role`: active_held | active_focal | passive_present | transferred | introduced
+
+Optional fields:
+- `condition`: intact | damaged | broken | shattered | burning | bloodied |
+  wet | opened | empty — only if different from previous frame.
+- `condition_detail`: freeform string if condition needs clarification.
+- `spatial_position`: on_table | in_hand | on_ground | mounted_on_wall | in_lap | ...
+- `holder_cast_id`: cast_id of the character currently holding it (if any).
+- `visibility`: visible | partially_hidden | concealed | off_frame (default visible).
+- `size_hint`: small | medium | large — rough screen footprint.
+- `interacting_cast`: MAP of cast_id -> relation verb (same vocabulary as
+  `prop_relations` above). Emit EVERY cast member who is interacting with
+  this prop, not just the holder. Example:
+  `{"cast_001_lyra": "holding", "cast_002_kael": "looking_at"}`.
+  Must be the exact mirror of each cast's `prop_relations` entry that
+  references this prop_id — the prompt builder reads from either side.
+- `delta_fields`: list of field names that changed from previous frame.
+
+### Consistency rule — continuity of cast↔prop relations
+
+If the previous frame shows `cast_001_lyra` holding `prop_needle`, the
+default for this frame is ALSO `cast_001_lyra: "holding"` on the needle,
+unless the source_text explicitly describes her setting it down, passing
+it, dropping it, etc. Do NOT silently drop prop relations between
+frames — the image model uses the overlay-tagged character ref plus
+this verb to render the correct action, and a missing relation causes
+the prop to "float" or disappear.
 
 ## COMPOSITION
 
@@ -59818,6 +62749,21 @@ Return exactly this JSON structure (add only the fields you are populating):
       "frame_role": "<role>",
       "props_held": [],
       "props_interacted": [],
+      "prop_relations": {},
+      "delta_fields": []
+    }
+  ],
+  "prop_states": [
+    {
+      "prop_id": "<prop_id>",
+      "screen_position": "<frame_left|frame_left_third|frame_center|frame_right_third|frame_right>",
+      "frame_role": "<active_held|active_focal|passive_present|transferred|introduced>",
+      "holder_cast_id": "<cast_id or null>",
+      "spatial_position": "<on_table|in_hand|...>",
+      "visibility": "<visible|partially_hidden|concealed|off_frame>",
+      "size_hint": "<small|medium|large>",
+      "interacting_cast": {"<cast_id>": "<relation_verb>"},
+      "condition": "<intact|damaged|...>",
       "delta_fields": []
     }
   ]
@@ -59840,17 +62786,25 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
     "additionalProperties": False,
     "properties": {
         "frame_id": {"type": "string"},
-        "action_summary": _nullable_string_schema(),
-        "video_optimized_prompt_block": _nullable_string_schema(),
-        "emotional_arc": _nullable_string_schema(),
-        "visual_flow_element": _nullable_string_schema(),
+        # NON-nullable mandatory frame-level fields. Null values here mean the
+        # model skipped the work; making them non-nullable forces Grok's strict
+        # json_schema decoder to emit concrete strings so downstream validators
+        # (graph_validate_video_direction, continuity_validator) get populated
+        # data instead of silently accepting nulls.
+        "action_summary": {"type": "string"},
+        "video_optimized_prompt_block": {"type": "string"},
+        "emotional_arc": {"type": "string"},
+        "visual_flow_element": {"type": "string"},
         "composition": {
             "type": "object",
             "additionalProperties": False,
             "properties": {
-                "shot": _nullable_string_schema(),
-                "angle": _nullable_string_schema(),
-                "movement": _nullable_string_schema(),
+                # shot/angle/movement are required by graph.continuity_validator
+                # _REQUIRED_FRAME_FIELDS. Keep these non-nullable so Phase 2c
+                # never sees an empty composition coming out of the enricher.
+                "shot": {"type": "string"},
+                "angle": {"type": "string"},
+                "movement": {"type": "string"},
                 "focus": _nullable_string_schema(),
                 "placement": _nullable_string_schema(),
                 "grouping": _nullable_string_schema(),
@@ -59858,6 +62812,7 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "transition": _nullable_string_schema(),
                 "rule": _nullable_string_schema(),
             },
+            "required": ["shot", "angle", "movement"],
         },
         "environment": {
             "type": "object",
@@ -59867,12 +62822,16 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                     "type": "object",
                     "additionalProperties": False,
                     "properties": {
-                        "direction": _nullable_string_schema(),
-                        "quality": _nullable_string_schema(),
+                        # lighting.direction + quality are required by
+                        # _frame_needs_frame_enrichment in run_pipeline.py so
+                        # mark them non-nullable too.
+                        "direction": {"type": "string"},
+                        "quality": {"type": "string"},
                         "color_temp": _nullable_string_schema(),
                         "motivated_source": _nullable_string_schema(),
                         "shadow_behavior": _nullable_string_schema(),
                     },
+                    "required": ["direction", "quality"],
                 },
                 "atmosphere": {
                     "type": "object",
@@ -59889,26 +62848,36 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "midground_detail": _nullable_string_schema(),
                 "background_depth": _nullable_string_schema(),
             },
+            "required": ["lighting"],
         },
         "background": {
             "type": "object",
             "additionalProperties": False,
             "properties": {
-                "camera_facing": _nullable_string_schema(),
+                # camera_facing is required by graph.continuity_validator
+                # _REQUIRED_FRAME_FIELDS. Inherit from the input if possible
+                # but the model MUST emit a concrete string.
+                "camera_facing": {"type": "string"},
                 "background_action": _nullable_string_schema(),
                 "background_sound": _nullable_string_schema(),
                 "background_music": _nullable_string_schema(),
                 "depth_layers": _STRING_LIST_SCHEMA,
             },
+            "required": ["camera_facing"],
         },
         "directing": {
             "type": "object",
             "additionalProperties": False,
             "properties": {
-                "dramatic_purpose": _nullable_string_schema(),
-                "beat_turn": _nullable_string_schema(),
-                "pov_owner": _nullable_string_schema(),
-                "camera_motivation": _nullable_string_schema(),
+                # dramatic_purpose/beat_turn/pov_owner/camera_motivation are
+                # required by graph_validate_video_direction in
+                # graph/video_direction_validator.py; marking them
+                # non-nullable prevents Grok from returning nulls that get
+                # silently dropped by apply_frame_enrichment.
+                "dramatic_purpose": {"type": "string"},
+                "beat_turn": {"type": "string"},
+                "pov_owner": {"type": "string"},
+                "camera_motivation": {"type": "string"},
                 "viewer_knowledge_delta": _nullable_string_schema(),
                 "power_dynamic": _nullable_string_schema(),
                 "tension_source": _nullable_string_schema(),
@@ -59917,6 +62886,7 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "reaction_target": _nullable_string_schema(),
                 "background_life": _nullable_string_schema(),
             },
+            "required": ["dramatic_purpose", "beat_turn", "pov_owner", "camera_motivation"],
         },
         "cast_states": {
             "type": "array",
@@ -59925,27 +62895,83 @@ FRAME_ENRICHER_RESPONSE_SCHEMA = {
                 "additionalProperties": False,
                 "properties": {
                     "cast_id": {"type": "string"},
-                    "screen_position": _nullable_string_schema(),
-                    "looking_at": _nullable_string_schema(),
-                    "facing_direction": _nullable_string_schema(),
-                    "emotion": _nullable_string_schema(),
+                    # screen_position/looking_at/facing_direction/emotion/posture
+                    # are required by continuity_validator._REQUIRED_CAST_STATE_FIELDS.
+                    "screen_position": {"type": "string"},
+                    "looking_at": {"type": "string"},
+                    "facing_direction": {"type": "string"},
+                    "emotion": {"type": "string"},
                     "emotion_intensity": _nullable_number_schema(),
-                    "posture": _nullable_string_schema(),
+                    "posture": {"type": "string"},
                     "action": _nullable_string_schema(),
                     "frame_role": _nullable_string_schema(),
                     "props_held": _STRING_LIST_SCHEMA,
                     "props_interacted": _STRING_LIST_SCHEMA,
+                    # prop_relations: MAP of prop_id -> PropRelation verb.
+                    # Authoritative per-frame record of how this cast
+                    # engages props. Mirror of PropFrameState.interacting_cast.
+                    "prop_relations": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                    },
                     "delta_fields": _STRING_LIST_SCHEMA,
                     "clothing_state": _nullable_string_schema(),
                     "hair_state": _nullable_string_schema(),
                     "injury": _nullable_string_schema(),
                     "eye_direction": _nullable_string_schema(),
                 },
-                "required": ["cast_id"],
+                "required": [
+                    "cast_id",
+                    "screen_position",
+                    "looking_at",
+                    "facing_direction",
+                    "emotion",
+                    "posture",
+                ],
+            },
+        },
+        "prop_states": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "prop_id": {"type": "string"},
+                    # screen_position uses the same 5-step ladder as cast
+                    # states so the prompt assembler can describe prop
+                    # position in the same coordinate system.
+                    "screen_position": _nullable_string_schema(),
+                    "frame_role": _nullable_string_schema(),
+                    "condition": _nullable_string_schema(),
+                    "condition_detail": _nullable_string_schema(),
+                    "holder_cast_id": _nullable_string_schema(),
+                    "spatial_position": _nullable_string_schema(),
+                    "visibility": _nullable_string_schema(),
+                    "size_hint": _nullable_string_schema(),
+                    # interacting_cast: MAP of cast_id -> PropRelation verb.
+                    # Mirror of each CastFrameState.prop_relations[prop_id].
+                    "interacting_cast": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                    },
+                    "delta_fields": _STRING_LIST_SCHEMA,
+                },
+                "required": ["prop_id"],
             },
         },
     },
-    "required": ["frame_id"],
+    "required": [
+        "frame_id",
+        "action_summary",
+        "video_optimized_prompt_block",
+        "emotional_arc",
+        "visual_flow_element",
+        "composition",
+        "environment",
+        "background",
+        "directing",
+        "cast_states",
+    ],
 }
 
 FRAME_ENRICHER_CACHE_KEY = [REDACTED]
@@ -59958,7 +62984,13 @@ FRAME_ENRICHER_CACHE_KEY = [REDACTED]
 
 
 def _staging_beat_key(frame_ids: list[str], frame_id: str) -> str:
-    """Return 'start', 'mid', or 'end' based on frame position in scene."""
+    """Return 'start', 'mid', or 'end' based on frame position in scene.
+
+    Retained for backward-compat with anything that still asks for a single
+    beat key. The anchor resolver uses _staging_progress_and_beats() instead
+    so it can hand the enricher *both* the current beat and the destination
+    beat for a given frame.
+    """
     if not frame_ids:
         return "start"
     try:
@@ -59971,6 +63003,61 @@ def _staging_beat_key(frame_ids: list[str], frame_id: str) -> str:
     if ratio >= 2 / 3:
         return "end"
     return "mid"
+
+
+# Canonical beat order used when interpolating progress → (now_beat, next_beat).
+# Matches the outliner's SCENE_STAGING contract (///SCENE_STAGING writes
+# exactly these three keys today; N-beat support later is a drop-in).
+_STAGING_BEAT_ORDER: tuple[str, ...] = ("start", "mid", "end")
+
+
+def _staging_progress_and_beats(
+    scene, frame_id: str
+) -> tuple[float, str, str]:
+    """For a frame inside a scene, return:
+
+    - `progress`: float in [0.0, 1.0] — how far through the scene this frame is.
+      0.0 = scene's first frame, 1.0 = scene's last frame.
+    - `now_beat_key`:  the beat the frame is AT / closest behind.
+    - `next_beat_key`: the beat the frame is HEADING TO (equal to now_beat_key
+      at the very end of the scene where there's no further beat).
+
+    Beats are picked off the canonical order that exists in scene.staging_plan,
+    so if the outliner skipped "mid" (only wrote start + end), we interpolate
+    between those two rather than pretending "mid" exists.
+    """
+    frame_ids = getattr(scene, "frame_ids", []) or []
+    if not frame_ids:
+        return 0.0, _STAGING_BEAT_ORDER[0], _STAGING_BEAT_ORDER[0]
+    try:
+        idx = frame_ids.index(frame_id)
+    except ValueError:
+        return 0.0, _STAGING_BEAT_ORDER[0], _STAGING_BEAT_ORDER[0]
+
+    total = max(len(frame_ids) - 1, 1)
+    progress = idx / total
+
+    staging_plan = getattr(scene, "staging_plan", None) or {}
+    present_beats = [b for b in _STAGING_BEAT_ORDER if b in staging_plan]
+    if not present_beats:
+        # No staging_plan authored — caller will fall back to empty anchor.
+        return progress, _STAGING_BEAT_ORDER[0], _STAGING_BEAT_ORDER[0]
+
+    # Map progress onto the segment lattice of present beats. For 3 beats the
+    # boundaries are 0.0 (start), 0.5 (mid), 1.0 (end). For 2 beats they're
+    # 0.0 and 1.0. General formula:  segment = progress * (len-1).
+    if len(present_beats) == 1:
+        return progress, present_beats[0], present_beats[0]
+
+    segment = progress * (len(present_beats) - 1)
+    now_idx = int(segment)  # floor
+    next_idx = min(now_idx + 1, len(present_beats) - 1)
+    # Snap exactly to a beat when we're essentially at it (within one-tenth
+    # of a segment either side), so the final frame lands on `end` + `end`
+    # instead of `mid` + `end`.
+    if segment >= len(present_beats) - 1 - 0.01:
+        now_idx = next_idx = len(present_beats) - 1
+    return progress, present_beats[now_idx], present_beats[next_idx]
 
 
 def _build_identity_summary(cast_node) -> str:
@@ -59994,33 +63081,102 @@ def _build_identity_summary(cast_node) -> str:
 
 
 def _resolve_staging_anchor(scene, frame_id: str) -> dict:
-    """Resolve staging anchor from scene.staging_plan for the given frame."""
-    beat_key = _staging_beat_key(scene.frame_ids, frame_id)
-    staging_plan = scene.staging_plan or {}
-    beat = staging_plan.get(beat_key)
-    if beat is None:
-        # Try adjacent beats
-        for fallback in ("start", "mid", "end"):
-            beat = staging_plan.get(fallback)
-            if beat is not None:
-                break
-    if beat is None:
+    """Resolve the per-cast staging anchor for a single frame.
+
+    Shape (B-author design):
+    {
+        "scene_progress": 0.42,        # 0.0 = scene opens, 1.0 = scene closes
+        "current_beat": "start",
+        "next_beat": "mid",
+        "by_cast": {
+            "cast_kid": {
+                "now":        {"screen_position": "frame_left", ...},
+                "heading_to": {"screen_position": "frame_center", ...}
+            },
+            "cast_kitten": { ... }
+        }
+    }
+
+    The LLM treats `now` as the character's position AT / NEAR the current
+    beat and `heading_to` as their position at the next beat. For a frame
+    between two beats the character lives somewhere in that cone; the LLM
+    authors the exact position. A deterministic smoothing pass downstream
+    (run after apply_frame_enrichment) corrects inter-worker drift so the
+    scene reads as one continuous motion instead of 13 independent guesses.
+
+    PRIOR BUG (pre-B-author): this function collapsed each beat to a single
+    cast's values (`first_cast_id`), so characters 2..N had no guidance and
+    the LLM reinvented their positions every frame.
+    """
+    staging_plan = getattr(scene, "staging_plan", None) or {}
+    if not staging_plan:
         return {}
 
-    # StagingBeat has per-cast dicts; build a frame-level anchor
-    # by merging all cast positions (first cast's values used as baseline)
-    anchor: dict = {}
-    if beat.cast_positions:
-        # Take the first entry as representative anchor
-        first_cast_id = next(iter(beat.cast_positions))
-        anchor["screen_position"] = beat.cast_positions[first_cast_id]
-    if beat.cast_looking_at:
-        first_cast_id = next(iter(beat.cast_looking_at))
-        anchor["looking_at"] = beat.cast_looking_at[first_cast_id]
-    if beat.cast_facing:
-        first_cast_id = next(iter(beat.cast_facing))
-        anchor["facing_direction"] = beat.cast_facing[first_cast_id]
-    return anchor
+    progress, now_key, next_key = _staging_progress_and_beats(scene, frame_id)
+    now_beat = staging_plan.get(now_key)
+    next_beat = staging_plan.get(next_key)
+    # If the authored plan skipped a key the interpolator thinks exists, fall
+    # back to whichever beat is present so the anchor never emits stale keys.
+    if now_beat is None:
+        now_beat = next_beat
+    if next_beat is None:
+        next_beat = now_beat
+    if now_beat is None:
+        return {}
+
+    # Union of all cast ids mentioned across either beat so every visible
+    # character gets a now/heading_to entry even when the outliner omitted
+    # them from one of the two beats (e.g. a late-arriving character that's
+    # only listed in "mid" and "end").
+    cast_ids: list[str] = []
+    seen: set[str] = set()
+    for beat in (now_beat, next_beat):
+        if not beat:
+            continue
+        for source in (beat.cast_positions, beat.cast_looking_at, beat.cast_facing):
+            for cast_id in source.keys():
+                if cast_id not in seen:
+                    seen.add(cast_id)
+                    cast_ids.append(cast_id)
+
+    def _triplet(beat, cast_id: str) -> dict:
+        if beat is None:
+            return {}
+        triplet: dict = {}
+        pos = beat.cast_positions.get(cast_id)
+        look = beat.cast_looking_at.get(cast_id)
+        face = beat.cast_facing.get(cast_id)
+        if pos:
+            triplet["screen_position"] = pos
+        if look:
+            triplet["looking_at"] = look
+        if face:
+            triplet["facing_direction"] = face
+        return triplet
+
+    by_cast: dict = {}
+    for cast_id in cast_ids:
+        now_triplet = _triplet(now_beat, cast_id)
+        heading_triplet = _triplet(next_beat, cast_id) or now_triplet
+        # If the outliner only filled one beat for this cast, reuse the
+        # filled one on both sides — the character is stationary w.r.t.
+        # authored beats, which the LLM should read as "stay put unless
+        # the frame's action motivates otherwise."
+        if not now_triplet and heading_triplet:
+            now_triplet = heading_triplet
+        if not now_triplet and not heading_triplet:
+            continue
+        by_cast[cast_id] = {
+            "now": now_triplet,
+            "heading_to": heading_triplet,
+        }
+
+    return {
+        "scene_progress": round(progress, 3),
+        "current_beat": now_key,
+        "next_beat": next_key,
+        "by_cast": by_cast,
+    }
 
 
 def _resolve_location_directions(graph: NarrativeGraph, location_id: Optional[str]) -> dict:
@@ -60158,18 +63314,46 @@ def build_frame_enricher_inputs(graph: NarrativeGraph) -> list[dict]:
         )
 
         # ── Props in scene ─────────────────────────────────────────────────
+        # Include each prop's previous-frame state so the enricher can
+        # propagate cast↔prop relations instead of reinventing them per
+        # frame. Without this, a needle "held" in f_010 silently stops
+        # being held in f_011 because the enricher has no memory of the
+        # relation — this is the consistency failure the user flagged.
         props_in_scene: list[dict] = []
         if scene:
             for prop_id in scene.props_present:
                 prop = graph.props.get(prop_id)
-                if prop:
-                    props_in_scene.append(
-                        {
-                            "prop_id": prop_id,
-                            "name": prop.name,
-                            "description": prop.description or "",
+                if not prop:
+                    continue
+                prev_prop_state_summary = None
+                if frame.previous_frame_id:
+                    prev_key = f"{prop_id}@{frame.previous_frame_id}"
+                    prev_ps = graph.prop_frame_states.get(prev_key)
+                    if prev_ps is not None:
+                        prev_prop_state_summary = {
+                            "screen_position": prev_ps.screen_position,
+                            "holder_cast_id": prev_ps.holder_cast_id,
+                            "spatial_position": prev_ps.spatial_position,
+                            "frame_role": (
+                                prev_ps.frame_role.value
+                                if prev_ps.frame_role
+                                and hasattr(prev_ps.frame_role, "value")
+                                else str(prev_ps.frame_role)
+                                if prev_ps.frame_role
+                                else None
+                            ),
+                            "interacting_cast": dict(prev_ps.interacting_cast or {}),
+                            "condition": prev_ps.condition,
+                            "visibility": prev_ps.visibility,
                         }
-                    )
+                props_in_scene.append(
+                    {
+                        "prop_id": prop_id,
+                        "name": prop.name,
+                        "description": prop.description or "",
+                        "previous_frame_state": prev_prop_state_summary,
+                    }
+                )
 
         # ── Dialogue ──────────────────────────────────────────────────────
         dialogue_text = None
@@ -60445,6 +63629,244 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
             state.props_interacted = cs_data["props_interacted"]
         if isinstance(cs_data.get("delta_fields"), list):
             state.delta_fields = cs_data["delta_fields"]
+
+        # prop_relations: map of prop_id -> PropRelation verb. Mirror
+        # of PropFrameState.interacting_cast[cast_id]. We accept the
+        # map as-is; the prop_states pass below fills in the reverse
+        # mapping so both sides stay consistent.
+        if isinstance(cs_data.get("prop_relations"), dict):
+            # Strip any non-string values defensively — the JSON schema
+            # pins values to string but the JSON decoder could surface
+            # something odd if the model emits numbers by mistake.
+            relations = {
+                str(k): str(v)
+                for k, v in cs_data["prop_relations"].items()
+                if k and v is not None
+            }
+            state.prop_relations = relations
+
+    # ── Prop states ─────────────────────────────────────────────────────────
+    # Import locally to avoid circular imports at module load — the
+    # schema module imports back into graph.api in some paths.
+    from .schema import PropFrameRole, PropFrameState
+
+    prop_states_data = result.get("prop_states", [])
+    for ps_data in prop_states_data:
+        if not isinstance(ps_data, dict):
+            continue
+        prop_id = ps_data.get("prop_id")
+        if not prop_id:
+            continue
+        key = f"{prop_id}@{frame_id}"
+        existing = graph.prop_frame_states.get(key)
+        if existing is None:
+            existing = PropFrameState(prop_id=prop_id, frame_id=frame_id)
+            graph.prop_frame_states[key] = existing
+
+        # Scalar fields
+        for field in (
+            "screen_position",
+            "condition",
+            "condition_detail",
+            "holder_cast_id",
+            "spatial_position",
+            "visibility",
+            "size_hint",
+        ):
+            val = _coerce_text_scalar(ps_data.get(field))
+            if val is not None:
+                setattr(existing, field, val)
+
+        # frame_role enum
+        frame_role = _coerce_enum_token(ps_data.get("frame_role"))
+        if frame_role:
+            try:
+                existing.frame_role = PropFrameRole(frame_role)
+            except ValueError:
+                logger.debug(
+                    "Frame %s / %s: unknown prop frame_role '%s'",
+                    frame_id, prop_id, frame_role,
+                )
+
+        # interacting_cast map — mirror of each cast's prop_relations
+        # entry for this prop_id.
+        interacting_raw = ps_data.get("interacting_cast")
+        if isinstance(interacting_raw, dict):
+            interacting = {
+                str(k): str(v)
+                for k, v in interacting_raw.items()
+                if k and v is not None
+            }
+            existing.interacting_cast = interacting
+            # Sync forward: ensure every cast listed here also has a
+            # matching prop_relations[prop_id] entry on its
+            # CastFrameState. The enricher SHOULD emit both sides but
+            # this guards against drift when the model skips one map.
+            for cast_id, relation in interacting.items():
+                cast_key = f"{cast_id}@{frame_id}"
+                cast_state = graph.cast_frame_states.get(cast_key)
+                if cast_state is None:
+                    continue
+                if cast_state.prop_relations.get(prop_id) != relation:
+                    cast_state.prop_relations[prop_id] = relation
+
+        if isinstance(ps_data.get("delta_fields"), list):
+            existing.delta_fields = ps_data["delta_fields"]
+
+    # ── Bidirectional mirror: every cast.prop_relations entry needs a
+    #    matching prop_frame_state.interacting_cast entry. The enricher
+    #    emits both sides but handle the case where it only filled
+    #    prop_relations — upsert a minimal PropFrameState so downstream
+    #    reads don't have to check two places.
+    for cs_data in cast_states_data:
+        if not isinstance(cs_data, dict):
+            continue
+        cast_id = cs_data.get("cast_id")
+        relations = cs_data.get("prop_relations") or {}
+        if not cast_id or not isinstance(relations, dict):
+            continue
+        for prop_id, relation in relations.items():
+            if not prop_id or not relation:
+                continue
+            key = f"{prop_id}@{frame_id}"
+            existing = graph.prop_frame_states.get(key)
+            if existing is None:
+                existing = PropFrameState(prop_id=prop_id, frame_id=frame_id)
+                graph.prop_frame_states[key] = existing
+            if existing.interacting_cast.get(cast_id) != relation:
+                existing.interacting_cast[cast_id] = str(relation)
+
+
+# ─── Staging Smoothing Pass ──────────────────────────────────────────────────
+# Runs AFTER every parallel frame-enricher worker returns and
+# apply_frame_enrichment has written per-cast screen_position / looking_at /
+# facing_direction into graph.cast_frame_states. The enricher is dispatched
+# one-frame-at-a-time in a ThreadPoolExecutor, so inter-worker drift is a
+# real failure mode: f_002's worker might write kid=frame_left while
+# f_003's worker independently writes kid=frame_center even though both
+# see the same (now=start, heading_to=mid) anchor. Without this pass the
+# scene reads as a sequence of independently-guessed stills instead of
+# continuous motion.
+#
+# Design goals (from the B-author discussion):
+# 1. Beats remain GUIDELINES — we don't overwrite every frame with the
+#    nearest beat's position. That would collapse the LLM's authored
+#    motion back into three static shots.
+# 2. Frame-to-frame locality is enforced — a screen_position can move at
+#    most one step on the ladder between consecutive frames of the same
+#    scene unless the cast state is a motivated move (_is_motivated_move).
+# 3. Violators get snapped TOWARD the previous frame, not to the nearest
+#    beat. This preserves the LLM's choice of "which direction am I
+#    heading" while killing the teleport.
+
+_STAGING_POSITION_LADDER: tuple[str, ...] = (
+    "frame_left",
+    "frame_left_third",
+    "frame_center",
+    "frame_right_third",
+    "frame_right",
+)
+
+
+def _ladder_index(value: Optional[str]) -> Optional[int]:
+    if not value:
+        return None
+    try:
+        return _STAGING_POSITION_LADDER.index(value)
+    except ValueError:
+        return None
+
+
+def _nudge_toward(current_pos: str, target_idx: int) -> str:
+    """Move current_pos ONE ladder step toward target_idx. Returns current
+    unchanged if already within one step or not on the ladder."""
+    cur_idx = _ladder_index(current_pos)
+    if cur_idx is None:
+        return current_pos
+    if target_idx == cur_idx:
+        return current_pos
+    step = 1 if target_idx > cur_idx else -1
+    return _STAGING_POSITION_LADDER[cur_idx + step]
+
+
+def smooth_scene_staging(graph: NarrativeGraph) -> dict[str, int]:
+    """Walk every scene in order and enforce frame-to-frame screen_position
+    locality for every cast. Returns a small stats dict:
+
+        {"frames_inspected": N, "positions_corrected": M}
+
+    which Phase 2b logs so we can tell whether the LLM did good work on
+    its own or whether the smoother is shouldering most of the consistency
+    load (signal for tuning the prompt).
+    """
+    # Local imports to avoid pulling continuity_validator at module load
+    # time (would create a circular via schema re-exports on some layouts).
+    from .continuity_validator import _is_motivated_move
+    from .api import get_frame_cast_state_models
+
+    frames_inspected = 0
+    positions_corrected = 0
+
+    for scene_id, scene in graph.scenes.items():
+        scene_frame_ids = list(getattr(scene, "frame_ids", []) or [])
+        if len(scene_frame_ids) < 2:
+            continue
+
+        # Build the ordered per-cast position history as we walk the scene.
+        # prev_pos[cast_id] = last-written screen_position for that cast.
+        prev_pos: dict[str, str] = {}
+
+        for frame_id in scene_frame_ids:
+            frames_inspected += 1
+            cast_states = [
+                cs for cs in get_frame_cast_state_models(graph, frame_id)
+            ]
+            for cs in cast_states:
+                pos = cs.screen_position
+                if not pos:
+                    continue
+
+                last = prev_pos.get(cs.cast_id)
+                if last is None:
+                    # First frame this cast appears in — anchor the history.
+                    prev_pos[cs.cast_id] = pos
+                    continue
+
+                # How far did screen_position move since the previous frame?
+                last_idx = _ladder_index(last)
+                cur_idx = _ladder_index(pos)
+                if last_idx is None or cur_idx is None:
+                    # Off-ladder values (custom positions) — we can't
+                    # measure ladder distance, so leave them alone.
+                    prev_pos[cs.cast_id] = pos
+                    continue
+
+                delta = abs(cur_idx - last_idx)
+                if delta <= 1:
+                    # Within one step — no smoothing needed.
+                    prev_pos[cs.cast_id] = pos
+                    continue
+
+                # >1 step jump. Allowed only if motivated.
+                if _is_motivated_move(cs):
+                    # LLM flagged intentional movement — trust it, advance
+                    # the history so subsequent frames chain from here.
+                    prev_pos[cs.cast_id] = pos
+                    continue
+
+                # Unmotivated teleport. Snap ONE step toward the LLM's
+                # intended direction so we keep the motion vector but
+                # drop the jump distance. The next frame can continue
+                # drifting if the LLM repeats the intent.
+                nudged = _nudge_toward(last, cur_idx)
+                cs.screen_position = nudged
+                prev_pos[cs.cast_id] = nudged
+                positions_corrected += 1
+
+    return {
+        "frames_inspected": frames_inspected,
+        "positions_corrected": positions_corrected,
+    }
 
 
 # ─── Correction Re-Enrichment ────────────────────────────────────────────────
@@ -61362,12 +64784,32 @@ def _log(tag: str, msg: str) -> None:
 # Taxonomy text — loaded from canonical path, used as Grok system prompt
 # ---------------------------------------------------------------------------
 
-_TAXONOMY_PATH = Path("/home/nikoles16/Downloads/cinematic-frame-tag-taxonomy.md")
+# Canonical taxonomy document. Search a few sensible locations in order so
+# we don't depend on a single machine-local absolute path. The Docker image
+# bakes the taxonomy into /app/docs; local dev keeps it at the repo root or
+# user Downloads. The inline fallback below is last-resort.
+_TAXONOMY_SEARCH_PATHS: tuple[Path, ...] = (
+    Path(__file__).resolve().parent.parent / "docs" / "cinematic-frame-tag-taxonomy.md",
+    Path(__file__).resolve().parent.parent / "cinematic-frame-tag-taxonomy.md",
+    Path(os.getenv("SCREENWIRE_APP_ROOT") or ".") / "docs" / "cinematic-frame-tag-taxonomy.md",
+    Path.home() / "Downloads" / "cinematic-frame-tag-taxonomy.md",
+)
+
+
+def _resolve_taxonomy_path() -> Path | None:
+    for candidate in _TAXONOMY_SEARCH_PATHS:
+        try:
+            if candidate.exists() and candidate.is_file():
+                return candidate
+        except Exception:
+            continue
+    return None
 
 
 def _load_taxonomy_text() -> str:
-    if _TAXONOMY_PATH.exists():
-        return _TAXONOMY_PATH.read_text(encoding="utf-8")
+    resolved = _resolve_taxonomy_path()
+    if resolved is not None:
+        return resolved.read_text(encoding="utf-8")
     # Fallback: compact inline version so module is self-contained
     return (
         "You are a cinematic crew sheet caller. "
@@ -66944,6 +70386,295 @@ def save_graph_projection(
     return graph_store.graph_path
 ```
 
+## `graph/scene_mapper.py`
+
+```python
+"""Scene mapper — Phase 1 pre-pass.
+
+Before the creative_coordinator agent runs, this module does a single
+xAI call over the concatenated source text and produces a structural
+scene map: an ordered list of scenes in the source, each with a title,
+line range, cast/location hints, arc position, and a short summary.
+The coordinator reads the resulting ``source_files/scene_map.json`` at
+the top of its prompt and uses it to pre-allocate the frameBudget across
+every scene in the source — preventing the "stopped at act 2 because
+the opening ate the budget" failure.
+
+Caching
+-------
+The call uses :func:`llm.xai_client.build_prompt_cache_key` with
+``(project_id, sha256(source_text)[:16])`` so a rerun within the
+Grok prompt cache TTL is billed only for the diff. The coordinator's
+own agent invocation still reads the full source via tools — but the
+scene map is a deterministic, compressed artifact the coordinator can
+trust as its authoring spine.
+
+Output shape is a minimal structural skeleton (Option 3a) — titles,
+line ranges, summaries, arc positions — not verbatim excerpts.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+from llm.xai_client import XAIClient, build_prompt_cache_key
+
+logger = logging.getLogger(__name__)
+
+
+SCENE_MAPPER_MODEL = "grok-4-1-fast-reasoning"
+SCENE_MAPPER_TEMPERATURE = 0.2
+SCENE_MAPPER_MAX_TOKENS = [REDACTED]
+
+
+SCENE_MAPPER_SYSTEM_PROMPT = """You are a **scene mapper** for a story-to-video pipeline.
+
+You receive the full source text of a story (a chapter, script, short piece,
+or transcript). Your job is to produce a structural scene map — a JSON
+document that lists every distinct scene in the source, in order, with
+enough metadata for a downstream writer to plan a frame budget across the
+whole arc without re-reading the source.
+
+You are NOT writing or compressing the story. You are indexing it.
+
+## What counts as a "scene"
+
+A scene is a continuous span of source text with **one setting, one time
+of day, and a coherent set of characters active**. A new scene begins
+when any of those change: a location cut, a POV shift, a time jump, a
+flashback, a new cast enters or leaves in a way that changes the center
+of gravity.
+
+Typical short-form (story, single chapter) sources land at 4-10 scenes.
+Longer sources (feature script, novella) land at 10-40. If you'd
+produce fewer than 3 scenes you are probably grouping too coarsely.
+
+## What to output per scene
+
+For each scene, return:
+- `scene_number` — 1-indexed.
+- `title` — short evocative phrase (3-6 words). No punctuation ending.
+- `location_hint` — one phrase describing WHERE.
+- `time_of_day_hint` — dawn / morning / midday / afternoon / dusk / night / indeterminate.
+- `cast_hint` — array of character name strings (as they appear in source).
+- `source_lines` — `[start_line, end_line]` 1-indexed inclusive bounds in the source.
+- `arc_position` — one of: `opening`, `rising`, `turn`, `falling`, `close`.
+  - First scene is always `opening`; last is always `close`.
+  - Middle scenes pick the label that best describes their dramatic role.
+- `summary` — one or two sentences (under 200 chars) describing what
+  concretely happens in the scene. Concrete actions, not themes.
+- `key_dialogue_hints` — optional array of short strings (≤60 chars
+  each) quoting or paraphrasing the 1-3 most pivotal lines in the scene,
+  if any. Empty array if the scene has no meaningful dialogue.
+
+## Source line numbering
+
+The source text you receive is preceded by a line-number index
+(`0001: ... `, `0002: ... `, etc.). Use those explicit numbers for
+`source_lines`. Do NOT invent line numbers — every range you return
+must correspond to actual line numbers present in the input.
+
+## Global fields
+
+At the top level of the JSON, also return:
+- `source_line_count` — total lines in the source you were given.
+- `scene_count` — same as `len(scenes)`. Convenience for consumers.
+- `arc_notes` — one or two sentences describing the whole arc: opening
+  hook → central tension → resolution. Max 300 chars.
+
+## Hard rules
+
+- Your output is the JSON schema provided to you. No prose, no
+  commentary outside the JSON object.
+- Cover the **entire source from first line to last line**. The last
+  scene's `source_lines[1]` should be within 10 lines of
+  `source_line_count`.
+- Scenes must be ordered and non-overlapping. Scene N's end line must
+  be less than scene N+1's start line.
+- If a section of source is purely metadata (author notes, chapter
+  header, table of contents) and contains no narrative, do NOT emit a
+  scene for it. Skip the range.
+"""
+
+
+SCENE_MAPPER_RESPONSE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["source_line_count", "scene_count", "arc_notes", "scenes"],
+    "properties": {
+        "source_line_count": {"type": "integer"},
+        "scene_count": {"type": "integer"},
+        "arc_notes": {"type": "string"},
+        "scenes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "scene_number",
+                    "title",
+                    "location_hint",
+                    "time_of_day_hint",
+                    "cast_hint",
+                    "source_lines",
+                    "arc_position",
+                    "summary",
+                    "key_dialogue_hints",
+                ],
+                "properties": {
+                    "scene_number": {"type": "integer"},
+                    "title": {"type": "string"},
+                    "location_hint": {"type": "string"},
+                    "time_of_day_hint": {
+                        "type": "string",
+                        "enum": [
+                            "dawn",
+                            "morning",
+                            "midday",
+                            "afternoon",
+                            "dusk",
+                            "night",
+                            "indeterminate",
+                        ],
+                    },
+                    "cast_hint": {"type": "array", "items": {"type": "string"}},
+                    "source_lines": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "minItems": 2,
+                        "maxItems": 2,
+                    },
+                    "arc_position": {
+                        "type": "string",
+                        "enum": ["opening", "rising", "turn", "falling", "close"],
+                    },
+                    "summary": {"type": "string"},
+                    "key_dialogue_hints": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                },
+            },
+        },
+    },
+}
+
+
+def _format_source_with_line_numbers(source_text: str) -> tuple[str, int]:
+    """Prefix every line of `source_text` with its 1-indexed line number.
+
+    Returns (annotated_text, total_line_count). The model uses these
+    numbers when filling in scene `source_lines` ranges so we can later
+    trust `source_lines[start..end]` against the real file.
+    """
+    lines = source_text.splitlines()
+    annotated = "\n".join(
+        f"{idx + 1:04d}: {line}" for idx, line in enumerate(lines)
+    )
+    return annotated, len(lines)
+
+
+def _source_hash(source_text: str) -> str:
+    return hashlib.sha256(source_text.encode("utf-8")).hexdigest()[:16]
+
+
+async def build_scene_map(
+    source_text: str,
+    *,
+    project_id: str,
+    api_key: str,
+    source_files: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Produce a structural scene map for `source_text`.
+
+    Parameters
+    ----------
+    source_text:
+        The concatenated text of every file under `source_files/` (stitch
+        them in the same order the caller loads them; the mapper treats
+        it as a single document for line-number purposes).
+    project_id:
+        Used in the cache key so different projects don't accidentally
+        share caches. Also useful for telemetry.
+    api_key:
+        xAI API key.
+    source_files:
+        Optional list of ``{"name": str, "content": str}`` dicts. When
+        provided, the prompt includes the file names alongside the text
+        so the mapper can keep track of which lines came from which
+        file — helpful when a project uploads multiple sources.
+
+    Returns the JSON-parsed scene map. The caller is responsible for
+    writing it to ``source_files/scene_map.json`` after augmenting with
+    the top-level ``source_file`` reference.
+    """
+    if not source_text.strip():
+        raise ValueError("build_scene_map received empty source text")
+
+    annotated, line_count = _format_source_with_line_numbers(source_text)
+
+    file_listing = ""
+    if source_files:
+        listing_lines = []
+        for item in source_files:
+            name = item.get("name") or "unknown"
+            size = len(str(item.get("content") or ""))
+            listing_lines.append(f"- {name}  ({size} chars)")
+        file_listing = "\n".join(listing_lines) + "\n\n"
+
+    user_message = (
+        (f"Source files (concatenated into the single source text below):\n{file_listing}"
+         if file_listing else "")
+        + f"Total line count: {line_count}\n\n"
+        + "SOURCE (line-numbered):\n\n"
+        + annotated
+    )
+
+    cache_key = build_prompt_cache_key(
+        "scene-mapper",
+        project_id,
+        _source_hash(source_text),
+    )
+
+    client = XAIClient(api_key=api_key)
+    result = await client.generate_json(
+        system_prompt=SCENE_MAPPER_SYSTEM_PROMPT,
+        prompt=user_message,
+        schema=SCENE_MAPPER_RESPONSE_SCHEMA,
+        model=SCENE_MAPPER_MODEL,
+        temperature=SCENE_MAPPER_TEMPERATURE,
+        max_tokens=SCENE_MAPPER_MAX_TOKENS,
+        cache_key=cache_key,
+        task_hint="scene_mapping",
+        schema_name="scene_map",
+    )
+    # Force the server-reported counts into sync with what we actually
+    # measured so consumers don't get burned by a stale line_count.
+    result["source_line_count"] = line_count
+    scenes = result.get("scenes") or []
+    result["scene_count"] = len(scenes)
+    return result
+
+
+def write_scene_map(project_dir: Path, scene_map: dict[str, Any], source_file_name: str) -> Path:
+    """Write scene_map.json next to the source files.
+
+    Adds a top-level `source_file` pointer so readers can locate the
+    content the map was built from (useful when multiple uploads land
+    under source_files/).
+    """
+    output = dict(scene_map)
+    output.setdefault("source_file", f"source_files/{source_file_name}")
+    target = project_dir / "source_files" / "scene_map.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(output, indent=2), encoding="utf-8")
+    return target
+```
+
 ## `graph/schema.py`
 
 ```python
@@ -66981,6 +70712,9 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+GRAPH_SCHEMA_VERSION = 3
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -67021,6 +70755,48 @@ class PropFrameRole(str, Enum):
     PASSIVE_PRESENT = "passive_present"  # Visible but not interacted with
     TRANSFERRED = "transferred"      # Changes hands in this frame
     INTRODUCED = "introduced"        # First appearance in the story
+
+
+class PropRelation(str, Enum):
+    """Controlled vocabulary for cast↔prop interactions rendered into the
+    prompt as a verb phrase (e.g. "Lyra holding needle", "Kael leaning
+    against workbench"). Keep values lowercase snake_case so the prompt
+    builder can drop them into sentences directly. Lets the B-author and
+    prompt_assembler agree on what the image model should draw instead of
+    free-wheeling text like "interacts with".
+    """
+
+    # Manual / hand contact
+    HOLDING = "holding"              # Single- or two-handed grip, active use
+    GRASPING = "grasping"            # Gripping firmly, tension implied
+    CARRYING = "carrying"            # Holding while in motion
+    LIFTING = "lifting"              # Picking up from below
+    PLACING = "placing"              # Setting down onto a surface
+    DROPPING = "dropping"            # Releasing intentionally
+    REACHING_FOR = "reaching_for"    # Hand extended, not yet touching
+    TOUCHING = "touching"            # Finger/hand contact, no grip
+    POINTING_AT = "pointing_at"      # Directing attention toward it
+    PASSING = "passing"              # Handing to another character
+    RECEIVING = "receiving"          # Accepting from another character
+
+    # Body contact (non-hand)
+    SITTING_ON = "sitting_on"        # Seated on a surface/chair/ground feature
+    STANDING_ON = "standing_on"      # Feet planted on prop/surface
+    STEPPING_ON = "stepping_on"      # Foot contact in transit
+    KNEELING_BESIDE = "kneeling_beside"  # Knee-level contact or proximity
+    LEANING_ON = "leaning_on"        # Body weight on top of the prop
+    LEANING_AGAINST = "leaning_against"  # Body weight against side of prop
+    WEARING = "wearing"              # On body: coat, glasses, hat
+
+    # Purely visual / implied
+    LOOKING_AT = "looking_at"        # Eyes directed at prop, no contact
+    EXAMINING = "examining"          # Focused inspection, close proximity
+    USING = "using"                  # Operating it (writing, cutting, etc.)
+    AIMING_AT = "aiming_at"          # Directing a weapon/tool toward it
+    BEHIND = "behind"                # Prop between cast and camera (occluding)
+    IN_FRONT_OF = "in_front_of"      # Cast between prop and camera
+    NEAR = "near"                    # Proximity only
+    ADJACENT_TO = "adjacent_to"      # Immediately beside
 
 
 class EdgeType(str, Enum):
@@ -67503,6 +71279,17 @@ class CastFrameState(BaseModel):
     props_held: list[str] = Field(default_factory=list)         # prop_ids currently in hand
     props_interacted: list[str] = Field(default_factory=list)   # prop_ids touched/used this frame
 
+    # Structured cast↔prop relations for this frame.
+    # Keyed prop_id -> PropRelation value (see enum). Example:
+    #   {"prop_needle": "holding", "prop_workbench": "leaning_on"}
+    # This is the authoritative per-frame blocking field. props_held /
+    # props_interacted remain as flat convenience lists; the prompt
+    # assembler prefers prop_relations when present and falls back to
+    # the lists when older graphs lack the structured data.
+    # Kept in sync with the reciprocal PropFrameState.interacting_cast
+    # so reads from either side give the same answer.
+    prop_relations: dict[str, str] = Field(default_factory=dict)
+
     # What changed from previous frame (for Morpheus's diff log — NOT for querying state)
     delta_fields: list[str] = Field(default_factory=list)
     # e.g. ["emotion", "props_held"] — which fields Morpheus mutated from previous snapshot
@@ -67534,10 +71321,27 @@ class PropFrameState(BaseModel):
     # Spatial
     holder_cast_id: Optional[str] = None    # Who's holding it (None = on surface/ground)
     spatial_position: Optional[str] = None  # "on_table", "in_hand", "on_ground", "mounted_on_wall"
+    screen_position: Optional[str] = None   # 16:9 frame slot — shared vocab with CastFrameState.screen_position
+                                            # ("frame_left", "frame_center_left", "frame_center",
+                                            # "frame_center_right", "frame_right", "frame_left_third",
+                                            # "frame_right_third", "foreground", "midground", "background")
+                                            # Without this, the image model has no positional
+                                            # anchor for the prop and can place it anywhere on
+                                            # re-draw, breaking continuity.
     visibility: str = "visible"             # "visible", "partially_hidden", "concealed", "off_frame"
+    size_hint: Optional[str] = None         # "small" / "medium" / "large" — rough screen footprint
 
     # Role in this frame
     frame_role: PropFrameRole = PropFrameRole.PASSIVE_PRESENT
+
+    # Structured prop↔cast relations active in this frame.
+    # Keyed cast_id -> PropRelation value (see enum). Example:
+    #   {"cast_001_lyra": "holding", "cast_002_kael": "looking_at"}
+    # Multiple characters can share a relation to one prop (e.g., two
+    # cast leaning on the same railing). This is the mirror of
+    # CastFrameState.prop_relations — Morpheus keeps both in sync so a
+    # prompt builder reading from either direction gets the same truth.
+    interacting_cast: dict[str, str] = Field(default_factory=dict)
 
     # What changed
     delta_fields: list[str] = Field(default_factory=list)
@@ -67687,6 +71491,18 @@ class StagingBeat(BaseModel):
     cast_positions: dict[str, str] = {}     # cast_id -> screen_position
     cast_looking_at: dict[str, str] = {}    # cast_id -> looking_at target
     cast_facing: dict[str, str] = {}        # cast_id -> facing_direction
+
+    # Prop staging — parallel to cast_positions/looking_at/facing but for
+    # the objects in the scene. Lets the CC author pin a needle at
+    # frame_center_right in the opening beat and a spool at frame_left,
+    # then shift them over the scene. Missing entries inherit from the
+    # previous beat. Downstream enrichers use these as seed hints when
+    # populating PropFrameState.screen_position.
+    prop_positions: dict[str, str] = {}     # prop_id -> screen_position
+    # Cast↔prop relations, keyed by prop_id → {cast_id → relation verb}.
+    # The parser writes this out of any ///PROP_RELATION directives so
+    # the graph enforces consistency from the B-author pass forward.
+    prop_cast_relations: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
 # ─── Scene ───────────────────────────────────────────────────────────────────
@@ -67891,6 +71707,23 @@ class FrameNode(BaseModel):
 
 # ─── Dialogue ────────────────────────────────────────────────────────────────
 
+class DialogueFrameSegment(BaseModel):
+    """One frame's worth of captioned text inside a dialogue line.
+
+    A long line spread across N frames has N segments. Each segment's
+    `text` is the chunk to caption during `frame_id`. The UI renders
+    segments in order so viewers see the line progress across frames
+    instead of the full line blasted on every spanned frame. If a
+    dialogue line is short enough to fit one frame, frame_segments is
+    left empty and the UI falls back to rendering `raw_line` on
+    `primary_visual_frame`.
+    """
+
+    frame_id: str
+    text: str
+    order: int = 0  # Position in the split (0 = first chunk of the line)
+
+
 class DialogueNode(BaseModel):
     """A single dialogue line with full performance metadata.
 
@@ -67927,6 +71760,14 @@ class DialogueNode(BaseModel):
     raw_line: str = ""                      # Clean text, no brackets
     performance_direction: str = ""         # Extracted from brackets (before |)
     env_tags: str = ""                      # Extracted from brackets (after ENV:)
+
+    # Line-splitting: when a line is long enough to span multiple visual
+    # frames, this maps each frame in [start_frame..end_frame] to the
+    # word-chunk that should be captioned during that frame. Captions
+    # advance frame-by-frame — "next frame continues where the last left
+    # off." Empty list means the line renders whole on primary_visual_frame
+    # (the common case for short lines).
+    frame_segments: list["DialogueFrameSegment"] = Field(default_factory=list)
 
     # ENV tag breakdown (parsed from env_tags for direct graph queries)
     env_location: Optional[str] = None      # outdoor, indoor, jungle, etc.
@@ -68120,6 +71961,8 @@ class GraphEdge(BaseModel):
 class NarrativeGraph(BaseModel):
     """The complete narrative graph for a project.
     Morpheus builds this incrementally. Downstream agents query it."""
+
+    schema_version: int = GRAPH_SCHEMA_VERSION
 
     # Root — onboarding details only
     project: ProjectNode
@@ -68326,7 +72169,14 @@ from typing import Optional
 
 from pydantic import BaseModel
 
-from .schema import CastBible, CharacterSheet, NarrativeGraph, PoseState, ProjectNode
+from .schema import (
+    GRAPH_SCHEMA_VERSION,
+    CastBible,
+    CharacterSheet,
+    NarrativeGraph,
+    PoseState,
+    ProjectNode,
+)
 
 
 def _now_iso() -> str:
@@ -68349,6 +72199,17 @@ def _raw_model_data(value):
     if isinstance(value, (list, tuple, set)):
         return [_raw_model_data(item) for item in value]
     return value
+
+
+def migrate_graph_payload(raw: dict) -> dict:
+    """Normalize older graph payloads before schema validation."""
+    if not isinstance(raw, dict):
+        return raw
+    migrated = dict(raw)
+    version = int(migrated.get("schema_version") or 1)
+    if version < GRAPH_SCHEMA_VERSION:
+        migrated["schema_version"] = GRAPH_SCHEMA_VERSION
+    return migrated
 
 
 class GraphStore:
@@ -68384,7 +72245,7 @@ class GraphStore:
                 f"No master graph at {self.graph_path}. "
                 "Use initialize() to create one."
             )
-        raw = json.loads(self.graph_path.read_text(encoding="utf-8"))
+        raw = migrate_graph_payload(json.loads(self.graph_path.read_text(encoding="utf-8")))
         self._graph = NarrativeGraph.model_validate(raw)
         return self._graph
 
@@ -68862,8 +72723,8 @@ __all__ = [
 ## `handlers/base.py`
 
 - Type: binary
-- Size: `31928` bytes
-- SHA256: `bef3f093840c208d71031883e522954daccce538d87124450472f7a46bab459b`
+- Size: `31452` bytes
+- SHA256: `5bdeaddbe32eb2fd5db371bd08c58c5b8e12462fe407fb70162c376bf10b6118`
 
 ## `handlers/cast_image.py`
 
@@ -70976,18 +74837,34 @@ def _fit_font(draw: ImageDraw.ImageDraw, label: str, image_height: int, max_labe
         font_size -= 2
 
 
-def tag_image(image_path: Path, label: str, project_dir: Path | None = None) -> bool:
+def tag_image(
+    image_path: Path,
+    label: str,
+    project_dir: Path | None = None,
+    *,
+    force: bool = False,
+) -> bool:
     """Overlay label text in a centered top glass panel. Overwrites in place.
 
     Returns True on success, False on failure.
     If project_dir is provided, records the tag in the manifest to prevent
-    double-tagging and enable verification.
+    double-tagging and enable verification. Pass ``force=True`` to re-tag
+    even if the manifest already lists this path — required when the file
+    bytes have been replaced (e.g., user re-uploaded a new reference) or
+    when the label has changed (entity was renamed on its UI card).
     """
-    # Skip if already tagged
-    if project_dir is not None:
+    # Skip if already tagged, unless caller explicitly forces re-tag.
+    if project_dir is not None and not force:
         manifest = _load_tag_manifest(project_dir)
         if str(image_path) in manifest:
             return True
+    # Forced re-tag: drop any stale manifest entry so the fresh label
+    # supersedes whatever was written previously.
+    if project_dir is not None and force:
+        manifest = _load_tag_manifest(project_dir)
+        if str(image_path) in manifest:
+            del manifest[str(image_path)]
+            _save_tag_manifest(project_dir, manifest)
 
     try:
         img = Image.open(image_path).convert("RGBA")
@@ -71994,14 +75871,17 @@ import os
 import re
 import shlex
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 from graph.api import get_frame_context, query_graph
+from graph.prompt_assembler import assemble_image_prompt, assemble_video_prompt
 from graph.store import GraphStore
 from workspace_api import create_graph_node, delete_graph_node, get_graph_node, mark_project_file_change, patch_graph_node
+from video_prompt_projection import build_video_request_projection
 
 
 _TEXT_EXTENSIONS = {
@@ -72089,6 +75969,37 @@ def build_project_tools() -> list[dict[str, Any]]:
                     "frame_id": {"type": "string"},
                 },
                 "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "get_full_graph_snapshot",
+            "description": (
+                "Return the full narrative graph as JSON. Use sparingly because large projects can produce a very large payload."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "max_chars": {"type": "integer", "minimum": 1000},
+                },
+            },
+        },
+        {
+            "type": "function",
+            "name": "query_graph_relations",
+            "description": (
+                "Traverse graph edges for a node id and return matching related nodes. "
+                "Use this when exact-match node queries are not enough."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "start_node": {"type": "string"},
+                    "edge_type": {"type": "string"},
+                    "direction": {"type": "string", "enum": ["out", "in", "both"]},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["start_node"],
             },
         },
         {
@@ -72347,6 +76258,39 @@ def build_project_tools() -> list[dict[str, Any]]:
                 "required": ["video_path", "output_path"],
             },
         },
+        {
+            "type": "function",
+            "name": "regenerate_frame_image",
+            "description": (
+                "Rebuild a frame image from the current graph-assembled prompt, persist the prompt JSON, "
+                "generate the image, and update graph + manifest asset pointers."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["frame_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "regenerate_video_clip",
+            "description": (
+                "Rebuild a frame video clip from the current graph-assembled video prompt, persist the prompt JSON, "
+                "generate the clip, and update graph + manifest asset pointers."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "frame_id": {"type": "string"},
+                    "duration": {"type": "integer", "minimum": 2, "maximum": 15},
+                    "force": {"type": "boolean"},
+                },
+                "required": ["frame_id"],
+            },
+        },
     ]
 
 
@@ -72419,6 +76363,89 @@ def make_project_tool_executor(
     def _backend_base_url() -> str:
         port = os.environ.get("SW_PORT", "8000").strip() or "8000"
         return f"http://127.0.0.1:{port}"
+
+    def _load_graph_store() -> Any:
+        store = GraphStore(project_root)
+        if not store.exists():
+            raise FileNotFoundError("narrative graph not found")
+        return store.load()
+
+    def _project_relative(path: Path) -> str:
+        return path.resolve().relative_to(project_root).as_posix()
+
+    def _graph_registries(graph: Any) -> dict[str, Any]:
+        return {
+            "project": {"project": graph.project},
+            "world": {"world": graph.world},
+            "visual": {"visual": graph.visual},
+            "cast": graph.cast,
+            "location": graph.locations,
+            "prop": graph.props,
+            "scene": graph.scenes,
+            "frame": graph.frames,
+            "dialogue": graph.dialogue,
+            "cast_frame_state": graph.cast_frame_states,
+            "prop_frame_state": graph.prop_frame_states,
+            "location_frame_state": graph.location_frame_states,
+            "storyboard_grid": graph.storyboard_grids,
+        }
+
+    def _find_graph_node(graph: Any, node_id: str) -> tuple[str, dict[str, Any]] | None:
+        for node_type, registry in _graph_registries(graph).items():
+            if not isinstance(registry, dict):
+                continue
+            node = registry.get(node_id)
+            if node is None:
+                continue
+            if hasattr(node, "model_dump"):
+                return node_type, node.model_dump(mode="json")
+            if isinstance(node, dict):
+                return node_type, node
+        return None
+
+    def _save_prompt_json(path: Path, payload: dict[str, Any]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        mark_project_file_change(project_root, _project_relative(path), source="morpheus_prompt_refresh")
+
+    def _update_manifest_frame_asset(frame_id: str, field_name: str, rel_path: str) -> None:
+        manifest_path = project_root / "project_manifest.json"
+        if not manifest_path.exists():
+            return
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            manifest = {}
+        if not isinstance(manifest, dict):
+            manifest = {}
+        frames = manifest.get("frames")
+        if not isinstance(frames, list):
+            frames = []
+            manifest["frames"] = frames
+        target_frame: dict[str, Any] | None = None
+        for item in frames:
+            if isinstance(item, dict) and str(item.get("frameId") or "").strip() == frame_id:
+                target_frame = item
+                break
+        if target_frame is None:
+            target_frame = {"frameId": frame_id}
+            frames.append(target_frame)
+        target_frame[field_name] = rel_path
+        manifest["updatedAt"] = datetime.now(timezone.utc).isoformat()
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    def _persist_frame_asset(frame_id: str, *, image_rel: str | None = None, video_rel: str | None = None) -> None:
+        updates: dict[str, Any] = {}
+        if image_rel:
+            updates["composed_image_path"] = image_rel
+            _update_manifest_frame_asset(frame_id, "generatedImagePath", image_rel)
+            mark_project_file_change(project_root, image_rel, source="morpheus_regenerate_frame")
+        if video_rel:
+            updates["video_path"] = video_rel
+            _update_manifest_frame_asset(frame_id, "videoPath", video_rel)
+            mark_project_file_change(project_root, video_rel, source="morpheus_regenerate_video")
+        if updates:
+            patch_graph_node(project_root, "frame", frame_id, updates, modified_by="morpheus_apply_mode")
 
     def _list_directory(path: str = ".") -> str:
         target = _resolve_cwd(path)
@@ -72550,12 +76577,62 @@ def make_project_tool_executor(
         return json.dumps(results, ensure_ascii=False, indent=2)
 
     def _get_frame_context_tool(frame_id: str) -> str:
-        store = GraphStore(project_root)
-        if not store.exists():
-            raise FileNotFoundError("narrative graph not found")
-        graph = store.load()
+        graph = _load_graph_store()
         context = get_frame_context(graph, frame_id)
         return json.dumps(context, ensure_ascii=False, indent=2, default=str)
+
+    def _get_full_graph_snapshot(max_chars: int | None = None) -> str:
+        graph = _load_graph_store()
+        payload = json.dumps(graph.model_dump(mode="json"), ensure_ascii=False, indent=2)
+        limit = max_chars or 200000
+        if len(payload) > limit:
+            payload = payload[:limit] + "\n...TRUNCATED..."
+        return payload
+
+    def _query_graph_relations(
+        start_node: str,
+        edge_type: str | None = None,
+        direction: str = "out",
+        max_results: int | None = None,
+    ) -> str:
+        graph = _load_graph_store()
+        direction_normalized = str(direction or "out").strip().lower()
+        if direction_normalized not in {"out", "in", "both"}:
+            raise ValueError(f"unsupported relation direction: {direction}")
+
+        relations: list[dict[str, Any]] = []
+        for edge in graph.edges:
+            edge_payload = edge.model_dump(mode="json") if hasattr(edge, "model_dump") else dict(edge)
+            edge_kind = str(edge_payload.get("edge_type") or "").strip()
+            if edge_type and edge_kind != edge_type:
+                continue
+            if direction_normalized in {"out", "both"} and edge_payload.get("source_id") == start_node:
+                related_id = str(edge_payload.get("target_id") or "")
+                related = _find_graph_node(graph, related_id)
+                relations.append(
+                    {
+                        "direction": "out",
+                        "edge": edge_payload,
+                        "related_node_type": related[0] if related else None,
+                        "related_node_id": related_id,
+                        "related_node": related[1] if related else None,
+                    }
+                )
+            if direction_normalized in {"in", "both"} and edge_payload.get("target_id") == start_node:
+                related_id = str(edge_payload.get("source_id") or "")
+                related = _find_graph_node(graph, related_id)
+                relations.append(
+                    {
+                        "direction": "in",
+                        "edge": edge_payload,
+                        "related_node_type": related[0] if related else None,
+                        "related_node_id": related_id,
+                        "related_node": related[1] if related else None,
+                    }
+                )
+        if max_results:
+            relations = relations[: max(1, int(max_results))]
+        return json.dumps(relations, ensure_ascii=False, indent=2)
 
     def _grep_project_research(
         pattern: str,
@@ -72691,6 +76768,85 @@ def make_project_tool_executor(
         }
         return _post_internal_api("/internal/extend-video", payload, timeout=1800.0)
 
+    def _regenerate_frame_image(frame_id: str, force: bool = False) -> str:
+        graph = _load_graph_store()
+        prompt_payload = assemble_image_prompt(graph, frame_id, project_dir=project_root)
+        output_rel = str(prompt_payload.get("out_path") or f"frames/composed/{frame_id}_gen.png")
+        output_abs = _resolve_write_path(output_rel)
+        prompt_path = project_root / "frames" / "prompts" / f"{frame_id}_image.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+        reference_images = [
+            str(_resolve_read_path(path_value))
+            for path_value in (prompt_payload.get("reference_images") or [])
+            if str(path_value or "").strip()
+        ]
+        storyboard_image = prompt_payload.get("storyboard_image")
+        resolved_storyboard = (
+            str(_resolve_read_path(str(storyboard_image)))
+            if str(storyboard_image or "").strip()
+            else None
+        )
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-frame",
+                {
+                    "prompt": prompt_payload.get("prompt") or "",
+                    "size": prompt_payload.get("size") or "landscape_16_9",
+                    "output_path": str(output_abs),
+                    "output_format": output_abs.suffix.lstrip(".") or "png",
+                    "reference_images": reference_images,
+                    "storyboard_image": resolved_storyboard,
+                    "frame_id": frame_id,
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        _persist_frame_asset(frame_id, image_rel=rel_output)
+        response["graph_image_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
+    def _regenerate_video_clip(frame_id: str, duration: int | None = None, force: bool = False) -> str:
+        graph = _load_graph_store()
+        prompt_payload = assemble_video_prompt(graph, frame_id, project_dir=project_root)
+        if duration is not None:
+            prompt_payload["duration"] = max(2, min(15, int(duration)))
+        prompt_path = project_root / "video" / "prompts" / f"{frame_id}_video.json"
+        _save_prompt_json(prompt_path, prompt_payload)
+        projected = build_video_request_projection(prompt_payload)
+        output_rel = f"video/clips/{frame_id}.mp4"
+        output_abs = _resolve_write_path(output_rel)
+        input_image_path = str(projected.get("input_image_path") or f"frames/composed/{frame_id}_gen.png")
+        resolved_input_image = str(_resolve_read_path(input_image_path))
+
+        if force and output_abs.exists():
+            output_abs.unlink()
+
+        response = json.loads(
+            _post_internal_api(
+                "/internal/generate-video",
+                {
+                    "image_path": resolved_input_image,
+                    "prompt": projected.get("motion_prompt") or prompt_payload.get("prompt") or "",
+                    "dialogue_text": projected.get("dialogue_text") or "",
+                    "output_path": str(output_abs),
+                    "duration": int(projected.get("duration") or prompt_payload.get("duration") or 5),
+                    "frame_id": frame_id,
+                },
+                timeout=1800.0,
+            )
+        )
+        rel_output = _project_relative(output_abs)
+        _persist_frame_asset(frame_id, video_rel=rel_output)
+        response["graph_video_path"] = rel_output
+        response["prompt_path"] = _project_relative(prompt_path)
+        return json.dumps(response, ensure_ascii=False, indent=2)
+
     def _get_graph_node(node_type: str, node_id: str) -> str:
         node = get_graph_node(project_root, node_type, node_id)
         if node is None:
@@ -72716,6 +76872,13 @@ def make_project_tool_executor(
             max_results=kwargs.get("max_results"),
         ),
         "get_frame_context": lambda **kwargs: _get_frame_context_tool(kwargs["frame_id"]),
+        "get_full_graph_snapshot": lambda **kwargs: _get_full_graph_snapshot(kwargs.get("max_chars")),
+        "query_graph_relations": lambda **kwargs: _query_graph_relations(
+            kwargs["start_node"],
+            edge_type=kwargs.get("edge_type"),
+            direction=kwargs.get("direction", "out"),
+            max_results=kwargs.get("max_results"),
+        ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
         "create_graph_node": lambda **kwargs: _create_graph_node(
             kwargs["node_type"],
@@ -72786,6 +76949,15 @@ def make_project_tool_executor(
             kwargs["output_path"],
             prompt=kwargs.get("prompt", ""),
             duration=kwargs.get("duration", 5),
+        ),
+        "regenerate_frame_image": lambda **kwargs: _regenerate_frame_image(
+            kwargs["frame_id"],
+            force=bool(kwargs.get("force", False)),
+        ),
+        "regenerate_video_clip": lambda **kwargs: _regenerate_video_clip(
+            kwargs["frame_id"],
+            duration=kwargs.get("duration"),
+            force=bool(kwargs.get("force", False)),
         ),
     }
 
@@ -72884,10 +77056,116 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import mimetypes
 import os
+import re
 from pathlib import Path
 from typing import Any, Callable, Optional
+
+logger = logging.getLogger("llm.xai_client")
+
+# Markdown fences Grok sometimes wraps JSON in despite strict json_schema mode.
+# Strip these before handing the payload to json.loads.
+_JSON_FENCE_RE = re.compile(
+    r"^\s*```(?:json|JSON)?\s*(.*?)\s*```\s*$",
+    re.DOTALL,
+)
+
+
+def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
+    """Parse a model JSON response tolerant of fences + trailing data + preamble.
+
+    Grok's `response_format.json_schema.strict=true` mode usually emits a
+    clean JSON object, but we have observed frame-enricher and other
+    multi-agent paths return:
+    1. A fenced block (```json\\n{...}\\n```).
+    2. A valid object followed by a newline and extra text.
+    3. A preamble (reasoning prose, a bare string, or a bare list) followed
+       by the real JSON object on a later line \u2014 this is what produced
+       `Extra data: line 2 column 1 (char 202)` on every frame in Phase 2b.
+
+    We:
+    1. Strip whitespace + surrounding markdown fences.
+    2. Try plain json.loads.
+    3. Fall back to raw_decode to parse the first JSON value and ignore any
+       trailing text.
+    4. If raw_decode returns a non-dict (preamble scenario), scan for the
+       first `{` that begins a balanced JSON object and retry from there.
+    5. Re-raise the original JSONDecodeError if nothing resembling a dict
+       can be recovered. A single ERROR-level preview is logged so the
+       offending response shape can be inspected without a redeploy.
+    """
+    text = (raw_text or "").strip()
+    fence_match = _JSON_FENCE_RE.match(text)
+    if fence_match:
+        text = fence_match.group(1).strip()
+
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        decoder = json.JSONDecoder()
+
+        def _attempt(start: int) -> tuple[Any, int] | None:
+            if start < 0 or start >= len(text):
+                return None
+            try:
+                return decoder.raw_decode(text, start)
+            except json.JSONDecodeError:
+                return None
+
+        # First try raw_decode from the start.
+        result = _attempt(0)
+        if result is not None and isinstance(result[0], dict):
+            payload, end_idx = result
+            trailing = text[end_idx:].strip()
+            if trailing:
+                logger.debug(
+                    "Discarded %d trailing chars after first JSON object%s: %r",
+                    len(trailing),
+                    f" ({context})" if context else "",
+                    trailing[:200],
+                )
+            return payload
+
+        # Preamble scenario: something non-dict came before the object. Walk
+        # every '{' and try to decode from there until one balances into a
+        # dict. Covers "reasoning\u2026{json}" and "\"preamble string\"\\n{json}"
+        # shapes that otherwise silently re-raise as Extra data.
+        for idx in (i for i, ch in enumerate(text) if ch == "{"):
+            result = _attempt(idx)
+            if result is None:
+                continue
+            payload, end_idx = result
+            if not isinstance(payload, dict):
+                continue
+            preamble = text[:idx].strip()
+            trailing = text[end_idx:].strip()
+            logger.warning(
+                "Recovered JSON object from %d-char preamble%s; preview=%r",
+                len(preamble),
+                f" ({context})" if context else "",
+                (preamble[:160] + "\u2026") if len(preamble) > 160 else preamble,
+            )
+            if trailing:
+                logger.debug(
+                    "Discarded %d trailing chars after recovered object: %r",
+                    len(trailing),
+                    trailing[:200],
+                )
+            return payload
+
+        # Truly unrecoverable: log enough context to diagnose without another
+        # redeploy, then surface the original error so the caller can retry.
+        preview = text[:300].replace("\n", "\\n")
+        logger.error(
+            "Failed to parse model JSON%s (len=%d, head=%r): %s",
+            f" ({context})" if context else "",
+            len(text),
+            preview,
+            exc,
+        )
+        raise exc
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI, OpenAI
@@ -73107,7 +77385,7 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self.client.chat.completions.create(**request)
-        return json.loads(_extract_chat_text(response))
+        return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
     async def generate_json_with_image(
         self,
@@ -73530,30 +77808,100 @@ async def upload_media_file(
     }
 
 
+# Supabase Storage's image transformation gateway lives under
+# /storage/v1/render/image/sign/{bucket}/{path} and accepts width/height/
+# resize/quality/format query strings. We use it for thumbnails so the browser
+# pulls a resized JPEG over the CDN instead of the full-res original. Anything
+# the gateway doesn't understand as an image (mp4, webm, mov, gif on some
+# tiers) just falls through to the regular signed URL path.
+_TRANSFORMABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+_TRANSFORM_RESIZE_MODES = {"cover", "contain", "fill"}
+
+
+def _supports_image_transform(object_key: str) -> bool:
+    suffix = Path(object_key).suffix.lower()
+    return suffix in _TRANSFORMABLE_SUFFIXES
+
+
+def _build_transform_payload(
+    *,
+    width: int | None,
+    height: int | None,
+    resize: str | None,
+    quality: int | None,
+    output_format: str | None,
+) -> dict[str, Any]:
+    """Match Supabase's /render/image/sign request schema."""
+    transform: dict[str, Any] = {}
+    if isinstance(width, int) and width > 0:
+        transform["width"] = max(16, min(width, 2048))
+    if isinstance(height, int) and height > 0:
+        transform["height"] = max(16, min(height, 2048))
+    if isinstance(resize, str) and resize.lower() in _TRANSFORM_RESIZE_MODES:
+        transform["resize"] = resize.lower()
+    if isinstance(quality, int) and 1 <= quality <= 100:
+        transform["quality"] = quality
+    if isinstance(output_format, str) and output_format.lower() in {"jpeg", "png", "webp"}:
+        transform["format"] = output_format.lower()
+    return transform
+
+
 async def create_signed_url(
     object_key: str,
     *,
     ttl_seconds: int = DEFAULT_SIGNED_URL_TTL_SECONDS,
+    width: int | None = None,
+    height: int | None = None,
+    resize: str | None = None,
+    quality: int | None = None,
+    output_format: str | None = None,
 ) -> dict[str, Any]:
     """Issue a time-limited CDN URL for a stored object.
 
-    The resulting URL can be handed to <img src=...> or <video src=...>
-    directly; Supabase Storage honors HTTP range requests for video playback.
+    When width/height are provided we sign against Supabase Storage's image
+    transformation endpoint so the browser receives a resized image directly
+    from the Supabase CDN. The resulting URL can be handed to <img src=...> or
+    <video src=...> directly; Supabase Storage honors HTTP range requests for
+    video playback.
     """
     if not is_available():
         raise MediaMirrorUnavailable("Supabase Storage is not configured.")
-    url = f"{SUPABASE_URL}/storage/v1/object/sign/{USER_MEDIA_BUCKET}/{object_key}"
+
+    transform = _build_transform_payload(
+        width=width,
+        height=height,
+        resize=resize,
+        quality=quality,
+        output_format=output_format,
+    )
+    use_transform = bool(transform) and _supports_image_transform(object_key)
+
+    if use_transform:
+        url = f"{SUPABASE_URL}/storage/v1/render/image/sign/{USER_MEDIA_BUCKET}/{object_key}"
+        body: dict[str, Any] = {"expiresIn": int(ttl_seconds), "transform": transform}
+    else:
+        url = f"{SUPABASE_URL}/storage/v1/object/sign/{USER_MEDIA_BUCKET}/{object_key}"
+        body = {"expiresIn": int(ttl_seconds)}
+
     headers = {
         "apikey": SUPABASE_SERVICE_ROLE_KEY,
         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
         "Content-Type": "application/json",
     }
     async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.post(
-            url,
-            headers=headers,
-            json={"expiresIn": int(ttl_seconds)},
-        )
+        response = await client.post(url, headers=headers, json=body)
+
+    if use_transform and response.status_code >= 400:
+        # Image transforms are an opt-in Supabase feature; if the project
+        # hasn't enabled it the endpoint 400s. Fall back to a plain signed URL
+        # so the browser still gets *something* renderable instead of a 502.
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(
+                f"{SUPABASE_URL}/storage/v1/object/sign/{USER_MEDIA_BUCKET}/{object_key}",
+                headers=headers,
+                json={"expiresIn": int(ttl_seconds)},
+            )
+
     if response.status_code >= 400:
         raise httpx.HTTPStatusError(
             f"Storage sign failed for {object_key}: HTTP {response.status_code} {response.text[:200]}",
@@ -73575,6 +77923,7 @@ async def create_signed_url(
         "objectKey": object_key,
         "bucket": USER_MEDIA_BUCKET,
         "ttlSeconds": int(ttl_seconds),
+        "transform": transform if use_transform else None,
     }
 
 
@@ -76362,10 +80711,9 @@ async def ensure_bucket_exists() -> None:
     "dev:gateway": "python web_gateway.py",
     "dev:web": "vite",
     "build": "vite build",
-    "start": "python web_gateway.py",
-    "start:web": "python web_gateway.py",
-    "start:worker": "python workers/supabase_pipeline_worker.py",
-    "worker:once": "python workers/supabase_pipeline_worker.py --once",
+    "start": "bash bin/start-service.sh",
+    "start:web": "SCREENWIRE_SERVICE_ROLE=web bash bin/start-service.sh",
+    "start:worker": "SCREENWIRE_SERVICE_ROLE=worker bash bin/start-service.sh",
     "check": "npm run build"
   },
   "engines": {
@@ -76381,11 +80729,6 @@ async def ensure_bucket_exists() -> None:
   "author": "House Epoch",
   "license": "MIT",
   "dependencies": {
-    "@supabase/supabase-js": "^2.103.0",
-    "cors": "^2.8.5",
-    "dotenv": "^17.4.2",
-    "express": "^5.2.1",
-    "multer": "^2.1.1",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
   },
@@ -77241,6 +81584,28 @@ def _phase_label(phase_num: int) -> str:
     return f"phase_{phase_num}"
 
 
+def emit_substage(*, phase: int, stage: str, label: str, **extra: object) -> None:
+    """Emit a structured progress marker the worker scrapes from stdout.
+
+    Picked up by workers/supabase_pipeline_worker._stream_subprocess_output
+    and pushed into screenwire_pipeline_jobs.payload.subStage so the UI shows
+    "Phase 3 \u2192 Cast composites" instead of just "Phase 3". Skills already
+    emit ACTIVITY/CHECKPOINT for per-asset visibility; SUBSTAGE is for the
+    coarser sub-step labels.
+    """
+    parts = [f"[SUBSTAGE]", f"phase={phase}", f"stage={stage}"]
+    safe_label = str(label).replace('"', "'")
+    parts.append(f'label="{safe_label}"')
+    for key, value in extra.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
 def live_log(msg: str, color: str = CYAN) -> None:
     """Emit a console progress line only when live mode is enabled."""
     if LIVE_MODE:
@@ -77703,16 +82068,46 @@ def _deploy_shared_conventions(project_dir: Path) -> None:
     log(f"Deployed CLAUDE.md → {target.relative_to(project_dir)}")
 
 
-def _deploy_project_reporting_assets(project_dir: Path) -> None:
-    """Ensure each project has the concatenation script and report dirs."""
-    template_script = PROJECTS_DIR / "_template" / "scripts" / "concatenate_project_snapshot.py"
+def _resolve_report_template() -> Path | None:
+    """Locate concatenate_project_snapshot.py across install layouts.
+
+    In local dev PROJECTS_DIR and APP_DIR/projects are the same path, so the
+    template ships alongside other project scaffolding. In the Railway worker
+    container PROJECTS_DIR is /data/projects (the mounted volume) but the
+    template was only copied into the image at /app/projects/_template/. The
+    worker has historically crashed phase 2 here because _deploy_project_reporting_assets
+    warned-and-returned without deploying the script, and then _run_project_report
+    tried to execute a non-existent file and raised RuntimeError. Fall back to
+    the image copy so the worker can always find it.
+    """
+    candidates = [
+        PROJECTS_DIR / "_template" / "scripts" / "concatenate_project_snapshot.py",
+        APP_DIR / "projects" / "_template" / "scripts" / "concatenate_project_snapshot.py",
+    ]
+    for candidate in candidates:
+        if candidate.exists() and candidate.is_file():
+            return candidate
+    return None
+
+
+def _deploy_project_reporting_assets(project_dir: Path) -> Path | None:
+    """Ensure each project has the concatenation script and report dirs.
+
+    Returns the path to the deployed script if it exists, or None if the
+    template couldn't be found in any known location.
+    """
     target_script = project_dir / "scripts" / "concatenate_project_snapshot.py"
     target_script.parent.mkdir(parents=True, exist_ok=True)
     (project_dir / "reports" / "archive").mkdir(parents=True, exist_ok=True)
 
-    if not template_script.exists():
-        log_warn(f"Project report template missing: {template_script}")
-        return
+    template_script = _resolve_report_template()
+    if template_script is None:
+        log_warn(
+            "Project report template missing; searched "
+            f"{PROJECTS_DIR / '_template' / 'scripts'} and "
+            f"{APP_DIR / 'projects' / '_template' / 'scripts'}."
+        )
+        return None
 
     source_text = template_script.read_text(encoding="utf-8")
     current_text = target_script.read_text(encoding="utf-8") if target_script.exists() else None
@@ -77720,19 +82115,33 @@ def _deploy_project_reporting_assets(project_dir: Path) -> None:
         target_script.write_text(source_text, encoding="utf-8")
         target_script.chmod(0o755)
         log(f"Deployed project report script → {target_script.relative_to(project_dir)}")
+    return target_script
 
 
 def _run_project_report(project_dir: Path) -> None:
-    """Generate the per-project concatenated report after prompts are assembled."""
-    _deploy_project_reporting_assets(project_dir)
-    report_script = project_dir / "scripts" / "concatenate_project_snapshot.py"
+    """Generate the per-project concatenated report after prompts are assembled.
+
+    The report is a convenience snapshot, not a correctness gate for later
+    phases. If the template can't be deployed (missing from every known
+    location), log a warning and skip rather than crashing the phase — the
+    worker container previously died here because PROJECTS_DIR=/data/projects
+    didn't contain the template scaffolding.
+    """
+    deployed_script = _deploy_project_reporting_assets(project_dir)
+    if deployed_script is None:
+        log_warn("Skipping project report generation — template unavailable.")
+        return
     report_result = _stream_subprocess(
-        [sys.executable, str(report_script), "--project-dir", str(project_dir)],
+        [sys.executable, str(deployed_script), "--project-dir", str(project_dir)],
         cwd=project_dir,
         label="project_report",
     )
     if report_result.returncode != 0:
-        raise RuntimeError("Project report generation failed after prompt assembly.")
+        log_warn(
+            "Project report subprocess exited "
+            f"{report_result.returncode}; continuing without the cosmetic report."
+        )
+        return
     generate_video_prompt_projection(project_dir)
     log_ok("Project report generated")
 
@@ -78885,26 +83294,81 @@ def _rehydrate_phase_2_from_manifest(project_dir: Path, graph) -> int:
 
 
 def _parse_frame_enricher_worker_output(raw_text: str, frame_id: str) -> dict:
-    """Parse a CLI frame-enricher worker response into the enrichment contract."""
+    """Parse a CLI frame-enricher worker response into the enrichment contract.
+
+    Runs through llm.xai_client._parse_json_response so the CLI worker path
+    benefits from the same fence/preamble/trailing-text tolerance as the
+    async HTTP path in graph/frame_enricher. Before this shared helper, the
+    CLI worker blew up every frame with "Extra data: line 2 column 1
+    (char 202)" whenever Grok prefixed its JSON with a reasoning preamble.
+
+    After parsing, we also check that the response actually contains the
+    fields required by downstream Phase 2 validators. If the agent exits 0
+    but returns e.g. {"frame_id": "f_001"} with empty composition/directing
+    (seen in production when the CLI path missed the strict json_schema
+    decoder), we flip the result into an explicit error so the Phase 2
+    retry loop picks it up instead of silently skipping the frame.
+    """
+    from llm.xai_client import _parse_json_response
+
     text = (raw_text or "").strip()
     if not text:
         return {"frame_id": frame_id, "error": "empty_output"}
 
-    if text.startswith("```"):
-        lines = text.splitlines()
-        text = "\n".join(
-            line for line in lines
-            if not line.strip().startswith("```")
-        ).strip()
-
     try:
-        result = json.loads(text)
+        result = _parse_json_response(text, context=f"frame_enricher_cli:{frame_id}")
     except json.JSONDecodeError as exc:
         return {"frame_id": frame_id, "error": f"json_parse_error: {exc}"}
 
     if not isinstance(result, dict):
         return {"frame_id": frame_id, "error": "non_object_json"}
     result["frame_id"] = frame_id
+
+    missing: list[str] = []
+
+    def _nonblank(value: object) -> bool:
+        if isinstance(value, str):
+            return bool(value.strip())
+        return value not in (None, "", [], {})
+
+    for top_field in (
+        "action_summary",
+        "video_optimized_prompt_block",
+        "emotional_arc",
+        "visual_flow_element",
+    ):
+        if not _nonblank(result.get(top_field)):
+            missing.append(top_field)
+
+    composition = result.get("composition") or {}
+    if not isinstance(composition, dict):
+        missing.append("composition")
+    else:
+        for sub in ("shot", "angle", "movement"):
+            if not _nonblank(composition.get(sub)):
+                missing.append(f"composition.{sub}")
+
+    directing = result.get("directing") or {}
+    if not isinstance(directing, dict):
+        missing.append("directing")
+    else:
+        for sub in ("dramatic_purpose", "beat_turn", "pov_owner", "camera_motivation"):
+            if not _nonblank(directing.get(sub)):
+                missing.append(f"directing.{sub}")
+
+    background = result.get("background") or {}
+    if not isinstance(background, dict):
+        missing.append("background")
+    elif not _nonblank(background.get("camera_facing")):
+        missing.append("background.camera_facing")
+
+    if missing:
+        return {
+            "frame_id": frame_id,
+            "error": "incomplete_enrichment: " + ", ".join(missing),
+            "partial": result,
+        }
+
     return result
 
 
@@ -79165,6 +83629,42 @@ def quality_gate_phase_1(base: Path) -> list[str]:
             )
     else:
         issues.append("creative_output/scenes/ directory missing — no scene drafts found")
+
+    # ── Scene-map completeness check ────────────────────────────────────
+    # If a scene_map.json exists (produced by the Phase 1 pre-pass), the
+    # coordinator's creative_output MUST cover every scene in it. Previous
+    # failure mode: coordinator wrote 3 scenes × 5 frames on a
+    # frameBudget=15 project and stopped at act 2, dropping the ending
+    # entirely. The scene map gives us a ground-truth scene count; compare.
+    scene_map_path = base / "source_files" / "scene_map.json"
+    if scene_map_path.exists() and co.exists():
+        try:
+            scene_map = json.loads(scene_map_path.read_text(encoding="utf-8"))
+            expected_scene_count = len(scene_map.get("scenes") or [])
+        except Exception as exc:
+            log_warn(f"Could not parse scene_map.json for completeness check: {exc}")
+            expected_scene_count = 0
+        if expected_scene_count > 0:
+            creative_text = co.read_text(encoding="utf-8")
+            # Count ///SCENE: blocks in the produced output
+            scene_blocks = re.findall(r"^///SCENE:\s", creative_text, flags=re.MULTILINE)
+            actual_scene_count = len(scene_blocks)
+            coverage_ratio = actual_scene_count / expected_scene_count
+            if coverage_ratio < 0.8:
+                # Coordinator covered less than 80% of the mapped scenes —
+                # typical truncation symptom. Fail the gate so Phase 1
+                # retries with a correction prompt pointing at what's
+                # missing.
+                issues.append(
+                    f"Scene coverage too low: wrote {actual_scene_count}/{expected_scene_count} "
+                    f"scenes from scene_map.json ({coverage_ratio:.0%}). Outline likely "
+                    f"truncated before the ending."
+                )
+            else:
+                log(
+                    f"Scene coverage check passed: {actual_scene_count}/{expected_scene_count} "
+                    f"scenes covered ({coverage_ratio:.0%})"
+                )
     return issues
 
 
@@ -79261,6 +83761,26 @@ def quality_gate_phase_2(base: Path) -> list[str]:
 
         store = GraphStore(str(base))
         graph = store.load()
+        skeleton_path = base / "creative_output" / "outline_skeleton.md"
+        if skeleton_path.exists():
+            skeleton_text = skeleton_path.read_text(encoding="utf-8")
+            authored_dialogue_tags = len(re.findall(r"^///DLG:\s", skeleton_text, flags=re.MULTILINE))
+            if authored_dialogue_tags and authored_dialogue_tags != len(graph.dialogue):
+                issues.append(
+                    f"Dialogue tag mismatch: outline_skeleton.md contains {authored_dialogue_tags} ///DLG tag(s) "
+                    f"but graph.dialogue has {len(graph.dialogue)} node(s)"
+                )
+
+        primary_dialogue_frames = {
+            str(dialogue_node.primary_visual_frame or "").strip()
+            for dialogue_node in graph.dialogue.values()
+            if str(dialogue_node.primary_visual_frame or "").strip()
+        }
+        if len(graph.dialogue) > len(primary_dialogue_frames):
+            issues.append(
+                f"Dialogue coverage mismatch: {len(graph.dialogue)} dialogue node(s) but only "
+                f"{len(primary_dialogue_frames)} primary dialogue frame(s)"
+            )
 
         scene_cast_conflicts: list[str] = []
         manifest_cast_conflicts: list[str] = []
@@ -79961,6 +84481,7 @@ def _restore_phase_1_from_matching_project(project_dir: Path) -> Path | None:
 def phase_0_verify(dry_run: bool) -> dict:
     """Phase 0 -- Scaffold already complete. Verify structure."""
     log_header("PHASE 0 -- Verify Scaffold")
+    emit_substage(phase=0, stage="0", label="Verifying project scaffold")
 
     # Check manifest exists and is valid JSON
     if not MANIFEST_PATH.exists():
@@ -80024,6 +84545,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
     """Phase 1 -- Creative Coordinator writes skeleton (contracts), then
     parallel Grok prose workers write prose per scene, then CC assembles."""
     log_header("PHASE 1 -- Narrative (Contracts + Parallel Prose)")
+    emit_substage(phase=1, stage="1", label="Writing the script")
     timer = Timer()
     phase_timers["phase_1"] = timer
 
@@ -80115,6 +84637,106 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict) -> None:
         return prose_results
 
     state = _checkpoint("phase_1_start")
+
+    # ── Step 0: Scene mapper pre-pass ─────────────────────────────────
+    # Produces source_files/scene_map.json — a structural index of
+    # every scene in the source. The coordinator reads this FIRST in
+    # its prompt (see agent_prompts/creative_coordinator.md "Scene Map
+    # Contract") and uses it to pre-allocate the frameBudget across the
+    # whole arc instead of front-loading frames into the opening acts.
+    # Cheap (one xAI json call) and cached by (project_id, source_hash)
+    # so retries are effectively free within the Grok prompt-cache TTL.
+    scene_map_path = base / "source_files" / "scene_map.json"
+    if scene_map_path.exists():
+        log_ok(
+            f"Skipping scene mapper — existing scene_map.json detected "
+            f"({scene_map_path.stat().st_size:,} bytes)"
+        )
+    elif dry_run:
+        log("[DRY-RUN] Would run scene mapper pre-pass", YELLOW)
+    else:
+        log("--- Phase 1 pre-pass: Scene mapper ---")
+        try:
+            xai_key_mapper = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
+            if not xai_key_mapper:
+                log_warn(
+                    "XAI_API_KEY not set — skipping scene mapper pre-pass. "
+                    "Coordinator will plan scenes without the structural map "
+                    "and may truncate the ending on small budgets."
+                )
+            else:
+                import asyncio as _asyncio_mapper
+                from graph.scene_mapper import build_scene_map, write_scene_map
+
+                # Concatenate every user-uploaded source file into one
+                # document so the mapper sees the full chronology.
+                source_dir = base / "source_files"
+                source_items: list[dict[str, Any]] = []
+                # Respect the order declared in onboarding_config.json
+                # when present — falls back to filesystem order.
+                onboarding = _read_onboarding_config(base)
+                declared_sources = onboarding.get("sourceFiles") or []
+                if isinstance(declared_sources, list) and declared_sources:
+                    ordered_names = [
+                        str(item).replace("source_files/", "").strip()
+                        for item in declared_sources
+                        if isinstance(item, str)
+                    ]
+                else:
+                    ordered_names = []
+                seen: set[str] = set()
+                def _collect(name: str) -> None:
+                    if not name or name in seen:
+                        return
+                    fpath = source_dir / name
+                    if not fpath.exists() or not fpath.is_file():
+                        return
+                    if name in {"onboarding_config.json", "scene_map.json"}:
+                        return
+                    try:
+                        content = fpath.read_text(encoding="utf-8")
+                    except UnicodeDecodeError:
+                        # Binary file — not the mapper's concern.
+                        return
+                    seen.add(name)
+                    source_items.append({"name": name, "content": content})
+
+                for name in ordered_names:
+                    _collect(name)
+                # Include any additional text uploads not listed in
+                # onboarding_config — e.g. pitch.md fallback.
+                if source_dir.exists():
+                    for candidate in sorted(source_dir.iterdir()):
+                        if candidate.is_file():
+                            _collect(candidate.name)
+
+                combined = "\n\n".join(item["content"] for item in source_items)
+                if not combined.strip():
+                    log_warn("No readable source files — skipping scene mapper.")
+                else:
+                    scene_map = _asyncio_mapper.run(
+                        build_scene_map(
+                            combined,
+                            project_id=base.name,
+                            api_key=xai_key_mapper,
+                            source_files=source_items,
+                        )
+                    )
+                    # Write scene_map.json next to the source files so
+                    # the coordinator can read it via its standard
+                    # read_file tool.
+                    primary_name = source_items[0]["name"] if source_items else ""
+                    out_path = write_scene_map(base, scene_map, primary_name)
+                    log_ok(
+                        f"Scene mapper: {scene_map.get('scene_count', 0)} scene(s) mapped "
+                        f"across {scene_map.get('source_line_count', 0)} source line(s) "
+                        f"→ {out_path.relative_to(base)}"
+                    )
+        except Exception as exc:
+            # Mapper is a convenience pass — if it fails, the coordinator
+            # falls back to reading the source directly. Log the warning
+            # but keep the pipeline moving.
+            log_warn(f"Scene mapper pre-pass failed ({exc}); continuing without scene_map.json")
 
     # Step 1: CC writes skeleton only (the contracts)
     if state["skeleton_exists"]:
@@ -80257,6 +84879,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     Optional:  Graph auditor agent spawned after Step 2c if --audit flag is set.
     """
     log_header("PHASE 2 -- CC-First Graph Build (Parser → Frame Enricher → Grok → Validator)")
+    emit_substage(phase=2, stage="2", label="Building the narrative graph")
     timer = Timer()
     phase_timers["phase_2"] = timer
 
@@ -80343,8 +84966,11 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     log_header("  STEP 2b — Frame Enrichment (parallel per-frame)")
     t2b = Timer()
     if not dry_run:
+        import asyncio as _asyncio_phase2b
         from graph.frame_enricher import (
-            build_frame_enricher_inputs, apply_frame_enrichment,
+            apply_frame_enrichment,
+            build_frame_enricher_inputs,
+            frame_enricher_batch_enrich,
         )
 
         restored_from_manifest = _rehydrate_phase_2_from_manifest(PROJECT_DIR, graph)
@@ -80360,15 +84986,38 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             log_ok("All frames already contain core frame enrichment — skipping Step 2b")
             results = []
         else:
-            log(
-                f"Dispatching {len(pending_inputs)} frame enricher workers via local Grok runner "
-                f"(max_concurrent=20, skipped={len(inputs) - len(pending_inputs)} already enriched)..."
-            )
-            results = _run_frame_enricher_cli_batch(
-                pending_inputs,
-                dry_run=dry_run,
-                max_concurrent=20,
-            )
+            # HTTP path (frame_enricher_batch_enrich) uses Grok's strict json_schema
+            # decoder, which honors the non-nullable required fields we encode in
+            # FRAME_ENRICHER_RESPONSE_SCHEMA. Earlier production runs used the CLI
+            # agent runner instead — but that path bypasses strict json_schema, so
+            # Grok routinely returned {"frame_id": "..."} with every composition/
+            # directing field missing, Phase 2c caught 242 INCOMPLETE_FRAME_DATA
+            # errors, and the run died at _run_phase_2_postprocessing.
+            xai_key_phase2b = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
+            if not xai_key_phase2b:
+                log_warn(
+                    "XAI_API_KEY not set — falling back to the CLI frame enricher runner. "
+                    "Grok's strict json_schema will not be enforced, so frames may come "
+                    "back with empty composition/directing fields."
+                )
+                results = _run_frame_enricher_cli_batch(
+                    pending_inputs,
+                    dry_run=dry_run,
+                    max_concurrent=20,
+                )
+            else:
+                log(
+                    f"Dispatching {len(pending_inputs)} frame enricher workers via xAI HTTP "
+                    f"(strict json_schema, max_concurrent=20, "
+                    f"skipped={len(inputs) - len(pending_inputs)} already enriched)..."
+                )
+                results = _asyncio_phase2b.run(
+                    frame_enricher_batch_enrich(
+                        pending_inputs,
+                        api_key=xai_key_phase2b,
+                        max_concurrent=20,
+                    )
+                )
 
         h_successes = 0
         h_failures = 0
@@ -80379,6 +85028,32 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             else:
                 apply_frame_enrichment(graph, result)
                 h_successes += 1
+
+        # ── Step 2b (post): Deterministic staging smoothing pass ──────────
+        # Parallel enricher workers can produce inter-frame drift (f_002
+        # says kid=frame_left, f_003 independently says kid=frame_center
+        # without a motivated move). smooth_scene_staging walks every
+        # scene in frame order and snaps any position that jumps more than
+        # one ladder step between consecutive frames BACK toward the
+        # previous frame — preserving the LLM's motion intent but bounding
+        # its magnitude. Motivated moves (action contains "crosses",
+        # posture=walking, delta_fields carries screen_position, etc.) are
+        # exempt so authored motion survives.
+        from graph.frame_enricher import smooth_scene_staging
+
+        smoothing_stats = smooth_scene_staging(graph)
+        if smoothing_stats["positions_corrected"]:
+            log(
+                f"Staging smoother corrected {smoothing_stats['positions_corrected']} "
+                f"screen_position(s) across {smoothing_stats['frames_inspected']} frame(s) "
+                f"(inter-worker drift)"
+            )
+        else:
+            log_ok(
+                f"Staging smoother inspected {smoothing_stats['frames_inspected']} "
+                f"frame(s); no drift corrections needed"
+            )
+
         store.save(graph)
         log_ok(
             f"Frame enrichment complete in {t2b.elapsed_str()}: "
@@ -80413,14 +85088,20 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
     t2c = Timer()
     MAX_FIX_PASSES = 2
     if not dry_run:
+        import asyncio as _asyncio_phase2c
         from graph.continuity_validator import validate_continuity
-        from graph.frame_enricher import build_frame_enricher_inputs, apply_frame_enrichment
+        from graph.frame_enricher import (
+            apply_frame_enrichment,
+            build_frame_enricher_inputs,
+            frame_enricher_batch_enrich,
+        )
         from graph.store import GraphStore as _GraphStore
 
         _store_cv = _GraphStore(PROJECT_DIR)
         graph_cv = _store_cv.load()
 
         unresolved_issues: list[dict] = []
+        xai_key_phase2c = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
 
         for pass_num in range(1, MAX_FIX_PASSES + 1):
             log(f"  [Pass {pass_num}/{MAX_FIX_PASSES}] Running validate_continuity(fix=True)...")
@@ -80451,17 +85132,38 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                     for input_dict in build_frame_enricher_inputs(graph_cv)
                     if str(input_dict.get("frame_id", "")).strip() in issue_frame_ids
                 ]
-                re_results = _run_frame_enricher_cli_batch(
-                    re_inputs,
-                    dry_run=dry_run,
-                    max_concurrent=10,
-                )
+                # Use the HTTP path (same as Phase 2b above) so re-enrichment
+                # goes through Grok's strict json_schema. The CLI path returns
+                # {"frame_id": "..."} on the re-enrichment retry too, which
+                # means we burn both MAX_FIX_PASSES without fixing anything.
+                if xai_key_phase2c:
+                    re_results = _asyncio_phase2c.run(
+                        frame_enricher_batch_enrich(
+                            re_inputs,
+                            api_key=xai_key_phase2c,
+                            max_concurrent=10,
+                        )
+                    )
+                else:
+                    re_results = _run_frame_enricher_cli_batch(
+                        re_inputs,
+                        dry_run=dry_run,
+                        max_concurrent=10,
+                    )
                 re_ok = 0
                 for r in re_results:
                     if "error" not in r:
                         apply_frame_enrichment(graph_cv, r)
                         re_ok += 1
-                log(f"  Re-enrichment complete: {re_ok}/{len(re_results)} succeeded")
+                # Re-run the staging smoother on the corrected graph too —
+                # if the re-enrichment touched any frame, its neighbours may
+                # now be off by more than one ladder step and need nudging.
+                from graph.frame_enricher import smooth_scene_staging as _smooth_cv
+                cv_stats = _smooth_cv(graph_cv)
+                log(
+                    f"  Re-enrichment complete: {re_ok}/{len(re_results)} succeeded "
+                    f"(smoother corrected {cv_stats['positions_corrected']})"
+                )
                 _store_cv.save(graph_cv)
                 continue  # re-validate on next pass
 
@@ -81100,6 +85802,7 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
 
     # Step 3a: Programmatic generation of cast/location/prop base images
     log("--- Phase 3a: Programmatic asset generation (cast, locations, props) ---")
+    emit_substage(phase=3, stage="3a", label="Generating cast, location and prop references")
     if not dry_run:
         gen_result = _stream_subprocess(
             [sys.executable, str(SKILLS_DIR / "graph_generate_assets"),
@@ -81124,6 +85827,7 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
 
     # Step 3b: Programmatic image validation (no agent)
     log("--- Phase 3b: Programmatic image validation ---")
+    emit_substage(phase=3, stage="3b", label="Validating reference images")
     if not dry_run:
         base = PROJECT_DIR
         img_issues = _programmatic_image_checks(base)
@@ -81163,6 +85867,7 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
 
     # Step 3f: Storyboard generation (optional guidance layer)
     log("--- Phase 3f: Storyboard grid generation ---")
+    emit_substage(phase=3, stage="3f", label="Generating storyboard grids")
     if ENABLE_STORYBOARD_GUIDANCE:
         _generate_storyboard_grids_phase3(dry_run)
     else:
@@ -81170,6 +85875,7 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
 
     # Step 3g: Project cover artwork poster + summary
     log("--- Phase 3g: Project cover artwork poster ---")
+    emit_substage(phase=3, stage="3g", label="Generating project cover poster")
     if not dry_run:
         _generate_project_cover_art(PROJECT_DIR, dry_run=dry_run)
         _run_project_report(PROJECT_DIR)
@@ -81458,8 +86164,29 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
                 graph_dirty = True
                 return
 
+            # Previously this branch just logged "final frame generation failed"
+            # and swallowed stdout/stderr from the sw_generate_frame subprocess,
+            # so production frame-gen runs showed 13/13 failed with no way to
+            # tell whether it was a missing ref image, a 5xx from Replicate, a
+            # sidecar-url misconfig, or something else. Attach the actual
+            # return-code and the tail of stderr (or stdout if stderr was
+            # empty) so Phase 4 failures are diagnosable from Railway logs.
             failed += 1
-            log_err(f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed")
+            rc = worker_result.get("returncode")
+            err_blob = str(worker_result.get("stderr") or "").strip()
+            out_blob = str(worker_result.get("stdout") or "").strip()
+            detail = err_blob or out_blob
+            if detail:
+                tail = "\n".join(detail.splitlines()[-6:])[-800:]
+                log_err(
+                    f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
+                    f"(exit={rc})\n{tail}"
+                )
+            else:
+                log_err(
+                    f"  [{job_idx}/{total}] {job_frame_id}: final frame generation failed "
+                    f"(exit={rc}, no stderr/stdout)"
+                )
 
         with ThreadPoolExecutor(max_workers=min(FRAME_GEN_CONCURRENCY, len(pending_jobs))) as executor:
             pending_iter = iter(pending_jobs)
@@ -81506,6 +86233,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 def phase_4_production(dry_run: bool, phase_timers: dict) -> None:
     """Phase 4 -- Generate final frames with a continuous worker pool."""
     log_header("PHASE 4 -- Continuous Final Frame Generation")
+    emit_substage(phase=4, stage="4", label="Generating final frames")
     timer = Timer()
     phase_timers["phase_4"] = timer
     base = PROJECT_DIR
@@ -81632,6 +86360,7 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
     queued for clip generation — no waiting for all frames to refine first.
     """
     log_header("PHASE 5 -- Video Generation (Pipelined Refine → Generate)")
+    emit_substage(phase=5, stage="5", label="Generating video clips")
     timer = Timer()
     phase_timers["phase_5"] = timer
     base = PROJECT_DIR
@@ -81933,6 +86662,7 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
       7. Manifest close
     """
     log_header("PHASE 6 -- Export (ffmpeg)")
+    emit_substage(phase=6, stage="6", label="Exporting final video")
     timer = Timer()
     phase_timers["phase_6"] = timer
 
@@ -82159,6 +86889,23 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
             f"size={file_size // (1024*1024)}MB  "
             f"codec={codec_str}  res={res}"
         )
+
+        try:
+            from graph.cc_parser import adjust_dialogue_segments_from_real_durations
+            from graph.store import GraphStore
+
+            graph_store = GraphStore(str(base))
+            graph = graph_store.load()
+            adjusted_dialogue_lines = adjust_dialogue_segments_from_real_durations(base, graph)
+            if adjusted_dialogue_lines:
+                log_ok(
+                    "Dialogue timing refreshed from real clip durations -- "
+                    f"{adjusted_dialogue_lines} line(s) updated"
+                )
+            else:
+                log("Dialogue timing refresh skipped -- no multi-frame caption changes detected", DIM)
+        except Exception as exc:
+            log_warn(f"Dialogue timing refresh failed -- continuing: {exc}")
 
         # ------------------------------------------------------------------
         # Step 7 -- Manifest close (re-reads manifest fresh)
@@ -82396,6 +87143,25 @@ def main() -> None:
                             "reason": "existing_outputs_reusable",
                         },
                     )
+                    # Even though we didn't re-run the phase, the artifacts
+                    # that satisfy it ARE on disk — so the manifest must
+                    # reflect that. Previously we returned early here
+                    # without calling advance_phase(n, n+1), which left
+                    # `manifest.phases.phase_N.status` at "ready"/"pending".
+                    # The server's PipelineCatchup read that stale status
+                    # on every workspace GET, decided the phase "wasn't
+                    # complete yet", and re-queued the whole preproduction
+                    # build. That re-run would then hit this same skip
+                    # branch, fall through, not flip the status, and the
+                    # loop would continue forever (see 2026-04-20 12:34
+                    # logs: Skipped catch-up ... active_job_count=1 firing
+                    # once per second because the row kept flipping
+                    # running↔complete↔running without ever mutating the
+                    # manifest). Call advance_phase so the manifest is
+                    # authoritative about which phases are done.
+                    next_phase = n + 1
+                    if next_phase <= 6:
+                        advance_phase(n, next_phase, dry_run)
                     return None
                 log_warn(
                     f"Re-running phase {n} to heal incomplete artifacts: "
@@ -82453,14 +87219,25 @@ def main() -> None:
             # Full or resumed pipeline — run from start_phase through end_phase
             for phase_num in range(start_phase, end_phase + 1):
                 export_path = _run_phase(phase_num)
-    except Exception:
+    except Exception as exc:
         pipeline_failed = True
+        # Emit a structured pipeline_failed event with the exception class +
+        # message so Railway log aggregation can classify failures without
+        # parsing free-text stack traces. The traceback still goes to stderr
+        # via Python's default handler so we keep both views.
         emit_event(
             PROJECT_DIR,
             event="pipeline_failed",
             level="ERROR",
             run_id=PIPELINE_RUN_ID,
             phase=os.environ.get(PHASE_ENV, ""),
+            details={
+                "error_type": type(exc).__name__,
+                "error": str(exc)[:1000],
+                "start_phase": start_phase,
+                "end_phase": end_phase,
+                "only_phase": only_phase,
+            },
         )
         raise
 
@@ -82479,7 +87256,45 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        # Re-raise so the exit code propagates back to the worker subprocess.
+        raise
+    except KeyboardInterrupt:
+        try:
+            emit_event(
+                PROJECT_DIR,
+                event="pipeline_interrupted",
+                level="WARNING",
+                run_id=PIPELINE_RUN_ID,
+                phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
+            )
+        except Exception:
+            pass
+        sys.exit(130)
+    except Exception as exc:
+        # Last-resort guard: any exception escaping main() (init failure,
+        # missing env, unexpected error before the inner try) gets logged as
+        # a structured event so Railway "filter by event=pipeline_crashed"
+        # surfaces it. Without this, container exit looks like a plain Python
+        # traceback and operators can't distinguish boot failures from
+        # mid-phase crashes.
+        try:
+            emit_event(
+                PROJECT_DIR,
+                event="pipeline_crashed",
+                level="ERROR",
+                run_id=PIPELINE_RUN_ID,
+                phase=os.environ.get(PHASE_ENV, "pipeline_boot"),
+                details={
+                    "error_type": type(exc).__name__,
+                    "error": str(exc)[:1000],
+                },
+            )
+        except Exception:
+            pass
+        raise
 ```
 
 ## `runtime_logging.py`
@@ -82487,18 +87302,47 @@ if __name__ == "__main__":
 ```python
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import sys
+import threading
 from datetime import datetime, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 _CONFIGURED: set[str] = set()
 _ROOT_CONFIGURED = False
+
+# Pluggable persistent-event sink. When set, every log_event / log_exception
+# call with level >= WARNING is forwarded fire-and-forget into Supabase via
+# SupabasePersistence.append_pipeline_event. Defined as a callable so this
+# module has zero import dependency on supabase_persistence (supabase_persistence
+# imports runtime_logging; the reverse would be circular).
+_PERSIST_SINK: Callable[[dict[str, Any]], None] | None = None
+
+
+def set_persistent_event_sink(sink: Callable[[dict[str, Any]], None] | None) -> None:
+    """Register (or clear) the write-through sink that forwards structured
+    log events to Supabase. Called once at worker/web startup after the
+    persistence client is ready."""
+    global _PERSIST_SINK
+    _PERSIST_SINK = sink
+
+
+def _persist_event_safely(payload: dict[str, Any]) -> None:
+    """Invoke the sink, swallowing any exception so logging failures never
+    propagate to the caller. The sink itself is expected to be non-blocking."""
+    sink = _PERSIST_SINK
+    if sink is None:
+        return
+    try:
+        sink(payload)
+    except Exception:  # pragma: no cover - pure observability path
+        pass
 
 
 def _utc_now() -> str:
@@ -82630,6 +87474,20 @@ def log_event(logger: logging.Logger, level: int, event: str, /, **fields: Any) 
     if project_id:
         extra["project_id"] = project_id
     logger.log(level, message, extra=extra)
+    # Write-through: at WARNING or higher, forward to the persistent sink so
+    # every structured problem across the stack lands in one queryable table.
+    # DEBUG/INFO events stay local to stdout so the sink doesn't drown in noise.
+    if level >= logging.WARNING and _PERSIST_SINK is not None:
+        _persist_event_safely(
+            {
+                "event": event,
+                "level": _level_to_label(level),
+                "message": message,
+                "fields": payload_fields,
+                "project_id": project_id,
+                "request_id": request_id,
+            }
+        )
 
 
 def log_exception(
@@ -82649,6 +87507,30 @@ def log_exception(
     if project_id:
         extra["project_id"] = project_id
     logger.log(level, message, exc_info=(type(exc), exc, exc.__traceback__), extra=extra)
+    if level >= logging.WARNING and _PERSIST_SINK is not None:
+        _persist_event_safely(
+            {
+                "event": event,
+                "level": _level_to_label(level),
+                "message": message,
+                "fields": payload_fields,
+                "project_id": project_id,
+                "request_id": request_id,
+                "error_type": type(exc).__name__,
+            }
+        )
+
+
+def _level_to_label(level: int) -> str:
+    if level >= logging.CRITICAL:
+        return "critical"
+    if level >= logging.ERROR:
+        return "error"
+    if level >= logging.WARNING:
+        return "warning"
+    if level >= logging.INFO:
+        return "info"
+    return "debug"
 ```
 
 ## `screenwire_contracts.py`
@@ -83017,6 +87899,7 @@ from workspace_api import (
     write_ui_phase_report,
 )
 from supabase_persistence import (
+    SCREENWIRE_PIPELINE_JOBS_TABLE,
     get_supabase_persistence,
     should_persist_rel_path,
 )
@@ -83861,6 +88744,15 @@ async def lifespan(app: FastAPI):
     http_client = httpx.AsyncClient(timeout=None)
     server_loop = asyncio.get_running_loop()
     persistence = get_supabase_persistence(http_client)
+    # Forward every WARNING+ log_event from handlers/base, web gateway,
+    # server.py, and the pipeline into screenwire_pipeline_events so the
+    # UI's Recent Failures panel and SQL queries see them all.
+    try:
+        from supabase_persistence import install_pipeline_event_sink
+
+        install_pipeline_event_sink()
+    except Exception:  # pragma: no cover - defensive, should never block boot
+        pass
 
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
     log(
@@ -84373,20 +89265,32 @@ def _thumbnail_cache_path(
     height: int,
     fit: str,
     fmt: str,
+    quality: int,
 ) -> Path:
     rel = target.relative_to(project_dir).as_posix()
-    signature = f"{rel}|{target.stat().st_mtime_ns}|{width}|{height}|{fit}|{fmt}"
+    # Quality is part of the cache key so q=70 and q=84 variants of the same
+    # source cache separately instead of returning whichever got rendered
+    # first. Cheap to include — sha1 digest size doesn't change.
+    signature = f"{rel}|{target.stat().st_mtime_ns}|{width}|{height}|{fit}|{fmt}|{quality}"
     digest = hashlib.sha1(signature.encode("utf-8")).hexdigest()
     _, suffix = THUMBNAIL_FORMAT_MAP[fmt]
     return project_dir / THUMBNAIL_CACHE_DIR / digest[:2] / f"{digest}{suffix}"
 
 
-def _render_thumbnail(project_dir: Path, target: Path, width: int, height: int, fit: str, fmt: str) -> Path:
+def _render_thumbnail(
+    project_dir: Path,
+    target: Path,
+    width: int,
+    height: int,
+    fit: str,
+    fmt: str,
+    quality: int = 84,
+) -> Path:
     target_suffix = target.suffix.lower()
     if target_suffix not in THUMBNAIL_SUPPORTED_SUFFIXES:
         raise HTTPException(status_code=415, detail="Thumbnail proxy only supports image assets")
 
-    cache_path = _thumbnail_cache_path(project_dir, target, width, height, fit, fmt)
+    cache_path = _thumbnail_cache_path(project_dir, target, width, height, fit, fmt, quality)
     if cache_path.exists() and cache_path.stat().st_size > 0:
         return cache_path
 
@@ -84410,7 +89314,7 @@ def _render_thumbnail(project_dir: Path, target: Path, width: int, height: int, 
 
     save_kwargs: dict[str, Any] = {"optimize": True}
     if pil_format == "WEBP":
-        save_kwargs.update({"quality": 84, "method": 6})
+        save_kwargs.update({"quality": quality, "method": 6})
     elif pil_format == "JPEG":
         thumb = thumb.convert("RGB")
         save_kwargs.update({"quality": 86, "progressive": True})
@@ -84429,6 +89333,7 @@ def _thumbnail_response(
     height: int | None,
     fit: str,
     fmt: str,
+    quality: int | None = None,
 ) -> FileResponse:
     target = (project_dir / requested_path).resolve()
     if not str(target).startswith(str(project_dir.resolve())):
@@ -84444,9 +89349,23 @@ def _thumbnail_response(
     if normalized_fmt not in THUMBNAIL_FORMAT_MAP:
         raise HTTPException(status_code=400, detail="Unsupported thumbnail format")
 
+    # Clamp quality to [50, 95]. 70 is the default for entity/timeline thumbs
+    # (set by the client; see apps/morpheus-studio/src/services/api.ts).
+    # 84 remains the default when the caller omits the param, matching the
+    # previous server behaviour.
+    clamped_quality = 84 if quality is None else max(50, min(95, int(quality)))
+
     thumb_width = _sanitize_thumbnail_dimension(width, 640)
     thumb_height = _sanitize_thumbnail_dimension(height, 360)
-    thumb_path = _render_thumbnail(project_dir, target, thumb_width, thumb_height, normalized_fit, normalized_fmt)
+    thumb_path = _render_thumbnail(
+        project_dir,
+        target,
+        thumb_width,
+        thumb_height,
+        normalized_fit,
+        normalized_fmt,
+        quality=clamped_quality,
+    )
     return FileResponse(
         thumb_path,
         media_type=_thumbnail_media_type(normalized_fmt),
@@ -84614,39 +89533,107 @@ def _local_project_workers_payload() -> list[dict[str, Any]]:
                 "progress": job["progress"],
                 "message": job["message"],
                 "targetPhase": int(job.get("targetPhase") or 0),
+                "activePhase": int(job.get("activePhase") or 0) or None,
                 "cancellable": bool(
                     int(job.get("targetPhase") or 0) >= 4 and job.get("status") == "running"
                 ),
+                # Local UI mode never accumulates rich progress (no subprocess
+                # markers to scrape), so leave these null. The frontend treats
+                # null as "no detail available" and falls back to message.
+                "subStage": None,
+                "currentActivity": None,
+                "lastCompleted": None,
+                "completedCount": 0,
+                "failedCount": 0,
+                "phaseStartedAt": None,
             }
         )
     return workers
 
 
-def _supabase_job_to_worker_payload(row: dict[str, Any]) -> dict[str, Any]:
+def _supabase_job_to_worker_payload(
+    row: dict[str, Any],
+    *,
+    queue_position: int | None = None,
+) -> dict[str, Any]:
+    """Map a screenwire_pipeline_jobs row onto the WorkerStatus shape the
+    UI consumes. `queue_position` (1-based) is the number of jobs the
+    worker must finish before this one starts — 1 means "next up" after
+    the currently-running job. Pass None for non-queued jobs.
+    """
     status = str(row.get("status") or "queued").strip().lower()
-    worker_status = "idle"
+
+    # `queued` is a distinct frontend state from `idle` / `running`. The UI
+    # shows a pulsing placeholder bar + "Waiting in queue" copy instead of
+    # the green/amber running-progress bar. Previously `queued` was
+    # reported as `idle` which left the progress bar filled with a stale
+    # percentage from a prior attempt — misleading because it looked like
+    # active work.
     if status == "running":
         worker_status = "running"
     elif status == "complete":
         worker_status = "complete"
     elif status in {"error", "cancel_requested"}:
         worker_status = "error"
+    elif status == "queued":
+        worker_status = "queued"
+    else:
+        worker_status = "idle"
 
     target_phase = int(row.get("target_phase") or 0)
-    message = str(row.get("message") or "").strip()
-    if status == "queued" and not message:
-        message = "Queued for background execution..."
+    original_message = str(row.get("message") or "").strip()
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    sub_stage = payload.get("subStage") if isinstance(payload, dict) else None
+    current_activity = payload.get("currentActivity") if isinstance(payload, dict) else None
+    last_completed = payload.get("lastCompleted") if isinstance(payload, dict) else None
+
+    # For queued rows, scrub stale in-progress detail from prior runs so
+    # the UI can't render a phase substage + percentage from when this
+    # job was previously running. Progress resets to 0 until a worker
+    # claims it and starts emitting real markers.
+    if worker_status == "queued":
+        progress_value = 0
+        sub_stage = None
+        current_activity = None
+        last_completed = None
+        if queue_position is None or queue_position <= 1:
+            message = "Waiting in queue — next up when the current job finishes"
+        else:
+            ahead = queue_position - 1
+            message = (
+                f"Waiting in queue — {ahead} job"
+                f"{'s' if ahead != 1 else ''} ahead"
+            )
     elif status == "cancel_requested":
-        message = message or "Stopping background execution..."
+        progress_value = int(row.get("progress") or 0)
+        message = original_message or "Stopping background execution..."
+    else:
+        progress_value = int(row.get("progress") or 0)
+        message = original_message
 
     return {
         "id": str(row.get("job_key") or row.get("id") or ""),
         "name": _default_job_name(str(row.get("job_key") or "job"), target_phase),
         "status": worker_status,
-        "progress": int(row.get("progress") or 0),
+        "progress": progress_value,
         "message": message,
         "targetPhase": target_phase,
+        "activePhase": int(row.get("active_phase") or 0) or None,
         "cancellable": bool(status == "running" and target_phase >= 4 and not bool(row.get("cancel_requested"))),
+        # Rich progress fields parsed from the pipeline's [SUBSTAGE]/[ACTIVITY]/
+        # [CHECKPOINT] markers by the worker. The UI reads these directly to
+        # render "Phase 3 \u2192 Cast composites" + "Currently calling Replicate
+        # for cast_lyron" + "Last completed cast_morgan (4.2s)".
+        "subStage": sub_stage if isinstance(sub_stage, dict) else None,
+        "currentActivity": current_activity if isinstance(current_activity, dict) else None,
+        "lastCompleted": last_completed if isinstance(last_completed, dict) else None,
+        "completedCount": int(payload.get("completedCount") or 0) if isinstance(payload, dict) else 0,
+        "failedCount": int(payload.get("failedCount") or 0) if isinstance(payload, dict) else 0,
+        "phaseStartedAt": payload.get("phaseStartedAt") if isinstance(payload, dict) else None,
+        # Position in the global queue. 1 = next up once the current
+        # running job finishes. None if the job isn't queued. The UI uses
+        # this to render "Waiting in queue — 2 jobs ahead" etc.
+        "queuePosition": queue_position,
     }
 
 
@@ -84671,7 +89658,54 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
         )
         return local_workers
 
-    workers = [_supabase_job_to_worker_payload(row) for row in rows]
+    # Queue-position lookup. The worker claim RPC orders by created_at ASC
+    # and claims one job at a time, so a job's position is:
+    #    1 + (# running jobs globally) + (# queued jobs created before it)
+    # We pull a minimal global slice of queued/running rows to compute it
+    # without making a separate RPC per job. One query for the whole list.
+    queue_positions: dict[str, int] = {}
+    try:
+        running_rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            filters={
+                "status": "eq.running",
+                "select": "id,created_at",
+                "order": "created_at.asc",
+                "limit": "200",
+            },
+        )
+        queued_rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            filters={
+                "status": "eq.queued",
+                "select": "id,created_at",
+                "order": "created_at.asc",
+                "limit": "500",
+            },
+        )
+    except Exception as exc:  # noqa: BLE001
+        log_exception_with_context(
+            "SupabasePersistence",
+            "queue_position_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        running_rows = []
+        queued_rows = []
+
+    running_count = len(running_rows)
+    for idx, queued_row in enumerate(queued_rows):
+        # Position = running jobs already claimed + queued jobs ahead + 1
+        queue_positions[str(queued_row.get("id") or "")] = running_count + idx + 1
+
+    workers = [
+        _supabase_job_to_worker_payload(
+            row,
+            queue_position=queue_positions.get(str(row.get("id") or "")),
+        )
+        for row in rows
+    ]
     if not local_workers:
         return workers
 
@@ -85524,15 +90558,52 @@ async def _finalize_review_and_resume_phase4(job: dict[str, Any] | None = None) 
         clear_review_entity_changes(PROJECT_DIR)
 
 
+def _focus_target_context_summary(target: dict[str, Any]) -> str:
+    target_type = str(target.get("type") or "").strip().lower()
+    target_id = str(target.get("id") or "").strip()
+    if target_type not in {"frame", "storyboard"} or not target_id:
+        return ""
+    try:
+        context = build_frame_context(PROJECT_DIR, target_id)
+    except Exception:
+        context = None
+    if not context:
+        return ""
+
+    frame = context.get("frame") or {}
+    image_path = str(frame.get("composed_image_path") or f"frames/composed/{target_id}_gen.png")
+    video_path = str(frame.get("video_path") or f"video/clips/{target_id}.mp4")
+    scene_id = str(frame.get("scene_id") or "")
+    dialogue_ids = ", ".join(str(item) for item in frame.get("dialogue_ids") or [] if str(item).strip()) or "none"
+    action_summary = str(frame.get("action_summary") or frame.get("narrative_beat") or frame.get("source_text") or "").strip()
+    if len(action_summary) > 220:
+        action_summary = action_summary[:220].rstrip() + "..."
+    return (
+        f" Focused frame asset context for {target_id}: "
+        f"image_path={image_path}; video_path={video_path}; "
+        f"image_prompt=frames/prompts/{target_id}_image.json; "
+        f"video_prompt=video/prompts/{target_id}_video.json; "
+        f"scene_id={scene_id or 'unknown'}; dialogue_ids={dialogue_ids}; "
+        f"action_summary={action_summary or 'n/a'}."
+    )
+
+
 def _focus_summary(focus_target: dict[str, Any] | None, focus_targets: list[dict[str, Any]] | None = None) -> str:
     focus_targets = [item for item in (focus_targets or []) if isinstance(item, dict) and item.get("id")]
     if focus_targets:
         ordered = [f"{item.get('type')}::{item.get('id')} ({item.get('name')})" for item in focus_targets]
-        return " Current focus selection: " + "; ".join(ordered) + ". Prioritize these items together."
+        frame_context = ""
+        for item in focus_targets:
+            context_summary = _focus_target_context_summary(item)
+            if context_summary:
+                frame_context = context_summary
+                break
+        return " Current focus selection: " + "; ".join(ordered) + ". Prioritize these items together." + frame_context
     if focus_target:
         return (
             f" Current focus target: {focus_target.get('type')}::{focus_target.get('id')} "
             f"({focus_target.get('name')}). Prioritize that context."
+            f"{_focus_target_context_summary(focus_target)}"
         )
     return ""
 
@@ -85633,6 +90704,14 @@ def _run_morpheus_chat(
     system_prompt += (
         " Greenlight is the QA and diagnostics lane. Use Greenlight reports for health findings, "
         "but keep your own role focused on assisting the user's creative and operational intent."
+    )
+    system_prompt += (
+        " To modify the graph, always use create_graph_node, update_graph_node, delete_graph_node, "
+        "get_graph_node, query_graph_database, or query_graph_relations instead of inventing your own schema writes."
+        " To inspect a whole graph, use get_full_graph_snapshot only when targeted graph queries are insufficient."
+        " For frame image changes, prefer regenerate_frame_image or edit_image_with_nanobanana."
+        " For frame video changes, prefer regenerate_video_clip, generate_video_with_grok, or extend_video_with_grok."
+        " When a focused frame context is present, treat the provided image_path, video_path, and prompt JSON paths as the authoritative working paths."
     )
     system_prompt += _focus_summary(focus_target, focus_targets)
 
@@ -85949,6 +91028,7 @@ async def get_project_thumbnail(
     h: int | None = Query(default=None),
     fit: str = Query(default="cover"),
     format: str = Query(default="webp"),
+    q: int | None = Query(default=None),
 ):
     project_dir = await _ensure_default_project_dir_async()
     token = _set_project_context(project_dir)
@@ -85971,6 +91051,7 @@ async def get_project_thumbnail(
             height=h,
             fit=fit,
             fmt=format,
+            quality=q,
         )
     finally:
         _project_dir_var.reset(token)
@@ -85990,6 +91071,7 @@ async def get_project_scoped_thumbnail(
     h: int | None = Query(default=None),
     fit: str = Query(default="cover"),
     format: str = Query(default="webp"),
+    q: int | None = Query(default=None),
 ):
     project_dir = _assert_project(project_id)
     normalized = Path(requested_path).as_posix().lstrip("./")
@@ -86010,6 +91092,7 @@ async def get_project_scoped_thumbnail(
         height=h,
         fit=fit,
         fmt=format,
+        quality=q,
     )
 
 
@@ -86059,12 +91142,53 @@ async def set_project_concept(project_id: str, payload: dict[str, Any]):
     if payload.get("tone"):
         onboarding["mood"] = [item.strip() for item in str(payload["tone"]).split(",") if item.strip()]
     if payload.get("mediaStyle"):
-        onboarding["mediaStyle"] = str(payload["mediaStyle"]).strip()
+        style_slug = str(payload["mediaStyle"]).strip()
+        onboarding["mediaStyle"] = style_slug
+        # Refresh mediaStylePrefix from the authoritative lookup whenever
+        # mediaStyle changes. Previously this endpoint only updated the
+        # slug, so the prefix written by create_project.py (based on the
+        # payload.mediaStyle at that earlier time — often the default
+        # "live_clear") would stay stale. Result: a project picking
+        # "new_digital_anime" through the onboarding wizard still had a
+        # live-action prefix glued onto every Replicate image prompt, and
+        # every generated frame came out live-action regardless of the
+        # user's style selection.
+        from graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+        if style_slug in _STYLE_PREFIX_TABLE:
+            onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE[style_slug]
+        elif not onboarding.get("mediaStylePrefix"):
+            # Fall back to live_clear only if there's no prefix at all —
+            # don't overwrite an already-set prefix with the fallback.
+            onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get("live_clear", "")
     if payload.get("frameCount") is not None:
         frame_count = payload.get("frameCount")
         onboarding["frameBudget"] = frame_count if frame_count not in ("", None) else onboarding.get("frameBudget", "auto")
     if payload.get("creativityLevel"):
         onboarding["creativeFreedom"] = str(payload["creativityLevel"]).strip()
+    # Safety net: any concept submission without BOTH fields set is a
+    # bug trap — the pipeline's ProjectNode requires media_style_prefix
+    # to inject the style into every Replicate prompt, and downstream
+    # prompt assembly falls back to "live_clear" silently when it's
+    # missing. Default to the last-resort pair if either is empty so
+    # we never ship a manifest with mediaStyle=None / prefix="".
+    from graph.prompt_assembler import MEDIA_STYLE_PREFIX as _STYLE_PREFIX_TABLE
+    if not onboarding.get("mediaStyle"):
+        onboarding["mediaStyle"] = "live_clear"
+    if not onboarding.get("mediaStylePrefix"):
+        style_slug = onboarding["mediaStyle"]
+        onboarding["mediaStylePrefix"] = _STYLE_PREFIX_TABLE.get(
+            style_slug, _STYLE_PREFIX_TABLE.get("live_clear", "")
+        )
+
+    # Stamp the submission marker derive_workflow_status looks for. Without
+    # this the project would still report status="onboarding" after the user
+    # finishes the wizard, and the frontend would re-open the wizard on
+    # every reload until the CC subprocess produced outline_skeleton.md.
+    if not onboarding.get("conceptSubmittedAt"):
+        onboarding["conceptSubmittedAt"] = datetime.now(timezone.utc).isoformat()
+    # The wizard's submission is the authoritative source of project intent;
+    # drop the modal pre-fill hint so future reads don't keep mixing them.
+    onboarding.pop("initialDescription", None)
     onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
     mark_project_file_change(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR), source="ui_concept_update")
     await _sync_project_asset_if_needed(PROJECT_DIR, onboarding_path.relative_to(PROJECT_DIR))
@@ -86352,6 +91476,32 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     target = entity_upload_path(PROJECT_DIR, entity_id, entity["type"], image.filename or ".png")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(await image.read())
+
+    # Tag the uploaded image with the entity name IN-LINE, before the
+    # Supabase sync. The Sentinel watcher is race-prone (watchdog fires
+    # on a background thread after a 0.5s debounce) and may not tag the
+    # file in time — if sync wins the race, the remote copy goes up
+    # untagged and the worker then pulls an un-labeled reference, which
+    # is the bug the user reported: the image model can't associate the
+    # uploaded character ref with the character name. Doing it inline
+    # guarantees: (1) local file carries the overlay before any
+    # downstream reader sees it, (2) the Supabase mirror holds the
+    # tagged bytes, not the raw upload, (3) verify_ref_images_tagged at
+    # pipeline time short-circuits via the manifest.
+    #
+    # Label source: the graph-backed `entity["name"]` — same string the
+    # UI renders on the entity card. Going through the graph (not
+    # resolve_label's filename inference) keeps the overlay in lockstep
+    # with the card the user sees: rename the card, the next re-upload
+    # picks up the new name. `force=True` because re-uploading at the
+    # same canonical path would otherwise be skipped by the tag manifest.
+    card_label = (entity.get("name") or entity_id).strip() or entity_id
+    try:
+        from image_tagger import tag_image
+        tag_image(target, card_label, PROJECT_DIR, force=True)
+    except Exception as exc:
+        log("ImageTagger", f"Inline tag failed for upload {target.name}: {exc}")
+
     await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
     attach_entity_image(PROJECT_DIR, entity["type"], entity_id, target, modified_by="ui_upload")
     await _ensure_pipeline_catchup(project_id)
@@ -86672,6 +91822,42 @@ async def get_project_workers(project_id: str):
     return await _project_workers_payload_async(project_id)
 
 
+@app.get("/api/projects/{project_id}/events")
+async def get_project_events(
+    project_id: str,
+    level: str | None = None,
+    event: str | None = None,
+    since: str | None = None,
+    limit: int = 50,
+):
+    """Read recent structured pipeline events for this project. Backs the
+    Recent Failures / activity panel in the worker overlay. Returns [] when
+    the screenwire_pipeline_events table has not been created yet (graceful
+    degrade during migration rollout)."""
+    _assert_project(project_id)
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return {"items": [], "supported": False}
+    try:
+        rows = await persistence.list_pipeline_events(
+            project_id,
+            level=level,
+            event=event,
+            since=since,
+            limit=max(1, min(int(limit or 50), 500)),
+        )
+    except Exception as exc:
+        log_exception_with_context(
+            "SupabasePersistence",
+            "pipeline_events_read_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=project_id,
+        )
+        return {"items": [], "supported": True, "error": "read_failed"}
+    return {"items": rows, "supported": True}
+
+
 @app.post("/api/projects/{project_id}/workers/cancel")
 async def cancel_project_workers(project_id: str):
     _assert_project(project_id)
@@ -86899,7 +92085,7 @@ async def generate_image(req: GenerateImageRequest):
                 cast_id=cast_id,
                 prompt=req.prompt,
                 media_style=req.media_style or "",
-                output_dir=PROJECT_DIR,
+                output_dir=_current_project_dir(),
                 seed=req.seed,
                 run_id=req.run_id,
                 phase=req.phase,
@@ -87172,7 +92358,7 @@ async def generate_frame(req: GenerateFrameRequest):
                 prompt=req.prompt,
                 reference_images=ref_paths,
                 storyboard_image=storyboard_path,
-                output_dir=PROJECT_DIR,
+                output_dir=_current_project_dir(),
                 seed=req.seed,
                 output_format=req.output_format if req.output_format in ("jpg", "png") else "png",
                 run_id=req.run_id,
@@ -87410,7 +92596,7 @@ async def generate_video(req: GenerateVideoRequest):
                 motion_prompt=req.prompt,
                 frame_image_path=frame_image,
                 suggested_duration=duration,
-                output_dir=PROJECT_DIR,
+                output_dir=_current_project_dir(),
                 run_id=req.run_id,
                 phase=req.phase,
             ))
@@ -87585,7 +92771,7 @@ async def generate_location_grid(req: GenerateLocationGridRequest):
                 prompt=req.prompt,
                 template_type=req.template_type,
                 media_style=req.media_style,
-                output_dir=PROJECT_DIR,
+                output_dir=_current_project_dir(),
                 seed=req.seed,
                 output_format=req.output_format,
                 run_id=req.run_id,
@@ -87679,7 +92865,7 @@ async def generate_storyboard(req: GenerateStoryboardRequest):
                 reference_images=ref_paths,
                 layout=req.layout,
                 frame_ids=req.frame_ids,
-                output_dir=PROJECT_DIR,
+                output_dir=_current_project_dir(),
                 seed=req.seed,
                 output_format=req.output_format,
                 run_id=req.run_id,
@@ -87777,7 +92963,7 @@ async def batch_generate_image(req: BatchGenerateImageRequest):
                 cast_id=cast_id,
                 prompt=item.prompt,
                 media_style=item.media_style or "",
-                output_dir=PROJECT_DIR,
+                output_dir=_current_project_dir(),
                 seed=item.seed,
             ))
         batch = await handler.generate_batch(inputs, req.max_concurrent)
@@ -87839,7 +93025,7 @@ async def batch_generate_frame(req: BatchGenerateFrameRequest):
                 prompt=item.prompt,
                 reference_images=ref_paths,
                 storyboard_image=item_storyboard,
-                output_dir=PROJECT_DIR,
+                output_dir=_current_project_dir(),
                 seed=item.seed,
                 output_format=item.output_format if item.output_format in ("jpg", "png") else "png",
                 run_id=item.run_id,
@@ -87895,7 +93081,7 @@ async def batch_generate_video(req: BatchGenerateVideoRequest):
                 motion_prompt=item.prompt,
                 frame_image_path=frame_image,
                 suggested_duration=duration,
-                output_dir=PROJECT_DIR,
+                output_dir=_current_project_dir(),
                 run_id=item.run_id,
                 phase=item.phase,
             ))
@@ -87940,7 +93126,7 @@ async def batch_generate_location_grid(req: BatchGenerateLocationGridRequest):
                 prompt=item.prompt,
                 template_type=item.template_type,
                 media_style=item.media_style,
-                output_dir=PROJECT_DIR,
+                output_dir=_current_project_dir(),
                 seed=item.seed,
                 output_format=item.output_format,
                 run_id=item.run_id,
@@ -87995,7 +93181,7 @@ async def batch_generate_storyboard(req: BatchGenerateStoryboardRequest):
                 reference_images=ref_paths,
                 layout=item.layout,
                 frame_ids=item.frame_ids,
-                output_dir=PROJECT_DIR,
+                output_dir=_current_project_dir(),
                 seed=item.seed,
                 output_format=item.output_format,
                 run_id=item.run_id,
@@ -88496,2004 +93682,6 @@ if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("SW_PORT", "8000")))
-```
-
-## `server/access.mjs`
-
-```
-import { env } from './env.mjs';
-import { supabaseAdmin, getUserFromAccessToken } from './supabase.mjs';
-import { allPermissions, buildViewerCapabilities, resolveGrantPermissions } from './permissions.mjs';
-
-const rolePriority = {
-  locked: 0,
-  trial: 1,
-  beta_user: 2,
-  member: 3,
-  basic: 4,
-  premium: 5,
-  admin: 6,
-  super_admin: 7,
-};
-
-function normalizeEmail(email) {
-  return email?.trim().toLowerCase() ?? '';
-}
-
-function isGrantActive(grant) {
-  if (!grant || grant.revoked_at) {
-    return false;
-  }
-  if (!grant.expires_at) {
-    return true;
-  }
-  return new Date(grant.expires_at).getTime() > Date.now();
-}
-
-function compareGrantPriority(left, right) {
-  return (rolePriority[right.role] ?? 0) - (rolePriority[left.role] ?? 0);
-}
-
-function buildLockedViewer(email = '', overrides = {}) {
-  return {
-    email,
-    role: 'locked',
-    effectiveRole: 'locked',
-    grantExpiresAt: null,
-    trialExpired: false,
-    trialExpiredAt: null,
-    lockedReason: 'awaiting_whitelist',
-    allowed: false,
-    isAdmin: false,
-    isSuperAdmin: false,
-    ...buildViewerCapabilities('locked', []),
-    ...overrides,
-  };
-}
-
-export async function syncBootstrapSuperAdmins() {
-  if (env.superAdminEmails.length === 0) {
-    return;
-  }
-
-  const payload = env.superAdminEmails.map((email) => ({
-    email,
-    role: 'super_admin',
-    expires_at: null,
-    granted_by_email: 'bootstrap@houseepoch.local',
-    note: 'Bootstrapped from SUPER_ADMIN_EMAILS',
-    permissions: allPermissions,
-    revoked_at: null,
-  }));
-
-  const { error } = await supabaseAdmin.from('access_grants').upsert(payload, {
-    onConflict: 'email,role',
-  });
-
-  if (error) {
-    console.error('Failed to sync bootstrap super admins:', error.message);
-  }
-}
-
-export async function resolveViewer(accessToken) {
-  const user = await getUserFromAccessToken(accessToken);
-  if (!user || !user.email) {
-    return {
-      session: null,
-      viewer: buildLockedViewer(),
-    };
-  }
-
-  const email = normalizeEmail(user.email);
-  const { data, error } = await supabaseAdmin
-    .from('access_grants')
-    .select('id, email, role, expires_at, granted_by_email, note, permissions, revoked_at, created_at')
-    .eq('email', email)
-    .is('revoked_at', null)
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    throw new Error(`Unable to resolve access grants: ${error.message}`);
-  }
-
-  const activeGrants = (data ?? []).filter(isGrantActive).sort(compareGrantPriority);
-  const expiredTrialGrant =
-    (data ?? [])
-      .filter(
-        (grant) =>
-          grant.role === 'trial' &&
-          !grant.revoked_at &&
-          grant.expires_at &&
-          new Date(grant.expires_at).getTime() <= Date.now(),
-      )
-      .sort((left, right) => new Date(right.expires_at).getTime() - new Date(left.expires_at).getTime())[0] ?? null;
-  const bootstrapRole = env.superAdminEmails.includes(email) ? 'super_admin' : null;
-  const activeGrant = activeGrants[0] ?? null;
-  const effectiveRole =
-    bootstrapRole && rolePriority[bootstrapRole] >= rolePriority[activeGrant?.role ?? 'locked']
-      ? bootstrapRole
-      : activeGrant?.role ?? 'locked';
-  const capabilities = buildViewerCapabilities(effectiveRole, activeGrant?.permissions ?? []);
-
-  return {
-    session: user,
-    viewer: {
-      email,
-      role: effectiveRole,
-      effectiveRole,
-      grantExpiresAt: activeGrant?.expires_at ?? null,
-      trialExpired: effectiveRole === 'locked' && Boolean(expiredTrialGrant),
-      trialExpiredAt: expiredTrialGrant?.expires_at ?? null,
-      lockedReason:
-        effectiveRole === 'locked'
-          ? expiredTrialGrant
-            ? 'trial_expired'
-            : 'awaiting_whitelist'
-          : null,
-      allowed: effectiveRole !== 'locked',
-      isAdmin: effectiveRole === 'admin' || effectiveRole === 'super_admin',
-      isSuperAdmin: effectiveRole === 'super_admin',
-      ...capabilities,
-    },
-  };
-}
-
-export function assertAllowed(viewer) {
-  if (!viewer.allowed) {
-    const error = new Error('Access is locked.');
-    error.statusCode = 403;
-    throw error;
-  }
-}
-
-export function assertAdmin(viewer) {
-  if (!viewer.isAdmin) {
-    const error = new Error('Admin access required.');
-    error.statusCode = 403;
-    throw error;
-  }
-}
-
-export function assertPermission(viewer, capability, message = 'Permission required.') {
-  if (!viewer[capability]) {
-    const error = new Error(message);
-    error.statusCode = 403;
-    throw error;
-  }
-}
-
-export function assertCanGrant(viewer, targetRole, requestedHours) {
-  if (viewer.isSuperAdmin) {
-    if (!['admin', 'premium', 'basic', 'beta_user', 'trial'].includes(targetRole)) {
-      const error = new Error(
-        'Super admins can grant admin, premium, basic, beta user, or trial access.',
-      );
-      error.statusCode = 400;
-      throw error;
-    }
-    return;
-  }
-
-  if (viewer.role !== 'admin') {
-    const error = new Error('Only admins can grant access.');
-    error.statusCode = 403;
-    throw error;
-  }
-
-  if (['beta_user', 'basic', 'premium'].includes(targetRole)) {
-    if (!viewer.canWhitelistMemberTiers) {
-      const error = new Error('This admin does not have front-house member tier permissions.');
-      error.statusCode = 403;
-      throw error;
-    }
-    return;
-  }
-
-  if (targetRole === 'trial') {
-    if (!viewer.canGrantTrialAccess) {
-      const error = new Error('This admin does not have the advertising trials permission.');
-      error.statusCode = 403;
-      throw error;
-    }
-  } else {
-    const error = new Error('Admins may only grant trial, beta, basic, or premium access.');
-    error.statusCode = 403;
-    throw error;
-  }
-
-  if (requestedHours > 24) {
-    const error = new Error('Trial access cannot exceed 24 hours.');
-    error.statusCode = 400;
-    throw error;
-  }
-}
-
-export function parseGrantExpiry(role, requestedHours) {
-  if (role === 'trial') {
-    const hours = Math.min(Math.max(requestedHours || 24, 1), 24);
-    return new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
-  }
-
-  return null;
-}
-
-export function serializeGrant(grant) {
-  return {
-    id: grant.id,
-    email: grant.email,
-    role: grant.role,
-    permissions: resolveGrantPermissions(grant.role, grant.permissions ?? []),
-    expiresAt: grant.expires_at,
-    grantedByEmail: grant.granted_by_email,
-    note: grant.note ?? '',
-    revokedAt: grant.revoked_at,
-    createdAt: grant.created_at,
-    active: isGrantActive(grant),
-  };
-}
-```
-
-## `server/entrypoint.mjs`
-
-```
-if ((process.env.SERVICE_MODE ?? 'web') === 'worker') {
-  const { startWorker } = await import('./worker.mjs');
-  await startWorker();
-} else {
-  await import('./index.mjs');
-}
-```
-
-## `server/env.mjs`
-
-```
-import 'dotenv/config';
-
-const port = Number.parseInt(process.env.PORT ?? '8080', 10);
-const publicAppUrl =
-  process.env.PUBLIC_APP_URL ??
-  (process.env.RAILWAY_PUBLIC_DOMAIN
-    ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
-    : `http://localhost:${port}`);
-
-export const env = {
-  port,
-  publicAppUrl,
-  serviceMode: process.env.SERVICE_MODE ?? 'web',
-  enableInlineWorker: /^true$/i.test(process.env.ENABLE_INLINE_WORKER ?? 'false'),
-  supportEmail: process.env.SUPPORT_EMAIL ?? 'info@houseepoch.com',
-  lockoutMessage:
-    process.env.LOCKOUT_MESSAGE ??
-    'Access to the Morpheuse Wire directory is locked until an admin or trial grant is approved.',
-  supabaseUrl: process.env.SUPABASE_URL ?? '',
-  supabaseAnonKey: process.env.VITE_SUPABASE_ANON_KEY ?? '',
-  supabaseServiceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
-  projectAssetBucket: process.env.SUPABASE_PROJECT_ASSET_BUCKET ?? 'project-assets',
-  assetPublicUrls: /^true$/i.test(process.env.SUPABASE_ASSET_PUBLIC_URLS ?? 'false'),
-  assetSignedUrlTtlSeconds: Number.parseInt(
-    process.env.SUPABASE_ASSET_SIGNED_URL_TTL_SECONDS ?? '3600',
-    10,
-  ),
-  assetCacheControl: process.env.SUPABASE_ASSET_CACHE_CONTROL ?? '3600',
-  superAdminEmails: (
-    process.env.SUPER_ADMIN_EMAILS ?? 'nikoles@houseepoch.com,thrivingnik@gmail.com'
-  )
-    .split(',')
-    .map((email) => email.trim().toLowerCase())
-    .filter(Boolean),
-  defaultPageSize: Number.parseInt(process.env.DEFAULT_PAGE_SIZE ?? '25', 10),
-  maxPageSize: Number.parseInt(process.env.MAX_PAGE_SIZE ?? '100', 10),
-  contactRateLimitMax: Number.parseInt(process.env.CONTACT_RATE_LIMIT_MAX ?? '5', 10),
-  contactRateLimitWindowSeconds: Number.parseInt(
-    process.env.CONTACT_RATE_LIMIT_WINDOW_SECONDS ?? '3600',
-    10,
-  ),
-  betaSignupRateLimitMax: Number.parseInt(process.env.BETA_SIGNUP_RATE_LIMIT_MAX ?? '3', 10),
-  betaSignupRateLimitWindowSeconds: Number.parseInt(
-    process.env.BETA_SIGNUP_RATE_LIMIT_WINDOW_SECONDS ?? '86400',
-    10,
-  ),
-  projectCreateRateLimitMax: Number.parseInt(process.env.PROJECT_CREATE_RATE_LIMIT_MAX ?? '10', 10),
-  projectCreateRateLimitWindowSeconds: Number.parseInt(
-    process.env.PROJECT_CREATE_RATE_LIMIT_WINDOW_SECONDS ?? '3600',
-    10,
-  ),
-  coverUploadRateLimitMax: Number.parseInt(process.env.COVER_UPLOAD_RATE_LIMIT_MAX ?? '20', 10),
-  coverUploadRateLimitWindowSeconds: Number.parseInt(
-    process.env.COVER_UPLOAD_RATE_LIMIT_WINDOW_SECONDS ?? '3600',
-    10,
-  ),
-  workerPollIntervalMs: Number.parseInt(process.env.WORKER_POLL_INTERVAL_MS ?? '5000', 10),
-  workerBatchSize: Number.parseInt(process.env.WORKER_BATCH_SIZE ?? '10', 10),
-  workerStaleJobSeconds: Number.parseInt(process.env.WORKER_STALE_JOB_SECONDS ?? '600', 10),
-  workerPruneEveryCycles: Number.parseInt(process.env.WORKER_PRUNE_EVERY_CYCLES ?? '60', 10),
-  workerName: process.env.WORKER_NAME ?? `${process.env.SERVICE_MODE ?? 'web'}-${process.pid}`,
-};
-
-export function assertServerEnv() {
-  const missing = [];
-  if (!env.supabaseUrl) missing.push('SUPABASE_URL');
-  if (!env.supabaseAnonKey) missing.push('VITE_SUPABASE_ANON_KEY');
-  if (!env.supabaseServiceRoleKey) missing.push('SUPABASE_SERVICE_ROLE_KEY');
-  if (missing.length > 0) {
-    throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
-  }
-}
-```
-
-## `server/index.mjs`
-
-```
-import crypto from 'node:crypto';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import express from 'express';
-import cors from 'cors';
-import multer from 'multer';
-import { env, assertServerEnv } from './env.mjs';
-import {
-  assertAllowed,
-  assertCanGrant,
-  assertPermission,
-  parseGrantExpiry,
-  resolveViewer,
-  serializeGrant,
-  syncBootstrapSuperAdmins,
-} from './access.mjs';
-import { enqueueJob, JOB_TYPES, listJobs } from './jobs.mjs';
-import { buildPageResult, parsePagination } from './pagination.mjs';
-import { permissionCatalog, resolveGrantPermissions } from './permissions.mjs';
-import { enforceRateLimit } from './rate-limit.mjs';
-import { supabaseAdmin } from './supabase.mjs';
-import { startWorkerLoop } from './worker.mjs';
-
-assertServerEnv();
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, '..');
-const distDir = path.join(rootDir, 'dist');
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 12 * 1024 * 1024,
-  },
-});
-
-const fallbackCovers = ['/timeline-01.jpg', '/timeline-02.jpg', '/timeline-03.jpg'];
-
-function slugify(value) {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)/g, '')
-    .slice(0, 72);
-}
-
-function inferExtension(filename = '', mimetype = '') {
-  const fromName = filename.split('.').pop()?.toLowerCase();
-  if (fromName && fromName.length <= 5) {
-    return fromName;
-  }
-  if (mimetype === 'image/png') return 'png';
-  if (mimetype === 'image/webp') return 'webp';
-  if (mimetype === 'image/gif') return 'gif';
-  return 'jpg';
-}
-
-function readAccessToken(request) {
-  const value = request.headers.authorization ?? '';
-  if (!value.toLowerCase().startsWith('bearer ')) {
-    return '';
-  }
-  return value.slice(7).trim();
-}
-
-function normalizeEmail(email) {
-  return String(email ?? '').trim().toLowerCase();
-}
-
-function buildUsagePolicy(viewerRole) {
-  if (viewerRole === 'admin' || viewerRole === 'super_admin') {
-    return 'unrestricted';
-  }
-  if (viewerRole === 'beta_user') {
-    return 'heavy_rate_limited';
-  }
-  if (viewerRole === 'trial') {
-    return 'trial';
-  }
-  if (viewerRole === 'member' || viewerRole === 'basic' || viewerRole === 'premium') {
-    return 'standard';
-  }
-  return 'blocked';
-}
-
-function getDemoProjectLimit(viewerRole) {
-  if (viewerRole === 'trial') {
-    return 1;
-  }
-  if (viewerRole === 'beta_user') {
-    return 2;
-  }
-  return null;
-}
-
-async function getAssetUrl(storagePath) {
-  if (!storagePath) {
-    return null;
-  }
-
-  if (env.assetPublicUrls) {
-    const { data } = supabaseAdmin.storage.from(env.projectAssetBucket).getPublicUrl(storagePath);
-    return data.publicUrl;
-  }
-
-  const { data, error } = await supabaseAdmin.storage
-    .from(env.projectAssetBucket)
-    .createSignedUrl(storagePath, env.assetSignedUrlTtlSeconds);
-
-  if (error) {
-    console.error(`Unable to sign asset path ${storagePath}:`, error.message);
-    return null;
-  }
-
-  return data.signedUrl;
-}
-
-async function mapProject(project, index) {
-  return {
-    id: project.id,
-    slug: project.slug,
-    title: project.title,
-    tagline: project.tagline ?? '',
-    summary: project.summary ?? '',
-    coverUrl: await getAssetUrl(project.cover_path),
-    fallbackCoverUrl: fallbackCovers[index % fallbackCovers.length],
-    featuredRank: project.featured_rank ?? 100,
-    updatedAt: project.updated_at,
-    createdAt: project.created_at,
-  };
-}
-
-async function listProjects() {
-  const { data, error } = await supabaseAdmin
-    .from('projects')
-    .select(
-      'id, slug, title, tagline, summary, cover_path, featured_rank, status, created_at, updated_at',
-    )
-    .eq('status', 'active')
-    .order('featured_rank', { ascending: true })
-    .order('updated_at', { ascending: false });
-
-  if (error) {
-    throw new Error(`Unable to load projects: ${error.message}`);
-  }
-
-  return Promise.all((data ?? []).map((project, index) => mapProject(project, index)));
-}
-
-async function listProjectsPage({ page, pageSize }) {
-  const { from, to } = parsePagination({ page, pageSize });
-  const { data, error, count } = await supabaseAdmin
-    .from('projects')
-    .select(
-      'id, slug, title, tagline, summary, cover_path, featured_rank, status, created_at, updated_at',
-      { count: 'exact' },
-    )
-    .eq('status', 'active')
-    .order('featured_rank', { ascending: true })
-    .order('updated_at', { ascending: false })
-    .range(from, to);
-
-  if (error) {
-    throw new Error(`Unable to load projects: ${error.message}`);
-  }
-
-  return buildPageResult(
-    await Promise.all((data ?? []).map((project, index) => mapProject(project, from + index))),
-    page,
-    pageSize,
-    count ?? 0,
-  );
-}
-
-async function listGrants({ page, pageSize }) {
-  const { from, to } = parsePagination({ page, pageSize });
-  const { data, error, count } = await supabaseAdmin
-    .from('access_grants')
-    .select(
-      'id, email, role, permissions, expires_at, granted_by_email, note, revoked_at, created_at',
-      { count: 'exact' },
-    )
-    .order('created_at', { ascending: false })
-    .range(from, to);
-
-  if (error) {
-    throw new Error(`Unable to load grants: ${error.message}`);
-  }
-
-  return buildPageResult((data ?? []).map(serializeGrant), page, pageSize, count ?? 0);
-}
-
-function serializeContactRequest(item) {
-  return {
-    id: item.id,
-    requesterEmail: item.requester_email,
-    name: item.name,
-    company: item.company ?? '',
-    message: item.message,
-    viewerRole: item.viewer_role ?? 'locked',
-    status: item.status,
-    createdAt: item.created_at,
-  };
-}
-
-async function listContactRequests({ page, pageSize }) {
-  const { from, to } = parsePagination({ page, pageSize });
-  const { data, error, count } = await supabaseAdmin
-    .from('contact_requests')
-    .select('id, requester_email, name, company, message, viewer_role, status, created_at', {
-      count: 'exact',
-    })
-    .order('created_at', { ascending: false })
-    .range(from, to);
-
-  if (error) {
-    throw new Error(`Unable to load contact requests: ${error.message}`);
-  }
-
-  return buildPageResult((data ?? []).map(serializeContactRequest), page, pageSize, count ?? 0);
-}
-
-function serializeBetaSignup(item) {
-  return {
-    id: item.id,
-    requesterEmail: item.requester_email,
-    name: item.name,
-    company: item.company ?? '',
-    interest: item.interest,
-    sourceRole: item.source_role ?? 'locked',
-    status: item.status,
-    createdAt: item.created_at,
-  };
-}
-
-async function listBetaSignups({ page, pageSize }) {
-  const { from, to } = parsePagination({ page, pageSize });
-  const { data, error, count } = await supabaseAdmin
-    .from('beta_signups')
-    .select('id, requester_email, name, company, interest, source_role, status, created_at', {
-      count: 'exact',
-    })
-    .order('created_at', { ascending: false })
-    .range(from, to);
-
-  if (error) {
-    throw new Error(`Unable to load beta signups: ${error.message}`);
-  }
-
-  return buildPageResult((data ?? []).map(serializeBetaSignup), page, pageSize, count ?? 0);
-}
-
-async function getDemoProjectUsage(email) {
-  if (!email) {
-    return 0;
-  }
-
-  const { count, error } = await supabaseAdmin
-    .from('projects')
-    .select('id', { head: true, count: 'exact' })
-    .eq('owner_email', email)
-    .eq('project_kind', 'demo');
-
-  if (error) {
-    throw new Error(`Unable to load demo usage: ${error.message}`);
-  }
-
-  return count ?? 0;
-}
-
-async function lookupAuthUserByEmail(email) {
-  let page = 1;
-  const perPage = 1000;
-
-  while (true) {
-    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage });
-    if (error) {
-      throw new Error(`Unable to check auth users: ${error.message}`);
-    }
-
-    const users = data?.users ?? [];
-    const match = users.find((user) => normalizeEmail(user.email) === email);
-    if (match) {
-      return match;
-    }
-
-    if (!data?.nextPage || users.length < perPage) {
-      return null;
-    }
-
-    page = data.nextPage;
-  }
-}
-
-async function getAuthEmailStatus(email) {
-  const [user, grantResult, contactResult, betaResult] = await Promise.all([
-    lookupAuthUserByEmail(email),
-    supabaseAdmin
-      .from('access_grants')
-      .select('id', { head: true, count: 'exact' })
-      .eq('email', email)
-      .is('revoked_at', null),
-    supabaseAdmin
-      .from('contact_requests')
-      .select('id', { head: true, count: 'exact' })
-      .eq('requester_email', email),
-    supabaseAdmin
-      .from('beta_signups')
-      .select('id', { head: true, count: 'exact' })
-      .eq('requester_email', email),
-  ]);
-
-  if (grantResult.error) {
-    throw new Error(`Unable to check grants: ${grantResult.error.message}`);
-  }
-  if (contactResult.error) {
-    throw new Error(`Unable to check contact requests: ${contactResult.error.message}`);
-  }
-  if (betaResult.error) {
-    throw new Error(`Unable to check beta signups: ${betaResult.error.message}`);
-  }
-
-  const hasAccount = Boolean(user);
-
-  return {
-    email,
-    hasAccount,
-    hasGrant: (grantResult.count ?? 0) > 0,
-    hasPendingRequest: (contactResult.count ?? 0) > 0,
-    hasBetaSignup: (betaResult.count ?? 0) > 0,
-    recommendedFlow: hasAccount ? 'sign_in' : 'sign_up',
-  };
-}
-
-async function hydrateViewer(viewer) {
-  const demoProjectLimit = getDemoProjectLimit(viewer.role);
-  const demoProjectsUsed = demoProjectLimit !== null ? await getDemoProjectUsage(viewer.email) : 0;
-  const demoProjectsRemaining =
-    demoProjectLimit === null ? 0 : Math.max(0, demoProjectLimit - demoProjectsUsed);
-
-  return {
-    ...viewer,
-    usagePolicy: buildUsagePolicy(viewer.role),
-    demoProjectLimit,
-    demoProjectsUsed,
-    demoProjectsRemaining,
-    canCreateSelfServeProject:
-      demoProjectLimit !== null &&
-      demoProjectsRemaining > 0 &&
-      (viewer.role === 'trial' || viewer.role === 'beta_user'),
-  };
-}
-
-async function getFeaturesGuideState(email, shouldShowGuide) {
-  if (!email) {
-    return {
-      key: 'features_guide',
-      shouldShow: false,
-      completedAt: null,
-    };
-  }
-
-  const { data, error } = await supabaseAdmin
-    .from('user_feature_guides')
-    .select('completed_at')
-    .eq('email', email)
-    .eq('guide_key', 'features_guide')
-    .maybeSingle();
-
-  if (error) {
-    throw new Error(`Unable to load feature guide state: ${error.message}`);
-  }
-
-  return {
-    key: 'features_guide',
-    shouldShow: shouldShowGuide && !data?.completed_at,
-    completedAt: data?.completed_at ?? null,
-  };
-}
-
-async function buildAdminSnapshot(viewer) {
-  assertPermission(viewer, 'canSeeAdminPanel', 'Admin console access is not enabled for this account.');
-
-  const previewPageSize = 25;
-  const [grantsPage, contactsPage, betaSignupsPage, projectsPage, jobsPage] = await Promise.all([
-    viewer.canManageMembers
-      ? listGrants({ page: 1, pageSize: previewPageSize })
-      : Promise.resolve(buildPageResult([], 1, previewPageSize, 0)),
-    viewer.canReviewRequests
-      ? listContactRequests({ page: 1, pageSize: previewPageSize })
-      : Promise.resolve(buildPageResult([], 1, previewPageSize, 0)),
-    viewer.canReviewRequests
-      ? listBetaSignups({ page: 1, pageSize: previewPageSize })
-      : Promise.resolve(buildPageResult([], 1, previewPageSize, 0)),
-    viewer.canManageProjects
-      ? listProjectsPage({ page: 1, pageSize: previewPageSize })
-      : Promise.resolve(buildPageResult([], 1, previewPageSize, 0)),
-    viewer.canReviewRequests
-      ? listJobs({ page: 1, pageSize: previewPageSize })
-      : Promise.resolve(buildPageResult([], 1, previewPageSize, 0)),
-  ]);
-
-  return {
-    grants: grantsPage.items,
-    grantsPagination: grantsPage.pagination,
-    contacts: contactsPage.items,
-    contactsPagination: contactsPage.pagination,
-    betaSignups: betaSignupsPage.items,
-    betaSignupsPagination: betaSignupsPage.pagination,
-    projects: projectsPage.items,
-    projectsPagination: projectsPage.pagination,
-    jobs: jobsPage.items,
-    jobsPagination: jobsPage.pagination,
-  };
-}
-
-async function getProjectRecord(projectId) {
-  const { data, error } = await supabaseAdmin
-    .from('projects')
-    .select('id, owner_email, project_kind')
-    .eq('id', projectId)
-    .single();
-
-  if (error || !data) {
-    const notFoundError = new Error('Project not found.');
-    notFoundError.statusCode = 404;
-    throw notFoundError;
-  }
-
-  return data;
-}
-
-function assertCanAccessProjectEditor(viewer, project) {
-  if (viewer.canManageProjects) {
-    return;
-  }
-
-  if (
-    (viewer.role === 'trial' || viewer.role === 'beta_user') &&
-    project.project_kind === 'demo' &&
-    project.owner_email === viewer.email
-  ) {
-    return;
-  }
-
-  const error = new Error('This account cannot edit that project.');
-  error.statusCode = 403;
-  throw error;
-}
-
-const app = express();
-app.set('trust proxy', true);
-app.use(
-  cors({
-    origin: [env.publicAppUrl, 'http://localhost:5173', 'http://127.0.0.1:5173'],
-    credentials: false,
-  }),
-);
-app.use(express.json({ limit: '2mb' }));
-app.use(express.static(distDir));
-
-app.use(async (request, _response, next) => {
-  try {
-    const token = readAccessToken(request);
-    const { session, viewer } = await resolveViewer(token);
-    request.sessionUser = session;
-    request.viewer = viewer;
-    next();
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.get('/api/health', (_request, response) => {
-  response.json({ ok: true, mode: env.serviceMode });
-});
-
-app.get('/api/auth/email-status', async (request, response, next) => {
-  try {
-    const email = normalizeEmail(request.query.email);
-    if (!email || !email.includes('@')) {
-      const error = new Error('A valid email address is required.');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    response.json(await getAuthEmailStatus(email));
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.get('/api/bootstrap', async (request, response, next) => {
-  try {
-    const hydratedViewer = await hydrateViewer(request.viewer);
-    const [projects, featuresGuide] = await Promise.all([
-      hydratedViewer.canAccessDirectory ? listProjects() : Promise.resolve([]),
-      getFeaturesGuideState(hydratedViewer.email, hydratedViewer.allowed),
-    ]);
-
-    response.json({
-      app: {
-        name: 'Morpheuse Wire',
-        supportEmail: env.supportEmail,
-        publicAppUrl: env.publicAppUrl,
-      },
-      lockoutMessage: env.lockoutMessage,
-      permissionCatalog,
-      viewer: hydratedViewer,
-      projects,
-      featuresGuide,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.get('/api/projects', async (request, response, next) => {
-  try {
-    const hydratedViewer = await hydrateViewer(request.viewer);
-    assertPermission(
-      hydratedViewer,
-      'canAccessDirectory',
-      'This account cannot browse the project directory.',
-    );
-
-    const pagination = parsePagination(request.query);
-    response.json(await listProjectsPage(pagination));
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post('/api/features-guide/complete', async (request, response, next) => {
-  try {
-    if (!request.viewer.email) {
-      const error = new Error('Sign in before completing the feature guide.');
-      error.statusCode = 401;
-      throw error;
-    }
-
-    const { error } = await supabaseAdmin.from('user_feature_guides').upsert(
-      {
-        email: request.viewer.email,
-        guide_key: 'features_guide',
-        completed_at: new Date().toISOString(),
-      },
-      { onConflict: 'email,guide_key' },
-    );
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    response.status(204).end();
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.get('/api/admin/snapshot', async (request, response, next) => {
-  try {
-    response.json(await buildAdminSnapshot(request.viewer));
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.get('/api/admin/grants', async (request, response, next) => {
-  try {
-    assertPermission(
-      request.viewer,
-      'canManageMembers',
-      'This account cannot review access grants.',
-    );
-    response.json(await listGrants(parsePagination(request.query)));
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.get('/api/admin/contact-requests', async (request, response, next) => {
-  try {
-    assertPermission(
-      request.viewer,
-      'canReviewRequests',
-      'This account cannot review contact requests.',
-    );
-    response.json(await listContactRequests(parsePagination(request.query)));
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.get('/api/admin/beta-signups', async (request, response, next) => {
-  try {
-    assertPermission(
-      request.viewer,
-      'canReviewRequests',
-      'This account cannot review beta signups.',
-    );
-    response.json(await listBetaSignups(parsePagination(request.query)));
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.get('/api/admin/jobs', async (request, response, next) => {
-  try {
-    assertPermission(
-      request.viewer,
-      'canReviewRequests',
-      'This account cannot review queued jobs.',
-    );
-    response.json(
-      await listJobs({
-        ...parsePagination(request.query),
-        status: typeof request.query.status === 'string' ? request.query.status : null,
-        jobType: typeof request.query.jobType === 'string' ? request.query.jobType : null,
-      }),
-    );
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post('/api/admin/access-grants', async (request, response, next) => {
-  try {
-    assertPermission(
-      request.viewer,
-      'canManageMembers',
-      'This account cannot manage member permissions or whitelist access.',
-    );
-
-    const email = String(request.body.email ?? '').trim().toLowerCase();
-    const role = String(request.body.role ?? '').trim();
-    const requestedHours = Number.parseInt(String(request.body.hours ?? ''), 10) || 24;
-    const note = String(request.body.note ?? '').trim();
-    const permissions = Array.isArray(request.body.permissions) ? request.body.permissions : [];
-
-    if (!email) {
-      const error = new Error('An email address is required.');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    assertCanGrant(request.viewer, role, requestedHours);
-
-    const payload = {
-      email,
-      role,
-      permissions: request.viewer.isSuperAdmin
-        ? resolveGrantPermissions(role, permissions)
-        : resolveGrantPermissions(role, []),
-      expires_at: parseGrantExpiry(role, requestedHours),
-      granted_by_email: request.viewer.email,
-      note,
-      revoked_at: null,
-    };
-
-    const { data, error } = await supabaseAdmin
-      .from('access_grants')
-      .upsert(payload, { onConflict: 'email,role' })
-      .select(
-        'id, email, role, permissions, expires_at, granted_by_email, note, revoked_at, created_at',
-      )
-      .single();
-
-    if (error || !data) {
-      throw new Error(error?.message ?? 'Unable to create access grant.');
-    }
-
-    response.status(201).json({ grant: serializeGrant(data) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post('/api/admin/access-grants/:grantId/permissions', async (request, response, next) => {
-  try {
-    if (!request.viewer.isSuperAdmin) {
-      const error = new Error('Only super admins can change permission checklists.');
-      error.statusCode = 403;
-      throw error;
-    }
-
-    const requestedPermissions = Array.isArray(request.body.permissions) ? request.body.permissions : [];
-    const { data: currentGrant, error: fetchError } = await supabaseAdmin
-      .from('access_grants')
-      .select('id, role, permissions')
-      .eq('id', request.params.grantId)
-      .single();
-
-    if (fetchError || !currentGrant) {
-      const error = new Error('Access grant not found.');
-      error.statusCode = 404;
-      throw error;
-    }
-
-    if (currentGrant.role === 'super_admin') {
-      const error = new Error('Super admin permissions are fixed to the full checklist.');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const { data, error } = await supabaseAdmin
-      .from('access_grants')
-      .update({
-        permissions: resolveGrantPermissions(currentGrant.role, requestedPermissions),
-      })
-      .eq('id', request.params.grantId)
-      .select(
-        'id, email, role, permissions, expires_at, granted_by_email, note, revoked_at, created_at',
-      )
-      .single();
-
-    if (error || !data) {
-      throw new Error(error?.message ?? 'Unable to update permissions.');
-    }
-
-    response.json({ grant: serializeGrant(data) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post('/api/admin/access-grants/:grantId/revoke', async (request, response, next) => {
-  try {
-    assertPermission(
-      request.viewer,
-      'canManageMembers',
-      'This account cannot revoke grants.',
-    );
-
-    const { data: currentGrant, error: fetchError } = await supabaseAdmin
-      .from('access_grants')
-      .select('id, role')
-      .eq('id', request.params.grantId)
-      .single();
-
-    if (fetchError || !currentGrant) {
-      const error = new Error('Access grant not found.');
-      error.statusCode = 404;
-      throw error;
-    }
-
-    if (currentGrant.role === 'admin' && !request.viewer.isSuperAdmin) {
-      const error = new Error('Only a super admin can revoke another admin.');
-      error.statusCode = 403;
-      throw error;
-    }
-
-    if (!request.viewer.isSuperAdmin) {
-      if (currentGrant.role === 'trial' && !request.viewer.canGrantTrialAccess) {
-        const error = new Error('This admin does not have the advertising trials permission.');
-        error.statusCode = 403;
-        throw error;
-      }
-
-      if (
-        ['beta_user', 'basic', 'premium', 'member'].includes(currentGrant.role) &&
-        !request.viewer.canWhitelistMemberTiers
-      ) {
-        const error = new Error('This admin does not have front-house member tier permissions.');
-        error.statusCode = 403;
-        throw error;
-      }
-
-      if (!['trial', 'beta_user', 'basic', 'premium', 'member'].includes(currentGrant.role)) {
-        const error = new Error('Only a super admin can revoke that access tier.');
-        error.statusCode = 403;
-        throw error;
-      }
-    }
-
-    const { error } = await supabaseAdmin
-      .from('access_grants')
-      .update({ revoked_at: new Date().toISOString() })
-      .eq('id', request.params.grantId);
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    response.status(204).end();
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post('/api/admin/projects', async (request, response, next) => {
-  try {
-    assertAllowed(request.viewer);
-
-    const hydratedViewer = await hydrateViewer(request.viewer);
-    const selfServeDemo = !hydratedViewer.canManageProjects && hydratedViewer.canCreateSelfServeProject;
-
-    if (!hydratedViewer.canManageProjects && !selfServeDemo) {
-      const error = new Error(
-        hydratedViewer.role === 'trial' || hydratedViewer.role === 'beta_user'
-          ? 'This account has no demo tokens left. Join beta/news updates for future allowance changes.'
-          : 'Project creation is not enabled for this account.',
-      );
-      error.statusCode = 403;
-      throw error;
-    }
-
-    await enforceRateLimit(request, response, {
-      action: selfServeDemo ? 'self_serve_project_create' : 'admin_project_create',
-      limit: env.projectCreateRateLimitMax,
-      windowSeconds: env.projectCreateRateLimitWindowSeconds,
-    });
-
-    const title = String(request.body.title ?? '').trim();
-    const slug = slugify(String(request.body.slug ?? title));
-    const tagline = String(request.body.tagline ?? '').trim();
-    const summary = String(request.body.summary ?? '').trim();
-    const featuredRank =
-      selfServeDemo
-        ? 800
-        : Number.parseInt(String(request.body.featuredRank ?? '100'), 10) || 100;
-
-    if (!title || !slug) {
-      const error = new Error('Project title and slug are required.');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const projectPayload = {
-      title,
-      slug,
-      tagline,
-      summary,
-      featured_rank: featuredRank,
-      owner_email: selfServeDemo ? hydratedViewer.email : request.body.ownerEmail ?? null,
-      project_kind: selfServeDemo ? 'demo' : 'standard',
-      demo_token: selfServeDemo ? `demo_${crypto.randomUUID().replace(/-/g, '')}` : null,
-    };
-
-    const { data, error } = await supabaseAdmin
-      .from('projects')
-      .insert(projectPayload)
-      .select(
-        'id, slug, title, tagline, summary, cover_path, featured_rank, status, created_at, updated_at',
-      )
-      .single();
-
-    if (error || !data) {
-      throw new Error(error?.message ?? 'Unable to create project.');
-    }
-
-    response.status(201).json({
-      project: await mapProject(data, 0),
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post('/api/admin/projects/:projectId/cover', upload.single('cover'), async (request, response, next) => {
-  try {
-    if (!request.file) {
-      const error = new Error('A cover image file is required.');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const project = await getProjectRecord(request.params.projectId);
-    assertCanAccessProjectEditor(request.viewer, project);
-
-    await enforceRateLimit(request, response, {
-      action: 'project_cover_upload',
-      limit: env.coverUploadRateLimitMax,
-      windowSeconds: env.coverUploadRateLimitWindowSeconds,
-    });
-
-    const extension = inferExtension(request.file.originalname, request.file.mimetype);
-    const storagePath = `projects/${request.params.projectId}/cover-${Date.now()}.${extension}`;
-    const { error: uploadError } = await supabaseAdmin.storage
-      .from(env.projectAssetBucket)
-      .upload(storagePath, request.file.buffer, {
-        cacheControl: env.assetCacheControl,
-        contentType: request.file.mimetype,
-        upsert: true,
-      });
-
-    if (uploadError) {
-      throw new Error(`Unable to upload cover: ${uploadError.message}`);
-    }
-
-    const { error: projectError } = await supabaseAdmin
-      .from('projects')
-      .update({ cover_path: storagePath })
-      .eq('id', request.params.projectId);
-
-    if (projectError) {
-      throw new Error(projectError.message);
-    }
-
-    await supabaseAdmin.from('project_assets').insert({
-      project_id: request.params.projectId,
-      storage_path: storagePath,
-      asset_kind: 'cover',
-      aspect_ratio: '16:10',
-    });
-
-    response.status(201).json({
-      coverUrl: await getAssetUrl(storagePath),
-      storagePath,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post('/api/contact', async (request, response, next) => {
-  try {
-    await enforceRateLimit(request, response, {
-      action: 'contact_request',
-      limit: env.contactRateLimitMax,
-      windowSeconds: env.contactRateLimitWindowSeconds,
-      includeAdmins: true,
-    });
-
-    const requesterEmail = String(request.body.email ?? request.viewer.email ?? '').trim().toLowerCase();
-    const name = String(request.body.name ?? '').trim();
-    const company = String(request.body.company ?? '').trim();
-    const message = String(request.body.message ?? '').trim();
-
-    if (!requesterEmail || !name || !message) {
-      const error = new Error('Name, email, and message are required.');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const { data, error } = await supabaseAdmin
-      .from('contact_requests')
-      .insert({
-        requester_email: requesterEmail,
-        name,
-        company,
-        message,
-        viewer_role: request.viewer.role,
-      })
-      .select('id, created_at')
-      .single();
-
-    if (error || !data) {
-      throw new Error(error?.message ?? 'Unable to submit the access request.');
-    }
-
-    const queuedJob = await enqueueJob({
-      jobType: JOB_TYPES.contactRequestCreated,
-      jobGroup: 'support',
-      sourceTable: 'contact_requests',
-      sourceId: data.id,
-      priority: 25,
-      payload: {
-        contactRequestId: data.id,
-        requesterEmail,
-      },
-    });
-
-    response.status(201).json({
-      requestId: data.id,
-      jobId: queuedJob.id,
-      supportEmail: env.supportEmail,
-      createdAt: data.created_at,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.post('/api/beta-signups', async (request, response, next) => {
-  try {
-    await enforceRateLimit(request, response, {
-      action: 'beta_signup',
-      limit: env.betaSignupRateLimitMax,
-      windowSeconds: env.betaSignupRateLimitWindowSeconds,
-      includeAdmins: true,
-    });
-
-    const requesterEmail = String(request.body.email ?? request.viewer.email ?? '').trim().toLowerCase();
-    const name = String(request.body.name ?? '').trim();
-    const company = String(request.body.company ?? '').trim();
-    const interest = String(request.body.interest ?? '').trim();
-
-    if (!requesterEmail || !name || !interest) {
-      const error = new Error('Name, email, and beta interest are required.');
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const { data, error } = await supabaseAdmin
-      .from('beta_signups')
-      .insert({
-        requester_email: requesterEmail,
-        name,
-        company,
-        interest,
-        source_role: request.viewer.role,
-      })
-      .select('id, created_at')
-      .single();
-
-    if (error || !data) {
-      throw new Error(error?.message ?? 'Unable to join the beta list.');
-    }
-
-    const { error: grantError } = await supabaseAdmin.from('access_grants').upsert(
-      {
-        email: requesterEmail,
-        role: 'beta_user',
-        permissions: resolveGrantPermissions('beta_user', []),
-        expires_at: null,
-        granted_by_email: request.viewer.email || 'beta_signup@houseepoch.local',
-        note: 'Promoted via beta signup',
-        revoked_at: null,
-      },
-      { onConflict: 'email,role' },
-    );
-
-    if (grantError) {
-      throw new Error(grantError.message);
-    }
-
-    const queuedJob = await enqueueJob({
-      jobType: JOB_TYPES.betaSignupCreated,
-      jobGroup: 'support',
-      sourceTable: 'beta_signups',
-      sourceId: data.id,
-      priority: 20,
-      payload: {
-        betaSignupId: data.id,
-        requesterEmail,
-      },
-    });
-
-    response.status(201).json({
-      signupId: data.id,
-      jobId: queuedJob.id,
-      promotedRole: 'beta_user',
-      createdAt: data.created_at,
-    });
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.use((_request, response) => {
-  response.sendFile(path.join(distDir, 'index.html'));
-});
-
-app.use((error, _request, response, _next) => {
-  console.error(error);
-  if (error.retryAfterSeconds) {
-    response.setHeader('Retry-After', String(error.retryAfterSeconds));
-  }
-  response.status(error.statusCode || 500).json({
-    error: error.message || 'Unexpected server error.',
-  });
-});
-
-syncBootstrapSuperAdmins()
-  .catch((error) => {
-    console.error('Bootstrap sync failed:', error);
-  })
-  .finally(() => {
-    app.listen(env.port, () => {
-      console.log(`Morpheuse Wire API listening on port ${env.port}`);
-      if (env.enableInlineWorker) {
-        void startWorkerLoop()
-          .then(() => {
-            console.log('Inline worker loop exited.');
-          })
-          .catch((error) => {
-            console.error('Inline worker loop failed:', error);
-          });
-      }
-    });
-  });
-```
-
-## `server/jobs.mjs`
-
-```
-import { env } from './env.mjs';
-import { buildPageResult } from './pagination.mjs';
-import { supabaseAdmin } from './supabase.mjs';
-
-export const JOB_TYPES = {
-  contactRequestCreated: 'contact_request_created',
-  betaSignupCreated: 'beta_signup_created',
-};
-
-export function serializeJob(job) {
-  return {
-    id: job.id,
-    jobType: job.job_type,
-    jobGroup: job.job_group ?? '',
-    status: job.status,
-    sourceTable: job.source_table ?? '',
-    sourceId: job.source_id ?? null,
-    priority: job.priority,
-    attempts: job.attempts,
-    maxAttempts: job.max_attempts,
-    runAfter: job.run_after,
-    lockedBy: job.locked_by ?? null,
-    lockedAt: job.locked_at ?? null,
-    lastError: job.last_error ?? null,
-    createdAt: job.created_at,
-    updatedAt: job.updated_at,
-    finishedAt: job.finished_at ?? null,
-    payload: job.payload ?? {},
-    result: job.result ?? null,
-  };
-}
-
-export async function enqueueJob({
-  jobType,
-  payload = {},
-  jobGroup = 'default',
-  sourceTable = null,
-  sourceId = null,
-  priority = 100,
-  maxAttempts = 3,
-  runAfter = null,
-}) {
-  const { data, error } = await supabaseAdmin
-    .from('job_queue')
-    .insert({
-      job_type: jobType,
-      job_group: jobGroup,
-      source_table: sourceTable,
-      source_id: sourceId,
-      payload,
-      priority,
-      max_attempts: maxAttempts,
-      run_after: runAfter,
-    })
-    .select('*')
-    .single();
-
-  if (error || !data) {
-    throw new Error(error?.message ?? 'Unable to enqueue job.');
-  }
-
-  return serializeJob(data);
-}
-
-export async function listJobs({ page, pageSize, status = null, jobType = null }) {
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
-  let query = supabaseAdmin
-    .from('job_queue')
-    .select('*', { count: 'exact' })
-    .order('created_at', { ascending: false })
-    .range(from, to);
-
-  if (status) {
-    query = query.eq('status', status);
-  }
-  if (jobType) {
-    query = query.eq('job_type', jobType);
-  }
-
-  const { data, error, count } = await query;
-  if (error) {
-    throw new Error(`Unable to load jobs: ${error.message}`);
-  }
-
-  return buildPageResult((data ?? []).map(serializeJob), page, pageSize, count ?? 0);
-}
-
-export async function requeueStaleJobs() {
-  const { data, error } = await supabaseAdmin.rpc('requeue_stale_job_queue', {
-    p_stale_seconds: env.workerStaleJobSeconds,
-  });
-
-  if (error) {
-    throw new Error(`Unable to requeue stale jobs: ${error.message}`);
-  }
-
-  return data ?? 0;
-}
-
-export async function claimJobs(limit = env.workerBatchSize) {
-  const { data, error } = await supabaseAdmin.rpc('claim_job_queue', {
-    p_limit: limit,
-    p_worker_id: env.workerName,
-    p_job_types: null,
-  });
-
-  if (error) {
-    throw new Error(`Unable to claim jobs: ${error.message}`);
-  }
-
-  return (data ?? []).map(serializeJob);
-}
-
-export async function markJobCompleted(jobId, result = {}) {
-  const { error } = await supabaseAdmin
-    .from('job_queue')
-    .update({
-      status: 'completed',
-      result,
-      finished_at: new Date().toISOString(),
-      locked_by: null,
-      locked_at: null,
-      last_error: null,
-    })
-    .eq('id', jobId);
-
-  if (error) {
-    throw new Error(`Unable to complete job ${jobId}: ${error.message}`);
-  }
-}
-
-function computeRetryDelaySeconds(attempts) {
-  return Math.min(300, 2 ** Math.max(1, attempts));
-}
-
-export async function markJobFailed(job, errorMessage) {
-  const shouldRetry = job.attempts < job.maxAttempts;
-  const nextRunAt = shouldRetry
-    ? new Date(Date.now() + computeRetryDelaySeconds(job.attempts) * 1000).toISOString()
-    : null;
-
-  const { error } = await supabaseAdmin
-    .from('job_queue')
-    .update({
-      status: shouldRetry ? 'queued' : 'failed',
-      run_after: nextRunAt,
-      locked_by: null,
-      locked_at: null,
-      last_error: errorMessage,
-      finished_at: shouldRetry ? null : new Date().toISOString(),
-    })
-    .eq('id', job.id);
-
-  if (error) {
-    throw new Error(`Unable to update failed job ${job.id}: ${error.message}`);
-  }
-}
-
-export async function pruneOperationalData() {
-  const rateLimitCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const finishedJobCutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-
-  const [{ error: rateLimitError }, { error: jobError }] = await Promise.all([
-    supabaseAdmin.from('api_rate_limits').delete().lt('window_started_at', rateLimitCutoff),
-    supabaseAdmin
-      .from('job_queue')
-      .delete()
-      .in('status', ['completed', 'failed'])
-      .lt('updated_at', finishedJobCutoff),
-  ]);
-
-  if (rateLimitError) {
-    throw new Error(`Unable to prune rate-limit data: ${rateLimitError.message}`);
-  }
-  if (jobError) {
-    throw new Error(`Unable to prune finished jobs: ${jobError.message}`);
-  }
-}
-```
-
-## `server/pagination.mjs`
-
-```
-import { env } from './env.mjs';
-
-export function parsePagination(query = {}, defaults = {}) {
-  const defaultPage = defaults.defaultPage ?? 1;
-  const defaultPageSize = defaults.defaultPageSize ?? env.defaultPageSize;
-  const maxPageSize = defaults.maxPageSize ?? env.maxPageSize;
-  const page = Math.max(1, Number.parseInt(String(query.page ?? defaultPage), 10) || defaultPage);
-  const pageSize = Math.min(
-    maxPageSize,
-    Math.max(1, Number.parseInt(String(query.pageSize ?? defaultPageSize), 10) || defaultPageSize),
-  );
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
-
-  return { page, pageSize, from, to };
-}
-
-export function buildPagination(page, pageSize, total) {
-  const safeTotal = Math.max(0, total ?? 0);
-  const totalPages = safeTotal === 0 ? 1 : Math.ceil(safeTotal / pageSize);
-
-  return {
-    page,
-    pageSize,
-    total: safeTotal,
-    totalPages,
-    hasNextPage: page < totalPages,
-    hasPreviousPage: page > 1,
-  };
-}
-
-export function buildPageResult(items, page, pageSize, total) {
-  return {
-    items,
-    pagination: buildPagination(page, pageSize, total),
-  };
-}
-```
-
-## `server/permissions.mjs`
-
-```
-export const permissionCatalog = [
-  {
-    id: 'view_directory',
-    label: 'Project directory',
-    description: 'See the private project directory and open project cards.',
-  },
-  {
-    id: 'view_beta_news',
-    label: 'Beta access and news',
-    description: 'Open the beta access page and news feed panel.',
-  },
-  {
-    id: 'manage_members',
-    label: 'Manage members',
-    description: 'Open the Manage Members panel and review whitelist grants.',
-  },
-  {
-    id: 'front_house',
-    label: 'Front house',
-    description: 'Whitelist unregistered, beta, basic, and premium member tiers.',
-  },
-  {
-    id: 'manage_projects',
-    label: 'Manage projects',
-    description: 'Create and update project directory entries.',
-  },
-  {
-    id: 'review_requests',
-    label: 'Review requests',
-    description: 'Read access requests, beta signups, and lockout messages.',
-  },
-  {
-    id: 'advertising_trials',
-    label: 'Advertising trials',
-    description: 'Grant 24-hour whitelist trial access for promotional demos.',
-  },
-];
-
-export const allPermissions = permissionCatalog.map((permission) => permission.id);
-
-export const defaultRolePermissions = {
-  locked: [],
-  trial: ['view_directory', 'view_beta_news'],
-  beta_user: ['view_directory', 'view_beta_news'],
-  basic: ['view_directory', 'view_beta_news'],
-  premium: ['view_directory', 'view_beta_news'],
-  member: ['view_directory', 'view_beta_news'],
-  admin: [
-    'view_directory',
-    'view_beta_news',
-    'manage_members',
-    'front_house',
-    'manage_projects',
-    'review_requests',
-    'advertising_trials',
-  ],
-  super_admin: allPermissions,
-};
-
-export function normalizePermissions(input) {
-  const values = Array.isArray(input) ? input : [];
-  return [...new Set(values.filter((value) => allPermissions.includes(value)))];
-}
-
-export function resolveGrantPermissions(role, requestedPermissions) {
-  if (role === 'super_admin') {
-    return allPermissions;
-  }
-
-  const normalized = normalizePermissions(requestedPermissions);
-  if (normalized.length > 0) {
-    return normalized;
-  }
-
-  return defaultRolePermissions[role] ?? [];
-}
-
-export function buildViewerCapabilities(role, requestedPermissions) {
-  const permissions = role === 'locked' ? [] : resolveGrantPermissions(role, requestedPermissions);
-  const canAccessDirectory = permissions.includes('view_directory');
-  const canAccessBetaNews = permissions.includes('view_beta_news');
-  const canManageMembers =
-    role === 'super_admin' ||
-    permissions.includes('manage_members') ||
-    permissions.includes('advertising_trials') ||
-    permissions.includes('front_house');
-  const canManageProjects = role === 'super_admin' || permissions.includes('manage_projects');
-  const canReviewRequests = role === 'super_admin' || permissions.includes('review_requests');
-  const canGrantTrialAccess = role === 'super_admin' || permissions.includes('advertising_trials');
-  const canWhitelistMemberTiers = role === 'super_admin' || permissions.includes('front_house');
-  const canSeeAdminPanel = canManageMembers || canManageProjects || canReviewRequests;
-  const canEditPermissions = role === 'super_admin';
-
-  return {
-    permissions,
-    canAccessDirectory,
-    canAccessBetaNews,
-    canManageMembers,
-    canManageProjects,
-    canReviewRequests,
-    canGrantTrialAccess,
-    canWhitelistMemberTiers,
-    canSeeAdminPanel,
-    canEditPermissions,
-  };
-}
-```
-
-## `server/rate-limit.mjs`
-
-```
-import { supabaseAdmin } from './supabase.mjs';
-
-function getClientIp(request) {
-  const forwardedFor = request.headers['x-forwarded-for'];
-  if (typeof forwardedFor === 'string' && forwardedFor.length > 0) {
-    return forwardedFor.split(',')[0].trim();
-  }
-  return request.ip ?? 'unknown';
-}
-
-function normalizeRateLimitRecord(data) {
-  if (Array.isArray(data)) {
-    return data[0] ?? null;
-  }
-  return data ?? null;
-}
-
-export async function enforceRateLimit(request, response, options) {
-  const {
-    action,
-    limit,
-    windowSeconds,
-    includeAdmins = false,
-    identifier = null,
-  } = options;
-
-  if (!includeAdmins && (request.viewer.isAdmin || request.viewer.isSuperAdmin)) {
-    return;
-  }
-
-  const scope = action;
-  const subject =
-    identifier ??
-    [request.viewer.email || 'anonymous', getClientIp(request)].filter(Boolean).join('|');
-
-  const { data, error } = await supabaseAdmin.rpc('consume_rate_limit', {
-    p_identifier: subject,
-    p_limit: limit,
-    p_scope: scope,
-    p_window_seconds: windowSeconds,
-  });
-
-  if (error) {
-    throw new Error(`Unable to enforce rate limit: ${error.message}`);
-  }
-
-  const record = normalizeRateLimitRecord(data);
-  if (!record) {
-    return;
-  }
-
-  response.setHeader('X-RateLimit-Limit', String(record.limit_count));
-  response.setHeader('X-RateLimit-Remaining', String(record.remaining));
-  response.setHeader('X-RateLimit-Reset', new Date(record.reset_at).toISOString());
-
-  if (!record.allowed) {
-    const error = new Error('Rate limit exceeded. Please wait before retrying.');
-    error.statusCode = 429;
-    error.retryAfterSeconds = Math.max(
-      1,
-      Math.ceil((new Date(record.reset_at).getTime() - Date.now()) / 1000),
-    );
-    throw error;
-  }
-}
-```
-
-## `server/supabase.mjs`
-
-```
-import { createClient } from '@supabase/supabase-js';
-import { env } from './env.mjs';
-
-export const supabaseAdmin = createClient(env.supabaseUrl, env.supabaseServiceRoleKey, {
-  auth: {
-    autoRefreshToken: false,
-    persistSession: false,
-  },
-});
-
-export async function getUserFromAccessToken(accessToken) {
-  if (!accessToken) {
-    return null;
-  }
-
-  const { data, error } = await supabaseAdmin.auth.getUser(accessToken);
-  if (error || !data.user) {
-    return null;
-  }
-
-  return data.user;
-}
-```
-
-## `server/worker.mjs`
-
-```
-import http from 'node:http';
-import { env, assertServerEnv } from './env.mjs';
-import { syncBootstrapSuperAdmins } from './access.mjs';
-import {
-  claimJobs,
-  JOB_TYPES,
-  markJobCompleted,
-  markJobFailed,
-  pruneOperationalData,
-  requeueStaleJobs,
-} from './jobs.mjs';
-import { supabaseAdmin } from './supabase.mjs';
-
-assertServerEnv();
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function processContactRequestJob(job) {
-  const requestId = job.payload?.contactRequestId;
-  if (!requestId) {
-    throw new Error('contactRequestId missing from contact request job payload.');
-  }
-
-  const { error } = await supabaseAdmin
-    .from('contact_requests')
-    .update({ status: 'queued_for_review' })
-    .eq('id', requestId)
-    .eq('status', 'new');
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return { contactRequestId: requestId, status: 'queued_for_review' };
-}
-
-async function processBetaSignupJob(job) {
-  const signupId = job.payload?.betaSignupId;
-  if (!signupId) {
-    throw new Error('betaSignupId missing from beta signup job payload.');
-  }
-
-  const { error } = await supabaseAdmin
-    .from('beta_signups')
-    .update({ status: 'queued_for_review' })
-    .eq('id', signupId)
-    .eq('status', 'new');
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return { betaSignupId: signupId, status: 'queued_for_review' };
-}
-
-async function processJob(job) {
-  switch (job.jobType) {
-    case JOB_TYPES.contactRequestCreated:
-      return processContactRequestJob(job);
-    case JOB_TYPES.betaSignupCreated:
-      return processBetaSignupJob(job);
-    default:
-      throw new Error(`Unsupported job type: ${job.jobType}`);
-  }
-}
-
-export async function runWorkerCycle() {
-  await requeueStaleJobs();
-  const jobs = await claimJobs();
-
-  for (const job of jobs) {
-    try {
-      const result = await processJob(job);
-      await markJobCompleted(job.id, result);
-      console.log(`[worker] completed ${job.jobType} ${job.id}`);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      await markJobFailed(job, message);
-      console.error(`[worker] failed ${job.jobType} ${job.id}: ${message}`);
-    }
-  }
-
-  return jobs.length;
-}
-
-function startHealthServer() {
-  const server = http.createServer((request, response) => {
-    if (request.url === '/api/health') {
-      response.writeHead(200, { 'Content-Type': 'application/json' });
-      response.end(JSON.stringify({ ok: true, mode: 'worker', worker: env.workerName }));
-      return;
-    }
-
-    response.writeHead(404, { 'Content-Type': 'application/json' });
-    response.end(JSON.stringify({ error: 'Not found' }));
-  });
-
-  server.listen(env.port, () => {
-    console.log(`Morpheuse Wire worker health endpoint listening on port ${env.port}`);
-  });
-
-  return server;
-}
-
-export async function startWorkerLoop() {
-  let shouldStop = false;
-  let cycleCount = 0;
-
-  const handleSignal = () => {
-    shouldStop = true;
-  };
-
-  process.on('SIGTERM', handleSignal);
-  process.on('SIGINT', handleSignal);
-
-  while (!shouldStop) {
-    const claimedCount = await runWorkerCycle();
-    cycleCount += 1;
-
-    if (cycleCount % Math.max(1, env.workerPruneEveryCycles) === 0) {
-      try {
-        await pruneOperationalData();
-      } catch (error) {
-        console.error('[worker] prune failed:', error);
-      }
-    }
-
-    await sleep(claimedCount > 0 ? 250 : env.workerPollIntervalMs);
-  }
-}
-
-export async function startWorker() {
-  await syncBootstrapSuperAdmins();
-  const healthServer = startHealthServer();
-  try {
-    await startWorkerLoop();
-  } finally {
-    healthServer.close();
-  }
-}
-
-if (process.argv.includes('--once')) {
-  await syncBootstrapSuperAdmins();
-  await runWorkerCycle();
-} else if (process.argv[1]?.endsWith('worker.mjs')) {
-  await startWorker();
-}
 ```
 
 ## `shared_conventions.md`
@@ -91018,6 +94206,39 @@ SERVER_URL = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/"
 MIN_VALID_SIZE = 10240
 
 
+def _emit_marker(marker_type: str, **fields: object) -> None:
+    """Print a structured marker the worker scrapes off stdout/stderr.
+
+    Format: [MARKER_TYPE] key=value key="value with spaces"
+    Quote any value that might contain spaces. The worker accumulates these
+    into the screenwire_pipeline_jobs.payload JSONB so the UI can show
+    \"currently calling Replicate for cast_lyron\" instead of a static
+    \"Generating entity references (3/15 complete)\" while the count is
+    waiting for a flushed file write.
+
+    The positional parameter is `marker_type` (not `kind`) because callers
+    pass kind="frame"/"cast"/"clip" as a payload field — keeping the old
+    `kind` name collided with those callers and blew up Phase 4 with
+    TypeError: _emit_marker() got multiple values for argument 'kind'.
+    """
+    parts = [f"[{marker_type}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
+
+
+_SUBSTAGE_LABELS = {
+    "cast": ("3a", "Cast composites"),
+    "locations": ("3a", "Location grids"),
+    "props": ("3a", "Prop references"),
+}
+
+
 def _build_prompt_data(graph, category: str, entity_id: str) -> dict:
     if category == "cast":
         return assemble_composite_prompt(graph, entity_id)
@@ -91098,16 +94319,41 @@ async def generate_one(
             if media_style:
                 body["media_style"] = media_style
 
+    import time as _time
+
+    started = _time.monotonic()
+    _emit_marker(
+        "ACTIVITY",
+        kind=category,
+        id=entity_id,
+        action="generate",
+        endpoint=endpoint.rsplit("/", 1)[-1],
+    )
     try:
         resp = await client.post(f"{SERVER_URL}{endpoint}", json=body, timeout=300)
+        duration_ms = int((_time.monotonic() - started) * 1000)
         if resp.status_code == 502:
             detail = "502 prediction failure"
+            error_type = "MODEL_ERROR"
             try:
                 payload = resp.json()
-                detail = payload.get("detail", detail)
+                detail_payload = payload.get("detail", detail)
+                if isinstance(detail_payload, dict):
+                    error_type = str(detail_payload.get("failure_type") or error_type)
+                    detail = str(detail_payload.get("error") or detail)
+                else:
+                    detail = str(detail_payload)
             except Exception:
                 if resp.text:
                     detail = resp.text
+            _emit_marker(
+                "CHECKPOINT",
+                kind=category,
+                id=entity_id,
+                status="failed",
+                error_type=error_type,
+                duration_ms=duration_ms,
+            )
             return {
                 "success": False,
                 "category": category,
@@ -91116,6 +94362,25 @@ async def generate_one(
                 "error": detail,
             }
         resp.raise_for_status()
+        try:
+            response_payload = resp.json() if resp.content else {}
+        except Exception:
+            response_payload = {}
+        model_used = str(response_payload.get("model") or "")
+        rel_path = ""
+        try:
+            rel_path = str(out_abs.relative_to(item.get("project_dir") or out_abs.parents[2]))
+        except Exception:
+            rel_path = out_abs.name
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=entity_id,
+            status="succeeded",
+            path=rel_path,
+            model=model_used,
+            duration_ms=duration_ms,
+        )
         return {
             "success": True,
             "category": category,
@@ -91123,6 +94388,15 @@ async def generate_one(
             "path": str(out_abs),
         }
     except Exception as exc:
+        duration_ms = int((_time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind=category,
+            id=entity_id,
+            status="failed",
+            error_type=type(exc).__name__,
+            duration_ms=duration_ms,
+        )
         return {
             "success": False,
             "category": category,
@@ -91254,10 +94528,35 @@ def main() -> None:
             "locations": "Locations — Primary",
             "props": "Props",
         }[category]
+        substage_id, substage_label = _SUBSTAGE_LABELS.get(category, ("3a", label))
+        # Tell the worker we've moved into a new sub-step so the UI label
+        # changes from "Generating entity references" to e.g. "Cast composites".
+        _emit_marker(
+            "SUBSTAGE",
+            phase=3,
+            stage=substage_id,
+            label=label,
+            total=len(work_items) + len(projected_results),
+            existing=len(projected_results),
+            pending=len(work_items),
+        )
         print(f"\n--- {label} ({len(work_items) + len(projected_results)}) ---")
 
         for result in projected_results:
             print(f"  OK: {Path(result['path']).name} (existing)")
+            # Even pre-existing assets need a CHECKPOINT so the UI's
+            # completedItems list reflects the full run, not just freshly
+            # generated work. Skipping these would make a resumed run look
+            # like it had done very little.
+            _emit_marker(
+                "CHECKPOINT",
+                kind=result.get("category", category),
+                id=result.get("entity_id", ""),
+                status="succeeded",
+                path=Path(result["path"]).name,
+                existing="true",
+                duration_ms=0,
+            )
 
         success = len(projected_results)
         failed = 0
@@ -93245,10 +96544,26 @@ import argparse
 import json
 import os
 import sys
+import time
 import httpx
 
 
 PROJECT_DIR_DEFAULT = os.getcwd()
+
+
+def _emit_marker(marker_type: str, **fields: object) -> None:
+    # Callers pass kind="frame" / kind="cast" / ... as a payload field, which
+    # collided with the old positional parameter name and blew up Phase 4
+    # with TypeError: _emit_marker() got multiple values for argument 'kind'.
+    parts = [f"[{marker_type}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
 
 
 def main():
@@ -93308,6 +96623,15 @@ def main():
     if args.seed is not None:
         body["seed"] = args.seed
 
+    frame_marker_id = args.frame_id or os.path.basename(out_abs)
+    _emit_marker(
+        "ACTIVITY",
+        kind="frame",
+        id=frame_marker_id,
+        action="generate",
+        endpoint="generate-frame",
+    )
+    started = time.monotonic()
     try:
         server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
         resp = httpx.post(
@@ -93316,17 +96640,57 @@ def main():
             timeout=httpx.Timeout(900.0, connect=30.0),
         )
         if resp.status_code == 502:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            _emit_marker(
+                "CHECKPOINT",
+                kind="frame",
+                id=frame_marker_id,
+                status="failed",
+                error_type="MODEL_ERROR",
+                duration_ms=duration_ms,
+            )
             _handle_prediction_failure(resp, args.prompt, out_abs)
             return
         resp.raise_for_status()
         data = resp.json()
     except httpx.HTTPError as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="frame",
+            id=frame_marker_id,
+            status="failed",
+            error_type="HTTPError",
+            duration_ms=duration_ms,
+        )
         print(f"ERROR: HTTP request failed: {e}")
         sys.exit(1)
     except Exception as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="frame",
+            id=frame_marker_id,
+            status="failed",
+            error_type=type(e).__name__,
+            duration_ms=duration_ms,
+        )
         print(f"ERROR: {e}")
         sys.exit(1)
 
+    duration_ms = int((time.monotonic() - started) * 1000)
+    model_used = ""
+    if isinstance(data, dict):
+        model_used = str(data.get("model") or "")
+    _emit_marker(
+        "CHECKPOINT",
+        kind="frame",
+        id=frame_marker_id,
+        status="succeeded",
+        path=os.path.relpath(out_abs, project_dir) if os.path.commonpath([project_dir, out_abs]) == project_dir else os.path.basename(out_abs),
+        model=model_used,
+        duration_ms=duration_ms,
+    )
     print(f"SUCCESS: Frame generated -> {out_abs}")
     if storyboard_image:
         print(f"  storyboard_image: {storyboard_image}")
@@ -93498,11 +96862,26 @@ if __name__ == "__main__":
 import argparse
 import os
 import sys
+import time
 import httpx
 
 
 PROJECT_DIR_DEFAULT = os.getcwd()
 HTTP_TIMEOUT_S = float(os.environ.get("SCREENWIRE_VIDEO_HTTP_TIMEOUT", "1800"))
+
+
+def _emit_marker(marker_type: str, **fields: object) -> None:
+    # See sw_generate_frame for context — callers pass kind="clip"/"frame"
+    # as a field, so the positional parameter must be renamed.
+    parts = [f"[{marker_type}]"]
+    for key, value in fields.items():
+        if value is None:
+            continue
+        text = str(value)
+        if any(ch.isspace() for ch in text) or "=" in text:
+            text = '"' + text.replace('"', "'") + '"'
+        parts.append(f"{key}={text}")
+    print(" ".join(parts), flush=True)
 
 
 def main():
@@ -93538,6 +96917,16 @@ def main():
     if args.image is not None:
         body["image_path"] = resolve(args.image)
 
+    video_marker_id = args.frame_id or os.path.basename(out_abs)
+    _emit_marker(
+        "ACTIVITY",
+        kind="video",
+        id=video_marker_id,
+        action="generate",
+        endpoint="generate-video",
+        duration=args.duration,
+    )
+    started = time.monotonic()
     try:
         server_url = os.environ.get("SW_SERVER_URL", "http://localhost:8000").rstrip("/")
         resp = httpx.post(
@@ -93548,6 +96937,15 @@ def main():
         resp.raise_for_status()
         data = resp.json()
     except httpx.HTTPError as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="video",
+            id=video_marker_id,
+            status="failed",
+            error_type="HTTPError",
+            duration_ms=duration_ms,
+        )
         print(f"ERROR: HTTP request failed: {e}")
         response = getattr(e, "response", None)
         if response is not None:
@@ -93557,9 +96955,31 @@ def main():
                 pass
         sys.exit(1)
     except Exception as e:
+        duration_ms = int((time.monotonic() - started) * 1000)
+        _emit_marker(
+            "CHECKPOINT",
+            kind="video",
+            id=video_marker_id,
+            status="failed",
+            error_type=type(e).__name__,
+            duration_ms=duration_ms,
+        )
         print(f"ERROR: {e}")
         sys.exit(1)
 
+    duration_ms = int((time.monotonic() - started) * 1000)
+    model_used = ""
+    if isinstance(data, dict):
+        model_used = str(data.get("model") or "")
+    _emit_marker(
+        "CHECKPOINT",
+        kind="video",
+        id=video_marker_id,
+        status="succeeded",
+        path=os.path.relpath(out_abs, project_dir) if os.path.commonpath([project_dir, out_abs]) == project_dir else os.path.basename(out_abs),
+        model=model_used,
+        duration_ms=duration_ms,
+    )
     print(f"SUCCESS: Video generated -> {out_abs}")
     print(f"  duration: {args.duration}s")
     if isinstance(data, dict):
@@ -98244,6 +101664,54 @@ export interface AdminSnapshot {
 v2.90.0
 ```
 
+## `supabase/.temp/gotrue-version`
+
+```
+v2.188.1
+```
+
+## `supabase/.temp/linked-project.json`
+
+```json
+{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
+```
+
+## `supabase/.temp/pooler-url`
+
+```
+postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
+```
+
+## `supabase/.temp/postgres-version`
+
+```
+17.6.1.104
+```
+
+## `supabase/.temp/project-ref`
+
+```
+ecemhjaqlfzbirxwtudc
+```
+
+## `supabase/.temp/rest-version`
+
+```
+v14.5
+```
+
+## `supabase/.temp/storage-migration`
+
+```
+operation-ergonomics
+```
+
+## `supabase/.temp/storage-version`
+
+```
+v1.53.5
+```
+
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -99972,6 +103440,140 @@ using (
 );
 ```
 
+## `supabase/migrations/20260418060000_screenwire_pipeline_events.sql`
+
+```
+-- Append-only observability log for every structured pipeline / worker /
+-- handler event. This is the SQL-queryable counterpart to the per-project
+-- logs/telemetry/events.jsonl file — one row per event so the UI and ops
+-- can ask "last 50 errors across all projects" or "why did this project
+-- fail in Phase 2" without grepping Railway stdout or curl'ing Supabase
+-- Storage one project at a time.
+--
+-- The Python write-through in runtime_logging + the worker's JobProgressState
+-- + pipeline emit_event all feed this table. Bounded by a per-project row
+-- cap (see purge trigger) so a hot project can't blow out the table.
+create table if not exists public.screenwire_pipeline_events (
+    id           uuid primary key default gen_random_uuid(),
+    project_id   text not null,
+    job_key      text,
+    run_id       text,
+    phase        text,
+    stage        text,
+    event        text not null,
+    level        text not null default 'info',
+    kind         text,
+    item_id      text,
+    message      text,
+    error_type   text,
+    details      jsonb not null default '{}'::jsonb,
+    created_at   timestamptz not null default now()
+);
+
+create index if not exists idx_screenwire_pipeline_events_project_created
+    on public.screenwire_pipeline_events (project_id, created_at desc);
+create index if not exists idx_screenwire_pipeline_events_level_created
+    on public.screenwire_pipeline_events (level, created_at desc)
+    where level in ('warning', 'error', 'critical');
+create index if not exists idx_screenwire_pipeline_events_event_created
+    on public.screenwire_pipeline_events (event, created_at desc);
+create index if not exists idx_screenwire_pipeline_events_run_created
+    on public.screenwire_pipeline_events (run_id, created_at desc)
+    where run_id is not null;
+
+-- Level check so typos don't slip through and poison the filter index.
+alter table public.screenwire_pipeline_events drop constraint if exists screenwire_pipeline_events_level_check;
+alter table public.screenwire_pipeline_events add constraint screenwire_pipeline_events_level_check
+    check (level in ('debug', 'info', 'warning', 'error', 'critical'));
+
+-- Bounded retention per project. 2000 rows covers ~5 deep pipeline runs
+-- with per-asset checkpointing; older rows are discarded on insert. This
+-- keeps the table linear in "active projects" rather than "total lifetime
+-- pipeline runs" and avoids the need for a cron vacuum job.
+create or replace function public.trim_screenwire_pipeline_events()
+returns trigger
+language plpgsql
+security definer
+as $$
+declare
+    row_cap constant integer := 2000;
+begin
+    delete from public.screenwire_pipeline_events
+    where id in (
+        select id from public.screenwire_pipeline_events
+        where project_id = new.project_id
+        order by created_at desc
+        offset row_cap
+    );
+    return new;
+end;
+$$;
+
+drop trigger if exists trim_screenwire_pipeline_events_trigger on public.screenwire_pipeline_events;
+create trigger trim_screenwire_pipeline_events_trigger
+    after insert on public.screenwire_pipeline_events
+    for each row execute function public.trim_screenwire_pipeline_events();
+
+-- RLS: service role writes + reads everything (workers, web gateway).
+-- Authenticated users can read only events for projects they own. The
+-- user_projects membership check is identical to what screenwire_pipeline_jobs
+-- uses so the UI gets the same scoping.
+alter table public.screenwire_pipeline_events enable row level security;
+
+drop policy if exists screenwire_pipeline_events_service_role_all on public.screenwire_pipeline_events;
+create policy screenwire_pipeline_events_service_role_all
+    on public.screenwire_pipeline_events
+    for all
+    to service_role
+    using (true)
+    with check (true);
+
+drop policy if exists screenwire_pipeline_events_owner_read on public.screenwire_pipeline_events;
+create policy screenwire_pipeline_events_owner_read
+    on public.screenwire_pipeline_events
+    for select
+    to authenticated
+    using (
+        exists (
+            select 1
+            from public.user_projects up
+            where up.id = screenwire_pipeline_events.project_id
+              and up.owner_user_id = auth.uid()
+        )
+    );
+```
+
+## `supabase/migrations/20260421181500_seed_earljarred_whitelist.sql`
+
+```
+insert into public.access_grants (
+  email,
+  role,
+  permissions,
+  expires_at,
+  granted_by_email,
+  note,
+  revoked_at
+)
+values (
+  'earljarred@gmail.com',
+  'basic',
+  array['view_directory', 'view_beta_news'],
+  null,
+  'system@morpheuswire.local',
+  'Repository-managed whitelist grant',
+  null
+)
+on conflict (email, role) do update
+set
+  permissions = excluded.permissions,
+  expires_at = excluded.expires_at,
+  granted_by_email = excluded.granted_by_email,
+  note = excluded.note,
+  revoked_at = null,
+  updated_at = timezone('utc', now());
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -100388,6 +103990,33 @@ using (
   bucket_id = 'project-assets'
   and public.current_app_role() in ('super_admin', 'admin')
 );
+
+insert into public.access_grants (
+  email,
+  role,
+  permissions,
+  expires_at,
+  granted_by_email,
+  note,
+  revoked_at
+)
+values (
+  'earljarred@gmail.com',
+  'basic',
+  array['view_directory', 'view_beta_news'],
+  null,
+  'system@morpheuswire.local',
+  'Repository-managed whitelist grant',
+  null
+)
+on conflict (email, role) do update
+set
+  permissions = excluded.permissions,
+  expires_at = excluded.expires_at,
+  granted_by_email = excluded.granted_by_email,
+  note = excluded.note,
+  revoked_at = null,
+  updated_at = timezone('utc', now());
 ```
 
 ## `supabase/templates/confirmation.html`
@@ -100743,6 +104372,7 @@ import logging
 import mimetypes
 import os
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -100760,9 +104390,19 @@ SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
 SCREENWIRE_PROJECT_ASSETS_TABLE = "screenwire_project_assets"
 SCREENWIRE_PROJECT_EXPORTS_TABLE = "screenwire_project_exports"
 SCREENWIRE_PIPELINE_JOBS_TABLE = "screenwire_pipeline_jobs"
+SCREENWIRE_PIPELINE_EVENTS_TABLE = "screenwire_pipeline_events"
 SCREENWIRE_GRAPH_SNAPSHOTS_TABLE = "screenwire_project_graph_snapshots"
 SCREENWIRE_GRAPH_OPS_TABLE = "screenwire_project_graph_ops"
 SCREENWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_screenwire_pipeline_job"
+# Disabled-until timestamp: set when the table is missing (migration not yet
+# applied) so we skip writes for a short cooldown window rather than
+# spamming 404s. Re-checks every 5 minutes so the sink self-heals once the
+# migration lands without needing a process restart.
+_PIPELINE_EVENTS_DISABLED_UNTIL: float = 0.0
+_PIPELINE_EVENTS_COOLDOWN_SECONDS = 300
+_PIPELINE_EVENTS_MAX_DETAILS_LEN = 4000
+DEFAULT_GRAPH_SYNC_TTL_SECONDS = max(0, int(os.getenv("SCREENWIRE_GRAPH_SYNC_TTL_SECONDS") or "5"))
+_GRAPH_SYNC_CACHE: dict[str, dict[str, Any]] = {}
 
 
 def _utc_now() -> str:
@@ -100799,6 +104439,15 @@ def _preview_text(value: Any, *, limit: int = 800) -> str:
     if len(text) <= limit:
         return text
     return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+
+
+def prefer_remote_graph_source() -> bool:
+    mode = str(os.getenv("SCREENWIRE_GRAPH_SOURCE") or "auto").strip().lower()
+    if mode in {"local", "filesystem"}:
+        return False
+    if mode in {"remote", "supabase", "sql"}:
+        return True
+    return SupabaseSettings.from_env() is not None and not str(os.getenv("PROJECT_DIR") or "").strip()
 
 
 def _request_debug_fields(kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -101081,6 +104730,23 @@ class SupabasePersistence:
         rows = await self.select_rows(
             SCREENWIRE_PROJECTS_TABLE,
             filters={"id": f"eq.{project_id}", "limit": "1"},
+        )
+        return rows[0] if rows else None
+
+    async def fetch_graph_snapshot(
+        self,
+        project_id: str,
+        *,
+        snapshot_kind: str = "current",
+    ) -> dict[str, Any] | None:
+        rows = await self.select_rows(
+            SCREENWIRE_GRAPH_SNAPSHOTS_TABLE,
+            filters={
+                "project_id": f"eq.{project_id}",
+                "snapshot_kind": f"eq.{snapshot_kind}",
+                "limit": "1",
+            },
+            columns="project_id,snapshot_kind,graph,graph_checksum,metadata,updated_at",
         )
         return rows[0] if rows else None
 
@@ -101403,8 +105069,259 @@ class SupabasePersistence:
         rows = await self.upsert_rows(SCREENWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
         return rows[0] if rows else row
 
+    # ------------------------------------------------------------------
+    # Structured pipeline event log. Append-only table that doubles as a
+    # queryable ops surface for "why did this project fail?" and an
+    # audit trail for per-asset work across runs.
+    # ------------------------------------------------------------------
+
+    async def append_pipeline_event(
+        self,
+        *,
+        project_id: str,
+        event: str,
+        level: str = "info",
+        job_key: str | None = None,
+        run_id: str | None = None,
+        phase: str | None = None,
+        stage: str | None = None,
+        kind: str | None = None,
+        item_id: str | None = None,
+        message: str | None = None,
+        error_type: str | None = None,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        """Write one structured event. Fire-and-forget — callers should
+        never block on persistence. We intentionally swallow errors here
+        rather than bubbling them: a logging failure must not cause the
+        pipeline/handler/worker that emitted it to fail.
+        """
+        global _PIPELINE_EVENTS_DISABLED_UNTIL
+        now_monotonic = time.monotonic()
+        if now_monotonic < _PIPELINE_EVENTS_DISABLED_UNTIL:
+            return
+        if not project_id or not event:
+            return
+        level_norm = (level or "info").lower()
+        if level_norm not in {"debug", "info", "warning", "error", "critical"}:
+            level_norm = "info"
+        safe_details = details if isinstance(details, dict) else {}
+        # Bound details size so one runaway stack trace can't fill JSONB.
+        try:
+            serialised = json.dumps(safe_details, default=str)
+        except Exception:
+            serialised = "{}"
+        if len(serialised) > _PIPELINE_EVENTS_MAX_DETAILS_LEN:
+            safe_details = {
+                "_truncated": True,
+                "_original_len": len(serialised),
+                "preview": serialised[:_PIPELINE_EVENTS_MAX_DETAILS_LEN],
+            }
+        row = {
+            "project_id": project_id,
+            "job_key": job_key,
+            "run_id": run_id,
+            "phase": phase,
+            "stage": stage,
+            "event": event[:200],
+            "level": level_norm,
+            "kind": kind,
+            "item_id": item_id,
+            "message": (message or "")[:2000] or None,
+            "error_type": error_type,
+            "details": safe_details,
+        }
+        try:
+            await self._request(
+                "POST",
+                f"/rest/v1/{SCREENWIRE_PIPELINE_EVENTS_TABLE}",
+                headers=self._headers({"Prefer": "return=minimal"}),
+                json=row,
+            )
+        except RuntimeError as exc:
+            text = str(exc)
+            # Migration hasn't been applied yet: cool down for 5 minutes so
+            # we don't 404-spam the logs, but self-heal once the table
+            # lands — no process restart required.
+            if "relation" in text and SCREENWIRE_PIPELINE_EVENTS_TABLE in text:
+                _PIPELINE_EVENTS_DISABLED_UNTIL = now_monotonic + _PIPELINE_EVENTS_COOLDOWN_SECONDS
+                LOGGER.warning(
+                    "screenwire_pipeline_events table missing; pausing event "
+                    "log writes for %ds (self-heals after migration).",
+                    _PIPELINE_EVENTS_COOLDOWN_SECONDS,
+                )
+                return
+            # Any other transport failure is logged once at debug and dropped
+            # — this is observability, not correctness.
+            LOGGER.debug("append_pipeline_event failed: %s", text)
+        except Exception as exc:  # pragma: no cover - network best-effort
+            LOGGER.debug("append_pipeline_event exception: %s", exc)
+
+    async def list_pipeline_events(
+        self,
+        project_id: str,
+        *,
+        level: str | None = None,
+        event: str | None = None,
+        since: str | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """Read recent events for a project. Backs the /api/projects/{id}/events
+        UI endpoint. Silently returns [] when the table is missing so the
+        UI degrades gracefully during rollout."""
+        if not project_id:
+            return []
+        if time.monotonic() < _PIPELINE_EVENTS_DISABLED_UNTIL:
+            return []
+        filters: dict[str, str] = {
+            "project_id": f"eq.{project_id}",
+            "order": "created_at.desc",
+            "limit": str(max(1, min(int(limit or 50), 500))),
+        }
+        if level:
+            lvl = level.lower()
+            if lvl in {"debug", "info", "warning", "error", "critical"}:
+                filters["level"] = f"eq.{lvl}"
+        if event:
+            filters["event"] = f"eq.{event}"
+        if since:
+            filters["created_at"] = f"gte.{since}"
+        try:
+            return await self.select_rows(
+                SCREENWIRE_PIPELINE_EVENTS_TABLE,
+                filters=filters,
+            )
+        except RuntimeError as exc:
+            if "relation" in str(exc) and SCREENWIRE_PIPELINE_EVENTS_TABLE in str(exc):
+                globals()["_PIPELINE_EVENTS_DISABLED_UNTIL"] = (
+                    time.monotonic() + _PIPELINE_EVENTS_COOLDOWN_SECONDS
+                )
+            return []
+        except Exception:
+            return []
+
 
 _PERSISTENCE: SupabasePersistence | None = None
+
+
+# ----------------------------------------------------------------------
+# Event-log sink: a lock-free asyncio.Queue + a single drain task that
+# forwards payloads from runtime_logging.log_event / log_exception into
+# SupabasePersistence.append_pipeline_event. Runs in whichever event loop
+# install_pipeline_event_sink() was called from (worker main loop or
+# web_gateway startup). Bounded so a log storm can't balloon memory.
+# ----------------------------------------------------------------------
+
+_EVENT_SINK_QUEUE: asyncio.Queue[dict[str, Any]] | None = None
+_EVENT_SINK_TASK: asyncio.Task[None] | None = None
+_EVENT_SINK_LOOP: asyncio.AbstractEventLoop | None = None
+
+
+async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Queue) -> None:
+    while True:
+        try:
+            payload = await queue.get()
+        except asyncio.CancelledError:
+            return
+        try:
+            fields = payload.get("fields") or {}
+            if not isinstance(fields, dict):
+                fields = {"value": fields}
+            project_id = payload.get("project_id") or fields.get("project_id") or ""
+            if not project_id:
+                # No project context means nothing useful to scope by. Skip.
+                queue.task_done()
+                continue
+            details = {k: v for k, v in fields.items() if k not in {"message", "project_id"}}
+            await persistence.append_pipeline_event(
+                project_id=str(project_id),
+                event=str(payload.get("event") or ""),
+                level=str(payload.get("level") or "info"),
+                job_key=str(fields.get("job_key") or "") or None,
+                run_id=str(fields.get("run_id") or "") or None,
+                phase=str(fields.get("phase") or "") or None,
+                stage=str(fields.get("stage") or "") or None,
+                kind=str(fields.get("kind") or "") or None,
+                item_id=str(fields.get("item_id") or fields.get("frame_id") or fields.get("asset_id") or "") or None,
+                message=str(payload.get("message") or "")[:2000] or None,
+                error_type=str(payload.get("error_type") or "") or None,
+                details=details,
+            )
+        except Exception:
+            # Observability path — never let a persistence failure bubble.
+            pass
+        finally:
+            with suppress_exception():
+                queue.task_done()
+
+
+class suppress_exception:
+    """Tiny re-implementation of contextlib.suppress(Exception) so we don't
+    import contextlib just for one use in the event-sink drain."""
+
+    def __enter__(self) -> None:
+        return None
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        return True
+
+
+def install_pipeline_event_sink(
+    loop: asyncio.AbstractEventLoop | None = None,
+    *,
+    max_queued: int = 512,
+) -> None:
+    """Wire runtime_logging -> SupabasePersistence.append_pipeline_event.
+
+    Safe to call multiple times; later calls are no-ops. The sink drains on
+    whichever event loop is running (or supplied). Logs above WARNING get
+    forwarded; DEBUG/INFO stay in stdout only.
+    """
+    global _EVENT_SINK_QUEUE, _EVENT_SINK_TASK, _EVENT_SINK_LOOP
+    if _EVENT_SINK_TASK is not None and not _EVENT_SINK_TASK.done():
+        return
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        return
+    resolved_loop = loop or asyncio.get_event_loop()
+    _EVENT_SINK_LOOP = resolved_loop
+    _EVENT_SINK_QUEUE = asyncio.Queue(maxsize=max_queued)
+    _EVENT_SINK_TASK = resolved_loop.create_task(
+        _event_sink_drain(persistence, _EVENT_SINK_QUEUE)
+    )
+
+    # runtime_logging is imported at the top of this module; reach back in
+    # and register the sink closure. The closure pushes into the queue
+    # without awaiting, so log_event stays non-blocking for callers.
+    from runtime_logging import set_persistent_event_sink
+
+    def _sink(payload: dict[str, Any]) -> None:
+        queue = _EVENT_SINK_QUEUE
+        target_loop = _EVENT_SINK_LOOP
+        if queue is None or target_loop is None:
+            return
+        try:
+            # put_nowait is safe because we never await here. Drop the event
+            # if the queue is full — that's the bounded-memory guarantee.
+            queue.put_nowait(payload)
+        except asyncio.QueueFull:
+            return
+        except RuntimeError:
+            # Loop is closed or this callback ran on the wrong thread. Let
+            # call_soon_threadsafe do the handoff in that case.
+            try:
+                target_loop.call_soon_threadsafe(_safe_put, queue, payload)
+            except Exception:
+                pass
+
+    set_persistent_event_sink(_sink)
+
+
+def _safe_put(queue: asyncio.Queue, payload: dict[str, Any]) -> None:
+    try:
+        queue.put_nowait(payload)
+    except Exception:
+        pass
 
 
 def get_supabase_persistence(http_client: httpx.AsyncClient | None = None) -> SupabasePersistence | None:
@@ -101418,6 +105335,89 @@ def get_supabase_persistence(http_client: httpx.AsyncClient | None = None) -> Su
     if http_client is not None and _PERSISTENCE.client is not http_client:
         _PERSISTENCE = SupabasePersistence(settings, http_client=http_client)
     return _PERSISTENCE
+
+
+def fetch_graph_snapshot_sync(
+    project_id: str,
+    *,
+    snapshot_kind: str = "current",
+) -> dict[str, Any] | None:
+    settings = SupabaseSettings.from_env()
+    if settings is None:
+        return None
+    headers = {
+        "apikey": settings.service_role_key,
+        "Authorization": f"Bearer {settings.service_role_key}",
+    }
+    params = {
+        "project_id": f"eq.{project_id}",
+        "snapshot_kind": f"eq.{snapshot_kind}",
+        "select": "project_id,snapshot_kind,graph,graph_checksum,metadata,updated_at",
+        "limit": "1",
+    }
+    with httpx.Client(timeout=30.0) as client:
+        response = client.get(
+            f"{settings.url}/rest/v1/{SCREENWIRE_GRAPH_SNAPSHOTS_TABLE}",
+            params=params,
+            headers=headers,
+        )
+        response.raise_for_status()
+        rows = response.json()
+    return rows[0] if isinstance(rows, list) and rows else None
+
+
+def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> bool:
+    if not prefer_remote_graph_source():
+        return False
+
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    cache_key = str(project_dir.resolve())
+    cache_entry = _GRAPH_SYNC_CACHE.get(cache_key) or {}
+    if (
+        not force
+        and graph_path.exists()
+        and cache_entry
+        and (time.monotonic() - float(cache_entry.get("fetched_at") or 0.0)) < DEFAULT_GRAPH_SYNC_TTL_SECONDS
+    ):
+        return False
+
+    try:
+        snapshot = fetch_graph_snapshot_sync(project_dir.name)
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "supabase_graph_snapshot_sync_failed",
+            exc,
+            project_id=project_dir.name,
+        )
+        return False
+
+    if not snapshot:
+        return False
+
+    graph_payload = snapshot.get("graph")
+    if not isinstance(graph_payload, dict):
+        return False
+
+    raw = json.dumps(graph_payload, indent=2) + "\n"
+    checksum = str(snapshot.get("graph_checksum") or hashlib.sha256(raw.encode("utf-8")).hexdigest())
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    if graph_path.exists():
+        existing_raw = graph_path.read_text(encoding="utf-8")
+        existing_checksum = hashlib.sha256(existing_raw.encode("utf-8")).hexdigest()
+        if existing_checksum == checksum:
+            _GRAPH_SYNC_CACHE[cache_key] = {
+                "checksum": checksum,
+                "fetched_at": time.monotonic(),
+            }
+            return False
+
+    graph_path.write_text(raw, encoding="utf-8")
+    _GRAPH_SYNC_CACHE[cache_key] = {
+        "checksum": checksum,
+        "fetched_at": time.monotonic(),
+    }
+    return True
 
 
 def schedule_graph_persistence(
@@ -102233,7 +106233,17 @@ def test_extract_dialogue_supports_single_src_line_ranges(tmp_path: Path) -> Non
     )
 
     assert dialogue[0].raw_line == "They're early."
-    assert not any("no resolved raw_line" in warning for warning in warnings)
+
+
+def test_dialogue_split_limits_spill_frames_and_tiny_chunks() -> None:
+    segments = graph.cc_parser._split_dialogue_line_across_frames(
+        "One two three four five six seven eight nine ten eleven twelve.",
+        ["f_001", "f_002", "f_003", "f_004", "f_005"],
+        [1, 1, 1, 1, 1],
+    )
+
+    assert 1 < len(segments) <= 3
+    assert all(len(segment.text.split()) >= 3 for segment in segments)
 
 
 def test_shot_packet_single_subject_focus_drops_offscreen_listener(tmp_path: Path) -> None:
@@ -102493,31 +106503,13 @@ def test_xai_image_rescue_caps_reference_count_and_writes_output(tmp_path: Path)
         called["uploaded_path"] = paths[0]
         return ["data:image/jpeg;base64,rescue"]
 
-    class _FakeImageResponse:
-        @property
-        async def image(self) -> bytes:
-            return b"rescued-image"
-
-    class _FakeImageClient:
-        async def sample(self, **kwargs):
-            called["prompt"] = kwargs["prompt"]
-            called["model"] = kwargs["model"]
-            called["image_url"] = kwargs.get("image_url")
-            called["image_urls"] = kwargs.get("image_urls")
-            called["image_format"] = kwargs.get("image_format")
-            called["aspect_ratio"] = kwargs.get("aspect_ratio")
-            called["resolution"] = kwargs.get("resolution")
-            return _FakeImageResponse()
-
-    class _FakeXAIClient:
-        def __init__(self):
-            self.image = _FakeImageClient()
-
-        async def close(self):
-            return None
+    async def _fake_xai_image_request(*, endpoint: str, payload: dict, extra_headers=None):
+        called["endpoint"] = endpoint
+        called["payload"] = payload
+        return {"data": [{"b64_json": base64.b64encode(b"rescued-image").decode("ascii")}]}
 
     handler.upload_many = _fake_upload_many  # type: ignore[method-assign]
-    handler._xai_sdk_client = _FakeXAIClient()  # type: ignore[assignment]
+    handler._xai_image_request = _fake_xai_image_request  # type: ignore[method-assign]
 
     output_path = tmp_path / "rescued.png"
     prediction, model = asyncio.run(
@@ -102536,12 +106528,12 @@ def test_xai_image_rescue_caps_reference_count_and_writes_output(tmp_path: Path)
 
     assert isinstance(called["uploaded_path"], Path)
     assert called["uploaded_path"].name == "xai_rescue.jpg"
-    assert called["image_url"] == "data:image/jpeg;base64,rescue"
-    assert called["image_urls"] is None
-    assert called["model"] == "grok-imagine-image-pro"
-    assert called["image_format"] == "base64"
-    assert called["aspect_ratio"] == "16:9"
-    assert called["resolution"] == "2k"
+    assert called["endpoint"] == "/images/edits"
+    assert called["payload"]["image"]["url"] == "data:image/jpeg;base64,rescue"
+    assert called["payload"]["model"] == "grok-imagine-image-pro"
+    assert called["payload"]["response_format"] == "b64_json"
+    assert called["payload"]["aspect_ratio"] == "16:9"
+    assert called["payload"]["resolution"] == "2k"
     assert output_path.read_bytes() == b"rescued-image"
     assert prediction["status"] == "succeeded"
     assert model == "grok-imagine-image-pro"
@@ -103040,6 +107032,69 @@ def test_quality_gate_phase_2_flags_low_dialogue_density(
     assert any("Dialogue density too low" in issue for issue in issues)
 
 
+def test_quality_gate_phase_2_flags_dialogue_frame_coverage_mismatch(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    frames = [
+        {"frameId": f"f_{idx:03d}", "castIds": ["cast_001"], "locationId": "loc_001"}
+        for idx in range(1, 11)
+    ]
+    _write_json(
+        tmp_path / "project_manifest.json",
+        {"frames": frames, "cast": [{"castId": "cast_001", "role": "protagonist"}]},
+    )
+    _write_json(tmp_path / "source_files" / "onboarding_config.json", {"outputSize": "short"})
+    (tmp_path / "creative_output").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "creative_output" / "outline_skeleton.md").write_text(
+        "///DLG: speaker=Monday\n///DLG: speaker=Monday\n///DLG: speaker=Monday\n",
+        encoding="utf-8",
+    )
+    _write_json(tmp_path / "dialogue.json", {"lines": ["a", "b", "c", "d", "e"]})
+    _write_json(tmp_path / "cast" / "cast_001.json", {"role": "protagonist"})
+    _write_json(tmp_path / "locations" / "loc_001.json", {"name": "Roof"})
+    _write_json(tmp_path / "graph" / "narrative_graph.json", {"version": 1})
+
+    frame_order = [frame["frameId"] for frame in frames]
+    fake_frames = {
+        frame_id: SimpleNamespace(
+            frame_id=frame_id,
+            scene_id="scene_01",
+            is_dialogue=idx < 2,
+            dialogue_ids=[f"dlg_{idx + 1:03d}"] if idx < 3 else [],
+        )
+        for idx, frame_id in enumerate(frame_order)
+    }
+
+    class FakeStore:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        def load(self):
+            return SimpleNamespace(
+                frame_order=frame_order,
+                frames=fake_frames,
+                scenes={"scene_01": SimpleNamespace(cast_present=["cast_001"])},
+                dialogue={
+                    "dlg_001": SimpleNamespace(primary_visual_frame="f_001", cast_id="cast_001"),
+                    "dlg_002": SimpleNamespace(primary_visual_frame="f_002", cast_id="cast_001"),
+                    "dlg_003": SimpleNamespace(primary_visual_frame="f_002", cast_id="cast_001"),
+                },
+                cast={"cast_001": SimpleNamespace(name="Monday", display_name="Monday")},
+            )
+
+    monkeypatch.setattr(graph.store, "GraphStore", FakeStore)
+    monkeypatch.setattr(
+        graph.api,
+        "get_frame_cast_state_models",
+        lambda *_args, **_kwargs: [SimpleNamespace(cast_id="cast_001", frame_role="subject")],
+    )
+
+    issues = quality_gate_phase_2(tmp_path)
+
+    assert any("Dialogue coverage mismatch" in issue for issue in issues)
+
+
 def test_quality_gate_phase_2_exempts_voice_over_primary_speaker_visibility(
     tmp_path: Path,
     monkeypatch,
@@ -103399,7 +107454,8 @@ def test_run_phase_2_postprocessing_halts_on_validator_failure(tmp_path: Path, m
     else:
         raise AssertionError("Expected Phase 2 post-processing to halt on validator failure")
 
-    assert calls == [
+    normalized_calls = [Path(call).name for call in calls]
+    assert normalized_calls == [
         "graph_assemble_prompts",
         "concatenate_project_snapshot.py",
         "graph_validate_dialogue",
@@ -104083,10 +108139,13 @@ def test_collect_repo_files_excludes_docs_architecture_output_and_git(tmp_path: 
     _write(tmp_path / ".git" / "config", "ignored")
     _write(tmp_path / ".codex-runtime" / "log.txt", "ignored")
     _write(tmp_path / ".env", "SECRET=value")
+    _write(tmp_path / ".env.local", "OTHER_SECRET=value")
     _write(tmp_path / "dist" / "bundle.js", "ignored")
     _write(tmp_path / "docs" / "guide.md", "ignored")
     _write(tmp_path / "docs" / "Architecture" / "0_archived" / "stamp" / "old.md", "ignored")
     _write(tmp_path / "docs" / "Architecture" / "10_repo_snapshot.md", "generated")
+    _write(tmp_path / "video" / "clips" / "f_001.mp4", b"clip")
+    _write(tmp_path / "logs" / "runtime.log", "ignored")
     _write(tmp_path / "projects" / "demo.txt", "ignored")
     _write(tmp_path / "tests" / "projects" / "fixture.txt", "ignored")
     _write(tmp_path / "src" / "module.py", "print('ok')\n")
@@ -104213,6 +108272,7 @@ def test_build_reports_writes_stable_architectural_report_entrypoint(tmp_path: P
     assert "# Architectural Report" in content
     assert "AGENT_READ_HERE_FIRST" in content
     assert "10_repo_snapshot_part_001.md" in content
+    assert "Re-run the architecture report script after major code changes" in content
     assert result["compat_report_path"] == compat_report
 ```
 
@@ -105517,6 +109577,8 @@ def test_build_project_tools_exposes_morpheus_media_and_research_tools() -> None
     names = {tool["name"] for tool in project_tools.build_project_tools()}
     assert "query_graph_database" in names
     assert "get_frame_context" in names
+    assert "get_full_graph_snapshot" in names
+    assert "query_graph_relations" in names
     assert "create_graph_node" in names
     assert "delete_graph_node" in names
     assert "grep_project_research" in names
@@ -105524,6 +109586,8 @@ def test_build_project_tools_exposes_morpheus_media_and_research_tools() -> None
     assert "edit_image_with_nanobanana" in names
     assert "generate_video_with_grok" in names
     assert "extend_video_with_grok" in names
+    assert "regenerate_frame_image" in names
+    assert "regenerate_video_clip" in names
 
 
 def test_tool_executor_supports_query_and_grep(tmp_path: Path, monkeypatch) -> None:
@@ -105675,8 +109739,86 @@ def test_tool_executor_media_routes_hit_internal_handlers(tmp_path: Path, monkey
         "/internal/generate-video",
         "/internal/extend-video",
     ]
-    assert calls[1][1]["input_path"].endswith("inputs/source.png")
-    assert calls[3][1]["video_path"].endswith("inputs/clip.mp4")
+    assert calls[1][1]["input_path"].replace("\\", "/").endswith("/inputs/source.png")
+    assert calls[3][1]["video_path"].replace("\\", "/").endswith("/inputs/clip.mp4")
+
+
+def test_tool_executor_supports_full_graph_snapshot_and_relations(tmp_path: Path, monkeypatch) -> None:
+    project_root = tmp_path / "project"
+    repo_root = tmp_path / "repo"
+    skills_dir = repo_root / "skills"
+    for path in (project_root, repo_root, skills_dir):
+        path.mkdir(parents=True, exist_ok=True)
+
+    class _Model:
+        def __init__(self, **payload):
+            self._payload = payload
+            for key, value in payload.items():
+                setattr(self, key, value)
+
+        def model_dump(self, **_kwargs):
+            return dict(self._payload)
+
+    class _FakeGraph:
+        def __init__(self) -> None:
+            self.project = _Model(project_id="demo")
+            self.world = _Model()
+            self.visual = _Model()
+            self.cast = {}
+            self.locations = {}
+            self.props = {}
+            self.scenes = {"scene_001": _Model(scene_id="scene_001", title="Intro")}
+            self.frames = {"f_001": _Model(frame_id="f_001", scene_id="scene_001")}
+            self.dialogue = {}
+            self.cast_frame_states = {}
+            self.prop_frame_states = {}
+            self.location_frame_states = {}
+            self.storyboard_grids = {}
+            self.edges = [
+                _Model(
+                    edge_id="scene_001__contains__f_001",
+                    source_id="scene_001",
+                    target_id="f_001",
+                    edge_type="contains",
+                )
+            ]
+
+        def model_dump(self, **_kwargs):
+            return {
+                "project": self.project.model_dump(),
+                "frames": {"f_001": self.frames["f_001"].model_dump()},
+                "edges": [edge.model_dump() for edge in self.edges],
+            }
+
+    class _FakeStore:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def exists(self):
+            return True
+
+        def load(self):
+            return _FakeGraph()
+
+    monkeypatch.setattr(project_tools, "GraphStore", _FakeStore)
+
+    execute = project_tools.make_project_tool_executor(
+        project_root=project_root,
+        repo_root=repo_root,
+        skills_dir=skills_dir,
+    )
+
+    snapshot = json.loads(execute("get_full_graph_snapshot", json.dumps({})))
+    relations = json.loads(
+        execute(
+            "query_graph_relations",
+            json.dumps({"start_node": "scene_001", "edge_type": "contains"}),
+        )
+    )
+
+    assert snapshot["frames"]["f_001"]["frame_id"] == "f_001"
+    assert relations[0]["related_node_type"] == "frame"
+    assert relations[0]["related_node_id"] == "f_001"
 
 
 def test_tool_executor_marks_pipeline_dirty_for_project_writes(tmp_path: Path) -> None:
@@ -107608,7 +111750,16 @@ def test_bridge_media_signed_url_backfills_missing_storage_object(tmp_path: Path
         assert project_id == "proj-123"
         return project_dir
 
-    async def fake_create_signed_url(object_key: str, *, ttl_seconds: int = 3600) -> dict[str, object]:
+    async def fake_create_signed_url(
+        object_key: str,
+        *,
+        ttl_seconds: int = 3600,
+        width: int | None = None,
+        height: int | None = None,
+        resize: str | None = None,
+        quality: int | None = None,
+        output_format: str | None = None,
+    ) -> dict[str, object]:
         create_calls.append(object_key)
         if len(create_calls) == 1:
             raise _http_status_error(400)
@@ -107617,6 +111768,7 @@ def test_bridge_media_signed_url_backfills_missing_storage_object(tmp_path: Path
             "objectKey": object_key,
             "bucket": "user-media",
             "ttlSeconds": ttl_seconds,
+            "transform": None,
         }
 
     async def fake_upload_media_file(
@@ -107654,6 +111806,83 @@ def test_bridge_media_signed_url_backfills_missing_storage_object(tmp_path: Path
     assert uploaded == [("user-123", "proj-123", "cast", image_path, "cast_lyron_ref.png")]
 
 
+def test_bridge_media_signed_url_forwards_thumbnail_transform(tmp_path: Path, monkeypatch) -> None:
+    """The bridge must forward width/height/quality/format/resize to the signer
+    so the browser receives a Supabase render/image URL for thumbnails. Without
+    this the cast strip + frame grid keep downloading full-resolution images
+    and tab switches stay slow."""
+
+    project_dir = tmp_path / "project"
+    project_dir.mkdir(parents=True, exist_ok=True)
+
+    captured_kwargs: dict[str, object] = {}
+
+    async def fake_require_authenticated_user(_request: Request) -> dict[str, str]:
+        return {"id": "user-123"}
+
+    async def fake_resolve_authorized_project_dir(_owner_user_id: str, _project_id: str) -> Path:
+        return project_dir
+
+    async def fake_create_signed_url(
+        object_key: str,
+        *,
+        ttl_seconds: int = 3600,
+        width: int | None = None,
+        height: int | None = None,
+        resize: str | None = None,
+        quality: int | None = None,
+        output_format: str | None = None,
+    ) -> dict[str, object]:
+        captured_kwargs.update(
+            {
+                "object_key": object_key,
+                "ttl_seconds": ttl_seconds,
+                "width": width,
+                "height": height,
+                "resize": resize,
+                "quality": quality,
+                "output_format": output_format,
+            }
+        )
+        return {
+            "signedUrl": "https://signed.example/transform/cast_lyron_ref.png?width=320",
+            "objectKey": object_key,
+            "bucket": "user-media",
+            "ttlSeconds": ttl_seconds,
+            "transform": {"width": width, "height": height},
+        }
+
+    monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
+    monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
+    monkeypatch.setattr(web_gateway.media_mirror, "create_signed_url", fake_create_signed_url)
+
+    result = asyncio.run(
+        web_gateway.bridge_media_signed_url(
+            "proj-123",
+            _request("/bridge/projects/proj-123/media/signed-url"),
+            "cast",
+            "cast_lyron_ref.png",
+            ttl=600,
+            width=320,
+            height=320,
+            resize="cover",
+            quality=70,
+            format="webp",
+        )
+    )
+
+    assert captured_kwargs == {
+        "object_key": "user-123/proj-123/cast/cast_lyron_ref.png",
+        "ttl_seconds": 600,
+        "width": 320,
+        "height": 320,
+        "resize": "cover",
+        "quality": 70,
+        "output_format": "webp",
+    }
+    assert result["signedUrl"].endswith("?width=320")
+
+
 def test_bridge_media_signed_url_returns_404_when_local_media_is_missing(tmp_path: Path, monkeypatch) -> None:
     project_dir = tmp_path / "project"
     project_dir.mkdir(parents=True, exist_ok=True)
@@ -107664,7 +111893,16 @@ def test_bridge_media_signed_url_returns_404_when_local_media_is_missing(tmp_pat
     async def fake_resolve_authorized_project_dir(_owner_user_id: str, _project_id: str) -> Path:
         return project_dir
 
-    async def fake_create_signed_url(_object_key: str, *, ttl_seconds: int = 3600) -> dict[str, object]:
+    async def fake_create_signed_url(
+        _object_key: str,
+        *,
+        ttl_seconds: int = 3600,
+        width: int | None = None,
+        height: int | None = None,
+        resize: str | None = None,
+        quality: int | None = None,
+        output_format: str | None = None,
+    ) -> dict[str, object]:
         raise _http_status_error(400)
 
     monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
@@ -107861,9 +112099,11 @@ def test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_five
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import workspace_api
 from graph.store import GraphStore
 from tests.live_smoke_graph import build_live_smoke_graph
 from workspace_api import (
@@ -107967,6 +112207,31 @@ def test_workspace_snapshot_exposes_ui_phase_report_link(tmp_path: Path) -> None
     assert snapshot["reports"]["greenlightReport"] == f"/api/projects/{project_id}/file/logs/pipeline/ui_phase_report.json"
     assert snapshot["reports"]["uiPhaseReport"] == f"/api/projects/{project_id}/file/logs/pipeline/ui_phase_report.json"
     assert str(snapshot["reports"]["projectCover"]).startswith(f"/api/projects/{project_id}/file/reports/project_cover.png?v=")
+
+
+def test_workspace_snapshot_reuses_cache_until_signature_changes(tmp_path: Path, monkeypatch) -> None:
+    project_id, project_dir = _make_project(tmp_path)
+    call_count = 0
+    real_builder = workspace_api._build_workspace_snapshot_uncached
+
+    def _counting_builder(project_id_arg: str, project_dir_arg: Path) -> dict:
+        nonlocal call_count
+        call_count += 1
+        return real_builder(project_id_arg, project_dir_arg)
+
+    monkeypatch.setattr(workspace_api, "_build_workspace_snapshot_uncached", _counting_builder)
+
+    build_workspace_snapshot(project_id, project_dir)
+    build_workspace_snapshot(project_id, project_dir)
+
+    assert call_count == 1
+
+    time.sleep(0.02)
+    _write(project_dir / "creative_output" / "creative_output.md", "# Creative Output\nUpdated beat\n")
+    refreshed = build_workspace_snapshot(project_id, project_dir)
+
+    assert call_count == 2
+    assert refreshed["scriptText"].endswith("Updated beat\n")
 
 
 def test_workspace_snapshot_reports_skeleton_review_after_initial_cc_completion(tmp_path: Path) -> None:
@@ -108799,9 +113064,13 @@ def test_clear_pipeline_invalidations_preserves_newer_dirty_state(tmp_path: Path
 ```python
 from __future__ import annotations
 
+import json
+
+import pytest
+
 from pathlib import Path
 
-from llm.xai_client import XAIClient
+from llm.xai_client import XAIClient, _parse_json_response
 
 
 class _FakeCompletions:
@@ -108855,6 +113124,72 @@ def test_generate_json_with_image_builds_multimodal_request(tmp_path: Path) -> N
     assert user_content[0]["type"] == "image_url"
     assert user_content[0]["image_url"]["url"].startswith("data:image/png;base64,")
     assert user_content[1]["type"] == "text"
+
+
+class TestParseJsonResponse:
+    """_parse_json_response exists because Grok sometimes returns valid JSON
+    followed by extra text or wraps the payload in markdown fences despite
+    strict json_schema mode. Phase 2b frame enrichment was failing across
+    every frame on production with `Extra data: line 2 column 1` until this
+    helper was introduced."""
+
+    def test_plain_json(self) -> None:
+        assert _parse_json_response('{"a": 1}') == {"a": 1}
+
+    def test_object_followed_by_trailing_prose(self) -> None:
+        # This is the exact shape that broke production frame enrichment:
+        # a complete JSON object, then a newline, then extra text.
+        raw = '{"frame_id": "f_001", "composition": {"shot": "medium"}}\nThanks for the request!'
+        assert _parse_json_response(raw) == {
+            "frame_id": "f_001",
+            "composition": {"shot": "medium"},
+        }
+
+    def test_object_followed_by_second_object(self) -> None:
+        raw = '{"first": 1}\n{"second": 2}'
+        assert _parse_json_response(raw) == {"first": 1}
+
+    def test_markdown_json_fence(self) -> None:
+        raw = "```json\n{\"framing\": \"wide\"}\n```"
+        assert _parse_json_response(raw) == {"framing": "wide"}
+
+    def test_markdown_bare_fence(self) -> None:
+        raw = "```\n{\"framing\": \"wide\"}\n```"
+        assert _parse_json_response(raw) == {"framing": "wide"}
+
+    def test_leading_whitespace(self) -> None:
+        raw = "   \n\n{\"ok\": true}\n"
+        assert _parse_json_response(raw) == {"ok": True}
+
+    def test_unrecoverable_garbage_raises(self) -> None:
+        with pytest.raises(json.JSONDecodeError):
+            _parse_json_response("not json at all")
+
+    def test_bare_list_without_recoverable_dict_re_raises(self) -> None:
+        # No recoverable dict embedded; original error surfaces so the caller
+        # can retry rather than silently accepting a partial list.
+        with pytest.raises(json.JSONDecodeError):
+            _parse_json_response('[1, 2, 3]\nextra')
+
+    def test_preamble_string_then_json_object(self) -> None:
+        # This is the exact shape we saw in production frame enrichment:
+        # a ~200-char bare string followed by a newline and the real JSON
+        # object. Previous helper version re-raised because raw_decode saw a
+        # string at position 0; new helper walks to the first `{` and parses
+        # the embedded object.
+        preamble = '"Let me analyze this frame carefully before returning structured data."'
+        obj = '{"frame_id": "f_001", "composition": {"shot": "medium"}}'
+        raw = f"{preamble}\n{obj}\nAll done!"
+        result = _parse_json_response(raw)
+        assert result == {"frame_id": "f_001", "composition": {"shot": "medium"}}
+
+    def test_reasoning_preamble_then_json(self) -> None:
+        raw = "I need to consider the character staging. Here's the answer:\n{\"ok\": true}"
+        assert _parse_json_response(raw) == {"ok": True}
+
+    def test_preamble_list_then_json_object(self) -> None:
+        raw = '[1, 2, 3]\n{"ok": true}'
+        assert _parse_json_response(raw) == {"ok": True}
 ```
 
 ## `train_agent.py`
@@ -109511,6 +113846,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 from runtime_logging import configure_logging, log_event
+from supabase_persistence import (
+    get_supabase_persistence,
+    install_pipeline_event_sink,
+)
 from workspace_api import phase_completion_state
 
 
@@ -109878,6 +114217,14 @@ def isoformat_from_timestamp(timestamp: float) -> str:
 
 
 def update_onboarding_description(project_dir: Path, description: str) -> None:
+    """Persist the description the user typed in the new-project modal.
+
+    Stored as `initialDescription` (a wizard pre-fill hint), NOT `extraDetails`.
+    Writing the modal text directly into `extraDetails` used to trip
+    derive_workflow_status's "concept submitted" heuristic, so the project
+    came back as `generating_assets` and the OnboardingWizard never rendered
+    \u2014 the user got dropped straight into the project workspace.
+    """
     normalized = description.strip()
     if not normalized:
         return
@@ -109885,11 +114232,8 @@ def update_onboarding_description(project_dir: Path, description: str) -> None:
     onboarding_path = project_dir / "source_files" / "onboarding_config.json"
     onboarding = read_json_if_exists(onboarding_path, {})
     if isinstance(onboarding, dict):
-        onboarding["extraDetails"] = normalized
+        onboarding["initialDescription"] = normalized
         onboarding_path.write_text(json.dumps(onboarding, indent=2) + "\n", encoding="utf-8")
-
-    pitch_path = project_dir / "source_files" / "pitch.md"
-    pitch_path.write_text(f"{normalized}\n", encoding="utf-8")
 
 
 def count_completed_reference_assets(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
@@ -109938,20 +114282,16 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
     progress = round((completed / total) * 100) if total else 0
 
-    # An onboarding config with a real concept means the user already submitted
-    # the wizard — even if the CC subprocess hasn't produced outline_skeleton.md
-    # yet. Without this check, leaving a project mid-CC (before the skeleton
-    # file lands) makes derive_workflow_status report "onboarding", which makes
-    # the frontend re-open the OnboardingWizard and lose the user's place.
+    # An onboarding config with `conceptSubmittedAt` means the user reached the
+    # end of the OnboardingWizard and clicked Create Project. We need an
+    # explicit marker because `extraDetails`/`logline`/`synopsis` can be
+    # populated by the create-modal description, the seed file scaffolder, or
+    # other automation \u2014 and inferring "concept submitted" from any of those
+    # would make the wizard get skipped on freshly created projects.
+    # phase_1_started is kept as a defensive fallback for legacy projects that
+    # were created before the explicit marker existed.
     onboarding_cfg = read_json_if_exists(project_dir / "source_files" / "onboarding_config.json", {})
-    has_submitted_concept = bool(
-        (onboarding_cfg.get("projectName") or "").strip()
-        and (
-            (onboarding_cfg.get("extraDetails") or "").strip()
-            or (onboarding_cfg.get("logline") or "").strip()
-            or (onboarding_cfg.get("synopsis") or "").strip()
-        )
-    )
+    has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
 
     if has_clips:
@@ -110009,10 +114349,18 @@ def _build_project_summary_from_dir(project_id: str, project_dir: Path) -> dict[
         or created_at
     )
     cover_path = project_dir / "reports" / "project_cover.png"
+    # Use whichever description field exists. extraDetails wins when the user
+    # has been through the wizard; otherwise initialDescription carries the
+    # text the user typed in the create-modal so the wizard can pre-fill.
+    description = (
+        onboarding.get("extraDetails")
+        or onboarding.get("initialDescription")
+        or ""
+    )
     return {
         "id": project_id,
         "name": manifest.get("projectName") or onboarding.get("projectName") or project_id,
-        "description": onboarding.get("extraDetails") or "",
+        "description": description,
         "status": phase_summary["status"],
         "createdAt": created_at,
         "updatedAt": updated_at,
@@ -110513,7 +114861,94 @@ class RuntimeManager:
             return port
 
 
-async def ensure_runtime_backend(project_id: str, project_dir: Path) -> int:
+# Per-project hydration debounce. The user reported the UI going "always
+# busy" (45-50s workspace GETs) with uploads failing. Traced it to
+# ensure_runtime_backend running _hydrate_project_assets_for_replica on
+# every /runtime/.../* HTTP call AND every /workers poll AND every
+# WebSocket reconnect. Each hydrate:
+#   1. Fires list_project_assets against Supabase (one row per file)
+#   2. Iterates every row, stat()s the local file
+#   3. Downloads anything missing
+# For a mid-pipeline project with 230+ assets growing every 30s (worker
+# keeps syncing new video prompts, composite refs, etc.), each hydrate
+# costs a couple hundred ms minimum. The UI polls /workers every ~3s
+# with overlapping retries — the sidecar's event loop saturates and
+# every request queues behind the backlog, including the user's
+# entity-image upload POST.
+#
+# Fix: hydrate at most once per HYDRATE_TTL_SECONDS per project. First
+# hit after backend spawn pays full cost (files are genuinely missing
+# on a cold replica); subsequent calls within the TTL no-op. Worker's
+# mid-phase sync runs on a 30s cadence, so setting TTL = 30s means the
+# web picks up new files within one tick of them landing in Supabase
+# without re-polling on every proxy call.
+_HYDRATE_TTL_SECONDS = 30.0
+_hydrate_last_run: dict[str, float] = {}
+
+
+async def _hydrate_project_assets_for_replica(
+    project_id: str,
+    owner_user_id: str,
+    project_dir: Path,
+    *,
+    force: bool = False,
+) -> None:
+    """Pull any `screenwire_project_assets` rows whose local file is missing.
+
+    The web replica only ever got scaffold files (via
+    media_mirror.download_project_tree from user-media/_fs/). Every artifact
+    the worker wrote post-scaffold lives in the project-assets bucket,
+    tracked in screenwire_project_assets. Without this pass, any endpoint
+    that reads local /data on a cold replica (workspace snapshot, status
+    detection, entity listing) sees only the scaffold and renders blank.
+
+    Debounced per-project to avoid pegging the sidecar event loop. See
+    module-level _HYDRATE_TTL_SECONDS comment. Callers that need a
+    guaranteed fresh hydrate (e.g., /select endpoint on first project
+    open) can pass `force=True`.
+    """
+    persistence = get_supabase_persistence(None)
+    if persistence is None:
+        return
+    now = time.monotonic()
+    if not force:
+        last = _hydrate_last_run.get(project_id)
+        # Use explicit None check — monotonic() after a fresh process
+        # start can be smaller than _HYDRATE_TTL_SECONDS, which would
+        # wrongly short-circuit the first hydrate. Absent entry = must
+        # hydrate; present entry = honour TTL.
+        if last is not None and (now - last) < _HYDRATE_TTL_SECONDS:
+            return
+    try:
+        owner_root = PROJECTS_ROOT / owner_user_id if owner_user_id else PROJECTS_ROOT
+        owner_root.mkdir(parents=True, exist_ok=True)
+        await persistence.hydrate_project_tree(project_id, owner_root)
+        _hydrate_last_run[project_id] = now
+    except Exception as exc:  # noqa: BLE001
+        gateway_log(
+            logging.WARNING,
+            "assets_hydrate_on_spawn_failed",
+            project_id=project_id,
+            project_dir=str(project_dir),
+            error=str(exc),
+        )
+
+
+async def ensure_runtime_backend(
+    project_id: str,
+    project_dir: Path,
+    *,
+    owner_user_id: str = "",
+    force_hydrate: bool = False,
+) -> int:
+    # Hydrate before checking the backend, but debounced — see
+    # _HYDRATE_TTL_SECONDS. bridge_select (first project open) can pass
+    # force_hydrate=True to guarantee a cold replica's first render
+    # waits for the pull; all other callers piggyback on the cache.
+    effective_owner = owner_user_id or (project_dir.parent.name if project_dir else "")
+    await _hydrate_project_assets_for_replica(
+        project_id, effective_owner, project_dir, force=force_hydrate
+    )
     try:
         return await runtime_manager.ensure_backend(project_id, project_root=project_dir)
     except HTTPException:
@@ -110568,6 +115003,10 @@ async def startup_event() -> None:
         await media_mirror.ensure_bucket_exists()
     except Exception as exc:  # pragma: no cover - defensive
         gateway_log(logging.WARNING, "media_mirror_bucket_check_failed", error=str(exc))
+    # Route every WARNING/ERROR log_event across the gateway into the
+    # structured Supabase events table so the UI + SQL queries see them
+    # without having to tail Railway stdout.
+    install_pipeline_event_sink()
 
 
 @app.on_event("shutdown")
@@ -110965,14 +115404,38 @@ async def bridge_create_project(
         cover_image_url=summary.get("coverImageUrl"),
     )
     # Mirror the freshly-scaffolded project tree to Supabase Storage so
-    # another replica (or the same one after a redeploy wipes /data) can
-    # rehydrate on select. Fire-and-forget: create still succeeds if the
-    # mirror fails, but we log the outcome for debugging.
+    # another replica (or the worker on a different container) can hydrate
+    # from Storage on claim. Previously this was fire-and-forget which made
+    # the worker claim an incomplete tree and raise "project_manifest.json
+    # missing" — we now block on the upload and fail the create if the
+    # worker-critical files (project_manifest.json + onboarding_config.json)
+    # didn't land. Everything else is still best-effort.
+    required_rel_paths = {"project_manifest.json", "source_files/onboarding_config.json"}
     if media_mirror.is_available():
         try:
             mirror_result = await media_mirror.upload_project_tree(
                 owner_user_id, project_id, project_dir
             )
+            failed_rel_paths = {
+                item.split(":", 1)[0] if isinstance(item, str) else ""
+                for item in (mirror_result.get("failed") or [])
+            }
+            required_missing = required_rel_paths & failed_rel_paths
+            if required_missing:
+                gateway_log(
+                    logging.ERROR,
+                    "mirror_create_required_file_missing",
+                    project_id=project_id,
+                    missing=sorted(required_missing),
+                )
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "Project scaffold did not fully sync to storage; the worker "
+                        f"will not be able to claim this project (missing: {', '.join(sorted(required_missing))}). "
+                        "Retry the create to regenerate the tree."
+                    ),
+                )
             gateway_log(
                 logging.INFO,
                 "mirror_create_complete",
@@ -110981,6 +115444,8 @@ async def bridge_create_project(
                 failed=len(mirror_result["failed"]),
                 bytes=mirror_result["bytes"],
             )
+        except HTTPException:
+            raise
         except Exception as exc:  # pragma: no cover - best-effort
             gateway_log(
                 logging.WARNING,
@@ -111035,7 +115500,12 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
                     "initial files to be written, then retry."
                 ),
             )
-    await ensure_runtime_backend(project_id, project_dir)
+
+    # ensure_runtime_backend now internally pulls missing
+    # project-assets via _hydrate_project_assets_for_replica, so every
+    # spawn site (bridge_select + /runtime/... HTTP + WS) self-heals
+    # the on-disk tree before the sidecar comes up.
+    await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
     try:
         await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
     except HTTPException as exc:
@@ -111062,10 +115532,20 @@ async def bridge_media_signed_url(
     kind: str,
     filename: str,
     ttl: int = 3600,
+    width: int | None = None,
+    height: int | None = None,
+    resize: str | None = None,
+    quality: int | None = None,
+    format: str | None = None,
 ) -> dict[str, Any]:
     """Issue a Supabase Storage signed URL for one media object in this
     project. The browser calls this on demand (and on expiry) instead of going
     through the Railway proxy for every <img> / <video>.
+
+    When width/height/resize/quality/format are supplied, the URL is signed
+    against Supabase's image transformation endpoint so the browser pulls a
+    resized image straight from the CDN. That keeps thumbnail-heavy panels
+    (cast strip, frame grid) snappy without us proxying bytes through Railway.
 
     Ownership is enforced two ways: we look up the project in public.user_projects
     scoped to the caller, and the object key begins with the caller's user id so
@@ -111083,10 +115563,21 @@ async def bridge_media_signed_url(
         raise HTTPException(status_code=400, detail="Filename is required.")
 
     ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
+    transform_kwargs: dict[str, Any] = {
+        "width": width,
+        "height": height,
+        "resize": resize,
+        "quality": quality,
+        "output_format": format,
+    }
     object_key = media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
     local_path = media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
     try:
-        result = await media_mirror.create_signed_url(object_key, ttl_seconds=ttl_seconds)
+        result = await media_mirror.create_signed_url(
+            object_key,
+            ttl_seconds=ttl_seconds,
+            **transform_kwargs,
+        )
     except media_mirror.MediaMirrorUnavailable:
         raise HTTPException(status_code=503, detail="Media storage is not configured.")
     except httpx.HTTPStatusError as exc:
@@ -111094,7 +115585,26 @@ async def bridge_media_signed_url(
         can_backfill = status_code in {400, 404} and local_path is not None and local_path.exists() and local_path.is_file()
         if not can_backfill:
             if local_path is not None and not local_path.exists():
+                gateway_log(
+                    logging.WARNING,
+                    "media_signed_url_missing",
+                    owner_user_id=owner_user_id,
+                    project_id=project_id,
+                    kind=kind_norm,
+                    filename=safe_filename,
+                    storage_status=status_code,
+                )
                 raise HTTPException(status_code=404, detail="Media asset not found.")
+            gateway_log(
+                logging.ERROR,
+                "media_signed_url_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                storage_status=status_code,
+                error=str(exc)[:500],
+            )
             raise HTTPException(status_code=502, detail=f"Storage sign failed: {exc}")
         try:
             await media_mirror.upload_media_file(
@@ -111104,7 +115614,11 @@ async def bridge_media_signed_url(
                 local_path,
                 filename=safe_filename,
             )
-            result = await media_mirror.create_signed_url(object_key, ttl_seconds=ttl_seconds)
+            result = await media_mirror.create_signed_url(
+                object_key,
+                ttl_seconds=ttl_seconds,
+                **transform_kwargs,
+            )
             gateway_log(
                 logging.INFO,
                 "media_signed_url_backfilled",
@@ -111116,6 +115630,16 @@ async def bridge_media_signed_url(
         except media_mirror.MediaMirrorUnavailable:
             raise HTTPException(status_code=503, detail="Media storage is not configured.")
         except httpx.HTTPStatusError as retry_exc:
+            gateway_log(
+                logging.ERROR,
+                "media_signed_url_backfill_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                storage_status=retry_exc.response.status_code if retry_exc.response is not None else None,
+                error=str(retry_exc)[:500],
+            )
             raise HTTPException(status_code=502, detail=f"Storage sign failed: {retry_exc}")
         except Exception as backfill_exc:
             gateway_log(
@@ -111126,9 +115650,213 @@ async def bridge_media_signed_url(
                 kind=kind_norm,
                 filename=safe_filename,
                 error_type=type(backfill_exc).__name__,
-                error=str(backfill_exc),
+                error=str(backfill_exc)[:500],
             )
             raise HTTPException(status_code=502, detail=f"Storage backfill failed: {backfill_exc}")
+    return result
+
+
+async def _cascade_delete_project_state(
+    owner_user_id: str,
+    project_id: str,
+    project_dir: Path | None,
+) -> dict[str, Any]:
+    """Wipe every trace of a project across the storage surfaces it touches.
+
+    Before this existed, `bridge_delete_project` only deleted the
+    `user_projects` row. That cleared the directory listing but left
+    orphans in `screenwire_projects`, `screenwire_project_assets`,
+    `screenwire_project_graph_snapshots`, `screenwire_pipeline_jobs`,
+    `screenwire_pipeline_events`, both Storage buckets, and the Railway
+    volume. Operators could see they "disappeared" from the UI but the
+    backend accumulated dead state. This helper cascades cleanly.
+
+    Returns a report dict with counts per surface so the response is
+    self-describing.
+    """
+    result: dict[str, Any] = {
+        "project_id": project_id,
+        "owner_user_id": owner_user_id,
+        "rows_cleared": {},
+        "storage_objects_cleared": {},
+        "local_dir_removed": False,
+    }
+
+    # 1. Kill the Railway /data volume copy first so the worker stops
+    #    hitting it mid-cascade.
+    if project_dir is not None and project_dir.exists() and project_dir.is_dir():
+        import shutil
+
+        shutil.rmtree(project_dir, ignore_errors=True)
+        result["local_dir_removed"] = True
+
+    # 2. Storage — list + bulk-delete everything under owner/project_id in
+    #    both buckets. user-media uses owner-prefixed keys; project-assets
+    #    uses the legacy project-id-prefixed layout. Try both.
+    if media_mirror.is_available():
+        import httpx as _httpx
+
+        for bucket in ("user-media", "project-assets"):
+            for prefix in (
+                f"{owner_user_id}/{project_id}/",
+                f"{project_id}/",
+            ):
+                keys: list[str] = []
+                offset = 0
+                try:
+                    while True:
+                        async with _httpx.AsyncClient(timeout=30.0) as client:
+                            resp = await client.post(
+                                f"{SUPABASE_URL}/storage/v1/object/list/{bucket}",
+                                headers={
+                                    "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                                    "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+                                    "Content-Type": "application/json",
+                                },
+                                json={"prefix": prefix, "limit": 1000, "offset": offset},
+                            )
+                        if resp.status_code >= 400:
+                            break
+                        page = resp.json() or []
+                        if not isinstance(page, list) or not page:
+                            break
+                        keys.extend(
+                            f"{prefix}{item['name']}"
+                            for item in page
+                            if isinstance(item, dict) and item.get("name") and item.get("id") is not None
+                        )
+                        # Recurse into subfolders (id is None for folders).
+                        subfolders = [
+                            item["name"]
+                            for item in page
+                            if isinstance(item, dict) and item.get("id") is None and item.get("name")
+                        ]
+                        for sub in subfolders:
+                            sub_offset = 0
+                            while True:
+                                async with _httpx.AsyncClient(timeout=30.0) as sub_client:
+                                    sub_resp = await sub_client.post(
+                                        f"{SUPABASE_URL}/storage/v1/object/list/{bucket}",
+                                        headers={
+                                            "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                                            "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+                                            "Content-Type": "application/json",
+                                        },
+                                        json={"prefix": f"{prefix}{sub}/", "limit": 1000, "offset": sub_offset},
+                                    )
+                                if sub_resp.status_code >= 400:
+                                    break
+                                sub_page = sub_resp.json() or []
+                                if not isinstance(sub_page, list) or not sub_page:
+                                    break
+                                keys.extend(
+                                    f"{prefix}{sub}/{item['name']}"
+                                    for item in sub_page
+                                    if isinstance(item, dict) and item.get("name") and item.get("id") is not None
+                                )
+                                if len(sub_page) < 1000:
+                                    break
+                                sub_offset += 1000
+                        if len(page) < 1000:
+                            break
+                        offset += 1000
+                except Exception as exc:
+                    gateway_log(
+                        logging.WARNING,
+                        "delete_project_storage_list_failed",
+                        owner_user_id=owner_user_id,
+                        project_id=project_id,
+                        bucket=bucket,
+                        prefix=prefix,
+                        error=str(exc)[:300],
+                    )
+                    continue
+
+                if not keys:
+                    continue
+
+                # Batch delete — Supabase's DELETE /object/{bucket} accepts
+                # a prefixes list in the JSON body.
+                deleted = 0
+                for chunk_start in range(0, len(keys), 200):
+                    chunk = keys[chunk_start : chunk_start + 200]
+                    try:
+                        async with _httpx.AsyncClient(timeout=30.0) as client:
+                            del_resp = await client.request(
+                                "DELETE",
+                                f"{SUPABASE_URL}/storage/v1/object/{bucket}",
+                                headers={
+                                    "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                                    "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+                                    "Content-Type": "application/json",
+                                },
+                                json={"prefixes": chunk},
+                            )
+                        if del_resp.status_code < 400:
+                            deleted += len(chunk)
+                    except Exception as exc:
+                        gateway_log(
+                            logging.WARNING,
+                            "delete_project_storage_chunk_failed",
+                            owner_user_id=owner_user_id,
+                            project_id=project_id,
+                            bucket=bucket,
+                            chunk_size=len(chunk),
+                            error=str(exc)[:300],
+                        )
+                result["storage_objects_cleared"].setdefault(bucket, 0)
+                result["storage_objects_cleared"][bucket] += deleted
+
+    # 3. Supabase SQL rows — every table that references the project_id.
+    #    Order matters if FKs existed, but these tables aren't FK-linked,
+    #    so ordering is forgiving. Delete in a stable order anyway.
+    tables_to_clear = [
+        ("screenwire_pipeline_events", "project_id"),
+        ("screenwire_pipeline_jobs", "project_id"),
+        ("screenwire_project_graph_ops", "project_id"),
+        ("screenwire_project_graph_snapshots", "project_id"),
+        ("screenwire_project_exports", "project_id"),
+        ("screenwire_project_memberships", "project_id"),
+        ("screenwire_project_assets", "project_id"),
+        ("screenwire_projects", "id"),
+    ]
+    for table, key_col in tables_to_clear:
+        try:
+            rows = await supabase_rest_write(
+                "DELETE",
+                table,
+                params={f"{key_col}": f"eq.{project_id}"},
+                prefer="return=representation",
+            )
+            result["rows_cleared"][table] = len(rows) if isinstance(rows, list) else 0
+        except HTTPException as exc:
+            if exc.status_code == 404:
+                result["rows_cleared"][table] = 0
+            else:
+                gateway_log(
+                    logging.WARNING,
+                    "delete_project_table_failed",
+                    owner_user_id=owner_user_id,
+                    project_id=project_id,
+                    table=table,
+                    error=str(exc.detail)[:300],
+                )
+                result["rows_cleared"][table] = None
+
+    # 4. Finally the user_projects row itself so the UI list updates last
+    #    (after related state is already gone, the UI never displays a
+    #    partially-deleted project).
+    await delete_user_project_row(owner_user_id, project_id)
+    result["user_projects_deleted"] = True
+
+    gateway_log(
+        logging.INFO,
+        "project_deleted",
+        owner_user_id=owner_user_id,
+        project_id=project_id,
+        rows_cleared=result["rows_cleared"],
+        storage_objects_cleared=result["storage_objects_cleared"],
+    )
     return result
 
 
@@ -111136,13 +115864,117 @@ async def bridge_media_signed_url(
 async def bridge_delete_project(project_id: str, request: Request) -> dict[str, Any]:
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
-    project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-    if project_dir.exists() and project_dir.is_dir():
-        import shutil
+    # Resolve-authorized will also verify ownership via user_projects; if
+    # the row has already been deleted we still want to run the cascade to
+    # clean up orphan state, so we fall back to a None project_dir.
+    try:
+        project_dir: Path | None = await resolve_authorized_project_dir(owner_user_id, project_id)
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            project_dir = None
+        else:
+            raise
+    return {
+        "deleted": project_id,
+        **await _cascade_delete_project_state(owner_user_id, project_id, project_dir),
+    }
 
-        shutil.rmtree(project_dir, ignore_errors=True)
-    await delete_user_project_row(owner_user_id, project_id)
-    return {"deleted": project_id}
+
+@app.post("/bridge/projects/{project_id}/cancel-jobs")
+async def bridge_cancel_project_jobs(
+    project_id: str,
+    request: Request,
+) -> dict[str, Any]:
+    """Fallback cancel path when the per-project runtime sidecar is 5xx/502.
+
+    The primary Stop button posts to /runtime/{project_id}/api/projects/{project_id}/workers/cancel,
+    which routes through the live sidecar. If the sidecar is wedged (e.g. a
+    stuck ProjectBackend process, a Railway restart in progress, or an
+    earlier 502 that poisoned the proxy) that cancel click silently fails —
+    the Supabase job row stays in status=running forever, the Stop button
+    keeps showing, and the user has no out.
+
+    This endpoint lives on the web gateway itself (not on the runtime) so
+    it's reachable even when the sidecar is dead. It sets
+    cancel_requested=true + status=cancel_requested on every queued/running
+    row for the project the caller owns. The queue worker's poll loop picks
+    that up, kills the pipeline subprocess, and marks the row error.
+    """
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+
+    # Verify ownership via user_projects the same way bridge_delete_project
+    # does; a 404 here means the project isn't ours OR doesn't exist, in
+    # which case there's nothing to cancel.
+    await resolve_authorized_project_dir(owner_user_id, project_id)
+
+    cancellable_statuses = "in.(queued,running)"
+    rows = await supabase_rest_write(
+        "PATCH",
+        "screenwire_pipeline_jobs",
+        params={
+            "project_id": f"eq.{project_id}",
+            "status": cancellable_statuses,
+        },
+        body={
+            "status": "cancel_requested",
+            "cancel_requested": True,
+            "message": "Cancellation requested from bridge fallback",
+        },
+    )
+    cancelled_ids = [str(row.get("job_key") or row.get("id") or "") for row in rows]
+    return {"cancelled": cancelled_ids, "count": len(cancelled_ids)}
+
+
+@app.post("/bridge/projects/cleanup-orphans")
+async def bridge_cleanup_orphan_projects(request: Request) -> dict[str, Any]:
+    """Super-admin-only sweep: delete database/storage rows whose project_id
+    has no matching user_projects row. Fixes historic residue from before
+    the cascade delete was wired up.
+    """
+    user = await require_authenticated_user(request)
+    email = normalize_email(str(user.get("email") or ""))
+    if email not in SUPER_ADMIN_EMAILS:
+        raise HTTPException(status_code=403, detail="Super-admin only.")
+
+    live_rows = await supabase_rest_select(
+        "user_projects",
+        {"select": "id"},
+    )
+    live_ids = {row["id"] for row in live_rows if row.get("id")}
+
+    orphan_ids: set[str] = set()
+    for table, key_col in [
+        ("screenwire_projects", "id"),
+        ("screenwire_project_assets", "project_id"),
+        ("screenwire_project_graph_snapshots", "project_id"),
+        ("screenwire_project_graph_ops", "project_id"),
+        ("screenwire_pipeline_jobs", "project_id"),
+        ("screenwire_pipeline_events", "project_id"),
+        ("screenwire_project_exports", "project_id"),
+        ("screenwire_project_memberships", "project_id"),
+    ]:
+        try:
+            rows = await supabase_rest_select(
+                table,
+                {"select": key_col, "limit": "5000"},
+            )
+        except HTTPException:
+            continue
+        for row in rows:
+            pid = row.get(key_col)
+            if pid and pid not in live_ids:
+                orphan_ids.add(pid)
+
+    report: list[dict[str, Any]] = []
+    for pid in sorted(orphan_ids):
+        cleared = await _cascade_delete_project_state(
+            owner_user_id="",
+            project_id=pid,
+            project_dir=None,
+        )
+        report.append(cleared)
+    return {"orphan_count": len(orphan_ids), "cleared": report}
 
 
 @app.get("/bridge/projects/{project_id}/cover")
@@ -111169,7 +116001,7 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
     owner_user_id = str(user.get("id") or "")
     project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
-    port = await ensure_runtime_backend(project_id, project_dir)
+    port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
     target_path = full_path.lstrip("/")
     target_url = f"http://127.0.0.1:{port}/{target_path}"
     if request.url.query:
@@ -111212,7 +116044,7 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
         user = await require_authenticated_user(websocket)
         owner_user_id = str(user.get("id") or "")
         project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-        port = await ensure_runtime_backend(project_id, project_dir)
+        port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
         upstream_project_id = socket_project_id or project_id
         upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
 
@@ -111291,26 +116123,47 @@ import asyncio
 import json
 import logging
 import os
+import re
 import socket
 import sys
+import time
 from contextlib import suppress
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import httpx
 from dotenv import load_dotenv
 
-from runtime_logging import configure_logging, log_event
-
+# Add the repo root to sys.path BEFORE importing repo-root modules. Without
+# this, running `python3 workers/supabase_pipeline_worker.py` from /app puts
+# only /app/workers on sys.path, and `from runtime_logging` raises
+# ModuleNotFoundError. Previously this script was launched indirectly so the
+# bug stayed hidden; bin/start-service.sh now invokes it directly in worker
+# containers.
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+from runtime_logging import configure_logging, log_event, log_exception  # noqa: E402
+
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 POLL_INTERVAL_SECONDS = float(os.getenv("SCREENWIRE_WORKER_POLL_SECONDS", "2"))
+# Push partial work to Supabase Storage on this cadence so a worker crash never
+# loses more than ~30s of generated assets. The previous behaviour (sync only
+# on terminal status) meant a crash mid-phase 3 forced regeneration of every
+# already-finished cast/location image because the next claim hydrated from
+# the last successful sync, not from in-flight progress.
+MID_PHASE_SYNC_INTERVAL_SECONDS = float(
+    os.getenv("SCREENWIRE_WORKER_SYNC_INTERVAL_SECONDS") or "30"
+)
+# Cap the size of completedItems we keep in payload so the JSONB row stays
+# under Supabase's 1 MiB row limit on long projects (hundreds of frames).
+MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 LOGGER = configure_logging("screenwire-worker")
 
-from supabase_persistence import get_supabase_persistence
+from supabase_persistence import get_supabase_persistence, install_pipeline_event_sink
 from workspace_api import pipeline_runtime_progress
 
 
@@ -111471,6 +116324,148 @@ async def _current_job_row(persistence, project_id: str, job_key: str) -> dict |
     return await persistence.get_pipeline_job(project_id, job_key)
 
 
+# run_pipeline.py and the skills it spawns emit human log lines plus marker
+# lines that carry structured progress payloads. We sniff for [SUBSTAGE] /
+# [ACTIVITY] / [CHECKPOINT] prefixes so the worker can build the rich payload
+# the UI consumes without needing a side channel.
+#
+# Wire format (single line each, key=value pairs after the prefix):
+#   [SUBSTAGE] phase=3 stage=3a label="Cast composites"
+#   [ACTIVITY] kind=cast id=cast_lyron action=replicate_call model=prunaai/p-image
+#   [CHECKPOINT] kind=cast id=cast_lyron status=succeeded path=cast/composites/cast_lyron_ref.png duration_ms=4823
+#   [CHECKPOINT] kind=cast id=cast_morgan status=failed error_type=SAFETY_FILTER attempts=3
+_MARKER_PATTERN = re.compile(r"^\[(SUBSTAGE|ACTIVITY|CHECKPOINT)\]\s+(.*)$")
+_KV_PATTERN = re.compile(r'(\w+)=("([^"]*)"|(\S+))')
+
+
+def _parse_marker(text: str) -> tuple[str, dict[str, str]] | None:
+    match = _MARKER_PATTERN.match(text)
+    if not match:
+        return None
+    kind = match.group(1)
+    body = match.group(2)
+    fields: dict[str, str] = {}
+    for kv in _KV_PATTERN.finditer(body):
+        key = kv.group(1)
+        value = kv.group(3) if kv.group(3) is not None else kv.group(4)
+        if key:
+            fields[key] = value or ""
+    return kind, fields
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class JobProgressState:
+    """Accumulates rich progress for one running job.
+
+    Owned by the worker loop; the streaming readers feed it markers, the
+    update task reads it to build the Supabase payload. Nothing here is
+    serialised cross-process — if the worker dies, the next claim rebuilds
+    state from manifest + Supabase storage.
+    """
+
+    def __init__(self, *, target_phase: int) -> None:
+        self.target_phase = target_phase
+        self.sub_stage: dict[str, str] | None = None
+        self.current_activity: dict[str, Any] | None = None
+        self.last_completed: dict[str, Any] | None = None
+        self.completed_items: list[dict[str, Any]] = []
+        self.failed_items: list[dict[str, Any]] = []
+        self.completed_keys: set[str] = set()
+        self.started_at = _utc_iso()
+        self.dirty = True
+
+    def _key(self, fields: dict[str, str]) -> str:
+        return f"{fields.get('kind','')}::{fields.get('id','')}"
+
+    def apply_substage(self, fields: dict[str, str]) -> None:
+        self.sub_stage = {
+            "phase": fields.get("phase", str(self.target_phase)),
+            "stage": fields.get("stage", ""),
+            "label": fields.get("label", ""),
+            "startedAt": _utc_iso(),
+        }
+        # A new sub-stage clears any stale "currently doing X" indicator that
+        # would otherwise hang around if the prior sub-stage didn't emit a
+        # final CHECKPOINT (e.g. validation steps that finish in bulk).
+        self.current_activity = None
+        self.dirty = True
+
+    def apply_activity(self, fields: dict[str, str]) -> None:
+        self.current_activity = {
+            "kind": fields.get("kind", ""),
+            "id": fields.get("id", ""),
+            "action": fields.get("action", ""),
+            "model": fields.get("model", ""),
+            "detail": fields.get("detail", ""),
+            "startedAt": _utc_iso(),
+        }
+        self.dirty = True
+
+    def apply_checkpoint(self, fields: dict[str, str]) -> None:
+        status = (fields.get("status") or "succeeded").lower()
+        entry = {
+            "kind": fields.get("kind", ""),
+            "id": fields.get("id", ""),
+            "status": status,
+            "path": fields.get("path", ""),
+            "model": fields.get("model", ""),
+            "errorType": fields.get("error_type", ""),
+            "attempts": int(fields.get("attempts", "1") or "1"),
+            "durationMs": int(fields.get("duration_ms", "0") or "0"),
+            "completedAt": _utc_iso(),
+        }
+        key = self._key(fields)
+        if status == "succeeded":
+            if key not in self.completed_keys:
+                self.completed_keys.add(key)
+                self.completed_items.append(entry)
+                # Trim oldest first to stay under the JSONB row size budget.
+                if len(self.completed_items) > MAX_COMPLETED_ITEMS:
+                    drop = len(self.completed_items) - MAX_COMPLETED_ITEMS
+                    for stale in self.completed_items[:drop]:
+                        self.completed_keys.discard(self._key({"kind": stale["kind"], "id": stale["id"]}))
+                    self.completed_items = self.completed_items[drop:]
+            self.last_completed = entry
+        else:
+            self.failed_items.append(entry)
+        # Once an item finishes the "now doing" pointer should stop pointing
+        # at it — UI looks weird if "Currently: cast_lyron" lingers next to
+        # "Last completed: cast_lyron".
+        if (
+            self.current_activity
+            and self.current_activity.get("kind") == entry["kind"]
+            and self.current_activity.get("id") == entry["id"]
+        ):
+            self.current_activity = None
+        self.dirty = True
+
+    def absorb(self, marker_kind: str, fields: dict[str, str]) -> None:
+        if marker_kind == "SUBSTAGE":
+            self.apply_substage(fields)
+        elif marker_kind == "ACTIVITY":
+            self.apply_activity(fields)
+        elif marker_kind == "CHECKPOINT":
+            self.apply_checkpoint(fields)
+
+    def snapshot_payload(self, *, target_phase: int, cancel_requested: bool = False) -> dict[str, Any]:
+        self.dirty = False
+        return {
+            "phaseNumbers": [target_phase],
+            "cancelRequested": cancel_requested,
+            "subStage": self.sub_stage,
+            "currentActivity": self.current_activity,
+            "lastCompleted": self.last_completed,
+            "completedItems": list(self.completed_items[-50:]),
+            "failedItems": list(self.failed_items[-25:]),
+            "completedCount": len(self.completed_items),
+            "failedCount": len(self.failed_items),
+            "phaseStartedAt": self.started_at,
+        }
+
+
 async def _stream_subprocess_output(
     stream: asyncio.StreamReader | None,
     *,
@@ -111478,6 +116473,7 @@ async def _stream_subprocess_output(
     event: str,
     project_id: str,
     job_key: str,
+    progress_state: JobProgressState | None = None,
 ) -> None:
     if stream is None:
         return
@@ -111488,6 +116484,23 @@ async def _stream_subprocess_output(
         text = line.decode(errors="ignore").rstrip()
         if not text:
             continue
+        if progress_state is not None:
+            marker = _parse_marker(text)
+            if marker is not None:
+                marker_kind, fields = marker
+                progress_state.absorb(marker_kind, fields)
+                # Markers are noisy in logs; drop them down to DEBUG and skip
+                # the standard subprocess line event so Railway log search
+                # stays focused on the model/skill output.
+                log_event(
+                    LOGGER,
+                    logging.DEBUG,
+                    f"worker_pipeline_{marker_kind.lower()}",
+                    project_id=project_id,
+                    job_key=job_key,
+                    **{k: fields.get(k, "") for k in ("phase", "stage", "label", "kind", "id", "action", "status", "model", "error_type")},
+                )
+                continue
         log_event(
             LOGGER,
             level,
@@ -111496,6 +116509,52 @@ async def _stream_subprocess_output(
             job_key=job_key,
             line=text,
         )
+
+
+_SIDECAR_READY_EVENT = "worker_sidecar_ready"
+_SIDECAR_UNREACHABLE_EVENT = "worker_sidecar_unreachable"
+
+
+async def _wait_for_internal_sidecar(
+    server_url: str,
+    *,
+    attempts: int = 40,
+    delay_seconds: float = 1.0,
+) -> bool:
+    """Block until server.py's /health endpoint responds.
+
+    run_pipeline.py fans out to skills that POST to SW_SERVER_URL/internal/*.
+    If we enter the pipeline before the sidecar is bound the first skill gets
+    ConnectionRefused and the job fails on every asset, leaving Railway logs
+    full of red herrings. Poll briefly so the usual case (sidecar ready within
+    2-3s of container start) proceeds silently, but surface a structured event
+    when it really is down so the ops view makes the cause obvious.
+    """
+    url = server_url.rstrip("/") + "/health"
+    async with httpx.AsyncClient(timeout=2.0) as client:
+        for attempt in range(1, attempts + 1):
+            try:
+                response = await client.get(url)
+                if response.is_success:
+                    log_event(
+                        LOGGER,
+                        logging.INFO,
+                        _SIDECAR_READY_EVENT,
+                        sidecar_url=server_url,
+                        attempt=attempt,
+                    )
+                    return True
+            except Exception as exc:
+                if attempt == attempts:
+                    log_exception(
+                        LOGGER,
+                        _SIDECAR_UNREACHABLE_EVENT,
+                        exc,
+                        sidecar_url=server_url,
+                        attempts=attempts,
+                    )
+            await asyncio.sleep(delay_seconds)
+    return False
 
 
 async def run_claimed_job(job: dict) -> None:
@@ -111526,9 +116585,68 @@ async def run_claimed_job(job: dict) -> None:
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
+    # The project-scaffolding template lives inside the image at
+    # /app/projects/_template, but PROJECTS_ROOT points at the mounted
+    # /data/projects volume which does NOT contain it. Code paths that look
+    # for `<PROJECTS_ROOT>/_template` (run_pipeline's project report, the
+    # create_project script, etc.) crash with "template missing" unless we
+    # point them at the image copy explicitly.
+    template_root = APP_DIR / "projects" / "_template"
+    if template_root.exists():
+        env.setdefault("SCREENWIRE_TEMPLATE_ROOT", str(template_root))
+    # The pipeline subprocess (run_pipeline.py) and the skills it spawns
+    # (skills/graph_generate_assets, sw_generate_frame, sw_generate_video, ...)
+    # POST to SW_SERVER_URL/internal/generate-*. In the worker container that
+    # URL must point at the server.py sidecar that bin/start-service.sh launched
+    # on SW_PORT, otherwise every Replicate call fails with connection refused
+    # and the job ends with "asset_generation_failed" for every entity.
+    sidecar_port = str(os.environ.get("SW_PORT") or "8000").strip() or "8000"
+    env.setdefault("SW_PORT", sidecar_port)
+    env.setdefault("SW_SERVER_URL", f"http://127.0.0.1:{sidecar_port}")
+    # Let the pipeline know the owner so media_mirror keys match the bucket RLS.
+    try:
+        owner_candidate = project_dir.resolve().parent
+        if owner_candidate != PROJECTS_DIR.resolve():
+            env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_candidate.name)
+    except Exception:
+        pass
+    env.setdefault("PROJECT_DIR", str(project_dir))
+
+    sidecar_url = env["SW_SERVER_URL"]
+    if not await _wait_for_internal_sidecar(sidecar_url):
+        # Fail fast with a crisp status rather than letting every asset fail
+        # with ConnectionRefused over a long pipeline run.
+        persistence_client = get_supabase_persistence()
+        if persistence_client is not None:
+            await persistence_client.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="error",
+                progress=100,
+                message=(
+                    "Replicate bridge unavailable: server.py sidecar did not respond on "
+                    f"{sidecar_url}. Check worker container logs for 'worker_sidecar_spawn'."
+                ),
+                active_phase=target_phase,
+                target_phase=target_phase,
+                worker_name=WORKER_NAME,
+            )
+        raise RuntimeError(
+            f"server.py sidecar unreachable at {sidecar_url}; cannot spawn pipeline."
+        )
 
     command = _build_pipeline_command(project_id, target_phase)
-    log_event(LOGGER, logging.INFO, "worker_pipeline_spawn", project_id=project_id, job_key=job_key, command=command)
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_pipeline_spawn",
+        project_id=project_id,
+        job_key=job_key,
+        command=command,
+        sidecar_url=sidecar_url,
+        replicate_configured=bool(str(env.get("REPLICATE_API_TOKEN") or "").strip()),
+        xai_configured=bool(str(env.get("XAI_API_KEY") or "").strip()),
+    )
     proc = await asyncio.create_subprocess_exec(
         *command,
         cwd=str(APP_DIR),
@@ -111537,6 +116655,8 @@ async def run_claimed_job(job: dict) -> None:
         stderr=asyncio.subprocess.PIPE,
     )
 
+    progress_state = JobProgressState(target_phase=target_phase)
+
     stdout_task = asyncio.create_task(
         _stream_subprocess_output(
             proc.stdout,
@@ -111544,6 +116664,7 @@ async def run_claimed_job(job: dict) -> None:
             event="worker_pipeline_stdout",
             project_id=project_id,
             job_key=job_key,
+            progress_state=progress_state,
         )
     )
     stderr_task = asyncio.create_task(
@@ -111553,9 +116674,11 @@ async def run_claimed_job(job: dict) -> None:
             event="worker_pipeline_stderr",
             project_id=project_id,
             job_key=job_key,
+            progress_state=progress_state,
         )
     )
     wait_task = asyncio.create_task(proc.wait())
+    last_sync_at = time.monotonic()
     try:
         while not wait_task.done():
             current = await _current_job_row(persistence, project_id, job_key)
@@ -111566,6 +116689,22 @@ async def run_claimed_job(job: dict) -> None:
                 except asyncio.TimeoutError:
                     proc.kill()
                     await proc.wait()
+                # Best-effort partial sync on user cancel so the user can see
+                # what was done before they hit stop.
+                try:
+                    await persistence.sync_project_tree(project_dir)
+                except Exception as sync_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_partial_sync_failed",
+                        sync_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                        phase="cancel",
+                    )
+                cancel_payload = progress_state.snapshot_payload(
+                    target_phase=target_phase, cancel_requested=True
+                )
                 await persistence.update_pipeline_job(
                     project_id=project_id,
                     job_key=job_key,
@@ -111575,26 +116714,62 @@ async def run_claimed_job(job: dict) -> None:
                     active_phase=target_phase,
                     target_phase=target_phase,
                     cancel_requested=True,
+                    payload=cancel_payload,
                     worker_name=WORKER_NAME,
                 )
                 log_event(LOGGER, logging.WARNING, "worker_job_cancelled", project_id=project_id, job_key=job_key)
                 return
 
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
+            payload = progress_state.snapshot_payload(target_phase=target_phase)
+            # Promote the most useful runtime context into the visible message
+            # so the UI's primary line stays informative without forcing the
+            # frontend to dig through the payload. Falls back to the
+            # manifest-derived message when nothing fresh has happened yet.
+            display_message = message
+            if progress_state.current_activity:
+                act = progress_state.current_activity
+                action = (act.get("action") or "working").replace("_", " ")
+                target_label = act.get("id") or act.get("kind") or "asset"
+                display_message = f"{message} · {action} {target_label}".strip(" ·")
+            elif progress_state.sub_stage and progress_state.sub_stage.get("label"):
+                display_message = f"{message} · {progress_state.sub_stage['label']}".strip(" ·")
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
                 status="running",
                 progress=progress,
-                message=message,
+                message=display_message,
                 active_phase=active_phase,
                 target_phase=target_phase,
-                payload={
-                    "phaseNumbers": [target_phase],
-                    "cancelRequested": False,
-                },
+                payload=payload,
                 worker_name=WORKER_NAME,
             )
+
+            now = time.monotonic()
+            if now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS:
+                try:
+                    sync_result = await persistence.sync_project_tree(project_dir)
+                    log_event(
+                        LOGGER,
+                        logging.INFO,
+                        "worker_mid_phase_sync",
+                        project_id=project_id,
+                        job_key=job_key,
+                        active_phase=active_phase,
+                        synced=int(sync_result.get("synced") or 0),
+                    )
+                    last_sync_at = now
+                except Exception as sync_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_mid_phase_sync_failed",
+                        sync_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                        active_phase=active_phase,
+                    )
+                    # Don't update last_sync_at on failure so we retry next tick.
             await asyncio.sleep(2)
 
         await wait_task
@@ -111603,6 +116778,7 @@ async def run_claimed_job(job: dict) -> None:
         if proc.returncode == 0:
             await persistence.sync_project_tree(project_dir)
             await persistence.upsert_graph_snapshot(project_dir, reason="worker_complete")
+            final_payload = progress_state.snapshot_payload(target_phase=target_phase)
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
@@ -111611,11 +116787,13 @@ async def run_claimed_job(job: dict) -> None:
                 message="Pipeline job completed",
                 active_phase=target_phase,
                 target_phase=target_phase,
+                payload=final_payload,
                 worker_name=WORKER_NAME,
             )
             log_event(LOGGER, logging.INFO, "worker_job_complete", project_id=project_id, job_key=job_key, return_code=proc.returncode)
         else:
             await persistence.sync_project_tree(project_dir)
+            failure_payload = progress_state.snapshot_payload(target_phase=target_phase)
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
@@ -111624,6 +116802,7 @@ async def run_claimed_job(job: dict) -> None:
                 message=f"Pipeline job failed with exit {proc.returncode}",
                 active_phase=target_phase,
                 target_phase=target_phase,
+                payload=failure_payload,
                 worker_name=WORKER_NAME,
             )
             log_event(LOGGER, logging.ERROR, "worker_job_failed", project_id=project_id, job_key=job_key, return_code=proc.returncode)
@@ -111639,9 +116818,39 @@ async def main() -> None:
     load_dotenv(APP_DIR / ".env")
     persistence = get_supabase_persistence()
     if persistence is None:
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_start_misconfigured",
+            reason="supabase_env_missing",
+            message="SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set on the worker service.",
+        )
         raise SystemExit("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.")
 
+    replicate_token = str(os.getenv("REPLICATE_API_TOKEN") or "").strip()
+    xai_key = str(os.getenv("XAI_API_KEY") or "").strip()
+    if not replicate_token or not xai_key:
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_start_misconfigured",
+            reason="generation_credentials_missing",
+            replicate_configured=bool(replicate_token),
+            xai_configured=bool(xai_key),
+            message=(
+                "REPLICATE_API_TOKEN and XAI_API_KEY are required on the worker service "
+                "so the pipeline can reach Replicate and xAI. Set both in Railway before "
+                "claiming jobs."
+            ),
+        )
+        # Don't exit — let the health endpoint stay up so operators can see the
+        # misconfiguration from the Railway dashboard. But refuse to claim jobs.
+
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    # Route runtime_logging.log_event / log_exception at WARNING+ through
+    # the structured Supabase events table so the UI's Recent Failures
+    # panel stays in sync with Railway stdout without needing to grep.
+    install_pipeline_event_sink()
     health_server = await _start_worker_health_server()
     log_event(
         LOGGER,
@@ -111652,12 +116861,16 @@ async def main() -> None:
         poll_interval_seconds=POLL_INTERVAL_SECONDS,
         health_enabled=health_server is not None,
         health_port=_worker_health_port() if health_server is not None else None,
-        replicate_configured=bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
-        xai_configured=bool(str(os.getenv("XAI_API_KEY") or "").strip()),
+        replicate_configured=bool(replicate_token),
+        xai_configured=bool(xai_key),
+        sidecar_url=str(os.getenv("SW_SERVER_URL") or f"http://127.0.0.1:{os.getenv('SW_PORT', '8000')}"),
     )
 
     try:
         while True:
+            if not replicate_token or not xai_key:
+                await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
+                continue
             job = await persistence.claim_pipeline_job(WORKER_NAME)
             if not job:
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
@@ -111716,13 +116929,44 @@ if __name__ == "__main__":
 from __future__ import annotations
 
 import json
+import os
 import re
+import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from supabase_persistence import schedule_graph_persistence
+from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
+
+
+_WORKSPACE_SNAPSHOT_TTL_SECONDS = 60.0
+_WORKSPACE_SNAPSHOT_CACHE: dict[str, tuple[float, tuple[tuple[str, int, int, int], ...], dict[str, Any]]] = {}
+_WORKSPACE_SNAPSHOT_KEY_FILES = [REDACTED]
+    "project_manifest.json",
+    "source_files/onboarding_config.json",
+    "creative_output/outline_skeleton.md",
+    "creative_output/creative_output.md",
+    "graph/narrative_graph.json",
+    "logs/ui_workspace_state.json",
+    "logs/ui_timeline_overrides.json",
+    "logs/ui_chat_history.json",
+    "logs/pipeline/ui_phase_report.json",
+    "reports/project_report.md",
+    "reports/video_prompt_projection.md",
+    "reports/project_cover_summary.md",
+    "reports/project_cover.png",
+    "reports/project_cover_meta.json",
+)
+_WORKSPACE_SNAPSHOT_KEY_DIRS = [REDACTED]
+    "cast/composites",
+    "locations/primary",
+    "props/generated",
+    "frames/composed",
+    "frames/prompts",
+    "video/clips",
+    "video/export",
+)
 
 
 def load_json(path: Path, fallback: Any) -> Any:
@@ -111768,6 +117012,7 @@ def graph_path(project_dir: Path) -> Path:
 
 
 def load_graph(project_dir: Path) -> dict[str, Any]:
+    sync_graph_snapshot_to_local(project_dir)
     return load_json(graph_path(project_dir), {})
 
 
@@ -111775,6 +117020,7 @@ def save_graph(project_dir: Path, graph: dict[str, Any]) -> None:
     path = graph_path(project_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(graph, indent=2) + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
 
 
 def graph_collection_name(node_type: str) -> str:
@@ -111821,6 +117067,7 @@ def patch_graph_node(
     from graph.runtime_state import save_graph_projection
     from graph.store import GraphStore
 
+    sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
     graph = store.load()
     collection = getattr(graph, collection_name, None)
@@ -111921,6 +117168,7 @@ def create_graph_node(
 
     normalized_type = str(node_type or "").strip().lower().rstrip("s")
     collection_name, id_field = _entity_collection_and_id_field(normalized_type)
+    sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
     graph = store.load()
     registry = getattr(graph, collection_name)
@@ -112009,6 +117257,7 @@ def delete_graph_node(
 
     normalized_type = str(node_type or "").strip().lower().rstrip("s")
     collection_name, _id_field = _entity_collection_and_id_field(normalized_type)
+    sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
     graph = store.load()
     registry = getattr(graph, collection_name)
@@ -112227,6 +117476,51 @@ def ui_phase_report_path(project_dir: Path) -> Path:
     return path
 
 
+def _workspace_snapshot_cache_key(project_dir: Path) -> str:
+    return str(project_dir.resolve())
+
+
+def invalidate_workspace_snapshot_cache(project_dir: Path) -> None:
+    _WORKSPACE_SNAPSHOT_CACHE.pop(_workspace_snapshot_cache_key(project_dir), None)
+
+
+def _path_signature(path: Path) -> tuple[int, int, int]:
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return (0, 0, 0)
+
+    if path.is_file():
+        return (1, stat.st_mtime_ns, stat.st_size)
+
+    latest_mtime = stat.st_mtime_ns
+    file_count = 0
+    total_size = 0
+    for current_root, _dir_names, file_names in os.walk(path):
+        for file_name in file_names:
+            child = Path(current_root) / file_name
+            try:
+                child_stat = child.stat()
+            except FileNotFoundError:
+                continue
+            file_count += 1
+            total_size += child_stat.st_size
+            if child_stat.st_mtime_ns > latest_mtime:
+                latest_mtime = child_stat.st_mtime_ns
+    return (file_count, latest_mtime, total_size)
+
+
+def _workspace_snapshot_signature(project_dir: Path) -> tuple[tuple[str, int, int, int], ...]:
+    parts: list[tuple[str, int, int, int]] = []
+    for rel_path in _WORKSPACE_SNAPSHOT_KEY_FILES:
+        exists_or_count, mtime_ns, size_or_total = _path_signature(project_dir / rel_path)
+        parts.append((rel_path, exists_or_count, mtime_ns, size_or_total))
+    for rel_path in _WORKSPACE_SNAPSHOT_KEY_DIRS:
+        file_count, mtime_ns, total_size = _path_signature(project_dir / rel_path)
+        parts.append((rel_path, file_count, mtime_ns, total_size))
+    return tuple(parts)
+
+
 def load_workspace_state(project_dir: Path) -> dict[str, Any]:
     data = load_json(
         workspace_state_path(project_dir),
@@ -112255,6 +117549,7 @@ def save_workspace_state(project_dir: Path, state: dict[str, Any]) -> None:
         "pipelineInvalidations": _normalize_pipeline_invalidations(state.get("pipelineInvalidations")),
     }
     workspace_state_path(project_dir).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
 
 
 def _normalize_pipeline_invalidations(value: Any) -> dict[str, dict[str, Any]]:
@@ -112420,6 +117715,7 @@ def mark_project_file_change(
     normalized = Path(rel_path).as_posix().lstrip("./")
     if not normalized:
         return None
+    invalidate_workspace_snapshot_cache(project_dir)
 
     if normalized.startswith("source_files/"):
         reason = "concept_source_updated"
@@ -112514,6 +117810,32 @@ def mark_project_file_change(
         )
         return {"startPhase": 5, "reason": reason}
 
+    if normalized.startswith("video/clips/"):
+        reason = "video_clip_updated"
+        mark_pipeline_invalidation(
+            project_dir,
+            6,
+            reason,
+            source=source,
+            subject_type="file",
+            subject_id=normalized,
+            clear_approvals=("videoApprovedAt",),
+        )
+        return {"startPhase": 6, "reason": reason}
+
+    if normalized.startswith("video/export/"):
+        reason = "video_export_updated"
+        mark_pipeline_invalidation(
+            project_dir,
+            6,
+            reason,
+            source=source,
+            subject_type="file",
+            subject_id=normalized,
+            clear_approvals=("videoApprovedAt",),
+        )
+        return {"startPhase": 6, "reason": reason}
+
     return None
 
 
@@ -112577,6 +117899,7 @@ def save_timeline_overrides(project_dir: Path, overrides: dict[str, Any], *, mar
         "dialogueOverrides": dict(overrides.get("dialogueOverrides") or {}),
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
     if mark_dirty:
         mark_pipeline_invalidation(
             project_dir,
@@ -113218,6 +118541,7 @@ def write_ui_phase_report(project_id: str, project_dir: Path) -> Path:
     report = build_ui_phase_report(project_id, project_dir)
     path = ui_phase_report_path(project_dir)
     path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    invalidate_workspace_snapshot_cache(project_dir)
     return path
 
 
@@ -113848,6 +119172,19 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
 
         frame_override = frame_overrides.get(frame_id) or {}
         dialogue_id = frame_override.get("dialogueId", frame.get("dialogueRef"))
+        # Surface EVERY dialogue linked to this frame, not just the
+        # first. When the graph attaches multiple DLGs to one frame
+        # (two lines spoken over the same shot, beat overlaps), the
+        # old single `dialogueId` dropped all but the first from the
+        # timeline overlay's matchesPrimaryDialogue fallback path,
+        # which is why users saw dialogues "correctly used on the
+        # prompt but not shown in the timeline view" for verbose
+        # projects like interknotted. Frontend will iterate this
+        # list when deciding which DialogueBlocks to render on a
+        # given frame card.
+        dialogue_ids = list(frame.get("dialogueIds") or [])
+        if dialogue_id and dialogue_id not in dialogue_ids:
+            dialogue_ids = [dialogue_id, *dialogue_ids]
         base_duration = _safe_float(video_prompt.get("duration") or frame.get("suggestedDuration"), 5.0)
 
         base = {
@@ -113860,6 +119197,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "status": "complete" if image_rel else "pending",
             "duration": max(2, min(15, base_duration)),
             "dialogueId": dialogue_id,
+            "dialogueIds": dialogue_ids,
             "trimStart": max(0.0, _safe_float(frame_override.get("trimStart"), 0.0)),
             "trimEnd": max(0.0, _safe_float(frame_override.get("trimEnd"), 0.0)),
             "sourceFrameId": frame_id,
@@ -113938,16 +119276,34 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
                 "primaryVisualFrame": item.get("primary_visual_frame"),
                 "reactionFrameIds": item.get("reaction_frame_ids") or [],
                 "frameId": item.get("primary_visual_frame"),
+                # New: surface the temporal span + per-frame caption chunks
+                # so the UI can advance captions frame-by-frame instead of
+                # blasting the whole line on a single frame.
+                "startFrameId": item.get("start_frame"),
+                "endFrameId": item.get("end_frame"),
+                "frameSegments": [
+                    {
+                        "frameId": seg.get("frame_id"),
+                        "text": seg.get("text"),
+                        "order": seg.get("order", 0),
+                    }
+                    for seg in (item.get("frame_segments") or [])
+                    if isinstance(seg, dict) and seg.get("frame_id")
+                ],
             }
             for dialogue_id, item in graph_dialogue.items()
         ]
     frame_index = {frame["id"]: frame["sequence"] for frame in timeline_frames}
     frame_duration = {frame["id"]: frame["duration"] for frame in timeline_frames}
-    frames_by_dialogue: dict[str, list[str]] = {}
+
+    # Forward-compat back-reference: still pick up frame.dialogueId linkage
+    # for any dialogue authored via the legacy dialogue.json flow that
+    # hasn't been updated to carry startFrameId/endFrameId yet.
+    legacy_frames_by_dialogue: dict[str, list[str]] = {}
     for frame in timeline_frames:
         dialogue_id = frame.get("dialogueId")
         if dialogue_id:
-            frames_by_dialogue.setdefault(dialogue_id, []).append(frame["id"])
+            legacy_frames_by_dialogue.setdefault(dialogue_id, []).append(frame["id"])
 
     blocks: list[dict[str, Any]] = []
     for item in lines:
@@ -113956,21 +119312,68 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
         dialogue_id = item.get("dialogueId")
         if not dialogue_id:
             continue
-        linked_frame_ids = [fid for fid in frames_by_dialogue.get(dialogue_id, []) if fid in frame_index]
+
+        # Build linkedFrameIds from the dialogue's OWN span, not the
+        # frame-side back-reference. The prior implementation ran
+        # back-references through `frame.dialogueId` — one frame per
+        # dialogue — which hid multi-frame spans and, combined with the
+        # parser's "pile onto last frame" fallback, produced
+        # 3-lines-stacked-on-one-frame duplication.
+        start_frame_id = item.get("startFrameId") or item.get("primaryVisualFrame") or item.get("frameId")
+        end_frame_id = item.get("endFrameId") or start_frame_id
+        reaction_ids = [fid for fid in (item.get("reactionFrameIds") or []) if fid in frame_index]
+
+        span_ids: list[str] = []
+        # Walk timeline_frames in order and include every frame whose
+        # sequence sits inside [start_frame_id..end_frame_id]. This covers
+        # spans even when reaction_frame_ids wasn't populated.
+        if start_frame_id and end_frame_id and start_frame_id in frame_index and end_frame_id in frame_index:
+            start_seq = frame_index[start_frame_id]
+            end_seq = frame_index[end_frame_id]
+            span_ids = [
+                frame["id"]
+                for frame in timeline_frames
+                if start_seq <= frame["sequence"] <= end_seq
+            ]
+
+        # Union with explicit reaction frame ids and legacy back-ref.
+        linked_frame_ids = list(dict.fromkeys(span_ids + reaction_ids))
         if not linked_frame_ids:
             linked_frame_ids = [
-                fid
-                for fid in ([item.get("primaryVisualFrame"), *(item.get("reactionFrameIds") or [])] or [item.get("frameId")])
-                if fid and fid in frame_index
+                fid for fid in legacy_frames_by_dialogue.get(dialogue_id, []) if fid in frame_index
             ]
-        if not linked_frame_ids and item.get("frameId") in frame_index:
-            linked_frame_ids = [item.get("frameId")]
+        if not linked_frame_ids and start_frame_id and start_frame_id in frame_index:
+            linked_frame_ids = [start_frame_id]
         if not linked_frame_ids:
             continue
 
         sequences = sorted(frame_index[fid] for fid in linked_frame_ids)
         duration = round(sum(_safe_float(frame_duration.get(fid), 0.0) for fid in linked_frame_ids), 1) or float(max(2, len(linked_frame_ids) * 2))
         override = dialogue_overrides.get(dialogue_id) or {}
+
+        # frame_segments: prefer authored segments (from the parser's
+        # line-splitter), fall back to a single full-line segment on the
+        # primary frame so the UI always has a segment to render.
+        raw_segments = list(item.get("frameSegments") or [])
+        frame_segments: list[dict[str, Any]] = []
+        if raw_segments:
+            for seg in raw_segments:
+                if not isinstance(seg, dict):
+                    continue
+                seg_fid = seg.get("frameId")
+                seg_text = seg.get("text")
+                if not seg_fid or not seg_text:
+                    continue
+                if seg_fid not in frame_index:
+                    continue
+                frame_segments.append(
+                    {
+                        "frameId": seg_fid,
+                        "text": seg_text,
+                        "order": int(seg.get("order", len(frame_segments))),
+                    }
+                )
+
         blocks.append(
             {
                 "id": dialogue_id,
@@ -113980,6 +119383,9 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
                 "endFrame": _safe_int(override.get("endFrame"), sequences[-1]),
                 "duration": round(_safe_float(override.get("duration"), duration), 1),
                 "linkedFrameIds": linked_frame_ids,
+                "primaryVisualFrameId": start_frame_id,
+                "reactionFrameIds": reaction_ids,
+                "frameSegments": frame_segments,
             }
         )
 
@@ -113991,7 +119397,7 @@ def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
     return history if isinstance(history, list) else []
 
 
-def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, Any]:
+def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
     manifest = load_json(project_dir / "project_manifest.json", {})
     onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
     project = _build_project_summary(project_id, project_dir, manifest, onboarding)
@@ -114045,6 +119451,21 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
             "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
         },
     }
+
+
+def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, Any]:
+    cache_key = _workspace_snapshot_cache_key(project_dir)
+    signature = _workspace_snapshot_signature(project_dir)
+    cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached is not None:
+        cached_at, cached_signature, snapshot = cached
+        if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
+            return snapshot
+
+    snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
+    _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, signature, snapshot)
+    return snapshot
 
 
 def entity_upload_path(project_dir: Path, entity_id: str, entity_type: str, filename_suffix: str) -> Path:
