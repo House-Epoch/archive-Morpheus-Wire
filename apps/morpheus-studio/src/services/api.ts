@@ -942,26 +942,32 @@ export const WorkflowAPI = {
 
 export const EntitiesAPI = {
   // GET /api/projects/:id/entities - List all entities
+  //
+  // We return through the async normalizer so thumbnail URLs get
+  // resolved to Supabase signed + transformed CDN URLs up front. If we
+  // returned the sync-normalized value, components would momentarily
+  // render against /api/projects/:id/thumbnail/... which re-hits the
+  // web pod for every tile.
   list: async (projectId: string): Promise<Entity[]> =>
-    (await fetchApi<Entity[]>(`/api/projects/${projectId}/entities`)).map(normalizeEntity),
+    Promise.all((await fetchApi<Entity[]>(`/api/projects/${projectId}/entities`)).map(normalizeEntityAsync)),
 
   // GET /api/projects/:id/entities/:entityId - Get entity
   get: async (projectId: string, entityId: string): Promise<Entity> =>
-    normalizeEntity(await fetchApi<Entity>(`/api/projects/${projectId}/entities/${entityId}`)),
+    normalizeEntityAsync(await fetchApi<Entity>(`/api/projects/${projectId}/entities/${entityId}`)),
 
   // POST /api/projects/:id/entities - Create entity
   create: (projectId: string, data: Omit<Entity, 'id' | 'status'>): Promise<Entity> =>
     fetchApi<Entity>(`/api/projects/${projectId}/entities`, {
       method: 'POST',
       body: JSON.stringify(data),
-    }).then(normalizeEntity),
+    }).then(normalizeEntityAsync),
 
   // PUT /api/projects/:id/entities/:entityId - Update entity
   update: (projectId: string, entityId: string, data: Partial<Entity>): Promise<Entity> =>
     fetchApi<Entity>(`/api/projects/${projectId}/entities/${entityId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then(normalizeEntity),
+    }).then(normalizeEntityAsync),
 
   // DELETE /api/projects/:id/entities/:entityId - Delete entity
   delete: (projectId: string, entityId: string): Promise<void> =>
@@ -1007,12 +1013,17 @@ export const GraphAPI = {
 
 export const StoryboardAPI = {
   // GET /api/projects/:id/storyboard - Get storyboard frames
+  //
+  // Async normalizer resolves thumbnail URLs through the Supabase CDN
+  // signed-URL path so the browser never hits /api/projects/:id/thumbnail
+  // (which would require the file on the web pod's local disk).
   get: async (projectId: string): Promise<StoryboardFrame[]> =>
-    (await fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard`)).map(normalizeStoryboardFrame),
+    Promise.all((await fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard`)).map(normalizeStoryboardFrameAsync)),
 
   // POST /api/projects/:id/storyboard/generate - Generate storyboard from skeleton
   generate: (projectId: string): Promise<StoryboardFrame[]> =>
-    fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard/generate`, { method: 'POST' }).then((frames) => frames.map(normalizeStoryboardFrame)),
+    fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard/generate`, { method: 'POST' })
+      .then((frames) => Promise.all(frames.map(normalizeStoryboardFrameAsync))),
 
   // POST /api/projects/:id/storyboard/approve - Approve storyboard
   approve: (projectId: string): Promise<void> =>
@@ -1026,11 +1037,11 @@ export const StoryboardAPI = {
     fetchApi<StoryboardFrame>(`/api/projects/${projectId}/storyboard/${frameId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then(normalizeStoryboardFrame),
+    }).then(normalizeStoryboardFrameAsync),
 
   // POST /api/projects/:id/storyboard/:frameId/regenerate - Regenerate frame
   regenerateFrame: (projectId: string, frameId: string): Promise<StoryboardFrame> =>
-    fetchApi<StoryboardFrame>(`/api/projects/${projectId}/storyboard/${frameId}/regenerate`, { method: 'POST' }).then(normalizeStoryboardFrame),
+    fetchApi<StoryboardFrame>(`/api/projects/${projectId}/storyboard/${frameId}/regenerate`, { method: 'POST' }).then(normalizeStoryboardFrameAsync),
 
   // POST /api/projects/:id/storyboard/:frameId/upload - Upload custom storyboard
   uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
@@ -1050,8 +1061,14 @@ export const StoryboardAPI = {
 
 export const TimelineAPI = {
   // GET /api/projects/:id/timeline - Get timeline frames
+  //
+  // Timeline frames are the hottest thumbnail surface — 100+ tiles on
+  // screen at once. Always route through the async normalizer so every
+  // tile's thumbnail URL is a Supabase CDN signed URL with the WebP
+  // transform baked in. Avoids 100+ requests to /api/projects/.../thumbnail
+  // that would otherwise pin the web pod's event loop.
   getFrames: async (projectId: string): Promise<TimelineFrame[]> =>
-    (await fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline`)).map(normalizeTimelineFrame),
+    Promise.all((await fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline`)).map(normalizeTimelineFrameAsync)),
 
   // GET /api/projects/:id/timeline/dialogue - Get dialogue blocks
   getDialogue: (projectId: string): Promise<DialogueBlock[]> =>
@@ -1059,7 +1076,8 @@ export const TimelineAPI = {
 
   // POST /api/projects/:id/timeline/generate - Generate frames from storyboard
   generate: (projectId: string): Promise<TimelineFrame[]> =>
-    fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/generate`, { method: 'POST' }).then((frames) => frames.map(normalizeTimelineFrame)),
+    fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/generate`, { method: 'POST' })
+      .then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
 
   // POST /api/projects/:id/timeline/approve - Approve timeline
   approve: (projectId: string): Promise<void> =>
@@ -1076,7 +1094,7 @@ export const TimelineAPI = {
     fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then(normalizeTimelineFrame),
+    }).then(normalizeTimelineFrameAsync),
 
   // POST /api/projects/:id/timeline/:frameId/upload - Upload custom frame image
   uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
@@ -1090,14 +1108,14 @@ export const TimelineAPI = {
 
   // POST /api/projects/:id/timeline/:frameId/regenerate - Regenerate frame
   regenerateFrame: (projectId: string, frameId: string): Promise<TimelineFrame> =>
-    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}/regenerate`, { method: 'POST' }).then(normalizeTimelineFrame),
+    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}/regenerate`, { method: 'POST' }).then(normalizeTimelineFrameAsync),
 
   // POST /api/projects/:id/timeline/:frameId/edit - Edit frame image via nano-banana
   editFrame: (projectId: string, frameId: string, prompt: string): Promise<TimelineFrame> =>
     fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}/edit`, {
       method: 'POST',
       body: JSON.stringify({ prompt }),
-    }).then(normalizeTimelineFrame),
+    }).then(normalizeTimelineFrameAsync),
 
   // DELETE /api/projects/:id/timeline/:frameId - Remove frame
   removeFrame: (projectId: string, frameId: string): Promise<void> =>
@@ -1108,7 +1126,7 @@ export const TimelineAPI = {
     fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/${frameId}/expand`, {
       method: 'POST',
       body: JSON.stringify({ direction }),
-    }).then((frames) => frames.map(normalizeTimelineFrame)),
+    }).then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
 
   // PUT /api/projects/:id/timeline/dialogue/:dialogueId - Update dialogue
   updateDialogue: (projectId: string, dialogueId: string, data: {
