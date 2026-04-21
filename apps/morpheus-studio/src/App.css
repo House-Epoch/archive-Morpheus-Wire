@@ -2981,6 +2981,13 @@
   gap: 8px;
 }
 
+.field-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
 .modal-actions {
   display: flex;
   gap: 12px;

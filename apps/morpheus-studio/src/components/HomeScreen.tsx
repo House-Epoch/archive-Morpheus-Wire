@@ -57,7 +57,6 @@ export function HomeScreen() {
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
-  const [newProjectDescription, setNewProjectDescription] = useState('');
   const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
@@ -171,7 +170,12 @@ export function HomeScreen() {
     try {
       const created = await desktopService.createProject({
         name: newProjectName,
-        description: newProjectDescription,
+        // Description intentionally empty — the pipeline's enrichment phase
+        // generates a coverSummary from the uploaded brief, which the
+        // project selection card picks up automatically (see projectSummary
+        // fallback below). Asking the user to type one at creation time was
+        // redundant and often skipped.
+        description: '',
         creativityLevel: 'balanced',
         frameBudget: 'auto',
         mediaStyle: 'live_clear',
@@ -188,10 +192,12 @@ export function HomeScreen() {
       rememberProject(created.id);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
       selectProject(created);
-      setCurrentView('onboarding');
+      // After create we stay on the project selection page so the new card
+      // appears in the grid. The user clicks into it to start onboarding.
+      // Matches the Figma / Notion pattern (create space → pick space →
+      // enter).
       setShowNewProjectModal(false);
       setNewProjectName('');
-      setNewProjectDescription('');
     } catch (error) {
       console.error('Failed to create desktop project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to create project.');
@@ -611,18 +617,9 @@ export function HomeScreen() {
                 onChange={(event) => setNewProjectName(event.target.value)}
                 autoFocus
               />
-            </div>
-
-            <div className="modal-form-group">
-              <label className="field-label">Description</label>
-              <textarea
-                className="input-field textarea-field"
-                data-testid="create-project-description"
-                placeholder="Brief description of your project..."
-                value={newProjectDescription}
-                onChange={(event) => setNewProjectDescription(event.target.value)}
-                rows={3}
-              />
+              <p className="field-hint">
+                A short summary generates automatically once you upload your brief and the pipeline runs its first enrichment pass.
+              </p>
             </div>
 
             <div className="modal-actions">
