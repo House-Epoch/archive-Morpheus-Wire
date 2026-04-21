@@ -7,6 +7,26 @@ Priority 0 onboarding for agents working in the screenwire-pipeline.
 2. **Build spec** — `build_specs/cc_first_deterministic_spec.md` (1072 lines, the active implementation spec)
 3. **PROJECT_STATUS/** — at repo root (`PROJECT_STATUS/ACTIVE_OBJECTS.md`) for current work items
 
+## Active Pipeline (high level)
+
+```
+Phase 0  verify              run_pipeline.phase_0_verify
+Phase 1  scene mapper        graph/scene_mapper.py  →  source_files/scene_map.json
+         creative_coordinator agent (uses scene_map as authoring spine)
+Phase 2  graph build:
+         2a  cc_parser       deterministic Python — entities, frames, dialogue, edges
+         2b  frame_enricher  parallel Grok per-frame — cast + prop blocking
+         2b.5 grok_tagger    Grok cinematic tag per frame
+         2c  validators      continuity_validator, video_direction_validator
+         2d  prompt_assembler + materializer
+Phase 3  Replicate assets    cast composites, location grids, props, storyboards
+Phase 4  frame composition   per-frame nano-banana-pro
+Phase 5  video clips         per-frame grok-imagine-video
+Phase 6  export              ffmpeg stitch  →  video/export/*_final.mp4
+```
+
+REMEMBER.md notes the architecture decisions behind each phase.
+
 ## Replicate Model References
 
 These fragment files are the source inputs for the generated repo-root

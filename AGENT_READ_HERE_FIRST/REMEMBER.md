@@ -112,3 +112,99 @@ Step 2d: Prompt assembly + materialization (existing code, unchanged)
 - **Prompt assembler** (`assemble_location_prompt`) maps `loc.location_type` → `template_type` in the output dict. Falls back to `"exterior"` if value is None or unrecognized.
 - **Asset generator** (`graph_generate_assets`) reads `template_type` from the prompt JSON and passes it to `/internal/generate-location-grid`.
 - **Full thread**: graph schema → entity seeder → prompt assembler → prompt JSON → asset generator → server endpoint → handler.
+
+---
+
+## Scene Mapper Pre-Pass (Phase 1.5) (2026-04-20)
+
+**File:** `graph/scene_mapper.py`. Runs in `run_pipeline.phase_1_narrative` BEFORE the creative_coordinator agent.
+
+- Direct xAI call (not an agent — no tool belt) over the concatenated source text.
+- Produces `source_files/scene_map.json` with an ordered list of scenes (title, line range, cast/location hints, arc position, summary).
+- Cache key: `build_prompt_cache_key("scene-mapper", project_id, sha256(source)[:16])`.
+- The CC's prompt now opens with a "Scene Map Contract" — the agent reads this map to pre-allocate frameBudget across the entire arc instead of front-loading the opening.
+- Scene-coverage gate in `quality_gate_phase_1`: counts `///SCENE:` blocks in `creative_output.md` vs `scene_map.scenes.length`. <80% fails the gate. Prevents the "story stops mid-arc because the budget was eaten by the opening" failure.
+- Skipped on resume or when `XAI_API_KEY` isn't set.
+
+## Hydration Debounce (per-project) (2026-04-20)
+
+**File:** `web_gateway.py`, `_hydrate_project_assets_for_replica`.
+
+- 30s TTL via module-level `_hydrate_last_run: dict[str, float]`.
+- Every `/runtime/*` HTTP call, `/workers` poll, and WS reconnect previously re-hydrated `screenwire_project_assets`. For mid-pipeline projects with 200+ asset rows, the sidecar's event loop saturated → 45-50s response times → uploads queued behind the backlog.
+- Use `force_hydrate=True` only when first-render correctness depends on it (e.g., `bridge_select`). All other callers piggyback on the cache.
+- Use explicit `None` sentinel on the cache lookup so a fresh-process `monotonic()` value (small at startup) doesn't accidentally short-circuit the first hydrate.
+
+## Inline Image Tagging on Upload (2026-04-20)
+
+**File:** `server.py::upload_entity_image`, `image_tagger.py::tag_image`.
+
+- Uploaded entity images get the overlay label IN-LINE before `_sync_project_asset_if_needed`. The Sentinel watcher is too racy (watchdog fires on a background thread after a 0.5s debounce) — if sync wins the race, the remote Supabase copy goes up untagged and the worker pulls a label-less reference. nano-banana-pro then has no visual cue to associate the upload with the cast name in the prompt.
+- Label source: `entity["name"]` from the workspace snapshot — same string the UI card renders. NOT `resolve_label`'s filename inference, which can drift from the display name.
+- `tag_image` now accepts `force: bool = False`. When True, drops the stale manifest entry so re-uploads at the same canonical path get re-tagged. Required because the manifest's "already tagged" check otherwise short-circuits.
+- Filenames stay stable at `{entity_id}_ref{ext}` — that's the path `reference_collector` resolves via `graph.cast[cast_id].composite_path`. The overlay carries the human name, the filename carries the stable id.
+
+## Prop Blocking + Cast↔Prop Relations (2026-04-20)
+
+**Schema:** `graph/schema.py`.
+
+- New `PropRelation` enum: 26 verbs covering manual contact (holding, grasping, placing, passing), body contact (sitting_on, leaning_on, wearing), and visual/implied (looking_at, examining, behind, near). Lowercase snake_case so prompt_assembler can drop them into sentence fragments.
+- `PropFrameState` gained `screen_position` (same 5-step ladder as cast: frame_left … frame_right), `size_hint`, and `interacting_cast: dict[cast_id, PropRelation.value]`.
+- `CastFrameState` gained `prop_relations: dict[prop_id, PropRelation.value]` — mirror of `PropFrameState.interacting_cast`.
+- `StagingBeat` gained `prop_positions` and `prop_cast_relations` so the CC parser can pin scene-level prop blocking.
+
+**Mirror invariant** (`graph/frame_enricher.apply_frame_enrichment`):
+- `CastFrameState.prop_relations[prop_id] == PropFrameState.interacting_cast[cast_id]` for every (cast, prop) pair.
+- The enricher emits both sides; the loader fills in whichever side the model omitted so a reader pulling from either entity gets the same answer. Don't read one side without the other being kept in sync.
+
+**Enricher input** (`graph/frame_enricher._build_inputs`): `props_in_scene` now carries `previous_frame_state` per prop so the model can propagate "Lyra holding needle" forward instead of reinventing the relation each frame.
+
+**Prompt assembler** (`graph/api._build_blocking_lines`): renders cast lines with verb-grouped relations (`"holding needle | leaning on workbench"`) AND emits per-prop blocking lines (`"needle | at frame_center | held by Lyra, looked at by Kael"`). `_PROP_VERB_PASSIVE` flips active verbs to passive voice for the prop-anchored render.
+
+## Dialogue Is a Time-Block (2026-04-20)
+
+**File:** `graph/cc_parser.py`.
+
+The mental model: a dialogue is a time-block (its estimated speaking time at ~2.5 words/sec). It lays across the timeline starting at the speaker's primary frame. Each downstream frame is a time-slot with its own duration; the dialogue only spills onto the next frame when its duration exceeds the primary's `suggested_duration`, and keeps spilling forward until accumulated frame duration covers the block.
+
+- **Spill decision** is duration-based, not word-count based. The old "spill any line over 12 words" was independent of frame size, so a 13-word line on a 6-second primary still pulled a reaction frame even though it fit comfortably.
+- **`_split_dialogue_line_across_frames`** distributes words proportional to each span frame's duration. 30 words across 2/4/6 s frames → 5/10/15. Single-frame spans return `[]` so short phrases render whole on the primary frame and never echo onto neighbours.
+- **`_estimate_dialogue_duration_sec`** uses `_DIALOGUE_WORDS_PER_SECOND = 2.5`.
+
+**UI invariant** (`TimelineBar`, `MainStage`, `MobileTimelineTray`, `TimelinePanel`): when EITHER `dialogue.linkedFrameIds` OR `frame.dialogueIds` is populated, that authoritative linkage wins exclusively. The sequence-range check (`startFrame ≤ frame.sequence ≤ endFrame`) is a last-resort fallback for legacy snapshots only — it over-includes intermediate frames whenever the dialogue spans a gap, which was the "triple dialogue shots" bug.
+
+**Caption invariant**: `captionTextForFrame` returns `null` on reaction/listener frames (no segment for this frame AND not the `primaryVisualFrameId`). Render sites filter the nulls. Dialogue is heard on reaction frames but not captioned — duplicating it visually was the over-spread symptom.
+
+## Server-Exposed `dialogueIds` (Plural) Per Frame (2026-04-20)
+
+**File:** `workspace_api.py` timeline frame builder.
+
+- Frames now carry `dialogueIds: string[]` (every linked DLG), not just the legacy single `dialogueId` (first DLG only).
+- `TimelineFrame.dialogueIds?: string[]` in `apps/morpheus-studio/src/types/index.ts`.
+- The legacy `dialogueId` stays for back-compat; UI filters check both, but `dialogueIds` is authoritative.
+
+## Preview / Export / Clip Surface Separation (2026-04-20)
+
+Three distinct UI surfaces that were previously confusingly overlapping:
+
+1. **`MainStage.FullVideoPreview`** (rendered for status `complete` / `generating_video`) — plays the FULL assembled program via `<video src={reports.finalExport}>` with native controls. Selecting a frame in the timeline seeks the playhead to that clip's start (`selectedFrameOffset = Σ frame[0..N-1].duration`). Pending seeks are queued on `pendingSeekRef` and drained on `loadedmetadata` so seeks land even when the user clicks before the video has loaded. Has its own "Export final video" CTA.
+2. **`VideoExportWizard`** — full video only. The clip option was removed entirely (and its `selectedFrame` plumbing). Empty state explicitly says the final assembled video isn't ready yet.
+3. **`TimelineBar` clip modal** (`activeClipFrame` + `createPortal`) — the ONLY surface that previews a single clip. Click a clip → portal pop-up autoplays its `videoUrl` with prev/next chrome.
+
+## `mediaStylePrefix` Sync Invariant (2026-04-20)
+
+**File:** `server.py::set_project_concept`.
+
+When `payload["mediaStyle"]` (the slug) changes, `onboarding["mediaStylePrefix"]` MUST be refreshed from `graph.prompt_assembler.MEDIA_STYLE_PREFIX[slug]`. Otherwise the prefix string handed to image generation drifts from the slug — the prefix is what nano-banana-pro actually reads, the slug is just a key.
+
+`MEDIA_STYLE_PREFIX` is duplicated between `create_project.py` and `graph/prompt_assembler.py`. Source of truth is `graph/prompt_assembler.py` — `server.py` imports from there.
+
+## Cache-Key Helper (2026-04-20)
+
+**File:** `llm/xai_client.py::build_prompt_cache_key(namespace, *parts) -> str`.
+
+All Grok calls that benefit from prompt cache reuse (scene mapper, frame enricher, grok tagger, project tools) share this helper for `x-grok-conv-id` header generation. Conventions:
+
+- First arg is a stable namespace string (`"scene-mapper"`, `"frame-enricher"`, `"grok-tagger"`).
+- Subsequent args are stable inputs (project_id, content hash, taxonomy text). The output is `sha256(namespace + parts).hexdigest()[:32]`.
+- Same inputs ⇒ same cache key ⇒ Grok prompt cache hit. Use sparingly for per-frame variants (the cache key should bucket calls that genuinely share long prompt prefixes).
