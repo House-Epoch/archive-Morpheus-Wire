@@ -371,7 +371,7 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
     cast_invariants = _build_cast_invariants(graph, visible_cast_states)
     prop_invariants = _build_prop_invariants(graph, prop_states)
     location_invariants = _build_location_invariants(graph, frame, ctx, location_state)
-    blocking = _build_blocking_lines(graph, ctx, visible_cast_states)
+    blocking = _build_blocking_lines(graph, ctx, visible_cast_states, prop_states=prop_states)
     background = _build_background_lines(frame, ctx)
 
     intent = ShotIntent(
@@ -868,9 +868,15 @@ def _build_location_invariants(
     return invariants
 
 
-def _build_blocking_lines(graph: NarrativeGraph, ctx: dict, cast_states: list[CastFrameState]) -> list[str]:
+def _build_blocking_lines(
+    graph: NarrativeGraph,
+    ctx: dict,
+    cast_states: list[CastFrameState],
+    prop_states: Optional[list["PropFrameState"]] = None,
+) -> list[str]:
     blocking: list[str] = []
     cast_lookup = {cast.cast_id: cast.name for cast in graph.cast.values()}
+    prop_lookup = {prop.prop_id: prop.name for prop in graph.props.values()}
     for state in cast_states:
         bits = [cast_lookup.get(state.cast_id, state.cast_id)]
         if state.screen_position:
@@ -885,13 +891,135 @@ def _build_blocking_lines(graph: NarrativeGraph, ctx: dict, cast_states: list[Ca
             posture = getattr(state.posture, "value", state.posture)
             bits.append(str(posture))
         if state.looking_at:
-            bits.append(f"looking at {state.looking_at}")
+            # Resolve prop_id or cast_id references so the prompt reads
+            # "looking at Kael" / "looking at needle" rather than the
+            # raw graph id.
+            target = state.looking_at
+            resolved = cast_lookup.get(target) or prop_lookup.get(target)
+            bits.append(f"looking at {resolved or target}")
         elif state.eye_direction:
             bits.append(f"eyes {state.eye_direction}")
-        if state.props_held:
-            bits.append("holding " + ", ".join(state.props_held[:3]))
+
+        # Prop relations — prefer the structured prop_relations map
+        # (cast_state.prop_relations[prop_id] = PropRelation verb) over
+        # the flat props_held list because the verb tells the image
+        # model what the cast is DOING with the prop (holding vs
+        # leaning_against vs examining). Falls back to props_held for
+        # older graphs authored before the enricher emitted the map.
+        relation_phrases: list[str] = []
+        seen_prop_ids: set[str] = set()
+        if state.prop_relations:
+            # Emit up to 3 relations, grouped by verb, so "holding needle,
+            # pincers | leaning on workbench" reads tightly.
+            grouped: dict[str, list[str]] = {}
+            for prop_id, verb in state.prop_relations.items():
+                seen_prop_ids.add(prop_id)
+                verb_norm = (verb or "").strip().lower().replace("_", " ")
+                name = prop_lookup.get(prop_id, prop_id)
+                grouped.setdefault(verb_norm, []).append(name)
+            for verb_norm, names in grouped.items():
+                if not verb_norm:
+                    continue
+                relation_phrases.append(f"{verb_norm} {', '.join(names[:3])}")
+                if len(relation_phrases) >= 3:
+                    break
+        # Back-fill from props_held for anything the map didn't cover —
+        # keeps legacy data visible.
+        legacy_held = [
+            prop_lookup.get(pid, pid)
+            for pid in (state.props_held or [])
+            if pid not in seen_prop_ids
+        ]
+        if legacy_held:
+            relation_phrases.append("holding " + ", ".join(legacy_held[:3]))
+        for phrase in relation_phrases:
+            bits.append(phrase)
+
         blocking.append(" | ".join(bit for bit in bits if bit))
+
+    # Append per-prop blocking lines so the image model knows where
+    # props sit in the frame even when no cast is gripping them — e.g.,
+    # "workbench | at frame_center | held by Lyra, looked at by Kael".
+    # Caller passes prop_states when available (build_shot_packet has
+    # already fetched them); fall back to ctx so legacy callers still
+    # get a useful render.
+    if prop_states is None:
+        ctx_frame = ctx.get("frame", {}) if isinstance(ctx, dict) else {}
+        frame_id = ctx_frame.get("frame_id") or ""
+        prop_states = (
+            get_frame_prop_state_models(graph, frame_id) if frame_id else []
+        )
+    for ps in prop_states:
+        name = prop_lookup.get(ps.prop_id, ps.prop_id)
+        prop_bits = [name]
+        if ps.screen_position:
+            prop_bits.append(f"at {ps.screen_position}")
+        elif ps.spatial_position:
+            prop_bits.append(f"at {ps.spatial_position}")
+        if ps.size_hint:
+            prop_bits.append(f"{ps.size_hint}")
+        if ps.visibility and ps.visibility != "visible":
+            prop_bits.append(ps.visibility.replace("_", " "))
+        if ps.interacting_cast:
+            # Render interactions grouped by verb so repeated verbs
+            # ("looked at by Lyra, Kael") don't duplicate.
+            grouped: dict[str, list[str]] = {}
+            for cast_id, verb in ps.interacting_cast.items():
+                verb_norm = (verb or "").strip().lower().replace("_", " ")
+                cast_name = cast_lookup.get(cast_id, cast_id)
+                grouped.setdefault(verb_norm, []).append(cast_name)
+            for verb_norm, names in grouped.items():
+                if not verb_norm:
+                    continue
+                # Transform active verb ("holding") into passive
+                # description ("held by") for prop-anchored rendering.
+                # Falls back to the raw verb when no passive form is
+                # known — still readable.
+                passive = _PROP_VERB_PASSIVE.get(verb_norm, f"{verb_norm} by")
+                prop_bits.append(f"{passive} {', '.join(names[:3])}")
+        elif ps.holder_cast_id:
+            holder = cast_lookup.get(ps.holder_cast_id, ps.holder_cast_id)
+            prop_bits.append(f"held by {holder}")
+        if ps.condition and ps.condition != "intact":
+            prop_bits.append(ps.condition)
+        blocking.append(" | ".join(bit for bit in prop_bits if bit))
+
     return blocking
+
+
+# Passive-voice rewrites of PropRelation verbs for prop-anchored
+# blocking lines. Example: cast "holding" prop → prop "held by" cast.
+# Missing entries default to "<verb> by" which is always grammatical
+# even if awkward ("leaning on by Lyra"); the enricher emits the
+# canonical snake_case verb and we pick the closest English passive.
+_PROP_VERB_PASSIVE: dict[str, str] = {
+    "holding": "held by",
+    "grasping": "grasped by",
+    "carrying": "carried by",
+    "lifting": "lifted by",
+    "placing": "placed by",
+    "dropping": "dropped by",
+    "reaching for": "reached for by",
+    "touching": "touched by",
+    "pointing at": "pointed at by",
+    "passing": "passed by",
+    "receiving": "received by",
+    "sitting on": "sat on by",
+    "standing on": "stood on by",
+    "stepping on": "stepped on by",
+    "kneeling beside": "beside",
+    "leaning on": "leaned on by",
+    "leaning against": "leaned against by",
+    "wearing": "worn by",
+    "looking at": "looked at by",
+    "examining": "examined by",
+    "using": "used by",
+    "aiming at": "aimed at by",
+    "behind": "in front of",
+    "in front of": "behind",
+    "near": "near",
+    "adjacent to": "adjacent to",
+}
 
 
 def _build_background_lines(frame: FrameNode, ctx: dict) -> list[str]:
