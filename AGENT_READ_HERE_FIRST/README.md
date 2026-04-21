@@ -11,6 +11,7 @@ After major code changes or architectural decisions, refresh the mandatory repo 
 2. **Build spec** — `build_specs/cc_first_deterministic_spec.md` (1072 lines, the active implementation spec)
 3. **PROJECT_STATUS/** — at repo root (`PROJECT_STATUS/ACTIVE_OBJECTS.md`) for current work items
 4. **OBSERVABILITY.md** — where to read live error logs, Team Console usage tables, Railway stdout, and `/data` volume JSONL (read before debugging a production incident)
+5. **MEDIA_DELIVERY.md** — how images/videos are served, Supabase Storage CDN + transform knobs, performance technique catalog, and the path to retiring the Railway volume (read before touching asset-serving code or the volume mount)
 
 ## Active Pipeline (high level)
 
