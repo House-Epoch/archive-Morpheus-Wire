@@ -74,6 +74,48 @@ class PropFrameRole(str, Enum):
     INTRODUCED = "introduced"        # First appearance in the story
 
 
+class PropRelation(str, Enum):
+    """Controlled vocabulary for cast↔prop interactions rendered into the
+    prompt as a verb phrase (e.g. "Lyra holding needle", "Kael leaning
+    against workbench"). Keep values lowercase snake_case so the prompt
+    builder can drop them into sentences directly. Lets the B-author and
+    prompt_assembler agree on what the image model should draw instead of
+    free-wheeling text like "interacts with".
+    """
+
+    # Manual / hand contact
+    HOLDING = "holding"              # Single- or two-handed grip, active use
+    GRASPING = "grasping"            # Gripping firmly, tension implied
+    CARRYING = "carrying"            # Holding while in motion
+    LIFTING = "lifting"              # Picking up from below
+    PLACING = "placing"              # Setting down onto a surface
+    DROPPING = "dropping"            # Releasing intentionally
+    REACHING_FOR = "reaching_for"    # Hand extended, not yet touching
+    TOUCHING = "touching"            # Finger/hand contact, no grip
+    POINTING_AT = "pointing_at"      # Directing attention toward it
+    PASSING = "passing"              # Handing to another character
+    RECEIVING = "receiving"          # Accepting from another character
+
+    # Body contact (non-hand)
+    SITTING_ON = "sitting_on"        # Seated on a surface/chair/ground feature
+    STANDING_ON = "standing_on"      # Feet planted on prop/surface
+    STEPPING_ON = "stepping_on"      # Foot contact in transit
+    KNEELING_BESIDE = "kneeling_beside"  # Knee-level contact or proximity
+    LEANING_ON = "leaning_on"        # Body weight on top of the prop
+    LEANING_AGAINST = "leaning_against"  # Body weight against side of prop
+    WEARING = "wearing"              # On body: coat, glasses, hat
+
+    # Purely visual / implied
+    LOOKING_AT = "looking_at"        # Eyes directed at prop, no contact
+    EXAMINING = "examining"          # Focused inspection, close proximity
+    USING = "using"                  # Operating it (writing, cutting, etc.)
+    AIMING_AT = "aiming_at"          # Directing a weapon/tool toward it
+    BEHIND = "behind"                # Prop between cast and camera (occluding)
+    IN_FRONT_OF = "in_front_of"      # Cast between prop and camera
+    NEAR = "near"                    # Proximity only
+    ADJACENT_TO = "adjacent_to"      # Immediately beside
+
+
 class EdgeType(str, Enum):
     # Frame linkage
     APPEARS_IN = "appears_in"            # entity → frame
@@ -554,6 +596,17 @@ class CastFrameState(BaseModel):
     props_held: list[str] = Field(default_factory=list)         # prop_ids currently in hand
     props_interacted: list[str] = Field(default_factory=list)   # prop_ids touched/used this frame
 
+    # Structured cast↔prop relations for this frame.
+    # Keyed prop_id -> PropRelation value (see enum). Example:
+    #   {"prop_needle": "holding", "prop_workbench": "leaning_on"}
+    # This is the authoritative per-frame blocking field. props_held /
+    # props_interacted remain as flat convenience lists; the prompt
+    # assembler prefers prop_relations when present and falls back to
+    # the lists when older graphs lack the structured data.
+    # Kept in sync with the reciprocal PropFrameState.interacting_cast
+    # so reads from either side give the same answer.
+    prop_relations: dict[str, str] = Field(default_factory=dict)
+
     # What changed from previous frame (for Morpheus's diff log — NOT for querying state)
     delta_fields: list[str] = Field(default_factory=list)
     # e.g. ["emotion", "props_held"] — which fields Morpheus mutated from previous snapshot
@@ -585,10 +638,27 @@ class PropFrameState(BaseModel):
     # Spatial
     holder_cast_id: Optional[str] = None    # Who's holding it (None = on surface/ground)
     spatial_position: Optional[str] = None  # "on_table", "in_hand", "on_ground", "mounted_on_wall"
+    screen_position: Optional[str] = None   # 16:9 frame slot — shared vocab with CastFrameState.screen_position
+                                            # ("frame_left", "frame_center_left", "frame_center",
+                                            # "frame_center_right", "frame_right", "frame_left_third",
+                                            # "frame_right_third", "foreground", "midground", "background")
+                                            # Without this, the image model has no positional
+                                            # anchor for the prop and can place it anywhere on
+                                            # re-draw, breaking continuity.
     visibility: str = "visible"             # "visible", "partially_hidden", "concealed", "off_frame"
+    size_hint: Optional[str] = None         # "small" / "medium" / "large" — rough screen footprint
 
     # Role in this frame
     frame_role: PropFrameRole = PropFrameRole.PASSIVE_PRESENT
+
+    # Structured prop↔cast relations active in this frame.
+    # Keyed cast_id -> PropRelation value (see enum). Example:
+    #   {"cast_001_lyra": "holding", "cast_002_kael": "looking_at"}
+    # Multiple characters can share a relation to one prop (e.g., two
+    # cast leaning on the same railing). This is the mirror of
+    # CastFrameState.prop_relations — Morpheus keeps both in sync so a
+    # prompt builder reading from either direction gets the same truth.
+    interacting_cast: dict[str, str] = Field(default_factory=dict)
 
     # What changed
     delta_fields: list[str] = Field(default_factory=list)
@@ -738,6 +808,18 @@ class StagingBeat(BaseModel):
     cast_positions: dict[str, str] = {}     # cast_id -> screen_position
     cast_looking_at: dict[str, str] = {}    # cast_id -> looking_at target
     cast_facing: dict[str, str] = {}        # cast_id -> facing_direction
+
+    # Prop staging — parallel to cast_positions/looking_at/facing but for
+    # the objects in the scene. Lets the CC author pin a needle at
+    # frame_center_right in the opening beat and a spool at frame_left,
+    # then shift them over the scene. Missing entries inherit from the
+    # previous beat. Downstream enrichers use these as seed hints when
+    # populating PropFrameState.screen_position.
+    prop_positions: dict[str, str] = {}     # prop_id -> screen_position
+    # Cast↔prop relations, keyed by prop_id → {cast_id → relation verb}.
+    # The parser writes this out of any ///PROP_RELATION directives so
+    # the graph enforces consistency from the B-author pass forward.
+    prop_cast_relations: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
 # ─── Scene ───────────────────────────────────────────────────────────────────
