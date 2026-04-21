@@ -1,10 +1,33 @@
 # CC-First Deterministic Graph Construction — Implementation Specification
 
-> **Status:** APPROVED — Implementation ACTIVE
-> **Date:** 2026-04-11
+> **Status:** SHIPPED — implementation live in production
+> **Date authored:** 2026-04-11
 > **Supersedes:** Morpheus Agents 1-4 (Entity Seeder, Frame Parser, Dialogue Wirer, Compositor)
 > **Depends on:** `graph/schema.py`, `graph/prompt_assembler.py`, `graph/api.py`, `agent_prompts/creative_coordinator.md`
 > **Runtime note:** The active runtime uses Grok reasoning models for the Creative Coordinator, prose workers, and frame enrichment. Older references below to Opus or Haiku are historical wording, not the current provider path.
+
+---
+
+## 0a. Updates Since 2026-04-14
+
+This spec is the original architecture document. Several additive
+changes have shipped since — this section is the reading order for
+agents who only need the deltas. Full architectural notes live in
+`AGENT_READ_HERE_FIRST/REMEMBER.md` (search by date `2026-04-20`).
+
+| Area | What changed | Where to look |
+|---|---|---|
+| **Phase 1.5: Scene mapper pre-pass** | Direct xAI call before the CC produces `source_files/scene_map.json` (ordered scenes with line ranges, cast/location hints, arc position). CC reads this as authoring spine; ≥80% scene-coverage gate enforces full-arc output. | `graph/scene_mapper.py`, `run_pipeline.phase_1_narrative`, `run_pipeline.quality_gate_phase_1` |
+| **Prop blocking + cast↔prop relations** | `PropFrameState.screen_position` (same 5-step ladder as cast), `PropFrameState.interacting_cast: dict[cast_id, PropRelation]`, `CastFrameState.prop_relations: dict[prop_id, PropRelation]`, new `PropRelation` enum (26 verbs), `StagingBeat.prop_positions` + `prop_cast_relations`. Mirror invariant maintained by `frame_enricher.apply_frame_enrichment`. | `graph/schema.py`, `graph/frame_enricher.py`, `graph/api._build_blocking_lines` |
+| **Dialogue is a time-block** | Spill decision is duration-based (estimated speaking time vs primary frame `suggested_duration`); `_split_dialogue_line_across_frames` distributes words proportional to frame duration; reaction frames stay visually silent. | `graph/cc_parser.py` (`_estimate_dialogue_duration_sec`, `_split_dialogue_line_across_frames`) |
+| **Frame enricher input carries `previous_frame_state` per prop** | So the model can propagate "Lyra holding needle" forward instead of reinventing the relation each frame. | `graph/frame_enricher._build_inputs` |
+| **Tagging on uploads is INLINE, label from `entity["name"]`** | `upload_entity_image` calls `tag_image` directly before Supabase sync (Sentinel watcher is racy); label sourced from the same string the UI card renders; `tag_image(force=True)` for re-uploads. | `server.py::upload_entity_image`, `image_tagger.py::tag_image` |
+| **Per-project hydration debounce** | `_hydrate_project_assets_for_replica` now caches per-project for 30s via `_hydrate_last_run` dict. Pass `force_hydrate=True` only when first-render correctness depends on it. | `web_gateway.py` |
+
+**Open follow-ups** (tracked in `PROJECT_STATUS/ACTIVE_OBJECTS.md`):
+`///PROP_RELATION` directive in CC parser (OBJ-010), prop-relation
+deterministic propagation pass (OBJ-011), residual loop investigation
+(OBJ-012), uploaded refs feeding the cast bible (OBJ-013).
 
 ---
 
