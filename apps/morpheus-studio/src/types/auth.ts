@@ -20,6 +20,11 @@ export interface AuthRuntimeConfig {
 export interface AuthEmailLookup {
   email: string;
   hasGrant: boolean;
+  // True when an auth.users row exists for this email. Whitelisted users
+  // who never completed signup return hasGrant=true, hasAccount=false —
+  // forgot-password silently no-ops for that combination, so the UI
+  // routes them to sign-up instead.
+  hasAccount: boolean;
   role: AuthViewerRole | null;
   grantExpiresAt: string | null;
   recommendedFlow: 'credentials' | 'invite_only';

@@ -311,6 +311,64 @@ async def fetch_supabase_user(access_token: str | None) -> dict[str, Any] | None
     return payload if isinstance(payload, dict) else None
 
 
+async def supabase_admin_has_user(email: str) -> bool:
+    """Check whether an `auth.users` row exists for `email`.
+
+    Uses the Auth Admin REST API with the service-role key — PostgREST
+    doesn't expose the `auth` schema, so we have to go through the admin
+    endpoint. Returns False on any transport failure so the UX falls
+    back to Supabase's own "silent no-op" behavior rather than raising.
+
+    Called from `/auth/lookup` so the client can distinguish
+    "whitelisted and signed up" from "whitelisted but never signed up".
+    That second case is the one that makes forgot-password silently
+    succeed without sending email — the fix is to route those users to
+    the sign-up flow instead.
+    """
+    if not auth_enabled():
+        return False
+    normalized = normalize_email(email)
+    if not normalized:
+        return False
+    headers = {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get(
+                f"{SUPABASE_URL}/auth/v1/admin/users",
+                headers=headers,
+                params={"email": normalized, "page": "1", "per_page": "1"},
+            )
+    except httpx.HTTPError as exc:
+        gateway_log(logging.WARNING, "supabase_admin_user_lookup_transport", email=normalized, error=str(exc))
+        return False
+    if response.status_code >= 400:
+        gateway_log(
+            logging.WARNING,
+            "supabase_admin_user_lookup_failed",
+            email=normalized,
+            status_code=response.status_code,
+            body=response.text[:200],
+        )
+        return False
+    try:
+        payload = response.json()
+    except Exception:
+        return False
+    users = payload.get("users") if isinstance(payload, dict) else None
+    if not isinstance(users, list):
+        return False
+    # The admin endpoint treats the `email` query as a prefix match, so
+    # re-verify equality before returning True.
+    for row in users:
+        row_email = str((row or {}).get("email") or "").lower()
+        if row_email == normalized:
+            return True
+    return False
+
+
 async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
     normalized = normalize_email(email)
     if not normalized:
@@ -1280,12 +1338,18 @@ async def auth_lookup(email: str) -> dict[str, Any]:
 
     grants = await fetch_access_grants(normalized)
     strongest_grant = grants[0] if grants else None
+    has_grant = bool(strongest_grant or normalized in SUPER_ADMIN_EMAILS)
+    # Run the account check only when the email is actually whitelisted —
+    # no reason to spend an admin-API call for unknown emails that will
+    # be routed to the invitation page regardless.
+    has_account = await supabase_admin_has_user(normalized) if has_grant else False
     return {
         "email": normalized,
-        "hasGrant": bool(strongest_grant or normalized in SUPER_ADMIN_EMAILS),
+        "hasGrant": has_grant,
+        "hasAccount": has_account,
         "role": strongest_grant.get("role") if strongest_grant else ("super_admin" if normalized in SUPER_ADMIN_EMAILS else None),
         "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
-        "recommendedFlow": "credentials" if strongest_grant or normalized in SUPER_ADMIN_EMAILS else "invite_only",
+        "recommendedFlow": "credentials" if has_grant else "invite_only",
     }
 
 

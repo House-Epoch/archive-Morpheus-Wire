@@ -12,6 +12,10 @@ interface AccessPortalProps {
   supportEmail: string;
   statusMessage: string | null;
   protectionMessage: string | null;
+  // When set, forces the credentials tab to a specific value on mount /
+  // email change. Used by App.tsx to hint "this whitelisted email has no
+  // account yet — land them on sign-up" instead of the default sign-in.
+  recommendedCredentialTab?: CredentialTab;
   onEmailChange(value: string): void;
   onLookupSubmit(event: FormEvent<HTMLFormElement>): void;
   onCredentialModeChange(mode: Exclude<AccessPortalMode, 'lookup'>): void;
@@ -30,6 +34,7 @@ export function AccessPortal({
   supportEmail,
   statusMessage,
   protectionMessage,
+  recommendedCredentialTab,
   onEmailChange,
   onLookupSubmit,
   onCredentialModeChange,
@@ -40,9 +45,19 @@ export function AccessPortal({
   onResetPassword,
 }: AccessPortalProps) {
   const landingContactEmail = 'info@houseepoch.com';
-  const [credentialTab, setCredentialTab] = useState<CredentialTab>('sign_in');
+  const [credentialTab, setCredentialTab] = useState<CredentialTab>(
+    recommendedCredentialTab ?? 'sign_in',
+  );
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+
+  useEffect(() => {
+    // Sync the recommended tab whenever the parent signals a new hint
+    // (e.g. the whitelist lookup just resolved for a new email).
+    if (recommendedCredentialTab) {
+      setCredentialTab(recommendedCredentialTab);
+    }
+  }, [recommendedCredentialTab, email]);
 
   useEffect(() => {
     setPassword('');

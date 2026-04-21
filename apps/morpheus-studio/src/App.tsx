@@ -581,6 +581,15 @@ function App() {
         setAccessMode('invite');
       } else {
         setAccessMode('credentials');
+        // Whitelisted but never signed up: nudge the portal to open
+        // directly on the sign-up tab with a clarifying status line.
+        // This replaces the previous "hit forgot-password, wait, get
+        // nothing" dead-end flow for new members.
+        if (!payload.hasAccount) {
+          setStatusMessage(
+            'Your email is approved. Create a password below to activate your account.',
+          );
+        }
       }
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : 'Unable to check whitelist access.');
@@ -690,6 +699,32 @@ function App() {
     setBusy(true);
     setStatusMessage(null);
     try {
+      // Re-check the whitelist + auth.users status before firing the
+      // reset. Supabase's resetPasswordForEmail is a silent no-op when
+      // the email has no auth.users row (anti-enumeration) — that path
+      // used to look like "email sent" but never actually delivered.
+      // Route those users to sign-up instead.
+      let currentLookup = lookup;
+      try {
+        currentLookup = await lookupWhitelistAccess(normalized);
+        setLookup(currentLookup);
+      } catch {
+        // Lookup failure is non-fatal — fall through to the reset call
+        // so behavior degrades to the old flow instead of blocking.
+      }
+      if (currentLookup && currentLookup.hasGrant && !currentLookup.hasAccount) {
+        setAccessMode('credentials');
+        setStatusMessage(
+          'No account exists for this email yet. Create a password below to activate your approved access.',
+        );
+        reportAuthTelemetry({
+          event: 'reset_redirected_to_signup',
+          email: normalized,
+          context: { reason: 'no_auth_user_row' },
+        });
+        return;
+      }
+
       const { error } = await supabaseClient.auth.resetPasswordForEmail(normalized, {
         redirectTo: buildAppRedirect(AUTH_ACTION_PATH, {
           next: AUTH_RESET_PATH,
@@ -836,6 +871,9 @@ function App() {
       supportEmail={supportEmail}
       statusMessage={statusMessage}
       protectionMessage={protectionMessage}
+      recommendedCredentialTab={
+        lookup && lookup.hasGrant && !lookup.hasAccount ? 'sign_up' : 'sign_in'
+      }
       onEmailChange={setEmail}
       onLookupSubmit={handleLookupSubmit}
       onCredentialModeChange={(mode) => setAccessMode(mode)}
