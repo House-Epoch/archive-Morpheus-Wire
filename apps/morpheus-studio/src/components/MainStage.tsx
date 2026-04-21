@@ -8,13 +8,15 @@ import {
 } from 'lucide-react';
 
 export function MainStage() {
-  const { 
-    currentProject, 
-    skeletonPlan, 
+  const {
+    currentProject,
+    skeletonPlan,
     storyboardFrames,
     timelineFrames,
     selectedFrameId,
     dialogueBlocks,
+    reports,
+    setIsExportWizardOpen,
   } = useMorpheusStore();
 
   const status = currentProject?.status;
@@ -281,46 +283,116 @@ export function MainStage() {
     );
   };
 
-  const renderVideoPreview = () => (
-    <div style={{ maxWidth: '900px', margin: '0 auto', height: '100%' }}>
-      <div className="video-player" style={{ height: 'calc(100% - 80px)' }}>
-        <div style={{ 
-          display: 'flex', 
-          alignItems: 'center', 
-          justifyContent: 'center',
-          height: '100%',
-          flexDirection: 'column',
-          gap: '24px'
-        }}>
-          <div 
-            style={{ 
-              width: '80px', 
-              height: '80px', 
-              borderRadius: '50%', 
-              background: 'var(--accent-dim)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center'
+  const renderVideoPreview = () => {
+    // Preview page plays the FULL assembled program (reports.finalExport),
+    // not a single clip. Clip-level playback lives behind the
+    // TimelineBar clip modal — clicking a clip in the timeline opens
+    // that pop-up and autoplays the individual clip there. Keeping the
+    // two surfaces distinct avoids the confusion where users couldn't
+    // tell whether they were previewing the stitched program or just a
+    // fragment.
+    const fullVideoUrl = reports.finalExport || null;
+    const firstFrameWithImage = timelineFrames.find((frame) => frame.imageUrl || frame.thumbnailUrl);
+    const posterUrl = firstFrameWithImage?.thumbnailUrl || firstFrameWithImage?.imageUrl || undefined;
+
+    return (
+      <div style={{ maxWidth: '1100px', margin: '0 auto', height: '100%', display: 'flex', flexDirection: 'column' }}>
+        <div
+          className="video-player"
+          style={{
+            flex: 1,
+            position: 'relative',
+            background: 'var(--bg-primary)',
+            borderRadius: '12px',
+            overflow: 'hidden',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {fullVideoUrl ? (
+            <video
+              key={fullVideoUrl}
+              src={fullVideoUrl}
+              poster={posterUrl}
+              controls
+              playsInline
+              preload="metadata"
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'contain',
+                background: '#000',
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexDirection: 'column',
+                gap: '20px',
+                padding: '48px',
+                textAlign: 'center',
+              }}
+            >
+              <div
+                style={{
+                  width: '72px',
+                  height: '72px',
+                  borderRadius: '50%',
+                  background: 'var(--accent-dim)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Play size={28} style={{ color: 'var(--accent)', marginLeft: '3px' }} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px' }}>
+                  Final video is rendering
+                </h3>
+                <p style={{ color: 'var(--text-secondary)', fontSize: '14px', maxWidth: '480px' }}>
+                  Once every approved clip finishes rendering, the stitched program shows up here. Click any clip in the timeline below to preview it in a pop-up while you wait.
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '16px',
+            marginTop: '20px',
+            padding: '0 4px',
+          }}
+        >
+          <p style={{ color: 'var(--text-secondary)', fontSize: '13px', margin: 0 }}>
+            Click a clip in the timeline to preview it in its own pop-up.
+          </p>
+          <button
+            type="button"
+            className="btn-accent"
+            onClick={() => setIsExportWizardOpen(true)}
+            disabled={!fullVideoUrl}
+            style={{
+              padding: '10px 18px',
+              borderRadius: '8px',
+              opacity: fullVideoUrl ? 1 : 0.5,
+              cursor: fullVideoUrl ? 'pointer' : 'not-allowed',
             }}
           >
-            <Play size={32} style={{ color: 'var(--accent)', marginLeft: '4px' }} />
-          </div>
-          <div style={{ textAlign: 'center' }}>
-            <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px' }}>
-              Your Video is Ready
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '14px' }}>
-              Preview, trim, and export your final production
-            </p>
-          </div>
+            Export final video
+          </button>
         </div>
       </div>
-      
-      <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px', marginTop: '24px' }}>
-        Video review remains available in the workspace while export actions are wired.
-      </div>
-    </div>
-  );
+    );
+  };
 
   const renderContent = () => {
     switch (status) {

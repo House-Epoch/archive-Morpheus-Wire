@@ -47,8 +47,6 @@ function sanitizeFilename(value: string): string {
 export function VideoExportWizard() {
   const {
     currentProject,
-    timelineFrames,
-    selectedFrameId,
     reports,
     isExportWizardOpen,
     setIsExportWizardOpen,
@@ -58,42 +56,28 @@ export function VideoExportWizard() {
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  const selectedFrame = selectedFrameId
-    ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
-    : null;
-  const previewClip = (selectedFrame?.videoUrl ? selectedFrame : null) ?? timelineFrames.find((frame) => frame.videoUrl) ?? null;
-
+  // Export wizard is FULL-video only. Single-clip preview belongs to
+  // the timeline clip modal (TimelineBar → activeClipFrame portal) so
+  // the two concerns stay separated: this dialog downloads the
+  // assembled program, the timeline modal previews an individual
+  // clip. Removing the clip option also drops the selected-frame
+  // dependency that forced users to select a frame before they could
+  // export the final render.
   const exportSources = useMemo<ExportSourceOption[]>(() => {
-    const options: ExportSourceOption[] = [];
-
-    if (reports.finalExport) {
-      const extension = inferExtension(reports.finalExport);
-      options.push({
+    if (!reports.finalExport) return [];
+    const extension = inferExtension(reports.finalExport);
+    return [
+      {
         id: 'final-export',
-        label: 'Final export',
-        title: currentProject?.name || 'Final export',
-        description: 'Full rendered program output from the current timeline.',
+        label: 'Final video',
+        title: currentProject?.name || 'Final video',
+        description: 'Full assembled program — every approved clip stitched in timeline order.',
         extension,
         url: reports.finalExport,
         defaultFilename: `${sanitizeFilename(currentProject?.name || 'morpheus')}-final-export.${extension}`,
-      });
-    }
-
-    if (previewClip?.videoUrl) {
-      const extension = inferExtension(previewClip.videoUrl);
-      options.push({
-        id: `clip-${previewClip.id}`,
-        label: selectedFrame?.id === previewClip.id ? 'Selected clip' : 'Preview clip',
-        title: `Frame ${previewClip.sequence}`,
-        description: 'Single timeline clip exactly as shown in the preview panel.',
-        extension,
-        url: previewClip.videoUrl,
-        defaultFilename: `${sanitizeFilename(currentProject?.name || 'morpheus')}-frame-${previewClip.sequence}.${extension}`,
-      });
-    }
-
-    return options;
-  }, [currentProject?.name, previewClip, reports.finalExport, selectedFrame?.id]);
+      },
+    ];
+  }, [currentProject?.name, reports.finalExport]);
 
   const selectedSource =
     exportSources.find((source) => source.id === selectedSourceId) ??
@@ -183,7 +167,7 @@ export function VideoExportWizard() {
             <span className="export-wizard-kicker">Export Wizard</span>
             <h3 id="video-export-wizard-title" className="modal-title">Export video</h3>
             <p className="modal-subtitle">
-              Download a full render or the current clip without leaving the app.
+              Download the full assembled program. To preview a single clip, click it in the timeline.
             </p>
           </div>
           <button
@@ -281,7 +265,7 @@ export function VideoExportWizard() {
           <>
             <div className="export-wizard-empty">
               <Film size={20} />
-              <p>No exportable video is available yet.</p>
+              <p>The final assembled video isn't ready yet. Finish rendering every approved clip, then return here to export the full program.</p>
             </div>
             <div className="modal-actions export-wizard-actions">
               <button type="button" className="btn-accent export-wizard-download" onClick={() => setIsExportWizardOpen(false)}>
