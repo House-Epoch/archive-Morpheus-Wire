@@ -1040,10 +1040,37 @@ class RuntimeManager:
             return port
 
 
+# Per-project hydration debounce. The user reported the UI going "always
+# busy" (45-50s workspace GETs) with uploads failing. Traced it to
+# ensure_runtime_backend running _hydrate_project_assets_for_replica on
+# every /runtime/.../* HTTP call AND every /workers poll AND every
+# WebSocket reconnect. Each hydrate:
+#   1. Fires list_project_assets against Supabase (one row per file)
+#   2. Iterates every row, stat()s the local file
+#   3. Downloads anything missing
+# For a mid-pipeline project with 230+ assets growing every 30s (worker
+# keeps syncing new video prompts, composite refs, etc.), each hydrate
+# costs a couple hundred ms minimum. The UI polls /workers every ~3s
+# with overlapping retries — the sidecar's event loop saturates and
+# every request queues behind the backlog, including the user's
+# entity-image upload POST.
+#
+# Fix: hydrate at most once per HYDRATE_TTL_SECONDS per project. First
+# hit after backend spawn pays full cost (files are genuinely missing
+# on a cold replica); subsequent calls within the TTL no-op. Worker's
+# mid-phase sync runs on a 30s cadence, so setting TTL = 30s means the
+# web picks up new files within one tick of them landing in Supabase
+# without re-polling on every proxy call.
+_HYDRATE_TTL_SECONDS = 30.0
+_hydrate_last_run: dict[str, float] = {}
+
+
 async def _hydrate_project_assets_for_replica(
     project_id: str,
     owner_user_id: str,
     project_dir: Path,
+    *,
+    force: bool = False,
 ) -> None:
     """Pull any `screenwire_project_assets` rows whose local file is missing.
 
@@ -1054,19 +1081,28 @@ async def _hydrate_project_assets_for_replica(
     that reads local /data on a cold replica (workspace snapshot, status
     detection, entity listing) sees only the scaffold and renders blank.
 
-    Called from ensure_runtime_backend so every runtime spawn — /select,
-    /runtime/... HTTP proxy, /runtime/.../ws WebSocket proxy — gets a
-    fully-hydrated tree. Idempotent: hydrate_project_tree skips files that
-    already exist locally, so repeat calls cost an asset-list query and no
-    downloads.
+    Debounced per-project to avoid pegging the sidecar event loop. See
+    module-level _HYDRATE_TTL_SECONDS comment. Callers that need a
+    guaranteed fresh hydrate (e.g., /select endpoint on first project
+    open) can pass `force=True`.
     """
     persistence = get_supabase_persistence(None)
     if persistence is None:
         return
+    now = time.monotonic()
+    if not force:
+        last = _hydrate_last_run.get(project_id)
+        # Use explicit None check — monotonic() after a fresh process
+        # start can be smaller than _HYDRATE_TTL_SECONDS, which would
+        # wrongly short-circuit the first hydrate. Absent entry = must
+        # hydrate; present entry = honour TTL.
+        if last is not None and (now - last) < _HYDRATE_TTL_SECONDS:
+            return
     try:
         owner_root = PROJECTS_ROOT / owner_user_id if owner_user_id else PROJECTS_ROOT
         owner_root.mkdir(parents=True, exist_ok=True)
         await persistence.hydrate_project_tree(project_id, owner_root)
+        _hydrate_last_run[project_id] = now
     except Exception as exc:  # noqa: BLE001
         gateway_log(
             logging.WARNING,
@@ -1082,13 +1118,16 @@ async def ensure_runtime_backend(
     project_dir: Path,
     *,
     owner_user_id: str = "",
+    force_hydrate: bool = False,
 ) -> int:
-    # Always run a best-effort hydrate before the backend check. If the
-    # backend is already warm we waste one list_project_assets query; if
-    # it's cold we gain the guarantee that every sidecar sees a real
-    # filesystem instead of a 7-file scaffold ghost.
+    # Hydrate before checking the backend, but debounced — see
+    # _HYDRATE_TTL_SECONDS. bridge_select (first project open) can pass
+    # force_hydrate=True to guarantee a cold replica's first render
+    # waits for the pull; all other callers piggyback on the cache.
     effective_owner = owner_user_id or (project_dir.parent.name if project_dir else "")
-    await _hydrate_project_assets_for_replica(project_id, effective_owner, project_dir)
+    await _hydrate_project_assets_for_replica(
+        project_id, effective_owner, project_dir, force=force_hydrate
+    )
     try:
         return await runtime_manager.ensure_backend(project_id, project_root=project_dir)
     except HTTPException:

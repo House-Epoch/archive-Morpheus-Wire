@@ -3613,6 +3613,25 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     target = entity_upload_path(PROJECT_DIR, entity_id, entity["type"], image.filename or ".png")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(await image.read())
+
+    # Tag the uploaded image with the entity name IN-LINE, before the
+    # Supabase sync. The Sentinel watcher is race-prone (watchdog fires
+    # on a background thread after a 0.5s debounce) and may not tag the
+    # file in time — if sync wins the race, the remote copy goes up
+    # untagged and the worker then pulls an un-labeled reference, which
+    # is the bug the user reported: the image model can't associate the
+    # uploaded character ref with the character name. Doing it inline
+    # guarantees: (1) local file carries the overlay before any
+    # downstream reader sees it, (2) the Supabase mirror holds the
+    # tagged bytes, not the raw upload, (3) verify_ref_images_tagged at
+    # pipeline time short-circuits via the manifest.
+    try:
+        from image_tagger import resolve_label, tag_image
+        label = resolve_label(target, entity["type"], PROJECT_DIR)
+        tag_image(target, label, PROJECT_DIR)
+    except Exception as exc:
+        log("ImageTagger", f"Inline tag failed for upload {target.name}: {exc}")
+
     await _sync_project_asset_if_needed(PROJECT_DIR, target.relative_to(PROJECT_DIR))
     attach_entity_image(PROJECT_DIR, entity["type"], entity_id, target, modified_by="ui_upload")
     await _ensure_pipeline_catchup(project_id)
