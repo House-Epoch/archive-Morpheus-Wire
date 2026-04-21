@@ -592,7 +592,19 @@ export function HomeScreen() {
             }
           }}
         >
-          <div className="modal-content create-project-modal" data-testid="create-project-dialog">
+          <form
+            className="modal-content create-project-modal"
+            data-testid="create-project-dialog"
+            onSubmit={(event) => {
+              // Enter key inside the project-name input submits the form
+              // without reloading the page, matching user muscle memory
+              // from every other create dialog on the web.
+              event.preventDefault();
+              if (newProjectName.trim() && !isCreatingProject) {
+                void handleCreateProject();
+              }
+            }}
+          >
             <div className="modal-header">
               <h3 className="modal-title">Create New Project</h3>
               <p className="modal-subtitle">
@@ -633,10 +645,9 @@ export function HomeScreen() {
                 Cancel
               </button>
               <button
-                type="button"
+                type="submit"
                 className="btn-accent"
                 data-testid="create-project-submit"
-                onClick={() => void handleCreateProject()}
                 disabled={!newProjectName.trim() || isCreatingProject}
               >
                 {isCreatingProject ? (
@@ -649,7 +660,7 @@ export function HomeScreen() {
                 )}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       ) : null}
 

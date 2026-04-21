@@ -22,7 +22,7 @@ import media_mirror
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from runtime_logging import configure_logging, log_event
 from supabase_persistence import (
@@ -551,9 +551,34 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
 
 
 def project_cover_url(project_id: str, cover_path: Path) -> str | None:
-    if not cover_path.exists():
-        return None
-    return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+    """Return a stable URL for the project cover, whether or not the file
+    exists on this pod's local disk.
+
+    After we moved web to scaffold-only hydrate, `reports/project_cover.png`
+    no longer lands under `/data` — bulk media lives exclusively on
+    Supabase Storage now. If we only returned a URL when the file was
+    local, the home-screen project cards would all render without cover
+    art after the volume detach.
+
+    The `/bridge/projects/{id}/cover` endpoint itself now falls through
+    to a Supabase signed-URL redirect when the local file is missing,
+    so it's always safe to hand out the URL and let the endpoint decide.
+    Use the project manifest's updated_at (if we have it) as the
+    cache-buster; fall back to the local mtime; last resort is a fixed
+    version tag so the browser still caches across reloads.
+    """
+    if cover_path.exists():
+        return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+    # Local file missing — common post-volume-detach case. Still hand
+    # back the bridge URL; the endpoint handles the Supabase fallback.
+    manifest_path = cover_path.parent.parent / "project_manifest.json"
+    cache_buster = "remote"
+    if manifest_path.exists():
+        try:
+            cache_buster = str(manifest_path.stat().st_mtime_ns)
+        except OSError:
+            pass
+    return f"/bridge/projects/{project_id}/cover?v={cache_buster}"
 
 
 def build_project_summary_scoped(owner_user_id: str, project_id: str) -> dict[str, Any]:
@@ -2262,7 +2287,7 @@ async def bridge_cleanup_orphan_projects(request: Request) -> dict[str, Any]:
 
 
 @app.get("/bridge/projects/{project_id}/cover")
-async def bridge_project_cover(project_id: str, request: Request) -> FileResponse:
+async def bridge_project_cover(project_id: str, request: Request):
     # Audit P0 fix: require auth + ownership. Previously anyone with a
     # guessed project_id could GET another user's cover.png because the
     # cross-owner resolver scan in resolve_project_dir() would find the
@@ -2271,9 +2296,32 @@ async def bridge_project_cover(project_id: str, request: Request) -> FileRespons
     owner_user_id = str(user.get("id") or "")
     project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
     cover_path = project_dir / "reports" / "project_cover.png"
-    if not cover_path.exists():
-        raise HTTPException(status_code=404, detail="Project cover not found.")
-    return FileResponse(cover_path)
+    if cover_path.exists():
+        return FileResponse(cover_path)
+
+    # Post-volume-detach path: the web pod never hydrates bulk media
+    # anymore, so the cover PNG lives exclusively on Supabase Storage.
+    # Issue a 307 redirect to a freshly signed CDN URL so the browser
+    # fetches direct from Supabase instead of failing with a 404.
+    persistence = get_supabase_persistence(None)
+    if persistence is not None:
+        try:
+            signed_url = await persistence.get_signed_url_for_rel_path(
+                project_dir,
+                "reports/project_cover.png",
+            )
+            return RedirectResponse(signed_url, status_code=307)
+        except FileNotFoundError:
+            # No asset row — genuinely absent. Fall through to 404.
+            pass
+        except Exception as exc:
+            gateway_log(
+                logging.WARNING,
+                "bridge_cover_signed_url_failed",
+                project_id=project_id,
+                error=str(exc),
+            )
+    raise HTTPException(status_code=404, detail="Project cover not found.")
 
 
 @app.api_route(
