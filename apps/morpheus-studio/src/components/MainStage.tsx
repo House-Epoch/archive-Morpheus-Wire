@@ -1,5 +1,7 @@
+import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
-import { 
+import type { TimelineFrame } from '../types';
+import {
   Play,
   SkipBack,
   SkipForward,
@@ -283,116 +285,14 @@ export function MainStage() {
     );
   };
 
-  const renderVideoPreview = () => {
-    // Preview page plays the FULL assembled program (reports.finalExport),
-    // not a single clip. Clip-level playback lives behind the
-    // TimelineBar clip modal — clicking a clip in the timeline opens
-    // that pop-up and autoplays the individual clip there. Keeping the
-    // two surfaces distinct avoids the confusion where users couldn't
-    // tell whether they were previewing the stitched program or just a
-    // fragment.
-    const fullVideoUrl = reports.finalExport || null;
-    const firstFrameWithImage = timelineFrames.find((frame) => frame.imageUrl || frame.thumbnailUrl);
-    const posterUrl = firstFrameWithImage?.thumbnailUrl || firstFrameWithImage?.imageUrl || undefined;
-
-    return (
-      <div style={{ maxWidth: '1100px', margin: '0 auto', height: '100%', display: 'flex', flexDirection: 'column' }}>
-        <div
-          className="video-player"
-          style={{
-            flex: 1,
-            position: 'relative',
-            background: 'var(--bg-primary)',
-            borderRadius: '12px',
-            overflow: 'hidden',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {fullVideoUrl ? (
-            <video
-              key={fullVideoUrl}
-              src={fullVideoUrl}
-              poster={posterUrl}
-              controls
-              playsInline
-              preload="metadata"
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: 'contain',
-                background: '#000',
-              }}
-            />
-          ) : (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexDirection: 'column',
-                gap: '20px',
-                padding: '48px',
-                textAlign: 'center',
-              }}
-            >
-              <div
-                style={{
-                  width: '72px',
-                  height: '72px',
-                  borderRadius: '50%',
-                  background: 'var(--accent-dim)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Play size={28} style={{ color: 'var(--accent)', marginLeft: '3px' }} />
-              </div>
-              <div>
-                <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px' }}>
-                  Final video is rendering
-                </h3>
-                <p style={{ color: 'var(--text-secondary)', fontSize: '14px', maxWidth: '480px' }}>
-                  Once every approved clip finishes rendering, the stitched program shows up here. Click any clip in the timeline below to preview it in a pop-up while you wait.
-                </p>
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '16px',
-            marginTop: '20px',
-            padding: '0 4px',
-          }}
-        >
-          <p style={{ color: 'var(--text-secondary)', fontSize: '13px', margin: 0 }}>
-            Click a clip in the timeline to preview it in its own pop-up.
-          </p>
-          <button
-            type="button"
-            className="btn-accent"
-            onClick={() => setIsExportWizardOpen(true)}
-            disabled={!fullVideoUrl}
-            style={{
-              padding: '10px 18px',
-              borderRadius: '8px',
-              opacity: fullVideoUrl ? 1 : 0.5,
-              cursor: fullVideoUrl ? 'pointer' : 'not-allowed',
-            }}
-          >
-            Export final video
-          </button>
-        </div>
-      </div>
-    );
-  };
+  const renderVideoPreview = () => (
+    <FullVideoPreview
+      fullVideoUrl={reports.finalExport || null}
+      timelineFrames={timelineFrames}
+      selectedFrameId={selectedFrameId}
+      onExportClick={() => setIsExportWizardOpen(true)}
+    />
+  );
 
   const renderContent = () => {
     switch (status) {
@@ -430,6 +330,196 @@ export function MainStage() {
     <div className="main-stage">
       <div className="stage-content">
         {renderContent()}
+      </div>
+    </div>
+  );
+}
+
+
+// ─── Full-video preview ──────────────────────────────────────────────
+// Extracted into its own component so it can own a <video> ref and a
+// seek-on-selection effect without violating the Rules of Hooks
+// (renderVideoPreview was a plain function on MainStage, so hooks had
+// to live at the parent level — too noisy for the parent and it meant
+// the effect ran even when the video preview wasn't mounted).
+
+type FullVideoPreviewProps = {
+  fullVideoUrl: string | null;
+  timelineFrames: TimelineFrame[];
+  selectedFrameId: string | null;
+  onExportClick: () => void;
+};
+
+function FullVideoPreview({
+  fullVideoUrl,
+  timelineFrames,
+  selectedFrameId,
+  onExportClick,
+}: FullVideoPreviewProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  // Poster: first frame that has an image so the player isn't empty
+  // while the final-export .mp4 is still buffering.
+  const posterUrl = useMemo(() => {
+    const first = timelineFrames.find((frame) => frame.imageUrl || frame.thumbnailUrl);
+    return first?.thumbnailUrl || first?.imageUrl || undefined;
+  }, [timelineFrames]);
+
+  // Offset of the selected frame within the assembled program, in
+  // seconds. Each frame contributes `duration` to the final video in
+  // timeline order, so the start time of frame N = Σ frames[0..N-1].duration.
+  // Trims on individual clips are already baked into the stitched
+  // final export (worker assembles post-trim), so duration is the
+  // correct per-frame contribution for seek math here.
+  const selectedFrameOffset = useMemo(() => {
+    if (!selectedFrameId) return null;
+    let offset = 0;
+    for (const frame of timelineFrames) {
+      if (frame.id === selectedFrameId) {
+        return offset;
+      }
+      const d = Number(frame.duration);
+      offset += Number.isFinite(d) && d > 0 ? d : 0;
+    }
+    // selectedFrameId wasn't in timelineFrames — ignore.
+    return null;
+  }, [selectedFrameId, timelineFrames]);
+
+  // Apply the seek whenever the offset changes. If the <video>'s
+  // metadata isn't loaded yet (readyState < HAVE_METADATA),
+  // currentTime assignment silently no-ops on some browsers, so we
+  // also attach a one-shot loadedmetadata handler that replays the
+  // pending seek. The ref holds the most recent target so an event
+  // firing after multiple selections lands on the latest one.
+  const pendingSeekRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!fullVideoUrl || selectedFrameOffset == null) return;
+    pendingSeekRef.current = selectedFrameOffset;
+    const video = videoRef.current;
+    if (!video) return;
+    // readyState 1 = HAVE_METADATA; assigning currentTime below that
+    // is a silent no-op on Safari.
+    if (video.readyState >= 1) {
+      try {
+        video.currentTime = selectedFrameOffset;
+      } catch {
+        // Ignore — edge case where the element is being torn down.
+      }
+    }
+  }, [fullVideoUrl, selectedFrameOffset]);
+
+  // One-shot handler that drains any pending seek once metadata
+  // arrives. Rebinds whenever the video src changes (key on
+  // fullVideoUrl via the <video key=…> below remounts the element).
+  const handleLoadedMetadata = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    const pending = pendingSeekRef.current;
+    if (pending != null) {
+      try {
+        video.currentTime = pending;
+      } catch {
+        // Ignore.
+      }
+    }
+  };
+
+  return (
+    <div style={{ maxWidth: '1100px', margin: '0 auto', height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <div
+        className="video-player"
+        style={{
+          flex: 1,
+          position: 'relative',
+          background: 'var(--bg-primary)',
+          borderRadius: '12px',
+          overflow: 'hidden',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {fullVideoUrl ? (
+          <video
+            key={fullVideoUrl}
+            ref={videoRef}
+            src={fullVideoUrl}
+            poster={posterUrl}
+            controls
+            playsInline
+            preload="metadata"
+            onLoadedMetadata={handleLoadedMetadata}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+              background: '#000',
+            }}
+          />
+        ) : (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexDirection: 'column',
+              gap: '20px',
+              padding: '48px',
+              textAlign: 'center',
+            }}
+          >
+            <div
+              style={{
+                width: '72px',
+                height: '72px',
+                borderRadius: '50%',
+                background: 'var(--accent-dim)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Play size={28} style={{ color: 'var(--accent)', marginLeft: '3px' }} />
+            </div>
+            <div>
+              <h3 style={{ fontSize: '20px', fontWeight: 600, marginBottom: '8px' }}>
+                Final video is rendering
+              </h3>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '14px', maxWidth: '480px' }}>
+                Once every approved clip finishes rendering, the stitched program shows up here. Click any clip in the timeline below to preview it in a pop-up while you wait.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '16px',
+          marginTop: '20px',
+          padding: '0 4px',
+        }}
+      >
+        <p style={{ color: 'var(--text-secondary)', fontSize: '13px', margin: 0 }}>
+          Select a frame in the timeline to jump the playhead to that clip's start.
+        </p>
+        <button
+          type="button"
+          className="btn-accent"
+          onClick={onExportClick}
+          disabled={!fullVideoUrl}
+          style={{
+            padding: '10px 18px',
+            borderRadius: '8px',
+            opacity: fullVideoUrl ? 1 : 0.5,
+            cursor: fullVideoUrl ? 'pointer' : 'not-allowed',
+          }}
+        >
+          Export final video
+        </button>
       </div>
     </div>
   );
