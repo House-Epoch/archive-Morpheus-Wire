@@ -174,10 +174,26 @@ export function MobileTimelineTray() {
     injectFocusToChat,
   } = useMorpheusStore();
 
-  const getDialogueForFrame = (frameSequence: number) => {
-    return dialogueBlocks.find(
-      d => d.startFrame <= frameSequence && d.endFrame >= frameSequence
-    );
+  const getDialogueForFrame = (frame: typeof timelineFrames[0]) => {
+    // Prefer authoritative linkage (linkedFrameIds or the frame's
+    // dialogueIds) over the sequence range. The old sequence-only
+    // check pulled dialogue onto every frame between startFrame and
+    // endFrame, which over-included reaction frames and caused
+    // duplicated "triple dialogue shots" on neighbouring frames.
+    const frameDialogueIds = new Set<string>(frame.dialogueIds ?? []);
+    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
+
+    return dialogueBlocks.find((d) => {
+      const hasAuthoritative =
+        (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
+      if (hasAuthoritative) {
+        return (
+          d.linkedFrameIds?.includes(frame.id) === true ||
+          frameDialogueIds.has(d.id)
+        );
+      }
+      return d.startFrame <= frame.sequence && d.endFrame >= frame.sequence;
+    });
   };
 
   const handleFrameLongPress = (frame: typeof timelineFrames[0]) => {
@@ -300,7 +316,7 @@ export function MobileTimelineTray() {
               <TimelineFrameCard
                 key={frame.id}
                 frame={frame}
-                dialogue={getDialogueForFrame(frame.sequence)}
+                dialogue={getDialogueForFrame(frame)}
                 selectedFrameId={selectedFrameId}
                 mediaView={mediaView}
                 onLongPress={handleFrameLongPress}

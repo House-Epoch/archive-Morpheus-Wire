@@ -40,12 +40,46 @@ export function TimelinePanel() {
     setShowFrameMenu(showFrameMenu === frameId ? null : frameId);
   };
 
-  const renderDialogueForFrame = (frameSequence: number, frameId?: string) => {
-    const dialogues = dialogueBlocks.filter(
-      d => d.startFrame <= frameSequence && d.endFrame >= frameSequence
-    );
+  const renderDialogueForFrame = (frame: typeof timelineFrames[0]) => {
+    // Tightened to use authoritative linkage only when available —
+    // same fix as TimelineBar/MainStage/MobileTimelineTray. Sequence
+    // range was over-including intermediate frames that shouldn't
+    // show this dialogue.
+    const frameDialogueIds = new Set<string>(frame.dialogueIds ?? []);
+    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
 
-    if (dialogues.length === 0) return null;
+    const dialogues = dialogueBlocks.filter((d) => {
+      const hasAuthoritative =
+        (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
+      if (hasAuthoritative) {
+        return (
+          d.linkedFrameIds?.includes(frame.id) === true ||
+          frameDialogueIds.has(d.id)
+        );
+      }
+      return d.startFrame <= frame.sequence && d.endFrame >= frame.sequence;
+    });
+
+    // Resolve each dialogue's per-frame chunk. Returns null on
+    // reaction/listener frames so this panel doesn't echo the line
+    // across neighbouring frames.
+    const captionFor = (d: typeof dialogues[number]): string | null => {
+      const segments = d.frameSegments;
+      if (segments && segments.length) {
+        const match = segments.find((seg) => seg.frameId === frame.id);
+        return match ? match.text : null;
+      }
+      if (d.primaryVisualFrameId) {
+        return d.primaryVisualFrameId === frame.id ? d.text : null;
+      }
+      return frame.sequence === d.startFrame ? d.text : null;
+    };
+
+    const paired = dialogues
+      .map((dialogue) => ({ dialogue, chunk: captionFor(dialogue) }))
+      .filter((pair): pair is { dialogue: typeof dialogues[number]; chunk: string } => Boolean(pair.chunk));
+
+    if (paired.length === 0) return null;
 
     return (
       <div style={{
@@ -57,12 +91,7 @@ export function TimelinePanel() {
         flexDirection: 'column',
         gap: '4px'
       }}>
-        {dialogues.map((dialogue) => {
-          // Show only this frame's chunk when the line is split across
-          // multiple frames; fall back to the full line for short ones.
-          const chunk = frameId
-            ? (dialogue.frameSegments?.find(seg => seg.frameId === frameId)?.text ?? dialogue.text)
-            : dialogue.text;
+        {paired.map(({ dialogue, chunk }) => {
           return (
             <div
               key={dialogue.id}
@@ -277,7 +306,7 @@ export function TimelinePanel() {
               className="timeline-frame"
               style={{ position: 'relative' }}
             >
-              {renderDialogueForFrame(frame.sequence, frame.id)}
+              {renderDialogueForFrame(frame)}
               
               <div
                 className={`timeline-frame-thumb ${selectedFrameId === frame.id ? 'selected' : ''}`}

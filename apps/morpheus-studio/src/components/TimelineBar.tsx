@@ -237,28 +237,65 @@ export function TimelineBar() {
     if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
 
     return dialogueBlocks.filter((dialogue) => {
-      const linkedToFrame = dialogue.linkedFrameIds?.includes(frame.id);
-      const coversSequence =
+      // Prefer authoritative linkage: the dialogue's linkedFrameIds
+      // list OR the frame's dialogueIds list. The server populates
+      // at least one of these for every post-2026-01 snapshot. If
+      // EITHER side is populated, trust it exclusively — don't fall
+      // back to the sequence-range check, which over-includes
+      // intermediate frames whenever a dialogue spans a gap
+      // (linkedFrameIds = [f_001, f_003], startFrame=1, endFrame=3
+      // → sequence check wrongly matches f_002). That was the
+      // "triple dialogue shots" bug.
+      const hasAuthoritativeLinkage =
+        (dialogue.linkedFrameIds?.length ?? 0) > 0 ||
+        frameDialogueIds.size > 0;
+
+      if (hasAuthoritativeLinkage) {
+        return (
+          dialogue.linkedFrameIds?.includes(frame.id) === true ||
+          frameDialogueIds.has(dialogue.id)
+        );
+      }
+
+      // Legacy fallback for old snapshots with no explicit linkage —
+      // only here do we consult the sequence range.
+      return (
         frame.sequence >= dialogue.startFrame &&
-        frame.sequence <= dialogue.endFrame;
-      const matchesFrameDialogue = frameDialogueIds.has(dialogue.id);
-      return linkedToFrame || coversSequence || matchesFrameDialogue;
+        frame.sequence <= dialogue.endFrame
+      );
     });
   };
 
   // Return the caption chunk that should render on a given frame for a
-  // given dialogue line. When the parser split the line across multiple
-  // frames (long-line case), each frame shows only its chunk — so frame
-  // N gets "I know you've been...", frame N+1 gets "...watching me the
-  // whole time." Falls back to the full `text` when no segments exist
-  // (short lines that fit in a single frame).
-  const captionTextForFrame = (frame: TimelineFrame, dialogue: DialogueBlock): string => {
+  // given dialogue line — or null if the dialogue shouldn't render any
+  // text on this frame at all.
+  //
+  // Short lines (≤12 words) live on a single primary visual frame:
+  // frameSegments is empty and the full text renders on that one
+  // frame. Reaction frames the parser links for audibility should
+  // STAY SILENT visually — they hear the line but don't caption it.
+  // Previously we fell back to the full `text` on every linked frame,
+  // which is why short dialogues showed up two or three times in a
+  // row on reaction/listener frames (the "triple dialogue shots" bug).
+  //
+  // Long lines: the parser splits them into word-chunks via
+  // frameSegments; each linked frame shows its own chunk. If a frame
+  // is linked but doesn't have a segment, it's again a reaction/
+  // listener frame and renders no caption.
+  const captionTextForFrame = (frame: TimelineFrame, dialogue: DialogueBlock): string | null => {
     const segments = dialogue.frameSegments;
     if (segments && segments.length) {
       const match = segments.find((seg) => seg.frameId === frame.id);
-      if (match) return match.text;
+      return match ? match.text : null;
     }
-    return dialogue.text;
+    // No segments → short line. Only render on the primary visual
+    // frame (lip-sync frame). If that isn't set, fall back to
+    // matching `startFrame` sequence so legacy snapshots that never
+    // populated primaryVisualFrameId still show the line once.
+    if (dialogue.primaryVisualFrameId) {
+      return dialogue.primaryVisualFrameId === frame.id ? dialogue.text : null;
+    }
+    return frame.sequence === dialogue.startFrame ? dialogue.text : null;
   };
 
   const setTimelineSelection = useCallback((frameId: string) => {
@@ -648,7 +685,14 @@ export function TimelineBar() {
   const renderFrame = (frame: TimelineFrame) => {
     const isSelected = selectedFrameId === frame.id;
     const isMultiSelected = isItemSelected(frame.id);
-    const frameDialogues = getDialoguesForFrame(frame);
+    // Only render dialogues that have a caption chunk for THIS frame.
+    // A dialogue linked to a reaction/listener frame returns `null`
+    // from captionTextForFrame — we skip it here so the overlay
+    // doesn't echo the same line on neighbouring frames.
+    const rawFrameDialogues = getDialoguesForFrame(frame);
+    const frameDialogues = rawFrameDialogues
+      .map((dialogue) => ({ dialogue, caption: captionTextForFrame(frame, dialogue) }))
+      .filter((pair): pair is { dialogue: DialogueBlock; caption: string } => Boolean(pair.caption));
     const hasDialogue = frameDialogues.length > 0;
     const timing = getFrameTiming(frame);
     const isResizing = resizeState?.frameId === frame.id;
@@ -661,8 +705,8 @@ export function TimelineBar() {
     // Use the frame-specific caption chunk for font-sizing too — if the
     // line was split, only the on-screen chunk affects layout.
     const dialogueChars = frameDialogues.reduce(
-      (total, dialogue) =>
-        total + `${dialogue.character}: ${captionTextForFrame(frame, dialogue)}`.length,
+      (total, { dialogue, caption }) =>
+        total + `${dialogue.character}: ${caption}`.length,
       0,
     );
     const dialogueOverlayStyle: CSSProperties & Record<typeof TIMELINE_DIALOGUE_FONT_VAR, string> = {
@@ -726,10 +770,10 @@ export function TimelineBar() {
                 style={dialogueOverlayStyle}
               >
                 <div className="timeline-dialogue-stack">
-                  {frameDialogues.map((dialogue) => (
+                  {frameDialogues.map(({ dialogue, caption }) => (
                     <div key={`${frame.id}-${dialogue.id}`} className="timeline-dialogue-line">
                       <span className="timeline-dialogue-speaker">{dialogue.character}:</span>{' '}
-                      <span className="timeline-dialogue-copy">{captionTextForFrame(frame, dialogue)}</span>
+                      <span className="timeline-dialogue-copy">{caption}</span>
                     </div>
                   ))}
                 </div>

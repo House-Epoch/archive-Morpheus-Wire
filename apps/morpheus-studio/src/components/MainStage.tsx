@@ -192,23 +192,39 @@ export function MainStage() {
               </div>
             )}
 
-            {/* Dialogue Overlay — renders the frame-specific caption chunk
-                when the line was split across multiple frames, otherwise
-                the full line on its primary frame. Matches via sequence
-                range OR the frame's dialogueIds back-reference so multi
-                DLG frames show every linked line. */}
+            {/* Dialogue Overlay — renders the frame-specific caption chunk.
+                Uses the authoritative linkage (dialogue.linkedFrameIds
+                OR selectedFrame.dialogueIds) so reaction / listener
+                frames the line is audible on don't echo its text.
+                When no segment matches this frame, only the primary
+                visual frame gets the full text; other linked frames
+                (reactions) render silently. Falls back to the sequence
+                range only when no authoritative linkage exists. */}
             {selectedFrame && dialogueBlocks
               .filter(d => {
-                const covers = d.startFrame <= selectedFrame.sequence && d.endFrame >= selectedFrame.sequence;
-                const linked = d.linkedFrameIds?.includes(selectedFrame.id);
                 const frameDialogueIds = new Set<string>(selectedFrame.dialogueIds ?? []);
                 if (selectedFrame.dialogueId) frameDialogueIds.add(selectedFrame.dialogueId);
-                return covers || linked || frameDialogueIds.has(d.id);
+                const hasAuthoritative =
+                  (d.linkedFrameIds?.length ?? 0) > 0 || frameDialogueIds.size > 0;
+                if (hasAuthoritative) {
+                  return (
+                    d.linkedFrameIds?.includes(selectedFrame.id) === true ||
+                    frameDialogueIds.has(d.id)
+                  );
+                }
+                return d.startFrame <= selectedFrame.sequence && d.endFrame >= selectedFrame.sequence;
               })
               .map(dialogue => {
-                const chunk =
-                  dialogue.frameSegments?.find(seg => seg.frameId === selectedFrame.id)?.text
-                  ?? dialogue.text;
+                const segments = dialogue.frameSegments;
+                let chunk: string | null;
+                if (segments && segments.length) {
+                  chunk = segments.find(seg => seg.frameId === selectedFrame.id)?.text ?? null;
+                } else if (dialogue.primaryVisualFrameId) {
+                  chunk = dialogue.primaryVisualFrameId === selectedFrame.id ? dialogue.text : null;
+                } else {
+                  chunk = selectedFrame.sequence === dialogue.startFrame ? dialogue.text : null;
+                }
+                if (!chunk) return null;
                 return (
                   <div
                     key={dialogue.id}

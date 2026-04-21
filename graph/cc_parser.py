@@ -1099,56 +1099,106 @@ def _validate_fuzzy_anchors(
     return start_ok and end_ok
 
 
-# Tune: caption width per frame. At ~4s / frame (the pipeline's default
-# clip length) a 12-word chunk reads naturally without crowding. Longer
-# lines spill into adjacent frames via frame_segments so the caption
-# advances frame-by-frame instead of dumping all 30 words at once.
+# Natural conversational speaking pace in English. 150 words/min ≈ 2.5
+# words/sec; used to estimate how many seconds a dialogue line takes to
+# speak so we can lay it across the timeline as a time-block.
+_DIALOGUE_WORDS_PER_SECOND = 2.5
+
+# Fallback frame duration in seconds when a FrameNode doesn't yet have a
+# suggested_duration. Matches the pipeline's default clip length.
+_DEFAULT_FRAME_DURATION_SEC = 4.0
+
+# Legacy name — retained for callers that haven't switched to the
+# duration-based spill decision yet. Treated as an advisory target
+# upper bound (~12 words per ~4s frame = ~3 words/sec) rather than a
+# hard ceiling.
 _DIALOGUE_WORDS_PER_FRAME = 12
 
 
 def _split_dialogue_line_across_frames(
     raw_line: str,
     span_frame_ids: list[str],
+    frame_durations: list[float] | None = None,
 ) -> list[DialogueFrameSegment]:
-    """Split `raw_line` into word-chunks across `span_frame_ids`.
+    """Split ``raw_line`` across ``span_frame_ids`` **proportional to each
+    frame's duration**.
+
+    Mental model (from the user): a dialogue is a time-block that lays
+    across the timeline. Each frame is a time-slot with its own
+    duration; the amount of the dialogue that shows on a frame is the
+    fraction of the dialogue's time-block that overlaps that frame.
+    Equivalently: the frame with twice the duration of its neighbour
+    carries roughly twice the words of that neighbour.
 
     Rules:
-      - If the line is short enough to fit _DIALOGUE_WORDS_PER_FRAME, return
-        an empty list — the UI will render the whole line on the primary
-        frame (the common case, no segments needed).
-      - Otherwise chunk by word count, trying to respect sentence/clause
-        boundaries (.  !  ?  ,) so a split doesn't land mid-phrase.
-      - If the line wants more frames than span_frame_ids has, pack the
-        remainder into the final frame's chunk (dialogue retention wins).
+      - Single-frame span → return ``[]``. The UI renders the full line
+        on that one primary frame. (Short phrases never get duplicated
+        on reaction frames.)
+      - Multi-frame span → each frame receives
+        ``round(total_words * frame_duration / total_span_duration)``
+        words, with a boundary-aware adjustment (±2 words) so a chunk
+        doesn't land mid-phrase. Any rounding remainder lands on the
+        final frame so no word is ever dropped.
+      - If ``frame_durations`` is missing or zero-sum, falls back to an
+        even split (same behaviour as before the time-weighted
+        redesign).
     """
     clean = (raw_line or "").strip()
     if not clean or not span_frame_ids:
         return []
     words = clean.split()
-    if len(words) <= _DIALOGUE_WORDS_PER_FRAME:
-        return []  # fits one frame, no split needed
+    n = len(words)
+    frame_count = len(span_frame_ids)
+    if frame_count <= 1 or n == 0:
+        return []  # single-frame span — UI renders whole line on primary
 
-    # Greedy chunking by word count with a sentence-boundary preference.
-    target = _DIALOGUE_WORDS_PER_FRAME
+    # Build per-frame word targets either from frame durations
+    # (preferred — matches the "block that lays across frames" mental
+    # model) or from an even split (fallback for callers that don't
+    # plumb durations through).
+    total_duration = (
+        sum(d for d in (frame_durations or []) if d and d > 0)
+        if frame_durations
+        else 0.0
+    )
+    if (
+        frame_durations
+        and len(frame_durations) == frame_count
+        and total_duration > 0
+    ):
+        word_targets: list[int] = []
+        allocated = 0
+        for i, dur in enumerate(frame_durations):
+            share = n * (dur / total_duration) if dur and dur > 0 else 0.0
+            target = max(1, round(share))
+            # Clamp so we never allocate more than remains.
+            target = min(target, n - allocated - (frame_count - i - 1))
+            target = max(target, 1) if (allocated + target) < n else target
+            word_targets.append(target)
+            allocated += target
+        # Deposit any rounding remainder on the last frame.
+        if allocated < n:
+            word_targets[-1] += n - allocated
+    else:
+        base = n // frame_count
+        extras = n - base * frame_count
+        word_targets = [base + (1 if i < extras else 0) for i in range(frame_count)]
+
     boundary_chars = (".", "!", "?", ",")
     segments: list[DialogueFrameSegment] = []
     cursor = 0
-    n = len(words)
-    frames_left = len(span_frame_ids)
     for i, frame_id in enumerate(span_frame_ids):
-        frames_left = len(span_frame_ids) - i
-        is_last_frame = frames_left == 1
+        is_last_frame = i == frame_count - 1
+        target_len = word_targets[i]
         if is_last_frame:
-            # Flush remainder onto the final frame — retention > tidiness.
             chunk_words = words[cursor:]
         else:
-            # Aim for `target` words but prefer breaking at a punctuation
-            # boundary that falls within ±3 words of the target.
-            end = min(cursor + target, n)
-            # Scan [cursor+target-3 .. cursor+target+3] for last boundary.
-            scan_lo = max(cursor + 1, cursor + target - 3)
-            scan_hi = min(n, cursor + target + 3)
-            chosen = end
+            ideal_end = min(cursor + target_len, n)
+            # Prefer a punctuation boundary within ±2 words so we don't
+            # cut a sentence mid-phrase.
+            scan_lo = max(cursor + 1, ideal_end - 2)
+            scan_hi = min(n, ideal_end + 2)
+            chosen = ideal_end
             for j in range(scan_hi - 1, scan_lo - 1, -1):
                 w = words[j]
                 if w and w[-1] in boundary_chars:
@@ -1156,10 +1206,12 @@ def _split_dialogue_line_across_frames(
                     break
             chunk_words = words[cursor:chosen]
             if not chunk_words:
-                # Safety: always advance at least one word.
+                # Guarantee forward progress — emit at least one word per
+                # non-final frame so the tail isn't starved.
                 chunk_words = [words[cursor]]
                 chosen = cursor + 1
             cursor = chosen
+
         chunk_text = " ".join(chunk_words).strip()
         if chunk_text:
             segments.append(
@@ -1169,6 +1221,21 @@ def _split_dialogue_line_across_frames(
             break
 
     return segments
+
+
+def _estimate_dialogue_duration_sec(raw_line: str) -> float:
+    """Rough speaking time for ``raw_line``, in seconds.
+
+    Uses a conversational English pace (``_DIALOGUE_WORDS_PER_SECOND``).
+    The parser uses this to decide whether a line's block needs to
+    spill across more than one frame: if the estimated duration is
+    less than the primary frame's clip length, the dialogue fits on
+    that single frame and nothing spills (no reaction-frame echo).
+    """
+    words = (raw_line or "").split()
+    if not words:
+        return 0.0
+    return len(words) / _DIALOGUE_WORDS_PER_SECOND
 
 
 def extract_dialogue(
@@ -1393,46 +1460,63 @@ def extract_dialogue(
             assoc_frame_id = assoc_frame.frame_id if assoc_frame else 'f_001'
             assoc_scene_id = frame_to_scene.get(assoc_frame_id, '')
 
-            # ── Line-splitting headroom ────────────────────────────────────
-            # If the line is long enough to need multiple frames of caption
-            # ("next frame continues where the last left off"), look ahead
-            # for adjacent non-dialogue frames in the same scene that can
-            # carry the tail segments. We DON'T steal the next DLG's
-            # primary frame — the budget contract is strict: each DLG
-            # gets its own primary, spill frames come from non-dialogue
-            # neighbours.
-            word_count = len(raw_line.split())
+            # ── Dialogue as a time-block ───────────────────────────────────
+            # Picture the dialogue as a block whose length is its
+            # estimated speaking time. It lays across the timeline
+            # starting at its primary (speaker) frame. The block only
+            # spills into the NEXT frame when it's too long to finish
+            # inside the primary frame's clip duration — otherwise it
+            # fits entirely inside that one frame and no adjacent
+            # frame gets linked to it. This is what kills the
+            # "triple dialogue shots" bug: short phrases stop
+            # propagating onto reaction/listener frames.
+            estimated_duration = _estimate_dialogue_duration_sec(raw_line)
+            primary_duration = float(
+                getattr(assoc_frame, "suggested_duration", None)
+                or _DEFAULT_FRAME_DURATION_SEC
+            )
             span_frame_ids: list[str] = [assoc_frame_id]
+            span_frame_durations: list[float] = [primary_duration]
             reaction_frame_ids: list[str] = []
-            if word_count > _DIALOGUE_WORDS_PER_FRAME and assoc_frame is not None:
-                frames_needed = -(-word_count // _DIALOGUE_WORDS_PER_FRAME)  # ceil div
-                spill_needed = max(0, frames_needed - 1)
-                if spill_needed:
-                    # Walk forward from assoc_frame in the main `frames`
-                    # list, grabbing frames that are same-scene AND not
-                    # already flagged is_dialogue (don't collide with
-                    # another DLG's primary). Stop as soon as we satisfy
-                    # `spill_needed` or hit a scene boundary / dialogue
-                    # frame.
-                    try:
-                        anchor_idx = frames.index(assoc_frame)
-                    except ValueError:
-                        anchor_idx = -1
-                    if anchor_idx >= 0:
-                        for probe in frames[anchor_idx + 1:]:
-                            if spill_needed <= 0:
-                                break
-                            if probe.scene_id != assoc_scene_id:
-                                break
-                            if probe.is_dialogue:
-                                # Next DLG's primary — respect the
-                                # reserved slot, stop expanding.
-                                break
-                            span_frame_ids.append(probe.frame_id)
-                            reaction_frame_ids.append(probe.frame_id)
-                            spill_needed -= 1
+            accumulated_duration = primary_duration
+            if (
+                estimated_duration > primary_duration
+                and assoc_frame is not None
+            ):
+                # Walk forward from assoc_frame in the main `frames`
+                # list, grabbing frames that are same-scene AND not
+                # already flagged is_dialogue (don't collide with
+                # another DLG's primary). Stop as soon as cumulative
+                # clip duration covers the estimated speaking time or
+                # we hit a scene boundary / dialogue frame.
+                try:
+                    anchor_idx = frames.index(assoc_frame)
+                except ValueError:
+                    anchor_idx = -1
+                if anchor_idx >= 0:
+                    for probe in frames[anchor_idx + 1:]:
+                        if accumulated_duration >= estimated_duration:
+                            break
+                        if probe.scene_id != assoc_scene_id:
+                            break
+                        if probe.is_dialogue:
+                            # Next DLG's primary — respect the
+                            # reserved slot, stop expanding.
+                            break
+                        probe_duration = float(
+                            getattr(probe, "suggested_duration", None)
+                            or _DEFAULT_FRAME_DURATION_SEC
+                        )
+                        span_frame_ids.append(probe.frame_id)
+                        span_frame_durations.append(probe_duration)
+                        reaction_frame_ids.append(probe.frame_id)
+                        accumulated_duration += probe_duration
 
-            frame_segments = _split_dialogue_line_across_frames(raw_line.strip(), span_frame_ids)
+            frame_segments = _split_dialogue_line_across_frames(
+                raw_line.strip(),
+                span_frame_ids,
+                frame_durations=span_frame_durations,
+            )
             end_frame_id = span_frame_ids[-1] if span_frame_ids else assoc_frame_id
 
             dlg_counter += 1
