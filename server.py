@@ -3625,10 +3625,17 @@ async def upload_entity_image(project_id: str, entity_id: str, image: UploadFile
     # downstream reader sees it, (2) the Supabase mirror holds the
     # tagged bytes, not the raw upload, (3) verify_ref_images_tagged at
     # pipeline time short-circuits via the manifest.
+    #
+    # Label source: the graph-backed `entity["name"]` — same string the
+    # UI renders on the entity card. Going through the graph (not
+    # resolve_label's filename inference) keeps the overlay in lockstep
+    # with the card the user sees: rename the card, the next re-upload
+    # picks up the new name. `force=True` because re-uploading at the
+    # same canonical path would otherwise be skipped by the tag manifest.
+    card_label = (entity.get("name") or entity_id).strip() or entity_id
     try:
-        from image_tagger import resolve_label, tag_image
-        label = resolve_label(target, entity["type"], PROJECT_DIR)
-        tag_image(target, label, PROJECT_DIR)
+        from image_tagger import tag_image
+        tag_image(target, card_label, PROJECT_DIR, force=True)
     except Exception as exc:
         log("ImageTagger", f"Inline tag failed for upload {target.name}: {exc}")
 

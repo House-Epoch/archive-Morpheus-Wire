@@ -97,18 +97,34 @@ def _fit_font(draw: ImageDraw.ImageDraw, label: str, image_height: int, max_labe
         font_size -= 2
 
 
-def tag_image(image_path: Path, label: str, project_dir: Path | None = None) -> bool:
+def tag_image(
+    image_path: Path,
+    label: str,
+    project_dir: Path | None = None,
+    *,
+    force: bool = False,
+) -> bool:
     """Overlay label text in a centered top glass panel. Overwrites in place.
 
     Returns True on success, False on failure.
     If project_dir is provided, records the tag in the manifest to prevent
-    double-tagging and enable verification.
+    double-tagging and enable verification. Pass ``force=True`` to re-tag
+    even if the manifest already lists this path — required when the file
+    bytes have been replaced (e.g., user re-uploaded a new reference) or
+    when the label has changed (entity was renamed on its UI card).
     """
-    # Skip if already tagged
-    if project_dir is not None:
+    # Skip if already tagged, unless caller explicitly forces re-tag.
+    if project_dir is not None and not force:
         manifest = _load_tag_manifest(project_dir)
         if str(image_path) in manifest:
             return True
+    # Forced re-tag: drop any stale manifest entry so the fresh label
+    # supersedes whatever was written previously.
+    if project_dir is not None and force:
+        manifest = _load_tag_manifest(project_dir)
+        if str(image_path) in manifest:
+            del manifest[str(image_path)]
+            _save_tag_manifest(project_dir, manifest)
 
     try:
         img = Image.open(image_path).convert("RGBA")
