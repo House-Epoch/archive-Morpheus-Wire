@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BriefcaseBusiness,
+  Gauge,
   Globe2,
   Inbox,
   LayoutDashboard,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { formatRoleLabel, permissionCatalog } from '../lib/permissions';
 import type { AuthViewerState } from '../types/auth';
+import { UsageHub } from './team-console/UsageHub';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -25,6 +27,7 @@ type ConsoleCapability =
 
 type TeamConsoleTabId =
   | 'overview'
+  | 'usage'
   | 'members'
   | 'projects'
   | 'requests'
@@ -36,6 +39,7 @@ type TeamConsoleTabId =
 interface TeamConsoleWorkspaceProps {
   viewer: AuthViewerState;
   supportEmail: string;
+  accessToken?: string | null;
   onBack(): void;
   onSignOut(): void;
 }
@@ -54,6 +58,12 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'Overview',
     description: 'Surface status, accessible tools, and access posture.',
     icon: LayoutDashboard,
+  },
+  {
+    id: 'usage',
+    label: 'Usage & cost',
+    description: 'Jobs, tokens, estimated spend, and tier quotas for every project.',
+    icon: Gauge,
   },
   {
     id: 'members',
@@ -111,6 +121,7 @@ function formatBooleanLabel(value: boolean) {
 export function TeamConsoleWorkspace({
   viewer,
   supportEmail,
+  accessToken = null,
   onBack,
   onSignOut,
 }: TeamConsoleWorkspaceProps) {
@@ -251,6 +262,8 @@ export function TeamConsoleWorkspace({
               </section>
             </>
           ) : null}
+
+          {activeTab === 'usage' ? <UsageHub accessToken={accessToken} /> : null}
 
           {activeTab === 'members' ? (
             <div className="team-console-card-grid">

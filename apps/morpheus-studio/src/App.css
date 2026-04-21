@@ -691,6 +691,453 @@
   color: #b45309;
 }
 
+/* --------------------------------------------------------------------- */
+/* Team Console: Usage hub (Jobs / tokens / cost dashboards).              */
+/* --------------------------------------------------------------------- */
+
+.team-console-usage-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.team-console-usage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.team-console-usage-header h3 {
+  margin: 4px 0 6px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.team-console-usage-header p {
+  color: #475569;
+  max-width: 520px;
+}
+
+.team-console-usage-header-controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.team-console-usage-team-picker {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.team-console-usage-team-picker select {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+}
+
+.team-console-usage-window {
+  display: inline-flex;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.team-console-usage-window-btn {
+  padding: 6px 12px;
+  background: transparent;
+  border: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: #475569;
+  cursor: pointer;
+  border-right: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.team-console-usage-window-btn:last-child {
+  border-right: none;
+}
+
+.team-console-usage-window-btn.is-active {
+  background: #0f172a;
+  color: #fff;
+}
+
+.team-console-usage-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.team-console-usage-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.team-console-usage-refresh .is-spinning {
+  animation: team-console-spin 900ms linear infinite;
+}
+
+@keyframes team-console-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.team-console-usage-error,
+.team-console-usage-empty {
+  padding: 16px 20px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.team-console-usage-error {
+  background: rgba(239, 68, 68, 0.08);
+  color: #b91c1c;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.team-console-usage-empty {
+  background: rgba(15, 23, 42, 0.04);
+  color: #475569;
+  text-align: center;
+  padding: 32px;
+}
+
+.team-console-overview-card {
+  background: #fff;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.team-console-overview-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #64748b;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.team-console-overview-card-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.team-console-overview-card strong {
+  font-size: 26px;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-console-overview-card-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-console-overview-card-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+
+.team-console-overview-card-bar span {
+  display: block;
+  height: 100%;
+  transition: width 240ms ease, background-color 240ms ease;
+}
+
+.team-console-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+}
+
+.team-console-card-wide {
+  grid-column: 1 / -1;
+}
+
+.team-console-chart-wrapper {
+  width: 100%;
+  padding-top: 8px;
+}
+
+.team-console-mix-list {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.team-console-mix-list li {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.team-console-mix-list li strong {
+  display: block;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.team-console-mix-list li span:last-of-type,
+.team-console-mix-list li > span:first-child {
+  color: #475569;
+}
+
+.team-console-mix-list .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+}
+
+.team-console-jobs-table-wrapper {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.team-console-jobs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.team-console-jobs-table th,
+.team-console-jobs-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.05);
+}
+
+.team-console-jobs-table th {
+  background: rgba(15, 23, 42, 0.03);
+  color: #475569;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.team-console-jobs-empty {
+  text-align: center;
+  color: #64748b;
+  padding: 24px !important;
+}
+
+.team-console-job-cell strong {
+  display: block;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.team-console-job-cell span {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.team-console-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+  letter-spacing: 0.02em;
+}
+
+.team-console-status-succeeded {
+  background: rgba(34, 197, 94, 0.14);
+  color: #15803d;
+}
+
+.team-console-status-running {
+  background: rgba(14, 165, 233, 0.14);
+  color: #0369a1;
+}
+
+.team-console-status-queued {
+  background: rgba(100, 116, 139, 0.14);
+  color: #334155;
+}
+
+.team-console-status-failed {
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+}
+
+.team-console-status-canceled {
+  background: rgba(234, 179, 8, 0.14);
+  color: #854d0e;
+}
+
+.team-console-usage-export {
+  display: flex;
+  align-items: center;
+}
+
+.team-console-usage-export-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #fff;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  border: none;
+  cursor: pointer;
+}
+
+.team-console-usage-export-button:hover {
+  background: #1e293b;
+}
+
+.team-console-usage-export-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.06);
+  color: #475569;
+  font-size: 12px;
+}
+
+.team-console-alerts {
+  border-left: 3px solid #f59e0b;
+}
+
+.team-console-alert-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.team-console-alert-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(234, 179, 8, 0.08);
+  font-size: 13px;
+}
+
+.team-console-alert-item.is-critical {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.team-console-alert-item.is-info {
+  background: rgba(14, 165, 233, 0.1);
+}
+
+.team-console-alert-item strong {
+  display: block;
+  font-weight: 600;
+  color: #0f172a;
+  text-transform: capitalize;
+}
+
+.team-console-alert-item span {
+  display: block;
+  color: #334155;
+}
+
+.team-console-alert-meta {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.team-console-alert-item button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.team-console-alert-item button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.team-console-tier-card .team-console-tier-features {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.team-console-tier-features li {
+  background: rgba(15, 23, 42, 0.03);
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+
+.team-console-tier-features li strong {
+  display: block;
+  color: #0f172a;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.team-console-tier-features li span {
+  font-size: 14px;
+  color: #334155;
+}
+
 @media (max-width: 1180px) {
   .team-console-shell {
     grid-template-columns: 1fr;

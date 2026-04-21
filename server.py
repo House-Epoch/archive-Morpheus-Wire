@@ -160,7 +160,18 @@ def _current_project_id() -> str:
 
 
 def _set_project_context(project_dir: Path) -> contextvars.Token[Path | None]:
-    return _project_dir_var.set(project_dir.resolve())
+    resolved = project_dir.resolve()
+    # Team Console: mirror the project into the usage context so every
+    # downstream LLM / Replicate call fired by this request rolls up to
+    # the right project + team without the caller having to thread IDs
+    # through the handler signatures. Best-effort: import is lazy and
+    # any failure is swallowed (tracking is advisory).
+    try:
+        from usage_tracking import set_current_context
+        set_current_context(project_id=resolved.name)
+    except Exception:
+        pass
+    return _project_dir_var.set(resolved)
 
 
 class _ProjectDirProxy:
@@ -934,6 +945,16 @@ async def lifespan(app: FastAPI):
 
         install_pipeline_event_sink()
     except Exception:  # pragma: no cover - defensive, should never block boot
+        pass
+
+    # Team Console usage tracker: drains usage_jobs + token_usage writes
+    # on this event loop so /internal/generate-* endpoints and downstream
+    # xAI / Replicate calls can fire cost rows without blocking.
+    try:
+        from usage_tracking import install_usage_tracker
+
+        install_usage_tracker()
+    except Exception:  # pragma: no cover - tracking is advisory
         pass
 
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
@@ -2931,6 +2952,33 @@ async def _spawn_pipeline_phase_job(
     project_dir = _assert_project(project_id)
     prelaunch_completed = False
     queue_fallback_reason = ""
+
+    # Team Console quota gate: refuse to spawn a phase job if the owning
+    # team is already over its monthly jobs / tokens / cost ceiling. The
+    # guard returns allowed=True for un-teamed projects, disabled Supabase
+    # environments, and enterprise (null-limit) tiers — so this is safe
+    # to keep hot on every queue insert.
+    try:
+        from tier_guard import check_team_quota, resolve_team_id_for_project
+
+        team_id = await resolve_team_id_for_project(project_id)
+        decision = await check_team_quota(
+            team_id,
+            expected_additional_jobs=1,
+        )
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=402,
+                detail={
+                    "error": "team_quota_exceeded",
+                    "reason": decision.reason,
+                    "quota": decision.as_dict(),
+                },
+            )
+    except HTTPException:
+        raise
+    except Exception as _tg_exc:  # pragma: no cover - best-effort
+        log("TierGuard", f"quota_check_failed: {_tg_exc}", project_id=project_id)
 
     if _queue_execution_enabled():
         persistence = get_supabase_persistence(http_client)

@@ -46,6 +46,18 @@ from telemetry import build_request_headers
 from .models import MODEL_ROUTES, ModelRoute
 from .reference_pack import build_xai_rescue_sheet
 
+# Team Console cost tracking. Optional — None in local dev without Supabase.
+try:  # pragma: no cover - exercised via integration
+    from usage_tracking import (
+        estimate_per_call_cost,
+        get_current_context,
+        get_usage_tracker,
+    )
+except Exception:  # noqa: BLE001
+    estimate_per_call_cost = None  # type: ignore[assignment]
+    get_current_context = None  # type: ignore[assignment]
+    get_usage_tracker = None  # type: ignore[assignment]
+
 logger = logging.getLogger("handlers")
 
 # ── Constants ──────────────────────────────────────────────────────
@@ -62,6 +74,59 @@ def _tail_text(value: Any, *, limit: int = 1200) -> str:
     if len(text) <= limit:
         return text
     return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+
+
+def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[float, str]:
+    """Return (per_call_multiplier, request_kind) for cost tracking.
+
+    Maps the handler's adapted input onto the pricing table's per-unit
+    rate. The migration seeds the *base* rate (1K/2K for nano-banana-pro,
+    1-4MP for p-image-upscale, 1-second for grok-imagine-video); this
+    helper scales it to the actual billable quantity.
+
+    Reference: AGENT_READ_HERE_FIRST/replicate_*.md for the exact
+    resolution/price tiers.
+    """
+    lowered = (model or "").lower()
+
+    if "video" in lowered:
+        # Grok Imagine Video is $0.05/sec. Duration comes in as seconds
+        # (range 1–15 per the model card). Default to 5s when the caller
+        # didn't specify.
+        duration_raw = adapted_input.get("duration")
+        try:
+            duration = float(duration_raw) if duration_raw is not None else 5.0
+        except (TypeError, ValueError):
+            duration = 5.0
+        return max(1.0, duration), "video"
+
+    if "nano-banana-pro" in lowered:
+        # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30. Base rate is 2K,
+        # so 4K doubles the multiplier.
+        resolution = str(adapted_input.get("resolution") or "2K").upper()
+        if resolution == "4K":
+            return 2.0, "image"
+        return 1.0, "image"
+
+    if "upscale" in lowered:
+        # PrunaAI p-image-upscale: $0.005 for 1-4MP, $0.01 for 5-8MP.
+        # Base rate is the lower tier; if the caller asked for >4MP the
+        # multiplier doubles.
+        target_mp = adapted_input.get("target_megapixels")
+        try:
+            if target_mp is not None and float(target_mp) > 4.0:
+                return 2.0, "image"
+        except (TypeError, ValueError):
+            pass
+        factor = adapted_input.get("factor")
+        try:
+            if factor is not None and float(factor) > 2.0:
+                return 2.0, "image"
+        except (TypeError, ValueError):
+            pass
+        return 1.0, "image"
+
+    return 1.0, "image"
 
 
 def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:
@@ -295,6 +360,68 @@ class BaseHandler(ABC):
         """Generate media from a typed input. Override in each handler."""
         ...
 
+    # ── Team Console cost tracking ─────────────────────────────
+
+    def _track_replicate_cost(
+        self,
+        *,
+        model: str,
+        prediction: dict,
+        extra_headers: dict[str, str] | None = None,
+        per_call_multiplier: float = 1.0,
+        request_kind: str = "image",
+    ) -> None:
+        """Fire-and-forget cost row for a successful Replicate prediction.
+
+        Reads project / team / user from the active UsageContext (set by
+        the web gateway request handler or the pipeline worker) so the
+        handler signatures don't have to change. Guarded against missing
+        Supabase credentials in local dev.
+        """
+        if get_usage_tracker is None:
+            return
+        tracker = get_usage_tracker()
+        if tracker is None:
+            return
+        context = get_current_context() if get_current_context is not None else None
+        project_id = getattr(context, "project_id", None) if context else None
+        team_id = getattr(context, "team_id", None) if context else None
+        user_id = getattr(context, "user_id", None) if context else None
+        trace = _trace_fields(extra_headers)
+        metadata: dict[str, Any] = {
+            "prediction_id": str(prediction.get("id") or "") or None,
+            "status": str(prediction.get("status") or ""),
+            "handler": self.handler_name,
+        }
+        if trace.get("run_id"):
+            metadata["run_id"] = trace["run_id"]
+        if trace.get("phase"):
+            metadata["phase"] = trace["phase"]
+        if trace.get("frame_id"):
+            metadata["frame_id"] = trace["frame_id"]
+        if trace.get("asset_id"):
+            metadata["asset_id"] = trace["asset_id"]
+        try:
+            coro = tracker.record_flat_rate_call(
+                provider="replicate",
+                model=model,
+                project_id=project_id,
+                team_id=team_id,
+                user_id=user_id,
+                request_kind=request_kind,
+                per_call_multiplier=per_call_multiplier,
+                metadata=metadata,
+            )
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(coro)
+            except RuntimeError:
+                from usage_tracking import _submit_coroutine  # noqa: WPS433
+                _submit_coroutine(coro)
+        except Exception:
+            # Cost tracking is advisory; never let it break a generation.
+            pass
+
     # ── Replicate API ──────────────────────────────────────────
 
     def _replicate_headers(
@@ -513,6 +640,14 @@ class BaseHandler(ABC):
 
                 status = prediction.get("status", "")
                 if status == "succeeded":
+                    multiplier, kind = _replicate_cost_shape(model, adapted)
+                    self._track_replicate_cost(
+                        model=model,
+                        prediction=prediction,
+                        extra_headers=extra_headers,
+                        per_call_multiplier=multiplier,
+                        request_kind=kind,
+                    )
                     return prediction, model
 
                 # Failed — classify and decide whether to continue the chain
@@ -610,6 +745,14 @@ class BaseHandler(ABC):
                 extra_headers=extra_headers,
             )
             if prediction.get("status") == "succeeded":
+                multiplier, kind = _replicate_cost_shape(model, adapted)
+                self._track_replicate_cost(
+                    model=model,
+                    prediction=prediction,
+                    extra_headers=extra_headers,
+                    per_call_multiplier=multiplier,
+                    request_kind=kind,
+                )
                 return prediction, model
         except Exception:
             logger.exception("4K capacity rescue also failed for nano-banana-pro")

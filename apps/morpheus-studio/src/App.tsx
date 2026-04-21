@@ -798,6 +798,7 @@ function App() {
         <TeamConsoleWorkspace
           viewer={bootstrap.viewer}
           supportEmail={supportEmail}
+          accessToken={session.access_token}
           onBack={() => moveToSurface('studio')}
           onSignOut={() => {
             void resetAccessFlow();

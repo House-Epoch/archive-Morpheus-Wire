@@ -1,0 +1,630 @@
+"""Team Console read API — dashboards, usage, quotas, alerts.
+
+Mounted into `web_gateway.py` as an APIRouter. Every endpoint authenticates
+via the same `bearer_token_from_request` helper that the gateway already
+uses for /api/projects/* so sessions are consistent.
+
+Route overview:
+
+- GET  /api/team/teams                          — list teams the viewer belongs to
+- GET  /api/team/{team_id}/overview             — MTD usage + quota snapshot
+- GET  /api/team/{team_id}/jobs                 — paginated recent usage jobs
+- GET  /api/team/{team_id}/tokens               — per-model token / cost breakdown
+- GET  /api/team/{team_id}/trends               — daily rollup for last N days
+- GET  /api/team/{team_id}/quota                — resolved effective quota + features
+- GET  /api/team/{team_id}/alerts               — open alerts
+- POST /api/team/{team_id}/alerts/{id}/ack      — acknowledge an alert (admin)
+- GET  /api/team/{team_id}/pricing              — current model pricing (for UI labels)
+- GET  /api/team/{team_id}/export.csv           — CSV export (tier-gated)
+
+All reads go through Supabase PostgREST using the authenticated user's JWT,
+so Row-Level Security on the screenwire_* tables enforces scoping. The
+gateway never trusts path params directly — RLS is the authoritative gate.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import logging
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
+
+logger = logging.getLogger("team_console.api")
+
+router = APIRouter(prefix="/api/team", tags=["team-console"])
+
+
+# ---------------------------------------------------------------------------
+# Helpers — auth + Supabase PostgREST with the viewer's bearer token.
+# ---------------------------------------------------------------------------
+
+def _require_bearer(request: Request) -> str:
+    # Lazy import avoids a circular dependency at module load time.
+    from web_gateway import bearer_token_from_request, auth_enabled
+
+    if not auth_enabled():
+        raise HTTPException(status_code=503, detail="auth_not_configured")
+    token = bearer_token_from_request(request)
+    if not token:
+        raise HTTPException(status_code=401, detail="missing_bearer_token")
+    return token
+
+
+async def _fetch_viewer(request: Request) -> dict[str, Any]:
+    from web_gateway import fetch_supabase_user
+
+    token = _require_bearer(request)
+    user = await fetch_supabase_user(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="unauthenticated")
+    return {"token": token, "user": user, "user_id": str(user.get("id") or "")}
+
+
+def _supabase_config() -> tuple[str, str]:
+    from web_gateway import SUPABASE_URL, SUPABASE_ANON_KEY
+
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        raise HTTPException(status_code=503, detail="supabase_not_configured")
+    return SUPABASE_URL, SUPABASE_ANON_KEY
+
+
+def _auth_headers(token: str) -> dict[str, str]:
+    _, anon = _supabase_config()
+    return {
+        "apikey": anon,
+        "Authorization": f"Bearer {token}",
+    }
+
+
+async def _pgrest_get(
+    path: str,
+    *,
+    token: str,
+    params: dict[str, Any] | None = None,
+    accept: str = "application/json",
+) -> Any:
+    url_base, _ = _supabase_config()
+    headers = _auth_headers(token)
+    if accept:
+        headers["Accept"] = accept
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(f"{url_base}/rest/v1/{path.lstrip('/')}", headers=headers, params=params or {})
+    if response.status_code >= 400:
+        logger.warning("team_console_pgrest_failed path=%s status=%s body=%s", path, response.status_code, response.text[:400])
+        raise HTTPException(status_code=response.status_code, detail="supabase_read_failed")
+    if accept.startswith("application/json"):
+        return response.json()
+    return response.text
+
+
+async def _pgrest_rpc(
+    function_name: str,
+    *,
+    token: str,
+    payload: dict[str, Any] | None = None,
+) -> Any:
+    url_base, _ = _supabase_config()
+    headers = {**_auth_headers(token), "Content-Type": "application/json"}
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.post(
+            f"{url_base}/rest/v1/rpc/{function_name}",
+            headers=headers,
+            json=payload or {},
+        )
+    if response.status_code >= 400:
+        logger.warning("team_console_rpc_failed fn=%s status=%s body=%s", function_name, response.status_code, response.text[:400])
+        raise HTTPException(status_code=response.status_code, detail="supabase_rpc_failed")
+    return response.json()
+
+
+async def _ensure_team_member(team_id: str, token: str) -> dict[str, Any]:
+    """Verify the viewer is a member of `team_id` and return the team row.
+
+    RLS already gates reads to team members, so a zero-row response here
+    means either the team doesn't exist or the viewer isn't on it. Either
+    way the correct answer is 404 rather than leaking which case it is.
+    """
+    rows = await _pgrest_get(
+        "screenwire_teams",
+        token=token,
+        params={"id": f"eq.{team_id}", "select": "id,slug,name,tier,owner_user_id,metadata,created_at"},
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="team_not_found")
+    return rows[0]
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+@router.get("/teams")
+async def list_teams(request: Request) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    rows = await _pgrest_get(
+        "screenwire_teams",
+        token=viewer["token"],
+        params={
+            "select": "id,slug,name,tier,owner_user_id,billing_email,created_at,updated_at",
+            "order": "created_at.asc",
+        },
+    )
+    return JSONResponse({"teams": rows})
+
+
+@router.post("/teams")
+async def create_team(request: Request) -> JSONResponse:
+    """Create a team for the current viewer.
+
+    Uses the service-role client (not the viewer's JWT) because:
+      - inserts on screenwire_teams are gated to service_role by the RLS
+        policies added in 20260421220000_team_console_usage.sql;
+      - we need to atomically insert the ownership membership row so the
+        creator immediately passes `is_screenwire_team_member` on the next
+        request.
+    """
+    viewer = await _fetch_viewer(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    name = str((body or {}).get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="team_name_required")
+    slug_raw = str((body or {}).get("slug") or name).strip().lower()
+    import re as _re
+    slug = _re.sub(r"[^a-z0-9]+", "-", slug_raw).strip("-") or f"team-{viewer['user_id'][:8]}"
+    tier = str((body or {}).get("tier") or "free").strip().lower()
+    if tier not in {"free", "pro", "team", "enterprise"}:
+        tier = "free"
+    billing_email = str((body or {}).get("billing_email") or "").strip() or None
+
+    from supabase_persistence import get_supabase_persistence
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="persistence_unavailable")
+
+    team_payload = {
+        "slug": slug,
+        "name": name,
+        "tier": tier,
+        "owner_user_id": viewer["user_id"] or None,
+        "billing_email": billing_email,
+    }
+    try:
+        rows = await persistence.upsert_rows(
+            "screenwire_teams",
+            team_payload,
+            on_conflict="slug",
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=f"team_create_failed: {exc}")
+    if not rows:
+        raise HTTPException(status_code=500, detail="team_create_returned_no_rows")
+    team = rows[0]
+    team_id = team.get("id")
+
+    membership_payload = {
+        "team_id": team_id,
+        "user_id": viewer["user_id"],
+        "role": "owner",
+    }
+    try:
+        await persistence.upsert_rows(
+            "screenwire_team_members",
+            membership_payload,
+            on_conflict="team_id,user_id",
+        )
+    except RuntimeError as exc:
+        logger.warning("team_ownership_insert_failed team=%s err=%s", team_id, exc)
+
+    return JSONResponse({"team": team}, status_code=201)
+
+
+@router.post("/{team_id}/projects/{project_id}/attach")
+async def attach_project_to_team(team_id: str, project_id: str, request: Request) -> JSONResponse:
+    """Link an existing project to this team. Admin-only via RLS."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    from supabase_persistence import get_supabase_persistence
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="persistence_unavailable")
+
+    try:
+        rows = await persistence.upsert_rows(
+            "screenwire_projects",
+            {"id": project_id, "team_id": team_id},
+            on_conflict="id",
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=f"attach_failed: {exc}")
+    if not rows:
+        raise HTTPException(status_code=404, detail="project_not_found")
+    return JSONResponse({"project": rows[0]})
+
+
+@router.get("/{team_id}/overview")
+async def team_overview(team_id: str, request: Request) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    team = await _ensure_team_member(team_id, viewer["token"])
+
+    mtd_rows = await _pgrest_rpc(
+        "screenwire_team_usage_mtd",
+        token=viewer["token"],
+        payload={"target_team_id": team_id},
+    )
+    mtd = mtd_rows[0] if isinstance(mtd_rows, list) and mtd_rows else (mtd_rows or {})
+
+    quota_rows = await _pgrest_rpc(
+        "resolve_screenwire_team_quota",
+        token=viewer["token"],
+        payload={"target_team_id": team_id},
+    )
+    quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
+
+    open_alerts = await _pgrest_get(
+        "screenwire_usage_alerts",
+        token=viewer["token"],
+        params={
+            "team_id": f"eq.{team_id}",
+            "acknowledged_at": "is.null",
+            "select": "id,alert_kind,severity,percent_used,message,created_at",
+            "order": "created_at.desc",
+            "limit": "20",
+        },
+    )
+
+    def _pct(used: float | int | None, limit: float | int | None) -> float | None:
+        if not limit or limit == 0:
+            return None
+        try:
+            return round((float(used or 0) / float(limit)) * 100.0, 2)
+        except (TypeError, ValueError):
+            return None
+
+    jobs_used = int(mtd.get("jobs_count") or 0)
+    tokens_used = int(mtd.get("total_tokens") or 0)
+    cost_used = float(mtd.get("total_cost_usd") or 0)
+    jobs_limit = quota.get("jobs_limit_monthly")
+    tokens_limit = quota.get("tokens_limit_monthly")
+    cost_limit = quota.get("cost_limit_monthly_usd")
+
+    return JSONResponse({
+        "team": team,
+        "tier": quota.get("tier") or team.get("tier") or "free",
+        "month_to_date": {
+            "month_start": mtd.get("month_start"),
+            "jobs_count": jobs_used,
+            "failed_count": int(mtd.get("failed_count") or 0),
+            "total_tokens": tokens_used,
+            "total_cost_usd": cost_used,
+            "projects_active": int(mtd.get("projects_active") or 0),
+        },
+        "quota": {
+            "jobs_limit_monthly": jobs_limit,
+            "tokens_limit_monthly": tokens_limit,
+            "cost_limit_monthly_usd": cost_limit,
+            "alert_threshold_percent": quota.get("alert_threshold_percent"),
+            "feature_flags": quota.get("feature_flags") or {},
+        },
+        "utilization_percent": {
+            "jobs": _pct(jobs_used, jobs_limit),
+            "tokens": _pct(tokens_used, tokens_limit),
+            "cost": _pct(cost_used, cost_limit),
+        },
+        "open_alerts": open_alerts,
+    })
+
+
+@router.get("/{team_id}/jobs")
+async def team_jobs(
+    team_id: str,
+    request: Request,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    status: str | None = Query(None),
+    project_id: str | None = Query(None),
+    job_type: str | None = Query(None),
+) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "team_id": f"eq.{team_id}",
+        "select": "id,project_id,pipeline_job_id,job_type,phase,frame_id,asset_id,handler,status,started_at,completed_at,duration_ms,estimated_cost_usd,metadata,created_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if status:
+        params["status"] = f"eq.{status}"
+    if project_id:
+        params["project_id"] = f"eq.{project_id}"
+    if job_type:
+        params["job_type"] = f"eq.{job_type}"
+    rows = await _pgrest_get("screenwire_usage_jobs", token=viewer["token"], params=params)
+    return JSONResponse({"jobs": rows, "limit": limit, "offset": offset})
+
+
+@router.get("/{team_id}/tokens")
+async def team_tokens(
+    team_id: str,
+    request: Request,
+    days: int = Query(30, ge=1, le=365),
+) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since_dt = datetime.now(timezone.utc) - timedelta(days=days)
+    params = {
+        "team_id": f"eq.{team_id}",
+        "created_at": f"gte.{since_dt.isoformat()}",
+        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd",
+        "order": "created_at.desc",
+        "limit": "5000",
+    }
+    rows = await _pgrest_get("screenwire_token_usage", token=viewer["token"], params=params)
+
+    breakdown: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        key = (str(row.get("provider") or "unknown"), str(row.get("model") or "unknown"))
+        entry = breakdown.setdefault(
+            key,
+            {
+                "provider": key[0],
+                "model": key[1],
+                "request_count": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "reasoning_tokens": 0,
+                "cached_tokens": 0,
+                "estimated_cost_usd": 0.0,
+            },
+        )
+        entry["request_count"] += 1
+        entry["input_tokens"] += int(row.get("input_tokens") or 0)
+        entry["output_tokens"] += int(row.get("output_tokens") or 0)
+        entry["reasoning_tokens"] += int(row.get("reasoning_tokens") or 0)
+        entry["cached_tokens"] += int(row.get("cached_input_tokens") or 0)
+        entry["estimated_cost_usd"] += float(row.get("estimated_cost_usd") or 0)
+
+    items = sorted(
+        breakdown.values(),
+        key=lambda entry: entry["estimated_cost_usd"],
+        reverse=True,
+    )
+    for item in items:
+        item["estimated_cost_usd"] = round(item["estimated_cost_usd"], 4)
+    return JSONResponse({"days": days, "breakdown": items})
+
+
+@router.get("/{team_id}/trends")
+async def team_trends(
+    team_id: str,
+    request: Request,
+    days: int = Query(30, ge=1, le=365),
+) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
+    rows = await _pgrest_get(
+        "screenwire_project_usage_daily",
+        token=viewer["token"],
+        params={
+            "team_id": f"eq.{team_id}",
+            "day": f"gte.{since}",
+            "select": "project_id,day,jobs_count,failed_jobs_count,total_tokens,input_tokens,output_tokens,reasoning_tokens,cached_tokens,total_cost_usd",
+            "order": "day.asc",
+        },
+    )
+
+    daily: dict[str, dict[str, Any]] = {}
+    projects: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        day_key = str(row.get("day") or "")
+        entry = daily.setdefault(
+            day_key,
+            {
+                "day": day_key,
+                "jobs_count": 0,
+                "failed_jobs_count": 0,
+                "total_tokens": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "reasoning_tokens": 0,
+                "cached_tokens": 0,
+                "total_cost_usd": 0.0,
+            },
+        )
+        entry["jobs_count"] += int(row.get("jobs_count") or 0)
+        entry["failed_jobs_count"] += int(row.get("failed_jobs_count") or 0)
+        entry["total_tokens"] += int(row.get("total_tokens") or 0)
+        entry["input_tokens"] += int(row.get("input_tokens") or 0)
+        entry["output_tokens"] += int(row.get("output_tokens") or 0)
+        entry["reasoning_tokens"] += int(row.get("reasoning_tokens") or 0)
+        entry["cached_tokens"] += int(row.get("cached_tokens") or 0)
+        entry["total_cost_usd"] += float(row.get("total_cost_usd") or 0)
+
+        pid = str(row.get("project_id") or "")
+        p_entry = projects.setdefault(
+            pid,
+            {
+                "project_id": pid,
+                "jobs_count": 0,
+                "total_tokens": 0,
+                "total_cost_usd": 0.0,
+            },
+        )
+        p_entry["jobs_count"] += int(row.get("jobs_count") or 0)
+        p_entry["total_tokens"] += int(row.get("total_tokens") or 0)
+        p_entry["total_cost_usd"] += float(row.get("total_cost_usd") or 0)
+
+    daily_series = sorted(daily.values(), key=lambda e: e["day"])
+    for entry in daily_series:
+        entry["total_cost_usd"] = round(entry["total_cost_usd"], 4)
+    project_list = sorted(
+        projects.values(),
+        key=lambda entry: entry["total_cost_usd"],
+        reverse=True,
+    )
+    for entry in project_list:
+        entry["total_cost_usd"] = round(entry["total_cost_usd"], 4)
+
+    return JSONResponse({"days": days, "daily": daily_series, "projects": project_list})
+
+
+@router.get("/{team_id}/quota")
+async def team_quota(team_id: str, request: Request) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    rows = await _pgrest_rpc(
+        "resolve_screenwire_team_quota",
+        token=viewer["token"],
+        payload={"target_team_id": team_id},
+    )
+    quota = rows[0] if isinstance(rows, list) and rows else (rows or {})
+    return JSONResponse({"quota": quota})
+
+
+@router.get("/{team_id}/alerts")
+async def team_alerts(
+    team_id: str,
+    request: Request,
+    include_acknowledged: bool = Query(False),
+    limit: int = Query(100, ge=1, le=500),
+) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    params: dict[str, Any] = {
+        "team_id": f"eq.{team_id}",
+        "select": "id,project_id,alert_kind,severity,percent_used,message,details,acknowledged_at,acknowledged_by,created_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+    }
+    if not include_acknowledged:
+        params["acknowledged_at"] = "is.null"
+    rows = await _pgrest_get("screenwire_usage_alerts", token=viewer["token"], params=params)
+    return JSONResponse({"alerts": rows})
+
+
+@router.post("/{team_id}/alerts/{alert_id}/ack")
+async def ack_alert(team_id: str, alert_id: str, request: Request) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    url_base, _ = _supabase_config()
+    headers = {
+        **_auth_headers(viewer["token"]),
+        "Content-Type": "application/json",
+        "Prefer": "return=representation",
+    }
+    payload = {
+        "acknowledged_at": datetime.now(timezone.utc).isoformat(),
+        "acknowledged_by": viewer["user_id"] or None,
+    }
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.patch(
+            f"{url_base}/rest/v1/screenwire_usage_alerts",
+            params={"id": f"eq.{alert_id}", "team_id": f"eq.{team_id}"},
+            headers=headers,
+            json=payload,
+        )
+    if response.status_code >= 400:
+        raise HTTPException(status_code=response.status_code, detail="alert_ack_failed")
+    rows = response.json()
+    if not rows:
+        raise HTTPException(status_code=404, detail="alert_not_found")
+    return JSONResponse({"alert": rows[0]})
+
+
+@router.get("/{team_id}/pricing")
+async def team_pricing(team_id: str, request: Request) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    rows = await _pgrest_get(
+        "screenwire_model_pricing",
+        token=viewer["token"],
+        params={
+            "select": "provider,model,input_per_1m_usd,output_per_1m_usd,reasoning_per_1m_usd,cached_input_per_1m_usd,per_call_usd,unit,notes,effective_at",
+            "order": "provider.asc,model.asc,effective_at.desc",
+        },
+    )
+    # Dedup to current effective row per (provider, model).
+    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        key = (str(row.get("provider") or ""), str(row.get("model") or ""))
+        if key not in latest:
+            latest[key] = row
+    return JSONResponse({"pricing": list(latest.values())})
+
+
+@router.get("/{team_id}/export.csv")
+async def team_export_csv(
+    team_id: str,
+    request: Request,
+    days: int = Query(30, ge=1, le=365),
+) -> Response:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # Tier gate: only Team + Enterprise can export.
+    quota_rows = await _pgrest_rpc(
+        "resolve_screenwire_team_quota",
+        token=viewer["token"],
+        payload={"target_team_id": team_id},
+    )
+    quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
+    feature_flags = quota.get("feature_flags") or {}
+    if not feature_flags.get("can_export_csv"):
+        raise HTTPException(status_code=403, detail="export_not_in_tier")
+
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    jobs = await _pgrest_get(
+        "screenwire_usage_jobs",
+        token=viewer["token"],
+        params={
+            "team_id": f"eq.{team_id}",
+            "created_at": f"gte.{since}",
+            "select": "id,project_id,job_type,phase,handler,status,started_at,completed_at,duration_ms,estimated_cost_usd,frame_id,asset_id,run_id",
+            "order": "created_at.desc",
+            "limit": "50000",
+        },
+    )
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow([
+        "id", "project_id", "job_type", "phase", "handler", "status",
+        "started_at", "completed_at", "duration_ms", "estimated_cost_usd",
+        "frame_id", "asset_id", "run_id",
+    ])
+    for row in jobs:
+        writer.writerow([
+            row.get("id", ""),
+            row.get("project_id", ""),
+            row.get("job_type", ""),
+            row.get("phase", ""),
+            row.get("handler", ""),
+            row.get("status", ""),
+            row.get("started_at", ""),
+            row.get("completed_at", ""),
+            row.get("duration_ms", ""),
+            row.get("estimated_cost_usd", ""),
+            row.get("frame_id", ""),
+            row.get("asset_id", ""),
+            row.get("run_id", ""),
+        ])
+    body = buffer.getvalue()
+    filename = f"team-{team_id}-usage-{date.today().isoformat()}.csv"
+    return Response(
+        content=body,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

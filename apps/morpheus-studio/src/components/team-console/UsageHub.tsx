@@ -1,0 +1,630 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Coins,
+  Download,
+  FileSpreadsheet,
+  Lock,
+  RefreshCw,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  acknowledgeAlert,
+  fetchAlerts,
+  fetchTeamJobs,
+  fetchTeamOverview,
+  fetchTokenBreakdown,
+  fetchTrends,
+  formatPercent,
+  formatTokenCount,
+  formatUsd,
+  listTeams,
+  teamExportCsvUrl,
+} from '../../lib/teamConsoleApi';
+import type {
+  TeamOverview,
+  TeamSummary,
+  TokenBreakdownItem,
+  TrendDaily,
+  TrendProject,
+  UsageAlert,
+  UsageJobRow,
+} from '../../lib/teamConsoleApi';
+
+interface UsageHubProps {
+  accessToken: string | null;
+}
+
+type TrendWindow = 7 | 14 | 30 | 90;
+
+const TREND_WINDOWS: TrendWindow[] = [7, 14, 30, 90];
+
+const TIER_COLORS: Record<string, string> = {
+  free: '#64748b',
+  pro: '#0ea5e9',
+  team: '#8b5cf6',
+  enterprise: '#f59e0b',
+};
+
+const PIE_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#f97316', '#ec4899', '#8b5cf6', '#22c55e', '#eab308'];
+
+export function UsageHub({ accessToken }: UsageHubProps) {
+  const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [overview, setOverview] = useState<TeamOverview | null>(null);
+  const [jobs, setJobs] = useState<UsageJobRow[]>([]);
+  const [breakdown, setBreakdown] = useState<TokenBreakdownItem[]>([]);
+  const [trendDaily, setTrendDaily] = useState<TrendDaily[]>([]);
+  const [trendProjects, setTrendProjects] = useState<TrendProject[]>([]);
+  const [alerts, setAlerts] = useState<UsageAlert[]>([]);
+  const [trendDays, setTrendDays] = useState<TrendWindow>(30);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await listTeams({ accessToken });
+        if (cancelled) return;
+        setTeams(list);
+        if (list.length > 0) {
+          setSelectedTeamId((current) => current ?? list[0].id);
+        }
+      } catch (err) {
+        if (!cancelled) setError((err as Error).message);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
+
+  const loadTeamData = useCallback(
+    async (teamId: string) => {
+      if (!accessToken) return;
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setLoading(true);
+      setError(null);
+      try {
+        const [overviewResult, jobsResult, tokensResult, trendsResult, alertsResult] = await Promise.all([
+          fetchTeamOverview(teamId, { accessToken, signal: controller.signal }),
+          fetchTeamJobs(teamId, { accessToken, signal: controller.signal, limit: 100 }),
+          fetchTokenBreakdown(teamId, { accessToken, signal: controller.signal, days: trendDays }),
+          fetchTrends(teamId, { accessToken, signal: controller.signal, days: trendDays }),
+          fetchAlerts(teamId, { accessToken, signal: controller.signal, limit: 50 }),
+        ]);
+        if (controller.signal.aborted) return;
+        setOverview(overviewResult);
+        setJobs(jobsResult.jobs);
+        setBreakdown(tokensResult.breakdown);
+        setTrendDaily(trendsResult.daily);
+        setTrendProjects(trendsResult.projects);
+        setAlerts(alertsResult.alerts);
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+        setError((err as Error).message);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    },
+    [accessToken, trendDays],
+  );
+
+  useEffect(() => {
+    if (!selectedTeamId) return;
+    void loadTeamData(selectedTeamId);
+  }, [selectedTeamId, loadTeamData]);
+
+  const handleAcknowledge = useCallback(
+    async (alertId: string) => {
+      if (!accessToken || !selectedTeamId) return;
+      setAcknowledgingId(alertId);
+      try {
+        await acknowledgeAlert(selectedTeamId, alertId, { accessToken });
+        setAlerts((prev) => prev.filter((alert) => alert.id !== alertId));
+        setOverview((prev) =>
+          prev ? { ...prev, open_alerts: prev.open_alerts.filter((alert) => alert.id !== alertId) } : prev,
+        );
+      } catch (err) {
+        setError((err as Error).message);
+      } finally {
+        setAcknowledgingId(null);
+      }
+    },
+    [accessToken, selectedTeamId],
+  );
+
+  const tierAccent = overview ? TIER_COLORS[overview.tier] ?? '#6366f1' : '#6366f1';
+  const canExport = Boolean(overview?.quota.feature_flags?.can_export_csv);
+
+  const jobStats = useMemo(() => summarizeJobs(jobs), [jobs]);
+
+  return (
+    <div className="team-console-usage-hub">
+      <header className="team-console-usage-header">
+        <div>
+          <p className="team-console-eyebrow">Usage & cost</p>
+          <h3>Team Console telemetry</h3>
+          <p>Jobs, tokens, and estimated cost for every pipeline phase and LLM call.</p>
+        </div>
+        <div className="team-console-usage-header-controls">
+          <label className="team-console-usage-team-picker">
+            <span>Team</span>
+            <select
+              value={selectedTeamId ?? ''}
+              onChange={(event) => setSelectedTeamId(event.target.value || null)}
+              disabled={loading || teams.length === 0}
+            >
+              {teams.length === 0 && <option value="">No teams available</option>}
+              {teams.map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.name} · {team.tier}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="team-console-usage-window">
+            {TREND_WINDOWS.map((window) => (
+              <button
+                key={window}
+                type="button"
+                className={`team-console-usage-window-btn ${window === trendDays ? 'is-active' : ''}`.trim()}
+                onClick={() => setTrendDays(window)}
+                disabled={loading}
+              >
+                {window}d
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="team-console-usage-refresh"
+            onClick={() => selectedTeamId && void loadTeamData(selectedTeamId)}
+            disabled={loading || !selectedTeamId}
+          >
+            <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div className="team-console-usage-error">
+          <AlertTriangle size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {!accessToken ? (
+        <div className="team-console-usage-empty">Sign in required to load team console telemetry.</div>
+      ) : !selectedTeamId ? (
+        <div className="team-console-usage-empty">
+          No team is associated with this session yet. Create a team in Supabase admin to start tracking usage.
+        </div>
+      ) : (
+        <>
+          <section className="team-console-card-grid">
+            <OverviewCard
+              title="Jobs this month"
+              value={overview?.month_to_date.jobs_count}
+              limit={overview?.quota.jobs_limit_monthly}
+              utilization={overview?.utilization_percent.jobs ?? null}
+              accent={tierAccent}
+              formatter={(value) => String(value ?? '—')}
+              icon={<Clock size={18} />}
+            />
+            <OverviewCard
+              title="Tokens used"
+              value={overview?.month_to_date.total_tokens}
+              limit={overview?.quota.tokens_limit_monthly}
+              utilization={overview?.utilization_percent.tokens ?? null}
+              accent={tierAccent}
+              formatter={(value) => formatTokenCount(value)}
+              icon={<Sparkles size={18} />}
+            />
+            <OverviewCard
+              title="Estimated cost"
+              value={overview?.month_to_date.total_cost_usd}
+              limit={overview?.quota.cost_limit_monthly_usd}
+              utilization={overview?.utilization_percent.cost ?? null}
+              accent={tierAccent}
+              formatter={(value) => formatUsd(value)}
+              icon={<Coins size={18} />}
+            />
+            <OverviewCard
+              title="Projects active"
+              value={overview?.month_to_date.projects_active}
+              limit={null}
+              utilization={null}
+              accent={tierAccent}
+              formatter={(value) => String(value ?? '—')}
+              icon={<TrendingUp size={18} />}
+            />
+          </section>
+
+          {alerts.length > 0 && (
+            <section className="team-console-card team-console-alerts">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Open alerts</p>
+                  <h3>{alerts.length} quota or cost notice{alerts.length === 1 ? '' : 's'}</h3>
+                </div>
+              </div>
+              <ul className="team-console-alert-list">
+                {alerts.map((alert) => (
+                  <li key={alert.id} className={`team-console-alert-item is-${alert.severity}`.trim()}>
+                    <div>
+                      <strong>{alert.alert_kind.replace(/_/g, ' ')}</strong>
+                      <span>{alert.message}</span>
+                      <span className="team-console-alert-meta">
+                        {new Date(alert.created_at).toLocaleString()} ·{' '}
+                        {alert.percent_used != null ? formatPercent(alert.percent_used) : '—'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleAcknowledge(alert.id)}
+                      disabled={acknowledgingId === alert.id}
+                    >
+                      <CheckCircle2 size={14} />
+                      {acknowledgingId === alert.id ? 'Acknowledging…' : 'Acknowledge'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="team-console-usage-grid">
+            <article className="team-console-card team-console-card-wide">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Cost & jobs trend</p>
+                  <h3>Last {trendDays} days</h3>
+                </div>
+              </div>
+              {trendDaily.length === 0 ? (
+                <div className="team-console-usage-empty">No usage recorded in this window yet.</div>
+              ) : (
+                <div className="team-console-chart-wrapper">
+                  <ResponsiveContainer width="100%" height={260}>
+                    <LineChart data={trendDaily} margin={{ top: 10, right: 16, bottom: 0, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                      <XAxis dataKey="day" tickFormatter={(value) => value.slice(5)} minTickGap={16} />
+                      <YAxis
+                        yAxisId="cost"
+                        tickFormatter={(value) => formatUsd(Number(value), 0)}
+                        width={72}
+                      />
+                      <YAxis
+                        yAxisId="jobs"
+                        orientation="right"
+                        tickFormatter={(value) => formatTokenCount(Number(value))}
+                        width={64}
+                      />
+                      <Tooltip
+                        formatter={(value, name) =>
+                          name === 'Cost (USD)' ? formatUsd(Number(value)) : formatTokenCount(Number(value))
+                        }
+                      />
+                      <Legend verticalAlign="top" height={24} />
+                      <Line
+                        yAxisId="cost"
+                        type="monotone"
+                        dataKey="total_cost_usd"
+                        name="Cost (USD)"
+                        stroke={tierAccent}
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                      <Line
+                        yAxisId="jobs"
+                        type="monotone"
+                        dataKey="jobs_count"
+                        name="Jobs"
+                        stroke="#14b8a6"
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                      <Line
+                        yAxisId="jobs"
+                        type="monotone"
+                        dataKey="total_tokens"
+                        name="Tokens"
+                        stroke="#f97316"
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </article>
+
+            <article className="team-console-card">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Model mix</p>
+                  <h3>Cost by provider + model</h3>
+                </div>
+              </div>
+              {breakdown.length === 0 ? (
+                <div className="team-console-usage-empty">No LLM calls recorded yet.</div>
+              ) : (
+                <>
+                  <div className="team-console-chart-wrapper">
+                    <ResponsiveContainer width="100%" height={220}>
+                      <PieChart>
+                        <Pie
+                          data={breakdown}
+                          dataKey="estimated_cost_usd"
+                          nameKey="model"
+                          innerRadius={55}
+                          outerRadius={80}
+                          paddingAngle={2}
+                        >
+                          {breakdown.map((entry, index) => (
+                            <Cell key={`${entry.provider}-${entry.model}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip formatter={(value) => formatUsd(Number(value))} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <ul className="team-console-mix-list">
+                    {breakdown.slice(0, 6).map((item, index) => (
+                      <li key={`${item.provider}-${item.model}`}>
+                        <span className="dot" style={{ backgroundColor: PIE_COLORS[index % PIE_COLORS.length] }} />
+                        <div>
+                          <strong>{item.model}</strong>
+                          <span>{item.provider} · {item.request_count} calls</span>
+                        </div>
+                        <span>{formatUsd(item.estimated_cost_usd)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </article>
+
+            <article className="team-console-card team-console-card-wide">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Top projects</p>
+                  <h3>Cost leaders in last {trendDays} days</h3>
+                </div>
+              </div>
+              {trendProjects.length === 0 ? (
+                <div className="team-console-usage-empty">No project attributed usage yet.</div>
+              ) : (
+                <div className="team-console-chart-wrapper">
+                  <ResponsiveContainer width="100%" height={Math.max(180, Math.min(trendProjects.length * 32, 320))}>
+                    <BarChart data={trendProjects.slice(0, 10)} layout="vertical" margin={{ left: 40, right: 24 }}>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                      <XAxis type="number" tickFormatter={(value) => formatUsd(Number(value), 0)} />
+                      <YAxis type="category" dataKey="project_id" width={120} />
+                      <Tooltip formatter={(value) => formatUsd(Number(value))} />
+                      <Bar dataKey="total_cost_usd" fill={tierAccent} radius={[0, 4, 4, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </article>
+
+            <article className="team-console-card team-console-card-wide">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Recent jobs</p>
+                  <h3>
+                    {jobStats.total} jobs · {jobStats.succeeded} ok · {jobStats.failed} failed · {formatUsd(jobStats.cost)}
+                  </h3>
+                </div>
+                <div className="team-console-usage-export">
+                  {canExport ? (
+                    <a
+                      className="team-console-usage-export-button"
+                      href={teamExportCsvUrl(selectedTeamId, trendDays)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <FileSpreadsheet size={14} />
+                      Export CSV
+                    </a>
+                  ) : (
+                    <span className="team-console-usage-export-locked">
+                      <Lock size={14} />
+                      Export available on Team tier
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="team-console-jobs-table-wrapper">
+                <table className="team-console-jobs-table">
+                  <thead>
+                    <tr>
+                      <th>Started</th>
+                      <th>Job</th>
+                      <th>Phase</th>
+                      <th>Status</th>
+                      <th>Duration</th>
+                      <th>Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {jobs.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="team-console-jobs-empty">
+                          No jobs recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      jobs.slice(0, 50).map((job) => (
+                        <tr key={job.id}>
+                          <td>{job.started_at ? new Date(job.started_at).toLocaleString() : '—'}</td>
+                          <td>
+                            <div className="team-console-job-cell">
+                              <strong>{job.job_type}</strong>
+                              <span>
+                                {job.handler ? `${job.handler} · ` : ''}
+                                {job.project_id ?? 'unassigned'}
+                              </span>
+                            </div>
+                          </td>
+                          <td>{job.phase ?? '—'}</td>
+                          <td>
+                            <span className={`team-console-status team-console-status-${job.status}`}>{job.status}</span>
+                          </td>
+                          <td>{formatDuration(job.duration_ms)}</td>
+                          <td>{formatUsd(job.estimated_cost_usd)}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <section className="team-console-card team-console-tier-card">
+            <div className="team-console-section-heading">
+              <div>
+                <p className="team-console-eyebrow">Tier & plan</p>
+                <h3>{overview ? `${overview.tier.toUpperCase()} plan` : '—'}</h3>
+              </div>
+              <a
+                className="team-console-usage-export-button"
+                href="mailto:support@morpheuswire.io?subject=Morpheus%20Wire%20plan%20upgrade"
+              >
+                <Download size={14} />
+                Request upgrade
+              </a>
+            </div>
+            <ul className="team-console-tier-features">
+              <li>
+                <strong>Jobs / month</strong>
+                <span>{overview?.quota.jobs_limit_monthly ?? 'Unlimited'}</span>
+              </li>
+              <li>
+                <strong>Tokens / month</strong>
+                <span>
+                  {overview?.quota.tokens_limit_monthly != null
+                    ? formatTokenCount(overview.quota.tokens_limit_monthly)
+                    : 'Unlimited'}
+                </span>
+              </li>
+              <li>
+                <strong>Cost ceiling</strong>
+                <span>
+                  {overview?.quota.cost_limit_monthly_usd != null
+                    ? formatUsd(overview.quota.cost_limit_monthly_usd)
+                    : 'Unlimited'}
+                </span>
+              </li>
+              <li>
+                <strong>History retention</strong>
+                <span>{formatHistoryDays(overview)}</span>
+              </li>
+              <li>
+                <strong>CSV export</strong>
+                <span>{canExport ? 'Included' : 'Team tier and above'}</span>
+              </li>
+              <li>
+                <strong>Cost forecasting</strong>
+                <span>{overview?.quota.feature_flags?.can_forecast ? 'Included' : 'Enterprise only'}</span>
+              </li>
+            </ul>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+interface OverviewCardProps {
+  title: string;
+  value: number | null | undefined;
+  limit: number | null | undefined;
+  utilization: number | null;
+  accent: string;
+  formatter: (value: number | null | undefined) => string;
+  icon: React.ReactNode;
+}
+
+function OverviewCard({ title, value, limit, utilization, accent, formatter, icon }: OverviewCardProps) {
+  const percent = utilization ?? null;
+  const barWidth = percent != null ? Math.min(100, Math.max(4, percent)) : 0;
+  const overLimit = percent != null && percent >= 100;
+
+  return (
+    <article className="team-console-overview-card">
+      <div className="team-console-overview-card-head">
+        <span className="team-console-overview-card-icon" style={{ backgroundColor: `${accent}1a`, color: accent }}>
+          {icon}
+        </span>
+        <p>{title}</p>
+      </div>
+      <strong>{formatter(value ?? 0)}</strong>
+      <div className="team-console-overview-card-meta">
+        <span>{limit != null ? `of ${formatter(limit)}` : 'Unlimited'}</span>
+        <span>{percent != null ? formatPercent(percent) : '—'}</span>
+      </div>
+      <div className="team-console-overview-card-bar">
+        <span
+          style={{
+            width: `${barWidth}%`,
+            backgroundColor: overLimit ? '#ef4444' : accent,
+          }}
+        />
+      </div>
+    </article>
+  );
+}
+
+function formatDuration(ms: number | null | undefined): string {
+  if (ms == null) return '—';
+  if (ms < 1000) return `${ms} ms`;
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const minutes = Math.floor(seconds / 60);
+  const remaining = Math.round(seconds - minutes * 60);
+  return `${minutes}m ${remaining}s`;
+}
+
+function summarizeJobs(jobs: UsageJobRow[]): { total: number; succeeded: number; failed: number; cost: number } {
+  const total = jobs.length;
+  const succeeded = jobs.filter((job) => job.status === 'succeeded').length;
+  const failed = jobs.filter((job) => job.status === 'failed').length;
+  const cost = jobs.reduce((sum, job) => sum + (Number(job.estimated_cost_usd) || 0), 0);
+  return { total, succeeded, failed, cost };
+}
+
+function formatHistoryDays(overview: TeamOverview | null): string {
+  if (!overview) return '—';
+  const flag = overview.quota.feature_flags?.history_days;
+  if (typeof flag === 'number') return `${flag} days`;
+  return '30 days';
+}

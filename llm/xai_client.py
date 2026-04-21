@@ -121,10 +121,76 @@ from openai import AsyncOpenAI, OpenAI
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
+# Team Console usage tracking — imported lazily inside the tracking helper
+# to avoid any circular import risk during bootstrap and to make the
+# dependency optional for local dev environments that don't have Supabase
+# creds (usage_tracking.get_usage_tracker() returns None in that case).
+try:  # pragma: no cover - exercised via integration
+    from usage_tracking import (
+        extract_usage_from_response,
+        get_current_context,
+        get_usage_tracker,
+    )
+except Exception:  # noqa: BLE001 — tracking is advisory
+    extract_usage_from_response = None  # type: ignore[assignment]
+    get_current_context = None  # type: ignore[assignment]
+    get_usage_tracker = None  # type: ignore[assignment]
+
 DEFAULT_STAGE1_REASONING_MODEL = "grok-4.20-reasoning"
 DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
 DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
 XAI_BASE_URL = "https://api.x.ai/v1"
+
+
+def _track_xai_usage(
+    response: Any,
+    *,
+    model: str,
+    request_kind: str,
+    cache_key: str = "",
+) -> None:
+    """Record token usage for a completed xAI call.
+
+    Pulls project/team/user from the active UsageContext (set by the
+    request handler or worker). No-op if Team Console tracking isn't wired
+    up in this process.
+    """
+    if get_usage_tracker is None or extract_usage_from_response is None:
+        return
+    tracker = get_usage_tracker()
+    if tracker is None:
+        return
+    usage = extract_usage_from_response(response)
+    if not any(usage.values()):
+        return
+    context = get_current_context() if get_current_context is not None else None
+    project_id = getattr(context, "project_id", None) if context else None
+    team_id = getattr(context, "team_id", None) if context else None
+    user_id = getattr(context, "user_id", None) if context else None
+    try:
+        coro = tracker.record_token_usage(
+            provider="xai",
+            model=model,
+            request_kind=request_kind,
+            project_id=project_id,
+            team_id=team_id,
+            user_id=user_id,
+            request_id=getattr(response, "id", None),
+            prompt_cache_key=cache_key or None,
+            **usage,
+        )
+        # Schedule without awaiting — the tracker drains its own queue.
+        import asyncio as _asyncio
+        try:
+            loop = _asyncio.get_running_loop()
+            loop.create_task(coro)
+        except RuntimeError:
+            # Sync call site — push onto the tracker's loop if available.
+            from usage_tracking import _submit_coroutine  # noqa: WPS433
+            _submit_coroutine(coro)
+    except Exception:
+        # Observability path — never let tracking break a generation.
+        pass
 
 _STAGE1_HINTS = (
     "creative_coordinator",
@@ -294,6 +360,7 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self.client.chat.completions.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _extract_chat_text(response)
 
     async def generate_json(
@@ -334,6 +401,7 @@ class XAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = await self.client.chat.completions.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
     async def generate_json_with_image(
@@ -409,6 +477,7 @@ class XAIClient(_BaseXAIClient):
         if previous_response_id:
             request["previous_response_id"] = previous_response_id
         response = await self.client.responses.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
         return _extract_response_text(response)
 
 
@@ -455,6 +524,7 @@ class SyncXAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _extract_chat_text(response)
 
     def generate_text_with_tools(
@@ -493,6 +563,7 @@ class SyncXAIClient(_BaseXAIClient):
                 request["previous_response_id"] = previous_response_id
 
             response = self.client.responses.create(**request)
+            _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
 
             tool_outputs: list[dict[str, Any]] = []
             for item in getattr(response, "output", []) or []:
@@ -551,6 +622,7 @@ class SyncXAIClient(_BaseXAIClient):
         if previous_response_id:
             request["previous_response_id"] = previous_response_id
         response = self.client.responses.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
         return _extract_response_text(response), getattr(response, "id", None)
 
     def list_models(self) -> list[str]:

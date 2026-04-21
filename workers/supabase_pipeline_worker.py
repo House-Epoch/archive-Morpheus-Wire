@@ -46,6 +46,11 @@ WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{o
 LOGGER = configure_logging("screenwire-worker")
 
 from supabase_persistence import get_supabase_persistence, install_pipeline_event_sink
+from usage_tracking import (
+    activate_usage_context,
+    get_usage_tracker,
+    install_usage_tracker,
+)
 from workspace_api import pipeline_runtime_progress
 
 
@@ -450,6 +455,31 @@ async def run_claimed_job(job: dict) -> None:
     if not project_id or not job_key:
         return
 
+    # Team Console: open an overarching usage_job for this pipeline run so
+    # every child LLM / Replicate call that fires during the subprocess
+    # subtree rolls up under one parent row. The context is activated for
+    # the entire function body so downstream async code inside this process
+    # (sidecar HTTP requests that reach server.py keep their own context
+    # from the request body) can resolve project_id automatically.
+    tracker = get_usage_tracker()
+    usage_handle = None
+    if tracker is not None:
+        try:
+            usage_handle = await tracker.start_job(
+                project_id=project_id,
+                job_type="pipeline_run",
+                phase=f"phase_{target_phase}",
+                pipeline_job_id=str(job.get("id") or "") or None,
+                run_id=job_key,
+                metadata={
+                    "worker_name": WORKER_NAME,
+                    "target_phase": target_phase,
+                    "source": "supabase_pipeline_worker",
+                },
+            )
+        except Exception as exc:  # pragma: no cover - best-effort
+            log_exception(LOGGER, "usage_tracker_start_failed", exc, project_id=project_id, job_key=job_key)
+
     log_event(LOGGER, logging.INFO, "worker_job_start", project_id=project_id, job_key=job_key, target_phase=target_phase)
     project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
     required_paths = (
@@ -599,6 +629,15 @@ async def run_claimed_job(job: dict) -> None:
                     payload=cancel_payload,
                     worker_name=WORKER_NAME,
                 )
+                if usage_handle is not None and tracker is not None:
+                    try:
+                        await tracker.complete_job(
+                            usage_handle,
+                            status="canceled",
+                            metadata={"reason": "cancel_requested"},
+                        )
+                    except Exception:
+                        pass
                 log_event(LOGGER, logging.WARNING, "worker_job_cancelled", project_id=project_id, job_key=job_key)
                 return
 
@@ -672,6 +711,11 @@ async def run_claimed_job(job: dict) -> None:
                 payload=final_payload,
                 worker_name=WORKER_NAME,
             )
+            if usage_handle is not None and tracker is not None:
+                try:
+                    await tracker.complete_job(usage_handle, status="succeeded")
+                except Exception:
+                    pass
             log_event(LOGGER, logging.INFO, "worker_job_complete", project_id=project_id, job_key=job_key, return_code=proc.returncode)
         else:
             await persistence.sync_project_tree(project_dir)
@@ -687,6 +731,15 @@ async def run_claimed_job(job: dict) -> None:
                 payload=failure_payload,
                 worker_name=WORKER_NAME,
             )
+            if usage_handle is not None and tracker is not None:
+                try:
+                    await tracker.complete_job(
+                        usage_handle,
+                        status="failed",
+                        metadata={"exit_code": proc.returncode},
+                    )
+                except Exception:
+                    pass
             log_event(LOGGER, logging.ERROR, "worker_job_failed", project_id=project_id, job_key=job_key, return_code=proc.returncode)
     finally:
         if proc.returncode is None:
@@ -733,6 +786,10 @@ async def main() -> None:
     # the structured Supabase events table so the UI's Recent Failures
     # panel stays in sync with Railway stdout without needing to grep.
     install_pipeline_event_sink()
+    # Start the Team Console usage tracker on this loop so deep LLM /
+    # Replicate call sites can fire cost rows without blocking the job
+    # runtime. No-op when SUPABASE_URL/SERVICE_ROLE_KEY are missing.
+    install_usage_tracker()
     health_server = await _start_worker_health_server()
     log_event(
         LOGGER,

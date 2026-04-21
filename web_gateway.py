@@ -1162,6 +1162,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Team Console router (usage / quotas / alerts / export). Registered after
+# CORS so its routes inherit the same headers policy the rest of the
+# gateway uses. Import is lazy-safe — the router module only imports from
+# web_gateway inside its helpers, so this is a one-way dependency.
+try:
+    from team_console_api import router as _team_console_router
+    app.include_router(_team_console_router)
+except Exception as _tc_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "team_console_router_import_failed: %s", _tc_exc
+    )
+
 
 @app.on_event("startup")
 async def startup_event() -> None:
@@ -1186,6 +1198,15 @@ async def startup_event() -> None:
     # structured Supabase events table so the UI + SQL queries see them
     # without having to tail Railway stdout.
     install_pipeline_event_sink()
+
+    # Team Console usage tracker: the gateway is the read-path for the
+    # console dashboards and also fires alert writes, so the drain task
+    # must be live here too. No-op when Supabase env vars are absent.
+    try:
+        from usage_tracking import install_usage_tracker
+        install_usage_tracker()
+    except Exception:
+        pass
 
 
 @app.on_event("shutdown")
