@@ -1159,7 +1159,12 @@ async def _hydrate_project_assets_for_replica(
     try:
         owner_root = PROJECTS_ROOT / owner_user_id if owner_user_id else PROJECTS_ROOT
         owner_root.mkdir(parents=True, exist_ok=True)
-        await persistence.hydrate_project_tree(project_id, owner_root)
+        # Web-side rehydration is scaffold-only — frames/videos/composites
+        # stay on Supabase Storage and the browser fetches them via signed
+        # URLs direct from the CDN. The per-project sidecar + runtime
+        # backend do their own full hydration via server.py when they
+        # actually need the bytes on local disk.
+        await persistence.hydrate_project_tree(project_id, owner_root, scaffold_only=True)
         _hydrate_last_run[project_id] = now
     except Exception as exc:  # noqa: BLE001
         gateway_log(
@@ -1736,15 +1741,30 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
         if media_mirror.is_available():
             try:
                 project_dir.mkdir(parents=True, exist_ok=True)
-                result = await media_mirror.download_project_tree(owner_user_id, project_id, project_dir)
+                # scaffold_only=True pulls only the small coordination
+                # files the web backend reads synchronously (manifest,
+                # onboarding, graph, workspace state). Frame PNGs and
+                # video clips stay on Supabase Storage; the UI loads
+                # them via signed URLs direct from the CDN. This keeps
+                # the web pod's disk usage ~500 KB per project instead
+                # of multi-GB, and is what enables retiring the Railway
+                # volume on web.
+                result = await media_mirror.download_project_tree(
+                    owner_user_id,
+                    project_id,
+                    project_dir,
+                    scaffold_only=True,
+                )
                 gateway_log(
                     logging.INFO,
                     "mirror_rehydrate_complete",
                     project_id=project_id,
                     downloaded=result["downloaded"],
                     missing=result["missing"],
+                    skipped_media=result.get("skipped_media", 0),
                     failed=len(result["failed"]),
                     bytes=result["bytes"],
+                    scaffold_only=True,
                 )
             except media_mirror.MediaMirrorUnavailable as exc:
                 raise HTTPException(status_code=503, detail=f"Storage rehydration unavailable: {exc}")

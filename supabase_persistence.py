@@ -447,13 +447,56 @@ class SupabasePersistence:
         )
         return rows[0] if rows else None
 
-    async def list_project_assets(self, project_id: str) -> list[dict[str, Any]]:
-        return await self.select_rows(
-            SCREENWIRE_PROJECT_ASSETS_TABLE,
-            filters={"project_id": f"eq.{project_id}", "order": "logical_path.asc"},
-        )
+    async def list_project_assets(
+        self,
+        project_id: str,
+        *,
+        asset_kinds: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {
+            "project_id": f"eq.{project_id}",
+            "order": "logical_path.asc",
+        }
+        if asset_kinds:
+            # PostgREST `in.(...)` filter — narrows the pull so scaffold
+            # rehydration skips 100 frame PNGs in the DB round trip itself.
+            joined = ",".join(kind.strip() for kind in asset_kinds if kind.strip())
+            if joined:
+                filters["asset_kind"] = f"in.({joined})"
+        return await self.select_rows(SCREENWIRE_PROJECT_ASSETS_TABLE, filters=filters)
 
-    async def _upload_storage_object(self, bucket: str, object_path: str, content: bytes, *, content_type: str) -> None:
+    # Asset kinds whose bytes never change once written. Frames are keyed by
+    # frame_id, video clips by frame_id, cast/prop/location composites by
+    # entity_id — any change produces a new filename. Telling Supabase Storage
+    # + its CDN that these are immutable lets the edge cache them for a year
+    # instead of the 1-hour default, which is a big win for repeat viewers.
+    _IMMUTABLE_ASSET_KINDS = frozenset({
+        "frame_image",
+        "frame_prompt",
+        "video_clip",
+        "video_prompt",
+        "video_export",
+        "cast_asset",
+        "location_asset",
+        "prop_asset",
+        "storyboard_asset",
+    })
+
+    @staticmethod
+    def _cache_control_for_kind(asset_kind: str) -> str:
+        if asset_kind in SupabasePersistence._IMMUTABLE_ASSET_KINDS:
+            return "public, max-age=31536000, immutable"
+        return "3600"
+
+    async def _upload_storage_object(
+        self,
+        bucket: str,
+        object_path: str,
+        content: bytes,
+        *,
+        content_type: str,
+        cache_control: str = "3600",
+    ) -> None:
         encoded = quote(object_path, safe="/")
         await self._request(
             "POST",
@@ -462,11 +505,63 @@ class SupabasePersistence:
                 {
                     "x-upsert": "true",
                     "content-type": content_type or "application/octet-stream",
-                    "cache-control": "3600",
+                    "cache-control": cache_control,
                 }
             ),
             content=content,
         )
+
+    async def create_signed_urls(
+        self,
+        bucket: str,
+        object_paths: list[str],
+        *,
+        expires_in: int | None = None,
+    ) -> dict[str, str]:
+        """Sign N object paths in a single POST.
+
+        Maps to Supabase's bulk-sign endpoint (`POST /storage/v1/object/sign/{bucket}`
+        with `{paths: [...]}`) so a project-open that needs 100 thumbnail URLs
+        collapses from 100 sequential round-trips to 1. Returns a
+        `{object_path: absolute_signed_url}` dict; any per-path errors are
+        omitted rather than raising so the caller can fall back to the
+        single-URL path for the rest.
+        """
+        if not object_paths:
+            return {}
+        response = await self._request(
+            "POST",
+            f"/storage/v1/object/sign/{bucket}",
+            headers=self._headers({"content-type": "application/json"}),
+            json={
+                "expiresIn": expires_in or self.settings.signed_url_ttl_seconds,
+                "paths": object_paths,
+            },
+        )
+        data = response.json()
+        items = data if isinstance(data, list) else (data.get("data") or [])
+        out: dict[str, str] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            path = str(item.get("path") or "")
+            signed = str(
+                item.get("signedURL")
+                or item.get("signedUrl")
+                or item.get("signed_url")
+                or ""
+            )
+            if not path or not signed:
+                continue
+            if signed.startswith("http://") or signed.startswith("https://"):
+                out[path] = signed
+            elif signed.startswith("/storage/"):
+                out[path] = f"{self.settings.url}{signed}"
+            elif signed.startswith("/object/"):
+                out[path] = f"{self.settings.url}/storage/v1{signed}"
+            else:
+                out[path] = f"{self.settings.url}/storage/v1/{signed.lstrip('/')}"
+        return out
 
     async def create_signed_url(self, bucket: str, object_path: str, *, expires_in: int | None = None) -> str:
         encoded = quote(object_path, safe="/")
@@ -531,7 +626,13 @@ class SupabasePersistence:
         object_path = f"{project_dir.name}/{normalized_rel}"
         content_type = mimetypes.guess_type(str(resolved_local))[0] or "application/octet-stream"
 
-        await self._upload_storage_object(bucket, object_path, content, content_type=content_type)
+        await self._upload_storage_object(
+            bucket,
+            object_path,
+            content,
+            content_type=content_type,
+            cache_control=self._cache_control_for_kind(asset_kind),
+        )
 
         asset_payload = {
             "project_id": project_dir.name,
@@ -594,10 +695,44 @@ class SupabasePersistence:
         cache_path.write_bytes(content)
         return cache_path
 
-    async def sync_project_tree(self, project_dir: Path) -> dict[str, int]:
+    # Kinds whose local copy is safe to unlink after a successful Supabase
+    # upload. These are the big, immutable, generation-output files — the
+    # worker produces them, mirrors them to Storage, and never reads them
+    # again locally. Small artifacts (manifest, graph JSON, prompts, logs)
+    # stay on disk because downstream phases + the UI workspace snapshot
+    # still read them synchronously.
+    _UNLINK_AFTER_SYNC_KINDS = frozenset({
+        "frame_image",
+        "video_clip",
+        "video_export",
+        "cast_asset",
+        "location_asset",
+        "prop_asset",
+        "storyboard_asset",
+    })
+
+    async def sync_project_tree(
+        self,
+        project_dir: Path,
+        *,
+        unlink_uploaded: bool = False,
+    ) -> dict[str, int]:
+        """Walk project_dir, push every persistable file to Supabase.
+
+        When `unlink_uploaded=True`, media files whose `asset_kind` is in
+        `_UNLINK_AFTER_SYNC_KINDS` are deleted locally after successful
+        upload. This is the worker's primary volume-control mechanism — a
+        100-frame pipeline run writes ~2 GB of 4K PNGs + MP4s into
+        `project_dir`, which can blow past the container's ephemeral disk
+        quota during a long phase-5 video sweep. Deleting-after-sync keeps
+        the local footprint bounded to "files in-flight right now" rather
+        than "files produced this run".
+        """
         await self.ensure_project(project_dir, include_graph_snapshot=True)
         synced = 0
         skipped = 0
+        unlinked = 0
+        freed_bytes = 0
         for path in sorted(project_dir.rglob("*")):
             if not path.is_file():
                 continue
@@ -609,12 +744,59 @@ class SupabasePersistence:
                 await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
             await self.ensure_asset_synced(project_dir, rel, local_path=path)
             synced += 1
-        return {"synced": synced, "skipped": skipped}
 
-    async def hydrate_project_tree(self, project_id: str, projects_root: Path) -> Path:
+            if unlink_uploaded and guess_asset_kind(rel) in self._UNLINK_AFTER_SYNC_KINDS:
+                try:
+                    size = path.stat().st_size
+                    path.unlink(missing_ok=True)
+                    unlinked += 1
+                    freed_bytes += size
+                except OSError as exc:
+                    log_event(
+                        LOGGER,
+                        logging.DEBUG,
+                        "sync_project_tree_unlink_failed",
+                        rel=rel,
+                        error=str(exc),
+                    )
+        return {
+            "synced": synced,
+            "skipped": skipped,
+            "unlinked": unlinked,
+            "freed_bytes": freed_bytes,
+        }
+
+    # Asset kinds that the web backend reads synchronously and therefore
+    # need to exist on local disk. Everything else stays on Supabase
+    # Storage and loads via signed URLs direct from the browser.
+    _SCAFFOLD_ASSET_KINDS = (
+        "source_file",
+        "creative_output",
+        "graph_artifact",
+        "log_artifact",
+        "project_file",
+    )
+
+    async def hydrate_project_tree(
+        self,
+        project_id: str,
+        projects_root: Path,
+        *,
+        scaffold_only: bool = False,
+    ) -> Path:
+        """Mirror Supabase `screenwire_project_assets` rows into a local dir.
+
+        When `scaffold_only=True`, narrows the DB read (and therefore the
+        download set) to small coordination files only. Bulk media —
+        frame_image, video_clip, cast_asset, etc. — is skipped; the
+        browser loads those via signed URLs direct from the Supabase CDN.
+        This is the default for web-side callers so the Railway volume
+        on `web` stays small enough to detach.
+        """
         project_dir = projects_root / project_id
         project_dir.mkdir(parents=True, exist_ok=True)
-        assets = await self.list_project_assets(project_id)
+        kinds = list(self._SCAFFOLD_ASSET_KINDS) if scaffold_only else None
+        assets = await self.list_project_assets(project_id, asset_kinds=kinds)
         for asset in assets:
             rel = str(asset.get("logical_path") or "").strip()
             bucket = str(asset.get("storage_bucket") or "").strip()

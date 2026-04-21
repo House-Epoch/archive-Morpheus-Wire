@@ -697,7 +697,12 @@ async def run_claimed_job(job: dict) -> None:
         await asyncio.gather(stdout_task, stderr_task)
 
         if proc.returncode == 0:
-            await persistence.sync_project_tree(project_dir)
+            # unlink_uploaded=True keeps the worker's ephemeral disk bounded
+            # — media files (4K frames, MP4 clips) get pushed to Supabase
+            # Storage and then deleted locally, leaving only small JSONs
+            # behind. Prevents the worker from tripping container quotas
+            # during a long phase-5 video sweep.
+            sync_result = await persistence.sync_project_tree(project_dir, unlink_uploaded=True)
             await persistence.upsert_graph_snapshot(project_dir, reason="worker_complete")
             final_payload = progress_state.snapshot_payload(target_phase=target_phase)
             await persistence.update_pipeline_job(
@@ -713,12 +718,31 @@ async def run_claimed_job(job: dict) -> None:
             )
             if usage_handle is not None and tracker is not None:
                 try:
-                    await tracker.complete_job(usage_handle, status="succeeded")
+                    await tracker.complete_job(
+                        usage_handle,
+                        status="succeeded",
+                        metadata={
+                            "local_files_unlinked": int(sync_result.get("unlinked") or 0),
+                            "local_bytes_freed": int(sync_result.get("freed_bytes") or 0),
+                        },
+                    )
                 except Exception:
                     pass
-            log_event(LOGGER, logging.INFO, "worker_job_complete", project_id=project_id, job_key=job_key, return_code=proc.returncode)
+            log_event(
+                LOGGER,
+                logging.INFO,
+                "worker_job_complete",
+                project_id=project_id,
+                job_key=job_key,
+                return_code=proc.returncode,
+                synced=int(sync_result.get("synced") or 0),
+                unlinked=int(sync_result.get("unlinked") or 0),
+                freed_bytes=int(sync_result.get("freed_bytes") or 0),
+            )
         else:
-            await persistence.sync_project_tree(project_dir)
+            # Don't unlink on failure — operator may need the partial output
+            # for diagnosis.
+            await persistence.sync_project_tree(project_dir, unlink_uploaded=False)
             failure_payload = progress_state.snapshot_payload(target_phase=target_phase)
             await persistence.update_pipeline_job(
                 project_id=project_id,

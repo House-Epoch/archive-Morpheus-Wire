@@ -336,6 +336,62 @@ _TREE_IGNORE_SUFFIXES = {
     ".lock",
 }
 
+# Scaffold rehydration: the minimum set of files the web backend needs on
+# disk to render a project's workspace view. Everything else (frame PNGs,
+# video clips, location grids, etc.) loads lazily via signed URLs from the
+# browser or on-demand through mirror_remote_asset_to_cache when a server
+# endpoint truly needs the bytes. This keeps the web service's local
+# footprint under ~500 KB per project regardless of how many frames were
+# generated, which is the enabling condition for retiring the Railway
+# volume on web entirely.
+_SCAFFOLD_TOP_LEVEL_FILES = frozenset({
+    "project_manifest.json",
+    "creative_output.md",
+    "outline_skeleton.md",
+})
+_SCAFFOLD_PREFIXES = (
+    "source_files/",
+    "creative_output/",
+    "logs/workspace/",
+    "logs/pipeline/",
+    "graph/",
+    "dispatch/manifest_queue/",
+)
+# Anything under these prefixes is bulk media — skip on scaffold-only
+# hydrate even though mirror does upload them. The frontend loads each
+# frame/clip via a signed URL direct from Supabase Storage.
+_SCAFFOLD_SKIP_PREFIXES = (
+    "frames/composed/",
+    "video/clips/",
+    "video/export/",
+    "cast/composites/",
+    "locations/grids/",
+    "props/composites/",
+    "storyboard/",
+    "variants/",
+    "reference_pack/",
+    "reports/",
+)
+
+
+def _is_scaffold_rel_path(rel: str) -> bool:
+    """Return True if `rel` is a small, fast-to-download coordination file
+    that the web backend actually reads synchronously."""
+    if not rel:
+        return False
+    if rel in _SCAFFOLD_TOP_LEVEL_FILES:
+        return True
+    for prefix in _SCAFFOLD_SKIP_PREFIXES:
+        if rel.startswith(prefix):
+            return False
+    for prefix in _SCAFFOLD_PREFIXES:
+        if rel.startswith(prefix):
+            return True
+    # Small JSON/MD top-level files (workspace_state.json, etc.) — include.
+    if "/" not in rel and rel.endswith((".json", ".md", ".yaml", ".yml", ".txt")):
+        return True
+    return False
+
 
 def _iter_project_files(local_dir: Path) -> list[tuple[Path, str]]:
     """Yield (absolute_path, relative_posix_path) for every mirrorable file
@@ -501,12 +557,23 @@ async def download_project_tree(
     owner_user_id: str,
     project_id: str,
     local_dir: Path,
+    *,
+    scaffold_only: bool = False,
 ) -> dict[str, Any]:
     """Rebuild local_dir from user-media/{user_id}/{project_id}/_fs/.
 
     Files are written atomically (download to .part then rename) so an
     interrupted rehydrate doesn't leave truncated manifest.json behind.
-    Returns { downloaded, missing, failed, bytes }.
+    Returns { downloaded, missing, failed, bytes, skipped_media }.
+
+    When `scaffold_only=True` (the default on project-open in
+    web_gateway.bridge_select_project), only small coordination files
+    (project_manifest, onboarding_config, graph snapshots, workspace
+    state JSONs) are downloaded. Frame PNGs, video clips, and every
+    other bulk-media asset are skipped — the UI loads those via signed
+    URLs direct from Supabase Storage, so there is no reason to cache
+    them on the web pod. This is what lets the Railway `/data` volume
+    stay empty and eventually get detached.
     """
     if not is_available():
         raise MediaMirrorUnavailable("Supabase Storage is not configured.")
@@ -525,16 +592,22 @@ async def download_project_tree(
     missing = 0
     failed: list[str] = []
     total_bytes = 0
+    skipped_media = 0
 
     import asyncio as _asyncio
     semaphore = _asyncio.Semaphore(8)
 
     async def _download_one(object_key: str) -> None:
-        nonlocal downloaded, missing, total_bytes
+        nonlocal downloaded, missing, total_bytes, skipped_media
         if not object_key.startswith(prefix + "/"):
             return
         rel = object_key[len(prefix) + 1 :]
         if not rel or rel.endswith("/"):
+            return
+        if scaffold_only and not _is_scaffold_rel_path(rel):
+            # Media files load via signed URLs direct from the browser; no
+            # reason to cache them on the web pod.
+            skipped_media += 1
             return
         target = (local_dir / rel).resolve()
         if not str(target).startswith(str(local_dir.resolve())):
@@ -565,6 +638,7 @@ async def download_project_tree(
     return {
         "downloaded": downloaded,
         "missing": missing,
+        "skipped_media": skipped_media,
         "failed": failed,
         "bytes": total_bytes,
         "bucket": USER_MEDIA_BUCKET,
