@@ -4172,13 +4172,20 @@
 .timeline-dialogue-line {
   color: rgba(255, 255, 255, 0.97);
   font-size: var(--timeline-dialogue-font-size, 12px);
-  line-height: 1.16;
+  line-height: 1.2;
   text-shadow:
     0 1px 0 rgba(0, 0, 0, 0.7),
     0 0 18px rgba(0, 0, 0, 0.42);
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
+  /* Dialogue overlay is an opt-in view (user pressed "Display
+     Dialogue"); aggressive line-clamp made long lines unreadable
+     for projects with verbose dialogue like interknotted. Let
+     text wrap naturally across the frame's available vertical
+     space — the overlay's dark gradient + blur keeps the image
+     legible underneath, and getDialogueFontSize autofits the size
+     so a whole line fits. */
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
   overflow: hidden;
 }
 

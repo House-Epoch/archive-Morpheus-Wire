@@ -190,9 +190,17 @@ export function MainStage() {
 
             {/* Dialogue Overlay — renders the frame-specific caption chunk
                 when the line was split across multiple frames, otherwise
-                the full line on its primary frame. */}
+                the full line on its primary frame. Matches via sequence
+                range OR the frame's dialogueIds back-reference so multi
+                DLG frames show every linked line. */}
             {selectedFrame && dialogueBlocks
-              .filter(d => d.startFrame <= selectedFrame.sequence && d.endFrame >= selectedFrame.sequence)
+              .filter(d => {
+                const covers = d.startFrame <= selectedFrame.sequence && d.endFrame >= selectedFrame.sequence;
+                const linked = d.linkedFrameIds?.includes(selectedFrame.id);
+                const frameDialogueIds = new Set<string>(selectedFrame.dialogueIds ?? []);
+                if (selectedFrame.dialogueId) frameDialogueIds.add(selectedFrame.dialogueId);
+                return covers || linked || frameDialogueIds.has(d.id);
+              })
               .map(dialogue => {
                 const chunk =
                   dialogue.frameSegments?.find(seg => seg.frameId === selectedFrame.id)?.text

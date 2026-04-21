@@ -132,7 +132,8 @@ export interface TimelineFrame {
   prompt: string;
   status: 'pending' | 'generating' | 'complete' | 'approved';
   duration: number; // 2-15 seconds
-  dialogueId?: string; // Linked dialogue block
+  dialogueId?: string; // Primary dialogue block (back-compat; first entry of dialogueIds)
+  dialogueIds?: string[]; // Every DialogueBlock linked to this frame — used by the timeline overlay so multi-line frames render all their dialogues, not just the first
   trimStart?: number;
   trimEnd?: number;
   sourceFrameId?: string;

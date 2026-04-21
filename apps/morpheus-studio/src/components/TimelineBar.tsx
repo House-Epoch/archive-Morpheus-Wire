@@ -66,7 +66,12 @@ function getDialogueFontSize(
   const usableHeight = Math.max(frameHeight - 24, 28);
   const estimatedLineCount = Math.max(1, dialogueLineCount);
   const maxFontSize = 34;
-  const minFontSize = 9;
+  // Bumped from 9 → 12: the old floor let the autofit collapse to
+  // near-invisible text on frames with 2+ dialogues or long lines
+  // (interknotted). 12px is still tight but every character stays
+  // readable; the CSS wraps instead of clamping so all the text
+  // renders even when the overlay has to scroll a bit.
+  const minFontSize = 12;
   const averageCharWidthRatio = 0.56;
   const lineHeightRatio = 1.16;
   const stackGap = 6;
@@ -221,13 +226,23 @@ export function TimelineBar() {
   const getFrameTiming = (frame: TimelineFrame): FrameTimingDraft => draftTimings[frame.id] ?? getBaseTiming(frame);
 
   const getDialoguesForFrame = (frame: TimelineFrame): DialogueBlock[] => {
+    // Collect every dialogue id the frame claims. Prefer the new
+    // `dialogueIds` array (server-side every graph-linked DLG, not
+    // just the first) and fall back to the legacy single dialogueId
+    // so older workspace snapshots still render something.
+    const frameDialogueIds = new Set<string>();
+    for (const did of frame.dialogueIds ?? []) {
+      if (did) frameDialogueIds.add(did);
+    }
+    if (frame.dialogueId) frameDialogueIds.add(frame.dialogueId);
+
     return dialogueBlocks.filter((dialogue) => {
       const linkedToFrame = dialogue.linkedFrameIds?.includes(frame.id);
       const coversSequence =
         frame.sequence >= dialogue.startFrame &&
         frame.sequence <= dialogue.endFrame;
-      const matchesPrimaryDialogue = frame.dialogueId && dialogue.id === frame.dialogueId;
-      return linkedToFrame || coversSequence || Boolean(matchesPrimaryDialogue);
+      const matchesFrameDialogue = frameDialogueIds.has(dialogue.id);
+      return linkedToFrame || coversSequence || matchesFrameDialogue;
     });
   };
 

@@ -2139,6 +2139,19 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
 
         frame_override = frame_overrides.get(frame_id) or {}
         dialogue_id = frame_override.get("dialogueId", frame.get("dialogueRef"))
+        # Surface EVERY dialogue linked to this frame, not just the
+        # first. When the graph attaches multiple DLGs to one frame
+        # (two lines spoken over the same shot, beat overlaps), the
+        # old single `dialogueId` dropped all but the first from the
+        # timeline overlay's matchesPrimaryDialogue fallback path,
+        # which is why users saw dialogues "correctly used on the
+        # prompt but not shown in the timeline view" for verbose
+        # projects like interknotted. Frontend will iterate this
+        # list when deciding which DialogueBlocks to render on a
+        # given frame card.
+        dialogue_ids = list(frame.get("dialogueIds") or [])
+        if dialogue_id and dialogue_id not in dialogue_ids:
+            dialogue_ids = [dialogue_id, *dialogue_ids]
         base_duration = _safe_float(video_prompt.get("duration") or frame.get("suggestedDuration"), 5.0)
 
         base = {
@@ -2151,6 +2164,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "status": "complete" if image_rel else "pending",
             "duration": max(2, min(15, base_duration)),
             "dialogueId": dialogue_id,
+            "dialogueIds": dialogue_ids,
             "trimStart": max(0.0, _safe_float(frame_override.get("trimStart"), 0.0)),
             "trimEnd": max(0.0, _safe_float(frame_override.get("trimEnd"), 0.0)),
             "sourceFrameId": frame_id,
