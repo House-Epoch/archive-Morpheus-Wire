@@ -1250,15 +1250,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# OBJ-018: Idempotency-Key middleware. Clients attach an
-# `Idempotency-Key` header (UUIDv4) to mutating requests; the middleware
-# caches the first response for 24h (Supabase `idempotency_cache` table)
-# so a retry after a timeout gets the cached response instead of
-# re-running the handler. See idempotency.py + AGENT_READ_HERE_FIRST/
-# CONCURRENCY_ROADMAP.md for details.
+# OBJ-018: Idempotency-Key middleware. TEMPORARILY DISABLED — the
+# BaseHTTPMiddleware wrapper in Starlette has known interactions with
+# streaming / FileResponse / RedirectResponse bodies that appear to
+# break media rendering and the projects-list fetch in prod even though
+# eligible-route filtering says GETs should pass through untouched.
+# The disabled import line keeps the module loadable; re-enable after
+# rewriting as a pure ASGI `@app.middleware("http")` decorator.
 try:
-    from idempotency import IdempotencyMiddleware, prune_expired_idempotency_cache
-    app.add_middleware(IdempotencyMiddleware)
+    from idempotency import prune_expired_idempotency_cache
 except Exception as _idempotency_exc:  # pragma: no cover - defensive import guard
     logging.getLogger("gateway").warning(
         "idempotency_middleware_import_failed: %s", _idempotency_exc,
