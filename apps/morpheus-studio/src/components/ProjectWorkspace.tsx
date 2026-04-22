@@ -57,8 +57,16 @@ export function ProjectWorkspace() {
     // DatabaseConnectionLimit cascades on the sidecar) would leave the
     // PageLoader spinning forever — exactly the "projects never get past
     // opening screen" symptom we saw in prod.
-    const ATTEMPT_TIMEOUT_MS = 25_000;
-    const maxAttempts = isInitialLoadForProject ? 6 : 1;
+    //
+    // 75s ceiling: the sidecar's first workspace GET for a project runs
+    // hydrate_project_tree which pulls every non-scaffold asset from
+    // Supabase Storage (graph JSONs, shot packets, composites, etc.).
+    // On a mid-pipeline project with dozens of assets this legitimately
+    // takes 30-45s on a cold Railway replica. The earlier 25s cap was
+    // firing before the real response, so every retry timed out and the
+    // project would never finish opening.
+    const ATTEMPT_TIMEOUT_MS = 75_000;
+    const maxAttempts = isInitialLoadForProject ? 4 : 1;
     const controller = new AbortController();
     if (isInitialLoadForProject) {
       loadAbortRef.current?.abort();
