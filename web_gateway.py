@@ -29,7 +29,7 @@ from supabase_persistence import (
     get_supabase_persistence,
     install_pipeline_event_sink,
 )
-from workspace_api import phase_completion_state
+from workspace_api import phase_completion_state, pipeline_runtime_progress
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -508,10 +508,24 @@ def expected_reference_entity_count(manifest: dict[str, Any], graph: dict[str, A
 
 
 def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any], workspace_state: dict[str, Any]) -> dict[str, Any]:
+    """Status string + 0-100 progress for a project row.
+
+    CONCURRENCY_ROADMAP F1 — single source of truth for the progress
+    number. This function now delegates the 0-100 computation to
+    `workspace_api.pipeline_runtime_progress`, which is the same
+    function the sidecar uses when building the workspace snapshot.
+    Previously the gateway used uniform phase counting
+    (`completed/7 * 100`) pegged to hardcoded per-stage floors (45 for
+    reference_review, 58 for generating_frames, etc.), which meant the
+    home-screen card and the in-project navbar routinely disagreed by
+    10-25% for the same project. Using the weighted PHASE_WEIGHTS
+    math for both surfaces keeps them in sync.
+
+    The status STRING logic is unchanged — it's based on approval
+    gates + artifact presence (correct semantic for "what stage is
+    this in") and doesn't depend on the progress number at all.
+    """
     phases = manifest.get("phases") or {}
-    total = 7
-    completion = phase_completion_state(project_dir, manifest)
-    completed = sum(1 for idx in range(total) if completion.get(idx))
 
     approvals = workspace_state.get("approvals") or {}
     creative_output = project_dir / "creative_output" / "creative_output.md"
@@ -526,7 +540,22 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     reference_expected = expected_reference_entity_count(manifest, graph)
     reference_ready = count_completed_reference_assets(manifest, graph)
     has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
-    progress = round((completed / total) * 100) if total else 0
+
+    # Weighted progress from the canonical pipeline_runtime_progress
+    # function. target_phase=6 (the final phase) so we get the full
+    # 0-100 range; subProgress + activePhase are discarded here since
+    # callers of this function only use status + progress.
+    try:
+        runtime = pipeline_runtime_progress(project_dir, manifest, target_phase=6)
+        progress = int(runtime.get("progress") or 0)
+    except Exception:
+        # Defensive fallback: if anything blows up inside the runtime
+        # computation (e.g. a malformed manifest on a brand-new
+        # project), fall back to a conservative uniform estimate. The
+        # status string below still resolves correctly.
+        completion = phase_completion_state(project_dir, manifest)
+        completed = sum(1 for idx in range(7) if completion.get(idx))
+        progress = round((completed / 7) * 100)
 
     # An onboarding config with `conceptSubmittedAt` means the user reached the
     # end of the OnboardingWizard and clicked Create Project. We need an
@@ -540,23 +569,28 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
 
+    # Status string is determined purely by approval + artifact state —
+    # NOT by the progress number. The old `max(floor, progress)` pins
+    # have been dropped; with weighted progress the number is honest
+    # on its own, and clamping it up to a floor would re-introduce the
+    # drift vs the sidecar workspace snapshot.
     if has_clips:
-        return {"status": "complete", "progress": max(92, progress)}
+        return {"status": "complete", "progress": progress}
     if approvals.get("timelineApprovedAt"):
-        return {"status": "generating_video", "progress": max(82, progress)}
+        return {"status": "generating_video", "progress": progress}
     if has_composed_frames:
-        return {"status": "timeline_review", "progress": max(70, progress)}
+        return {"status": "timeline_review", "progress": progress}
     if approvals.get("referencesApprovedAt"):
-        return {"status": "generating_frames", "progress": max(58, progress)}
+        return {"status": "generating_frames", "progress": progress}
     if has_reference_assets:
-        return {"status": "reference_review", "progress": max(45, progress)}
+        return {"status": "reference_review", "progress": progress}
     if approvals.get("skeletonApprovedAt"):
-        return {"status": "generating_assets", "progress": max(28, progress)}
+        return {"status": "generating_assets", "progress": progress}
     if has_skeleton:
-        return {"status": "skeleton_review", "progress": max(24, progress)}
+        return {"status": "skeleton_review", "progress": progress}
     if has_submitted_concept or phase_1_started:
-        return {"status": "generating_assets", "progress": max(28, progress)}
-    return {"status": "onboarding", "progress": max(0, progress)}
+        return {"status": "generating_assets", "progress": progress}
+    return {"status": "onboarding", "progress": progress}
 
 
 def project_cover_url(project_id: str, cover_path: Path) -> str | None:
