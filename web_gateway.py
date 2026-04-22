@@ -324,6 +324,15 @@ async def supabase_admin_has_user(email: str) -> bool:
     That second case is the one that makes forgot-password silently
     succeed without sending email — the fix is to route those users to
     the sign-up flow instead.
+
+    Implementation note: GoTrue's `/admin/users?email=X` query param is
+    currently ignored on this Supabase version (confirmed empirically —
+    the call returned the first user in the table regardless of the
+    email value). The `?filter=email.eq.X` PostgREST-style syntax
+    returns zero rows even for existing users. The only reliable path
+    today is "list users + filter client-side". `per_page=1000` covers
+    the small-beta user count; scale this to a paginated loop if the
+    table ever grows past 1k rows.
     """
     if not auth_enabled():
         return False
@@ -339,7 +348,7 @@ async def supabase_admin_has_user(email: str) -> bool:
             response = await client.get(
                 f"{SUPABASE_URL}/auth/v1/admin/users",
                 headers=headers,
-                params={"email": normalized, "page": "1", "per_page": "1"},
+                params={"page": "1", "per_page": "1000"},
             )
     except httpx.HTTPError as exc:
         gateway_log(logging.WARNING, "supabase_admin_user_lookup_transport", email=normalized, error=str(exc))
