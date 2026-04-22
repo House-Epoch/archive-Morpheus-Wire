@@ -1507,8 +1507,20 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
     artifacts aren't present on this replica (e.g. cold start, different
     Railway instance, pre-volume migration)."""
     summary = row.get("manifest_summary") or {}
+    project_id = str(row.get("id") or "")
+    # user_projects.cover_image_url is null for historical projects
+    # (the column was added later and never back-filled). Prefer that
+    # when populated; otherwise hand out the bridge cover URL so the
+    # home-screen card still gets a real cover — the /bridge/cover
+    # endpoint falls through to a Supabase-signed CDN URL when the
+    # file isn't on local disk (post-volume-detach default). Without
+    # this fallback, every card renders the PROJECT_COVERS mock
+    # placeholders on cold replicas.
+    cover_image_url = row.get("cover_image_url")
+    if not cover_image_url and project_id:
+        cover_image_url = f"/bridge/projects/{project_id}/cover?v=remote"
     return {
-        "id": row.get("id"),
+        "id": project_id or row.get("id"),
         "name": row.get("name") or row.get("id"),
         "description": row.get("description") or "",
         "status": row.get("status") or "onboarding",
@@ -1518,7 +1530,7 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
         "projectDir": None,
-        "coverImageUrl": row.get("cover_image_url"),
+        "coverImageUrl": cover_image_url,
         "coverSummary": (summary or {}).get("coverSummary"),
     }
 
