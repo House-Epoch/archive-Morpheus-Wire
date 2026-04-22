@@ -1917,7 +1917,6 @@ def _supabase_job_to_worker_payload(
         and int(sub_progress.get("expected") or 0) > int(sub_progress.get("done") or 0)
     ):
         try:
-            from datetime import datetime, timezone
             started = datetime.fromisoformat(phase_started_at_raw.replace("Z", "+00:00"))
             elapsed_s = (datetime.now(timezone.utc) - started).total_seconds()
             if elapsed_s >= 1.0:
