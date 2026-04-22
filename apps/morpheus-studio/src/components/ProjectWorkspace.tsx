@@ -51,7 +51,14 @@ export function ProjectWorkspace() {
     // the endpoint transiently returns an incomplete payload. Retrying
     // every 2-4 s for ~1 minute almost always resolves it without
     // surfacing an error to the user.
-    const maxAttempts = isInitialLoadForProject ? 18 : 1;
+    //
+    // Each attempt is bounded by ATTEMPT_TIMEOUT_MS. Without it, a
+    // backend that accepts the request but never responds (Supabase
+    // DatabaseConnectionLimit cascades on the sidecar) would leave the
+    // PageLoader spinning forever — exactly the "projects never get past
+    // opening screen" symptom we saw in prod.
+    const ATTEMPT_TIMEOUT_MS = 25_000;
+    const maxAttempts = isInitialLoadForProject ? 6 : 1;
     const controller = new AbortController();
     if (isInitialLoadForProject) {
       loadAbortRef.current?.abort();
@@ -66,10 +73,21 @@ export function ProjectWorkspace() {
       if (isInitialLoadForProject) {
         setLoadAttempt(attempt + 1);
       }
+      const attemptDeadline = new Promise<never>((_, reject) => {
+        const timer = window.setTimeout(() => {
+          reject(new Error(`Workspace fetch timed out after ${ATTEMPT_TIMEOUT_MS / 1000}s`));
+        }, ATTEMPT_TIMEOUT_MS);
+        controller.signal.addEventListener('abort', () => {
+          window.clearTimeout(timer);
+        }, { once: true });
+      });
       try {
-        const [snapshot, workerState] = await Promise.all([
-          API.workspace.get(projectId),
-          API.workers.getStatus(projectId).catch(() => []),
+        const [snapshot, workerState] = await Promise.race([
+          Promise.all([
+            API.workspace.get(projectId),
+            API.workers.getStatus(projectId).catch(() => []),
+          ]),
+          attemptDeadline,
         ]);
         if (controller.signal.aborted) {
           return;
@@ -89,6 +107,7 @@ export function ProjectWorkspace() {
             || message.includes('502')
             || message.includes('503')
             || message.includes('504')
+            || message.includes('timed out')
             || message.includes('timeout')
             || message.includes('Failed to fetch'));
         if (!isRetryable) {

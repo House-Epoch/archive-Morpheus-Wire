@@ -131,6 +131,13 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "frame_image"
     if rel.startswith("frames/prompts/"):
         return "frame_prompt"
+    # Per-frame generation metadata — shot packets + reference pack
+    # manifests. Classified as frame_prompt so the scaffold-only
+    # hydrate on the web pod doesn't pull 100+ of these per project.
+    # Only the pipeline subprocess (run on the worker, full-tree
+    # hydrated) needs them locally.
+    if rel.startswith("frames/shot_packets/") or rel.startswith("frames/ref_packs/"):
+        return "frame_prompt"
     if rel.startswith("video/clips/"):
         return "video_clip"
     if rel.startswith("video/prompts/"):
