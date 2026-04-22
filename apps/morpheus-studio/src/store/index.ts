@@ -507,8 +507,16 @@ export const useMorpheusStore = create<MorpheusState>()(
     }),
     {
       name: 'morpheus-storage',
-      version: 2,
-      migrate: (persistedState: unknown) => {
+      // v3 (2026-04-22): volume detach + scaffold-only hydrate + signed
+      // URL rewrites changed every imageUrl / videoUrl / thumbnailUrl
+      // shape in the workspace snapshot. Cached entities / frames from
+      // v2 carry old /api/projects/:id/file/... URLs that no longer
+      // resolve cleanly on the new backend. Force a one-time purge of
+      // the workspace collections so refreshWorkspace re-fetches with
+      // fresh CDN-signed URLs. projects + currentProject are preserved
+      // so the user still lands on their last project.
+      version: 3,
+      migrate: (persistedState: unknown, fromVersion: number) => {
         const state =
           persistedState && typeof persistedState === 'object'
             ? { ...(persistedState as PersistedMorpheusState) }
@@ -525,6 +533,25 @@ export const useMorpheusStore = create<MorpheusState>()(
           state.currentProject && !isLegacyMockProjectId(state.currentProject.id)
             ? state.currentProject
             : null;
+
+        // v2 -> v3: wipe the cached workspace data. It had stale URLs
+        // that predated the scaffold-only hydrate + Supabase signed-URL
+        // rewrites.
+        if (fromVersion < 3) {
+          return {
+            ...state,
+            projects,
+            currentProject,
+            entities: [],
+            storyboardFrames: [],
+            timelineFrames: [],
+            dialogueBlocks: [],
+            videoExports: [],
+            reports: {} as PersistedMorpheusState['reports'],
+            skeletonPlan: undefined,
+            scriptText: '',
+          };
+        }
 
         return {
           ...state,

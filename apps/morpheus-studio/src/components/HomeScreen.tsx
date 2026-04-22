@@ -248,18 +248,30 @@ export function HomeScreen() {
       setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to open a project.');
       return;
     }
+    // Navigate to ProjectWorkspace immediately so the user sees the
+    // standard PageLoader instead of sitting on a small card spinner
+    // for 20-60s while the runtime sidecar cold-spawns. PageLoader's
+    // own retry loop polls /api/projects/:id/workspace until the
+    // backend is ready. The handleProjectClick async work below
+    // (desktopService.selectProject) is advisory — it kicks the
+    // backend to spawn, but the workspace fetch is what the user's
+    // waiting on anyway.
     setOpeningProjectId(project.id);
+    rememberProject(project.id);
+    selectProject(project);
     try {
       const selected = await desktopService.selectProject(project.id);
       if (!selected) {
         setActionError('Project backend failed to start. Check the local backend logs and try again.');
+        // Undo the eager navigation so the user can try again from the
+        // directory instead of being stuck on a permanent loader.
+        selectProject(null);
         return;
       }
-      rememberProject(project.id);
-      selectProject(project);
     } catch (error) {
       console.error('Failed to select desktop project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to open project.');
+      selectProject(null);
     } finally {
       setOpeningProjectId(null);
     }

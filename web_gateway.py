@@ -1477,6 +1477,29 @@ async def bridge_list_projects(
     total = len(all_rows)
     page_rows = all_rows[offset : offset + limit]
 
+    # Trigger scaffold-only hydrate for every project in the page so
+    # project_dir + the manifest it reads from both exist when we build
+    # summaries. Without this, cold replicas fall through to
+    # _summary_from_row whose status comes straight from the stale
+    # user_projects.status column — which was never back-filled when
+    # pipeline phases completed, so every old project renders as
+    # "onboarding" forever. The hydrate is debounced per project
+    # (_HYDRATE_TTL_SECONDS) so repeated list calls don't spam.
+    hydrate_targets = [
+        (str(row.get("id") or ""), user_project_dir(owner_user_id, str(row.get("id") or "")))
+        for row in page_rows
+        if row.get("id")
+    ]
+    if hydrate_targets:
+        import asyncio as _asyncio
+        await _asyncio.gather(
+            *(
+                _hydrate_project_assets_for_replica(project_id, owner_user_id, project_dir, force=False)
+                for project_id, project_dir in hydrate_targets
+            ),
+            return_exceptions=True,
+        )
+
     summaries: list[dict[str, Any]] = []
     for row in page_rows:
         project_id = str(row.get("id") or "")
