@@ -12,6 +12,7 @@ After major code changes or architectural decisions, refresh the mandatory repo 
 3. **PROJECT_STATUS/** — at repo root (`PROJECT_STATUS/ACTIVE_OBJECTS.md`) for current work items
 4. **OBSERVABILITY.md** — where to read live error logs, Team Console usage tables, Railway stdout, and `/data` volume JSONL (read before debugging a production incident)
 5. **MEDIA_DELIVERY.md** — how images/videos are served, Supabase Storage CDN + transform knobs, performance technique catalog, and the path to retiring the Railway volume (read before touching asset-serving code or the volume mount)
+6. **CONCURRENCY_ROADMAP.md** — multi-user / concurrent-request hardening plan. Audit of current posture vs industry standard, eight tracked initiatives `OBJ-014`..`OBJ-021` (gunicorn workers, submit-disable sweep, BroadcastChannel, TanStack Query, Idempotency-Key, writer lease, retire polling, circuit breakers). Read before working on anything in the concurrency / UX-smoothness bucket.
 
 ## Active Pipeline (high level)
 

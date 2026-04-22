@@ -3,7 +3,7 @@
 > Open work items being tracked. When an item is completed, it is
 > recorded with a commit reference and removed from this list.
 
-Last refreshed: 2026-04-20.
+Last refreshed: 2026-04-21.
 
 ---
 
@@ -56,6 +56,160 @@ Last refreshed: 2026-04-20.
   3. Suspects to rule out: phase 4 frame-budget retry, phase 2c validator
      re-entry on staging_anchor mismatch, asset hydration causing a
      workspace re-snapshot that re-fires `_ensure_pipeline_catchup`.
+
+## OBJ-014: Gunicorn + multi-worker uvicorn on Railway
+- **Status:** OPEN — not started
+- **Priority:** High
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** `web_gateway.py:2474` runs single-process uvicorn. One slow
+  request blocks every concurrent user on the event loop. Railway's
+  1-CPU instance can host 2 workers cheaply.
+- **Work:**
+  1. Switch start command to `gunicorn web_gateway:app -k uvicorn.workers.UvicornWorker -w 2 --timeout 120 --graceful-timeout 30`.
+  2. Make `RuntimeManager.backends` process-aware — simplest first step
+     is sticky routing by consistent hash on `project_id`.
+  3. Ensure `/healthz` exists for Railway rolling deploys.
+- **Acceptance:** Two `POST /runtime/.../frame_regen` on different
+  projects do not serialize; deploy log shows 2 workers booted; a given
+  project sticks to one worker across requests.
+- **Effort:** ~1 day.
+
+## OBJ-015: Disable-submit-during-pending sweep
+- **Status:** OPEN — not started
+- **Priority:** High (cheapest win)
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** `isSending` / `isSubmitting` state is set in handlers but
+  the corresponding button has no `disabled` binding. User can
+  double-click Send, Create Project, Approve Gate, Regenerate Frame.
+- **Work:** Audit and wire `disabled={busy || isPending}` on every
+  mutation button in `AgentChat.tsx`, `DetailPanel.tsx`, `Navigation.tsx`,
+  `OnboardingWizard.tsx`, `HomeScreen.tsx`, `AccessPortal.tsx`.
+- **Acceptance:** Double-click within 50ms fires exactly one network
+  request.
+- **Effort:** ~2 hrs.
+
+## OBJ-016: BroadcastChannel for cross-tab sync
+- **Status:** OPEN — not started
+- **Priority:** High
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** Tab-switch auth reload root cause was fixed in commit
+  `a9e55eb`, but two tabs are still independent islands — duplicate WS,
+  duplicate polling, sign-out in one tab doesn't propagate.
+- **Work:**
+  1. New `apps/morpheus-studio/src/lib/tabSync.ts` with
+     `getTabChannel()` returning a singleton `BroadcastChannel`.
+  2. Events: `auth:signed_out`, `project:selected`, `workspace:updated`.
+  3. `resetAccessFlow()` posts `auth:signed_out`; App.tsx listener
+     clears session + routes to lookup.
+  4. WS `workspace_update` handler posts `workspace:updated` so other
+     tabs hydrate without an independent poll.
+- **Acceptance:** Sign out in tab A → tab B routes to lookup within 2s
+  without reload. Two tabs of same project converge to one backend
+  poll cycle.
+- **Effort:** ~4 hrs.
+
+## OBJ-017: TanStack Query migration
+- **Status:** OPEN — not started
+- **Priority:** Critical (biggest single lever)
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** Raw `fetchApi()` + `useEffect` dance hand-rolls dedup,
+  SWR, retry, focus refetch, optimistic mutations — all badly.
+  TanStack Query collapses six other items on this list.
+- **Work:**
+  1. Add `@tanstack/react-query` + devtools; wrap `<App />` in
+     `QueryClientProvider` with `staleTime: 30s`,
+     `refetchOnWindowFocus: true`, `retry: 2 exponential`.
+  2. Port workspace + workers fetch in `ProjectWorkspace.tsx` to
+     `useQuery`. Delete the retry-with-backoff state machine.
+  3. Port `HomeScreen.tsx` project list.
+  4. Port `AgentChat.tsx` send → `useMutation` with `onMutate` optimism
+     + `onError` rollback.
+  5. Port `DetailPanel.tsx` entity updates.
+  6. Delete the 2s/15s `setInterval` polling; WS events call
+     `queryClient.invalidateQueries`.
+- **Acceptance:** Network tab shows one fetch per query key regardless
+  of subscribers. Tab-switch return shows cached data + background
+  revalidate with no loader.
+- **Effort:** ~2 days.
+
+## OBJ-018: Idempotency-Key middleware on /runtime/* mutations
+- **Status:** OPEN — not started
+- **Priority:** High
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** Retry-on-timeout currently spawns duplicate frames /
+  messages / Replicate spend. Only the jobs table has a composite
+  dedup; sidecar-scoped mutations are unprotected.
+- **Work:**
+  1. FastAPI middleware in `web_gateway.py` intercepting mutating
+     routes; reads `Idempotency-Key` header, hashes
+     `(user_id, route, key)`, caches response 24h.
+  2. Client UUIDv4 per mutation in
+     `apps/morpheus-studio/src/services/api.ts`; re-used on retry.
+  3. Storage: Redis (Railway add-on) or interim Supabase table
+     `idempotency_cache(key, response_json, expires_at)`.
+- **Acceptance:** Replayed mutation returns byte-identical response
+  without side effects; 10× concurrent identical POST creates one
+  resource.
+- **Effort:** ~1 day.
+
+## OBJ-019: Session-bound sidecar write lock
+- **Status:** OPEN — not started
+- **Priority:** Medium (Critical if we enable multi-editor)
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** Two sessions on the same project share one sidecar with
+  no concurrency control. Concurrent graph mutations can corrupt
+  `workspace_state.json` (non-atomic writes).
+- **Work:**
+  1. `writer_lease` owned by first session; 60s TTL, auto-renew on
+     mutation.
+  2. Non-holders get `X-Writer-Lease` header + 423 Locked on mutations.
+  3. Frontend shows "Read-only — {owner} is editing" banner and
+     disables mutation affordances.
+  4. `POST /runtime/{project}/lease/claim` forces transfer (audited).
+  5. Option A: lease in sidecar memory. Option B: lease in Supabase
+     `project_write_lease` table (survives restarts).
+- **Acceptance:** Two users, same project → second sees banner. First
+  releases → banner clears within lease TTL.
+- **Effort:** ~1-1.5 days.
+
+## OBJ-020: WS-primary + focus-refetch, retire polling
+- **Status:** OPEN — blocked on OBJ-017
+- **Priority:** Medium
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** WS `workspace_update` plus 2s/15s `setInterval` polling
+  both hit the sidecar. Wasted bandwidth; polling can overwrite a fresh
+  WS update with a stale snapshot.
+- **Work:**
+  1. Delete `setInterval` in `ProjectWorkspace.tsx:194`.
+  2. WS events call `queryClient.invalidateQueries`; TanStack handles
+     focus + reconnect refetch.
+  3. Fallback: re-enable 10s polling if WS is disconnected > 15s;
+     auto-stop on reconnect.
+  4. Server adds content hash to `workspace_update` payload so clients
+     skip the refetch if unchanged.
+- **Acceptance:** Backend logs show <1 poll-driven `GET /workspace`
+  per minute per project at steady state.
+- **Effort:** ~4 hrs (after OBJ-017).
+
+## OBJ-021: Circuit breakers + per-job worker timeout
+- **Status:** OPEN — not started
+- **Priority:** Medium
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** When xAI/Replicate is degraded, tenacity retries
+  amplify the outage. No per-job deadline means a wedged subprocess
+  blocks a worker forever.
+- **Work:**
+  1. `aiobreaker` around xAI, Replicate, Supabase REST bulk list calls.
+     10 failures / 60s → open 30s → half-open 1 probe.
+  2. `asyncio.wait_for(..., timeout=1800)` on worker subprocess in
+     `workers/supabase_pipeline_worker.py`; on timeout, set
+     `cancel_requested=true`, SIGTERM, mark job `error` with reason
+     `"worker_timeout"`.
+  3. Emit `breaker_opened` / `breaker_closed` events to
+     `pipeline_events` for OBSERVABILITY.md traceability.
+- **Acceptance:** Forced xAI outage doesn't drive worker CPU to 100%;
+  wedged job killed at 30 min instead of stuck forever.
+- **Effort:** ~1 day.
 
 ## OBJ-013: User-uploaded refs into the cast bible
 - **Status:** OPEN — not yet investigated
