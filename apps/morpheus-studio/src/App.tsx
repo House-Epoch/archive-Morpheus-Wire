@@ -624,6 +624,42 @@ function App() {
       clearAuthFailures(normalized);
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
+      const lowerMessage = raw.toLowerCase();
+      const looksLikeCredentialMismatch =
+        lowerMessage.includes('invalid login credentials')
+        || lowerMessage.includes('invalid credentials')
+        || lowerMessage.includes('bad request');
+
+      // If Supabase rejects credentials AND we know this email is
+      // whitelisted but has no auth.users row yet, route them to
+      // sign-up instead of burning lockout attempts. This is the same
+      // case handleForgotPassword already handles — a whitelisted user
+      // who has never completed signup can't sign in (no row to match
+      // the password against) and can't reset (no row to recover).
+      // The only viable action is to create the account.
+      if (looksLikeCredentialMismatch) {
+        try {
+          const fresh = await lookupWhitelistAccess(normalized);
+          setLookup(fresh);
+          if (fresh.hasGrant && !fresh.hasAccount) {
+            setAccessMode('credentials');
+            setStatusMessage(
+              'No account exists for this email yet. Create a password below to activate your approved access.',
+            );
+            reportAuthTelemetry({
+              event: 'signin_redirected_to_signup',
+              email: normalized,
+              context: { reason: 'no_auth_user_row' },
+            });
+            clearAuthFailures(normalized);
+            return;
+          }
+        } catch {
+          // Lookup failure is non-fatal — fall through to the normal
+          // credential-failure path below so lockout logic still runs.
+        }
+      }
+
       const updatedProtection = registerAuthFailure(normalized);
       setStatusMessage(updatedProtection.message || 'Unable to sign in with those credentials.');
       reportAuthTelemetry({
