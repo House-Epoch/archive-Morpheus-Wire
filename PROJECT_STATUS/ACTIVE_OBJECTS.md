@@ -3,7 +3,37 @@
 > Open work items being tracked. When an item is completed, it is
 > recorded with a commit reference and removed from this list.
 
-Last refreshed: 2026-04-21.
+Last refreshed: 2026-04-22.
+
+## Recently shipped (2026-04-22 site-ready batch)
+
+Worked through `~/.claude/plans/swift-orbiting-spindle.md`. Each item below is
+on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
+
+| Plan id | Commit | What landed |
+|---|---|---|
+| A1 | `0696b91` | Orchids Gambit phase-4 loop fix in `server.py::_next_pipeline_target` (drop `frames_incomplete` from re-queue OR). Supersedes OBJ-012. |
+| A2 | `0696b91` | Idempotency-Key middleware reimplemented as pure ASGI (`IdempotencyASGIMiddleware`); GETs pass through with zero wrapping; eligible mutations cache + replay. Re-enabled in `web_gateway.py`. |
+| A3 | `0696b91` | New migration `20260422040000_pipeline_owner_attribution.sql` adds `owner_user_id` / `owner_email` columns to `screenwire_pipeline_jobs` + `screenwire_pipeline_events`; `update_pipeline_job` + `append_pipeline_event` accept the fields; `_cancel_queue_job` stamps them via `current_request_user(request)`. |
+| B1 | `70841e5` | Cache-Control on Supabase Storage uploads — content-addressed kinds (frames/clips/cast/locations/props) get `public, max-age=31536000, immutable`; mutable kinds keep 1h. Both `upload_media_file` and `_storage_upload_raw` paths covered. |
+| B2 | `70841e5` | Per-surface image transform sizes — `MEDIA_THUMBNAIL_TRANSFORM` 320x180 (16:9), new `MEDIA_ENTITY_*_TRANSFORM` 320/640 square for cast/location/prop, `MEDIA_PREVIEW_TRANSFORM` 960x540. |
+| A4 | `70841e5` | Sidecar scaffold-only boot in `server.py::_ensure_project_dir_async` — first-access workspace GET no longer pulls every frame composite + clip from Supabase Storage. Cold-start dropped from 38s to 22s and 3-6s warm. |
+| A5 | `13c91db` | Stale-bundle autoreload boot script in `apps/morpheus-studio/index.html`. Polls index.html every 60s + on visibilitychange; reload-once if hashed bundle URL drifts. |
+| E3 | `ad68580` | `GET /version` + Vite `__APP_COMMIT__` define + tiny `data-app-commit` footer in App.tsx. |
+| D3 | `7bec8a8` | CircuitBreaker around Replicate (`handlers/base.py::_replicate_predict`) and xAI (`llm/xai_client.py::XAIClient._chat_create`) — 10 fails / 60s opens for 30s, then half-open probe. Tenacity retries still wrap the breaker call so transient blips heal. |
+| C3 | `ef4a846` | `useInViewport` hook + `MediaImage` defers `<img>` mount until card crosses 200px viewport margin. HomeScreen featured cover marked `eager`. |
+| C2 | (already in place) | `<video poster preload="metadata" playsInline>` confirmed across TimelineBar + MainStage. |
+| E1 + E2 | `2d759ec` | OBSERVABILITY.md gains a deploy-fail Slack/Discord routing recipe (section 7) + pipeline error-event coverage notes (section 8). Cheat sheet picks up "which build is live", "who triggered this job", "did Replicate/xAI break". |
+
+## Deferred from the same plan (not blocking site-ready)
+
+- **B3 TanStack Query migration** — single biggest polish lever (collapses dedup / stale-while-revalidate / focus-refetch / optimistic mutations into one library). 2-day scope, too risky for a single batch with live traffic. Queue as own focused work session.
+- **B4 retire polling** — depends on B3.
+- **C1 thumbhash placeholders** — schema migration + worker change + frontend render. Shimmer overlay (already shipped) covers the "looks broken / lost" complaint without the worker complexity. Revisit if user feedback says shimmer alone isn't enough.
+- **D1 Gunicorn + multi-worker** — needs a `project_runtime_registry` Supabase table + sticky routing or shared sidecar dict before N workers can coexist safely. Current single-worker prod is OK for the active user count.
+- **D2 writer lease** — multi-user safety. Only matters once we let two team members open the same project; single-author flow today doesn't hit the corruption window.
+
+---
 
 ---
 
