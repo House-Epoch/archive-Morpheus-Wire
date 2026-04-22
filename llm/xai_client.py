@@ -325,6 +325,32 @@ class XAIClient(_BaseXAIClient):
         super().__init__(api_key=api_key)
         self.client = AsyncOpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
 
+    async def _chat_create(self, **request: Any) -> Any:
+        """Single chokepoint for all chat-completion calls.
+
+        Wraps the underlying client.chat.completions.create with the
+        process-wide `xai.chat` circuit breaker (CONCURRENCY_ROADMAP D3).
+        Centralising the call here means every public method
+        (generate_text / generate_json / generate_json_with_image /
+        the multi-agent fan-out) gets the breaker for free without
+        threading it through every callsite. CircuitBreakerOpenError
+        propagates so callers can distinguish "xAI rejected this call"
+        from "xAI is in cooldown, fail fast and retry later".
+        """
+        try:
+            from circuit_breaker import get_breaker
+            breaker = get_breaker(
+                "xai.chat",
+                failure_threshold=10,
+                window_seconds=60.0,
+                open_seconds=30.0,
+            )
+        except Exception:
+            return await self.client.chat.completions.create(**request)
+        return await breaker.guard(
+            lambda: self.client.chat.completions.create(**request)
+        )
+
     async def generate_text(
         self,
         *,
@@ -359,7 +385,7 @@ class XAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = await self.client.chat.completions.create(**request)
+        response = await self._chat_create(**request)
         _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _extract_chat_text(response)
 
@@ -400,7 +426,7 @@ class XAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = await self.client.chat.completions.create(**request)
+        response = await self._chat_create(**request)
         _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 

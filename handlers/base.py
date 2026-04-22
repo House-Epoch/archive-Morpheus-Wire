@@ -46,6 +46,28 @@ from telemetry import build_request_headers
 from .models import MODEL_ROUTES, ModelRoute
 from .reference_pack import build_xai_rescue_sheet
 
+# CONCURRENCY_ROADMAP D3 — circuit breaker around Replicate.
+# When Replicate is having a sustained bad day, tenacity's retry path
+# alone amplifies the outage (every worker loops 3x with exp backoff,
+# all in lockstep). The breaker fails the call fast for `open_seconds`
+# after `failure_threshold` failures inside `window_seconds`, then
+# probes once via half_open. The retry decorator still wraps the
+# breaker call so transient blips inside a closed window heal.
+try:
+    from circuit_breaker import (
+        CircuitBreakerOpenError,
+        get_breaker,
+    )
+    _REPLICATE_BREAKER = get_breaker(
+        "replicate.predictions",
+        failure_threshold=10,
+        window_seconds=60.0,
+        open_seconds=30.0,
+    )
+except Exception:  # pragma: no cover - defensive in case circuit_breaker import fails
+    _REPLICATE_BREAKER = None
+    CircuitBreakerOpenError = RuntimeError  # type: ignore[assignment]
+
 # Team Console cost tracking. Optional — None in local dev without Supabase.
 try:  # pragma: no cover - exercised via integration
     from usage_tracking import (
@@ -477,6 +499,13 @@ class BaseHandler(ABC):
 
         Uses ``Prefer: wait`` for synchronous responses. Retries on
         429 / 500 / 503 up to 3 times with exponential back-off.
+
+        Wrapped in the `replicate.predictions` circuit breaker
+        (CONCURRENCY_ROADMAP D3): 10 failures in 60s opens the circuit
+        for 30s, after which one probe is allowed. CircuitBreakerOpenError
+        propagates to the caller so the worker can mark the job with
+        `error_reason=upstream_circuit_open` and back off instead of
+        amplifying the outage.
         """
         headers = self._replicate_headers(extra_headers)
         log_event(
@@ -487,14 +516,22 @@ class BaseHandler(ABC):
             input_keys=sorted(str(key) for key in pred_input.keys()),
             **_trace_fields(extra_headers),
         )
-        try:
+
+        async def _do_call() -> dict:
             resp = await self.client.post(
                 f"{REPLICATE_API_BASE}/models/{model}/predictions",
                 json={"input": pred_input},
                 headers=headers,
             )
             resp.raise_for_status()
-            payload = resp.json()
+            return resp.json()
+
+        try:
+            payload = (
+                await _REPLICATE_BREAKER.guard(_do_call)
+                if _REPLICATE_BREAKER is not None
+                else await _do_call()
+            )
             log_event(
                 logger,
                 logging.INFO,
