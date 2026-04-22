@@ -30,7 +30,9 @@ export function ProjectWorkspace() {
   // reuse the 'ready' cached UI without flashing back to the loader.
   const [loadState, setLoadState] = useState<WorkspaceLoadState>('initial');
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const lastLoadedProjectIdRef = useRef<string | null>(null);
+  const loadAbortRef = useRef<AbortController | null>(null);
 
   const refreshWorkspace = useCallback(async () => {
     if (!projectId) {
@@ -40,25 +42,82 @@ export function ProjectWorkspace() {
     if (isInitialLoadForProject) {
       setLoadState('loading');
       setLoadError(null);
+      setLoadAttempt(0);
     }
-    try {
-      const [snapshot, workerState] = await Promise.all([
-        API.workspace.get(projectId),
-        API.workers.getStatus(projectId).catch(() => []),
-      ]);
-      hydrateWorkspace({ ...snapshot, workers: workerState });
-      lastLoadedProjectIdRef.current = projectId;
-      setLoadState('ready');
-      setLoadError(null);
-    } catch (error) {
-      console.error('Failed to hydrate workspace:', error);
-      if (isInitialLoadForProject) {
-        // Only surface the error screen on first load; background polling
-        // failures (network blip, 401 while refreshing) don't need to
-        // nuke an already-rendered workspace.
-        setLoadState('error');
-        setLoadError(error instanceof Error ? error.message : 'Unknown error');
+
+    // Retry-with-backoff specifically for the first fetch of a project.
+    // The "active runtime may not be selected yet" error fires when the
+    // per-project sidecar is still spawning; the backend is healthy but
+    // the endpoint transiently returns an incomplete payload. Retrying
+    // every 2-4 s for ~1 minute almost always resolves it without
+    // surfacing an error to the user.
+    const maxAttempts = isInitialLoadForProject ? 18 : 1;
+    const controller = new AbortController();
+    if (isInitialLoadForProject) {
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = controller;
+    }
+    let lastError: unknown = null;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (controller.signal.aborted) {
+        return;
       }
+      if (isInitialLoadForProject) {
+        setLoadAttempt(attempt + 1);
+      }
+      try {
+        const [snapshot, workerState] = await Promise.all([
+          API.workspace.get(projectId),
+          API.workers.getStatus(projectId).catch(() => []),
+        ]);
+        if (controller.signal.aborted) {
+          return;
+        }
+        hydrateWorkspace({ ...snapshot, workers: workerState });
+        lastLoadedProjectIdRef.current = projectId;
+        setLoadState('ready');
+        setLoadError(null);
+        return;
+      } catch (error) {
+        lastError = error;
+        const message = error instanceof Error ? error.message : '';
+        const isRetryable =
+          isInitialLoadForProject &&
+          attempt < maxAttempts - 1 &&
+          (message.includes('runtime may not be selected')
+            || message.includes('502')
+            || message.includes('503')
+            || message.includes('504')
+            || message.includes('timeout')
+            || message.includes('Failed to fetch'));
+        if (!isRetryable) {
+          break;
+        }
+        const delayMs = Math.min(2000 + attempt * 400, 5000);
+        await new Promise<void>((resolve, reject) => {
+          const timer = window.setTimeout(() => {
+            controller.signal.removeEventListener('abort', onAbort);
+            resolve();
+          }, delayMs);
+          const onAbort = () => {
+            window.clearTimeout(timer);
+            reject(new DOMException('aborted', 'AbortError'));
+          };
+          controller.signal.addEventListener('abort', onAbort, { once: true });
+        }).catch(() => {
+          // Swallow AbortError — controlled retry cancel, not a failure.
+        });
+      }
+    }
+
+    if (controller.signal.aborted) {
+      return;
+    }
+    console.error('Failed to hydrate workspace:', lastError);
+    if (isInitialLoadForProject) {
+      setLoadState('error');
+      setLoadError(lastError instanceof Error ? lastError.message : 'Unknown error');
     }
   }, [projectId, hydrateWorkspace]);
 
@@ -96,6 +155,8 @@ export function ProjectWorkspace() {
     });
     return () => {
       cancelled = true;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
       offWorkspaceUpdate();
       offWorkerSnapshot();
       offProjectUpdate();
@@ -136,15 +197,19 @@ export function ProjectWorkspace() {
   // sees *something* during the cold spawn instead of empty DetailPanel
   // / AgentChat shells.
   if (loadState === 'loading' || loadState === 'initial') {
+    const hintLines = [
+      'Cold-start can take up to a minute.',
+      'Frames and video clips stream from the CDN once ready.',
+    ];
+    if (loadAttempt > 1) {
+      hintLines.unshift(`Retry ${loadAttempt} — runtime still waking up.`);
+    }
     return (
       <PageLoader
         kicker="Morpheus"
         title={`Opening ${currentProject.name}`}
         message="Starting the project runtime and hydrating assets from Supabase."
-        hintLines={[
-          'Cold-start can take up to a minute.',
-          'Frames and video clips stream from the CDN once ready.',
-        ]}
+        hintLines={hintLines}
       />
     );
   }
@@ -158,6 +223,8 @@ export function ProjectWorkspace() {
         message={loadError || 'The workspace failed to load. Check your session and try again.'}
         onRetry={() => {
           lastLoadedProjectIdRef.current = null;
+          loadAbortRef.current?.abort();
+          loadAbortRef.current = null;
           void refreshWorkspace();
         }}
       />
