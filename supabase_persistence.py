@@ -236,6 +236,16 @@ class SupabasePersistence:
         self.settings = settings
         self._http_client = http_client
         self._owns_client = http_client is None
+        # Per-project hydration lock. When N concurrent callers all try
+        # to hydrate the same project before the directory exists,
+        # they each see `project_dir.exists() == False`, fall through
+        # to the download loop, and each pulls every asset from Supabase
+        # Storage — so prod logs show the same shot_packet JSON being
+        # fetched 20+ times in a <100ms window. Holding a per-project
+        # asyncio.Lock around hydrate_project_tree collapses that
+        # fan-out into a single download pass.
+        self._hydrate_locks: dict[str, asyncio.Lock] = {}
+        self._hydrate_registry_lock = asyncio.Lock()
 
     @property
     def enabled(self) -> bool:
@@ -799,24 +809,41 @@ class SupabasePersistence:
         browser loads those via signed URLs direct from the Supabase CDN.
         This is the default for web-side callers so the Railway volume
         on `web` stays small enough to detach.
+
+        Concurrency: callers that race on the same `project_id` are
+        serialized through a per-project asyncio.Lock. The first call
+        performs the full download pass; subsequent callers wait and
+        then observe the already-hydrated files on disk, exiting the
+        per-asset loop via the `target.exists()` fast path without
+        re-downloading anything. This prevents the 20+ concurrent
+        duplicate Storage pulls that the prod logs were showing under
+        load (see CONCURRENCY_ROADMAP.md post-mortem).
         """
-        project_dir = projects_root / project_id
-        project_dir.mkdir(parents=True, exist_ok=True)
-        kinds = list(self._SCAFFOLD_ASSET_KINDS) if scaffold_only else None
-        assets = await self.list_project_assets(project_id, asset_kinds=kinds)
-        for asset in assets:
-            rel = str(asset.get("logical_path") or "").strip()
-            bucket = str(asset.get("storage_bucket") or "").strip()
-            object_path = str(asset.get("storage_object_path") or "").strip()
-            if not rel or not bucket or not object_path:
-                continue
-            target = project_dir / rel
-            if target.exists() and target.is_file():
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            content = await self.download_storage_object(bucket, object_path)
-            target.write_bytes(content)
-        return project_dir
+        lock_key = f"{project_id}::{int(scaffold_only)}"
+        async with self._hydrate_registry_lock:
+            lock = self._hydrate_locks.get(lock_key)
+            if lock is None:
+                lock = asyncio.Lock()
+                self._hydrate_locks[lock_key] = lock
+
+        async with lock:
+            project_dir = projects_root / project_id
+            project_dir.mkdir(parents=True, exist_ok=True)
+            kinds = list(self._SCAFFOLD_ASSET_KINDS) if scaffold_only else None
+            assets = await self.list_project_assets(project_id, asset_kinds=kinds)
+            for asset in assets:
+                rel = str(asset.get("logical_path") or "").strip()
+                bucket = str(asset.get("storage_bucket") or "").strip()
+                object_path = str(asset.get("storage_object_path") or "").strip()
+                if not rel or not bucket or not object_path:
+                    continue
+                target = project_dir / rel
+                if target.exists() and target.is_file():
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                content = await self.download_storage_object(bucket, object_path)
+                target.write_bytes(content)
+            return project_dir
 
     async def claim_pipeline_job(self, worker_name: str) -> dict[str, Any] | None:
         data = await self.rpc(SCREENWIRE_CLAIM_PIPELINE_JOB_RPC, {"target_worker": worker_name})
