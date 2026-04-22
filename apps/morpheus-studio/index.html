@@ -10,5 +10,61 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <!--
+      A5 (CONCURRENCY_ROADMAP.md) — stale-bundle autoreload.
+      Vite stamps content-hashed asset URLs into this HTML at build
+      time. After a Railway rolling deploy, an open tab keeps running
+      its previous bundle in memory, but the *server* now serves a
+      different index.html that references a different /assets/index-*.js
+      hash. Without intervention the stale bundle persists for the life
+      of the tab — that's how the 25s ATTEMPT_TIMEOUT_MS bug bit a user
+      this session even though the new 75s code was already deployed.
+      Every 60s, fetch the current index.html, extract the hashed
+      bundle URL, and compare to what THIS document loaded. Mismatch ->
+      reload once. Idempotent: the freshly-loaded HTML matches itself,
+      so no loop. Skipped in dev (Vite serves /src/main.tsx directly,
+      no hashed bundle).
+    -->
+    <script>
+      (function () {
+        var loaded = Array.from(document.querySelectorAll('script[src*="/assets/index-"]')).map(function (s) {
+          return s.getAttribute('src') || '';
+        })[0];
+        if (!loaded) return;
+        var lastSeen = loaded;
+        var inFlight = false;
+        var STORAGE_KEY = 'morpheus:bundle:reloaded-at';
+        function softReloadIfChanged() {
+          if (inFlight) return;
+          inFlight = true;
+          fetch('/?_bundle_check=' + Date.now(), {
+            cache: 'no-store',
+            credentials: 'omit',
+          })
+            .then(function (r) { return r.text(); })
+            .then(function (html) {
+              var m = html.match(/\/assets\/index-[A-Za-z0-9_-]+\.js/);
+              var current = m ? m[0] : null;
+              if (!current || current === lastSeen) return;
+              // Throttle: don't reload more than once per 30s even if
+              // somehow we see a new bundle every check (shouldn't
+              // happen, but defends against a rolling-deploy ping-pong).
+              var last = Number(sessionStorage.getItem(STORAGE_KEY) || 0);
+              if (Date.now() - last < 30000) return;
+              sessionStorage.setItem(STORAGE_KEY, String(Date.now()));
+              lastSeen = current;
+              window.location.reload();
+            })
+            .catch(function () { /* network blip — try again next tick */ })
+            .finally(function () { inFlight = false; });
+        }
+        setInterval(softReloadIfChanged, 60000);
+        // Also poll on tab return; a user coming back to a long-idle
+        // tab is the most common stale-bundle scenario.
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') softReloadIfChanged();
+        });
+      })();
+    </script>
   </body>
 </html>
