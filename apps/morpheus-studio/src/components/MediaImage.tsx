@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ImgHTMLAttributes } from 'react';
+import { useInViewport } from '../hooks/useInViewport';
 
 /**
  * <MediaImage> wraps <img> with an explicit load / error state so cells
@@ -15,6 +16,12 @@ import { useEffect, useMemo, useRef, useState, type ImgHTMLAttributes } from 're
  * Also resets the loading state when `src` actually changes, so the
  * shimmer reappears for a retry-then-new-URL flow (signed-URL refresh,
  * frame regenerate) instead of staying stuck on the previous bytes.
+ *
+ * CONCURRENCY_ROADMAP C3 — the underlying <img> only mounts once the
+ * wrapper enters the viewport (200px root margin), so a workspace
+ * with 26 timeline frames doesn't fire 26 CDN fetches up front.
+ * The shimmer overlay still renders pre-viewport so the cell looks
+ * intentionally empty rather than blank.
  */
 export interface MediaImageProps
   extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'onLoad' | 'onError' | 'src'> {
@@ -44,6 +51,12 @@ export interface MediaImageProps
    * affordance. When `src` is null/empty the shimmer always renders.
    */
   forceOverlay?: boolean;
+  /**
+   * Skip the in-viewport gate and load eagerly. Use for above-the-fold
+   * surfaces where lazy loading would just add latency (project hero,
+   * detail-pane preview when it's the active surface).
+   */
+  eager?: boolean;
 }
 
 export function MediaImage({
@@ -53,6 +66,7 @@ export function MediaImage({
   onErrored,
   wrapperClassName,
   forceOverlay,
+  eager = false,
   className,
   alt = '',
   style,
@@ -63,6 +77,7 @@ export function MediaImage({
     src ? 'loading' : 'error',
   );
   const lastSrcRef = useRef<string | null | undefined>(src);
+  const [wrapperRef, hasEnteredViewport] = useInViewport<HTMLDivElement>({ eager });
 
   useEffect(() => {
     if (lastSrcRef.current === src) return;
@@ -70,7 +85,7 @@ export function MediaImage({
     setState(src ? 'loading' : 'error');
   }, [src]);
 
-  const overlayVisible = forceOverlay || !src || state === 'loading';
+  const overlayVisible = forceOverlay || !src || !hasEnteredViewport || state === 'loading';
 
   const overlayClass = useMemo(() => {
     const base = 'media-image-overlay';
@@ -80,10 +95,11 @@ export function MediaImage({
 
   return (
     <div
+      ref={wrapperRef}
       className={['media-image-wrapper', wrapperClassName].filter(Boolean).join(' ')}
       style={style}
     >
-      {src ? (
+      {src && hasEnteredViewport ? (
         <img
           {...imgProps}
           src={src}

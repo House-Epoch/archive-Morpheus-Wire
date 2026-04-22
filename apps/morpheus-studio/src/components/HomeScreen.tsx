@@ -480,6 +480,7 @@ export function HomeScreen() {
                   src={coverForProject(featuredProject, 0)}
                   alt={featuredProject.name}
                   className="directory-feature-image"
+                  eager
                 />
                 <div className="directory-feature-gradient" />
                 {openingProjectId === featuredProject.id ? (
