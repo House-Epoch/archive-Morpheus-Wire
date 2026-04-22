@@ -9,7 +9,13 @@ import type { AuthViewerState } from '../types/auth';
 const PROJECT_STATUS_LABELS: Record<string, string> = {
   draft: 'Draft',
   onboarding: 'Setup',
-  skeleton_review: 'Building Review Pack',
+  // CONCURRENCY_ROADMAP F4 — split the two states that used to collapse
+  // to "Building Review Pack". `skeleton_review` is the user-facing
+  // approval gate (the skeleton is ready, waiting for a click);
+  // `generating_assets` is the sidecar actively running phase 1/2.
+  // Keeping them distinct lets the user tell "my input is needed" from
+  // "the system is still working".
+  skeleton_review: 'Skeleton Review',
   generating_assets: 'Building Review Pack',
   reference_review: 'Reference Review',
   generating_frames: 'Generating Frames',

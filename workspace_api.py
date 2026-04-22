@@ -1093,26 +1093,65 @@ def _safe_ratio(numerator: int, denominator: int) -> float:
     return max(0.0, min(1.0, numerator / denominator))
 
 
-def _phase_runtime_progress_bounds(phase_number: int) -> tuple[int, int]:
-    if phase_number == 0:
-        return 5, 18
-    if phase_number == 1:
-        return 18, 46
-    if phase_number == 2:
-        return 46, 68
-    if phase_number == 3:
-        return 68, 95
-    if phase_number == 4:
-        return 72, 95
-    if phase_number == 5:
-        return 80, 95
-    return 88, 95
+# CONCURRENCY_ROADMAP F2 — weighted phase table. Each value is the
+# phase's share of the overall 0-100 project progress, derived from
+# observed wall-clock:
+#   phase 0 verify        ~5s      2%
+#   phase 1 narrative     ~30s     6%
+#   phase 2 graph build   ~90s    15%
+#   phase 3 preproduction ~2min   20%
+#   phase 4 frame compose ~6min   35%  <- heaviest (nano-banana-pro/frame)
+#   phase 5 video clips   ~3min   18%
+#   phase 6 export        ~20s     4%
+# The previous overlapping bounds (phase 3 at 68-95, phase 4 at 72-95,
+# etc.) let a later phase report LOWER progress than an earlier phase
+# because each phase's upper bound collided at 95%. Weighted cumulative
+# bounds (below) are monotonic by construction — progress never goes
+# backward as the pipeline advances. Dropping the 5-95 clamp lets the
+# bar hit a true 100% when phase 6 finalizes (user decision,
+# swift-orbiting-spindle.md).
+PHASE_WEIGHTS: dict[int, int] = {0: 2, 1: 6, 2: 15, 3: 20, 4: 35, 5: 18, 6: 4}
+
+
+def _phase_weight_cumulative(phase_number: int) -> tuple[int, int]:
+    """Return the (low, high) cumulative % bound for `phase_number`.
+
+    low = sum of weights of all phases strictly before this one
+    high = low + this phase's weight
+
+    For the declared `PHASE_WEIGHTS`, this produces:
+      phase 0 → (0, 2)
+      phase 1 → (2, 8)
+      phase 2 → (8, 23)
+      phase 3 → (23, 43)
+      phase 4 → (43, 78)
+      phase 5 → (78, 96)
+      phase 6 → (96, 100)
+    """
+    low = sum(PHASE_WEIGHTS.get(p, 0) for p in range(int(phase_number)))
+    high = low + PHASE_WEIGHTS.get(int(phase_number), 0)
+    return low, high
 
 
 def _phase_progress_value(phase_number: int, subprogress: float) -> int:
-    low, high = _phase_runtime_progress_bounds(phase_number)
+    """Project-level 0-100 progress given which phase is active and
+    how far through it we are. `subprogress` in [0.0, 1.0]."""
+    low, high = _phase_weight_cumulative(phase_number)
     clamped = max(0.0, min(1.0, float(subprogress)))
     return int(round(low + (high - low) * clamped))
+
+
+# CONCURRENCY_ROADMAP F3 — structured sub-progress. Exposed alongside
+# the 0-100 progress integer so the UI can render "17/26 frames" next
+# to the bar without string-parsing the `message` field. Kinds map 1:1
+# to the artifact counters in _active_phase_detail.
+_SUB_PROGRESS_KIND_BY_PHASE: dict[int, str] = {
+    1: "scenes_written",
+    2: "frames_enriched",
+    3: "reference_entities",
+    4: "frames_composed",
+    5: "clips_rendered",
+}
 
 
 def _phase_1_scene_state(project_dir: Path, checkpoint: dict[str, Any]) -> tuple[int, int, bool, bool]:
@@ -1205,16 +1244,41 @@ def _frame_has_core_enrichment(frame: dict[str, Any]) -> bool:
     return lighting_direction is not None and lighting_quality is not None
 
 
+def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any] | None:
+    """Return the structured sub-progress dict for an enumerable phase.
+
+    None when the phase isn't enumerable (phase 0 verify, phase 6 export
+    without per-item subdivision) or when `expected <= 0` (kicks before
+    we know the target count). Frontend uses this to render "17/26
+    frames" next to the bar — no more string-parsing the message.
+    """
+    kind = _SUB_PROGRESS_KIND_BY_PHASE.get(int(phase_number))
+    if not kind or int(expected) <= 0:
+        return None
+    return {
+        "kind": kind,
+        "done": max(0, int(done)),
+        "expected": int(expected),
+    }
+
+
 def _active_phase_detail(
     project_dir: Path,
     manifest: dict[str, Any],
     active_phase: int,
     graph: dict[str, Any] | None = None,
-) -> tuple[int, str]:
+) -> tuple[int, str, dict[str, Any] | None]:
+    """Return (progress, message, sub_progress) for the active phase.
+
+    `sub_progress` is a structured {kind, done, expected} dict for
+    enumerable phases (1/2/3/4/5 — scenes, frames, references, composed
+    frames, clips) or None otherwise. Frontend reads this instead of
+    regexing the message string.
+    """
     graph_data = graph if graph is not None else _graph_data(project_dir)
 
     if active_phase == 0:
-        return _phase_progress_value(0, 0.5), "Verifying project scaffold..."
+        return _phase_progress_value(0, 0.5), "Verifying project scaffold...", None
 
     if active_phase == 1:
         checkpoint = load_phase_checkpoint(project_dir, 1)
@@ -1224,72 +1288,82 @@ def _active_phase_detail(
             checkpoint,
         )
         ratio = _safe_ratio(completed_scene_count, expected_scene_count)
+        sub = _sub_progress(1, completed_scene_count, expected_scene_count)
 
         if stage in {"assembly_complete", "assembly_rebuilt"} or (
             creative_output_exists and expected_scene_count > 0 and completed_scene_count >= expected_scene_count
         ):
-            return _phase_progress_value(1, 0.95), "Assembling creative output..."
+            return _phase_progress_value(1, 0.95), "Assembling creative output...", sub
         if skeleton_exists and expected_scene_count > 0:
             if completed_scene_count < expected_scene_count:
                 return (
                     _phase_progress_value(1, 0.25 + (0.6 * ratio)),
                     f"Writing scene prose ({completed_scene_count}/{expected_scene_count} scenes complete)...",
+                    sub,
                 )
-            return _phase_progress_value(1, 0.9), "Assembling creative output..."
+            return _phase_progress_value(1, 0.9), "Assembling creative output...", sub
         if stage == "phase_1_start":
-            return _phase_progress_value(1, 0.08), "Writing outline skeleton..."
-        return _phase_progress_value(1, 0.15), "Writing outline skeleton..."
+            return _phase_progress_value(1, 0.08), "Writing outline skeleton...", sub
+        return _phase_progress_value(1, 0.15), "Writing outline skeleton...", sub
 
     if active_phase == 2:
         frames = graph_data.get("frames") if isinstance(graph_data.get("frames"), dict) else {}
         scenes = graph_data.get("scenes") if isinstance(graph_data.get("scenes"), dict) else {}
         frame_count = len(frames)
         enriched_count = sum(1 for frame in frames.values() if isinstance(frame, dict) and _frame_has_core_enrichment(frame))
+        sub = _sub_progress(2, enriched_count, frame_count)
         if frame_count > 0:
             ratio = _safe_ratio(enriched_count, frame_count)
             if enriched_count < frame_count:
                 return (
                     _phase_progress_value(2, 0.2 + (0.65 * ratio)),
                     f"Enriching graph frames ({enriched_count}/{frame_count} complete)...",
+                    sub,
                 )
-            return _phase_progress_value(2, 0.92), "Finalizing shot tags and prompt contracts..."
+            return _phase_progress_value(2, 0.92), "Finalizing shot tags and prompt contracts...", sub
         if scenes:
-            return _phase_progress_value(2, 0.28), f"Constructing narrative graph ({len(scenes)} scenes mapped)..."
-        return _phase_progress_value(2, 0.12), "Constructing narrative graph..."
+            return _phase_progress_value(2, 0.28), f"Constructing narrative graph ({len(scenes)} scenes mapped)...", None
+        return _phase_progress_value(2, 0.12), "Constructing narrative graph...", None
 
     if active_phase == 3:
         reference_expected = _expected_reference_entity_count(project_dir, manifest, graph_data)
         reference_ready = _completed_reference_entity_count(project_dir, manifest, graph_data)
+        sub = _sub_progress(3, reference_ready, reference_expected)
         if reference_expected > 0:
             ratio = _safe_ratio(reference_ready, reference_expected)
             return (
                 _phase_progress_value(3, ratio),
                 f"Generating entity references ({reference_ready}/{reference_expected} complete)...",
+                sub,
             )
-        return _phase_progress_value(3, 0.6), "Generating entity references..."
+        return _phase_progress_value(3, 0.6), "Generating entity references...", None
 
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_data)
     expected_frame_count = _safe_int(artifact_progress.get("expectedFrameCount"), 0)
 
     if active_phase == 4:
         composed_frame_count = _safe_int(artifact_progress.get("composedFrameCount"), 0)
+        sub = _sub_progress(4, composed_frame_count, expected_frame_count)
         if expected_frame_count > 0:
             ratio = _safe_ratio(composed_frame_count, expected_frame_count)
             return (
                 _phase_progress_value(4, ratio),
                 f"Generating approved frames ({composed_frame_count}/{expected_frame_count} complete)...",
+                sub,
             )
-        return _phase_progress_value(4, 0.4), "Generating approved frames..."
+        return _phase_progress_value(4, 0.4), "Generating approved frames...", None
 
     if active_phase == 5:
         clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
+        sub = _sub_progress(5, clip_count, expected_frame_count)
         if expected_frame_count > 0:
             ratio = _safe_ratio(clip_count, expected_frame_count)
             return (
                 _phase_progress_value(5, ratio),
                 f"Generating approved video clips ({clip_count}/{expected_frame_count} complete)...",
+                sub,
             )
-        return _phase_progress_value(5, 0.4), "Generating approved video clips..."
+        return _phase_progress_value(5, 0.4), "Generating approved video clips...", None
 
     final_export = _resolve_existing_rel_path(
         project_dir,
@@ -1304,41 +1378,54 @@ def _active_phase_detail(
         manifest.get("exportPath"),
     )
     if final_export:
-        return _phase_progress_value(6, 1.0), "Final export completed."
-    return _phase_progress_value(6, 0.55), "Exporting final sequence..."
+        return _phase_progress_value(6, 1.0), "Final export completed.", None
+    return _phase_progress_value(6, 0.55), "Exporting final sequence...", None
 
 
 def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], target_phase: int) -> dict[str, Any]:
+    """Canonical 0-100 project progress + active phase + sub-progress.
+
+    CONCURRENCY_ROADMAP F1/F2/F3:
+      - Uses weighted PHASE_WEIGHTS table (weights sum to 100). A
+        project with phases 0-3 complete and phase 4 at 50% reports
+        23 (sum of weights 0+1+2+3) + 35*0.5 = 40%, not 78% (old
+        overlapping-bounds bug).
+      - Dropped the old `min(95, max(5, progress))` clamp. A brand new
+        project with no phases started reads 0%; a fully-exported
+        project reads 100%. Honest start and end.
+      - Returns a structured `subProgress: {kind, done, expected}` so
+        the UI can render "17/26 frames" without string-parsing the
+        `message`.
+    """
     completion_state = phase_completion_state(project_dir, manifest)
     dirty_phases = set(phase for phase in dirty_pipeline_phases(project_dir) if phase <= int(target_phase))
-    total_phases = max(int(target_phase) + 1, 1)
     active_phase = int(target_phase)
-    completed = 0
 
     for phase_number in range(int(target_phase) + 1):
         if phase_number not in dirty_phases and completion_state.get(phase_number):
-            completed += 1
             continue
         active_phase = phase_number
         break
     else:
-        progress, message = _active_phase_detail(project_dir, manifest, active_phase)
+        # All phases through target are complete.
+        progress, message, sub_progress = _active_phase_detail(project_dir, manifest, active_phase)
+        if int(target_phase) >= 6:
+            # Pipeline's done end-to-end; expose a clean 100%.
+            progress = 100
+            message = message or "Pipeline complete."
         return {
             "activePhase": active_phase,
-            "progress": max(95, progress),
-            "message": "Finalizing pipeline state..." if completed >= total_phases else message,
+            "progress": int(max(0, min(100, progress))),
+            "message": message,
+            "subProgress": sub_progress,
         }
 
-    progress, message = _active_phase_detail(project_dir, manifest, active_phase)
-    if completed > 0:
-        progress = max(
-            progress,
-            int(round((completed / total_phases) * 95)),
-        )
+    progress, message, sub_progress = _active_phase_detail(project_dir, manifest, active_phase)
     return {
         "activePhase": active_phase,
-        "progress": min(95, max(5, progress)),
+        "progress": int(max(0, min(100, progress))),
         "message": message,
+        "subProgress": sub_progress,
     }
 
 

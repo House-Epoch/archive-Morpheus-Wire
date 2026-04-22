@@ -1888,6 +1888,15 @@ def _supabase_job_to_worker_payload(
         progress_value = int(row.get("progress") or 0)
         message = original_message
 
+    # CONCURRENCY_ROADMAP F3 — structured sub-progress alongside the
+    # opaque message. Pulled from the canonical pipeline_runtime_progress
+    # computation so the number matches what the workspace snapshot
+    # reports for the same project. Non-enumerable active phases
+    # (phase 0 verify, phase 6 export mid-run) leave this as None.
+    try:
+        sub_progress = _job_sub_progress(target_phase) if status in {"running", "idle"} else None
+    except Exception:
+        sub_progress = None
     return {
         "id": str(row.get("job_key") or row.get("id") or ""),
         "name": _default_job_name(str(row.get("job_key") or "job"), target_phase),
@@ -1907,6 +1916,10 @@ def _supabase_job_to_worker_payload(
         "completedCount": int(payload.get("completedCount") or 0) if isinstance(payload, dict) else 0,
         "failedCount": int(payload.get("failedCount") or 0) if isinstance(payload, dict) else 0,
         "phaseStartedAt": payload.get("phaseStartedAt") if isinstance(payload, dict) else None,
+        # F3: {"kind": "frames_composed", "done": 17, "expected": 26}
+        # for enumerable phases; None otherwise. Frontend renders this
+        # as "17/26 frames" instead of string-parsing the message.
+        "subProgress": sub_progress,
         # Position in the global queue. 1 = next up once the current
         # running job finishes. None if the job isn't queued. The UI uses
         # this to render "Waiting in queue — 2 jobs ahead" etc.
@@ -2174,9 +2187,23 @@ def _job_progress_details(target_phase: int) -> tuple[int, int, str]:
     details = pipeline_runtime_progress(PROJECT_DIR, manifest, target_phase)
     return (
         int(details.get("activePhase") or target_phase),
-        int(details.get("progress") or 5),
+        int(details.get("progress") or 0),
         str(details.get("message") or f"Running pipeline phase {target_phase}"),
     )
+
+
+def _job_sub_progress(target_phase: int) -> dict[str, Any] | None:
+    """Return the structured {kind, done, expected} sub-progress for
+    the current pipeline target_phase, or None when the active phase
+    isn't enumerable. CONCURRENCY_ROADMAP F3 — lets worker rows +
+    workspace snapshot carry a structured counter alongside the
+    opaque message string."""
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+    details = pipeline_runtime_progress(PROJECT_DIR, manifest, target_phase)
+    sub = details.get("subProgress")
+    if isinstance(sub, dict) and "kind" in sub:
+        return sub
+    return None
 
 
 def _video_generation_preflight_error() -> str | None:
