@@ -53,11 +53,21 @@ export function AccessPortal({
 
   useEffect(() => {
     // Sync the recommended tab whenever the parent signals a new hint
-    // (e.g. the whitelist lookup just resolved for a new email).
+    // (e.g. the whitelist lookup just resolved for a new email) AND
+    // whenever the outer mode changes back to credentials from
+    // forgot_password / reset_password. Without the mode dep, a user
+    // who routed credentials → forgot_password → credentials (via the
+    // "No account exists for this email yet" redirect in
+    // handleForgotPassword) kept whatever tab they'd last toggled
+    // manually — so they landed on Sign in when the banner was telling
+    // them to Create account below. Re-firing on mode change forces the
+    // tab back to the recommendation whenever the auth surface itself
+    // transitions, while in-surface manual tab toggles still stick
+    // because mode doesn't change during them.
     if (recommendedCredentialTab) {
       setCredentialTab(recommendedCredentialTab);
     }
-  }, [recommendedCredentialTab, email]);
+  }, [recommendedCredentialTab, email, mode]);
 
   useEffect(() => {
     setPassword('');
