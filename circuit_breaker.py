@@ -1,0 +1,186 @@
+"""Minimal async circuit breaker.
+
+OBJ-021 in AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md. Purpose: when
+a downstream (xAI, Replicate, Supabase REST) is failing at a sustained
+rate, stop hammering it with retries — fail fast for a cool-down window,
+then cautiously probe.
+
+State machine:
+  closed    — calls flow through; failures recorded in a sliding window.
+  open      — every call fails fast with CircuitBreakerOpenError for
+              `open_seconds`; no downstream traffic.
+  half_open — one probe call allowed. Success → closed. Failure →
+              back to open.
+
+Usage:
+    xai_breaker = CircuitBreaker(
+        name="xai.chat",
+        failure_threshold=10,
+        window_seconds=60,
+        open_seconds=30,
+    )
+
+    async def call():
+        return await some_xai_call(...)
+
+    try:
+        result = await xai_breaker.guard(call)
+    except CircuitBreakerOpenError:
+        # fall back to cached / skip / user-visible warning
+        ...
+
+The breaker is intentionally tiny — one file, no deps beyond stdlib.
+Shared across a process (use `get_breaker(name)` below for the
+process-wide registry). Breaker state is per-worker; coordinating it
+across Railway worker replicas would require Supabase-backed state and
+is NOT part of this module.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections import deque
+from typing import Awaitable, Callable, Dict, TypeVar
+
+T = TypeVar("T")
+
+
+class CircuitBreakerOpenError(Exception):
+    """Raised when a call is rejected because the breaker is open."""
+
+    def __init__(self, name: str, remaining_seconds: float) -> None:
+        self.name = name
+        self.remaining_seconds = remaining_seconds
+        super().__init__(
+            f"Circuit breaker '{name}' is open for ~{remaining_seconds:.1f}s"
+        )
+
+
+class CircuitBreaker:
+    def __init__(
+        self,
+        name: str,
+        *,
+        failure_threshold: int = 10,
+        window_seconds: float = 60.0,
+        open_seconds: float = 30.0,
+    ) -> None:
+        self.name = name
+        self.failure_threshold = failure_threshold
+        self.window_seconds = window_seconds
+        self.open_seconds = open_seconds
+        self._failures: deque[float] = deque()
+        self._state: str = "closed"
+        self._opened_at: float = 0.0
+        self._lock = asyncio.Lock()
+        self._on_open_listeners: list[Callable[[str], None]] = []
+        self._on_close_listeners: list[Callable[[str], None]] = []
+
+    def on_open(self, listener: Callable[[str], None]) -> None:
+        self._on_open_listeners.append(listener)
+
+    def on_close(self, listener: Callable[[str], None]) -> None:
+        self._on_close_listeners.append(listener)
+
+    @property
+    def state(self) -> str:
+        return self._state
+
+    async def guard(self, call: Callable[[], Awaitable[T]]) -> T:
+        """Run `call()` under breaker protection.
+
+        Raises CircuitBreakerOpenError when the breaker is open and
+        still within its cooldown window. Otherwise propagates the
+        callable's result or exception as-is.
+        """
+        async with self._lock:
+            now = time.monotonic()
+            self._prune_failures(now)
+            if self._state == "open":
+                if now - self._opened_at >= self.open_seconds:
+                    # Transition to half_open — single probe allowed.
+                    self._state = "half_open"
+                else:
+                    remaining = self.open_seconds - (now - self._opened_at)
+                    raise CircuitBreakerOpenError(self.name, remaining)
+
+        try:
+            result = await call()
+        except Exception:
+            await self._record_failure()
+            raise
+        else:
+            await self._record_success()
+            return result
+
+    def _prune_failures(self, now: float) -> None:
+        while self._failures and now - self._failures[0] > self.window_seconds:
+            self._failures.popleft()
+
+    async def _record_failure(self) -> None:
+        async with self._lock:
+            now = time.monotonic()
+            self._prune_failures(now)
+            self._failures.append(now)
+            if self._state == "half_open":
+                self._state = "open"
+                self._opened_at = now
+                self._failures.clear()
+                self._fire_open()
+            elif (
+                self._state == "closed"
+                and len(self._failures) >= self.failure_threshold
+            ):
+                self._state = "open"
+                self._opened_at = now
+                self._failures.clear()
+                self._fire_open()
+
+    async def _record_success(self) -> None:
+        async with self._lock:
+            if self._state == "half_open":
+                self._state = "closed"
+                self._failures.clear()
+                self._fire_close()
+
+    def _fire_open(self) -> None:
+        for listener in self._on_open_listeners:
+            try:
+                listener(self.name)
+            except Exception:
+                pass
+
+    def _fire_close(self) -> None:
+        for listener in self._on_close_listeners:
+            try:
+                listener(self.name)
+            except Exception:
+                pass
+
+
+# Process-wide registry so breakers are singletons per-name without
+# passing them around explicitly.
+_registry: Dict[str, CircuitBreaker] = {}
+_registry_lock = asyncio.Lock()
+
+
+def get_breaker(
+    name: str,
+    *,
+    failure_threshold: int = 10,
+    window_seconds: float = 60.0,
+    open_seconds: float = 30.0,
+) -> CircuitBreaker:
+    """Return the singleton breaker for `name`, creating it on first use."""
+    existing = _registry.get(name)
+    if existing is not None:
+        return existing
+    breaker = CircuitBreaker(
+        name,
+        failure_threshold=failure_threshold,
+        window_seconds=window_seconds,
+        open_seconds=open_seconds,
+    )
+    _registry[name] = breaker
+    return breaker

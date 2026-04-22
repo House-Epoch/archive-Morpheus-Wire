@@ -42,6 +42,16 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # Cap the size of completedItems we keep in payload so the JSONB row stays
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
+# OBJ-021: hard ceiling on how long a single pipeline subprocess can run
+# before the worker kills it and marks the job errored. A wedged handler
+# (xAI connection hang, Replicate prediction stuck in queue, PIL decode
+# pathological input) previously pinned the worker forever; 30 minutes
+# is comfortably longer than any healthy end-to-end run we've observed
+# (~8-15 min full pipeline) and short enough that the user notices
+# before the day is out.
+JOB_TIMEOUT_SECONDS = float(
+    os.getenv("SCREENWIRE_WORKER_JOB_TIMEOUT_SECONDS") or str(30 * 60)
+)
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 LOGGER = configure_logging("screenwire-worker")
 
@@ -591,8 +601,73 @@ async def run_claimed_job(job: dict) -> None:
     )
     wait_task = asyncio.create_task(proc.wait())
     last_sync_at = time.monotonic()
+    job_start_monotonic = time.monotonic()
     try:
         while not wait_task.done():
+            elapsed = time.monotonic() - job_start_monotonic
+            # OBJ-021: per-job wall-clock deadline. If the subprocess has
+            # run longer than JOB_TIMEOUT_SECONDS the pipeline is almost
+            # certainly wedged — treat it like a user-initiated cancel
+            # (terminate, partial sync, mark error) so the worker frees
+            # up to claim the next job instead of spinning on a dead one.
+            if elapsed > JOB_TIMEOUT_SECONDS:
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+                try:
+                    await persistence.sync_project_tree(project_dir)
+                except Exception as sync_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_timeout_sync_failed",
+                        sync_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                        phase="timeout",
+                    )
+                timeout_payload = progress_state.snapshot_payload(
+                    target_phase=target_phase, cancel_requested=True
+                )
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="error",
+                    progress=100,
+                    message=(
+                        f"Job timed out after {int(JOB_TIMEOUT_SECONDS / 60)} min"
+                    ),
+                    active_phase=target_phase,
+                    target_phase=target_phase,
+                    cancel_requested=True,
+                    payload=timeout_payload,
+                    worker_name=WORKER_NAME,
+                )
+                if usage_handle is not None and tracker is not None:
+                    try:
+                        await tracker.complete_job(
+                            usage_handle,
+                            status="canceled",
+                            metadata={
+                                "reason": "worker_timeout",
+                                "elapsed_seconds": int(elapsed),
+                            },
+                        )
+                    except Exception:
+                        pass
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_job_timeout",
+                    project_id=project_id,
+                    job_key=job_key,
+                    elapsed_seconds=int(elapsed),
+                    limit_seconds=int(JOB_TIMEOUT_SECONDS),
+                )
+                return
+
             current = await _current_job_row(persistence, project_id, job_key)
             if current and bool(current.get("cancel_requested")):
                 proc.terminate()
