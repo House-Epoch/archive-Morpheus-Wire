@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
+import { MediaImage } from './MediaImage';
 import { 
   FileText, 
   Scroll, 
@@ -780,7 +781,11 @@ export function DetailPanel() {
             <Upload size={15} />
           </button>
           {entityImageUrl ? (
-            <img src={entityImageUrl} alt={entity.name} className={isCastEntity ? 'entity-card-img-cast' : undefined} />
+            <MediaImage
+              src={entityImageUrl}
+              alt={entity.name}
+              className={isCastEntity ? 'entity-card-img-cast' : undefined}
+            />
           ) : (
             <div 
               className={`entity-card-empty-state ${isDragOver ? 'is-active' : ''}`}
@@ -1096,7 +1101,11 @@ export function DetailPanel() {
                     }}
                   >
                     {frameImageUrl ? (
-                      <img src={frameImageUrl} alt={frame.description} loading="lazy" />
+                      <MediaImage
+                        src={frameImageUrl}
+                        alt={frame.description}
+                        loading="lazy"
+                      />
                     ) : (
                       <div className="storyboard-panel-text">
                         <div className="storyboard-panel-meta">

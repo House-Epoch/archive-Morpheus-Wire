@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
+import { MediaImage } from './MediaImage';
 import { desktopService } from '../services';
 import { withBridgeAccessToken } from '../services/desktop';
 import type { Project } from '../types';
@@ -340,7 +341,11 @@ export function HomeScreen() {
           aria-busy={isOpening || isDeletingThis}
         >
           <div className="directory-project-card-cover">
-            <img src={coverForProject(project, index)} alt={project.name} className="directory-project-card-image" />
+            <MediaImage
+              src={coverForProject(project, index)}
+              alt={project.name}
+              className="directory-project-card-image"
+            />
             <div className="directory-project-card-gradient" />
             {isOpening ? (
               <div className="directory-project-card-loading" aria-hidden>
@@ -471,7 +476,7 @@ export function HomeScreen() {
               aria-busy={openingProjectId === featuredProject.id}
             >
               <div className="directory-feature-visual">
-                <img
+                <MediaImage
                   src={coverForProject(featuredProject, 0)}
                   alt={featuredProject.name}
                   className="directory-feature-image"

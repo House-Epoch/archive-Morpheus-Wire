@@ -18,6 +18,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import type { TimelineFrame, DialogueBlock } from '../types';
+import { MediaImage } from './MediaImage';
 
 const PX_PER_SECOND = 50;
 const MIN_DURATION = 2;
@@ -672,11 +673,12 @@ export function TimelineBar() {
       case 'image':
       default:
         return (frame.thumbnailUrl || frame.imageUrl) ? (
-          <img
+          <MediaImage
             src={frame.thumbnailUrl || frame.imageUrl}
             alt={`Frame ${frame.sequence}`}
             loading="lazy"
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            wrapperClassName="timeline-frame-media-wrapper"
+            style={{ width: '100%', height: '100%' }}
           />
         ) : (
           <div

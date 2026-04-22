@@ -4,6 +4,7 @@ import { useMorpheusStore } from '../store';
 import { useLongPress } from '../hooks/useLongPress';
 import { X, Image, FileText, Play } from 'lucide-react';
 import type { DialogueBlock, MediaView, TimelineFrame } from '../types';
+import { MediaImage } from './MediaImage';
 
 function TimelineFrameCard({
   frame,
@@ -55,11 +56,11 @@ function TimelineFrameCard({
       case 'image':
       default:
         return frame.thumbnailUrl || frame.imageUrl ? (
-          <img
+          <MediaImage
             src={frame.thumbnailUrl || frame.imageUrl}
             alt={`Frame ${frame.sequence}`}
             loading="lazy"
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            style={{ width: '100%', height: '100%' }}
           />
         ) : (
           <div style={{

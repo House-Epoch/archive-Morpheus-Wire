@@ -14,6 +14,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import type { TabType, Entity, Scene, StoryboardFrame } from '../types';
+import { MediaImage } from './MediaImage';
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
   { id: 'outline', label: 'Outline', icon: FileText },
@@ -145,7 +146,12 @@ function EntityFocusCard({
     >
       <div style={{ aspectRatio }}>
         {entity.thumbnailUrl || entity.imageUrl ? (
-          <img src={entity.thumbnailUrl || entity.imageUrl} alt={entity.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          <MediaImage
+            src={entity.thumbnailUrl || entity.imageUrl}
+            alt={entity.name}
+            loading="lazy"
+            style={{ width: '100%', height: '100%' }}
+          />
         ) : (
           <div style={{
             display: 'flex',
@@ -198,7 +204,12 @@ function StoryboardFocusCard({
       }}
     >
       <div style={{ aspectRatio: '16/10' }}>
-        <img src={frame.thumbnailUrl || frame.imageUrl} alt={frame.description} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        <MediaImage
+          src={frame.thumbnailUrl || frame.imageUrl}
+          alt={frame.description}
+          loading="lazy"
+          style={{ width: '100%', height: '100%' }}
+        />
       </div>
       <div style={{
         position: 'absolute',
