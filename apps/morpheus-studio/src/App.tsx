@@ -332,11 +332,14 @@ function App() {
 
   // Forward every Supabase session change to both bridge and runtime clients so
   // the gateway can authenticate /bridge/* and /runtime/* requests consistently.
+  // Depend on the access token only — a TOKEN_REFRESHED event yields a fresh
+  // Session object each time, but if the token string is identical React skips
+  // the redundant forwarding (setBridgeAccessToken is idempotent either way).
   useEffect(() => {
     const accessToken = session?.access_token ?? null;
     setBridgeAccessToken(accessToken);
     setApiAccessToken(accessToken);
-  }, [session]);
+  }, [session?.access_token]);
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);
@@ -490,17 +493,37 @@ function App() {
     };
   }, []);
 
+  // Track which user we've already hydrated the bootstrap payload for.
+  // Supabase emits a fresh Session object on TOKEN_REFRESHED and (in newer
+  // versions) on tab visibility change — every one of those used to cascade
+  // through here, flip loadingBootstrap on, and re-fetch /bridge/auth/bootstrap.
+  // The result: AccessLoadingScreen flashed every time the user switched
+  // tabs, and a transient network blip during that refetch kicked them to
+  // the invite page. Guard against it by only re-hydrating when the signed-in
+  // user identity actually changes.
+  const bootstrappedUserIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!authConfig?.authEnabled) {
       return;
     }
 
+    const userId = session?.user?.id ?? null;
     const accessToken = session?.access_token;
-    if (typeof accessToken !== 'string' || accessToken.length === 0) {
+
+    if (!userId || typeof accessToken !== 'string' || accessToken.length === 0) {
+      bootstrappedUserIdRef.current = null;
       setBootstrap(null);
       return;
     }
+
+    if (bootstrappedUserIdRef.current === userId) {
+      // Same user, token was just rotated — nothing to re-fetch.
+      return;
+    }
+
     const resolvedAccessToken: string = accessToken;
+    const resolvedUserId: string = userId;
 
     let cancelled = false;
     setLoadingBootstrap(true);
@@ -511,6 +534,7 @@ function App() {
         if (cancelled) {
           return;
         }
+        bootstrappedUserIdRef.current = resolvedUserId;
         setBootstrap(payload);
         if (!payload.viewer.allowed) {
           setAccessMode('invite');
@@ -531,7 +555,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [authConfig?.authEnabled, session]);
+  }, [authConfig?.authEnabled, session?.user?.id, session?.access_token]);
 
   const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || 'info@morpheuswire.io';
   const authLocation = readAuthLocationState();

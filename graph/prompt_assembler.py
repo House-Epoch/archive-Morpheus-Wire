@@ -2353,7 +2353,12 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
     except Exception as exc:
         print(f"WARNING: Failed to sync cast bible before prompt assembly: {exc}")
 
-    # Frame prompts
+    # Frame prompts — each sub-step runs in its own try-block so a failure
+    # in one stage (e.g. PIL OSError while loading a truncated reference
+    # image during image-prompt assembly) doesn't silently skip the
+    # downstream video prompt. Previously a single failure left the frame
+    # with dialogue + shot packet but no video prompt JSON, which later
+    # made graph_validate_dialogue reject the frame and block frame-gen.
     for frame_id in graph.frame_order:
         try:
             packet = build_shot_packet(graph, frame_id)
@@ -2361,20 +2366,26 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
                 json.dumps(packet.model_dump(), indent=2, ensure_ascii=False), encoding="utf-8"
             )
             counts["shot_packets"] += 1
+        except Exception as e:
+            print(f"WARNING: Failed to build shot packet for {frame_id}: {e}")
 
+        try:
             img = assemble_image_prompt(graph, frame_id, project_dir=project_dir)
             (frame_prompt_dir / f"{frame_id}_image.json").write_text(
                 json.dumps(img, indent=2, ensure_ascii=False), encoding="utf-8"
             )
             counts["image_prompts"] += 1
+        except Exception as e:
+            print(f"WARNING: Failed to assemble image prompt for {frame_id}: {e}")
 
+        try:
             vid = assemble_video_prompt(graph, frame_id, project_dir=project_dir)
             (video_prompt_dir / f"{frame_id}_video.json").write_text(
                 json.dumps(vid, indent=2, ensure_ascii=False), encoding="utf-8"
             )
             counts["video_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble prompts for {frame_id}: {e}")
+            print(f"WARNING: Failed to assemble video prompt for {frame_id}: {e}")
 
     # Cast composite prompts
     for cast_id in graph.cast:
