@@ -900,6 +900,8 @@ class SupabasePersistence:
         payload: dict[str, Any] | None = None,
         result: dict[str, Any] | None = None,
         worker_name: str | None = None,
+        owner_user_id: str | None = None,
+        owner_email: str | None = None,
     ) -> dict[str, Any]:
         row = {
             "project_id": project_id,
@@ -917,6 +919,16 @@ class SupabasePersistence:
             "completed_at": _utc_now() if status in {"complete", "error"} else None,
             "updated_at": _utc_now(),
         }
+        # Owner attribution (CONCURRENCY_ROADMAP A3 / migration
+        # 20260422040000_pipeline_owner_attribution.sql). Only stamp
+        # non-empty values so a worker-initiated update doesn't blow
+        # away owner context that the sidecar previously wrote.
+        owner_user_id_clean = (owner_user_id or "").strip() or None
+        owner_email_clean = (owner_email or "").strip() or None
+        if owner_user_id_clean:
+            row["owner_user_id"] = owner_user_id_clean
+        if owner_email_clean:
+            row["owner_email"] = owner_email_clean
         rows = await self.upsert_rows(SCREENWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
         return rows[0] if rows else row
 
@@ -941,6 +953,8 @@ class SupabasePersistence:
         message: str | None = None,
         error_type: str | None = None,
         details: dict[str, Any] | None = None,
+        owner_user_id: str | None = None,
+        owner_email: str | None = None,
     ) -> None:
         """Write one structured event. Fire-and-forget — callers should
         never block on persistence. We intentionally swallow errors here
@@ -982,6 +996,16 @@ class SupabasePersistence:
             "error_type": error_type,
             "details": safe_details,
         }
+        # Owner attribution (CONCURRENCY_ROADMAP A3). Only stamp when
+        # the caller forwarded a non-empty value — keeps worker-side
+        # auto-emitted events (cron catchup, job claim) writable even
+        # when there's no end-user request to attribute to.
+        owner_user_id_clean = (owner_user_id or "").strip() or None
+        owner_email_clean = (owner_email or "").strip() or None
+        if owner_user_id_clean:
+            row["owner_user_id"] = owner_user_id_clean
+        if owner_email_clean:
+            row["owner_email"] = owner_email_clean
         try:
             await self._request(
                 "POST",

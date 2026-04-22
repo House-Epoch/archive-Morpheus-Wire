@@ -8,6 +8,30 @@ in Supabase (`idempotency_cache` table, migration
 with the same key return the cached response without re-executing the
 handler.
 
+## OBJ-018b — pure ASGI reimplementation
+
+The original class inherited from Starlette's `BaseHTTPMiddleware`. That
+base class wraps every response in a `StreamingResponse`-like proxy and
+iterates `response.body_iterator`, which corrupts `FileResponse` /
+`RedirectResponse` / `StreamingResponse` payloads even on routes the
+dispatch function passes through untouched. In prod it broke `/bridge/*`
+GETs (project list, cover redirects) and had to be hot-disabled (commit
+7431471) — see `web_gateway.py` import guard.
+
+This rewrite implements the middleware as a plain ASGI class with an
+`async __call__(self, scope, receive, send)`. Key properties:
+
+* Non-eligible requests (GET/HEAD/OPTIONS, or eligible methods without
+  the header) go straight to `self.app(scope, receive, send)` with NO
+  wrapping — the downstream response streams to the client exactly as
+  if the middleware were absent.
+* Eligible + keyed requests intercept `send` via a local buffering
+  wrapper. The wrapper forwards every ASGI message to the real `send`
+  immediately (so the client still sees a streaming response), while
+  also collecting the body + status for the cache write.
+* The cache write is fire-and-forget AFTER the response has fully
+  streamed to the client.
+
 Design notes:
 
 * Only `POST`/`PUT`/`PATCH`/`DELETE` under `/runtime/*` or `/bridge/*`
@@ -37,12 +61,9 @@ import json
 import logging
 import os
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Awaitable, Callable, Iterable
 
 import httpx
-from fastapi import Request
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
 
 logger = logging.getLogger("gateway.idempotency")
 
@@ -56,16 +77,36 @@ PENDING_STALE_SECONDS = 90
 CACHE_ELIGIBLE_STATUS_MIN = 200
 CACHE_ELIGIBLE_STATUS_MAX = 499
 
+# Cap the body we buffer for the cache write. Larger mutation responses
+# (e.g. a signed download URL + metadata) shouldn't be cached via this
+# mechanism anyway; 1 MiB is a reasonable upper bound for JSON API
+# responses and keeps the Supabase row size healthy.
+MAX_CACHED_BODY_BYTES = 1 * 1024 * 1024
+
 
 def _storage_configured() -> bool:
     return bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY)
 
 
-def _is_eligible(request: Request) -> bool:
-    if request.method.upper() not in IDEMPOTENT_METHODS:
+def _is_eligible_scope(scope: dict[str, Any]) -> bool:
+    if scope.get("type") != "http":
         return False
-    path = request.url.path or ""
+    method = (scope.get("method") or "").upper()
+    if method not in IDEMPOTENT_METHODS:
+        return False
+    path = scope.get("path") or ""
     return any(path.startswith(prefix) for prefix in IDEMPOTENT_PATH_PREFIXES)
+
+
+def _header_value(headers: Iterable[tuple[bytes, bytes]], name: str) -> str | None:
+    lowered = name.lower().encode("latin-1")
+    for key, value in headers:
+        if key.lower() == lowered:
+            try:
+                return value.decode("latin-1")
+            except UnicodeDecodeError:
+                return None
+    return None
 
 
 def _hash_cache_key(method: str, path: str, idempotency_key: str) -> str:
@@ -141,7 +182,6 @@ async def _insert_pending(cache_key: str, method: str, path: str) -> bool:
         r.status_code,
         r.text[:200],
     )
-    # Fail-open: if the cache layer is broken, don't block the request.
     return True
 
 
@@ -203,7 +243,10 @@ def _is_pending_stale(cached: dict[str, Any]) -> bool:
     return age > PENDING_STALE_SECONDS
 
 
-def _restore_response(cached: dict[str, Any]) -> Response:
+async def _send_cached_response(
+    send: Callable[[dict[str, Any]], Awaitable[None]],
+    cached: dict[str, Any],
+) -> None:
     status_code = int(cached.get("response_status") or 200)
     stored_headers = cached.get("response_headers") or {}
     if not isinstance(stored_headers, dict):
@@ -213,102 +256,174 @@ def _restore_response(cached: dict[str, Any]) -> Response:
         body = base64.b64decode(body_b64) if body_b64 else b""
     except (ValueError, TypeError):
         body = b""
-    safe_headers = {str(k): str(v) for k, v in stored_headers.items()}
-    safe_headers["Idempotency-Replayed"] = "true"
-    return Response(
-        content=body,
-        status_code=status_code,
-        headers=safe_headers,
-    )
+
+    # Encode headers + mark as replayed
+    raw_headers: list[tuple[bytes, bytes]] = []
+    seen_ctype = False
+    for k, v in stored_headers.items():
+        try:
+            k_enc = str(k).encode("latin-1")
+            v_enc = str(v).encode("latin-1")
+        except UnicodeEncodeError:
+            continue
+        raw_headers.append((k_enc, v_enc))
+        if k_enc.lower() == b"content-type":
+            seen_ctype = True
+    if not seen_ctype:
+        raw_headers.append((b"content-type", b"application/json"))
+    raw_headers.append((b"idempotency-replayed", b"true"))
+
+    await send({
+        "type": "http.response.start",
+        "status": status_code,
+        "headers": raw_headers,
+    })
+    await send({
+        "type": "http.response.body",
+        "body": body,
+        "more_body": False,
+    })
 
 
-def _conflict_response() -> Response:
-    return Response(
-        content=json.dumps({"error": "idempotent_request_pending"}).encode("utf-8"),
-        status_code=409,
-        headers={
-            "Content-Type": "application/json",
-            "Retry-After": "5",
-        },
-    )
+async def _send_conflict(
+    send: Callable[[dict[str, Any]], Awaitable[None]],
+) -> None:
+    payload = json.dumps({"error": "idempotent_request_pending"}).encode("utf-8")
+    await send({
+        "type": "http.response.start",
+        "status": 409,
+        "headers": [
+            (b"content-type", b"application/json"),
+            (b"retry-after", b"5"),
+        ],
+    })
+    await send({
+        "type": "http.response.body",
+        "body": payload,
+        "more_body": False,
+    })
 
 
-class IdempotencyMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        if not _is_eligible(request):
-            return await call_next(request)
-        idem_key = request.headers.get("idempotency-key") or request.headers.get(
-            "Idempotency-Key"
-        )
-        if not idem_key:
-            return await call_next(request)
-        idem_key = idem_key.strip()
+class IdempotencyASGIMiddleware:
+    """Pure ASGI middleware. Replaces the previous BaseHTTPMiddleware
+    implementation which broke streaming / redirect responses in prod.
+
+    Contract: if the incoming scope isn't an eligible mutating request,
+    we call `self.app(scope, receive, send)` unchanged — zero
+    observable difference from not having the middleware at all. Only
+    eligible-and-keyed requests go through the cache path.
+    """
+
+    def __init__(self, app: Callable[..., Awaitable[None]]) -> None:
+        self.app = app
+
+    async def __call__(
+        self,
+        scope: dict[str, Any],
+        receive: Callable[[], Awaitable[dict[str, Any]]],
+        send: Callable[[dict[str, Any]], Awaitable[None]],
+    ) -> None:
+        if not _is_eligible_scope(scope):
+            await self.app(scope, receive, send)
+            return
+
+        headers = scope.get("headers") or []
+        raw_key = _header_value(headers, "idempotency-key")
+        if not raw_key:
+            await self.app(scope, receive, send)
+            return
+        idem_key = raw_key.strip()
         if not idem_key or len(idem_key) > 200:
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
 
-        cache_key = _hash_cache_key(request.method, request.url.path, idem_key)
+        method = (scope.get("method") or "").upper()
+        path = scope.get("path") or ""
+        cache_key = _hash_cache_key(method, path, idem_key)
 
         cached = await _fetch_cached(cache_key)
         if cached:
             state = cached.get("state")
             if state == "complete":
-                return _restore_response(cached)
-            # state == 'pending'
+                await _send_cached_response(send, cached)
+                return
             if _is_pending_stale(cached):
-                # Previous attempt appears crashed — evict and proceed
-                # fresh. We don't wait for the delete; if it fails, the
-                # insert_pending below will 409 and we'll fall through
-                # to _conflict_response.
                 await _delete_key(cache_key)
             else:
-                return _conflict_response()
+                await _send_conflict(send)
+                return
 
-        claimed = await _insert_pending(cache_key, request.method, request.url.path)
+        claimed = await _insert_pending(cache_key, method, path)
         if not claimed:
-            # Race: duplicate slipped in between our fetch and insert.
             recheck = await _fetch_cached(cache_key)
             if recheck and recheck.get("state") == "complete":
-                return _restore_response(recheck)
-            return _conflict_response()
+                await _send_cached_response(send, recheck)
+                return
+            await _send_conflict(send)
+            return
 
-        response = await call_next(request)
+        # Intercept `send` to buffer the downstream response while still
+        # streaming every chunk to the client in real time. This is the
+        # crucial difference from BaseHTTPMiddleware: the client never
+        # waits for us to finish buffering — we piggyback on each
+        # `http.response.body` message as it flows past.
+        status_holder: list[int | None] = [None]
+        response_headers_holder: list[list[tuple[bytes, bytes]]] = [[]]
+        body_chunks: list[bytes] = []
+        body_too_large = [False]
+        total_body_size = [0]
 
-        body_bytes = b""
-        async for chunk in response.body_iterator:
-            body_bytes += chunk
+        async def buffering_send(message: dict[str, Any]) -> None:
+            msg_type = message.get("type")
+            if msg_type == "http.response.start":
+                status_holder[0] = int(message.get("status") or 200)
+                response_headers_holder[0] = list(message.get("headers") or [])
+            elif msg_type == "http.response.body":
+                if not body_too_large[0]:
+                    chunk = message.get("body") or b""
+                    total_body_size[0] += len(chunk)
+                    if total_body_size[0] > MAX_CACHED_BODY_BYTES:
+                        body_too_large[0] = True
+                        body_chunks.clear()
+                    else:
+                        body_chunks.append(chunk)
+            await send(message)
 
+        try:
+            await self.app(scope, receive, buffering_send)
+        except Exception:
+            # Downstream raised — the pending row stays. PENDING_STALE_SECONDS
+            # will evict it on the next retry; we don't need to clean up
+            # eagerly here because we can't safely emit a response.
+            raise
+
+        status = status_holder[0] or 500
         should_cache = (
-            CACHE_ELIGIBLE_STATUS_MIN
-            <= response.status_code
-            <= CACHE_ELIGIBLE_STATUS_MAX
+            not body_too_large[0]
+            and CACHE_ELIGIBLE_STATUS_MIN <= status <= CACHE_ELIGIBLE_STATUS_MAX
         )
+
         if should_cache:
-            safe_headers = {
-                k: v
-                for k, v in response.headers.items()
-                if k.lower() in ("content-type", "cache-control", "etag")
-            }
-            # Fire-and-forget: don't delay the response waiting on the
-            # cache write.
+            safe_headers: dict[str, str] = {}
+            for k, v in response_headers_holder[0]:
+                try:
+                    k_str = k.decode("latin-1").lower()
+                    v_str = v.decode("latin-1")
+                except UnicodeDecodeError:
+                    continue
+                if k_str in ("content-type", "cache-control", "etag"):
+                    safe_headers[k_str] = v_str
+            body = b"".join(body_chunks)
             asyncio.create_task(
-                _update_response(
-                    cache_key,
-                    response.status_code,
-                    safe_headers,
-                    body_bytes,
-                )
+                _update_response(cache_key, status, safe_headers, body)
             )
         else:
-            # 5xx or other non-cacheable — remove the pending sentinel
-            # so the next retry can proceed.
             asyncio.create_task(_delete_key(cache_key))
 
-        return Response(
-            content=body_bytes,
-            status_code=response.status_code,
-            headers=dict(response.headers),
-            media_type=response.media_type,
-        )
+
+# Back-compat alias so existing import sites keep working if they used
+# the old class name.
+IdempotencyMiddleware = IdempotencyASGIMiddleware
 
 
 async def prune_expired_idempotency_cache() -> int:

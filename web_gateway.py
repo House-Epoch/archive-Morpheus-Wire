@@ -1280,15 +1280,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# OBJ-018: Idempotency-Key middleware. TEMPORARILY DISABLED — the
-# BaseHTTPMiddleware wrapper in Starlette has known interactions with
-# streaming / FileResponse / RedirectResponse bodies that appear to
-# break media rendering and the projects-list fetch in prod even though
-# eligible-route filtering says GETs should pass through untouched.
-# The disabled import line keeps the module loadable; re-enable after
-# rewriting as a pure ASGI `@app.middleware("http")` decorator.
+# OBJ-018b: Idempotency-Key middleware, re-enabled as a pure ASGI class
+# (`IdempotencyASGIMiddleware` in idempotency.py). Non-eligible requests
+# are passed straight through `self.app(scope, receive, send)` with no
+# response wrapping, so GETs on /bridge/* and /runtime/* (the regression
+# that forced the 7431471 hotfix) behave exactly as if the middleware
+# were absent. The cache path only activates for
+# POST/PUT/PATCH/DELETE with an `Idempotency-Key` header.
 try:
-    from idempotency import prune_expired_idempotency_cache
+    from idempotency import IdempotencyASGIMiddleware, prune_expired_idempotency_cache
+    app.add_middleware(IdempotencyASGIMiddleware)
 except Exception as _idempotency_exc:  # pragma: no cover - defensive import guard
     logging.getLogger("gateway").warning(
         "idempotency_middleware_import_failed: %s", _idempotency_exc,

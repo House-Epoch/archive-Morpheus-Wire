@@ -2081,20 +2081,32 @@ def _next_pipeline_target(
     if 3 in dirty_phases:
         return ("preproduction_build", 3)
 
+    # artifact_progress is the disk-derived count of composed frames / clips.
+    # We keep these locals around for any UI / status lines that want to
+    # surface "N of M composed" — but we intentionally do NOT gate job
+    # re-queue on them anymore. Gating on disk counts caused an infinite
+    # phase-4 loop on "The Orchids Gambit" (and earlier OBJ-012): once
+    # advance_phase(4, 5) had flipped the manifest to complete, every
+    # subsequent workspace GET fired _ensure_pipeline_catchup which found
+    # composed_frames < expected_frames (stale scaffold disk, or sync
+    # lag), re-queued phase 4, and the worker's skip branch re-called
+    # advance_phase without producing new artifacts — unbounded spin.
+    #
+    # The correct signal for "we need to do more phase-4 work" is the
+    # manifest itself + dirty_phases (explicit invalidation). Artifact
+    # counts should only drive display, never orchestration.
     expected_frames = int((artifact_progress or {}).get("expectedFrameCount") or 0)
     composed_frames = int((artifact_progress or {}).get("composedFrameCount") or 0)
     clip_count = int((artifact_progress or {}).get("clipCount") or 0)
-    frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
-    clips_incomplete = expected_frames > 0 and clip_count < expected_frames
+    # Kept for callers that read the tuple via internal helpers; unused here.
+    _ = (expected_frames, composed_frames, clip_count)
 
     if approvals.get("referencesApprovedAt") and (
-        4 in dirty_phases or not _phases_complete_through(manifest, 4) or frames_incomplete
+        4 in dirty_phases or not _phases_complete_through(manifest, 4)
     ):
         return ("frame_generation", 4)
-    if approvals.get("timelineApprovedAt") and frames_incomplete:
-        return ("frame_generation", 4)
     if approvals.get("timelineApprovedAt") and (
-        5 in dirty_phases or not _phases_complete_through(manifest, 5) or clips_incomplete
+        5 in dirty_phases or not _phases_complete_through(manifest, 5)
     ):
         return ("video_generation", 5)
     return None
@@ -2295,12 +2307,18 @@ def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple
     return None
 
 
-async def _cancel_queue_job(job: dict[str, Any], *, reason: str = "Stopped by user") -> None:
+async def _cancel_queue_job(
+    job: dict[str, Any],
+    *,
+    reason: str = "Stopped by user",
+    request: Request | WebSocket | None = None,
+) -> None:
     persistence = get_supabase_persistence(http_client)
     if persistence is None:
         raise RuntimeError("Supabase persistence is required to cancel queued jobs.")
     project_id = str(job.get("project_id") or job.get("projectId") or _current_project_id())
     project_dir = _assert_project(project_id)
+    requester = current_request_user(request) if request is not None else {"id": "", "email": ""}
 
     stop_state = _queue_job_stop_phase_and_approvals(job)
     if stop_state is not None:
@@ -2327,8 +2345,17 @@ async def _cancel_queue_job(job: dict[str, Any], *, reason: str = "Stopped by us
         payload=dict(job.get("payload") or {}),
         result=dict(job.get("result") or {}),
         worker_name=str(job.get("worker_name") or job.get("claimed_by") or ""),
+        owner_user_id=requester.get("id") or None,
+        owner_email=requester.get("email") or None,
     )
-    log("Queue", "Cancellation requested for pipeline job", project_id=project_id, job_key=str(job.get("job_key") or ""), reason=reason)
+    log(
+        "Queue",
+        "Cancellation requested for pipeline job",
+        project_id=project_id,
+        job_key=str(job.get("job_key") or ""),
+        reason=reason,
+        cancelled_by_email=requester.get("email") or None,
+    )
 
 
 async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) -> None:
@@ -4135,14 +4162,14 @@ async def get_project_events(
 
 
 @app.post("/api/projects/{project_id}/workers/cancel")
-async def cancel_project_workers(project_id: str):
+async def cancel_project_workers(project_id: str, request: Request):
     _assert_project(project_id)
     cancelled_ids: list[str] = []
     if _queue_execution_enabled():
         for job in await _active_queue_jobs(project_id):
             if _queue_job_stop_phase_and_approvals(job) is None:
                 continue
-            await _cancel_queue_job(job)
+            await _cancel_queue_job(job, request=request)
             cancelled_ids.append(str(job.get("job_key") or ""))
         return {"cancelled": cancelled_ids}
 
@@ -4153,7 +4180,7 @@ async def cancel_project_workers(project_id: str):
 
 
 @app.post("/api/workers/{worker_id}/cancel")
-async def cancel_worker(worker_id: str):
+async def cancel_worker(worker_id: str, request: Request):
     if _queue_execution_enabled():
         persistence = get_supabase_persistence(http_client)
         if persistence is None:
@@ -4164,7 +4191,7 @@ async def cancel_worker(worker_id: str):
         status = str(job.get("status") or "")
         if status not in {"queued", "running"} or _queue_job_stop_phase_and_approvals(job) is None:
             raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
-        await _cancel_queue_job(job)
+        await _cancel_queue_job(job, request=request)
         return {"cancelled": worker_id}
 
     job = ui_pipeline_jobs.get(worker_id)
