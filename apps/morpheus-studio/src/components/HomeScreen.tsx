@@ -53,7 +53,7 @@ function getStoredProjectId(key: string): string | null {
 }
 
 export function HomeScreen() {
-  const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
+  const { projects, selectProject, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
@@ -191,11 +191,12 @@ export function HomeScreen() {
       }
       rememberProject(created.id);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
-      selectProject(created);
-      // After create we stay on the project selection page so the new card
-      // appears in the grid. The user clicks into it to start onboarding.
-      // Matches the Figma / Notion pattern (create space → pick space →
-      // enter).
+      // Intentionally do NOT call selectProject(created) here. Setting
+      // currentProject in the store triggers the App.tsx effect that
+      // auto-navigates to onboarding/project view; we want the user to
+      // stay on the project selection page so the fresh card shows up
+      // in the grid and they can click it deliberately. Matches the
+      // Figma / Notion pattern (create space → pick space → enter).
       setShowNewProjectModal(false);
       setNewProjectName('');
     } catch (error) {
