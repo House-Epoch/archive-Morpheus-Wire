@@ -50,7 +50,10 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     reports,
   } = useMorpheusStore();
   const [isContinuing, setIsContinuing] = useState(false);
-  const [isLeavingProject, setIsLeavingProject] = useState(false);
+  // handleBackToProjects is now synchronous (no awaited backend), so
+  // the transitional "Returning…" state is never visible. Keeping the
+  // ref here just for the (inevitable) future need to gate a double-click.
+
   const [continueError, setContinueError] = useState<string | null>(null);
   const showProjectChrome = currentView === 'project' && Boolean(currentProject);
   const selectedFrame = selectedFrameId
@@ -77,20 +80,21 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     window.dispatchEvent(new CustomEvent('morpheus:new-project'));
   };
 
-  const handleBackToProjects = async () => {
+  const handleBackToProjects = () => {
     setContinueError(null);
-    setIsLeavingProject(true);
-    try {
-      if (desktopService.isAvailable()) {
-        await desktopService.returnToProjects();
-      }
-      selectProject(null);
-      setCurrentView('home');
-    } catch (error) {
-      console.error('Failed to return to projects:', error);
-      setContinueError(error instanceof Error ? error.message : 'Failed to return to projects.');
-    } finally {
-      setIsLeavingProject(false);
+    // Navigate back to the directory IMMEDIATELY. Previously we
+    // awaited desktopService.returnToProjects() before setting
+    // currentView='home', which parks the user on the project view
+    // with a "Returning…" spinner while the sidecar shuts down
+    // (10-30s in prod). The sidecar shutdown is advisory — nothing
+    // about the UI requires it to finish before the user sees the
+    // directory. Fire-and-forget it in the background.
+    selectProject(null);
+    setCurrentView('home');
+    if (desktopService.isAvailable()) {
+      void desktopService.returnToProjects().catch((error) => {
+        console.warn('Background returnToProjects failed (non-fatal):', error);
+      });
     }
   };
 
@@ -131,16 +135,10 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
             <button
               className="nav-back-btn"
               data-testid="nav-back-to-projects"
-              onClick={() => void handleBackToProjects()}
-              disabled={isLeavingProject}
-              aria-busy={isLeavingProject}
+              onClick={handleBackToProjects}
             >
-              {isLeavingProject ? (
-                <Loader2 size={16} className="btn-spinner" />
-              ) : (
-                <ChevronLeft size={18} />
-              )}
-              {isLeavingProject ? 'Returning…' : 'Back to projects'}
+              <ChevronLeft size={18} />
+              Back to projects
             </button>
             <div className="nav-project-meta">
               <span className="nav-project-label">Active project</span>
