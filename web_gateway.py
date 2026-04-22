@@ -1425,6 +1425,29 @@ async def auth_config() -> dict[str, Any]:
     }
 
 
+# CONCURRENCY_ROADMAP E3 — /version endpoint. Railway sets
+# RAILWAY_GIT_COMMIT_SHA on every build; we surface it (truncated) so
+# the frontend footer + ops queries can answer "which build is live?"
+# without grepping logs. `built_at` falls back to process start time
+# if the env didn't carry it.
+_VERSION_COMMIT = (
+    os.getenv("RAILWAY_GIT_COMMIT_SHA")
+    or os.getenv("GIT_COMMIT_SHA")
+    or os.getenv("SOURCE_COMMIT")
+    or ""
+)[:12] or "dev"
+_VERSION_BUILT_AT = os.getenv("RAILWAY_DEPLOYMENT_ID") or isoformat_from_timestamp(time.time())
+
+
+@app.get("/version")
+async def app_version() -> dict[str, str]:
+    return {
+        "commit": _VERSION_COMMIT,
+        "builtAt": _VERSION_BUILT_AT,
+        "service": "screenwire-gateway",
+    }
+
+
 @app.get("/auth/lookup")
 async def auth_lookup(email: str) -> dict[str, Any]:
     normalized = normalize_email(email)

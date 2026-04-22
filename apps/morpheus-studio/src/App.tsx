@@ -321,6 +321,29 @@ function StudioRuntime({
         {currentView === 'project' && <ProjectWorkspace />}
       </main>
       <VideoExportWizard />
+      {/* CONCURRENCY_ROADMAP E3 — minimal build-version footer.
+          Reads the commit sha vite stamped at build time so "what's
+          live?" is a one-glance check during incident triage.
+          Hidden from view via tiny + low-contrast styles; kept in
+          the DOM with data-app-commit so QA / Chrome MCP scripts can
+          read it programmatically. */}
+      <div
+        data-app-commit={__APP_COMMIT__}
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          right: 6,
+          bottom: 4,
+          fontSize: 9,
+          fontFamily: 'ui-monospace, monospace',
+          color: 'rgba(255,255,255,0.18)',
+          pointerEvents: 'none',
+          letterSpacing: '0.04em',
+          zIndex: 1,
+        }}
+      >
+        v {__APP_COMMIT__}
+      </div>
     </div>
   );
 }
