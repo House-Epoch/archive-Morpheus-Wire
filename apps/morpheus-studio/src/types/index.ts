@@ -291,6 +291,21 @@ export interface WorkerLastCompleted {
   completedAt?: string;
 }
 
+// CONCURRENCY_ROADMAP F3 — structured counter emitted alongside the
+// opaque `message` string. Rendered as "17/26 frames" next to the
+// progress bar so the UI doesn't have to regex the message.
+export interface WorkerSubProgress {
+  kind:
+    | 'scenes_written'
+    | 'frames_enriched'
+    | 'reference_entities'
+    | 'frames_composed'
+    | 'clips_rendered'
+    | string; // future-proof — allow unknown kinds to forward-compat
+  done: number;
+  expected: number;
+}
+
 export interface WorkerStatus {
   id: string;
   name: string;
@@ -313,6 +328,13 @@ export interface WorkerStatus {
   completedCount?: number;
   failedCount?: number;
   phaseStartedAt?: string | null;
+  // F3: structured {kind, done, expected} counter for enumerable
+  // phases. Null for non-enumerable phases (verify, export).
+  subProgress?: WorkerSubProgress | null;
+  // F6: linear-projection ETA in seconds from phase start. Null when
+  // not enumerable or too early to project. Frontend formats via
+  // Intl.RelativeTimeFormat.
+  etaSeconds?: number | null;
   // 1-based position in the global worker queue. 1 means "next up".
   // Populated only when status === 'queued'; null / undefined otherwise.
   queuePosition?: number | null;

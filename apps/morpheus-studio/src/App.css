@@ -1586,6 +1586,23 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+}
+
+/* CONCURRENCY_ROADMAP F3 + F6 \u2014 sub-counter + ETA secondary line
+   underneath the primary activity message. Tighter font so the strip
+   stays compact; accent color to read as "live telemetry" distinct
+   from the descriptive main line. */
+.nav-worker-strip-meta {
+  font-size: 9px;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .nav-worker-strip-side {

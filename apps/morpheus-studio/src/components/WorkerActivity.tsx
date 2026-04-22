@@ -151,6 +151,15 @@ export function WorkerNavStrip() {
       ? subStage.label
       : (supportingMessage || headline);
 
+  // CONCURRENCY_ROADMAP F3 + F6 — structured sub-counter + ETA rendered
+  // next to the percent. Falls back gracefully when either is null.
+  const subProgress = primaryWorker?.subProgress ?? null;
+  const etaSeconds = primaryWorker?.etaSeconds ?? null;
+  const subCounterText = subProgress
+    ? `${subProgress.done}/${subProgress.expected} ${formatSubProgressKind(subProgress.kind)}`
+    : null;
+  const etaText = etaSeconds != null ? formatEtaRelative(etaSeconds) : null;
+
   return (
     <div className="nav-worker-strip" data-testid="nav-worker-strip">
       <div className="nav-worker-strip-main">
@@ -167,6 +176,13 @@ export function WorkerNavStrip() {
         </div>
         <div className="nav-worker-strip-copy">
           <span className="nav-worker-strip-message">{lineCopy}</span>
+          {(subCounterText || etaText) && (
+            <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
+              {subCounterText}
+              {subCounterText && etaText ? ' \u00b7 ' : ''}
+              {etaText}
+            </span>
+          )}
         </div>
       </div>
       <div className="nav-worker-strip-side">
@@ -185,4 +201,32 @@ export function WorkerNavStrip() {
       </div>
     </div>
   );
+}
+
+/** F3 — human label for each known subProgress kind. */
+function formatSubProgressKind(kind: string): string {
+  switch (kind) {
+    case 'scenes_written': return 'scenes';
+    case 'frames_enriched': return 'frames';
+    case 'reference_entities': return 'references';
+    case 'frames_composed': return 'frames';
+    case 'clips_rendered': return 'clips';
+    default: return kind.replace(/_/g, ' ');
+  }
+}
+
+/** F6 — format a seconds-remaining count as "~2m 30s" / "~15s" / "~1h 5m".
+ *  Kept deliberately ASCII so it works with the existing tiny-type UI.
+ *  Not using Intl.RelativeTimeFormat because we want "remaining"
+ *  language, not "in N minutes". */
+function formatEtaRelative(seconds: number): string {
+  if (seconds < 45) return `~${Math.max(1, Math.round(seconds))}s remaining`;
+  if (seconds < 90) return `~1m remaining`;
+  if (seconds < 60 * 60) {
+    const m = Math.round(seconds / 60);
+    return `~${m}m remaining`;
+  }
+  const h = Math.floor(seconds / 3600);
+  const m = Math.round((seconds - h * 3600) / 60);
+  return m > 0 ? `~${h}h ${m}m remaining` : `~${h}h remaining`;
 }

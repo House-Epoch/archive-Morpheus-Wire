@@ -1897,6 +1897,45 @@ def _supabase_job_to_worker_payload(
         sub_progress = _job_sub_progress(target_phase) if status in {"running", "idle"} else None
     except Exception:
         sub_progress = None
+
+    # CONCURRENCY_ROADMAP F6 — ETA via simple linear projection.
+    # `phase_started_at` + `subProgress(done, expected)` are enough to
+    # compute "how many items/sec have we sustained since the phase
+    # started, and how many remain?". This is a first-pass ETA — good
+    # enough for enumerable phases (frame gen, clip render) where rate
+    # is roughly steady. For phases without a sub-counter we leave ETA
+    # null. Future work (F5 follow-up): swap the linear rate for a
+    # tqdm-style EMA + blend with historical p50 when the rate is
+    # still noisy.
+    phase_started_at_raw = payload.get("phaseStartedAt") if isinstance(payload, dict) else None
+    eta_seconds: int | None = None
+    if (
+        sub_progress
+        and isinstance(phase_started_at_raw, str)
+        and status == "running"
+        and int(sub_progress.get("done") or 0) > 0
+        and int(sub_progress.get("expected") or 0) > int(sub_progress.get("done") or 0)
+    ):
+        try:
+            from datetime import datetime, timezone
+            started = datetime.fromisoformat(phase_started_at_raw.replace("Z", "+00:00"))
+            elapsed_s = (datetime.now(timezone.utc) - started).total_seconds()
+            if elapsed_s >= 1.0:
+                done = int(sub_progress["done"])
+                expected = int(sub_progress["expected"])
+                rate_per_s = done / elapsed_s
+                if rate_per_s > 0:
+                    remaining = expected - done
+                    eta_seconds = int(round(remaining / rate_per_s))
+                    # Guard against absurd projections from very early
+                    # samples (1 item in 0.5s -> 2 items/s extrapolated
+                    # across a 10-min phase produces junk). Cap at 3
+                    # hours so the UI doesn't surface "8 hours" ETAs.
+                    if eta_seconds > 3 * 3600:
+                        eta_seconds = None
+        except Exception:
+            eta_seconds = None
+
     return {
         "id": str(row.get("job_key") or row.get("id") or ""),
         "name": _default_job_name(str(row.get("job_key") or "job"), target_phase),
@@ -1915,11 +1954,16 @@ def _supabase_job_to_worker_payload(
         "lastCompleted": last_completed if isinstance(last_completed, dict) else None,
         "completedCount": int(payload.get("completedCount") or 0) if isinstance(payload, dict) else 0,
         "failedCount": int(payload.get("failedCount") or 0) if isinstance(payload, dict) else 0,
-        "phaseStartedAt": payload.get("phaseStartedAt") if isinstance(payload, dict) else None,
+        "phaseStartedAt": phase_started_at_raw,
         # F3: {"kind": "frames_composed", "done": 17, "expected": 26}
         # for enumerable phases; None otherwise. Frontend renders this
         # as "17/26 frames" instead of string-parsing the message.
         "subProgress": sub_progress,
+        # F6: approximate seconds remaining, linear projection from
+        # phase_started_at + done/expected. Null when the phase isn't
+        # enumerable or when the job hasn't run long enough to trust
+        # the rate (< 1s elapsed, or 0 items done).
+        "etaSeconds": eta_seconds,
         # Position in the global queue. 1 = next up once the current
         # running job finishes. None if the job isn't queued. The UI uses
         # this to render "Waiting in queue — 2 jobs ahead" etc.
