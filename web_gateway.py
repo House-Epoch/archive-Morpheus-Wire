@@ -1250,6 +1250,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# OBJ-018: Idempotency-Key middleware. Clients attach an
+# `Idempotency-Key` header (UUIDv4) to mutating requests; the middleware
+# caches the first response for 24h (Supabase `idempotency_cache` table)
+# so a retry after a timeout gets the cached response instead of
+# re-running the handler. See idempotency.py + AGENT_READ_HERE_FIRST/
+# CONCURRENCY_ROADMAP.md for details.
+try:
+    from idempotency import IdempotencyMiddleware, prune_expired_idempotency_cache
+    app.add_middleware(IdempotencyMiddleware)
+except Exception as _idempotency_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "idempotency_middleware_import_failed: %s", _idempotency_exc,
+    )
+    prune_expired_idempotency_cache = None  # type: ignore[assignment]
+
 # Team Console router (usage / quotas / alerts / export). Registered after
 # CORS so its routes inherit the same headers policy the rest of the
 # gateway uses. Import is lazy-safe — the router module only imports from
@@ -1295,6 +1310,25 @@ async def startup_event() -> None:
         install_usage_tracker()
     except Exception:
         pass
+
+    # OBJ-018: Drop any idempotency cache rows past their 24h TTL on
+    # startup. Cheap insurance against an unbounded table if the drain
+    # task below gets wedged.
+    if prune_expired_idempotency_cache is not None:
+        try:
+            deleted = await prune_expired_idempotency_cache()
+            if deleted:
+                gateway_log(
+                    logging.INFO,
+                    "idempotency_cache_startup_prune",
+                    deleted=deleted,
+                )
+        except Exception as exc:  # pragma: no cover - defensive
+            gateway_log(
+                logging.WARNING,
+                "idempotency_cache_startup_prune_failed",
+                error=str(exc),
+            )
 
 
 @app.on_event("shutdown")

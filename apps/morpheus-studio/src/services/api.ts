@@ -380,6 +380,18 @@ export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
 // HTTP Client
 // ============================================================================
 
+function generateIdempotencyKey(): string {
+  // OBJ-018: stable per-logical-operation UUID. Mutated into
+  // options.headers so fetchApi's internal rebind retry (see line
+  // ~430 below) sends the same key on both attempts and the gateway's
+  // idempotency middleware treats them as one operation.
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `idem-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+  }
+}
+
 async function fetchApi<T>(
   endpoint: string,
   options: RequestInit = {},
@@ -398,6 +410,31 @@ async function fetchApi<T>(
     if (baseProjectId && baseProjectId !== endpointProjectId) {
       await rebindProjectRuntime(endpointProjectId);
     }
+  }
+
+  // OBJ-018: stamp mutating requests with an Idempotency-Key header on
+  // first entry. Mutating the options in place means the internal
+  // rebind retry sends the same key, so the gateway dedups the pair as
+  // one logical operation. GET / HEAD / OPTIONS are never stamped.
+  const method = (options.method || 'GET').toUpperCase();
+  const isMutation = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+  if (isMutation) {
+    const existing = options.headers;
+    const merged: Record<string, string> = {};
+    if (existing instanceof Headers) {
+      existing.forEach((value, key) => {
+        merged[key] = value;
+      });
+    } else if (Array.isArray(existing)) {
+      for (const [k, v] of existing) merged[k] = v;
+    } else if (existing && typeof existing === 'object') {
+      Object.assign(merged, existing as Record<string, string>);
+    }
+    const hasKey = Object.keys(merged).some((k) => k.toLowerCase() === 'idempotency-key');
+    if (!hasKey) {
+      merged['Idempotency-Key'] = generateIdempotencyKey();
+    }
+    options.headers = merged;
   }
 
   const url = `${apiBaseUrl}${endpoint}`;
