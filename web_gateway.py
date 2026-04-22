@@ -912,14 +912,35 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
     Raises 401 when auth is configured but the caller is anonymous. In local
     dev (SUPABASE_URL unset), falls back to a synthetic user so /bridge/*
     still works without Supabase.
+
+    Caches the resolved user on ``request.state.auth_user`` for the lifetime
+    of the single request. Before this, a handler that called this
+    dependency twice (or called a helper that called it again) re-hit
+    Supabase `/auth/v1/user` each time — a single workspace render could
+    fire 5-10 round-trips to the auth API just to answer "who is this".
+    WebSocket objects don't carry a mutable ``state``, so they still
+    round-trip every time (only HTTP requests benefit from the cache).
     """
+    cached = getattr(getattr(request, "state", None), "auth_user", None)
+    if isinstance(cached, dict) and cached.get("id"):
+        return cached
+
     if not auth_enabled():
-        return {"id": "local-dev", "email": "dev@local"}
-    token = bearer_token_from_request(request)
-    user = await fetch_supabase_user(token)
-    if not user or not user.get("id"):
-        raise HTTPException(status_code=401, detail="Authentication required.")
-    return user
+        resolved: dict[str, Any] = {"id": "local-dev", "email": "dev@local"}
+    else:
+        token = bearer_token_from_request(request)
+        user = await fetch_supabase_user(token)
+        if not user or not user.get("id"):
+            raise HTTPException(status_code=401, detail="Authentication required.")
+        resolved = user
+
+    state = getattr(request, "state", None)
+    if state is not None:
+        try:
+            state.auth_user = resolved
+        except Exception:  # pragma: no cover - defensive; WebSocket state etc.
+            pass
+    return resolved
 
 
 def allocate_port() -> int:
@@ -2400,6 +2421,7 @@ async def bridge_project_cover(project_id: str, request: Request):
 async def proxy_runtime_http(project_id: str, full_path: str, request: Request) -> Response:
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
+    owner_email = str(user.get("email") or "")
     project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
     port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
@@ -2413,6 +2435,18 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
         for key, value in request.headers.items()
         if key.lower() not in HOP_BY_HOP_HEADERS
     }
+    # Forward the authenticated caller's identity so the sidecar (and
+    # downstream persistence writes) can stamp owner context onto every
+    # record. Before this, the sidecar only knew `owner_user_id` via an
+    # env var set once at spawn time — no email, and no awareness of
+    # which of potentially multiple simultaneous sessions on the same
+    # project is currently making the request. See
+    # AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md (auth architecture)
+    # for the writeup; server.py:require_forwarded_user consumes these.
+    if owner_user_id:
+        headers["X-Screenwire-User-Id"] = owner_user_id
+    if owner_email:
+        headers["X-Screenwire-User-Email"] = owner_email
 
     try:
         async with httpx.AsyncClient(timeout=None) as client:

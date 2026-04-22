@@ -119,6 +119,52 @@ WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / 
 _request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
 _project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
 
+# Forwarded-identity headers set by web_gateway.py::proxy_runtime_http on
+# every request it proxies to this sidecar. The gateway has already
+# resolved the caller's Supabase user via /auth/v1/user and stamps these
+# headers so handlers here don't need to re-authenticate or re-fetch the
+# email from Supabase.
+_FORWARDED_USER_ID_HEADER = "x-screenwire-user-id"
+_FORWARDED_USER_EMAIL_HEADER = "x-screenwire-user-email"
+
+# Env-var fallback: the gateway also sets SCREENWIRE_OWNER_USER_ID on the
+# sidecar process at spawn time. That was the only identity source before
+# the header-forwarding change; we preserve it as a fallback so direct
+# worker invocations (supabase_pipeline_worker subprocesses, tests) keep
+# working.
+_SPAWN_OWNER_USER_ID = str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip()
+
+
+def current_request_user(request: Request | WebSocket) -> dict[str, str]:
+    """Return the authenticated user identity for the current request.
+
+    Resolution order:
+      1. Forwarded identity headers from the web gateway
+         (`X-Screenwire-User-Id` / `X-Screenwire-User-Email`) — present
+         on every gateway-proxied request.
+      2. `SCREENWIRE_OWNER_USER_ID` env var set at sidecar spawn time.
+      3. Empty strings — the request was not made through the gateway
+         (direct worker invocation, test) and no env override was set.
+         Callers that need a non-empty id must raise their own error.
+
+    Returning a dict with `id` and `email` keys mirrors the shape the
+    gateway's `require_authenticated_user` returns, so the same
+    persistence helpers can be fed identity from either side without a
+    conditional shape check.
+    """
+    user_id = ""
+    email = ""
+    try:
+        headers = request.headers
+    except Exception:
+        headers = None
+    if headers is not None:
+        user_id = str(headers.get(_FORWARDED_USER_ID_HEADER) or "").strip()
+        email = str(headers.get(_FORWARDED_USER_EMAIL_HEADER) or "").strip()
+    if not user_id and _SPAWN_OWNER_USER_ID:
+        user_id = _SPAWN_OWNER_USER_ID
+    return {"id": user_id, "email": email}
+
 
 def _sanitize_project_id(project_id: str) -> str:
     normalized = str(project_id or "").strip()
