@@ -831,6 +831,13 @@ class SupabasePersistence:
             project_dir.mkdir(parents=True, exist_ok=True)
             kinds = list(self._SCAFFOLD_ASSET_KINDS) if scaffold_only else None
             assets = await self.list_project_assets(project_id, asset_kinds=kinds)
+
+            # Parallelize the downloads. Scaffold hydrate for an in-flight
+            # project touches 60-80 small JSON coordination files; doing
+            # them serially at ~300ms/RTT used to burn 18-24s of cold-start.
+            # Bounded by a 16-wide semaphore to stay polite to Supabase's
+            # Storage tier and avoid exhausting the httpx connection pool.
+            pending: list[tuple[Path, str, str]] = []
             for asset in assets:
                 rel = str(asset.get("logical_path") or "").strip()
                 bucket = str(asset.get("storage_bucket") or "").strip()
@@ -841,8 +848,20 @@ class SupabasePersistence:
                 if target.exists() and target.is_file():
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
-                content = await self.download_storage_object(bucket, object_path)
-                target.write_bytes(content)
+                pending.append((target, bucket, object_path))
+
+            if pending:
+                sem = asyncio.Semaphore(16)
+
+                async def _fetch(target: Path, bucket: str, object_path: str) -> None:
+                    async with sem:
+                        content = await self.download_storage_object(bucket, object_path)
+                        target.write_bytes(content)
+
+                await asyncio.gather(
+                    *(_fetch(t, b, o) for t, b, o in pending),
+                    return_exceptions=False,
+                )
             return project_dir
 
     async def claim_pipeline_job(self, worker_name: str) -> dict[str, Any] | None:
