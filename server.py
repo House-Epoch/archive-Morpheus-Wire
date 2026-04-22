@@ -360,8 +360,36 @@ async def _ensure_project_dir_async(project_id: str) -> Path:
     if persistence is not None:
         row = await persistence.fetch_project(normalized)
         if row is not None:
-            hydrated = await persistence.hydrate_project_tree(normalized, PROJECTS_ROOT)
-            log("ProjectResolver", "Hydrated project from Supabase storage", project_id=normalized, path=str(hydrated))
+            # CONCURRENCY_ROADMAP A4 — scaffold-only hydrate.
+            #
+            # Previously this called hydrate_project_tree without
+            # scaffold_only, which pulled every frame composite, video
+            # clip, and reference image off Supabase Storage on first
+            # access. On a mid-pipeline project that's 30-45s of bulk
+            # downloads before the workspace GET could even start. The
+            # client's per-attempt timeout fired first → infinite
+            # PageLoader.
+            #
+            # Scaffold-only fetches just the small coordination files
+            # (graph JSONs, onboarding config, manifest). Bulk media
+            # stays on Supabase Storage and reaches the browser via
+            # signed URLs direct from the CDN. The handful of sidecar
+            # paths that genuinely need the bytes locally (prompt
+            # assembly reading reference image dimensions, etc.) hit
+            # download_storage_object on demand — that's already the
+            # fallback inside graph/reference_collector.py and friends.
+            hydrated = await persistence.hydrate_project_tree(
+                normalized,
+                PROJECTS_ROOT,
+                scaffold_only=True,
+            )
+            log(
+                "ProjectResolver",
+                "Hydrated project scaffold from Supabase storage",
+                project_id=normalized,
+                path=str(hydrated),
+                scaffold_only=True,
+            )
             return hydrated.resolve()
 
     raise HTTPException(status_code=404, detail=f"Project '{normalized}' was not found")

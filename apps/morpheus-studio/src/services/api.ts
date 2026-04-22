@@ -362,16 +362,38 @@ async function resolveProjectMediaUrl(
 // API layer decides bandwidth/quality tradeoffs instead of every component
 // guessing. THUMBNAIL=cast strip / frame strip / left-rail card; PREVIEW=
 // detail panel preview; FULL=hero / fullscreen.
+//
+// CONCURRENCY_ROADMAP B2 — sized per surface so the Supabase Smart CDN
+// caches the right variant for the place it'll actually be drawn.
+// 16:9 for timeline frames (matches Replicate's default landscape
+// output, no letterbox crop). Square for cast/location/prop cards
+// (the existing card grid). 960px wide is roughly 2x the largest
+// detail-panel slot at standard zoom.
 export const MEDIA_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
   width: 320,
-  height: 320,
+  height: 180,
   resize: 'cover',
   quality: 70,
   format: 'webp',
 };
+export const MEDIA_ENTITY_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
+  width: 320,
+  height: 320,
+  resize: 'cover',
+  quality: 75,
+  format: 'webp',
+};
 export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
   width: 960,
+  height: 540,
   resize: 'contain',
+  quality: 80,
+  format: 'webp',
+};
+export const MEDIA_ENTITY_PREVIEW_TRANSFORM: MediaTransformOptions = {
+  width: 640,
+  height: 640,
+  resize: 'cover',
   quality: 80,
   format: 'webp',
 };
@@ -778,9 +800,12 @@ async function normalizeProjectAsync(project: Project): Promise<Project> {
 
 async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   const normalized = normalizeEntity(entity);
+  // Cast / location / prop cards are square — use the entity-specific
+  // transforms so the CDN serves a 640x640 (preview) and 320x320
+  // (thumbnail) variant instead of letterboxing a 16:9 derivation.
   const [imageUrl, thumbnailUrl] = await Promise.all([
-    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_PREVIEW_TRANSFORM),
-    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_THUMBNAIL_TRANSFORM),
+    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
+    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_ENTITY_THUMBNAIL_TRANSFORM),
   ]);
   return {
     ...normalized,
