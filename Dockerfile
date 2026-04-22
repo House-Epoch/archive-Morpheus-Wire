@@ -1,5 +1,14 @@
 FROM node:20-bookworm-slim AS frontend-build
 
+# Railway passes the git commit sha in RAILWAY_GIT_COMMIT_SHA at build
+# time. Forward it into this stage so vite.config.ts can bake
+# __APP_COMMIT__ into the bundle (CONCURRENCY_ROADMAP E3). Without the
+# ARG declaration the env is invisible to `npm run build:web` and the
+# footer reads "dev" in prod. Local `docker build` without the flag
+# falls back to "dev" via the vite config default.
+ARG RAILWAY_GIT_COMMIT_SHA=""
+ENV RAILWAY_GIT_COMMIT_SHA=${RAILWAY_GIT_COMMIT_SHA}
+
 WORKDIR /app/apps/morpheus-studio
 COPY apps/morpheus-studio/package.json apps/morpheus-studio/package-lock.json ./
 RUN npm ci
