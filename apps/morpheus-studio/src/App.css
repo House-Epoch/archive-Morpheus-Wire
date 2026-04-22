@@ -1668,6 +1668,55 @@
   transition: width 140ms linear;
 }
 
+/* CONCURRENCY_ROADMAP F7 — segmented 7-phase bar. Widths come from
+   PHASE_WEIGHTS via flex-grow on each segment. A 2px gap between
+   segments makes the phase boundaries visible without being loud.
+   Unfilled segments carry a hairline background so the segmented
+   structure is legible even at 0% progress. */
+.nav-worker-segments {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  width: 96px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.nav-worker-segment {
+  position: relative;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  /* First/last segments pick up the parent's rounded corners so the
+     overall bar doesn't have visible flat edges. */
+}
+
+.nav-worker-segment:first-child { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
+.nav-worker-segment:last-child { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
+
+.nav-worker-segment-fill {
+  height: 100%;
+  transition: width 180ms linear;
+}
+
+/* F8 — stale-data banner. Subtle by default; fires only when the
+   backend hasn't refreshed this row for 60+ seconds. Yellow-tinted
+   text so it reads as "heads up" not "failure". */
+.nav-worker-stale-banner {
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 200, 120, 0.82);
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(180, 120, 40, 0.16);
+  border: 1px solid rgba(255, 200, 120, 0.24);
+  white-space: nowrap;
+  margin-right: 6px;
+  cursor: help;
+}
+
 .nav-create-btn {
   min-width: 148px;
 }

@@ -187,20 +187,87 @@ export function WorkerNavStrip() {
       </div>
       <div className="nav-worker-strip-side">
         <WorkerStopButton compact />
+        {staleBanner(primaryWorker?.statusAsOf) ? (
+          <span
+            className="nav-worker-stale-banner"
+            data-testid="nav-worker-stale-banner"
+            title={`Last update: ${primaryWorker?.statusAsOf}`}
+          >
+            {staleBanner(primaryWorker?.statusAsOf)}
+          </span>
+        ) : null}
         <span className="nav-worker-strip-progress">{Math.round(targetProgress)}%</span>
-        <div className="nav-worker-track">
-          <div
-            className="nav-worker-fill"
-            style={{
-              width: `${targetProgress}%`,
-              background:
-                completedWorkers.length === displayWorkers.length ? 'var(--success)' : 'var(--accent)',
-            }}
-          />
-        </div>
+        <SegmentedPhaseBar
+          totalProgress={targetProgress}
+          complete={completedWorkers.length === displayWorkers.length}
+        />
       </div>
     </div>
   );
+}
+
+// CONCURRENCY_ROADMAP F7 — declared client-side too so the bar widths
+// stay in sync with whatever backend weights ship. Keep in 1:1 parity
+// with `PHASE_WEIGHTS` in workspace_api.py.
+const PHASE_WEIGHTS: readonly number[] = [2, 6, 15, 20, 35, 18, 4] as const;
+
+/**
+ * Segmented 7-phase bar. Each segment's width is its phase weight
+ * (phase 4 is the heaviest at 35%). Given an overall 0-100 progress
+ * number we walk the weights cumulatively and paint:
+ *   - earlier phases  -> fully filled (solid accent)
+ *   - active phase    -> partial fill proportional to remainder
+ *   - later phases    -> unfilled (outlined only)
+ * Monotonic by construction — the bar never goes backwards. Follows
+ * the GitHub Actions / PatternFly "segmented progress" convention.
+ */
+function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number; complete: boolean }) {
+  const clamped = Math.max(0, Math.min(100, totalProgress));
+  let used = 0;
+  const segmentFills = PHASE_WEIGHTS.map((weight) => {
+    const segStart = used;
+    const segEnd = used + weight;
+    used = segEnd;
+    const remaining = Math.max(0, clamped - segStart);
+    const fillFraction = Math.max(0, Math.min(1, remaining / weight));
+    return { weight, fillFraction };
+  });
+  const fillColor = complete ? 'var(--success)' : 'var(--accent)';
+  return (
+    <div className="nav-worker-segments" role="progressbar" aria-valuenow={Math.round(clamped)} aria-valuemin={0} aria-valuemax={100}>
+      {segmentFills.map(({ weight, fillFraction }, idx) => (
+        <div
+          key={idx}
+          className="nav-worker-segment"
+          style={{ flexGrow: weight, flexBasis: 0 }}
+        >
+          <div
+            className="nav-worker-segment-fill"
+            style={{
+              width: `${fillFraction * 100}%`,
+              background: fillColor,
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** F8 — human label when status is older than the freshness threshold.
+ *  Returns null when the timestamp is fresh enough, otherwise "Xm ago"
+ *  style copy. Hidden by default (null); becomes visible only when the
+ *  user really needs to know the feed is stuck. */
+function staleBanner(statusAsOf: string | null | undefined): string | null {
+  if (!statusAsOf) return null;
+  const ts = Date.parse(statusAsOf);
+  if (!Number.isFinite(ts)) return null;
+  const ageSec = Math.max(0, (Date.now() - ts) / 1000);
+  if (ageSec < 60) return null;
+  if (ageSec < 60 * 5) {
+    return `updated ${Math.round(ageSec / 60)}m ago`;
+  }
+  return 'feed stalled';
 }
 
 /** F3 — human label for each known subProgress kind. */

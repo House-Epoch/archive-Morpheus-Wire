@@ -335,6 +335,11 @@ export interface WorkerStatus {
   // not enumerable or too early to project. Frontend formats via
   // Intl.RelativeTimeFormat.
   etaSeconds?: number | null;
+  // F8: ISO-8601 timestamp of when this row was computed on the
+  // backend. UI renders a "last updated Xm ago" banner when staleness
+  // exceeds a threshold (60s) so users can distinguish "nothing's
+  // running" from "the feed stalled".
+  statusAsOf?: string | null;
   // 1-based position in the global worker queue. 1 means "next up".
   // Populated only when status === 'queued'; null / undefined otherwise.
   queuePosition?: number | null;

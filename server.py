@@ -1964,6 +1964,11 @@ def _supabase_job_to_worker_payload(
         # enumerable or when the job hasn't run long enough to trust
         # the rate (< 1s elapsed, or 0 items done).
         "etaSeconds": eta_seconds,
+        # F8: ISO-8601 timestamp of when this row was computed. Lets
+        # the UI render a "last updated Xm ago" banner when polling
+        # stalls out — distinguishes "0% because nothing's running"
+        # from "0% because the feed is stale".
+        "statusAsOf": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         # Position in the global queue. 1 = next up once the current
         # running job finishes. None if the job isn't queued. The UI uses
         # this to render "Waiting in queue — 2 jobs ahead" etc.
