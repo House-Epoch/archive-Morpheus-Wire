@@ -208,6 +208,69 @@ Before digging into logs, cheap readiness checks:
 | "Worker service keeps restarting" | Railway logs for `worker` (boot-stage errors don't reach the sink) |
 | "Auth fails before anything renders" | Railway logs for `web` (`auth_*` events) + `/auth/telemetry` table |
 | "Quota blocking new runs" | `screenwire_usage_alerts` + `resolve_screenwire_team_quota` RPC |
+| "Which build is live right now?" | `GET https://app.morpheuswire.io/version` (returns `{commit, builtAt}`); the frontend also stamps `data-app-commit` on a hidden footer `<div>`. |
+| "Which user triggered this job/cancel?" | `screenwire_pipeline_jobs.owner_email` (added in migration `20260422040000_pipeline_owner_attribution.sql`). Null = worker-initiated, non-null = sidecar request from that user. |
+| "Did Replicate or xAI just break?" | Search recent `pipeline_events` for `error_type` containing `CircuitBreakerOpenError` — means the breaker tripped 10 failures in 60s and is failing fast. Auto-recovers via half-open probe at 30s. |
+
+---
+
+## 7. Deploy-fail email routing (E2 of CONCURRENCY_ROADMAP)
+
+Railway sends a "Build failed for {service}" email to the project owner
+on every red build. Today this lands silently in one Gmail inbox; the
+fix is to fan it to a Slack/Discord channel so the team sees it without
+the owner being online.
+
+### Recommended setup (Slack)
+
+1. Slack: **Apps → Email → Add to Slack**. Slack issues a unique
+   `slack-...@inbound.slack.com` address pinned to a channel
+   (e.g. `#morpheus-deploys`).
+2. Gmail (the inbox that owns the Railway project): **Settings →
+   Filters and Blocked Addresses → Create new filter**:
+   - From: `notify@railway.app` OR `team@railway.com`
+   - Subject contains: `Build failed for morpheuse-wire`
+3. Filter action: **Forward it to** the Slack channel address from step 1
+   (Gmail will require you to verify the destination address once via
+   the standard confirmation flow Slack handles).
+4. Optional: also tick **Mark as read / Apply label "deploy-fail"** so
+   the owner's inbox doesn't accumulate them.
+
+### Recommended setup (Discord) — faster if you don't have Slack
+
+1. Discord channel → **Edit channel → Integrations → Webhooks → New
+   webhook**. Copy the URL.
+2. Pipe Gmail → webhook via a free relay (e.g. zapier.com free tier:
+   "New email matching search" → "Discord webhook"). Search query:
+   `from:notify@railway.app subject:"Build failed"`.
+
+### Verification
+Force a build failure (intentionally break a TS type), wait for
+Railway's email, confirm the Slack/Discord channel pings within 60s.
+
+### Why not a Railway webhook directly?
+Railway doesn't expose a deploy-status webhook on the team plan as
+of this writing. Email + Gmail filter is the lowest-friction path.
+
+---
+
+## 8. Pipeline error event coverage (E1 follow-up audit)
+
+`install_pipeline_event_sink` in `supabase_persistence.py:904` already
+routes every WARNING+ `runtime_logging.log_event` call to
+`screenwire_pipeline_events`. Spot-check guidance for new code:
+
+- **Always pair `except Exception`** with either `log_exception(...)` or
+  `log_event(LOGGER, logging.ERROR, "<event>", ...)` so the sink picks
+  it up. A bare `except: pass` (or just `print(...)`) doesn't.
+- The 80+ `except Exception` blocks across `run_pipeline.py` /
+  `handlers/*.py` / `graph/*.py` were spot-checked — phase entry /
+  exit / critical asset writes all log via `log_exception`. The
+  remaining bare-`pass` swallows are intentional (defensive cleanup
+  after a primary error has already been logged).
+- New checks: `git grep -n "except Exception:" -A 3` and ensure either
+  `log_exception` or `log_event` appears in the next 3 lines, OR a
+  comment justifies the silent swallow.
 
 ---
 
