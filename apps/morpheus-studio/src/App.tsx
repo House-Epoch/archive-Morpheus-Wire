@@ -36,6 +36,7 @@ import {
   isPasswordRecoveryLocation,
   registerAuthFailure,
 } from './lib/authSecurity';
+import { emitTabEvent, onTabEvent } from './lib/tabSync';
 import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState } from './types/auth';
 import './App.css';
 
@@ -360,6 +361,30 @@ function App() {
     };
   }, []);
 
+  // Cross-tab coordination. If the user signs out in another tab (via
+  // resetAccessFlow), we mirror that here without re-broadcasting so the
+  // session clears instantly in every open tab instead of waiting for
+  // the next token-refresh or bootstrap refetch to notice.
+  useEffect(() => {
+    const off = onTabEvent((event) => {
+      if (event.type === 'auth:signed_out') {
+        if (supabaseClient) {
+          void supabaseClient.auth.signOut().catch(() => undefined);
+        }
+        setSession(null);
+        setBootstrap(null);
+        setLookup(null);
+        setEmail('');
+        setStatusMessage(null);
+        setAccessMode('lookup');
+        clearRecoveryLocation();
+        setSurface('studio');
+        writeSurfaceToLocation('studio', true);
+      }
+    });
+    return off;
+  }, [supabaseClient]);
+
   useEffect(() => {
     let cancelled = false;
     let subscription: { unsubscribe(): void } | null = null;
@@ -566,7 +591,12 @@ function App() {
     writeSurfaceToLocation(nextSurface, replace);
   };
 
-  const resetAccessFlow = async () => {
+  // Internal reset — does not broadcast to other tabs. Used both when
+  // the user triggers sign-out here and when we receive a sign-out
+  // broadcast from a peer tab. Keeping `broadcast` behind a flag avoids
+  // the echo loop where tab A broadcasts, tab B signs out locally, and
+  // then B broadcasts back to A.
+  const resetAccessFlowLocal = async (broadcast: boolean) => {
     if (supabaseClient) {
       await supabaseClient.auth.signOut().catch(() => undefined);
     }
@@ -578,7 +608,12 @@ function App() {
     setAccessMode('lookup');
     clearRecoveryLocation();
     moveToSurface('studio', true);
+    if (broadcast) {
+      emitTabEvent({ type: 'auth:signed_out' });
+    }
   };
+
+  const resetAccessFlow = () => resetAccessFlowLocal(true);
 
   const validatePasswordPayload = (password: string, confirmPassword?: string) => {
     if (confirmPassword !== undefined && password !== confirmPassword) {
