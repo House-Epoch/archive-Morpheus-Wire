@@ -60,6 +60,10 @@ export function AgentChat() {
   }, [currentProject, focusedItem]);
 
   const handleSend = async () => {
+    // Guard against re-entry. The button is also `disabled={isSending}`,
+    // but the textarea's Enter handler and unmount/remount races can
+    // still trigger a second call before React repaints.
+    if (isSending) return;
     if (!inputValue.trim()) return;
 
     const content = inputValue.trim();
@@ -109,18 +113,6 @@ export function AgentChat() {
       });
     } finally {
       setIsSending(false);
-      if (currentProject) {
-        try {
-          const [history, snapshot] = await Promise.all([
-            API.chat.getHistory(currentProject.id),
-            API.workspace.get(currentProject.id),
-          ]);
-          setMessages(history);
-          hydrateWorkspace(snapshot);
-        } catch {
-          // keep optimistic state if history refresh fails
-        }
-      }
     }
   };
 

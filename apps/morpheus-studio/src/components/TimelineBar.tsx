@@ -179,6 +179,11 @@ export function TimelineBar() {
   const [resizeState, setResizeState] = useState<ResizeState | null>(null);
   const [timelinePage, setTimelinePage] = useState(0);
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
+  // Track an in-flight mutation (regen / edit / expand / remove) per frame so
+  // the menu disables itself while the request is pending. Without this, a
+  // user mashing "Regen" fires N duplicate POSTs that each cost a nano-banana
+  // call on the backend.
+  const [pendingFrameAction, setPendingFrameAction] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadTargetFrame, setUploadTargetFrame] = useState<string | null>(null);
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
@@ -524,20 +529,25 @@ export function TimelineBar() {
   };
 
   const handleRegenerateFrame = async (frameId: string) => {
+    if (pendingFrameAction) return;
     if (!currentProject) {
       regenerateFrame(frameId);
       return;
     }
+    setPendingFrameAction(frameId);
     try {
       await API.timeline.regenerateFrame(currentProject.id, frameId);
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to regenerate frame:', error);
+    } finally {
+      setPendingFrameAction(null);
     }
   };
 
   const handleEditFrame = async (frameId: string) => {
+    if (pendingFrameAction) return;
     if (!currentProject) {
       return;
     }
@@ -545,40 +555,51 @@ export function TimelineBar() {
     if (!prompt?.trim()) {
       return;
     }
+    setPendingFrameAction(frameId);
     try {
       await API.timeline.editFrame(currentProject.id, frameId, prompt.trim());
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to edit frame:', error);
+    } finally {
+      setPendingFrameAction(null);
     }
   };
 
   const handleRemoveFrame = async (frameId: string) => {
+    if (pendingFrameAction) return;
     if (!currentProject) {
       removeFrame(frameId);
       return;
     }
+    setPendingFrameAction(frameId);
     try {
       await API.timeline.removeFrame(currentProject.id, frameId);
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to remove frame:', error);
+    } finally {
+      setPendingFrameAction(null);
     }
   };
 
   const handleExpandFrame = async (frameId: string, direction: 'before' | 'after') => {
+    if (pendingFrameAction) return;
     if (!currentProject) {
       expandFrame(frameId, direction);
       return;
     }
+    setPendingFrameAction(frameId);
     try {
       await API.timeline.expandFrame(currentProject.id, frameId, direction);
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to expand frame:', error);
+    } finally {
+      setPendingFrameAction(null);
     }
   };
 
@@ -807,6 +828,7 @@ export function TimelineBar() {
                     void handleRegenerateFrame(frame.id);
                     setShowFrameMenu(null);
                   }}
+                  disabled={pendingFrameAction !== null}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -817,7 +839,8 @@ export function TimelineBar() {
                     border: 'none',
                     color: 'var(--text-primary)',
                     fontSize: '10px',
-                    cursor: 'pointer',
+                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
+                    opacity: pendingFrameAction !== null ? 0.5 : 1,
                     borderRadius: '3px',
                     textAlign: 'left',
                   }}
@@ -831,6 +854,7 @@ export function TimelineBar() {
                     void handleEditFrame(frame.id);
                     setShowFrameMenu(null);
                   }}
+                  disabled={pendingFrameAction !== null}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -841,7 +865,8 @@ export function TimelineBar() {
                     border: 'none',
                     color: 'var(--text-primary)',
                     fontSize: '10px',
-                    cursor: 'pointer',
+                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
+                    opacity: pendingFrameAction !== null ? 0.5 : 1,
                     borderRadius: '3px',
                     textAlign: 'left',
                   }}
@@ -855,6 +880,7 @@ export function TimelineBar() {
                     void handleExpandFrame(frame.id, 'before');
                     setShowFrameMenu(null);
                   }}
+                  disabled={pendingFrameAction !== null}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -865,7 +891,8 @@ export function TimelineBar() {
                     border: 'none',
                     color: 'var(--text-primary)',
                     fontSize: '10px',
-                    cursor: 'pointer',
+                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
+                    opacity: pendingFrameAction !== null ? 0.5 : 1,
                     borderRadius: '3px',
                     textAlign: 'left',
                   }}
@@ -879,6 +906,7 @@ export function TimelineBar() {
                     void handleRemoveFrame(frame.id);
                     setShowFrameMenu(null);
                   }}
+                  disabled={pendingFrameAction !== null}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -889,7 +917,8 @@ export function TimelineBar() {
                     border: 'none',
                     color: 'var(--error)',
                     fontSize: '10px',
-                    cursor: 'pointer',
+                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
+                    opacity: pendingFrameAction !== null ? 0.5 : 1,
                     borderRadius: '3px',
                     textAlign: 'left',
                   }}

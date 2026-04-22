@@ -64,6 +64,7 @@ export function MobileAgentChat() {
   }, [currentProjectId, focusedItem]);
 
   const handleSend = async () => {
+    if (isTyping) return;
     if (!inputValue.trim()) return;
 
     const content = inputValue.trim();
@@ -114,18 +115,6 @@ export function MobileAgentChat() {
       });
     } finally {
       setIsTyping(false);
-      if (currentProject) {
-        try {
-          const [history, snapshot] = await Promise.all([
-            API.chat.getHistory(currentProject.id),
-            API.workspace.get(currentProject.id),
-          ]);
-          setMessages(history);
-          hydrateWorkspace(snapshot);
-        } catch {
-          // keep optimistic messages if refresh fails
-        }
-      }
     }
   };
 
@@ -363,6 +352,7 @@ export function MobileAgentChat() {
             onKeyDown={handleKeyDown}
             placeholder="Message..."
             rows={1}
+            disabled={isTyping}
             style={{
               flex: 1,
               background: 'transparent',
@@ -378,19 +368,20 @@ export function MobileAgentChat() {
           />
           <button
             onClick={handleSend}
-            disabled={!inputValue.trim()}
+            disabled={!inputValue.trim() || isTyping}
+            aria-label={isTyping ? 'Sending message' : 'Send message'}
             style={{
               padding: '8px 16px',
-              background: inputValue.trim() ? 'var(--accent)' : 'var(--bg-tertiary)',
+              background: inputValue.trim() && !isTyping ? 'var(--accent)' : 'var(--bg-tertiary)',
               border: 'none',
               borderRadius: '16px',
-              color: inputValue.trim() ? 'var(--bg-primary)' : 'var(--text-muted)',
+              color: inputValue.trim() && !isTyping ? 'var(--bg-primary)' : 'var(--text-muted)',
               fontSize: '14px',
               fontWeight: 500,
-              cursor: inputValue.trim() ? 'pointer' : 'not-allowed',
+              cursor: inputValue.trim() && !isTyping ? 'pointer' : 'not-allowed',
             }}
           >
-            Send
+            {isTyping ? '...' : 'Send'}
           </button>
         </div>
         <p style={{ 
