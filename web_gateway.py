@@ -2443,6 +2443,21 @@ async def bridge_cleanup_orphan_projects(request: Request) -> dict[str, Any]:
     return {"orphan_count": len(orphan_ids), "cleared": report}
 
 
+# Browser cache-control for the cover redirect. 55 minutes keeps the
+# redirect within the 1-hour signed-URL TTL window with a 5-minute
+# safety margin, so a cached redirect never hands out an already-
+# expired token. WITHOUT this header, a home screen with 4 cards
+# would re-issue 4 fresh signed URLs on every render — live network
+# capture showed 25+ pending Supabase requests from repeated
+# renders, which saturated the HTTP connection pool to supabase.co;
+# older pending requests then had their tokens expire in-queue and
+# returned 400 "InvalidJWT signature verification failed". With
+# browser-side caching the redirect + downstream signed URL resolve
+# once per ~55 min per card, the queue stays clear, and tokens
+# never age out before use.
+_COVER_REDIRECT_CACHE_CONTROL = "private, max-age=3300"
+
+
 @app.get("/bridge/projects/{project_id}/cover")
 async def bridge_project_cover(project_id: str, request: Request):
     # Audit P0 fix: require auth + ownership. Previously anyone with a
@@ -2454,7 +2469,10 @@ async def bridge_project_cover(project_id: str, request: Request):
     project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
     cover_path = project_dir / "reports" / "project_cover.png"
     if cover_path.exists():
-        return FileResponse(cover_path)
+        return FileResponse(
+            cover_path,
+            headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
+        )
 
     # Post-volume-detach path: the web pod never hydrates bulk media
     # anymore, so the cover PNG lives exclusively on Supabase Storage.
@@ -2467,7 +2485,11 @@ async def bridge_project_cover(project_id: str, request: Request):
                 project_dir,
                 "reports/project_cover.png",
             )
-            return RedirectResponse(signed_url, status_code=307)
+            return RedirectResponse(
+                signed_url,
+                status_code=307,
+                headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
+            )
         except FileNotFoundError:
             # No asset row — genuinely absent. Fall through to 404.
             pass
