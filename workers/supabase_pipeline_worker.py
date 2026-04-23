@@ -959,6 +959,7 @@ async def _run_claimed_job_body(
                     await proc.wait()
                 log_event(
                     LOGGER,
+                    logging.WARNING,
                     "worker_job_row_vanished",
                     project_id=project_id,
                     job_key=job_key,
