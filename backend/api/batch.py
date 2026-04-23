@@ -255,9 +255,15 @@ async def batch_generate_events(
 
     # Collect the story's act IDs up front so we can restrict any user-supplied
     # scene IDs to scenes that actually belong to this story (service key
-    # bypasses RLS, so app-level scoping is required).
-    acts_result = supabase.table("morpheus_acts").select("id").eq("story_id", str(story_id)).execute()
+    # bypasses RLS, so app-level scoping is required). Keep the full set for
+    # authorization of user-supplied scene_ids (a scene under an older act
+    # version still belongs to this user), and a current-only set for
+    # enumeration so bulk generation doesn't touch superseded acts.
+    acts_result = supabase.table("morpheus_acts").select("id, is_current").eq("story_id", str(story_id)).execute()
     story_act_ids = {act["id"] for act in (acts_result.data or [])}
+    current_story_act_ids = {
+        act["id"] for act in (acts_result.data or []) if act.get("is_current")
+    }
 
     # Get scenes to process
     if request.scene_ids:
@@ -272,11 +278,11 @@ async def batch_generate_events(
                         f"[BATCH] Skipping scene {scene_id}: does not belong to story {story_id}"
                     )
     else:
-        # Get all scenes for the story
+        # Enumerate scenes under current act versions only.
         scenes = []
-        for act_id in story_act_ids:
+        for act_id in current_story_act_ids:
             result = supabase.table("morpheus_scenes").select("*").eq("act_id", act_id).execute()
-            scenes.extend(result.data)
+            scenes.extend(result.data or [])
 
     results = []
     successful = 0

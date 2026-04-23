@@ -141,9 +141,14 @@ async def generate_verbose_events_endpoint(
     existing_events = existing_result.data or []
 
     # Collect the story's act IDs so any user-supplied scene_id can be checked
-    # to belong to an act of this story (service key bypasses RLS).
-    acts_result = supabase.table("morpheus_acts").select("id").eq("story_id", story_id).execute()
+    # to belong to an act of this story (service key bypasses RLS). Keep the
+    # full set for authorization, and a current-only set for enumeration so we
+    # don't regenerate events for superseded act versions.
+    acts_result = supabase.table("morpheus_acts").select("id, is_current").eq("story_id", story_id).execute()
     story_act_ids = {act["id"] for act in (acts_result.data or [])}
+    current_story_act_ids = {
+        act["id"] for act in (acts_result.data or []) if act.get("is_current")
+    }
 
     # Get scenes to process
     if scene_id:
@@ -152,10 +157,10 @@ async def generate_verbose_events_endpoint(
             raise HTTPException(status_code=404, detail="Scene not found for this story")
         scenes = scene_result.data
     else:
-        # Get all scenes for the story via acts
+        # Enumerate scenes under the story's current act versions only.
         scenes = []
-        for act_id in story_act_ids:
-            result = supabase.table("morpheus_scenes").select("*").eq("act_id", str(act_id)).execute()
+        for current_act_id in current_story_act_ids:
+            result = supabase.table("morpheus_scenes").select("*").eq("act_id", str(current_act_id)).execute()
             scenes.extend(result.data or [])
 
     if not scenes:

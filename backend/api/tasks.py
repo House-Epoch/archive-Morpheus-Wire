@@ -30,6 +30,19 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
     if not story_check.data or story_check.data[0].get("user_id") != user_id:
         return {"success": False, "message": "Unauthorized: story not found or access denied"}
 
+    # Pre-compute act IDs so we can confirm any target_scene_id actually lives
+    # under this story. The service-key client bypasses RLS, so without this
+    # check a caller could point target_scene_id at another user's scene.
+    # Keep the full set (used for validating user-supplied scene IDs) and the
+    # current-only set (used when enumerating "all scenes") separate so old
+    # superseded act versions still pass the ownership check but aren't
+    # walked during bulk generation.
+    all_acts_result = supabase.table("morpheus_acts").select("id, is_current").eq("story_id", story_id).execute()
+    story_act_ids = {act["id"] for act in (all_acts_result.data or [])}
+    current_story_act_ids = {
+        act["id"] for act in (all_acts_result.data or []) if act.get("is_current")
+    }
+
     task_type = task.get("task_type", "")
     result = {"success": False, "message": "Unknown task type"}
 
@@ -45,6 +58,10 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
                 return {"success": False, "message": "Scene not found"}
 
             scene = scene_result.data[0]
+
+            # The scene must belong to an act of this story.
+            if scene.get("act_id") not in story_act_ids:
+                return {"success": False, "message": "Scene does not belong to this story"}
 
             # Get story for length tier
             story_result = supabase.table("morpheus_stories").select("length_tier").eq("id", story_id).execute()
@@ -79,14 +96,16 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
 
             if scene_id:
                 scene_result = supabase.table("morpheus_scenes").select("*").eq("id", scene_id).execute()
+                if not scene_result.data or scene_result.data[0].get("act_id") not in story_act_ids:
+                    return {"success": False, "message": "Scene does not belong to this story"}
                 scenes = scene_result.data
             else:
-                # Get all scenes
-                acts_result = supabase.table("morpheus_acts").select("id").eq("story_id", story_id).execute()
+                # Enumerate scenes under the story's CURRENT act versions only,
+                # so we don't regenerate events for superseded acts.
                 scenes = []
-                for act in acts_result.data:
-                    s = supabase.table("morpheus_scenes").select("*").eq("act_id", act["id"]).execute()
-                    scenes.extend(s.data)
+                for current_act_id in current_story_act_ids:
+                    s = supabase.table("morpheus_scenes").select("*").eq("act_id", current_act_id).execute()
+                    scenes.extend(s.data or [])
 
             events_created = 0
             for scene in scenes:
@@ -125,6 +144,10 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
                 return {"success": False, "message": "Scene not found"}
 
             scene = scene_result.data[0]
+
+            # The scene must belong to an act of this story.
+            if scene.get("act_id") not in story_act_ids:
+                return {"success": False, "message": "Scene does not belong to this story"}
 
             # Get story for length tier
             story_result = supabase.table("morpheus_stories").select("length_tier").eq("id", story_id).execute()
