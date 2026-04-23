@@ -48,6 +48,24 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _parse_iso_timestamp_seconds(value: str) -> float | None:
+    """Parse a Postgres/ISO-8601 timestamp into a UNIX epoch float.
+
+    Accepts trailing 'Z' and microsecond fractions. Returns None when the
+    string cannot be parsed so callers can fall back to the safe-but-slow
+    path (unconditional download).
+    """
+    if not value:
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return None
+
+
 def _read_json(path: Path, fallback: Any) -> Any:
     if not path.exists():
         return fallback
@@ -1045,29 +1063,75 @@ class SupabasePersistence:
             # them serially at ~300ms/RTT used to burn 18-24s of cold-start.
             # Bounded by a 16-wide semaphore to stay polite to Supabase's
             # Storage tier and avoid exhausting the httpx connection pool.
-            pending: list[tuple[Path, str, str]] = []
+            pending: list[tuple[Path, str, str, str]] = []
             for asset in assets:
                 rel = str(asset.get("logical_path") or "").strip()
                 bucket = str(asset.get("storage_bucket") or "").strip()
                 object_path = str(asset.get("storage_object_path") or "").strip()
                 if not rel or not bucket or not object_path:
                     continue
+                # Versioned artifacts (graph/cast_bible/versions/*.json,
+                # storyboard version snapshots, etc.) are immutable by name
+                # — the worker writes a new filename on every revision and
+                # keeps a mutable `latest.json` alongside. Once a versioned
+                # file is hydrated to disk it never needs to be re-fetched,
+                # even in force_refresh mode. Skipping them here collapses
+                # the scaffold refresh for a mature project from ~200 HTTP
+                # GETs per TTL tick down to the handful of mutable files
+                # (project_manifest.json, latest.json, log stream jsonl)
+                # the workspace snapshot actually reads from.
+                if "/versions/" in rel:
+                    target = project_dir / rel
+                    if not target.exists():
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        pending.append((target, bucket, object_path, ""))
+                    continue
                 target = project_dir / rel
-                if not force_refresh and target.exists() and target.is_file():
+                # DB-updated_at vs. local-mtime freshness check:
+                # force_refresh is on so the `target.exists()` shortcut
+                # cannot be used alone, but the asset row carries the
+                # server-side updated_at. If the local file is at least as
+                # fresh as the DB row (mtime >= updated_at) we already have
+                # the current bytes and can skip the GET. This turns the
+                # per-tick cost from O(scaffold_files) HTTP GETs into
+                # O(changed_files). Fall through to unconditional download
+                # when we cannot parse updated_at.
+                updated_at_raw = str(asset.get("updated_at") or "").strip()
+                if force_refresh and target.exists() and target.is_file() and updated_at_raw:
+                    local_mtime = target.stat().st_mtime
+                    remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
+                    if remote_ts is not None and local_mtime >= remote_ts:
+                        continue
+                elif not force_refresh and target.exists() and target.is_file():
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
-                pending.append((target, bucket, object_path))
+                pending.append((target, bucket, object_path, updated_at_raw))
 
             if pending:
                 sem = asyncio.Semaphore(16)
 
-                async def _fetch(target: Path, bucket: str, object_path: str) -> None:
+                async def _fetch(
+                    target: Path,
+                    bucket: str,
+                    object_path: str,
+                    updated_at_raw: str,
+                ) -> None:
                     async with sem:
                         content = await self.download_storage_object(bucket, object_path)
                         target.write_bytes(content)
+                        # Stamp the local mtime to match the DB row so the
+                        # next TTL tick can short-circuit via the mtime
+                        # comparison above without re-reading the file.
+                        if updated_at_raw:
+                            remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
+                            if remote_ts is not None:
+                                try:
+                                    os.utime(target, (remote_ts, remote_ts))
+                                except OSError:
+                                    pass
 
                 await asyncio.gather(
-                    *(_fetch(t, b, o) for t, b, o in pending),
+                    *(_fetch(t, b, o, u) for t, b, o, u in pending),
                     return_exceptions=False,
                 )
             return project_dir
