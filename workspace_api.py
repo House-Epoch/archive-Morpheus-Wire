@@ -17,12 +17,11 @@ logger = logging.getLogger(__name__)
 from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
 
 
-# Upper bound for how long a cached snapshot may serve on signature parity.
-# Kept short because in production the web and worker pods have no shared
-# filesystem, so `_WORKSPACE_SNAPSHOT_KEY_DIRS` never move on the web pod —
-# signature-based invalidation alone cannot react to worker-side media writes
-# between two scaffold refreshes, and this TTL is the safety net that keeps
-# the gap bounded.
+# Upper bound for how long a cached snapshot may serve without even checking the
+# filesystem signature. Kept short because in production the web and worker
+# pods have no shared filesystem, so local stat-based invalidation cannot react
+# to worker-side media writes between two scaffold refreshes. The TTL is the
+# safety net that bounds that gap.
 _WORKSPACE_SNAPSHOT_TTL_SECONDS = max(
     0.5,
     float(os.environ.get("SCREENWIRE_WORKSPACE_SNAPSHOT_TTL_SECONDS", "5") or 5.0),
@@ -45,6 +44,10 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = (
     "reports/project_cover.png",
     "reports/project_cover_meta.json",
 )
+# Directory signatures are intentionally shallow. The authoritative source of
+# truth for remote worker writes is the refreshed scaffold/manifest, not a full
+# recursive walk over media-heavy folders on every workspace GET. Local UI-side
+# edits still call invalidate_workspace_snapshot_cache(...) directly.
 _WORKSPACE_SNAPSHOT_KEY_DIRS = (
     "cast/composites",
     "locations/primary",
@@ -580,21 +583,14 @@ def _path_signature(path: Path) -> tuple[int, int, int]:
     if path.is_file():
         return (1, stat.st_mtime_ns, stat.st_size)
 
-    latest_mtime = stat.st_mtime_ns
-    file_count = 0
-    total_size = 0
-    for current_root, _dir_names, file_names in os.walk(path):
-        for file_name in file_names:
-            child = Path(current_root) / file_name
-            try:
-                child_stat = child.stat()
-            except FileNotFoundError:
-                continue
-            file_count += 1
-            total_size += child_stat.st_size
-            if child_stat.st_mtime_ns > latest_mtime:
-                latest_mtime = child_stat.st_mtime_ns
-    return (file_count, latest_mtime, total_size)
+    try:
+        child_count = sum(1 for _ in path.iterdir())
+    except Exception:
+        child_count = 0
+    # Deliberately shallow for hot-path cache checks. Recursive media scans were
+    # the main source of workspace refresh churn; worker-side writes are picked
+    # up by the short TTL + refreshed manifest/graph files instead.
+    return (child_count, stat.st_mtime_ns, 0)
 
 
 def _workspace_snapshot_signature(project_dir: Path) -> tuple[tuple[str, int, int, int], ...]:
@@ -2784,6 +2780,9 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
         if cached is not None:
             cached_at, cached_signature, snapshot = cached
             if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
+                return snapshot
+            if cached_signature == signature:
+                _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, cached_signature, snapshot)
                 return snapshot
     except Exception as exc:
         logger.warning(

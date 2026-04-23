@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-23T17:27:53.141028+00:00`
+- Generated at: `2026-04-23T18:21:24.107129+00:00`
 - Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `402`
 - Text files embedded: `370`
 - Binary files summarized: `32`
-- Total bytes scanned: `8322589`
+- Total bytes scanned: `8337871`
 
 ## `.claude/launch.json`
 
@@ -77,6 +77,8 @@ build_specs/
 projects/*
 !projects/_template/
 !projects/_template/**
+supabase/.temp/
+supabase/.branches/
 ```
 
 ## `.gitattributes`
@@ -58533,6 +58535,10 @@ mkdir -p "${SCREENWIRE_PROJECTS_ROOT}" "${SCREENWIRE_LOG_DIR}" /data/tmp
 export TMPDIR="${TMPDIR:-/data/tmp}"
 export TMP="${TMP:-/data/tmp}"
 export TEMP="${TEMP:-/data/tmp}"
+SCREENWIRE_LOG_RETENTION_DAYS="${SCREENWIRE_LOG_RETENTION_DAYS:-7}"
+SCREENWIRE_TMP_RETENTION_DAYS="${SCREENWIRE_TMP_RETENTION_DAYS:-2}"
+SCREENWIRE_MAINTENANCE_INTERVAL_SECONDS="${SCREENWIRE_MAINTENANCE_INTERVAL_SECONDS:-3600}"
+MAINTENANCE_PID=""
 
 log_jsonl() {
   local level="$1"
@@ -58542,6 +58548,40 @@ log_jsonl() {
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$event" "$message" "$ROLE"
 }
 
+cleanup_runtime_files() {
+  local deleted_logs=0
+  local deleted_tmp=0
+  if [[ -d "${SCREENWIRE_PROJECTS_ROOT}" ]]; then
+    deleted_logs="$(find "${SCREENWIRE_PROJECTS_ROOT}" -type f \( -path "*/logs/*.jsonl" -o -path "*/logs/*/*.jsonl" -o -path "*/logs/*.log" -o -path "*/logs/*/*.log" \) -mtime +"${SCREENWIRE_LOG_RETENTION_DAYS}" -print -delete 2>/dev/null | wc -l | tr -d ' ')"
+  fi
+  if [[ -d /data/tmp ]]; then
+    deleted_tmp="$(find /data/tmp -type f -mtime +"${SCREENWIRE_TMP_RETENTION_DAYS}" -print -delete 2>/dev/null | wc -l | tr -d ' ')"
+    find /data/tmp -mindepth 1 -type d -empty -delete 2>/dev/null || true
+  fi
+  log_jsonl info runtime_maintenance "log_retention_days=${SCREENWIRE_LOG_RETENTION_DAYS} deleted_logs=${deleted_logs} tmp_retention_days=${SCREENWIRE_TMP_RETENTION_DAYS} deleted_tmp=${deleted_tmp}"
+}
+
+start_maintenance_loop() {
+  cleanup_runtime_files
+  (
+    while true; do
+      sleep "${SCREENWIRE_MAINTENANCE_INTERVAL_SECONDS}"
+      cleanup_runtime_files
+    done
+  ) &
+  MAINTENANCE_PID=$!
+}
+
+stop_maintenance_loop() {
+  if [[ -n "${MAINTENANCE_PID}" ]]; then
+    kill "${MAINTENANCE_PID}" 2>/dev/null || true
+    wait "${MAINTENANCE_PID}" 2>/dev/null || true
+    MAINTENANCE_PID=""
+  fi
+}
+
+start_maintenance_loop
+
 if [[ "${ROLE}" == "worker" ]]; then
   # Worker mode must still expose server.py's /internal/generate-* endpoints
   # so the pipeline subprocess chain (run_pipeline.py -> skills/graph_generate_assets
@@ -58550,9 +58590,13 @@ if [[ "${ROLE}" == "worker" ]]; then
   export SW_PORT="${SW_PORT:-8000}"
   export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
 
-  log_jsonl info worker_sidecar_spawn "Starting server.py sidecar on port ${SW_PORT}"
-  python3 server.py &
-  SERVER_PID=$!
+  spawn_server() {
+    log_jsonl info worker_sidecar_spawn "Starting server.py sidecar on port ${SW_PORT}"
+    python3 server.py &
+    SERVER_PID=$!
+  }
+
+  spawn_server
 
   log_jsonl info worker_main_spawn "Starting supabase_pipeline_worker.py"
   python3 workers/supabase_pipeline_worker.py &
@@ -58560,39 +58604,67 @@ if [[ "${ROLE}" == "worker" ]]; then
 
   cleanup_worker() {
     log_jsonl info worker_shutdown "Worker container shutting down"
+    stop_maintenance_loop
     kill "${SERVER_PID}" "${WORKER_PID}" 2>/dev/null || true
   }
 
   trap cleanup_worker EXIT INT TERM
-  # Exit as soon as either child dies so Railway restarts the whole container
-  # rather than silently running with only one half healthy.
-  wait -n "${SERVER_PID}" "${WORKER_PID}"
-  STATUS=$?
-  cleanup_worker
-  wait "${SERVER_PID}" "${WORKER_PID}" 2>/dev/null || true
-  exit "${STATUS}"
+  while true; do
+    if ! kill -0 "${WORKER_PID}" 2>/dev/null; then
+      wait "${WORKER_PID}"
+      STATUS=$?
+      cleanup_worker
+      wait "${SERVER_PID}" 2>/dev/null || true
+      exit "${STATUS}"
+    fi
+    if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
+      wait "${SERVER_PID}" 2>/dev/null || true
+      log_jsonl warning worker_sidecar_restart "server.py sidecar exited while worker remained alive; restarting sidecar"
+      spawn_server
+    fi
+    sleep 2
+  done
 fi
 
 export PORT="${PORT:-8000}"
 export SW_PORT="${SW_PORT:-${PORT}}"
 
 if [[ "${INLINE_WORKER,,}" == "1" || "${INLINE_WORKER,,}" == "true" || "${INLINE_WORKER,,}" == "yes" || "${INLINE_WORKER,,}" == "on" ]]; then
-  log_jsonl info web_inline_worker "Starting inline worker alongside web gateway"
-  SCREENWIRE_WORKER_HEALTH_ENABLED=0 python3 workers/supabase_pipeline_worker.py &
-  WORKER_PID=$!
-  python3 web_gateway.py &
-  WEB_PID=$!
+  spawn_inline_worker() {
+    log_jsonl info web_inline_worker "Starting inline worker alongside web gateway"
+    SCREENWIRE_WORKER_HEALTH_ENABLED=0 python3 workers/supabase_pipeline_worker.py &
+    WORKER_PID=$!
+  }
+
+  spawn_web_gateway() {
+    python3 web_gateway.py &
+    WEB_PID=$!
+  }
+
+  spawn_inline_worker
+  spawn_web_gateway
 
   cleanup() {
+    stop_maintenance_loop
     kill "${WORKER_PID}" "${WEB_PID}" 2>/dev/null || true
   }
 
   trap cleanup EXIT INT TERM
-  wait -n "${WORKER_PID}" "${WEB_PID}"
-  STATUS=$?
-  cleanup
-  wait "${WORKER_PID}" "${WEB_PID}" 2>/dev/null || true
-  exit "${STATUS}"
+  while true; do
+    if ! kill -0 "${WEB_PID}" 2>/dev/null; then
+      wait "${WEB_PID}"
+      STATUS=$?
+      cleanup
+      wait "${WORKER_PID}" 2>/dev/null || true
+      exit "${STATUS}"
+    fi
+    if ! kill -0 "${WORKER_PID}" 2>/dev/null; then
+      wait "${WORKER_PID}" 2>/dev/null || true
+      log_jsonl warning web_inline_worker_restart "Inline worker exited while web gateway remained alive; restarting worker"
+      spawn_inline_worker
+    fi
+    sleep 2
+  done
 fi
 
 exec python3 web_gateway.py
@@ -87883,8 +87955,9 @@ if __name__ == "__main__":
   },
   "deploy": {
     "healthcheckPath": "/health",
+    "healthcheckTimeout": 30,
     "restartPolicyType": "ON_FAILURE",
-    "restartPolicyMaxRetries": 10
+    "restartPolicyMaxRetries": 25
   }
 }
 ```
@@ -122331,6 +122404,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -122409,6 +122483,61 @@ def test_derive_workflow_status_reports_skeleton_review_after_cc_completion(monk
     )
 
     assert status["status"] == "skeleton_review"
+
+
+def test_health_is_fast_liveness_without_supabase(monkeypatch) -> None:
+    gateway = _load_gateway(monkeypatch)
+
+    response = asyncio.run(gateway.health())
+    payload = json.loads(response.body)
+
+    assert response.status_code == 200
+    assert payload["ok"] is True
+    assert payload["mode"] == "screenwire-web-gateway"
+
+
+def test_write_lease_blocks_second_session_until_forced_claim(monkeypatch) -> None:
+    gateway = _load_gateway(monkeypatch)
+    gateway._write_leases.clear()
+
+    initial = gateway._upsert_write_lease(
+        "proj_live",
+        "user_a",
+        "a@example.com",
+        "session_a",
+        claim_if_missing=True,
+    )
+    assert initial is not None
+    assert initial.owner_user_id == "user_a"
+
+    held = gateway._upsert_write_lease(
+        "proj_live",
+        "user_b",
+        "b@example.com",
+        "session_b",
+        claim_if_missing=True,
+        renew=True,
+    )
+    assert held is not None
+    assert held.owner_user_id == "user_a"
+
+    conflict = gateway._writer_lease_conflict_response("proj_live", "user_b", "session_b", held)
+    payload = json.loads(conflict.body)
+    assert conflict.status_code == 409
+    assert payload["error"] == "write_lease_held"
+    assert payload["lease"]["mine"] is False
+
+    forced = gateway._upsert_write_lease(
+        "proj_live",
+        "user_b",
+        "b@example.com",
+        "session_b",
+        force=True,
+        claim_if_missing=True,
+        renew=True,
+    )
+    assert forced is not None
+    assert forced.owner_user_id == "user_b"
 ```
 
 ## `tests/test_worker_service.py`
@@ -125358,6 +125487,15 @@ HOP_BY_HOP_HEADERS = {
     "transfer-encoding",
     "upgrade",
 }
+HTTP_CLIENT_TIMEOUT = httpx.Timeout(connect=5.0, read=15.0, write=15.0, pool=15.0)
+HTTP_CLIENT_LIMITS = httpx.Limits(max_connections=100, max_keepalive_connections=20)
+http_client: httpx.AsyncClient | None = None
+_SCREENWIRE_SESSION_ID_HEADER = "x-screenwire-session-id"
+_WRITE_LEASE_TTL_SECONDS = max(
+    15.0,
+    float(os.getenv("SCREENWIRE_WRITE_LEASE_TTL_SECONDS", "60") or 60.0),
+)
+_WRITE_LEASE_MAX_SIZE = 500
 
 
 def _parse_allowed_origins() -> list[str]:
@@ -125389,6 +125527,26 @@ def _require_env(label: str, resolved_value: str) -> None:
         sys.exit(1)
 
 
+@dataclass(slots=True)
+class WriteLeaseState:
+    project_id: str
+    owner_user_id: str
+    owner_email: str
+    session_id: str
+    claimed_at: str
+    renewed_at: str
+    expires_at: str
+    expires_monotonic: float
+
+    def is_owned_by(self, user_id: str, session_id: str) -> bool:
+        if self.session_id and session_id:
+            return self.session_id == session_id
+        return bool(self.owner_user_id and user_id and self.owner_user_id == user_id)
+
+
+_write_leases: dict[str, WriteLeaseState] = {}
+
+
 class BridgeCreateProjectRequest(BaseModel):
     name: str
     description: str = ""
@@ -125400,6 +125558,13 @@ class BridgeCreateProjectRequest(BaseModel):
 
 def auth_enabled() -> bool:
     return bool(SUPABASE_URL and SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY)
+
+
+def get_http_client() -> httpx.AsyncClient:
+    global http_client
+    if http_client is None:
+        http_client = httpx.AsyncClient(timeout=HTTP_CLIENT_TIMEOUT, limits=HTTP_CLIENT_LIMITS)
+    return http_client
 
 
 def normalize_email(email: str | None) -> str:
@@ -125418,6 +125583,164 @@ def parse_datetime(value: str | None) -> datetime | None:
         return datetime.fromisoformat(normalized)
     except ValueError:
         return None
+
+
+def session_id_from_request(request: Request | WebSocket) -> str:
+    try:
+        headers = request.headers
+    except Exception:
+        return ""
+    raw = str(
+        headers.get(_SCREENWIRE_SESSION_ID_HEADER)
+        or headers.get("x-client-session-id")
+        or ""
+    ).strip()
+    if not raw:
+        return ""
+    # Header is generated client-side and echoed back in responses; keep it
+    # printable + bounded so it is safe to log and serialize.
+    return re.sub(r"[^A-Za-z0-9._:-]", "", raw)[:160]
+
+
+def _implicit_session_id(user_id: str) -> str:
+    normalized = re.sub(r"[^A-Za-z0-9._:-]", "", str(user_id or "").strip())[:120]
+    return f"user:{normalized}" if normalized else ""
+
+
+def _active_write_lease(project_id: str) -> WriteLeaseState | None:
+    lease = _write_leases.get(project_id)
+    if lease is None:
+        return None
+    if lease.expires_monotonic > time.monotonic():
+        return lease
+    _write_leases.pop(project_id, None)
+    return None
+
+
+def _prune_write_lease_cache() -> None:
+    expired = [project_id for project_id, lease in _write_leases.items() if lease.expires_monotonic <= time.monotonic()]
+    for project_id in expired:
+        _write_leases.pop(project_id, None)
+    if len(_write_leases) <= _WRITE_LEASE_MAX_SIZE:
+        return
+    oldest = sorted(_write_leases, key=lambda key: _write_leases[key].expires_monotonic)
+    for project_id in oldest[: len(_write_leases) - _WRITE_LEASE_MAX_SIZE]:
+        _write_leases.pop(project_id, None)
+
+
+def _upsert_write_lease(
+    project_id: str,
+    user_id: str,
+    email: str,
+    session_id: str,
+    *,
+    force: bool = False,
+    claim_if_missing: bool = False,
+    renew: bool = False,
+) -> WriteLeaseState | None:
+    normalized_session_id = session_id or _implicit_session_id(user_id)
+    lease = _active_write_lease(project_id)
+    if force:
+        lease = None
+    if lease is None:
+        if not (force or claim_if_missing or renew):
+            return None
+        now_iso = now_utc().isoformat()
+        next_lease = WriteLeaseState(
+            project_id=project_id,
+            owner_user_id=user_id,
+            owner_email=email,
+            session_id=normalized_session_id,
+            claimed_at=now_iso,
+            renewed_at=now_iso,
+            expires_at=isoformat_from_timestamp(time.time() + _WRITE_LEASE_TTL_SECONDS),
+            expires_monotonic=time.monotonic() + _WRITE_LEASE_TTL_SECONDS,
+        )
+        _write_leases[project_id] = next_lease
+        _prune_write_lease_cache()
+        return next_lease
+    if lease.is_owned_by(user_id, normalized_session_id):
+        if renew:
+            lease = WriteLeaseState(
+                project_id=lease.project_id,
+                owner_user_id=lease.owner_user_id,
+                owner_email=lease.owner_email,
+                session_id=lease.session_id,
+                claimed_at=lease.claimed_at,
+                renewed_at=now_utc().isoformat(),
+                expires_at=isoformat_from_timestamp(time.time() + _WRITE_LEASE_TTL_SECONDS),
+                expires_monotonic=time.monotonic() + _WRITE_LEASE_TTL_SECONDS,
+            )
+            _write_leases[project_id] = lease
+        return lease
+    return lease
+
+
+def _write_lease_payload(
+    project_id: str,
+    user_id: str,
+    session_id: str,
+) -> dict[str, Any] | None:
+    lease = _active_write_lease(project_id)
+    if lease is None:
+        return None
+    normalized_session_id = session_id or _implicit_session_id(user_id)
+    return {
+        "projectId": project_id,
+        "holderUserId": lease.owner_user_id,
+        "holderEmail": lease.owner_email,
+        "holderSessionId": lease.session_id,
+        "mine": lease.is_owned_by(user_id, normalized_session_id),
+        "claimedAt": lease.claimed_at,
+        "renewedAt": lease.renewed_at,
+        "expiresAt": lease.expires_at,
+    }
+
+
+def _write_lease_headers(project_id: str, user_id: str, session_id: str) -> dict[str, str]:
+    payload = _write_lease_payload(project_id, user_id, session_id)
+    if payload is None:
+        return {"X-Writer-Lease-State": "none"}
+    headers = {
+        "X-Writer-Lease-State": "active",
+        "X-Writer-Lease-Mine": "1" if payload["mine"] else "0",
+        "X-Writer-Lease-User-Id": str(payload["holderUserId"] or ""),
+        "X-Writer-Lease-Email": str(payload["holderEmail"] or ""),
+        "X-Writer-Lease-Session-Id": str(payload["holderSessionId"] or ""),
+        "X-Writer-Lease-Claimed-At": str(payload["claimedAt"] or ""),
+        "X-Writer-Lease-Renewed-At": str(payload["renewedAt"] or ""),
+        "X-Writer-Lease-Expires-At": str(payload["expiresAt"] or ""),
+    }
+    return headers
+
+
+def _writer_lease_conflict_response(
+    project_id: str,
+    user_id: str,
+    session_id: str,
+    lease: WriteLeaseState,
+) -> JSONResponse:
+    holder = lease.owner_email or lease.owner_user_id or "another session"
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": f"Read-only. {holder} currently holds the write lease for this project.",
+            "error": "write_lease_held",
+            "lease": _write_lease_payload(project_id, user_id, session_id),
+        },
+        headers=_write_lease_headers(project_id, user_id, session_id),
+    )
+
+
+def _runtime_workspace_request(project_id: str, full_path: str, method: str) -> bool:
+    normalized_path = full_path.lstrip("/")
+    expected = f"api/projects/{project_id}/workspace"
+    return method.upper() == "GET" and normalized_path == expected
+
+
+def _runtime_mutation_request(method: str) -> bool:
+    normalized = method.upper()
+    return normalized not in {"GET", "HEAD", "OPTIONS"}
 
 
 def is_grant_active(grant: dict[str, Any]) -> bool:
@@ -125491,14 +125814,15 @@ async def supabase_rest_write(
         "Content-Type": "application/json",
         "Prefer": prefer,
     }
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.request(
-            method.upper(),
-            url,
-            headers=headers,
-            params=params,
-            json=body,
-        )
+    client = get_http_client()
+    response = await client.request(
+        method.upper(),
+        url,
+        headers=headers,
+        params=params,
+        json=body,
+        timeout=10.0,
+    )
     if response.status_code >= 400:
         raise HTTPException(
             status_code=502,
@@ -125521,8 +125845,8 @@ async def supabase_rest_select(table: str, params: dict[str, str]) -> list[dict[
         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
     }
 
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.get(url, headers=headers, params=params)
+    client = get_http_client()
+    response = await client.get(url, headers=headers, params=params, timeout=10.0)
 
     if response.status_code >= 400:
         snippet = response.text[:200]
@@ -125596,8 +125920,8 @@ async def fetch_supabase_user(access_token: str | None) -> dict[str, Any] | None
     last_transient: Exception | None = None
     for attempt in range(1, max_attempts + 1):
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                response = await client.get(url, headers=headers)
+            client = get_http_client()
+            response = await client.get(url, headers=headers, timeout=10.0)
         except (httpx.TransportError, httpx.TimeoutException) as exc:
             last_transient = exc
             if attempt < max_attempts:
@@ -125682,39 +126006,40 @@ async def supabase_admin_has_user(email: str) -> bool:
     page = 1
     per_page = 1000
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            while True:
-                response = await client.get(
-                    f"{SUPABASE_URL}/auth/v1/admin/users",
-                    headers=headers,
-                    params={"page": str(page), "per_page": str(per_page)},
+        client = get_http_client()
+        while True:
+            response = await client.get(
+                f"{SUPABASE_URL}/auth/v1/admin/users",
+                headers=headers,
+                params={"page": str(page), "per_page": str(per_page)},
+                timeout=10.0,
+            )
+            if response.status_code >= 400:
+                gateway_log(
+                    logging.WARNING,
+                    "supabase_admin_user_lookup_failed",
+                    email=normalized,
+                    status_code=response.status_code,
+                    body=response.text[:200],
                 )
-                if response.status_code >= 400:
-                    gateway_log(
-                        logging.WARNING,
-                        "supabase_admin_user_lookup_failed",
-                        email=normalized,
-                        status_code=response.status_code,
-                        body=response.text[:200],
-                    )
-                    return False
-                try:
-                    payload = response.json()
-                except Exception:
-                    return False
-                users = payload.get("users") if isinstance(payload, dict) else None
-                if not isinstance(users, list):
-                    return False
-                # The admin endpoint treats the `email` query as a prefix
-                # match, so re-verify equality before returning True.
-                for row in users:
-                    row_email = str((row or {}).get("email") or "").lower()
-                    if row_email == normalized:
-                        return True
-                # If this page was not full, there are no more pages.
-                if len(users) < per_page:
-                    return False
-                page += 1
+                return False
+            try:
+                payload = response.json()
+            except Exception:
+                return False
+            users = payload.get("users") if isinstance(payload, dict) else None
+            if not isinstance(users, list):
+                return False
+            # The admin endpoint treats the `email` query as a prefix
+            # match, so re-verify equality before returning True.
+            for row in users:
+                row_email = str((row or {}).get("email") or "").lower()
+                if row_email == normalized:
+                    return True
+            # If this page was not full, there are no more pages.
+            if len(users) < per_page:
+                return False
+            page += 1
     except httpx.HTTPError as exc:
         gateway_log(logging.WARNING, "supabase_admin_user_lookup_transport", email=normalized, error=str(exc))
         return False
@@ -126420,25 +126745,26 @@ class RuntimeManager:
         start = asyncio.get_running_loop().time()
         last_probe_error = ""
         gateway_log(logging.INFO, "backend_wait_start", project_id=project_id, port=port, url=url)
-        async with httpx.AsyncClient(timeout=2.0) as client:
-            while asyncio.get_running_loop().time() - start < timeout_seconds:
-                handle = self.backends.get(project_id)
-                if handle and handle.process.poll() is not None:
-                    self.backends.pop(project_id, None)
-                    gateway_log(
-                        logging.ERROR,
-                        "backend_wait_exit_early",
-                        project_id=project_id,
-                        port=port,
-                        return_code=handle.process.returncode,
-                    )
-                    raise RuntimeError(f"Backend exited early with code {handle.process.returncode}")
-                try:
-                    response = await client.get(url)
-                    if response.is_success:
-                        payload = response.json()
-                        manifest_project_id = str(payload.get("projectId") or "")
-                        slug = str(payload.get("slug") or "")
+        client = get_http_client()
+        while asyncio.get_running_loop().time() - start < timeout_seconds:
+            handle = self.backends.get(project_id)
+            if handle and handle.process.poll() is not None:
+                self.backends.pop(project_id, None)
+                gateway_log(
+                    logging.ERROR,
+                    "backend_wait_exit_early",
+                    project_id=project_id,
+                    port=port,
+                    return_code=handle.process.returncode,
+                )
+                raise RuntimeError(f"Backend exited early with code {handle.process.returncode}")
+            try:
+                response = await client.get(url, timeout=2.0)
+                if response.is_success:
+                    payload = response.json()
+                    manifest_project_id = str(payload.get("projectId") or "")
+                    slug = str(payload.get("slug") or "")
+                    try:
                         if (
                             manifest_project_id.endswith(f"_{project_id}")
                             or manifest_project_id == project_id
@@ -126447,10 +126773,12 @@ class RuntimeManager:
                         ):
                             gateway_log(logging.INFO, "backend_ready", project_id=project_id, port=port)
                             return
-                    last_probe_error = f"status {response.status_code}: {response.text[:200]}"
-                except Exception as exc:
-                    last_probe_error = f"{type(exc).__name__}: {exc}"
-                await asyncio.sleep(0.4)
+                    except Exception:
+                        pass
+                last_probe_error = f"status {response.status_code}: {response.text[:200]}"
+            except Exception as exc:
+                last_probe_error = f"{type(exc).__name__}: {exc}"
+            await asyncio.sleep(0.4)
         gateway_log(
             logging.ERROR,
             "backend_wait_timeout",
@@ -126493,6 +126821,46 @@ class RuntimeManager:
         if self.last_selected_project_id == project_id:
             self.last_selected_project_id = None
 
+    async def _reap_idle_locked(self, *, keep_project_id: str | None = None) -> None:
+        now = time.monotonic()
+        for project_id, handle in list(self.backends.items()):
+            active = self._handle(project_id)
+            if active is None:
+                continue
+            if keep_project_id and project_id == keep_project_id:
+                continue
+            if active.last_used_monotonic and (now - active.last_used_monotonic) > _RUNTIME_IDLE_TTL_SECONDS:
+                gateway_log(
+                    logging.INFO,
+                    "backend_idle_reap",
+                    project_id=project_id,
+                    port=active.port,
+                    idle_seconds=round(now - active.last_used_monotonic, 2),
+                )
+                await self._stop_locked(project_id)
+
+    async def _enforce_backend_cap_locked(self, *, keep_project_id: str | None = None) -> None:
+        while len(self.backends) >= _RUNTIME_MAX_BACKENDS:
+            candidates = [
+                handle
+                for project_id, handle in self.backends.items()
+                if project_id != keep_project_id and self._handle(project_id) is not None
+            ]
+            if not candidates:
+                break
+            victim = min(
+                candidates,
+                key=lambda handle: handle.last_used_monotonic or handle.spawned_monotonic or 0.0,
+            )
+            gateway_log(
+                logging.WARNING,
+                "backend_capacity_reap",
+                project_id=victim.project_id,
+                port=victim.port,
+                max_backends=_RUNTIME_MAX_BACKENDS,
+            )
+            await self._stop_locked(victim.project_id)
+
     async def ensure_backend(
         self,
         project_id: str,
@@ -126504,12 +126872,15 @@ class RuntimeManager:
             # endpoint). When omitted, fall back to the legacy resolver for
             # internal callers that don't yet know the owner.
             project_dir = project_root or resolve_project_dir(project_id)
+            await self._reap_idle_locked(keep_project_id=project_id)
 
             existing = self._handle(project_id)
             if existing is not None:
+                existing.last_used_monotonic = time.monotonic()
                 self.last_selected_project_id = project_id
                 return existing.port
 
+            await self._enforce_backend_cap_locked(keep_project_id=project_id)
             port = allocate_port()
             process = subprocess.Popen(
                 [sys.executable, str(BACKEND_SCRIPT)],
@@ -126523,6 +126894,8 @@ class RuntimeManager:
                 port=port,
                 project_dir=project_dir,
                 process=process,
+                spawned_monotonic=time.monotonic(),
+                last_used_monotonic=time.monotonic(),
             )
             gateway_log(
                 logging.INFO,
@@ -126565,6 +126938,14 @@ class RuntimeManager:
 _HYDRATE_TTL_SECONDS = 30.0
 _HYDRATE_LAST_RUN_MAX_SIZE = 200
 _hydrate_last_run: dict[str, float] = {}
+_RUNTIME_IDLE_TTL_SECONDS = max(
+    60.0,
+    float(os.getenv("SCREENWIRE_RUNTIME_IDLE_TTL_SECONDS", "900") or 900.0),
+)
+_RUNTIME_MAX_BACKENDS = max(
+    1,
+    int(os.getenv("SCREENWIRE_RUNTIME_MAX_BACKENDS", "3") or 3),
+)
 
 
 async def _hydrate_project_assets_for_replica(
@@ -126661,6 +127042,8 @@ class RuntimeHandle:
     port: int
     project_dir: Path
     process: subprocess.Popen[bytes]
+    spawned_monotonic: float = 0.0
+    last_used_monotonic: float = 0.0
 
 
 runtime_manager = RuntimeManager()
@@ -126704,6 +127087,7 @@ except Exception as _tc_exc:  # pragma: no cover - defensive import guard
 
 @app.on_event("startup")
 async def startup_event() -> None:
+    get_http_client()
     _require_env("SUPABASE_URL", SUPABASE_URL)
     _require_env("SUPABASE_SERVICE_ROLE_KEY", SUPABASE_SERVICE_ROLE_KEY)
     _require_env("SUPABASE_ANON_KEY", SUPABASE_ANON_KEY)
@@ -126760,8 +127144,12 @@ async def startup_event() -> None:
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
+    global http_client
     gateway_log(logging.INFO, "gateway_shutdown")
     await runtime_manager.stop()
+    if http_client is not None:
+        await http_client.aclose()
+        http_client = None
 
 
 auth_client_logger = logging.getLogger("auth.client")
@@ -126907,43 +127295,58 @@ async def auth_bootstrap(request: Request) -> dict[str, Any]:
     }
 
 
-@app.get("/health")
-async def health() -> JSONResponse:
+def _health_base_payload() -> dict[str, Any]:
     service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or os.getenv("SERVICE_MODE") or "web").strip().lower() or "web"
     inline_worker_enabled = str(os.getenv("ENABLE_INLINE_WORKER") or "").strip().lower() in {"1", "true", "yes", "on"}
-
-    # Check Supabase connectivity.
-    supabase_status = "ok"
-    if not (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY):
-        supabase_status = "initializing"
-    else:
-        try:
-            probe_url = f"{SUPABASE_URL}/rest/v1/user_projects"
-            probe_headers = {
-                "apikey": SUPABASE_SERVICE_ROLE_KEY,
-                "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-            }
-            async with httpx.AsyncClient(timeout=4.0) as _hc:
-                probe = await _hc.get(probe_url, headers=probe_headers, params={"select": "id", "limit": "1"})
-            if probe.status_code >= 500:
-                supabase_status = f"error:{probe.status_code}"
-        except Exception as exc:
-            supabase_status = f"unreachable:{type(exc).__name__}"
-
-    base = {
+    running_project_count = runtime_manager.running_count()
+    return {
         "mode": "screenwire-web-gateway",
         "serviceRole": service_role,
         "executionMode": str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "local").strip().lower(),
         "supabaseConfigured": bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY),
-        "supabaseStatus": supabase_status,
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
         "inlineWorkerEnabled": inline_worker_enabled,
         "activeProjectId": runtime_manager.current_project_id(),
-        "running": runtime_manager.running_count() > 0,
-        "runningProjectCount": runtime_manager.running_count(),
+        "running": running_project_count > 0,
+        "runningProjectCount": running_project_count,
     }
 
+
+async def _probe_supabase_readiness() -> str:
+    if not (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY):
+        return "initializing"
+    try:
+        probe_url = f"{SUPABASE_URL}/rest/v1/user_projects"
+        probe_headers = {
+            "apikey": SUPABASE_SERVICE_ROLE_KEY,
+            "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+        }
+        client = get_http_client()
+        probe = await client.get(
+            probe_url,
+            headers=probe_headers,
+            params={"select": "id", "limit": "1"},
+            timeout=4.0,
+        )
+        if probe.status_code >= 500:
+            return f"error:{probe.status_code}"
+        return "ok"
+    except Exception as exc:
+        return f"unreachable:{type(exc).__name__}"
+
+
+@app.get("/health")
+async def health() -> JSONResponse:
+    # Railway liveness endpoint: never blocks on upstream dependencies.
+    return JSONResponse(content={"ok": True, **_health_base_payload()})
+
+
+@app.get("/ready")
+async def ready() -> JSONResponse:
+    base = _health_base_payload()
+    supabase_status = await _probe_supabase_readiness()
+    base["supabaseStatus"] = supabase_status
     if supabase_status != "ok":
         return JSONResponse(
             status_code=503,
@@ -127640,8 +128043,7 @@ async def _cascade_delete_project_state(
     #    both buckets. user-media uses owner-prefixed keys; project-assets
     #    uses the legacy project-id-prefixed layout. Try both.
     if media_mirror.is_available():
-        import httpx as _httpx
-
+        client = get_http_client()
         for bucket in ("user-media", "project-assets"):
             for prefix in (
                 f"{owner_user_id}/{project_id}/",
@@ -127651,16 +128053,16 @@ async def _cascade_delete_project_state(
                 offset = 0
                 try:
                     while True:
-                        async with _httpx.AsyncClient(timeout=30.0) as client:
-                            resp = await client.post(
-                                f"{SUPABASE_URL}/storage/v1/object/list/{bucket}",
-                                headers={
-                                    "apikey": SUPABASE_SERVICE_ROLE_KEY,
-                                    "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-                                    "Content-Type": "application/json",
-                                },
-                                json={"prefix": prefix, "limit": 1000, "offset": offset},
-                            )
+                        resp = await client.post(
+                            f"{SUPABASE_URL}/storage/v1/object/list/{bucket}",
+                            headers={
+                                "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                                "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+                                "Content-Type": "application/json",
+                            },
+                            json={"prefix": prefix, "limit": 1000, "offset": offset},
+                            timeout=30.0,
+                        )
                         if resp.status_code >= 400:
                             break
                         page = resp.json() or []
@@ -127680,16 +128082,16 @@ async def _cascade_delete_project_state(
                         for sub in subfolders:
                             sub_offset = 0
                             while True:
-                                async with _httpx.AsyncClient(timeout=30.0) as sub_client:
-                                    sub_resp = await sub_client.post(
-                                        f"{SUPABASE_URL}/storage/v1/object/list/{bucket}",
-                                        headers={
-                                            "apikey": SUPABASE_SERVICE_ROLE_KEY,
-                                            "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-                                            "Content-Type": "application/json",
-                                        },
-                                        json={"prefix": f"{prefix}{sub}/", "limit": 1000, "offset": sub_offset},
-                                    )
+                                sub_resp = await client.post(
+                                    f"{SUPABASE_URL}/storage/v1/object/list/{bucket}",
+                                    headers={
+                                        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                                        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+                                        "Content-Type": "application/json",
+                                    },
+                                    json={"prefix": f"{prefix}{sub}/", "limit": 1000, "offset": sub_offset},
+                                    timeout=30.0,
+                                )
                                 if sub_resp.status_code >= 400:
                                     break
                                 sub_page = sub_resp.json() or []
@@ -127727,17 +128129,17 @@ async def _cascade_delete_project_state(
                 for chunk_start in range(0, len(keys), 200):
                     chunk = keys[chunk_start : chunk_start + 200]
                     try:
-                        async with _httpx.AsyncClient(timeout=30.0) as client:
-                            del_resp = await client.request(
-                                "DELETE",
-                                f"{SUPABASE_URL}/storage/v1/object/{bucket}",
-                                headers={
-                                    "apikey": SUPABASE_SERVICE_ROLE_KEY,
-                                    "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
-                                    "Content-Type": "application/json",
-                                },
-                                json={"prefixes": chunk},
-                            )
+                        del_resp = await client.request(
+                            "DELETE",
+                            f"{SUPABASE_URL}/storage/v1/object/{bucket}",
+                            headers={
+                                "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                                "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+                                "Content-Type": "application/json",
+                            },
+                            json={"prefixes": chunk},
+                            timeout=30.0,
+                        )
                         if del_resp.status_code < 400:
                             deleted += len(chunk)
                     except Exception as exc:
@@ -127824,6 +128226,33 @@ async def bridge_delete_project(project_id: str, request: Request) -> dict[str, 
         "deleted": project_id,
         **await _cascade_delete_project_state(owner_user_id, project_id, project_dir),
     }
+
+
+@app.post("/bridge/projects/{project_id}/lease/claim")
+async def bridge_claim_write_lease(project_id: str, request: Request) -> dict[str, Any]:
+    user = await require_authenticated_user(request)
+    owner_user_id = str(user.get("id") or "")
+    owner_email = str(user.get("email") or "")
+    await resolve_authorized_project_dir(owner_user_id, project_id)
+    session_id = session_id_from_request(request) or _implicit_session_id(owner_user_id)
+    lease = _upsert_write_lease(
+        project_id,
+        owner_user_id,
+        owner_email,
+        session_id,
+        force=True,
+        claim_if_missing=True,
+        renew=True,
+    )
+    gateway_log(
+        logging.INFO,
+        "writer_lease_claimed",
+        project_id=project_id,
+        owner_user_id=owner_user_id,
+        owner_email=owner_email,
+        session_id=session_id,
+    )
+    return {"lease": _write_lease_payload(project_id, owner_user_id, session_id), "ok": lease is not None}
 
 
 @app.post("/bridge/projects/{project_id}/cancel-jobs")
@@ -127991,6 +128420,7 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
     owner_email = str(user.get("email") or "")
+    session_id = session_id_from_request(request) or _implicit_session_id(owner_user_id)
     project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
     port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
@@ -128016,15 +128446,48 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
         headers["X-Screenwire-User-Id"] = owner_user_id
     if owner_email:
         headers["X-Screenwire-User-Email"] = owner_email
+    if session_id:
+        headers["X-Screenwire-Session-Id"] = session_id
+
+    if _runtime_workspace_request(project_id, target_path, request.method):
+        _upsert_write_lease(
+            project_id,
+            owner_user_id,
+            owner_email,
+            session_id,
+            claim_if_missing=True,
+            renew=False,
+        )
+    elif _runtime_mutation_request(request.method):
+        current_lease = _upsert_write_lease(
+            project_id,
+            owner_user_id,
+            owner_email,
+            session_id,
+            claim_if_missing=True,
+            renew=True,
+        )
+        if current_lease is not None and not current_lease.is_owned_by(owner_user_id, session_id):
+            gateway_log(
+                logging.WARNING,
+                "writer_lease_conflict",
+                project_id=project_id,
+                owner_user_id=owner_user_id,
+                owner_email=owner_email,
+                holder_user_id=current_lease.owner_user_id,
+                holder_email=current_lease.owner_email,
+            )
+            return _writer_lease_conflict_response(project_id, owner_user_id, session_id, current_lease)
 
     try:
-        async with httpx.AsyncClient(timeout=None) as client:
-            upstream = await client.request(
-                request.method,
-                target_url,
-                headers=headers,
-                content=await request.body(),
-            )
+        client = get_http_client()
+        upstream = await client.request(
+            request.method,
+            target_url,
+            headers=headers,
+            content=await request.body(),
+            timeout=None,
+        )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail=f"Runtime request failed: {exc}") from exc
 
@@ -128033,6 +128496,7 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
         for key, value in upstream.headers.items()
         if key.lower() not in HOP_BY_HOP_HEADERS
     }
+    response_headers.update(_write_lease_headers(project_id, owner_user_id, session_id))
     return Response(
         content=upstream.content,
         status_code=upstream.status_code,
@@ -128052,7 +128516,13 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
         upstream_project_id = socket_project_id or project_id
         upstream_url = f"ws://127.0.0.1:{port}/ws/projects/{upstream_project_id}"
 
-        async with websockets.connect(upstream_url) as upstream:
+        async with websockets.connect(
+            upstream_url,
+            ping_interval=20,
+            ping_timeout=20,
+            close_timeout=5,
+            open_timeout=10,
+        ) as upstream:
             await websocket.accept()
 
             async def client_to_upstream() -> None:
@@ -129408,12 +129878,11 @@ logger = logging.getLogger(__name__)
 from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
 
 
-# Upper bound for how long a cached snapshot may serve on signature parity.
-# Kept short because in production the web and worker pods have no shared
-# filesystem, so `_WORKSPACE_SNAPSHOT_KEY_DIRS` never move on the web pod —
-# signature-based invalidation alone cannot react to worker-side media writes
-# between two scaffold refreshes, and this TTL is the safety net that keeps
-# the gap bounded.
+# Upper bound for how long a cached snapshot may serve without even checking the
+# filesystem signature. Kept short because in production the web and worker
+# pods have no shared filesystem, so local stat-based invalidation cannot react
+# to worker-side media writes between two scaffold refreshes. The TTL is the
+# safety net that bounds that gap.
 _WORKSPACE_SNAPSHOT_TTL_SECONDS = max(
     0.5,
     float(os.environ.get("SCREENWIRE_WORKSPACE_SNAPSHOT_TTL_SECONDS", "5") or 5.0),
@@ -129436,6 +129905,10 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = [REDACTED]
     "reports/project_cover.png",
     "reports/project_cover_meta.json",
 )
+# Directory signatures are intentionally shallow. The authoritative source of
+# truth for remote worker writes is the refreshed scaffold/manifest, not a full
+# recursive walk over media-heavy folders on every workspace GET. Local UI-side
+# edits still call invalidate_workspace_snapshot_cache(...) directly.
 _WORKSPACE_SNAPSHOT_KEY_DIRS = [REDACTED]
     "cast/composites",
     "locations/primary",
@@ -129971,21 +130444,14 @@ def _path_signature(path: Path) -> tuple[int, int, int]:
     if path.is_file():
         return (1, stat.st_mtime_ns, stat.st_size)
 
-    latest_mtime = stat.st_mtime_ns
-    file_count = 0
-    total_size = 0
-    for current_root, _dir_names, file_names in os.walk(path):
-        for file_name in file_names:
-            child = Path(current_root) / file_name
-            try:
-                child_stat = child.stat()
-            except FileNotFoundError:
-                continue
-            file_count += 1
-            total_size += child_stat.st_size
-            if child_stat.st_mtime_ns > latest_mtime:
-                latest_mtime = child_stat.st_mtime_ns
-    return (file_count, latest_mtime, total_size)
+    try:
+        child_count = sum(1 for _ in path.iterdir())
+    except Exception:
+        child_count = 0
+    # Deliberately shallow for hot-path cache checks. Recursive media scans were
+    # the main source of workspace refresh churn; worker-side writes are picked
+    # up by the short TTL + refreshed manifest/graph files instead.
+    return (child_count, stat.st_mtime_ns, 0)
 
 
 def _workspace_snapshot_signature(project_dir: Path) -> tuple[tuple[str, int, int, int], ...]:
@@ -132175,6 +132641,9 @@ def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, An
         if cached is not None:
             cached_at, cached_signature, snapshot = cached
             if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
+                return snapshot
+            if cached_signature == signature:
+                _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, cached_signature, snapshot)
                 return snapshot
     except Exception as exc:
         logger.warning(

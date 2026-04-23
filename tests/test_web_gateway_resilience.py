@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -80,3 +81,58 @@ def test_derive_workflow_status_reports_skeleton_review_after_cc_completion(monk
     )
 
     assert status["status"] == "skeleton_review"
+
+
+def test_health_is_fast_liveness_without_supabase(monkeypatch) -> None:
+    gateway = _load_gateway(monkeypatch)
+
+    response = asyncio.run(gateway.health())
+    payload = json.loads(response.body)
+
+    assert response.status_code == 200
+    assert payload["ok"] is True
+    assert payload["mode"] == "screenwire-web-gateway"
+
+
+def test_write_lease_blocks_second_session_until_forced_claim(monkeypatch) -> None:
+    gateway = _load_gateway(monkeypatch)
+    gateway._write_leases.clear()
+
+    initial = gateway._upsert_write_lease(
+        "proj_live",
+        "user_a",
+        "a@example.com",
+        "session_a",
+        claim_if_missing=True,
+    )
+    assert initial is not None
+    assert initial.owner_user_id == "user_a"
+
+    held = gateway._upsert_write_lease(
+        "proj_live",
+        "user_b",
+        "b@example.com",
+        "session_b",
+        claim_if_missing=True,
+        renew=True,
+    )
+    assert held is not None
+    assert held.owner_user_id == "user_a"
+
+    conflict = gateway._writer_lease_conflict_response("proj_live", "user_b", "session_b", held)
+    payload = json.loads(conflict.body)
+    assert conflict.status_code == 409
+    assert payload["error"] == "write_lease_held"
+    assert payload["lease"]["mine"] is False
+
+    forced = gateway._upsert_write_lease(
+        "proj_live",
+        "user_b",
+        "b@example.com",
+        "session_b",
+        force=True,
+        claim_if_missing=True,
+        renew=True,
+    )
+    assert forced is not None
+    assert forced.owner_user_id == "user_b"

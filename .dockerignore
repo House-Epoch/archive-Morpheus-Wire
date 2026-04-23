@@ -19,3 +19,5 @@ build_specs/
 projects/*
 !projects/_template/
 !projects/_template/**
+supabase/.temp/
+supabase/.branches/
