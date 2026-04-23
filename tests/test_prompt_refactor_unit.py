@@ -8,6 +8,10 @@ from PIL import Image
 
 from graph.api import build_shot_packet, build_storyboard_grids
 from graph.prompt_assembler import (
+    _blocking_names,
+    _cast_blocking_names,
+    _cast_id_key,
+    _line_action,
     _serialize_video_prompt_sections,
     assemble_all_prompts,
     assemble_image_prompt,
@@ -355,6 +359,69 @@ def test_profile_two_shot_prompt_rewrites_blocking_and_drops_pose_lock(tmp_path:
     assert "POSE LOCK:" not in prompt["prompt"]
     assert "- Nova | at frame_left | facing profile_right" in prompt["prompt"]
     assert "- Lyra | at frame_right | facing profile_left" in prompt["prompt"]
+
+
+def test_line_action_skips_at_and_facing_and_looking_segments() -> None:
+    # Legacy/test shape: no facing_direction.
+    assert (
+        _line_action("Lyra | at frame_right | holds the accusation | looking at Nova")
+        == "holds the accusation"
+    )
+    # Production shape (facing_direction is mandatory per the enricher
+    # contract). Before the fix this returned "facing profile_left".
+    assert (
+        _line_action(
+            "Lyra | at frame_right | facing profile_left | holds the accusation | looking at Nova"
+        )
+        == "holds the accusation"
+    )
+    # Cast with only eye_direction, no looking_at, no facing.
+    assert (
+        _line_action("Kael | at frame_center | examines needle | eyes downward")
+        == "examines needle"
+    )
+    # Empty / missing action falls back to sentinel.
+    assert _line_action("") == "holds position"
+    assert _line_action("Lyra | at frame_right") == "holds position"
+
+
+def test_blocking_names_excludes_prop_rows_but_keeps_spatial_position_cast() -> None:
+    lines = [
+        "Nova | at frame_center | facing toward_camera | reading pager | holding signal pager",
+        "Lyra | at center_frame | facing profile_left | holds the accusation | looking at Nova",
+        "signal pager | at in_hand | held by Nova",
+        "workbench | at on_table",
+    ]
+    # Both cast rows kept (Lyra's spatial_position "center_frame" no longer
+    # excluded by a naive "frame_" substring filter). Prop rows dropped.
+    assert _blocking_names(lines) == ["Nova", "Lyra"]
+
+
+def test_cast_id_key_handles_cast_prefix_and_false_positives() -> None:
+    # Strip the "cast_" id prefix, not every "cast_" substring.
+    assert _cast_id_key("cast_lyra") == "lyra"
+    assert _cast_id_key("lyra") == "lyra"
+    assert _cast_id_key("cast_lady_voss") == "lady_voss"
+    # ``removeprefix`` leaves the non-prefix occurrence alone where
+    # ``replace('cast_', '')`` would have corrupted it.
+    assert _cast_id_key("broadcast_host") == "broadcast_host"
+    assert _cast_id_key("") == ""
+
+
+def test_cast_blocking_names_filters_to_visible_cast_ids() -> None:
+    class _Packet:
+        visible_cast_ids = ("cast_nova", "cast_lyra")
+
+    lines = [
+        "Nova | at frame_center | facing toward_camera | reading pager",
+        "Lyra | at frame_right | facing profile_left | holds the accusation",
+        "Extra Guard | at frame_edge_right | watches",
+        "signal pager | at in_hand | held by Nova",
+    ]
+    # Only Nova and Lyra (visible cast) come back; the unrelated "Extra
+    # Guard" row is filtered out, and the prop row was already filtered by
+    # the shared prop-position exclusion in _blocking_names.
+    assert _cast_blocking_names(_Packet(), lines) == ["Nova", "Lyra"]
 
 
 def test_structured_video_prompt_keeps_dialogue_in_audio_section(tmp_path: Path) -> None:

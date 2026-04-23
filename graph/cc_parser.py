@@ -2029,14 +2029,22 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
         # Only the primary_visual_frame is treated as conclusive; J/L-cut
         # frames in [start_frame..end_frame] might not show the speaker.
         # Fallback: legacy dialogue nodes may have primary_visual_frame=null;
-        # use start_frame so APPEARS_IN is still derivable.
-        primary_frame = dlg.primary_visual_frame or dlg.start_frame
+        # use start_frame so APPEARS_IN is still derivable, but tag the
+        # evidence differently so downstream consumers that assume visual
+        # presence can distinguish a conclusive primary-frame derivation
+        # from a pragmatic legacy fallback (start_frame can land on a J/L
+        # cut where the speaker is audio-only, not visible).
+        primary_frame = dlg.primary_visual_frame
+        evidence = ["dialogue_spoken_by"]
+        if primary_frame is None:
+            primary_frame = dlg.start_frame
+            evidence.append("legacy_start_frame_fallback")
         if dlg.cast_id and primary_frame and primary_frame in graph.frames:
             add_edge(_make_edge(
                 dlg.cast_id,
                 EdgeType.APPEARS_IN,
                 primary_frame,
-                evidence=["dialogue_spoken_by"],
+                evidence=evidence,
             ))
 
         # DIALOGUE_SPANS — cover full start..end frame range

@@ -769,26 +769,93 @@ def _image_cast_lines(packet, *, mode: str) -> list[str]:
     ]
 
 
+# Prop blocking lines use spatial_position values that are distinct from
+# cast screen_position / spatial_position. When the enricher cannot assign
+# a screen_position to a prop it falls back to values like "on_table" or
+# "in_hand" (see graph/schema.py::PropFrameState.spatial_position and
+# frame_enricher.py). Matching against these prefixes lets us exclude
+# pure-prop rows from _blocking_names without relying on the presence of a
+# "frame_" substring, which legitimately-positioned cast rows ("at
+# center_frame", "at foreground_left") do not contain.
+_PROP_AT_MARKER_PREFIXES: tuple[str, ...] = (
+    "at in_",
+    "at on_",
+    "at mounted_",
+    "at held_",
+)
+
+
+def _cast_id_key(cast_id: str) -> str:
+    """Normalize a cast identifier for comparison against rendered display names.
+
+    Blocking lines carry rendered names ("Lyra"), while packets carry cast ids
+    ("cast_lyra" or the bare "lyra"). Strip the optional "cast_" prefix and
+    lowercase so both shapes compare equal. Using ``removeprefix`` rather than
+    ``replace('cast_', '')`` avoids corrupting ids such as ``broadcast_host``
+    that incidentally contain the substring.
+    """
+    if not cast_id:
+        return ""
+    return cast_id.removeprefix("cast_").lower()
+
+
 def _line_action(line: str) -> str:
+    """Return the action/posture segment of a blocking line, regardless of order.
+
+    ``_build_blocking_lines`` in graph/api.py emits cast rows as
+    ``Name | at {position} | facing {direction} | {action/posture} | looking at ... | ...``
+    where most middle segments are optional. ``facing_direction`` is MANDATORY
+    per the enricher contract (graph/frame_enricher.py) but is absent in
+    legacy/test data. Rather than relying on a fixed index (which flips between
+    parts[2] and parts[3] depending on whether ``facing`` is present and would
+    otherwise surface "facing profile_left" as the action), skip over the known
+    non-action prefixes and return the first remaining segment.
+    """
     parts = [_compact_text(part) for part in (line or "").split("|")]
-    # Blocking format: Name | position | action | looking_at/prop
-    # The action is in position 2 (index 2), not 3.
-    if len(parts) >= 3 and parts[2]:
-        return parts[2]
+    non_action_prefixes = ("at ", "facing ", "looking at", "looking ", "eyes ")
+    for part in parts[1:]:
+        if not part:
+            continue
+        if part.lower().startswith(non_action_prefixes):
+            continue
+        return part
     return "holds position"
 
 
 def _blocking_names(lines: list[str]) -> list[str]:
+    """Return unique display names from blocking lines, skipping pure-prop rows.
+
+    Prop blocking lines (emitted by graph/api._build_blocking_lines for props
+    without cast interactions) use ``at {spatial_position}`` values like
+    ``at in_hand`` / ``at on_table`` that never appear on cast rows. Filtering
+    on those prefixes lets cast rows with spatial_position values ("at
+    center_frame", "at foreground_left") pass through, which the previous
+    ``"frame_" in line`` heuristic would have dropped.
+    """
     names: list[str] = []
     seen: set[str] = set()
     for line in lines:
         name = _line_name(line)
         key = name.lower()
-        # Only count lines that have a frame position (exclude props without one)
-        if name and key not in seen and "frame_" in line:
-            names.append(name)
-            seen.add(key)
+        if not name or key in seen:
+            continue
+        low = line.lower()
+        if any(marker in low for marker in _PROP_AT_MARKER_PREFIXES):
+            continue
+        names.append(name)
+        seen.add(key)
     return names
+
+
+def _cast_blocking_names(packet, lines: list[str]) -> list[str]:
+    """Return display names from blocking lines that match a visible cast id.
+
+    Compares normalized cast id keys (see ``_cast_id_key``) so that names like
+    ``Lyra`` match ids ``cast_lyra`` or ``lyra`` without the brittle
+    ``replace('cast_', '')`` substring rewrite previously used inline.
+    """
+    cast_keys = {_cast_id_key(cid) for cid in packet.visible_cast_ids}
+    return [name for name in _blocking_names(lines) if name.lower() in cast_keys]
 
 
 def _shot_descriptor_text(packet, frame) -> str:
@@ -804,7 +871,9 @@ def _shot_descriptor_text(packet, frame) -> str:
 def _is_single_subject_focus(packet, mode: str, frame, blocking_lines: list[str]) -> bool:
     if mode != "standard":
         return False
-    if len(_blocking_names(blocking_lines)) != 1:
+    # Count only cast members, not props, so a frame with one cast + one
+    # prop (e.g. "holding needle") still qualifies as a single-subject focus.
+    if len(_cast_blocking_names(packet, blocking_lines)) != 1:
         return False
     shot_text = _shot_descriptor_text(packet, frame)
     return any(token in shot_text for token in _SINGLE_SUBJECT_DIRECTIVE_TOKENS)
@@ -815,12 +884,7 @@ def _is_profile_two_shot(packet, mode: str, frame, blocking_lines: list[str]) ->
         return False
     # Count only cast members, not props, so a frame with two cast + one
     # prop (e.g. "holding needle") still qualifies as a profile two-shot.
-    cast_names = [
-        name for name in _blocking_names(blocking_lines)
-        if name.lower() in {cid.replace("cast_", "") for cid in packet.visible_cast_ids}
-        or name.lower() in {cid for cid in packet.visible_cast_ids}
-    ]
-    if len(cast_names) != 2:
+    if len(_cast_blocking_names(packet, blocking_lines)) != 2:
         return False
     shot_text = _shot_descriptor_text(packet, frame)
     return any(token in shot_text for token in _PROFILE_TWO_SHOT_TOKENS)
@@ -846,12 +910,7 @@ def _image_blocking_lines(packet, *, mode: str, profile_two_shot: bool = False) 
     lines = list(packet.blocking)
     if profile_two_shot:
         # Filter to cast-only names so props don't inflate the count.
-        cast_id_set = {cid.lower() for cid in packet.visible_cast_ids}
-        names = [
-            name for name in _blocking_names(lines)
-            if name.lower() in cast_id_set
-            or name.lower() in {cid.replace("cast_", "") for cid in cast_id_set}
-        ]
+        names = _cast_blocking_names(packet, lines)
         if len(names) == 2:
             # Find the original lines for each name to preserve actions.
             name_to_line = {}
@@ -1677,7 +1736,9 @@ def assemble_image_prompt(graph: NarrativeGraph, frame_id: str,
     subject_count_override = 1 if single_subject_focus else None
     pose_snapshot = cast_bible_snapshot
     if single_subject_focus:
-        pose_snapshot = _filter_pose_snapshot(cast_bible_snapshot, _blocking_names(image_blocking_lines))
+        pose_snapshot = _filter_pose_snapshot(
+            cast_bible_snapshot, _cast_blocking_names(packet, image_blocking_lines)
+        )
 
     # Shared core: SHOT INTENT, CONTINUITY, VISUAL ANCHORS, AUDIO CONTEXT
     core = _build_core_sections(
