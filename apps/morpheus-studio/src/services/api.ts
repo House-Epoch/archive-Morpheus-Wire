@@ -1450,15 +1450,42 @@ export class WebSocketService {
   private maxReconnectAttempts = 5;
   private reconnectDelay = 1000;
   private listeners: Map<string, Set<(data: unknown) => void>> = new Map();
+  // A2 fix: a pending reconnect timer must be cancellable when the caller
+  // intentionally disconnects (project switch, sign-out). Without this,
+  // `disconnect()` → `onclose` → `attemptReconnect()` schedules a timer
+  // that fires a moment later and opens a second WS behind the caller's
+  // back, so every event arrives twice and each triggers a workspace refetch.
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  // Distinguishes a caller-driven teardown from a network-level close so
+  // the onclose handler knows not to schedule a reconnect.
+  private intentionallyClosed = false;
+  // Generation counter: every fresh `connect(...)` bumps it, and in-flight
+  // `doConnect()` invocations check before wiring up a socket. Prevents
+  // a stale reconnect timer from racing with a new connect for a different
+  // project and leaving both sockets alive.
+  private connectionGeneration = 0;
 
   connect(projectId: string): void {
+    this.clearReconnectTimer();
+    this.intentionallyClosed = false;
     this.projectId = projectId;
     this.reconnectAttempts = 0;
-    void this.doConnect();
+    this.connectionGeneration++;
+    void this.doConnect(this.connectionGeneration);
   }
 
-  private async doConnect(): Promise<void> {
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private async doConnect(generation: number): Promise<void> {
     if (!this.projectId) return;
+    // A2 fix: abandon a reconnect that was scheduled against a prior
+    // `connect()` / project. The current generation wins.
+    if (generation !== this.connectionGeneration) return;
 
     if (apiAccessToken) {
       try {
@@ -1470,20 +1497,41 @@ export class WebSocketService {
         await rebindProjectRuntime(this.projectId);
       }
     }
+    if (generation !== this.connectionGeneration) return;
+
+    // A2 fix: don't leak a prior socket if one is still attached. The
+    // previous disconnect() path nulled `this.ws` but didn't guarantee
+    // the underlying connection had fully torn down before doConnect
+    // runs again.
+    if (this.ws && this.ws.readyState !== WebSocket.CLOSED) {
+      try {
+        this.ws.close();
+      } catch {
+        // Already closing — no-op.
+      }
+    }
 
     const url = new URL(`${wsBaseUrl}/projects/${this.projectId}`);
     if (apiAccessToken) {
       url.searchParams.set('access_token', apiAccessToken);
     }
-    this.ws = new WebSocket(url.toString());
+    const socket = new WebSocket(url.toString());
+    this.ws = socket;
 
-    this.ws.onopen = () => {
+    socket.onopen = () => {
+      if (generation !== this.connectionGeneration) {
+        // Generation changed while this socket was opening — retire it
+        // cleanly before its messages leak into the current one's listeners.
+        try { socket.close(); } catch { /* no-op */ }
+        return;
+      }
       console.log('[WebSocket] Connected');
       this.reconnectAttempts = 0;
       this.emit('connected', {});
     };
 
-    this.ws.onmessage = (event) => {
+    socket.onmessage = (event) => {
+      if (generation !== this.connectionGeneration) return;
       void (async () => {
         try {
           const message: WebSocketMessage = JSON.parse(event.data);
@@ -1505,38 +1553,78 @@ export class WebSocketService {
       })();
     };
 
-    this.ws.onclose = () => {
-      console.log('[WebSocket] Disconnected');
-      this.emit('disconnected', {});
-      this.attemptReconnect();
+    socket.onclose = (event) => {
+      if (generation !== this.connectionGeneration) return;
+      console.log('[WebSocket] Disconnected', event.code);
+      this.emit('disconnected', { code: event.code });
+      if (this.intentionallyClosed) return;
+      this.attemptReconnect(event.code);
     };
 
-    this.ws.onerror = (error) => {
+    socket.onerror = (error) => {
+      if (generation !== this.connectionGeneration) return;
       console.error('[WebSocket] Error:', error);
       this.emit('error', error);
     };
   }
 
-  private attemptReconnect(): void {
+  private attemptReconnect(closeCode?: number): void {
+    if (this.intentionallyClosed) return;
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       console.error('[WebSocket] Max reconnect attempts reached');
       return;
     }
 
     this.reconnectAttempts++;
-    const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1);
+    // A3 fix: if the close looks auth-shaped (1008 "policy violation" that
+    // Supabase-gated backends use for expired tokens, or 4401 which some
+    // gateways return for JWT invalid), proactively refresh the access
+    // token before the next attempt. Otherwise the reconnect loop just
+    // re-attaches the same stale token and fails again.
+    const authShaped = closeCode === 1008 || closeCode === 4401 || closeCode === 4001;
+    const shouldRefreshToken = authShaped || this.reconnectAttempts >= 2;
+    // D3 fix: add ±25 % jitter so N reconnecting tabs don't thunder-herd
+    // after a shared Supabase outage.
+    const base = this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1);
+    const jitter = base * (Math.random() * 0.5 - 0.25);
+    const delay = Math.max(250, Math.round(base + jitter));
+    const generationAtSchedule = this.connectionGeneration;
 
-    console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
+    console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}, closeCode=${closeCode ?? 'n/a'})`);
 
-    setTimeout(() => {
-      void this.doConnect();
+    this.clearReconnectTimer();
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.intentionallyClosed) return;
+      if (generationAtSchedule !== this.connectionGeneration) return;
+      void (async () => {
+        if (shouldRefreshToken) {
+          try {
+            await refreshApiAccessToken();
+          } catch (err) {
+            console.warn('[WebSocket] Token refresh before reconnect failed:', err);
+          }
+        }
+        if (generationAtSchedule !== this.connectionGeneration) return;
+        await this.doConnect(generationAtSchedule);
+      })();
     }, delay);
   }
 
   disconnect(): void {
-    this.ws?.close();
+    this.intentionallyClosed = true;
+    this.clearReconnectTimer();
+    this.connectionGeneration++;
+    const socket = this.ws;
     this.ws = null;
     this.projectId = null;
+    if (socket) {
+      try {
+        socket.close();
+      } catch {
+        // Already closing — no-op.
+      }
+    }
   }
 
   on<T>(event: string, callback: (data: T) => void): () => void {

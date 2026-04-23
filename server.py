@@ -2663,6 +2663,11 @@ async def _refresh_project_scaffold(project_id: str) -> None:
     are re-downloaded — bulk media stays on the CDN and is served via
     signed URLs direct to the browser.
 
+    After the scaffold hydrate, we also overlay the bulk-media asset
+    index from `screenwire_project_assets` onto the local graph so any
+    frame/entity whose graph write raced with the Storage upload still
+    surfaces a signable URL (audit finding B3).
+
     Failures are logged but swallowed: a stale snapshot is a better
     fallback than a 500 on the workspace read.
     """
@@ -2690,6 +2695,153 @@ async def _refresh_project_scaffold(project_id: str) -> None:
             project_id,
             exc,
             extra={"event": "scaffold_refresh_failed", "project_id": project_id},
+        )
+        # Fall through: even if the scaffold hydrate failed we can still
+        # try to patch the on-disk graph with whatever asset rows the DB
+        # has. Worst case that's a no-op.
+    try:
+        await _overlay_asset_index_onto_local_graph(
+            project_id,
+            persistence,
+            PROJECTS_ROOT,
+        )
+    except Exception as exc:
+        logging.getLogger("ScaffoldRefresh").warning(
+            "Asset-index overlay failed for %s: %s",
+            project_id,
+            exc,
+            extra={"event": "asset_index_overlay_failed", "project_id": project_id},
+        )
+
+
+# Asset kinds whose storage pointers should be overlaid onto the local
+# narrative graph so the snapshot builder can hand out signed URLs even
+# when the worker's graph PATCH raced with the Storage upload.
+_ASSET_KINDS_FOR_GRAPH_OVERLAY: tuple[str, ...] = (
+    "frame_image",
+    "video_clip",
+    "cast_asset",
+    "location_asset",
+    "prop_asset",
+)
+
+
+def _parse_logical_path_for_overlay(logical_path: str) -> tuple[str, str] | None:
+    """Parse a logical_path into (collection_name, node_id) for graph overlay.
+
+    Returns a pseudo-collection `frames_video` for clip rows so the caller
+    can patch `video_storage_*` instead of the image storage fields.
+    """
+    rel = logical_path.strip().replace("\\", "/").lstrip("/")
+    if not rel:
+        return None
+    m = re.match(r"frames/composed/([^/]+?)(?:_gen)?\.[a-zA-Z0-9]+$", rel)
+    if m:
+        return ("frames", m.group(1))
+    m = re.match(r"video/clips/([^/]+?)(?:_clip)?\.[a-zA-Z0-9]+$", rel)
+    if m:
+        return ("frames_video", m.group(1))
+    m = re.match(r"cast/composites/([^/]+?)(?:_ref)?\.[a-zA-Z0-9]+$", rel)
+    if m:
+        return ("cast", m.group(1))
+    m = re.match(r"locations/primary/([^/]+?)\.[a-zA-Z0-9]+$", rel)
+    if m:
+        return ("locations", m.group(1))
+    m = re.match(r"props/generated/([^/]+?)\.[a-zA-Z0-9]+$", rel)
+    if m:
+        return ("props", m.group(1))
+    return None
+
+
+async def _overlay_asset_index_onto_local_graph(
+    project_id: str,
+    persistence: Any,
+    projects_root: Path,
+) -> None:
+    """Fill in `storage_object_path` / `storage_bucket` on graph frames and
+    entities from the `screenwire_project_assets` table.
+
+    Closes the window where the worker uploads a frame image / video clip /
+    entity asset to Supabase Storage but fails to PATCH the pointer back
+    into `narrative_graph.json` (transient Supabase 5xx, worker crash
+    between the two ops, etc.). Without this overlay the asset is physically
+    stored and served by the CDN but invisible to the UI.
+
+    Scope:
+    - Only patches fields that are currently missing/empty. Never
+      overwrites an existing graph pointer, so if the worker did write
+      the graph successfully its values win.
+    - Only touches bulk-media kinds. Scaffold coordination files already
+      hydrate to disk directly via `hydrate_project_tree`.
+    - Bumps the mtime on the graph file when anything changes, which
+      invalidates the workspace snapshot cache automatically via the
+      existing signature mechanism.
+    """
+    rows = await persistence.list_project_assets(
+        project_id,
+        asset_kinds=list(_ASSET_KINDS_FOR_GRAPH_OVERLAY),
+    )
+    if not rows:
+        return
+    project_dir = projects_root / project_id
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    if not graph_path.exists():
+        return
+    try:
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if not isinstance(graph, dict):
+        return
+
+    collections = {
+        "frames": graph.get("frames") if isinstance(graph.get("frames"), dict) else None,
+        "cast": graph.get("cast") if isinstance(graph.get("cast"), dict) else None,
+        "locations": graph.get("locations") if isinstance(graph.get("locations"), dict) else None,
+        "props": graph.get("props") if isinstance(graph.get("props"), dict) else None,
+    }
+
+    changed = False
+    for row in rows:
+        parsed = _parse_logical_path_for_overlay(str(row.get("logical_path") or ""))
+        if parsed is None:
+            continue
+        collection_name, node_id = parsed
+        bucket = str(row.get("storage_bucket") or "").strip()
+        object_path = str(row.get("storage_object_path") or "").strip()
+        if not bucket or not object_path:
+            continue
+        if collection_name == "frames_video":
+            frames = collections.get("frames")
+            if not isinstance(frames, dict):
+                continue
+            node = frames.get(node_id)
+            if not isinstance(node, dict):
+                continue
+            if not node.get("video_storage_object_path"):
+                node["video_storage_object_path"] = object_path
+                changed = True
+            if not node.get("video_storage_bucket"):
+                node["video_storage_bucket"] = bucket
+                changed = True
+            continue
+        coll = collections.get(collection_name)
+        if not isinstance(coll, dict):
+            continue
+        node = coll.get(node_id)
+        if not isinstance(node, dict):
+            continue
+        if not node.get("storage_object_path"):
+            node["storage_object_path"] = object_path
+            changed = True
+        if not node.get("storage_bucket"):
+            node["storage_bucket"] = bucket
+            changed = True
+
+    if changed:
+        graph_path.write_text(
+            json.dumps(graph, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
         )
 
 

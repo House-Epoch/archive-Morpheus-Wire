@@ -42,12 +42,32 @@ export function ProjectWorkspace() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const lastLoadedProjectIdRef = useRef<string | null>(null);
-  const loadAbortRef = useRef<AbortController | null>(null);
+  // Tracks every in-flight refresh so a project switch can abort them
+  // all. Prior to audit A1 only the *initial* load registered its
+  // controller here, so a polling / WS-triggered refresh for project A
+  // could land after the user switched to B and hydrate A's snapshot
+  // into B's store. Now every attempt self-registers and cleans up.
+  const activeControllersRef = useRef<Set<AbortController>>(new Set());
+  // Dedupe concurrent refreshes (B1 audit finding): each full workspace
+  // fetch touches 4+ downstream Supabase calls, so a burst of
+  // frame_generated events at 2 Hz polling can fan out to a 12×
+  // concurrent GET storm with no benefit. When a refresh is in flight,
+  // subsequent calls set this flag and the in-flight refresh fires a
+  // trailing refresh when it completes.
+  const refreshInFlightRef = useRef<boolean>(false);
+  const refreshPendingRef = useRef<boolean>(false);
 
   const refreshWorkspace = useCallback(async () => {
     if (!projectId) {
       return;
     }
+    if (refreshInFlightRef.current) {
+      // Coalesce the concurrent call. The in-flight handler's finally
+      // block will re-invoke after completion if anyone raised this flag.
+      refreshPendingRef.current = true;
+      return;
+    }
+    refreshInFlightRef.current = true;
     const isInitialLoadForProject = lastLoadedProjectIdRef.current !== projectId;
     if (isInitialLoadForProject) {
       setLoadState('loading');
@@ -78,119 +98,146 @@ export function ProjectWorkspace() {
     const ATTEMPT_TIMEOUT_MS = 75_000;
     const maxAttempts = isInitialLoadForProject ? 4 : 1;
     const controller = new AbortController();
-    if (isInitialLoadForProject) {
-      loadAbortRef.current?.abort();
-      loadAbortRef.current = controller;
-    }
+    // A1 fix: register every refresh controller, not just initial-load ones,
+    // so a project switch aborts in-flight polling / WS-driven refreshes too.
+    activeControllersRef.current.add(controller);
+    // Guard: bail without committing if the store's currentProject changed
+    // mid-flight. Without this, a late snapshot for project A can land after
+    // the user switched to project B and hydrate A's data under B's id.
+    const isStillTargetProject = () =>
+      useMorpheusStore.getState().currentProject?.id === projectId;
     let lastError: unknown = null;
 
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      if (controller.signal.aborted) {
-        return;
-      }
-      if (isInitialLoadForProject) {
-        setLoadAttempt(attempt + 1);
-      }
-      const attemptDeadline = new Promise<never>((_, reject) => {
-        const timer = window.setTimeout(() => {
-          reject(new Error(`Workspace fetch timed out after ${ATTEMPT_TIMEOUT_MS / 1000}s`));
-        }, ATTEMPT_TIMEOUT_MS);
-        controller.signal.addEventListener('abort', () => {
-          window.clearTimeout(timer);
-        }, { once: true });
-      });
-      try {
-        const [snapshot, workerState] = await Promise.race([
-          Promise.all([
-            API.workspace.get(projectId),
-            API.workers.getStatus(projectId).catch(() => []),
-          ]),
-          attemptDeadline,
-        ]);
+    try {
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         if (controller.signal.aborted) {
           return;
         }
-        hydrateWorkspace({ ...snapshot, workers: workerState });
-        lastLoadedProjectIdRef.current = projectId;
-        setLoadState('ready');
-        setLoadError(null);
-        return;
-      } catch (error) {
-        lastError = error;
-        const message = error instanceof Error ? error.message : '';
-        const isRetryable =
-          isInitialLoadForProject &&
-          attempt < maxAttempts - 1 &&
-          (message.includes('runtime may not be selected')
-            || message.includes('502')
-            || message.includes('503')
-            || message.includes('504')
-            || message.includes('timed out')
-            || message.includes('timeout')
-            || message.includes('Failed to fetch'));
-        if (!isRetryable) {
-          break;
+        if (isInitialLoadForProject) {
+          setLoadAttempt(attempt + 1);
         }
-        const delayMs = Math.min(2000 + attempt * 400, 5000);
-        await new Promise<void>((resolve, reject) => {
+        const attemptDeadline = new Promise<never>((_, reject) => {
           const timer = window.setTimeout(() => {
-            controller.signal.removeEventListener('abort', onAbort);
-            resolve();
-          }, delayMs);
-          const onAbort = () => {
+            reject(new Error(`Workspace fetch timed out after ${ATTEMPT_TIMEOUT_MS / 1000}s`));
+          }, ATTEMPT_TIMEOUT_MS);
+          controller.signal.addEventListener('abort', () => {
             window.clearTimeout(timer);
-            reject(new DOMException('aborted', 'AbortError'));
-          };
-          controller.signal.addEventListener('abort', onAbort, { once: true });
-        }).catch(() => {
-          // Swallow AbortError — controlled retry cancel, not a failure.
+          }, { once: true });
         });
-      }
-    }
-
-    if (controller.signal.aborted) {
-      return;
-    }
-    console.error('Failed to hydrate workspace:', lastError);
-
-    // Fallback: the runtime sidecar couldn't hydrate the full workspace
-    // (commonly a cold-spawn or mid-phase Supabase hydrate stall), but
-    // the bridge projects list is served straight from Supabase and still
-    // reflects the live backend status/progress. Reconcile just those two
-    // fields so the Continue gate and progress bar don't stay frozen on
-    // the last successful snapshot.
-    try {
-      const bridgeList = await desktopService.listProjects({ limit: 100 });
-      // Non-initial (polling) refreshes don't register their controller in
-      // loadAbortRef, so a project switch won't abort this in-flight call.
-      // Re-check that the store's currentProject is still the same project
-      // we started fetching for — otherwise the stale status/progress from
-      // the bridge list would get written onto the newly-selected project.
-      const storeProjectId = useMorpheusStore.getState().currentProject?.id ?? null;
-      if (!controller.signal.aborted && storeProjectId === projectId) {
-        const liveProject = bridgeList.items.find((item) => item.id === projectId);
-        if (liveProject) {
-          if (liveProject.status) {
-            updateProjectStatus(liveProject.status);
+        try {
+          const [snapshot, workerState] = await Promise.race([
+            Promise.all([
+              API.workspace.get(projectId),
+              API.workers.getStatus(projectId).catch(() => []),
+            ]),
+            attemptDeadline,
+          ]);
+          if (controller.signal.aborted || !isStillTargetProject()) {
+            return;
           }
-          if (typeof liveProject.progress === 'number') {
-            updateProjectProgress(liveProject.progress);
+          hydrateWorkspace({ ...snapshot, workers: workerState });
+          lastLoadedProjectIdRef.current = projectId;
+          setLoadState('ready');
+          setLoadError(null);
+          return;
+        } catch (error) {
+          lastError = error;
+          const message = error instanceof Error ? error.message : '';
+          const isRetryable =
+            isInitialLoadForProject &&
+            attempt < maxAttempts - 1 &&
+            (message.includes('runtime may not be selected')
+              || message.includes('502')
+              || message.includes('503')
+              || message.includes('504')
+              || message.includes('timed out')
+              || message.includes('timeout')
+              || message.includes('Failed to fetch'));
+          if (!isRetryable) {
+            break;
           }
+          const delayMs = Math.min(2000 + attempt * 400, 5000);
+          await new Promise<void>((resolve, reject) => {
+            const timer = window.setTimeout(() => {
+              controller.signal.removeEventListener('abort', onAbort);
+              resolve();
+            }, delayMs);
+            const onAbort = () => {
+              window.clearTimeout(timer);
+              reject(new DOMException('aborted', 'AbortError'));
+            };
+            controller.signal.addEventListener('abort', onAbort, { once: true });
+          }).catch(() => {
+            // Swallow AbortError — controlled retry cancel, not a failure.
+          });
         }
       }
-    } catch (fallbackError) {
-      console.warn('Bridge projects fallback failed:', fallbackError);
-    }
 
-    if (isInitialLoadForProject) {
-      setLoadState('error');
-      setLoadError(lastError instanceof Error ? lastError.message : 'Unknown error');
+      if (controller.signal.aborted) {
+        return;
+      }
+      console.error('Failed to hydrate workspace:', lastError);
+
+      // Fallback: the runtime sidecar couldn't hydrate the full workspace
+      // (commonly a cold-spawn or mid-phase Supabase hydrate stall), but
+      // the bridge projects list is served straight from Supabase and still
+      // reflects the live backend status/progress. Reconcile just those two
+      // fields so the Continue gate and progress bar don't stay frozen on
+      // the last successful snapshot.
+      try {
+        const bridgeList = await desktopService.listProjects({ limit: 100 });
+        if (!controller.signal.aborted && isStillTargetProject()) {
+          const liveProject = bridgeList.items.find((item) => item.id === projectId);
+          if (liveProject) {
+            if (liveProject.status) {
+              updateProjectStatus(liveProject.status);
+            }
+            if (typeof liveProject.progress === 'number') {
+              updateProjectProgress(liveProject.progress);
+            }
+          }
+        }
+      } catch (fallbackError) {
+        console.warn('Bridge projects fallback failed:', fallbackError);
+      }
+
+      if (isInitialLoadForProject && isStillTargetProject()) {
+        setLoadState('error');
+        setLoadError(lastError instanceof Error ? lastError.message : 'Unknown error');
+      }
+    } finally {
+      activeControllersRef.current.delete(controller);
+      refreshInFlightRef.current = false;
+      // Trailing-edge: if anyone requested a refresh while we were busy,
+      // honour it now on a microtask so the store has committed first.
+      if (refreshPendingRef.current && !controller.signal.aborted && isStillTargetProject()) {
+        refreshPendingRef.current = false;
+        queueMicrotask(() => {
+          void refreshWorkspaceRef.current?.();
+        });
+      } else {
+        refreshPendingRef.current = false;
+      }
     }
   }, [projectId, hydrateWorkspace, updateProjectStatus, updateProjectProgress]);
+
+  // refreshWorkspaceRef lets the in-flight handler's trailing-edge branch
+  // call through to the latest callback without taking a closure on the
+  // one that started the call (avoids stale-closure replays after project
+  // switch when the callback identity changes).
+  const refreshWorkspaceRef = useRef<typeof refreshWorkspace | null>(null);
+  useEffect(() => {
+    refreshWorkspaceRef.current = refreshWorkspace;
+  }, [refreshWorkspace]);
 
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
+    // Capture the ref set identity so the cleanup function clears/aborts
+    // the same collection that the in-flight refreshes registered against
+    // (the ref won't change across renders, but satisfying the linter
+    // also protects against accidental re-assignment in future edits).
+    const controllers = activeControllersRef.current;
     API.ws.disconnect();
 
     void refreshWorkspace();
@@ -222,8 +269,15 @@ export function ProjectWorkspace() {
     });
     return () => {
       cancelled = true;
-      loadAbortRef.current?.abort();
-      loadAbortRef.current = null;
+      // A1 fix: abort every in-flight refresh (initial load AND polling /
+      // WS-driven) so their snapshots cannot land after project switch.
+      for (const controller of controllers) {
+        controller.abort();
+      }
+      controllers.clear();
+      // B1 fix: drop any pending trailing-edge refresh for the leaving project.
+      refreshInFlightRef.current = false;
+      refreshPendingRef.current = false;
       offWorkspaceUpdate();
       offWorkerSnapshot();
       offProjectUpdate();
@@ -235,18 +289,36 @@ export function ProjectWorkspace() {
     };
   }, [projectId, refreshWorkspace, hydrateWorkspace, setWorkers]);
 
+  // C3 audit finding: `refreshIntervalMs` is derived from `workers[].status`,
+  // which mutates on every `worker_update` event (~multiple Hz during a
+  // generation). Listing it as an effect dep tore down and rebuilt the
+  // `setInterval` on every worker tick, so the 2 s poller never actually
+  // reached its period. Read the interval from a ref inside the callback
+  // so the polling cadence is stable regardless of worker churn.
+  const refreshIntervalRef = useRef<number>(refreshIntervalMs);
+  useEffect(() => {
+    refreshIntervalRef.current = refreshIntervalMs;
+  }, [refreshIntervalMs]);
+
   useEffect(() => {
     if (!projectId) {
       return;
     }
-    const interval = window.setInterval(() => {
-      void refreshWorkspace();
-    }, refreshIntervalMs);
-
-    return () => {
-      window.clearInterval(interval);
+    let cancelledPoll = false;
+    let timer: number | undefined;
+    const tick = () => {
+      if (cancelledPoll) return;
+      void refreshWorkspaceRef.current?.();
+      timer = window.setTimeout(tick, refreshIntervalRef.current);
     };
-  }, [projectId, refreshIntervalMs, refreshWorkspace]);
+    timer = window.setTimeout(tick, refreshIntervalRef.current);
+    return () => {
+      cancelledPoll = true;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [projectId]);
 
   if (!currentProject) {
     return (
@@ -290,8 +362,12 @@ export function ProjectWorkspace() {
         message={loadError || 'The workspace failed to load. Check your session and try again.'}
         onRetry={() => {
           lastLoadedProjectIdRef.current = null;
-          loadAbortRef.current?.abort();
-          loadAbortRef.current = null;
+          for (const controller of activeControllersRef.current) {
+            controller.abort();
+          }
+          activeControllersRef.current.clear();
+          refreshInFlightRef.current = false;
+          refreshPendingRef.current = false;
           void refreshWorkspace();
         }}
       />
