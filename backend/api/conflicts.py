@@ -26,6 +26,14 @@ async def get_conflicts(story_id: UUID, user_id: str = Depends(get_user_id)):
     """Get all conflict flags for a story."""
     supabase = get_supabase_client()
 
+    # Verify story ownership before returning conflict data; the service-key
+    # Supabase client bypasses RLS so app-level checks are required.
+    story_result = supabase.table("morpheus_stories").select("user_id").eq("id", str(story_id)).execute()
+    if not story_result.data:
+        raise HTTPException(status_code=404, detail="Story not found")
+    if story_result.data[0].get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
     # Get all acts for this story
     acts = supabase.table("morpheus_acts").select("id").eq("story_id", str(story_id)).execute()
     act_ids = [act["id"] for act in acts.data]
