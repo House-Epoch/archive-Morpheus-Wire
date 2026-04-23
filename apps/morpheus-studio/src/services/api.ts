@@ -223,6 +223,19 @@ export function setAuthRefreshHandler(handler: AuthRefreshHandler | null): void 
   authRefreshHandler = handler;
 }
 
+// Strip any caller-provided Authorization header from a RequestInit so
+// the refreshed access token can be applied on a 401 retry. Case-
+// insensitive because RequestInit.headers can be a Headers, an array,
+// or a plain object with arbitrary casing.
+function stripAuthHeader(options: RequestInit): RequestInit {
+  if (!options.headers) return options;
+  const copy = new Headers(options.headers);
+  // Headers has its own case-insensitive delete, but a caller could
+  // have also used 'authorization' (lowercase) — Headers normalises.
+  copy.delete('Authorization');
+  return { ...options, headers: copy };
+}
+
 export async function refreshApiAccessToken(): Promise<string | null> {
   if (!authRefreshHandler) {
     return null;
@@ -537,7 +550,13 @@ async function fetchApi<T>(
       const fresh = await refreshApiAccessToken();
       if (fresh) {
         apiAccessToken = fresh;
-        return fetchApi<T>(endpoint, options, false);
+        // Strip any caller-provided Authorization header before the
+        // retry so the fresh token actually gets applied. Without this,
+        // a caller that passed its own stale bearer via options.headers
+        // would keep sending the stale token on the refresh retry
+        // (fetchApi only sets Authorization when the request doesn't
+        // already have one), and the retry would just 401 again.
+        return fetchApi<T>(endpoint, stripAuthHeader(options), false);
       }
     }
     if (

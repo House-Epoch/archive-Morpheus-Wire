@@ -349,9 +349,24 @@ async def fetch_supabase_user(access_token: str | None) -> dict[str, Any] | None
         if 200 <= status < 300:
             try:
                 payload = response.json()
-            except ValueError:
-                return None
-            return payload if isinstance(payload, dict) else None
+            except ValueError as exc:
+                # A 2xx with a non-JSON body is almost always an upstream
+                # proxy glitch (Cloudflare HTML error page sneaking past
+                # the status code). Treat as transient and retry rather
+                # than mis-classifying a healthy session as unauth — the
+                # exact failure mode this function is trying to avoid.
+                last_transient = exc
+                if attempt < max_attempts:
+                    await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
+                    continue
+                raise SupabaseAuthTransientError(
+                    f"non-JSON 2xx body from /auth/v1/user: {exc}"
+                ) from exc
+            if isinstance(payload, dict):
+                return payload
+            # 2xx that parses but isn't a dict — unexpected shape, not a
+            # retryable upstream issue. Treat as a hard auth failure.
+            return None
         if status in (401, 403):
             # Genuine auth rejection — token is invalid/expired. Do not
             # retry; the caller should 401 the upstream request so the
@@ -1602,7 +1617,21 @@ async def auth_bootstrap(request: Request) -> dict[str, Any]:
         }
 
     token = bearer_token_from_request(request)
-    user = await fetch_supabase_user(token)
+    try:
+        user = await fetch_supabase_user(token)
+    except SupabaseAuthTransientError as exc:
+        # Match the /bridge/* contract: surface Supabase GoTrue blips
+        # as 503 Retry-After so the client retries once with the same
+        # session instead of interpreting it as a fresh signed-out
+        # state. Without this branch, the bootstrap endpoint would 500
+        # during a Supabase outage and bounce the user back to the
+        # access portal.
+        gateway_log(logging.WARNING, "auth_bootstrap_transient", error=str(exc))
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication backend temporarily unavailable. Please retry.",
+            headers={"Retry-After": "2"},
+        ) from exc
     if not user or not user.get("email"):
         return {
             "authenticated": False,

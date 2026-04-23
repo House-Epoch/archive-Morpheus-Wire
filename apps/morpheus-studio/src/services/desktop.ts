@@ -83,7 +83,18 @@ async function bridgeFetch<T>(path: string, options: RequestInit = {}, allowRetr
       const fresh = await refreshApiAccessToken();
       if (fresh) {
         bridgeAccessToken = fresh;
-        return bridgeFetch<T>(path, options, false);
+        // Strip any caller-provided Authorization from options.headers
+        // before the retry. bridgeFetch spreads caller headers last,
+        // so a caller that passed their own stale bearer via
+        // options.headers would keep overriding the refreshed
+        // bridgeAccessToken and the retry would 401 again.
+        const retryOptions: RequestInit = { ...options };
+        if (options.headers) {
+          const copy = new Headers(options.headers);
+          copy.delete('Authorization');
+          retryOptions.headers = copy;
+        }
+        return bridgeFetch<T>(path, retryOptions, false);
       }
     }
     let detail = `HTTP ${response.status}`;

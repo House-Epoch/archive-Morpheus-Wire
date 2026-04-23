@@ -56,10 +56,22 @@ def _require_bearer(request: Request) -> str:
 
 
 async def _fetch_viewer(request: Request) -> dict[str, Any]:
-    from web_gateway import fetch_supabase_user
+    from web_gateway import SupabaseAuthTransientError, fetch_supabase_user
 
     token = _require_bearer(request)
-    user = await fetch_supabase_user(token)
+    try:
+        user = await fetch_supabase_user(token)
+    except SupabaseAuthTransientError as exc:
+        # Same contract as /bridge/* and /auth/bootstrap: surface a
+        # Supabase GoTrue blip as 503 Retry-After rather than letting
+        # the unhandled exception turn into a 500. Every team-console
+        # read would otherwise hard-fail during a Supabase outage.
+        logger.warning("team_console_auth_transient error=%s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="auth_backend_transient",
+            headers={"Retry-After": "2"},
+        ) from exc
     if not user:
         raise HTTPException(status_code=401, detail="unauthenticated")
     return {"token": token, "user": user, "user_id": str(user.get("id") or "")}
