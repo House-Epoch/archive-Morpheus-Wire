@@ -1294,6 +1294,8 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
     store = GraphStore(str(project_dir))
     graph = store.load()
 
+    shot_packet_dir = project_dir / "frames" / "shot_packets"
+
     scene_cast_usage: dict[str, set[str]] = {
         scene_id: set(scene.cast_present or [])
         for scene_id, scene in graph.scenes.items()
@@ -1302,10 +1304,21 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
         frame = graph.frames.get(frame_id)
         if frame is None or frame.scene_id not in graph.scenes:
             continue
-        try:
-            visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
-        except Exception:
-            visible_cast_ids = []
+        visible_cast_ids: list[str] = []
+        packet_path = shot_packet_dir / f"{frame_id}.json"
+        if packet_path.exists():
+            try:
+                packet_data = json.loads(packet_path.read_text(encoding="utf-8"))
+                raw_ids = packet_data.get("visible_cast_ids") or []
+                if isinstance(raw_ids, list):
+                    visible_cast_ids = [cid for cid in raw_ids if isinstance(cid, str)]
+            except Exception:
+                visible_cast_ids = []
+        if not visible_cast_ids and not packet_path.exists():
+            try:
+                visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
+            except Exception:
+                visible_cast_ids = []
         scene_cast_usage.setdefault(frame.scene_id, set()).update(
             cast_id for cast_id in visible_cast_ids if cast_id in graph.cast
         )
@@ -3726,7 +3739,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
         from graph.frame_enricher import (
             apply_frame_enrichment,
             build_frame_enricher_inputs,
-            frame_enricher_batch_enrich,
+            re_enrich_frames,
         )
         from graph.store import GraphStore as _GraphStore
 
@@ -3735,6 +3748,9 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
 
         unresolved_issues: list[dict] = []
         xai_key_phase2c = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
+        # Invariant: each pass MUST shrink the (frame_id, check) set; if it
+        # doesn't, the LLM is stuck and retrying just burns tokens.
+        prev_stuck_set: set[tuple[str, str]] | None = None
 
         for pass_num in range(1, MAX_FIX_PASSES + 1):
             log(f"  [Pass {pass_num}/{MAX_FIX_PASSES}] Running validate_continuity(fix=True)...")
@@ -3753,31 +3769,51 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             for i in auto_fixed[:5]:
                 log(f"    [FIXED] {i['check_name']}: {i['message']}")
 
+            current_stuck_set = {
+                (str(i.get("frame_id", "")).strip(), str(i.get("check_name", "")).strip())
+                for i in needs_re_enrich
+                if i.get("frame_id")
+            }
+            if (
+                needs_re_enrich
+                and prev_stuck_set is not None
+                and current_stuck_set
+                and current_stuck_set >= prev_stuck_set
+            ):
+                log_warn(
+                    f"  Re-enrichment not converging — same {len(current_stuck_set)} "
+                    f"(frame, check) pair(s) flagged across passes; breaking early"
+                )
+                for fid, chk in list(current_stuck_set)[:5]:
+                    log_warn(f"    [STUCK] {chk} on {fid}")
+                break
+
             if needs_re_enrich and pass_num < MAX_FIX_PASSES:
                 log(f"  Dispatching frame re-enrichment for {len(needs_re_enrich)} frame issue(s)...")
-                issue_frame_ids = {
-                    str(issue.get("frame_id", "")).strip()
-                    for issue in needs_re_enrich
-                    if issue.get("frame_id")
-                }
-                re_inputs = [
-                    input_dict
-                    for input_dict in build_frame_enricher_inputs(graph_cv)
-                    if str(input_dict.get("frame_id", "")).strip() in issue_frame_ids
-                ]
                 # Use the HTTP path (same as Phase 2b above) so re-enrichment
                 # goes through Grok's strict json_schema. The CLI path returns
                 # {"frame_id": "..."} on the re-enrichment retry too, which
                 # means we burn both MAX_FIX_PASSES without fixing anything.
                 if xai_key_phase2c:
                     re_results = _asyncio_phase2c.run(
-                        frame_enricher_batch_enrich(
-                            re_inputs,
+                        re_enrich_frames(
+                            graph_cv,
+                            needs_re_enrich,
                             api_key=xai_key_phase2c,
                             max_concurrent=10,
                         )
                     )
                 else:
+                    issue_frame_ids = {
+                        str(issue.get("frame_id", "")).strip()
+                        for issue in needs_re_enrich
+                        if issue.get("frame_id")
+                    }
+                    re_inputs = [
+                        input_dict
+                        for input_dict in build_frame_enricher_inputs(graph_cv)
+                        if str(input_dict.get("frame_id", "")).strip() in issue_frame_ids
+                    ]
                     re_results = _run_frame_enricher_cli_batch(
                         re_inputs,
                         dry_run=dry_run,
@@ -3798,6 +3834,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                     f"(smoother corrected {cv_stats['positions_corrected']})"
                 )
                 _store_cv.save(graph_cv)
+                prev_stuck_set = current_stuck_set
                 continue  # re-validate on next pass
 
             # Final pass or nothing left to fix

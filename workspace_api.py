@@ -1317,7 +1317,6 @@ def _active_phase_detail(
 
     if active_phase == 2:
         frames = graph_data.get("frames") if isinstance(graph_data.get("frames"), dict) else {}
-        scenes = graph_data.get("scenes") if isinstance(graph_data.get("scenes"), dict) else {}
         frame_count = len(frames)
         enriched_count = sum(1 for frame in frames.values() if isinstance(frame, dict) and _frame_has_core_enrichment(frame))
         sub = _sub_progress(2, enriched_count, frame_count)
@@ -1326,13 +1325,38 @@ def _active_phase_detail(
             if enriched_count < frame_count:
                 return (
                     _phase_progress_value(2, 0.2 + (0.65 * ratio)),
-                    f"Enriching graph frames ({enriched_count}/{frame_count} complete)...",
+                    f"Enriching narrative frames ({enriched_count}/{frame_count})...",
                     sub,
                 )
-            return _phase_progress_value(2, 0.92), "Finalizing shot tags and prompt contracts...", sub
-        if scenes:
-            return _phase_progress_value(2, 0.28), f"Constructing narrative graph ({len(scenes)} scenes mapped)...", None
-        return _phase_progress_value(2, 0.12), "Constructing narrative graph...", None
+            # All frames carry core enrichment — we're past Step 2b. The
+            # remaining steps (2b.5 tagging, 2c continuity, 2d post-proc)
+            # used to share one "Finalizing..." label and go silent for
+            # 35-80s; fan them out from filesystem + graph signals so the
+            # UI can narrate which sub-step is running.
+            tagged_count = sum(
+                1
+                for frame in frames.values()
+                if isinstance(frame, dict)
+                and isinstance(frame.get("cinematic_tag"), dict)
+                and str(frame["cinematic_tag"].get("tag") or "").strip()
+            )
+            dialogue_ready = (project_dir / "dialogue.json").exists()
+            prompts_dir = project_dir / "frames" / "prompts"
+            prompts_ready = prompts_dir.is_dir() and any(prompts_dir.glob("*_image.json"))
+            if tagged_count < frame_count:
+                return (
+                    _phase_progress_value(2, 0.86),
+                    f"Tagging cinematic frames ({tagged_count}/{frame_count})...",
+                    sub,
+                )
+            if not dialogue_ready:
+                return _phase_progress_value(2, 0.9), "Validating continuity...", sub
+            if not prompts_ready:
+                return _phase_progress_value(2, 0.94), "Assembling prompts and materializing graph...", sub
+            return _phase_progress_value(2, 0.97), "Assembling prompts and materializing graph...", sub
+        # No frames yet — scene count is not a progress signal during
+        # Phase 2 (scenes were mapped in Phase 1); don't imply it is.
+        return _phase_progress_value(2, 0.12), "Building narrative graph...", None
 
     if active_phase == 3:
         reference_expected = _expected_reference_entity_count(project_dir, manifest, graph_data)
