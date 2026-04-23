@@ -44,6 +44,7 @@ settings = get_settings()
 from api import stories, pitches, scenes, entity_profiles, relationship_lines
 from api import outline_cards, chronograph, emotional_library, conflicts, tasks
 from api import project_bible, projects, acts, verbose_events
+from api import batch, webhooks
 
 logger.info("═" * 60)
 logger.info("MORPHEUS SCRIPT V2 API STARTING")
@@ -131,6 +132,8 @@ app.include_router(project_bible.router, prefix="/api/project-bible", tags=["Pro
 app.include_router(projects.router, prefix="/api/projects", tags=["Morpheus Scripts Projects"])
 app.include_router(acts.router, prefix="/api/acts", tags=["Acts"])
 app.include_router(verbose_events.router, prefix="/api/verbose-events", tags=["Verbose Events"])
+app.include_router(batch.router, prefix="/api/batch", tags=["Batch Operations"])
+app.include_router(webhooks.router, prefix="/api/webhooks", tags=["Webhooks"])
 
 
 @app.get("/")

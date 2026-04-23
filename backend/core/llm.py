@@ -222,6 +222,230 @@ def _repair_json(json_str: str) -> str:
     return repaired
 
 
+async def write_scene(
+    scene_data: dict,
+    context: str = "",
+    previous_prose: Optional[str] = None,
+    length_tier: str = "medium_production",
+) -> str:
+    """
+    Write scene prose using the Agent system.
+
+    Returns the generated prose text.
+    """
+    from .agents import GenerationAgent, CreativeLens
+
+    start_time = time.time()
+    settings = get_settings()
+
+    info_llm("═" * 50)
+    info_llm("SCENE WRITING STARTING")
+    info_llm(f"Scene: {scene_data.get('scene_number', 1)}")
+    info_llm(f"Location: {scene_data.get('location_tag', 'Unknown')}")
+    info_llm(f"Length tier: {length_tier}")
+
+    # Create agent and build prompts
+    agent = GenerationAgent(story_id="temp", length_tier=length_tier)
+    system_prompt, user_prompt = agent.build_scene_prompt(
+        scene_data=scene_data,
+        context=context,
+        previous_prose=previous_prose,
+        lens=CreativeLens.EXPECTED
+    )
+
+    # Call Grok API
+    prose = await call_grok(
+        prompt=user_prompt,
+        system_prompt=system_prompt,
+        temperature=settings.grok_writer_temperature,
+        max_tokens=3000,
+    )
+
+    elapsed_ms = (time.time() - start_time) * 1000
+    word_count = len(prose.split())
+
+    info_llm("SCENE WRITING COMPLETE")
+    info_llm(f"Word count: {word_count}")
+    info_llm(f"Total time: {elapsed_ms:.0f}ms")
+    info_llm("═" * 50)
+
+    return prose
+
+
+async def generate_verbose_events(
+    scene_data: dict,
+    entities: list[dict],
+    existing_events: list[dict] = None,
+    length_tier: str = "medium_production",
+) -> list[dict]:
+    """
+    Generate verbose narrative events for a scene.
+
+    Returns a list of event dictionaries.
+    """
+    from .agents import GenerationAgent
+
+    start_time = time.time()
+    settings = get_settings()
+
+    info_llm("═" * 50)
+    info_llm("VERBOSE EVENT GENERATION STARTING")
+    info_llm(f"Scene: {scene_data.get('scene_number', 1)}")
+    info_llm(f"Entities: {len(entities)}")
+
+    agent = GenerationAgent(story_id="temp", length_tier=length_tier)
+    system_prompt, user_prompt = agent.build_verbose_event_prompt(
+        scene_data=scene_data,
+        entities=entities,
+        existing_events=existing_events
+    )
+
+    response = await call_grok(
+        prompt=user_prompt,
+        system_prompt=system_prompt,
+        temperature=0.5,
+        max_tokens=2000,
+    )
+
+    try:
+        events = _extract_and_parse_json(response)
+        elapsed_ms = (time.time() - start_time) * 1000
+
+        info_llm("VERBOSE EVENT GENERATION COMPLETE")
+        info_llm(f"Events generated: {len(events)}")
+        info_llm(f"Total time: {elapsed_ms:.0f}ms")
+        info_llm("═" * 50)
+
+        return events
+    except (json.JSONDecodeError, ValueError) as e:
+        logger.error(f"[LLM] ✗ Failed to parse verbose events JSON: {e}")
+        raise ValueError(f"Invalid JSON response: {e}")
+
+
+async def resolve_conflict(
+    conflict_data: dict,
+    scene_context: dict,
+    entities: list[dict],
+    length_tier: str = "medium_production",
+) -> dict:
+    """
+    Resolve a narrative conflict using LLM.
+
+    Returns a resolution dictionary.
+    """
+    from .agents import GenerationAgent
+
+    start_time = time.time()
+
+    info_llm("═" * 50)
+    info_llm("CONFLICT RESOLUTION STARTING")
+    info_llm(f"Conflict type: {conflict_data.get('type', 'unknown')}")
+
+    agent = GenerationAgent(story_id="temp", length_tier=length_tier)
+    system_prompt, user_prompt = agent.build_conflict_resolution_prompt(
+        conflict_data=conflict_data,
+        scene_context=scene_context,
+        entities=entities
+    )
+
+    response = await call_grok(
+        prompt=user_prompt,
+        system_prompt=system_prompt,
+        temperature=0.4,
+        max_tokens=1500,
+    )
+
+    try:
+        # Parse as object (not array)
+        cleaned = response.strip()
+        if "```" in cleaned:
+            code_block_pattern = r"```(?:json)?\s*([\s\S]*?)```"
+            matches = re.findall(code_block_pattern, cleaned)
+            if matches:
+                cleaned = max(matches, key=len).strip()
+
+        first_brace = cleaned.find('{')
+        last_brace = cleaned.rfind('}')
+        if first_brace != -1 and last_brace != -1:
+            cleaned = cleaned[first_brace:last_brace + 1]
+
+        resolution = json.loads(cleaned)
+        elapsed_ms = (time.time() - start_time) * 1000
+
+        info_llm("CONFLICT RESOLUTION COMPLETE")
+        info_llm(f"Resolution type: {resolution.get('resolution_type', 'unknown')}")
+        info_llm(f"Total time: {elapsed_ms:.0f}ms")
+        info_llm("═" * 50)
+
+        return resolution
+    except (json.JSONDecodeError, ValueError) as e:
+        logger.error(f"[LLM] ✗ Failed to parse conflict resolution JSON: {e}")
+        raise ValueError(f"Invalid JSON response: {e}")
+
+
+async def respin_act(
+    act_data: dict,
+    story_context: dict,
+    user_guidance: Optional[str] = None,
+    length_tier: str = "medium_production",
+) -> dict:
+    """
+    Generate an alternative version of an act.
+
+    Returns the new act data dictionary.
+    """
+    from .agents import GenerationAgent, CreativeLens
+
+    start_time = time.time()
+    settings = get_settings()
+
+    info_llm("═" * 50)
+    info_llm("ACT RESPIN STARTING")
+    info_llm(f"Act: {act_data.get('act_number', 1)}")
+
+    agent = GenerationAgent(story_id="temp", length_tier=length_tier)
+    system_prompt, user_prompt = agent.build_act_respin_prompt(
+        act_data=act_data,
+        story_context=story_context,
+        user_guidance=user_guidance,
+        lens=CreativeLens.UNEXPECTED  # Use unexpected lens for variety
+    )
+
+    response = await call_grok(
+        prompt=user_prompt,
+        system_prompt=system_prompt,
+        temperature=settings.outline_temperature + 0.1,
+        max_tokens=3000,
+    )
+
+    try:
+        # Parse as object
+        cleaned = response.strip()
+        if "```" in cleaned:
+            code_block_pattern = r"```(?:json)?\s*([\s\S]*?)```"
+            matches = re.findall(code_block_pattern, cleaned)
+            if matches:
+                cleaned = max(matches, key=len).strip()
+
+        first_brace = cleaned.find('{')
+        last_brace = cleaned.rfind('}')
+        if first_brace != -1 and last_brace != -1:
+            cleaned = cleaned[first_brace:last_brace + 1]
+
+        new_act = json.loads(cleaned)
+        elapsed_ms = (time.time() - start_time) * 1000
+
+        info_llm("ACT RESPIN COMPLETE")
+        info_llm(f"New title: {new_act.get('title', 'Untitled')}")
+        info_llm(f"Total time: {elapsed_ms:.0f}ms")
+        info_llm("═" * 50)
+
+        return new_act
+    except (json.JSONDecodeError, ValueError) as e:
+        logger.error(f"[LLM] ✗ Failed to parse act respin JSON: {e}")
+        raise ValueError(f"Invalid JSON response: {e}")
+
+
 async def generate_story_outline(
     title: str,
     prompt: str,
