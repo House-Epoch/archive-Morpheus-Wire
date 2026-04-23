@@ -2632,14 +2632,26 @@ async def _cancel_and_drain_project_jobs(
     if not auth_enabled():
         return {"flagged": 0, "drained": True, "elapsed_ms": 0}
 
-    cancellable_statuses = "in.(queued,running)"
+    # Queued rows have no worker subprocess attached, so they transition
+    # straight to the terminal "cancel_requested" status. Running rows
+    # must keep status="running" — the worker's poll loop observes the
+    # cancel_requested flag, SIGTERMs the subprocess, and flips the row
+    # to "error". If we also flip status on running rows, the drain loop
+    # below has nothing to wait on and would return drained=True even
+    # while the subprocess is still holding file handles to the project
+    # directory we're about to rmtree.
+    #
+    # Best-effort: the PATCHes and the drain poll must not abort the
+    # deletion flow on transient Supabase errors, so any exception
+    # (HTTPException from supabase_rest_*, transport-level httpx errors,
+    # etc.) is swallowed.
     try:
-        rows = await supabase_rest_write(
+        queued_rows = await supabase_rest_write(
             "PATCH",
             "screenwire_pipeline_jobs",
             params={
                 "project_id": f"eq.{project_id}",
-                "status": cancellable_statuses,
+                "status": "eq.queued",
             },
             body={
                 "status": "cancel_requested",
@@ -2647,12 +2659,43 @@ async def _cancel_and_drain_project_jobs(
                 "message": "Cancellation requested before project deletion",
             },
         )
-    except HTTPException:
-        rows = []
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "cancel_and_drain_patch_queued_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
+        queued_rows = []
 
-    flagged = len(rows) if isinstance(rows, list) else 0
-    if flagged == 0:
-        return {"flagged": 0, "drained": True, "elapsed_ms": 0}
+    try:
+        running_rows = await supabase_rest_write(
+            "PATCH",
+            "screenwire_pipeline_jobs",
+            params={
+                "project_id": f"eq.{project_id}",
+                "status": "eq.running",
+            },
+            body={
+                "cancel_requested": True,
+                "message": "Cancellation requested before project deletion",
+            },
+        )
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "cancel_and_drain_patch_running_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
+        running_rows = []
+
+    queued_flagged = len(queued_rows) if isinstance(queued_rows, list) else 0
+    running_flagged = len(running_rows) if isinstance(running_rows, list) else 0
+    flagged = queued_flagged + running_flagged
+    if running_flagged == 0:
+        # No running workers to wait for — queued rows are already terminal.
+        return {"flagged": flagged, "drained": True, "elapsed_ms": 0}
 
     start = time.monotonic()
     drained = False
@@ -2666,9 +2709,10 @@ async def _cancel_and_drain_project_jobs(
                     "select": "job_key",
                 },
             )
-        except HTTPException:
-            running = []
-        if not running:
+        except Exception:
+            # Transient select failure — retry, don't falsely claim drained.
+            running = None
+        if running == []:
             drained = True
             break
         await asyncio.sleep(1.0)
