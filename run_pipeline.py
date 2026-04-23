@@ -4445,6 +4445,17 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
         )
         if gen_result.returncode != 0:
             log_warn(f"Asset generation had failures (exit {gen_result.returncode})")
+            emit_event(
+                PROJECT_DIR,
+                event="worker_phase_failed",
+                level="ERROR",
+                run_id=PIPELINE_RUN_ID,
+                phase="phase_3",
+                details={
+                    "reason": "replicate_generation_failed",
+                    "exit_code": gen_result.returncode,
+                },
+            )
         else:
             log_ok("All base assets generated programmatically")
 
@@ -4542,6 +4553,41 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
             stop_tag_watcher(tag_watcher)
         except Exception:
             pass
+
+    # Reference-asset completeness gate — block phase advance if images are missing.
+    if not dry_run:
+        try:
+            _m = json.loads(MANIFEST_PATH.read_text())
+            _cast_items = _m.get("cast") or []
+            _loc_items = _m.get("locations") or []
+            _prop_items = _m.get("props") or []
+            _ref_ready = (
+                len([x for x in _cast_items if x.get("compositePath") or x.get("compositeStatus") == "complete"])
+                + len([x for x in _loc_items if x.get("primaryImagePath") or x.get("imagePath") or x.get("imageStatus") == "complete"])
+                + len([x for x in _prop_items if x.get("imagePath") or x.get("imageStatus") == "complete"])
+            )
+            _ref_expected = len(_cast_items) + len(_loc_items) + len(_prop_items)
+            if _ref_expected > 0 and _ref_ready < _ref_expected:
+                emit_event(
+                    PROJECT_DIR,
+                    event="worker_phase_failed",
+                    level="ERROR",
+                    run_id=PIPELINE_RUN_ID,
+                    phase="phase_3",
+                    details={
+                        "reason": "reference_assets_incomplete",
+                        "reference_ready": _ref_ready,
+                        "reference_expected": _ref_expected,
+                    },
+                )
+                raise RuntimeError(
+                    f"Phase 3 gate: {_ref_ready}/{_ref_expected} reference assets complete"
+                    " — aborting before phase advance"
+                )
+        except RuntimeError:
+            raise
+        except Exception as _gate_err:
+            log_warn(f"Reference asset gate check failed unexpectedly: {_gate_err}")
 
     advance_phase(3, 4, dry_run)
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")

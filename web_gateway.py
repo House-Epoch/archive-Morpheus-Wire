@@ -122,6 +122,13 @@ def gateway_log(level: int, event: str, /, **fields: Any) -> None:
     log_event(LOGGER, level, event, **fields)
 
 
+def _require_env(label: str, resolved_value: str) -> None:
+    """Abort startup if a required environment variable resolved to an empty string."""
+    if not resolved_value.strip():
+        gateway_log(logging.CRITICAL, "required_env_missing", missing_var=label)
+        sys.exit(1)
+
+
 class BridgeCreateProjectRequest(BaseModel):
     name: str
     description: str = ""
@@ -343,39 +350,45 @@ async def supabase_admin_has_user(email: str) -> bool:
         "apikey": SUPABASE_SERVICE_ROLE_KEY,
         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
     }
+    page = 1
+    per_page = 1000
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(
-                f"{SUPABASE_URL}/auth/v1/admin/users",
-                headers=headers,
-                params={"page": "1", "per_page": "1000"},
-            )
+            while True:
+                response = await client.get(
+                    f"{SUPABASE_URL}/auth/v1/admin/users",
+                    headers=headers,
+                    params={"page": str(page), "per_page": str(per_page)},
+                )
+                if response.status_code >= 400:
+                    gateway_log(
+                        logging.WARNING,
+                        "supabase_admin_user_lookup_failed",
+                        email=normalized,
+                        status_code=response.status_code,
+                        body=response.text[:200],
+                    )
+                    return False
+                try:
+                    payload = response.json()
+                except Exception:
+                    return False
+                users = payload.get("users") if isinstance(payload, dict) else None
+                if not isinstance(users, list):
+                    return False
+                # The admin endpoint treats the `email` query as a prefix
+                # match, so re-verify equality before returning True.
+                for row in users:
+                    row_email = str((row or {}).get("email") or "").lower()
+                    if row_email == normalized:
+                        return True
+                # If this page was not full, there are no more pages.
+                if len(users) < per_page:
+                    return False
+                page += 1
     except httpx.HTTPError as exc:
         gateway_log(logging.WARNING, "supabase_admin_user_lookup_transport", email=normalized, error=str(exc))
         return False
-    if response.status_code >= 400:
-        gateway_log(
-            logging.WARNING,
-            "supabase_admin_user_lookup_failed",
-            email=normalized,
-            status_code=response.status_code,
-            body=response.text[:200],
-        )
-        return False
-    try:
-        payload = response.json()
-    except Exception:
-        return False
-    users = payload.get("users") if isinstance(payload, dict) else None
-    if not isinstance(users, list):
-        return False
-    # The admin endpoint treats the `email` query as a prefix match, so
-    # re-verify equality before returning True.
-    for row in users:
-        row_email = str((row or {}).get("email") or "").lower()
-        if row_email == normalized:
-            return True
-    return False
 
 
 async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
@@ -491,13 +504,7 @@ def count_completed_reference_assets(manifest: dict[str, Any], graph: dict[str, 
     location_ready = len([item for item in location_items if item.get("primaryImagePath") or item.get("imagePath") or item.get("imageStatus") == "complete"])
     prop_ready = len([item for item in prop_items if item.get("imagePath") or item.get("imageStatus") == "complete"])
 
-    return (
-        cast_ready or count_registry_items(graph, "cast")
-    ) + (
-        location_ready or count_registry_items(graph, "locations")
-    ) + (
-        prop_ready or count_registry_items(graph, "props")
-    )
+    return cast_ready + location_ready + prop_ready
 
 
 def expected_reference_entity_count(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
@@ -1209,6 +1216,7 @@ class RuntimeManager:
 # web picks up new files within one tick of them landing in Supabase
 # without re-polling on every proxy call.
 _HYDRATE_TTL_SECONDS = 30.0
+_HYDRATE_LAST_RUN_MAX_SIZE = 200
 _hydrate_last_run: dict[str, float] = {}
 
 
@@ -1255,6 +1263,10 @@ async def _hydrate_project_assets_for_replica(
         # actually need the bytes on local disk.
         await persistence.hydrate_project_tree(project_id, owner_root, scaffold_only=True)
         _hydrate_last_run[project_id] = now
+        if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
+            oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
+            for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
+                _hydrate_last_run.pop(k, None)
     except Exception as exc:  # noqa: BLE001
         gateway_log(
             logging.WARNING,
@@ -1345,6 +1357,9 @@ except Exception as _tc_exc:  # pragma: no cover - defensive import guard
 
 @app.on_event("startup")
 async def startup_event() -> None:
+    _require_env("SUPABASE_URL", SUPABASE_URL)
+    _require_env("SUPABASE_SERVICE_ROLE_KEY", SUPABASE_SERVICE_ROLE_KEY)
+    _require_env("SUPABASE_ANON_KEY", SUPABASE_ANON_KEY)
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
     gateway_log(
         logging.INFO,
@@ -1532,15 +1547,34 @@ async def auth_bootstrap(request: Request) -> dict[str, Any]:
 
 
 @app.get("/health")
-async def health() -> dict[str, Any]:
+async def health() -> JSONResponse:
     service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or os.getenv("SERVICE_MODE") or "web").strip().lower() or "web"
     inline_worker_enabled = str(os.getenv("ENABLE_INLINE_WORKER") or "").strip().lower() in {"1", "true", "yes", "on"}
-    return {
-        "ok": True,
+
+    # Check Supabase connectivity.
+    supabase_status = "ok"
+    if not (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY):
+        supabase_status = "initializing"
+    else:
+        try:
+            probe_url = f"{SUPABASE_URL}/rest/v1/user_projects"
+            probe_headers = {
+                "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+            }
+            async with httpx.AsyncClient(timeout=4.0) as _hc:
+                probe = await _hc.get(probe_url, headers=probe_headers, params={"select": "id", "limit": "1"})
+            if probe.status_code >= 500:
+                supabase_status = f"error:{probe.status_code}"
+        except Exception as exc:
+            supabase_status = f"unreachable:{type(exc).__name__}"
+
+    base = {
         "mode": "screenwire-web-gateway",
         "serviceRole": service_role,
         "executionMode": str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "local").strip().lower(),
         "supabaseConfigured": bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY),
+        "supabaseStatus": supabase_status,
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
         "inlineWorkerEnabled": inline_worker_enabled,
@@ -1548,6 +1582,13 @@ async def health() -> dict[str, Any]:
         "running": runtime_manager.running_count() > 0,
         "runningProjectCount": runtime_manager.running_count(),
     }
+
+    if supabase_status != "ok":
+        return JSONResponse(
+            status_code=503,
+            content={"ok": False, "degraded": ["supabase"], **base},
+        )
+    return JSONResponse(content={"ok": True, **base})
 
 
 @app.get("/bridge/projects")
@@ -1905,6 +1946,27 @@ async def bridge_create_project(
                 error_type=type(exc).__name__,
                 error=str(exc),
             )
+    # Dual-storage bootstrap: create_project.py syncs these into the
+    # user-media mirror, but the worker hydrates from screenwire_project_assets.
+    # Ensure the required files land in the logical-asset table too so the
+    # worker's hydrate_project_tree finds them with a non-null
+    # storage_object_path instead of silently skipping them.
+    _pers = get_supabase_persistence(None)
+    if _pers is not None:
+        for _rel in sorted(required_rel_paths):
+            _local = project_dir / _rel
+            if _local.is_file():
+                try:
+                    await _pers.ensure_asset_synced(project_dir, _rel, local_path=_local)
+                except Exception as exc:  # pragma: no cover - best-effort
+                    gateway_log(
+                        logging.WARNING,
+                        "required_asset_sync_failed",
+                        project_id=project_id,
+                        rel_path=_rel,
+                        error_type=type(exc).__name__,
+                        error=str(exc),
+                    )
     return summary
 
 
@@ -1971,7 +2033,7 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
     # project-assets via _hydrate_project_assets_for_replica, so every
     # spawn site (bridge_select + /runtime/... HTTP + WS) self-heals
     # the on-disk tree before the sidecar comes up.
-    await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
+    await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id, force_hydrate=True)
     try:
         await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
     except HTTPException as exc:
