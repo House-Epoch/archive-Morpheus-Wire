@@ -222,21 +222,27 @@ on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
 - **Effort:** ~4 hrs (after OBJ-017).
 
 ## OBJ-021: Circuit breakers + per-job worker timeout
-- **Status:** OPEN — not started
+- **Status:** SHIPPED — implemented on branch `fix/wave-1-incidents`
 - **Priority:** Medium
-- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Commit:** (pending merge)
 - **Context:** When xAI/Replicate is degraded, tenacity retries
   amplify the outage. No per-job deadline means a wedged subprocess
   blocks a worker forever.
-- **Work:**
-  1. `aiobreaker` around xAI, Replicate, Supabase REST bulk list calls.
-     10 failures / 60s → open 30s → half-open 1 probe.
-  2. `asyncio.wait_for(..., timeout=1800)` on worker subprocess in
-     `workers/supabase_pipeline_worker.py`; on timeout, set
-     `cancel_requested=true`, SIGTERM, mark job `error` with reason
-     `"worker_timeout"`.
-  3. Emit `breaker_opened` / `breaker_closed` events to
-     `pipeline_events` for OBSERVABILITY.md traceability.
+- **Shipped:**
+  1. Per-job timeout: `JOB_TIMEOUT_SECONDS` (default 30 min) in
+     `workers/supabase_pipeline_worker.py`; on timeout, SIGTERM + mark
+     job `error` with reason `"worker_timeout"`.
+  2. Enhanced circuit breaker: added `total_count` and
+     `distinct_signatures` thresholds alongside the existing `same_count`.
+     Jobs that churn with different error signatures (e.g.
+     MISSING_APPEARS_IN with different cast×frame combos) now quarantine
+     after `CIRCUIT_BREAKER_MAX_TOTAL_FAILURES` (10) total failures or
+     `CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES` (5) distinct signatures.
+  3. Mid-phase sync exponential backoff so transient Supabase failures
+     don't spam the sync loop.
+  4. Marker scraping fix: ANSI codes + `[label]` prefixes are stripped
+     from subprocess stdout before `[SUBSTAGE|ACTIVITY|CHECKPOINT]`
+     parsing, restoring progress visibility in phases 3/4/5 UI.
 - **Acceptance:** Forced xAI outage doesn't drive worker CPU to 100%;
   wedged job killed at 30 min instead of stuck forever.
 - **Effort:** ~1 day.

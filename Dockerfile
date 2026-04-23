@@ -38,7 +38,15 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
 
-RUN chmod +x /app/bin/start-service.sh
+RUN chmod +x /app/bin/start-service.sh \
+    && useradd --create-home --shell /bin/bash morpheuswire \
+    && mkdir -p /data/projects /data/logs /data/tmp \
+    && chown -R morpheuswire:morpheuswire /data /app
+
+# Volumeless architecture: /data is ephemeral container disk only.
+# All durable state lives in Supabase DB and Supabase Storage.
+# Do NOT mount a persistent volume at /data.
+USER morpheuswire
 
 EXPOSE 8000
 

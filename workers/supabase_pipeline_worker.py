@@ -266,6 +266,12 @@ async def _current_job_row(persistence, project_id: str, job_key: str) -> dict |
 #   [CHECKPOINT] kind=cast id=cast_morgan status=failed error_type=SAFETY_FILTER attempts=3
 _MARKER_PATTERN = re.compile(r"^\[(SUBSTAGE|ACTIVITY|CHECKPOINT)\]\s+(.*)$")
 _KV_PATTERN = re.compile(r'(\w+)=("([^"]*)"|(\S+))')
+# run_pipeline.py wraps subprocess output with ANSI dim codes and a
+# [label] prefix (e.g. "\x1b[2m[sw_generate_frame]\x1b[0m [CHECKPOINT] ...").
+# Strip both before marker parsing so [ACTIVITY]/[CHECKPOINT] lines are
+# recognised even after wrapping.
+_ANSI_RE = re.compile(r'\x1b\[[0-9;]*m')
+_LABEL_PREFIX_RE = re.compile(r'^\[[a-z_][a-z0-9_]*\]\s+')
 
 
 def _parse_marker(text: str) -> tuple[str, dict[str, str]] | None:
@@ -417,7 +423,8 @@ async def _stream_subprocess_output(
         if not text:
             continue
         if progress_state is not None:
-            marker = _parse_marker(text)
+            cleaned = _LABEL_PREFIX_RE.sub("", _ANSI_RE.sub("", text))
+            marker = _parse_marker(cleaned)
             if marker is not None:
                 marker_kind, fields = marker
                 progress_state.absorb(marker_kind, fields)
@@ -462,6 +469,16 @@ _SIDECAR_UNREACHABLE_EVENT = "worker_sidecar_unreachable"
 # a success shows up, so transient hiccups don't quarantine healthy jobs.
 CIRCUIT_BREAKER_MAX_SAME_FAILURES = int(
     os.getenv("SCREENWIRE_WORKER_MAX_SAME_FAILURES") or "3"
+)
+# Extended breaker: some bugs (e.g. MISSING_APPEARS_IN) produce a *different*
+# stderr signature on every retry, so the same-signature breaker never trips.
+# Quarantine also when total failures or distinct signatures cross a threshold
+# within a single job session.
+CIRCUIT_BREAKER_MAX_TOTAL_FAILURES = int(
+    os.getenv("SCREENWIRE_WORKER_MAX_TOTAL_FAILURES") or "10"
+)
+CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES = int(
+    os.getenv("SCREENWIRE_WORKER_MAX_DISTINCT_SIGNATURES") or "5"
 )
 
 
@@ -602,13 +619,25 @@ async def _run_claimed_job_body(
     # quarantining forces the retry to stop and surfaces the issue to the UI
     # instead of silently chewing through the queue.
     existing_breaker = _read_circuit_breaker(job)
-    if existing_breaker.get("same_count", 0) >= CIRCUIT_BREAKER_MAX_SAME_FAILURES:
+    same_count = int(existing_breaker.get("same_count") or 0)
+    total_count = int(existing_breaker.get("total_count") or same_count)
+    distinct_sigs = int(existing_breaker.get("distinct_signatures") or 0)
+    if same_count >= CIRCUIT_BREAKER_MAX_SAME_FAILURES:
+        quarantine_reason = f"{same_count} consecutive same-signature failures"
+    elif total_count >= CIRCUIT_BREAKER_MAX_TOTAL_FAILURES:
+        quarantine_reason = f"{total_count} total failures"
+    elif distinct_sigs >= CIRCUIT_BREAKER_MAX_DISTINCT_SIGNATURES:
+        quarantine_reason = f"{distinct_sigs} distinct failure signatures"
+    else:
+        quarantine_reason = ""
+    if quarantine_reason:
         signature = str(existing_breaker.get("signature") or "")[:16]
         quarantine_payload = dict(job.get("payload") or {})
         quarantine_payload["circuit_breaker"] = {
             **existing_breaker,
             "quarantined_at": _utc_iso(),
             "quarantined_by": WORKER_NAME,
+            "quarantine_reason": quarantine_reason,
         }
         await persistence.update_pipeline_job(
             project_id=project_id,
@@ -616,8 +645,8 @@ async def _run_claimed_job_body(
             status="error",
             progress=100,
             message=(
-                f"Circuit breaker tripped — {existing_breaker.get('same_count', 0)} "
-                f"consecutive failures with signature {signature}. "
+                f"Circuit breaker tripped — {quarantine_reason} "
+                f"(last signature {signature}). "
                 "Fix the underlying error and re-queue."
             ),
             active_phase=target_phase,
@@ -631,7 +660,9 @@ async def _run_claimed_job_body(
             "worker_job_quarantined",
             project_id=project_id,
             job_key=job_key,
-            consecutive_failures=int(existing_breaker.get("same_count") or 0),
+            consecutive_failures=same_count,
+            total_failures=total_count,
+            distinct_signatures=distinct_sigs,
             signature=signature,
         )
         return
@@ -800,6 +831,8 @@ async def _run_claimed_job_body(
     )
     wait_task = asyncio.create_task(proc.wait())
     last_sync_at = time.monotonic()
+    next_sync_not_before = 0.0
+    sync_failures = 0
     job_start_monotonic = time.monotonic()
     try:
         while not wait_task.done():
@@ -942,7 +975,7 @@ async def _run_claimed_job_body(
             )
 
             now = time.monotonic()
-            if now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS:
+            if now >= next_sync_not_before and now - last_sync_at >= MID_PHASE_SYNC_INTERVAL_SECONDS:
                 try:
                     sync_result = await persistence.sync_project_tree(project_dir)
                     log_event(
@@ -955,7 +988,12 @@ async def _run_claimed_job_body(
                         synced=int(sync_result.get("synced") or 0),
                     )
                     last_sync_at = now
+                    sync_failures = 0
+                    next_sync_not_before = 0.0
                 except Exception as sync_exc:
+                    sync_failures += 1
+                    backoff = min(30 * (2 ** (sync_failures - 1)), 300)
+                    next_sync_not_before = now + backoff
                     log_exception(
                         LOGGER,
                         "worker_mid_phase_sync_failed",
@@ -963,8 +1001,12 @@ async def _run_claimed_job_body(
                         project_id=project_id,
                         job_key=job_key,
                         active_phase=active_phase,
+                        sync_failures=sync_failures,
+                        next_sync_seconds=backoff,
                     )
-                    # Don't update last_sync_at on failure so we retry next tick.
+                    # last_sync_at is updated on failure too so the interval
+                    # logic doesn't immediately re-trigger on the next tick.
+                    last_sync_at = now
             await asyncio.sleep(2)
 
         await wait_task
@@ -1031,17 +1073,27 @@ async def _run_claimed_job_body(
             # Circuit breaker bookkeeping. Compute a signature over the last
             # few stderr lines; if it matches the previous failure we keep
             # incrementing the same_count so the next claim hits the
-            # quarantine gate above. A new signature resets to 1 because a
-            # different error shape means the job is actually making progress.
+            # quarantine gate above. A new signature resets same_count to 1
+            # but still increments total_count and distinct_signatures so
+            # churning failures (e.g. MISSING_APPEARS_IN with different
+            # cast×frame combos every time) also trigger quarantine.
             new_signature = _compute_stderr_signature(stderr_tail)
             prior = existing_breaker
+            prior_sigs = set(prior.get("signature_history") or [])
             if new_signature and new_signature == prior.get("signature"):
                 same_count = int(prior.get("same_count") or 0) + 1
             else:
                 same_count = 1
+            total_count = int(prior.get("total_count") or 0) + 1
+            if new_signature:
+                prior_sigs.add(new_signature)
+            distinct_signatures = len(prior_sigs)
             breaker_state = {
                 "signature": new_signature,
                 "same_count": same_count,
+                "total_count": total_count,
+                "distinct_signatures": distinct_signatures,
+                "signature_history": sorted(prior_sigs)[-20:],  # cap size
                 "last_failure_at": _utc_iso(),
                 "last_worker": WORKER_NAME,
                 "last_exit_code": int(proc.returncode or 0),
