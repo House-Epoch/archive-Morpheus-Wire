@@ -47,13 +47,26 @@ Legacy compatibility:
 
 ## Local development
 
+The production web UI lives in `apps/morpheus-studio/` (this is what the Dockerfile builds and what `web_gateway.py` serves from `apps/morpheus-studio/dist`). The top-level `src/` tree is a separate, legacy whitelist/admin shell that is **not** built into the Docker image.
+
+To run the active stack locally:
+
 ```bash
+# 1. Install + build the studio frontend
+cd apps/morpheus-studio
 npm install
-npm run dev
+npm run build:web
+cd ../..
+
+# 2. Install Python deps and start the gateway
+pip install -r requirements.txt
+python web_gateway.py
 ```
 
-- frontend: `http://localhost:5173`
-- API: `http://localhost:8080`
+- gateway + served frontend: `http://localhost:8000` (override with `PORT`)
+- studio dev-server (hot reload, optional): `cd apps/morpheus-studio && npm run dev:web` → `http://127.0.0.1:5173`
+
+The root-level `npm run dev` wires up `web_gateway.py` plus a Vite server that serves the legacy `src/` directory. It is retained for historical reference and currently requires adding `@supabase/supabase-js` to `package.json` before it will build.
 
 ## Supabase setup
 
