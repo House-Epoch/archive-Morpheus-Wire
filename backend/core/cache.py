@@ -96,6 +96,16 @@ class MorpheusCache:
             if len(self._cache) >= self._max_entries:
                 self._cleanup_expired()
 
+            # If still at capacity after cleanup (no entries had expired),
+            # evict the oldest entry so max_entries is actually respected.
+            # Otherwise a burst of unique writes would let the cache grow
+            # unbounded until TTLs started firing.
+            while len(self._cache) >= self._max_entries:
+                oldest_key = min(
+                    self._cache, key=lambda k: self._cache[k].created_at
+                )
+                del self._cache[oldest_key]
+
             self._cache[key] = CacheEntry(
                 value=value,
                 created_at=time.time(),

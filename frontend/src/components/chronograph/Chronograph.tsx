@@ -324,7 +324,7 @@ export function Chronograph({ storyId }: ChronographProps) {
 
                   {/* Arc visualization */}
                   <div className="relative h-32 bg-[var(--background)] rounded-lg overflow-hidden">
-                    <svg className="w-full h-full" preserveAspectRatio="none">
+                    <svg className="w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
                       {focusedEntity.points.length > 1 && (
                         <path
                           d={generateArcPath(focusedEntity.points)}

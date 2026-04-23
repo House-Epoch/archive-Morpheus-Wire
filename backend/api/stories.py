@@ -278,8 +278,29 @@ async def spin_act(
         if not result.data:
             raise HTTPException(status_code=500, detail="Failed to create new act version")
 
-        # Only after successful insert, mark old act as not current
-        supabase.table("morpheus_acts").update({"is_current": False}).eq("id", current_act["id"]).execute()
+        new_act_id = result.data[0].get("id")
+
+        # Only after successful insert, mark old act as not current. If this
+        # update fails, delete the just-inserted new act so we don't leave
+        # two is_current=True rows for the same (story_id, act_number).
+        try:
+            supabase.table("morpheus_acts").update({"is_current": False}).eq("id", current_act["id"]).execute()
+        except Exception as mark_err:
+            logger.error(
+                f"[API] Failed to demote previous current act {current_act['id']}: {mark_err}"
+            )
+            if new_act_id:
+                try:
+                    supabase.table("morpheus_acts").delete().eq("id", new_act_id).execute()
+                except Exception as cleanup_err:
+                    logger.error(
+                        f"[API] CRITICAL: failed to clean up new act {new_act_id} "
+                        f"after demote failure: {cleanup_err}"
+                    )
+            raise HTTPException(
+                status_code=500,
+                detail="Failed to finalize act respin; rolled back new act version",
+            ) from mark_err
 
         elapsed_ms = (time.time() - start_time) * 1000
         logger.info(f"[API] ✓ Act respun in {elapsed_ms:.0f}ms")
@@ -294,6 +315,8 @@ async def spin_act(
             "act": result.data[0] if result.data else None
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"[API] ✗ Failed to respin act: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to respin act: {str(e)}")
