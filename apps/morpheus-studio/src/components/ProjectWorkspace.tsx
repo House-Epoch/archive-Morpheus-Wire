@@ -161,7 +161,13 @@ export function ProjectWorkspace() {
     // the last successful snapshot.
     try {
       const bridgeList = await desktopService.listProjects({ limit: 100 });
-      if (!controller.signal.aborted) {
+      // Non-initial (polling) refreshes don't register their controller in
+      // loadAbortRef, so a project switch won't abort this in-flight call.
+      // Re-check that the store's currentProject is still the same project
+      // we started fetching for — otherwise the stale status/progress from
+      // the bridge list would get written onto the newly-selected project.
+      const storeProjectId = useMorpheusStore.getState().currentProject?.id ?? null;
+      if (!controller.signal.aborted && storeProjectId === projectId) {
         const liveProject = bridgeList.items.find((item) => item.id === projectId);
         if (liveProject) {
           if (liveProject.status) {
