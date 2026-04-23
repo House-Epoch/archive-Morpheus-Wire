@@ -40,6 +40,24 @@ class BatchEventGenerateRequest(BaseModel):
     regenerate_existing: bool = False
 
 
+# Fields on morpheus_entity_profiles that clients may update in bulk. Anything
+# outside this allowlist (id, story_id, entity_id, created_at, ...) is
+# silently dropped to prevent an authenticated user from reassigning an
+# entity's story ownership or corrupting primary/foreign keys by spreading
+# arbitrary input into the update payload.
+ENTITY_UPDATE_ALLOWED_FIELDS = frozenset({
+    "name",
+    "symbol",
+    "symbol_color",
+    "entity_type",
+    "arc_type",
+    "arc_template",
+    "current_emotional_point",
+    "current_stakes",
+    "current_arc_position",
+})
+
+
 class BatchEntityUpdateRequest(BaseModel):
     """Request for batch entity updates."""
     entity_ids: List[str]
@@ -348,13 +366,33 @@ async def batch_update_entities(
     if story_result.data[0].get("user_id") != user_id:
         raise HTTPException(status_code=403, detail="Forbidden")
 
+    # Only forward fields on the allowlist; silently drop anything else so a
+    # caller cannot move entities to another story or clobber PKs.
+    safe_updates = {
+        k: v for k, v in request.updates.items()
+        if k in ENTITY_UPDATE_ALLOWED_FIELDS
+    }
+    rejected_fields = sorted(set(request.updates) - set(safe_updates))
+    if rejected_fields:
+        logger.warning(
+            f"[BATCH] Dropping non-allowlisted entity update fields: {rejected_fields}"
+        )
+    if not safe_updates:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "No updatable fields provided. Allowed fields: "
+                f"{sorted(ENTITY_UPDATE_ALLOWED_FIELDS)}"
+            ),
+        )
+
     results = []
     successful = 0
     failed = 0
 
     for entity_id in request.entity_ids:
         try:
-            update_data = {**request.updates, "updated_at": "now()"}
+            update_data = {**safe_updates, "updated_at": "now()"}
             result = supabase.table("morpheus_entity_profiles").update(
                 update_data
             ).eq("id", entity_id).eq("story_id", str(story_id)).execute()

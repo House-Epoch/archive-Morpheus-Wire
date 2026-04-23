@@ -77,6 +77,11 @@ async def resolve_conflict(
 
     scene = scene_result.data[0]
 
+    # Ensure the scene actually belongs to an act of the specified story.
+    act_result = supabase.table("morpheus_acts").select("story_id").eq("id", scene.get("act_id")).execute()
+    if not act_result.data or str(act_result.data[0].get("story_id")) != str(story_id):
+        raise HTTPException(status_code=404, detail="Scene not found for this story")
+
     # Get story for length tier
     story_result = supabase.table("morpheus_stories").select("*").eq("id", str(story_id)).execute()
     if not story_result.data:
