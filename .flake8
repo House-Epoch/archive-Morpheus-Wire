@@ -1,0 +1,43 @@
+# Morpheus Wire IO — flake8 configuration.
+#
+# Pillar 2.1 (docs/operational_symmetry_and_observability_plan.md):
+# bare `except Exception` blocks without logging are blocked by the
+# in-tree AST plugin `tools/morpheus_lint.py::BareExceptChecker`
+# (rule code: MW001).
+#
+# The same rule also runs standalone in pre-commit (see
+# .pre-commit-config.yaml) so contributors do not need flake8 installed
+# locally — flake8 is the CI integration path.
+#
+# To activate the plugin under flake8 you must either (a) install the plugin
+# via a local editable setup that registers the `flake8.extension` entry
+# point for `tools.morpheus_lint:BareExceptChecker`, or (b) run flake8 with
+# `--append-config` / `--select` as below. The standalone CLI
+# (`python tools/morpheus_lint.py <paths>`) works without either.
+
+[flake8]
+# Scope: project Python only. Skip vendored / generated trees.
+exclude =
+    .git,
+    __pycache__,
+    node_modules,
+    apps/morpheus-studio/node_modules,
+    dist,
+    build,
+    .venv,
+    venv
+
+max-line-length = 120
+
+# Morpheus-local rule codes:
+#   MW001 — bare `except Exception` without logging / raise / suppression.
+# Keep in `extend-select` (not `select`) so it stacks on top of any default
+# or user-provided rule set rather than replacing it.
+extend-select = MW001
+
+# Local plugin registration (used when the plugin is installed via entry
+# points — see the comment above for the entry-point string).
+# Flake8 versions <6 honour this [flake8.plugins] section; newer versions
+# expect a setup.cfg / pyproject.toml entry_points mapping. The standalone
+# CLI is the canonical enforcement path; this block documents the flake8
+# integration for CI environments that prefer it.

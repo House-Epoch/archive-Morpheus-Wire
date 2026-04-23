@@ -29,7 +29,7 @@ from dotenv import load_dotenv
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field
@@ -3618,15 +3618,56 @@ async def _spawn_pipeline_phase_job(
 
 @app.get("/health")
 async def health():
-    return {
-        "status": "ok",
+    """Deep readiness probe (Pillar 2.3A).
+
+    Verifies the web process is alive AND that Supabase is reachable by
+    issuing a lightweight SELECT-1-equivalent query through PostgREST.
+    Returns 503 when the dependency check fails so orchestrators never see
+    a green status while the database is unreachable. This handler MUST
+    never raise — any failure is captured and reported as a degraded state.
+    """
+    persistence = get_supabase_persistence(http_client)
+    supabase_configured = persistence is not None
+    supabase_status: str = "ok"
+
+    if persistence is None:
+        supabase_status = "error: not_configured"
+    else:
+        try:
+            # Readiness probe (not liveness): round-trip a minimal SELECT to
+            # Supabase/PostgREST so a broken DB connection surfaces as 503
+            # instead of a false-green liveness response. `select=id&limit=1`
+            # is the cheapest real query we can issue against a known table.
+            await asyncio.wait_for(
+                persistence.select_rows(
+                    SCREENWIRE_PIPELINE_JOBS_TABLE,
+                    filters={"limit": "1"},
+                    columns="id",
+                ),
+                timeout=2.0,
+            )
+        except asyncio.TimeoutError:
+            supabase_status = "error: timeout"
+        except Exception as exc:  # noqa: BLE001 — probe must never raise
+            raw_reason = (str(exc).splitlines() or [""])[0].strip()
+            reason = raw_reason[:120] if raw_reason else exc.__class__.__name__
+            supabase_status = f"error: {reason}"
+
+    overall_ok = supabase_status == "ok"
+    body = {
+        # Readiness contract (Pillar 2.3A)
+        "status": "ok" if overall_ok else "degraded",
+        "service": "web",
+        "dependencies": {"supabase": supabase_status},
+        # Legacy fields preserved for backward compatibility with existing callers.
         "mode": "hosted" if HOSTED_MODE else "single-project",
         "executionMode": SCREENWIRE_EXECUTION_MODE,
-        "supabaseConfigured": get_supabase_persistence(http_client) is not None,
+        "supabaseConfigured": supabase_configured,
         "replicateConfigured": bool(REPLICATE_API_TOKEN),
         "xaiConfigured": bool(XAI_API_KEY),
         "projectsRoot": str(PROJECTS_ROOT),
     }
+    return JSONResponse(status_code=200 if overall_ok else 503, content=body)
 
 
 @app.get("/api/project/current")

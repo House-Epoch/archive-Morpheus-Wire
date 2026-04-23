@@ -1,5 +1,85 @@
 # Architecture Summary
 
+<!-- BEGIN MANUALLY MAINTAINED SECTION — preserve across regenerations -->
+<!-- Source: docs/operational_symmetry_and_observability_plan.md § 1.1 -->
+
+## Unified Operational Architecture — Web & Worker as One System
+
+**Read this section first.** The rest of this file is an auto-generated
+repo inventory. The service architecture itself — why web and worker
+exist, what they share, and how they handle ephemeral storage — is one
+cohesive design, not two. Treating them as separate systems is the
+single biggest source of confusion for new engineers.
+
+### The Restaurant Analogy (framing narrative)
+
+Morpheus Wire runs like a restaurant:
+
+- **Web service = Front of House.** It greets the customer (auth, API
+  requests, UI), takes the order (project create, job dispatch), and
+  delivers the plated result (signed URLs, thumbnails, video clips).
+  It never cooks the food itself.
+- **Worker service = Back of House.** It does the heavy lifting:
+  pipeline runs, graph construction, 4K frame generation, video
+  composition. The customer never sees the kitchen.
+- **Shared cleanup protocols = Ephemeral storage lifecycle + Supabase
+  sync.** Both the front and back of the house follow the *same rule*:
+  stage work locally, push authoritative results to the shared pantry
+  (Supabase Storage + Postgres), then wipe the local counter.
+
+The point of the analogy: **the two halves look different from the
+outside but they run on the same cleanup discipline under the hood.**
+If you change one side's storage model, you change both.
+
+### Side-by-Side Architectural Comparison
+
+| Dimension | Web Service (Front of House) | Worker Service (Back of House) |
+|---|---|---|
+| **Role** | Gateway: auth, API requests, user-facing delivery | Heavy-lifter: pipeline runs, video generation, asset composition |
+| **Storage Threat** | Massive temp files fill disk → container crash | Massive temp files fill disk → container crash |
+| **Ephemeral Strategy** | Move data directory to ephemeral overlay (retire `/data` persistent volume) | `unlink` local copy after Supabase Storage write confirms |
+| **Bounded Local Usage** | **Detach Railway volume on web** (Step 4 in `MEDIA_DELIVERY.md` §6) | **Delete-after-sync worker mechanism** (Step 3 in `MEDIA_DELIVERY.md` §6) |
+| **Network Dependency** | CDN (Supabase + Cloudflare) brings assets back on demand | CDN (Supabase + Cloudflare) brings assets back on demand |
+| **Authoritative Store** | Supabase Storage (`user-media/...`) + Postgres | Supabase Storage (`user-media/...`) + Postgres |
+| **Observability Sink** | `screenwire_pipeline_events` (shared) | `screenwire_pipeline_events` (shared) |
+
+### Shared Engineering Philosophy
+
+> **One rule applied in two different contexts.**
+>
+> The rule: *local disk is a staging counter, never a pantry.* Everything
+> durable lives in Supabase (Storage for bytes, Postgres for structure).
+> Local copies exist only as long as a job needs them to exist — the
+> moment the authoritative write lands, the local copy is a liability,
+> not an asset.
+>
+> Web applies this rule by retiring its persistent volume; worker applies
+> it by unlinking after sync. Different mechanism, same philosophy.
+
+### Where the Details Live
+
+- **Ephemeral storage lifecycle + zero-volume path:**
+  [`AGENT_READ_HERE_FIRST/MEDIA_DELIVERY.md`](../../AGENT_READ_HERE_FIRST/MEDIA_DELIVERY.md)
+  — especially §0 (analogy), §5 (bottlenecks), §6 (symmetric cleanup path).
+- **How both services report errors & health to the shared sink:**
+  [`AGENT_READ_HERE_FIRST/OBSERVABILITY.md`](../../AGENT_READ_HERE_FIRST/OBSERVABILITY.md)
+  — §0 (shared observability model).
+- **Full enhancement plan (Pillar 1.1 source of truth):**
+  [`docs/operational_symmetry_and_observability_plan.md`](../operational_symmetry_and_observability_plan.md).
+
+### Acceptance
+
+A new engineer should be able to read this section, skim the three
+referenced docs, and explain web/worker storage symmetry — including why
+detaching the web volume and the worker's `unlink`-after-sync are the
+same decision — in **under 10 minutes**.
+
+<!-- END MANUALLY MAINTAINED SECTION -->
+
+---
+
+## Auto-Generated Repo Inventory
+
 - Generated at: `2026-04-23T20:30:14.261482+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Output directory: `docs/Architecture`

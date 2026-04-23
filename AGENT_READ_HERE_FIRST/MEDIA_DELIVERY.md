@@ -11,6 +11,62 @@ get there already exists; this doc is the map from here to zero-volume.
 
 ---
 
+## 0. Framing: one system, one cleanup rule
+
+Before the section-by-section mechanics, read the system the way it's
+actually designed: **web and worker are one system with one rule,
+applied twice.** Treating them as two independent services is the
+single biggest source of drift between what's documented and what ships.
+
+### The restaurant analogy
+
+- **Web service = Front of House.** Greets the customer (auth,
+  bridge/API, UI delivery). Takes orders (create project, dispatch
+  job). Plates the result (signed URLs, thumbnails, streamed video).
+  Never cooks the food.
+- **Worker service = Back of House.** The kitchen. Runs the pipeline,
+  composes frames, generates video, writes to Supabase. The customer
+  never sees the counters, the prep surfaces, or the temporary scratch
+  space.
+- **Shared cleanup protocols = Ephemeral storage discipline.** Both
+  sides of the house follow the same rule: *stage work on the local
+  counter, push the finished dish to the shared pantry (Supabase
+  Storage + Postgres), then wipe the counter.* The moment the shared
+  pantry has the authoritative copy, the local scratch becomes a
+  liability.
+
+### Side-by-side comparison (web vs. worker)
+
+| Dimension | Web Service (Front of House) | Worker Service (Back of House) |
+|---|---|---|
+| **Role** | Gateway: auth, API requests, user-facing delivery | Heavy-lifter: pipeline runs, video generation, asset composition |
+| **Storage Threat** | Massive temp files fill disk → container crash | Massive temp files fill disk → container crash |
+| **Ephemeral Strategy** | Move `/data` to the ephemeral overlay (retire persistent volume) | `unlink()` each local file immediately after Supabase Storage write confirms |
+| **Bounded Local Usage** | **Detach Railway volume on web** (see §6 Step 4) | **Delete-after-sync worker mechanism** (see §6 Step 3) |
+| **Network Dependency** | Supabase + Cloudflare CDN brings assets back on demand | Supabase + Cloudflare CDN brings assets back on demand |
+| **Authoritative Store** | Supabase Storage + Postgres | Supabase Storage + Postgres |
+
+### Shared engineering philosophy
+
+> **One rule applied in two different contexts.**
+>
+> *Local disk is a staging counter, never a pantry.* Durable state
+> lives in Supabase (Storage for bytes, Postgres for structure). Local
+> copies exist only as long as a job needs them. The moment the
+> authoritative write lands, the local copy is a liability.
+>
+> Web applies this rule by retiring its persistent volume. Worker
+> applies it by unlinking after sync. **Different mechanism, same
+> philosophy.** A change to one side's storage model is a change to the
+> whole system's storage model — design reviews for `/data` changes
+> must cover both services.
+
+See also: [`docs/Architecture/00_architecture_summary.md`](../docs/Architecture/00_architecture_summary.md)
+for the repo-wide framing and [`OBSERVABILITY.md §0`](OBSERVABILITY.md)
+for how the shared pantry applies to logs too.
+
+---
+
 ## 1. Current state of the two services
 
 | Service | `RAILWAY_VOLUME_MOUNT_PATH` | `/data` is | Today's usage |
@@ -274,19 +330,57 @@ All other files load on demand via `mirror_remote_asset_to_cache` (→
 bytes. The `.cache` subdir is small enough to live on the ephemeral
 overlay.
 
-### Step 3 — delete-after-sync on the worker
+### Steps 3 + 4 — Symmetric bounded local usage *(one rule, both services)*
+
+Steps 3 and 4 are intentionally presented together: they are **the same
+engineering rule applied to the two sides of the house.** Do not ship
+one without the other — the asymmetry is what made the volume grow to
+76% in the first place.
+
+**The shared rule:** local disk is a staging counter, not a pantry.
+Once Supabase Storage has the authoritative copy, the local file is a
+liability. Web and worker just implement the rule with different
+mechanisms.
+
+#### Step 3 (Back of House) — delete-after-sync on the worker
 In `supabase_persistence.sync_project_tree`, track successful uploads
 and `unlink()` the local file after the Supabase Storage write
 confirms. Keeps the worker ephemeral usage bounded during a long
 pipeline run (phase 5 video writes can briefly hit 1 GB).
 
-### Step 4 — detach the Railway volume on `web`
-Once Steps 1–3 are in prod and the volume is no longer growing:
+- **Mechanism:** explicit `unlink()` after the Storage `.upload()`
+  response returns 200/201 and the `screenwire_project_assets` row is
+  indexed.
+- **Invariant:** at any point in a pipeline run, the worker holds only
+  the files actively being read/written *right now*. Everything else
+  lives in Supabase.
+- **Failure mode:** if Supabase write fails, **do not** unlink — the
+  local file is the only surviving copy until the next retry succeeds.
+
+#### Step 4 (Front of House) — detach the Railway volume on `web`
+Once Steps 1–3 are in prod and the volume is no longer growing, retire
+the persistent volume. Web now follows the same cleanup discipline as
+worker — stage in the ephemeral overlay, fetch from Supabase on
+demand, never accumulate.
+
 - Railway dashboard → `web` service → Volumes → detach.
 - Remove `RAILWAY_VOLUME_MOUNT_PATH` env var.
-- `/data` now resolves to the ephemeral overlay.
+- `/data` now resolves to the ephemeral overlay (matches worker behavior).
 - First cold deploy pulls scaffolds on demand.
-- The `worker` service already works this way; `web` becomes symmetrical.
+- `.cache/supabase_mirror/` continues to hold on-demand fetches, but
+  it's small (per-asset, TTL-able) and wiped on deploy.
+
+#### Why they belong together
+
+| Symptom if you ship only Step 4 | Symptom if you ship only Step 3 |
+|---|---|
+| Web volume detached, but worker still accumulates 1 GB/run on its ephemeral overlay — risk of mid-run OOM during phase 5 video composition | Worker cleans up nicely, but the web volume still fills to 76% because project hydrations never shrink the persistent disk |
+| Shipped half the system | Shipped half the system |
+
+Ship 3 and 4 as a matched pair (behind a feature flag if you want a
+rollback path). After both land, **web and worker have symmetric
+storage lifecycles**: stage → sync → purge. Different house, same
+cleanup.
 
 ### Step 5 — optional: add transform-aware Cache-Control on uploads
 In `media_mirror.mirror_project_tree` (the upload path), pass

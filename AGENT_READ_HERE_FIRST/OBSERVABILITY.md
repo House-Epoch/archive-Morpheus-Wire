@@ -6,6 +6,56 @@ chase a tail in `railway logs` when the answer is already in Supabase.
 
 ---
 
+## 0. Framing: web and worker share one observability surface
+
+This doc covers logs, health, and usage for **one system**, not two.
+The same "one rule, two contexts" discipline that governs storage (see
+[`MEDIA_DELIVERY.md §0`](MEDIA_DELIVERY.md) and
+[`docs/Architecture/00_architecture_summary.md`](../docs/Architecture/00_architecture_summary.md))
+applies to observability.
+
+### Restaurant analogy, extended
+
+- **Web (Front of House)** emits gateway events: auth, bridge/API
+  requests, circuit-breaker trips, CDN proxy errors.
+- **Worker (Back of House)** emits kitchen events: `worker_job_claimed`,
+  `worker_pipeline_stdout`, handler-level Replicate/xAI errors, per-phase
+  composition progress.
+- **Shared cleanup protocol = one pantry for logs, same as assets.**
+  Both services drain WARNING+ events through
+  `install_pipeline_event_sink` (`supabase_persistence.py:904`) into the
+  **same Supabase table** — `screenwire_pipeline_events`. The UI polls
+  one table; on-call reads one table; SQL queries hit one table.
+
+### Side-by-side observability comparison
+
+| Dimension | Web Service (Front of House) | Worker Service (Back of House) |
+|---|---|---|
+| **Role** | Gateway: auth, API, user-facing delivery | Heavy-lifter: pipeline runs, video generation |
+| **Primary emitter** | `server.py`, `web_gateway.py`, `workspace_api.py` | `workers/supabase_pipeline_worker.py`, `run_pipeline.py`, `handlers/*` |
+| **Boot-stage logs** | Railway stdout (`web` service) | Railway stdout (`worker` service) — `bin/start-service.sh` emits `worker_sidecar_spawn` / `worker_main_spawn` markers |
+| **Structured sink** | `screenwire_pipeline_events` (shared) | `screenwire_pipeline_events` (shared) |
+| **Pre-sink fallback** | `events.jsonl` on local disk until sink online | `events.jsonl` on local disk until sink online |
+| **Health endpoint** | `GET /health` on `web` | sidecar `GET /health` on `worker` |
+
+### Shared engineering philosophy (observability edition)
+
+> **One rule applied in two different contexts.**
+>
+> *Every WARNING+ event, from either service, lands in the same
+> Supabase table with the same schema.* That's the whole observability
+> contract. Operators don't ask "is this a web problem or a worker
+> problem?" — they query one table, filter by `project_id`, and let the
+> rows tell them which side of the house tripped.
+>
+> This mirrors the storage model: different service, same sink.
+
+Everything below is the mechanics of that contract — how to query the
+shared sink, where to escape to raw logs when the sink isn't online
+(boot failures, crash loops), and how to correlate across services.
+
+---
+
 ## Decision tree
 
 1. **"Did a specific project phase fail?"** → Supabase `screenwire_pipeline_events` (filter by `project_id` + `level`).
