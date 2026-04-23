@@ -207,16 +207,26 @@ export function ProjectWorkspace() {
       }
     } finally {
       activeControllersRef.current.delete(controller);
-      refreshInFlightRef.current = false;
-      // Trailing-edge: if anyone requested a refresh while we were busy,
-      // honour it now on a microtask so the store has committed first.
-      if (refreshPendingRef.current && !controller.signal.aborted && isStillTargetProject()) {
-        refreshPendingRef.current = false;
-        queueMicrotask(() => {
-          void refreshWorkspaceRef.current?.();
-        });
-      } else {
-        refreshPendingRef.current = false;
+      // If this refresh was aborted (project switch cleanup), a *different*
+      // refresh now owns `refreshInFlightRef` / `refreshPendingRef`, because
+      // the effect cleanup resets them and the new project's initial load
+      // sets `refreshInFlightRef.current = true`. Our underlying fetch is
+      // not plumbed with this controller's signal, so we still hit this
+      // block after the abort — clearing the shared flags here would stomp
+      // on the new owner's dedup state and re-open exactly the fan-out
+      // storm B1 closed (Devin Review BUG_...c06b8e1f...0001, PR #6).
+      if (!controller.signal.aborted) {
+        refreshInFlightRef.current = false;
+        // Trailing-edge: if anyone requested a refresh while we were busy,
+        // honour it now on a microtask so the store has committed first.
+        if (refreshPendingRef.current && isStillTargetProject()) {
+          refreshPendingRef.current = false;
+          queueMicrotask(() => {
+            void refreshWorkspaceRef.current?.();
+          });
+        } else {
+          refreshPendingRef.current = false;
+        }
       }
     }
   }, [projectId, hydrateWorkspace, updateProjectStatus, updateProjectProgress]);
