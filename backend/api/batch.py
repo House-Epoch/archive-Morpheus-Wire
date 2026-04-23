@@ -13,7 +13,7 @@ import time
 from typing import List, Optional
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from core.supabase import get_supabase_client
 from core.auth import get_user_id
@@ -31,7 +31,9 @@ class BatchSceneWriteRequest(BaseModel):
     """Request for batch scene writing."""
     scene_ids: List[str]
     parallel: bool = True
-    max_concurrent: int = 3
+    # Bounded to keep asyncio.Semaphore(max_concurrent) from deadlocking at 0
+    # or crashing at negative values, and to cap fan-out to LLM calls.
+    max_concurrent: int = Field(default=3, ge=1, le=20)
 
 
 class BatchEventGenerateRequest(BaseModel):
