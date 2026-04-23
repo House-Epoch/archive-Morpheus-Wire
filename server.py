@@ -211,10 +211,16 @@ def _set_project_context(project_dir: Path) -> contextvars.Token[Path | None]:
     # downstream LLM / Replicate call fired by this request rolls up to
     # the right project + team without the caller having to thread IDs
     # through the handler signatures. Best-effort: import is lazy and
-    # any failure is swallowed (tracking is advisory).
+    # any failure is swallowed (tracking is advisory). user_id falls
+    # back to the sidecar's spawn owner env var — sidecars are
+    # per-user in the Railway architecture, so this is accurate for
+    # the overwhelming majority of calls.
     try:
         from usage_tracking import set_current_context
-        set_current_context(project_id=resolved.name)
+        set_current_context(
+            project_id=resolved.name,
+            user_id=_SPAWN_OWNER_USER_ID or None,
+        )
     except Exception:
         pass
     return _project_dir_var.set(resolved)

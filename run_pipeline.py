@@ -5816,6 +5816,24 @@ def main() -> None:
     os.environ[PHASE_ENV] = "pipeline_boot"
     os.environ[LIVE_ENV] = "1" if LIVE_MODE else "0"
     log(f"Run ID: {PIPELINE_RUN_ID}")
+
+    # Team Console attribution — set the ContextVar from the env vars the
+    # worker planted on this subprocess (SCREENWIRE_CURRENT_*). xAI calls
+    # made from this main thread will read project/user/team from here;
+    # ThreadPoolExecutor workers (Phase 3/4 fan-outs) don't inherit the
+    # ContextVar and instead rely on the same env vars via the fallback
+    # in llm/xai_client._track_xai_usage.
+    try:
+        from usage_tracking import set_current_context
+        set_current_context(
+            project_id=(os.environ.get("SCREENWIRE_CURRENT_PROJECT_ID") or args.project) or None,
+            user_id=(os.environ.get("SCREENWIRE_CURRENT_USER_ID") or os.environ.get("SCREENWIRE_OWNER_USER_ID")) or None,
+            team_id=os.environ.get("SCREENWIRE_CURRENT_TEAM_ID") or None,
+            run_id=os.environ.get("SCREENWIRE_CURRENT_RUN_ID") or PIPELINE_RUN_ID,
+            phase=os.environ.get("SCREENWIRE_CURRENT_PHASE") or "pipeline_boot",
+        )
+    except Exception:
+        pass
     if LIVE_MODE:
         log("Live mode enabled — long-running batch phases will stream progress", CYAN)
 

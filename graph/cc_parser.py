@@ -257,14 +257,30 @@ def _resolve_cast_id(name: str, name_map: dict[str, str], warnings: list[str]) -
     Tries exact match → slug match → prefix match.
     Generates a fallback and warns if unresolvable.
     """
-    normalized = name.lower().strip()
-    slug = _slugify(name)
-    compact = _compact_token(name)
+    raw = (name or "").strip()
+    normalized = raw.lower()
+    slug = _slugify(raw)
+    compact = _compact_token(raw)
     cast_name_map = {
         key: val
         for key, val in name_map.items()
         if isinstance(val, str) and val.startswith("cast_")
     }
+    cast_ids_seen = set(cast_name_map.values())
+
+    # If the caller handed us a canonical cast_id, trust it and self-register
+    # in name_map so downstream lookups hit the fast path. Previously the
+    # fallback at the bottom of this function re-prefixed 'cast_ej' → 'cast_cast_ej'
+    # (Dana audit Apr 23), which silently corrupted any graph write that
+    # happened to carry an already-resolved id through this helper.
+    if normalized.startswith("cast_") and re.fullmatch(r"cast_[a-z0-9_]+", normalized):
+        if normalized in cast_ids_seen:
+            return normalized
+        # Unknown but canonical-looking — accept it, register so future lookups
+        # by the same string don't fall through here again, and move on without
+        # a WARN (the id itself is well-formed).
+        name_map.setdefault(normalized, normalized)
+        return normalized
 
     for token in (normalized, slug, compact):
         if token and token in cast_name_map:
@@ -292,6 +308,11 @@ def _resolve_cast_id(name: str, name_map: dict[str, str], warnings: list[str]) -
         return name_map[normalized]
 
     generated_slug = slug or compact or "unknown"
+    # Final guard: never produce cast_cast_*. If the fallback slug itself
+    # already starts with 'cast_' (which happens when the caller hands us a
+    # mangled id like 'cast_unknown_name'), strip the redundant prefix.
+    if generated_slug.startswith("cast_"):
+        generated_slug = generated_slug[len("cast_"):] or "unknown"
     generated = f"cast_{generated_slug}"
     warnings.append(f"WARN: name '{name}' not in name_map — generated id '{generated}'")
     return generated
@@ -1934,12 +1955,24 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
     Edge types:
       FOLLOWS          — frame[N] → frame[N+1] (global sequence)
       BELONGS_TO_SCENE — frame → scene
-      APPEARS_IN       — cast_id → frame_id (per CastFrameState)
+      APPEARS_IN       — cast_id → frame_id (per CastFrameState + dialogue derivation)
       AT_LOCATION      — frame_id → location_id
       DIALOGUE_SPANS   — dialogue_id → frame_id (temporal span)
       SPOKEN_BY        — dialogue_id → cast_id
       USES_PROP        — frame_id → prop_id (scene-level props)
       CONTINUITY_CHAIN — frame[N] → frame[N+1] (same scene+location)
+
+    APPEARS_IN derivation runs on two signals so the validator's
+    MISSING_APPEARS_IN check doesn't drown projects in re-enrichment debt
+    whenever Haiku skips emitting a CastFrameState for a speaker:
+      1. CastFrameState entries (authoritative for blocking/staging).
+      2. dialogue.spoken_by × dialogue.primary_visual_frame — a speaker
+         is on-camera in their primary_visual_frame by definition, so
+         APPEARS_IN is derivable without an LLM round-trip. Dana's Apr-23
+         audit showed 84% of cast×frame pairs on Inter_Knotted were
+         missing APPEARS_IN purely because enrichment hadn't emitted the
+         CastFrameState yet; deterministic dialogue-derivation closes
+         that gap for the speaking cast at zero cost.
     """
     edges: list[GraphEdge] = []
     seen_edge_ids: set[str] = set()
@@ -1984,10 +2017,24 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
         if frame.next_frame_id and frame.continuity_chain:
             add_edge(_make_edge(fid, EdgeType.CONTINUITY_CHAIN, frame.next_frame_id))
 
-    # DIALOGUE_SPANS + SPOKEN_BY
+    # DIALOGUE_SPANS + SPOKEN_BY + dialogue-derived APPEARS_IN
     for dlg in graph.dialogue.values():
         # SPOKEN_BY
         add_edge(_make_edge(dlg.dialogue_id, EdgeType.SPOKEN_BY, dlg.cast_id))
+
+        # Dialogue-derived APPEARS_IN: the speaker is on-camera during
+        # primary_visual_frame by construction (CC parser sets this), so
+        # they must appear_in that frame. Emitting here closes the gap
+        # Dana's audit surfaced without waiting for a re-enrichment pass.
+        # Only the primary_visual_frame is treated as conclusive; J/L-cut
+        # frames in [start_frame..end_frame] might not show the speaker.
+        if dlg.cast_id and dlg.primary_visual_frame and dlg.primary_visual_frame in graph.frames:
+            add_edge(_make_edge(
+                dlg.cast_id,
+                EdgeType.APPEARS_IN,
+                dlg.primary_visual_frame,
+                evidence=["dialogue_spoken_by"],
+            ))
 
         # DIALOGUE_SPANS — cover full start..end frame range
         if dlg.start_frame == dlg.end_frame:

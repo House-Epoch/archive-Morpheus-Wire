@@ -167,6 +167,22 @@ def _track_xai_usage(
     project_id = getattr(context, "project_id", None) if context else None
     team_id = getattr(context, "team_id", None) if context else None
     user_id = getattr(context, "user_id", None) if context else None
+    # ThreadPoolExecutor workers don't inherit the ContextVar set in the
+    # main thread (Python's threading doesn't propagate contextvars
+    # automatically). The worker plants SCREENWIRE_CURRENT_* on the
+    # subprocess env as a cross-thread carrier; fall back to those env
+    # vars so per-project / per-user attribution still lands on
+    # screenwire_token_usage rows fired from Phase 3/4 fan-outs.
+    if project_id is None:
+        project_id = os.getenv("SCREENWIRE_CURRENT_PROJECT_ID") or None
+    if user_id is None:
+        user_id = (
+            os.getenv("SCREENWIRE_CURRENT_USER_ID")
+            or os.getenv("SCREENWIRE_OWNER_USER_ID")
+            or None
+        )
+    if team_id is None:
+        team_id = os.getenv("SCREENWIRE_CURRENT_TEAM_ID") or None
     try:
         coro = tracker.record_token_usage(
             provider="xai",

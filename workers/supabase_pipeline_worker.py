@@ -395,6 +395,8 @@ async def _stream_subprocess_output(
     project_id: str,
     job_key: str,
     progress_state: JobProgressState | None = None,
+    tail_buffer: list[str] | None = None,
+    tail_limit: int = 40,
 ) -> None:
     if stream is None:
         return
@@ -422,6 +424,13 @@ async def _stream_subprocess_output(
                     **{k: fields.get(k, "") for k in ("phase", "stage", "label", "kind", "id", "action", "status", "model", "error_type")},
                 )
                 continue
+        if tail_buffer is not None:
+            tail_buffer.append(text)
+            if len(tail_buffer) > tail_limit:
+                # Rolling window — drop the oldest lines so we keep the last
+                # `tail_limit` entries only. Used to fingerprint failure
+                # shapes for the stuck-retry circuit breaker.
+                del tail_buffer[: len(tail_buffer) - tail_limit]
         log_event(
             LOGGER,
             level,
@@ -434,6 +443,61 @@ async def _stream_subprocess_output(
 
 _SIDECAR_READY_EVENT = "worker_sidecar_ready"
 _SIDECAR_UNREACHABLE_EVENT = "worker_sidecar_unreachable"
+
+# Circuit breaker: after N consecutive failures with the same stderr
+# fingerprint the worker refuses to re-run the job. Three is deliberate —
+# one is noise, two is bad luck, three means the subprocess is stuck in
+# the same error and burning worker-hours + LLM spend retrying. Counter
+# + hash live on the job row's `payload.circuit_breaker` so the check
+# survives worker restarts. Reset the moment a different error shape or
+# a success shows up, so transient hiccups don't quarantine healthy jobs.
+CIRCUIT_BREAKER_MAX_SAME_FAILURES = int(
+    os.getenv("SCREENWIRE_WORKER_MAX_SAME_FAILURES") or "3"
+)
+
+
+def _read_circuit_breaker(job: dict) -> dict[str, Any]:
+    """Return the circuit-breaker dict from a pipeline_jobs row's payload.
+
+    The shape is always {"signature": <hash>, "same_count": <int>, ...} —
+    callers downstream use those two fields. Missing or malformed payloads
+    yield an empty dict so the job can run without the quarantine check
+    tripping on its first go.
+    """
+    payload = job.get("payload") or {}
+    if not isinstance(payload, dict):
+        return {}
+    breaker = payload.get("circuit_breaker")
+    if not isinstance(breaker, dict):
+        return {}
+    return breaker
+
+
+def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
+    """Fingerprint the tail of stderr for stuck-retry detection.
+
+    Strips timestamps, pid-like numbers, and paths with variable prefixes so
+    a run that fails the same way in a different project dir still hashes
+    identically. Returns a short hex digest; an empty tail returns "" so
+    the caller treats it as no-signal rather than a false match.
+    """
+    if not lines:
+        return ""
+    tail = lines[-width:]
+    normalised: list[str] = []
+    for raw in tail:
+        stripped = re.sub(r"\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b", "<ts>", raw)
+        stripped = re.sub(r"\b(?:PID|pid)[=:\s]+\d+\b", "<pid>", stripped)
+        stripped = re.sub(r"0x[0-9a-fA-F]{6,}", "<hex>", stripped)
+        stripped = re.sub(r"[A-Za-z]:\\[^\s]+|/[^\s]+/", "<path>/", stripped)
+        stripped = stripped.strip()
+        if stripped:
+            normalised.append(stripped)
+    if not normalised:
+        return ""
+    import hashlib
+    digest = hashlib.sha1("\n".join(normalised).encode("utf-8", errors="ignore")).hexdigest()
+    return digest[:16]
 
 
 async def _wait_for_internal_sidecar(
@@ -489,6 +553,80 @@ async def run_claimed_job(job: dict) -> None:
     if not project_id or not job_key:
         return
 
+    # Activate the usage context for this async task before any tracker
+    # calls fire. _track_xai_usage in llm/xai_client.py reads project /
+    # user / team from this ContextVar; without it, screenwire_token_usage
+    # rows land with NULL attribution (what Dana's audit flagged as the
+    # biggest data-quality bug). The with-block scopes the context to
+    # this job so the next claim starts fresh. team_id is left unset —
+    # UsageTracker.record_token_usage resolves it from project_id via
+    # _team_for_project at write time.
+    with activate_usage_context(
+        project_id=project_id,
+        user_id=(str(job.get("owner_user_id") or "").strip() or None),
+        run_id=job_key,
+        phase=f"phase_{target_phase}",
+    ):
+        await _run_claimed_job_body(job, persistence, project_id, job_key, target_phase)
+
+
+async def _run_claimed_job_body(
+    job: dict,
+    persistence,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+) -> None:
+
+    # Attribution inputs for every LLM / Replicate call this job will make.
+    # owner_user_id lives on the job row (migration
+    # 20260422040000_pipeline_owner_attribution); team_id has to be
+    # resolved from screenwire_projects. Missing fields stay None and the
+    # downstream writes will still succeed (with null attribution) rather
+    # than blocking job execution.
+    owner_user_id = str(job.get("owner_user_id") or "").strip() or None
+
+    # Circuit breaker: refuse to spawn the subprocess if this (project, job_key)
+    # has already failed CIRCUIT_BREAKER_MAX_SAME_FAILURES times in a row with
+    # the same stderr fingerprint. Three Guys burned 28 hours and 175 failures
+    # in Dana's Apr 23 audit re-running the same MISSING_APPEARS_IN loop —
+    # quarantining forces the retry to stop and surfaces the issue to the UI
+    # instead of silently chewing through the queue.
+    existing_breaker = _read_circuit_breaker(job)
+    if existing_breaker.get("same_count", 0) >= CIRCUIT_BREAKER_MAX_SAME_FAILURES:
+        signature = str(existing_breaker.get("signature") or "")[:16]
+        quarantine_payload = dict(job.get("payload") or {})
+        quarantine_payload["circuit_breaker"] = {
+            **existing_breaker,
+            "quarantined_at": _utc_iso(),
+            "quarantined_by": WORKER_NAME,
+        }
+        await persistence.update_pipeline_job(
+            project_id=project_id,
+            job_key=job_key,
+            status="error",
+            progress=100,
+            message=(
+                f"Circuit breaker tripped — {existing_breaker.get('same_count', 0)} "
+                f"consecutive failures with signature {signature}. "
+                "Fix the underlying error and re-queue."
+            ),
+            active_phase=target_phase,
+            target_phase=target_phase,
+            payload=quarantine_payload,
+            worker_name=WORKER_NAME,
+        )
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_job_quarantined",
+            project_id=project_id,
+            job_key=job_key,
+            consecutive_failures=int(existing_breaker.get("same_count") or 0),
+            signature=signature,
+        )
+        return
+
     # Team Console: open an overarching usage_job for this pipeline run so
     # every child LLM / Replicate call that fires during the subprocess
     # subtree rolls up under one parent row. The context is activated for
@@ -496,11 +634,19 @@ async def run_claimed_job(job: dict) -> None:
     # (sidecar HTTP requests that reach server.py keep their own context
     # from the request body) can resolve project_id automatically.
     tracker = get_usage_tracker()
+    resolved_team_id: str | None = None
+    if tracker is not None:
+        try:
+            resolved_team_id = await tracker._team_for_project(project_id)  # noqa: SLF001
+        except Exception:
+            resolved_team_id = None
     usage_handle = None
     if tracker is not None:
         try:
             usage_handle = await tracker.start_job(
                 project_id=project_id,
+                user_id=owner_user_id,
+                team_id=resolved_team_id,
                 job_type="pipeline_run",
                 phase=f"phase_{target_phase}",
                 pipeline_job_id=str(job.get("id") or "") or None,
@@ -531,6 +677,21 @@ async def run_claimed_job(job: dict) -> None:
     env = dict(os.environ)
     env["SCREENWIRE_APP_ROOT"] = str(APP_DIR)
     env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
+    # Forward attribution into the subprocess so xAI / Replicate calls
+    # fired from run_pipeline.py (and its spawned skills) end up with
+    # project / user / team stamped on every screenwire_token_usage row.
+    # ContextVars don't cross process boundaries, so we rely on env vars
+    # here; _track_xai_usage falls back to these when the ContextVar is
+    # empty (which is the case in ThreadPoolExecutor workers that the
+    # Phase-3 / Phase-4 fan-outs use).
+    env["SCREENWIRE_CURRENT_PROJECT_ID"] = project_id
+    env["SCREENWIRE_CURRENT_RUN_ID"] = job_key
+    env["SCREENWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    if owner_user_id:
+        env["SCREENWIRE_CURRENT_USER_ID"] = owner_user_id
+        env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_user_id)
+    if resolved_team_id:
+        env["SCREENWIRE_CURRENT_TEAM_ID"] = resolved_team_id
     # The project-scaffolding template lives inside the image at
     # /app/projects/_template, but PROJECTS_ROOT points at the mounted
     # /data/projects volume which does NOT contain it. Code paths that look
@@ -602,6 +763,10 @@ async def run_claimed_job(job: dict) -> None:
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
+    # Rolling stderr tail for the circuit breaker. The last ~40 lines are
+    # plenty to fingerprint a failure shape (stack trace + final error
+    # line); bigger windows just pick up noise from earlier stages.
+    stderr_tail: list[str] = []
 
     stdout_task = asyncio.create_task(
         _stream_subprocess_output(
@@ -621,6 +786,7 @@ async def run_claimed_job(job: dict) -> None:
             project_id=project_id,
             job_key=job_key,
             progress_state=progress_state,
+            tail_buffer=stderr_tail,
         )
     )
     wait_task = asyncio.create_task(proc.wait())
@@ -807,6 +973,13 @@ async def run_claimed_job(job: dict) -> None:
             await persistence.upsert_graph_snapshot(project_dir, reason="worker_complete")
             sync_result = await persistence.sync_project_tree(project_dir, unlink_uploaded=True)
             final_payload = progress_state.snapshot_payload(target_phase=target_phase)
+            # Success resets the breaker. If we left a stale count, the NEXT
+            # queued run would trip quarantine on a job that's now healthy.
+            final_payload["circuit_breaker"] = {
+                "same_count": 0,
+                "signature": "",
+                "last_succeeded_at": _utc_iso(),
+            }
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
@@ -846,6 +1019,25 @@ async def run_claimed_job(job: dict) -> None:
             # for diagnosis.
             await persistence.sync_project_tree(project_dir, unlink_uploaded=False)
             failure_payload = progress_state.snapshot_payload(target_phase=target_phase)
+            # Circuit breaker bookkeeping. Compute a signature over the last
+            # few stderr lines; if it matches the previous failure we keep
+            # incrementing the same_count so the next claim hits the
+            # quarantine gate above. A new signature resets to 1 because a
+            # different error shape means the job is actually making progress.
+            new_signature = _compute_stderr_signature(stderr_tail)
+            prior = existing_breaker
+            if new_signature and new_signature == prior.get("signature"):
+                same_count = int(prior.get("same_count") or 0) + 1
+            else:
+                same_count = 1
+            breaker_state = {
+                "signature": new_signature,
+                "same_count": same_count,
+                "last_failure_at": _utc_iso(),
+                "last_worker": WORKER_NAME,
+                "last_exit_code": int(proc.returncode or 0),
+            }
+            failure_payload["circuit_breaker"] = breaker_state
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
@@ -862,11 +1054,24 @@ async def run_claimed_job(job: dict) -> None:
                     await tracker.complete_job(
                         usage_handle,
                         status="failed",
-                        metadata={"exit_code": proc.returncode},
+                        metadata={
+                            "exit_code": proc.returncode,
+                            "stderr_signature": new_signature,
+                            "same_failure_count": same_count,
+                        },
                     )
                 except Exception:
                     pass
-            log_event(LOGGER, logging.ERROR, "worker_job_failed", project_id=project_id, job_key=job_key, return_code=proc.returncode)
+            log_event(
+                LOGGER,
+                logging.ERROR,
+                "worker_job_failed",
+                project_id=project_id,
+                job_key=job_key,
+                return_code=proc.returncode,
+                stderr_signature=new_signature,
+                same_failure_count=same_count,
+            )
     finally:
         if proc.returncode is None:
             proc.kill()
