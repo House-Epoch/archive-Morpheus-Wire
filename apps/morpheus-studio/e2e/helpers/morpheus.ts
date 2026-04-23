@@ -125,7 +125,7 @@ export function buildPersistedStateFromSnapshot(snapshot: WorkflowSnapshot): Per
 export async function seedPersistedState(page: Page, state: PersistedState): Promise<void> {
   const persisted = {
     state,
-    version: 2,
+    version: 3,
   };
 
   await page.addInitScript(

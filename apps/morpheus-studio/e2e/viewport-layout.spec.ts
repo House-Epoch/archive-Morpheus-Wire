@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { fixtureProjectId, generatingAssetsSnapshot } from './fixtures/workflow-fixtures';
+import { mockAuthenticatedStudio } from './helpers/auth';
 import { buildDesktopProject, mockDesktopBridge } from './helpers/desktop';
 import { mockWorkflowApi } from './helpers/morpheus';
 
@@ -9,7 +10,11 @@ async function expectBoundingBox(locator: Locator) {
   return box!;
 }
 
-test('home screen swaps desktop and mobile project rails across the mobile breakpoint', async ({ page }) => {
+test.beforeEach(async ({ page }) => {
+  await mockAuthenticatedStudio(page);
+});
+
+test('home screen keeps the featured project and create controls visible across the mobile breakpoint', async ({ page }) => {
   const desktopProject = buildDesktopProject({
     ...generatingAssetsSnapshot.project,
     projectDir: `/tmp/${fixtureProjectId}`,
@@ -21,16 +26,15 @@ test('home screen swaps desktop and mobile project rails across the mobile break
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
+  await expect(page.locator('.home-splash')).toHaveCount(0);
 
-  await expect(page.getByTestId('new-project-card')).toBeVisible();
-  await expect(page.getByTestId(`project-card-${fixtureProjectId}`)).toBeVisible();
-  await expect(page.getByTestId('new-project-card-mobile')).not.toBeVisible();
+  await expect(page.getByTestId('home-start-creating')).toBeVisible();
+  await expect(page.getByTestId(`featured-project-${fixtureProjectId}`)).toBeVisible();
 
   await page.setViewportSize({ width: 540, height: 900 });
 
-  await expect(page.getByTestId('new-project-card-mobile')).toBeVisible();
-  await expect(page.getByTestId(`project-card-mobile-${fixtureProjectId}`)).toBeVisible();
-  await expect(page.getByTestId('new-project-card')).not.toBeVisible();
+  await expect(page.getByTestId('home-start-creating')).toBeVisible();
+  await expect(page.getByTestId(`featured-project-${fixtureProjectId}`)).toBeVisible();
 });
 
 test('create-project modal remains fully visible inside a short mobile viewport', async ({ page }) => {
@@ -65,7 +69,8 @@ test('workspace reflows from desktop split view to tablet stack and mobile shell
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await page.getByTestId(`project-card-${fixtureProjectId}`).click();
+  await expect(page.locator('.home-splash')).toHaveCount(0);
+  await page.getByTestId(`featured-project-${fixtureProjectId}`).click();
 
   await expect(page.getByTestId('project-workspace')).toBeVisible();
   await expect(page.getByTestId('timeline-bar')).toBeVisible();

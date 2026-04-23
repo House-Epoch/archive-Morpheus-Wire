@@ -19,8 +19,11 @@ import type { Project } from '../types';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
 const HOME_SPLASH_SESSION_KEY = 'morpheus-home-splash-seen';
+const HOME_ACTION_ERROR_SESSION_KEY = 'morpheus-home-action-error';
 const LAST_OPENED_PROJECT_KEY = 'morpheus-last-opened-project-id';
 const RECENT_PROJECT_LIMIT = 4;
+const HOME_PROJECT_REFRESH_VISIBLE_MS = 20000;
+const HOME_PROJECT_REFRESH_HIDDEN_MS = 60000;
 
 const PROJECT_COVERS = [
   '/storyboard-01.jpg',
@@ -53,13 +56,26 @@ function getStoredProjectId(key: string): string | null {
   return window.localStorage.getItem(key);
 }
 
+function consumeSessionValue(key: string): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  const value = window.sessionStorage.getItem(key);
+  if (value) {
+    window.sessionStorage.removeItem(key);
+  }
+  return value;
+}
+
 export function HomeScreen() {
-  const { projects, selectProject, currentProject } = useMorpheusStore();
+  const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
   const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(() =>
+    consumeSessionValue(HOME_ACTION_ERROR_SESSION_KEY),
+  );
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
@@ -86,6 +102,15 @@ export function HomeScreen() {
   const openCreateProjectModal = () => {
     setActionError(null);
     setShowNewProjectModal(true);
+  };
+
+  const restoreHomeWithError = (message: string) => {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(HOME_ACTION_ERROR_SESSION_KEY, message);
+    }
+    setActionError(message);
+    selectProject(null);
+    setCurrentView('home');
   };
 
   useEffect(() => {
@@ -115,17 +140,30 @@ export function HomeScreen() {
       }
     }
 
+    const nextDelay = () =>
+      typeof document !== 'undefined' && document.visibilityState !== 'visible'
+        ? HOME_PROJECT_REFRESH_HIDDEN_MS
+        : HOME_PROJECT_REFRESH_VISIBLE_MS;
+
+    const scheduleRefresh = () => {
+      refreshTimer = window.setTimeout(() => {
+        void hydrateProjects(false).finally(() => {
+          if (!cancelled && desktopService.isAvailable()) {
+            scheduleRefresh();
+          }
+        });
+      }, nextDelay());
+    };
+
     void hydrateProjects(true);
     if (desktopService.isAvailable()) {
-      refreshTimer = window.setInterval(() => {
-        void hydrateProjects(false);
-      }, 9000);
+      scheduleRefresh();
     }
 
     return () => {
       cancelled = true;
-      if (refreshTimer) {
-        window.clearInterval(refreshTimer);
+      if (refreshTimer !== undefined) {
+        window.clearTimeout(refreshTimer);
       }
     };
   }, [projects]);
@@ -263,16 +301,12 @@ export function HomeScreen() {
     try {
       const selected = await desktopService.selectProject(project.id);
       if (!selected) {
-        setActionError('Project backend failed to start. Check the local backend logs and try again.');
-        // Undo the eager navigation so the user can try again from the
-        // directory instead of being stuck on a permanent loader.
-        selectProject(null);
+        restoreHomeWithError('Project backend failed to start. Check the local backend logs and try again.');
         return;
       }
     } catch (error) {
       console.error('Failed to select desktop project:', error);
-      setActionError(error instanceof Error ? error.message : 'Failed to open project.');
-      selectProject(null);
+      restoreHomeWithError(error instanceof Error ? error.message : 'Failed to open project.');
     } finally {
       setOpeningProjectId(null);
     }
@@ -471,6 +505,7 @@ export function HomeScreen() {
             <button
               type="button"
               className={`directory-feature-card glass-panel${openingProjectId === featuredProject.id ? ' is-opening' : ''}`}
+              data-testid={`featured-project-${featuredProject.id}`}
               onClick={() => void handleProjectClick(featuredProject)}
               disabled={Boolean(openingProjectId) && openingProjectId !== featuredProject.id}
               aria-busy={openingProjectId === featuredProject.id}

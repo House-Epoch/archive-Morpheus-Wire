@@ -1,9 +1,14 @@
 import { expect, test } from '@playwright/test';
 import { fixtureProjectId, generatingAssetsSnapshot, onboardingProject } from './fixtures/workflow-fixtures';
+import { mockAuthenticatedStudio } from './helpers/auth';
 import { buildDesktopProject, mockDesktopBridge, readDesktopCallLog } from './helpers/desktop';
 import { buildPersistedState, mockWorkflowApi, seedPersistedState } from './helpers/morpheus';
 
-test('create-project flow validates required fields and enters onboarding on success', async ({ page }) => {
+test.beforeEach(async ({ page }) => {
+  await mockAuthenticatedStudio(page);
+});
+
+test('create-project flow validates required fields and leaves the user in the directory on success', async ({ page }) => {
   const createdProject = buildDesktopProject({
     id: 'created-project',
     name: 'Neon Meridian',
@@ -28,13 +33,13 @@ test('create-project flow validates required fields and enters onboarding on suc
   await expect(submit).toBeDisabled();
 
   await page.getByTestId('create-project-name').fill(createdProject.name);
-  await page.getByTestId('create-project-description').fill(createdProject.description);
   await expect(submit).toBeEnabled();
 
   await submit.click();
 
-  await expect(page.getByTestId('onboarding-wizard')).toBeVisible();
-  await expect(page.getByRole('heading', { name: createdProject.name })).toBeVisible();
+  await expect(page.getByTestId('create-project-modal')).toHaveCount(0);
+  await expect(page.getByTestId(`featured-project-${createdProject.id}`)).toBeVisible();
+  await expect(page.getByTestId('onboarding-wizard')).toHaveCount(0);
 
   const calls = await readDesktopCallLog(page);
   expect(calls.createProject).toHaveLength(1);
@@ -58,6 +63,7 @@ test('create-project flow surfaces desktop creation errors without leaving the m
 });
 
 test('see-how-it-works modal opens, advances, and closes from the home screen', async ({ page }) => {
+  await mockDesktopBridge(page, { projects: [] });
   await page.goto('/');
 
   await page.getByTestId('home-see-how-it-works').click();
@@ -94,11 +100,12 @@ test('existing project selection hydrates the workspace, shows worker state, and
   });
 
   await page.goto('/');
-  await page.getByTestId(`project-card-${fixtureProjectId}`).click();
+  await expect(page.locator('.home-splash')).toHaveCount(0);
+  await page.getByTestId(`featured-project-${fixtureProjectId}`).click();
 
   await expect(page.getByTestId('project-workspace')).toBeVisible();
-  await expect(page.getByTestId('worker-overlay')).toBeVisible();
-  await expect(page.getByText('Workers')).toBeVisible();
+  await expect(page.getByTestId('nav-worker-strip')).toBeVisible();
+  await expect(page.getByText('Rendering storyboard passes...')).toBeVisible();
 
   await page.getByTestId('nav-back-to-projects').click();
   await expect(page.getByText('Recent productions')).toBeVisible();
@@ -119,7 +126,8 @@ test('project selection surfaces backend start failures on the home screen', asy
   });
 
   await page.goto('/');
-  await page.getByTestId(`project-card-${fixtureProjectId}`).click();
+  await expect(page.locator('.home-splash')).toHaveCount(0);
+  await page.getByTestId(`featured-project-${fixtureProjectId}`).click();
 
   await expect(page.getByTestId('home-action-error')).toHaveText('Project backend failed to start.');
   await expect(page.getByTestId('project-workspace')).toHaveCount(0);
@@ -134,16 +142,6 @@ test('onboarding submit surfaces backend failures and keeps the user in setup', 
       }),
     ],
   });
-  await seedPersistedState(
-    page,
-    buildPersistedState({
-      projects: [onboardingProject],
-      currentProject: onboardingProject,
-      creativityLevel: onboardingProject.creativityLevel,
-      generationMode: onboardingProject.generationMode,
-    }),
-  );
-
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -172,6 +170,9 @@ test('onboarding submit surfaces backend failures and keeps the user in setup', 
   });
 
   await page.goto('/');
+  await expect(page.locator('.home-splash')).toHaveCount(0);
+  await page.getByTestId(`featured-project-${onboardingProject.id}`).click();
+  await expect(page.getByTestId('onboarding-wizard')).toBeVisible();
   await page.getByTestId('onboarding-idea').fill('A contained sci-fi chase through a blackout district.');
   await page.getByTestId('onboarding-next').click();
   await page.getByTestId('onboarding-submit').click();

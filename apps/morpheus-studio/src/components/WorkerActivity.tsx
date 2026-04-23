@@ -225,15 +225,14 @@ export function WorkerNavStrip() {
   );
 }
 
-// CONCURRENCY_ROADMAP F7 — declared client-side too so the bar widths
-// stay in sync with whatever backend weights ship. Keep in 1:1 parity
-// with `PHASE_WEIGHTS` in workspace_api.py.
-const PHASE_WEIGHTS: readonly number[] = [2, 6, 15, 20, 35, 18, 4] as const;
+// Keep in 1:1 parity with `PHASE_WEIGHTS` in workspace_api.py so the
+// segmented bar matches the backend's progress bands exactly.
+const PHASE_WEIGHTS: readonly number[] = [24, 21, 13, 12, 10, 16, 4] as const;
 
 /**
- * Segmented 7-phase bar. Each segment's width is its phase weight
- * (phase 4 is the heaviest at 35%). Given an overall 0-100 progress
- * number we walk the weights cumulatively and paint:
+ * Segmented 7-phase bar. Each segment's width is its backend-declared
+ * progress band. Given an overall 0-100 progress number we walk the
+ * weights cumulatively and paint:
  *   - earlier phases  -> fully filled (solid accent)
  *   - active phase    -> partial fill proportional to remainder
  *   - later phases    -> unfilled (outlined only)

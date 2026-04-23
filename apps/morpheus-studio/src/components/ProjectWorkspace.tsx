@@ -11,9 +11,25 @@ import { MobileTimelineTray } from './MobileTimelineTray';
 import { MobileDetailView } from './MobileDetailView';
 import API from '../services/api';
 import { desktopService } from '../services/desktop';
-import type { WorkspaceSnapshot, WorkerStatus } from '../types';
+import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
 
 type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
+
+const ACTIVE_REFRESH_INTERVAL_MS = 5000;
+const IDLE_REFRESH_INTERVAL_MS = 15000;
+const HIDDEN_REFRESH_INTERVAL_MS = 60000;
+
+const PROJECT_STATUSES: readonly ProjectStatus[] = [
+  'draft',
+  'onboarding',
+  'skeleton_review',
+  'generating_assets',
+  'reference_review',
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+] as const;
 
 export function ProjectWorkspace() {
   const {
@@ -23,6 +39,7 @@ export function ProjectWorkspace() {
     workers,
     hydrateWorkspace,
     setWorkers,
+    updateWorkerStatus,
     updateProjectStatus,
     updateProjectProgress,
   } = useMorpheusStore();
@@ -32,7 +49,7 @@ export function ProjectWorkspace() {
   const isActiveGeneration =
     workers.some((worker) => worker.status === 'running' || worker.status === 'idle') ||
     ['generating_assets', 'generating_frames', 'generating_video'].includes(projectStatus ?? '');
-  const refreshIntervalMs = isActiveGeneration ? 2000 : 15000;
+  const refreshIntervalMs = isActiveGeneration ? ACTIVE_REFRESH_INTERVAL_MS : IDLE_REFRESH_INTERVAL_MS;
 
   // Track first-load state per project so we can render a standard
   // PageLoader while the cold-spawn finishes (20-60 s on Railway when
@@ -262,20 +279,28 @@ export function ProjectWorkspace() {
         setWorkers(workerState);
       }
     });
-    const offProjectUpdate = API.ws.on('project_update', () => {
-      void refreshWorkspace();
+    // The websocket already sends `workspace_update` with the full
+    // authoritative snapshot. Using these delta events to trigger a
+    // second full GET was the main source of refresh storms in prod.
+    const offProjectUpdate = API.ws.on<{ status?: string; progress?: number }>('project_update', (project) => {
+      if (cancelled || !project) {
+        return;
+      }
+      if (
+        typeof project.status === 'string' &&
+        PROJECT_STATUSES.includes(project.status as ProjectStatus)
+      ) {
+        updateProjectStatus(project.status as ProjectStatus);
+      }
+      if (typeof project.progress === 'number') {
+        updateProjectProgress(project.progress);
+      }
     });
-    const offWorkerUpdate = API.ws.on('worker_update', () => {
-      void refreshWorkspace();
-    });
-    const offFrameGenerated = API.ws.on('frame_generated', () => {
-      void refreshWorkspace();
-    });
-    const offStoryboardGenerated = API.ws.on('storyboard_generated', () => {
-      void refreshWorkspace();
-    });
-    const offEntityImageGenerated = API.ws.on('entity_image_generated', () => {
-      void refreshWorkspace();
+    const offWorkerUpdate = API.ws.on<WorkerStatus>('worker_update', (worker) => {
+      if (cancelled || !worker?.id) {
+        return;
+      }
+      updateWorkerStatus(worker.id, worker);
     });
     return () => {
       cancelled = true;
@@ -292,12 +317,9 @@ export function ProjectWorkspace() {
       offWorkerSnapshot();
       offProjectUpdate();
       offWorkerUpdate();
-      offFrameGenerated();
-      offStoryboardGenerated();
-      offEntityImageGenerated();
       API.ws.disconnect();
     };
-  }, [projectId, refreshWorkspace, hydrateWorkspace, setWorkers]);
+  }, [projectId, refreshWorkspace, hydrateWorkspace, setWorkers, updateProjectProgress, updateProjectStatus, updateWorkerStatus]);
 
   // C3 audit finding: `refreshIntervalMs` is derived from `workers[].status`,
   // which mutates on every `worker_update` event (~multiple Hz during a
@@ -316,12 +338,18 @@ export function ProjectWorkspace() {
     }
     let cancelledPoll = false;
     let timer: number | undefined;
+    const nextDelay = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+        return Math.max(refreshIntervalRef.current, HIDDEN_REFRESH_INTERVAL_MS);
+      }
+      return refreshIntervalRef.current;
+    };
     const tick = () => {
       if (cancelledPoll) return;
       void refreshWorkspaceRef.current?.();
-      timer = window.setTimeout(tick, refreshIntervalRef.current);
+      timer = window.setTimeout(tick, nextDelay());
     };
-    timer = window.setTimeout(tick, refreshIntervalRef.current);
+    timer = window.setTimeout(tick, nextDelay());
     return () => {
       cancelledPoll = true;
       if (timer !== undefined) {

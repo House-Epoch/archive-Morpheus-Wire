@@ -667,81 +667,17 @@ function normalizeAssetUrl(url: string | null | undefined): string | undefined {
 //   - Entity card (location)   cap 300 wide, 16:9            (MAX 300 × 169)
 //   - Storyboard detail preview is NOT capped here — it feeds the detail
 //     panel hero, which wants crisper pixels. Keeping 640x360 there.
-const THUMBNAIL_QUALITY = 70;
 
-function buildThumbnailUrl(
-  sourceUrl: string | null | undefined,
-  width: number,
-  height: number,
-  fit: 'cover' | 'contain' | 'inside' = 'cover',
-  quality: number = THUMBNAIL_QUALITY,
-): string | undefined {
-  const normalized = normalizeAssetUrl(sourceUrl);
-  if (!normalized) {
-    return undefined;
-  }
-  if (normalized.startsWith('data:') || normalized.startsWith('blob:')) {
-    return normalized;
-  }
-
-  try {
-    const url = new URL(normalized, apiBaseUrl);
-    const projectScoped = url.pathname.match(/^\/api\/projects\/([^/]+)\/file\/(.+)$/);
-    const legacyScoped = url.pathname.match(/^\/api\/project\/file\/(.+)$/);
-
-    const applyParams = (thumb: URL, version: string | null) => {
-      if (version) {
-        thumb.searchParams.set('v', version);
-      }
-      thumb.searchParams.set('w', String(width));
-      thumb.searchParams.set('h', String(height));
-      thumb.searchParams.set('fit', fit);
-      thumb.searchParams.set('format', 'webp');
-      thumb.searchParams.set('q', String(quality));
-    };
-
-    if (projectScoped) {
-      const [, projectId, requestedPath] = projectScoped;
-      const thumb = new URL(`${apiBaseUrl}/api/projects/${projectId}/thumbnail/${requestedPath}`);
-      applyParams(thumb, url.searchParams.get('v'));
-      return thumb.toString();
-    }
-
-    if (legacyScoped) {
-      const [, requestedPath] = legacyScoped;
-      const thumb = new URL(`${apiBaseUrl}/api/project/thumbnail/${requestedPath}`);
-      applyParams(thumb, url.searchParams.get('v'));
-      return thumb.toString();
-    }
-  } catch {
-    return normalized;
-  }
-
-  return normalized;
-}
 
 // Thumbnail dimension caps. Changing these is the single lever for entity-
 // card / timeline thumbnail size — keep them here so it's one edit site.
-export const TIMELINE_THUMB_W = 200;
-export const TIMELINE_THUMB_H = 113; // 16:9 at 200w
-export const ENTITY_THUMB_CAST = 300;
-export const ENTITY_THUMB_PROP = 300;
-export const ENTITY_THUMB_LOC_W = 300;
-export const ENTITY_THUMB_LOC_H = 169; // 16:9 at 300w
 
 function normalizeEntity(entity: Entity): Entity {
   const imageUrl = normalizeAssetUrl(entity.imageUrl);
-  const isLocation = entity.type === 'location';
-  const fit = entity.type === 'cast' ? 'contain' : 'cover';
   return {
     ...entity,
     imageUrl,
-    thumbnailUrl: buildThumbnailUrl(
-      imageUrl,
-      isLocation ? ENTITY_THUMB_LOC_W : ENTITY_THUMB_CAST,
-      isLocation ? ENTITY_THUMB_LOC_H : ENTITY_THUMB_PROP,
-      fit,
-    ),
+    thumbnailUrl: imageUrl,
   };
 }
 
@@ -750,10 +686,7 @@ function normalizeStoryboardFrame(frame: StoryboardFrame): StoryboardFrame {
   return {
     ...frame,
     imageUrl,
-    // Storyboard thumbs feed the detail-panel storyboard grid, which renders
-    // at roughly 2x the timeline density — the 640x360 preview is still the
-    // right size there.
-    thumbnailUrl: buildThumbnailUrl(imageUrl, 640, 360),
+    thumbnailUrl: imageUrl,
   };
 }
 
@@ -764,7 +697,7 @@ function normalizeTimelineFrame(frame: TimelineFrame): TimelineFrame {
     ...frame,
     imageUrl,
     videoUrl,
-    thumbnailUrl: buildThumbnailUrl(imageUrl, TIMELINE_THUMB_W, TIMELINE_THUMB_H),
+    thumbnailUrl: imageUrl,
   };
 }
 

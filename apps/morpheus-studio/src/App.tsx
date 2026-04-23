@@ -182,6 +182,8 @@ function StudioRuntime({
     setProjects,
     userDismissedAutoSelect,
   } = useMorpheusStore();
+  const currentProjectId = currentProject?.id ?? null;
+  const currentProjectStatus = currentProject?.status ?? null;
   // Init from the persisted "user wants home" flag so a fresh tab after the
   // user explicitly went home doesn't re-trigger the auto-select branch on
   // mount. Without this, the desktop reconciliation snaps the user back
@@ -211,12 +213,12 @@ function StudioRuntime({
         const desktopProjects = projectPage.items;
         setProjects(desktopProjects);
 
-        const persistedStillValid = currentProject
-          ? desktopProjects.some((project) => project.id === currentProject.id)
+        const persistedStillValid = currentProjectId
+          ? desktopProjects.some((project) => project.id === currentProjectId)
           : false;
 
-        const persistedProject = currentProject
-          ? desktopProjects.find((project) => project.id === currentProject.id) || currentProject
+        const persistedProject = currentProjectId
+          ? desktopProjects.find((project) => project.id === currentProjectId) || null
           : null;
 
         if (persistedProject && persistedStillValid) {
@@ -256,13 +258,13 @@ function StudioRuntime({
           }
         }
 
-        if (currentProject && !persistedStillValid) {
+        if (currentProjectId && !persistedStillValid) {
           selectProject(null);
           setCurrentView('home');
           return;
         }
 
-        if (!currentProject && currentView !== 'home') {
+        if (!currentProjectId && currentView !== 'home') {
           setCurrentView('home');
         }
       } catch {
@@ -275,7 +277,7 @@ function StudioRuntime({
       cancelled = true;
     };
   }, [
-    currentProject,
+    currentProjectId,
     currentView,
     selectProject,
     setCurrentView,
@@ -286,7 +288,7 @@ function StudioRuntime({
   ]);
 
   useEffect(() => {
-    if (!currentProject) {
+    if (!currentProjectId || !currentProject) {
       return;
     }
     if (currentView === 'project') {
@@ -301,12 +303,12 @@ function StudioRuntime({
       selectProject(null);
       return;
     }
-    if (currentProject.status === 'onboarding' || currentProject.status === 'draft') {
+    if (currentProjectStatus === 'onboarding' || currentProjectStatus === 'draft') {
       setCurrentView('onboarding');
     } else {
       setCurrentView('project');
     }
-  }, [currentProject, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
+  }, [currentProject, currentProjectId, currentProjectStatus, currentView, setCurrentView, selectProject, userDismissedAutoSelect]);
 
   return (
     <div className="app">

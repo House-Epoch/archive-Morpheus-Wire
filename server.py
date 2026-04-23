@@ -2194,32 +2194,26 @@ def _next_pipeline_target(
     if 3 in dirty_phases:
         return ("preproduction_build", 3)
 
-    # artifact_progress is the disk-derived count of composed frames / clips.
-    # We keep these locals around for any UI / status lines that want to
-    # surface "N of M composed" — but we intentionally do NOT gate job
-    # re-queue on them anymore. Gating on disk counts caused an infinite
-    # phase-4 loop on "The Orchids Gambit" (and earlier OBJ-012): once
-    # advance_phase(4, 5) had flipped the manifest to complete, every
-    # subsequent workspace GET fired _ensure_pipeline_catchup which found
-    # composed_frames < expected_frames (stale scaffold disk, or sync
-    # lag), re-queued phase 4, and the worker's skip branch re-called
-    # advance_phase without producing new artifacts — unbounded spin.
+    # artifact_progress is the disk/storage-derived count of composed
+    # frames / clips. We still do NOT let raw counts rewind the pipeline
+    # before approval gates, but once references/timeline have been
+    # approved they are the only authoritative signal that a terminal
+    # artifact set is partial and needs a direct phase-4 / phase-5 heal.
     #
-    # The correct signal for "we need to do more phase-4 work" is the
-    # manifest itself + dirty_phases (explicit invalidation). Artifact
-    # counts should only drive display, never orchestration.
+    # This keeps "approved but missing frames/clips" catch-up working
+    # again without reviving the old pre-approval rewind loop.
     expected_frames = int((artifact_progress or {}).get("expectedFrameCount") or 0)
     composed_frames = int((artifact_progress or {}).get("composedFrameCount") or 0)
     clip_count = int((artifact_progress or {}).get("clipCount") or 0)
-    # Kept for callers that read the tuple via internal helpers; unused here.
-    _ = (expected_frames, composed_frames, clip_count)
+    frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
+    clips_incomplete = expected_frames > 0 and clip_count < expected_frames
 
     if approvals.get("referencesApprovedAt") and (
-        4 in dirty_phases or not _phases_complete_through(manifest, 4)
+        4 in dirty_phases or not _phases_complete_through(manifest, 4) or frames_incomplete
     ):
         return ("frame_generation", 4)
     if approvals.get("timelineApprovedAt") and (
-        5 in dirty_phases or not _phases_complete_through(manifest, 5)
+        5 in dirty_phases or not _phases_complete_through(manifest, 5) or clips_incomplete
     ):
         return ("video_generation", 5)
     return None

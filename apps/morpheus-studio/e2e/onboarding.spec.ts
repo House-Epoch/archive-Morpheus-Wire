@@ -1,19 +1,30 @@
 import { expect, test } from '@playwright/test';
 import { onboardingProject } from './fixtures/workflow-fixtures';
-import { buildPersistedState, seedPersistedState } from './helpers/morpheus';
+import { mockAuthenticatedStudio } from './helpers/auth';
+import { buildDesktopProject, mockDesktopBridge } from './helpers/desktop';
+
+test.beforeEach(async ({ page }) => {
+  await mockAuthenticatedStudio(page);
+});
 
 test('onboarding step 1 gates progression until story input exists', async ({ page }) => {
-  await seedPersistedState(
-    page,
-    buildPersistedState({
-      projects: [onboardingProject],
-      currentProject: onboardingProject,
-      creativityLevel: onboardingProject.creativityLevel,
-      generationMode: onboardingProject.generationMode,
-    }),
-  );
+  const blankOnboardingProject = {
+    ...onboardingProject,
+    description: '',
+  };
+
+  await mockDesktopBridge(page, {
+    projects: [
+      buildDesktopProject({
+        ...blankOnboardingProject,
+        projectDir: `/tmp/${blankOnboardingProject.id}`,
+      }),
+    ],
+  });
 
   await page.goto('/');
+  await expect(page.locator('.home-splash')).toHaveCount(0);
+  await page.getByTestId(`featured-project-${blankOnboardingProject.id}`).click();
 
   const nextButton = page.getByTestId('onboarding-next');
   await expect(page.getByTestId('onboarding-wizard')).toBeVisible();

@@ -1111,24 +1111,22 @@ def _safe_ratio(numerator: int, denominator: int) -> float:
     return max(0.0, min(1.0, numerator / denominator))
 
 
-# CONCURRENCY_ROADMAP F2 — weighted phase table. Each value is the
-# phase's share of the overall 0-100 project progress, derived from
-# observed wall-clock:
-#   phase 0 verify        ~5s      2%
-#   phase 1 narrative     ~30s     6%
-#   phase 2 graph build   ~90s    15%
-#   phase 3 preproduction ~2min   20%
-#   phase 4 frame compose ~6min   35%  <- heaviest (nano-banana-pro/frame)
-#   phase 5 video clips   ~3min   18%
-#   phase 6 export        ~20s     4%
-# The previous overlapping bounds (phase 3 at 68-95, phase 4 at 72-95,
-# etc.) let a later phase report LOWER progress than an earlier phase
-# because each phase's upper bound collided at 95%. Weighted cumulative
-# bounds (below) are monotonic by construction — progress never goes
-# backward as the pipeline advances. Dropping the 5-95 clamp lets the
-# bar hit a true 100% when phase 6 finalizes (user decision,
-# swift-orbiting-spindle.md).
-PHASE_WEIGHTS: dict[int, int] = {0: 2, 1: 6, 2: 15, 3: 20, 4: 35, 5: 18, 6: 4}
+# User-facing progress bands. These are intentionally aligned to the
+# review gates the product exposes rather than raw wall-clock minutes:
+# phase 0 verify        ->  0-24%
+# phase 1 narrative     -> 24-45%
+# phase 2 graph build   -> 45-58%
+# phase 3 preproduction -> 58-70%
+# phase 4 frame compose -> 70-80%
+# phase 5 video clips   -> 80-96%
+# phase 6 export        -> 96-100%
+#
+# The previous tiny early-phase weights made an in-flight narrative pass
+# read as ~5% complete even when half the scenes were already written,
+# which is not how the product communicates progress anywhere else. These
+# bands preserve monotonic cumulative math while matching the review-gate
+# milestones users actually see in the UI.
+PHASE_WEIGHTS: dict[int, int] = {0: 24, 1: 21, 2: 13, 3: 12, 4: 10, 5: 16, 6: 4}
 
 
 def _phase_weight_cumulative(phase_number: int) -> tuple[int, int]:
@@ -1138,12 +1136,12 @@ def _phase_weight_cumulative(phase_number: int) -> tuple[int, int]:
     high = low + this phase's weight
 
     For the declared `PHASE_WEIGHTS`, this produces:
-      phase 0 → (0, 2)
-      phase 1 → (2, 8)
-      phase 2 → (8, 23)
-      phase 3 → (23, 43)
-      phase 4 → (43, 78)
-      phase 5 → (78, 96)
+      phase 0 → (0, 24)
+      phase 1 → (24, 45)
+      phase 2 → (45, 58)
+      phase 3 → (58, 70)
+      phase 4 → (70, 80)
+      phase 5 → (80, 96)
       phase 6 → (96, 100)
     """
     low = sum(PHASE_WEIGHTS.get(p, 0) for p in range(int(phase_number)))
@@ -1388,6 +1386,13 @@ def _active_phase_detail(
         sub = _sub_progress(4, composed_frame_count, expected_frame_count)
         if expected_frame_count > 0:
             ratio = _safe_ratio(composed_frame_count, expected_frame_count)
+            phase_four = ((manifest.get("phases") or {}).get("phase_4") or {})
+            phase_four_complete = str(phase_four.get("status") or "").strip().lower() == "complete"
+            if phase_four_complete and composed_frame_count < expected_frame_count:
+                # Phase 4 was already approved/advanced once and we're healing
+                # partial artifacts. Keep the progress bar in the late-phase
+                # band instead of snapping back to the start of frame compose.
+                ratio = 0.6 + (0.4 * ratio)
             return (
                 _phase_progress_value(4, ratio),
                 f"Generating approved frames ({composed_frame_count}/{expected_frame_count} complete)...",
@@ -1428,13 +1433,13 @@ def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], targe
     """Canonical 0-100 project progress + active phase + sub-progress.
 
     CONCURRENCY_ROADMAP F1/F2/F3:
-      - Uses weighted PHASE_WEIGHTS table (weights sum to 100). A
-        project with phases 0-3 complete and phase 4 at 50% reports
-        23 (sum of weights 0+1+2+3) + 35*0.5 = 40%, not 78% (old
-        overlapping-bounds bug).
-      - Dropped the old `min(95, max(5, progress))` clamp. A brand new
-        project with no phases started reads 0%; a fully-exported
-        project reads 100%. Honest start and end.
+      - Uses monotonic cumulative phase bands that match the review
+        gates users see in the product. A half-written narrative pass
+        reads materially underway instead of ~5%, while later repair
+        runs stay in their late-phase bands rather than snapping back
+        to the start of the pipeline.
+      - Keeps the true 0-100 range. A fully-exported project reads
+        100%.
       - Returns a structured `subProgress: {kind, done, expected}` so
         the UI can render "17/26 frames" without string-parsing the
         `message`.

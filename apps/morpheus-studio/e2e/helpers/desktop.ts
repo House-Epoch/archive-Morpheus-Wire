@@ -64,11 +64,17 @@ export async function mockDesktopBridge(page: Page, scenario: DesktopBridgeScena
     window.__screenwireCalls = calls;
 
     const apiBaseUrl = bridgeScenario.backendState?.apiBaseUrl || 'http://127.0.0.1:8000';
+    let projects = [...(bridgeScenario.projects || [])];
+    let backendState = bridgeScenario.backendState || {
+      currentProjectId: null,
+      apiBaseUrl,
+      running: false,
+    };
 
     window.screenwire = {
       async listProjects() {
         calls.listProjects += 1;
-        return bridgeScenario.projects || [];
+        return projects;
       },
       async createProject(payload) {
         calls.createProject.push(payload);
@@ -78,10 +84,7 @@ export async function mockDesktopBridge(page: Page, scenario: DesktopBridgeScena
         if (bridgeScenario.createProjectResult === null) {
           return null;
         }
-        if (bridgeScenario.createProjectResult) {
-          return bridgeScenario.createProjectResult;
-        }
-        return {
+        const created = bridgeScenario.createProjectResult || {
           id: `created-${Date.now()}`,
           name: payload.name,
           description: payload.description || '',
@@ -97,6 +100,8 @@ export async function mockDesktopBridge(page: Page, scenario: DesktopBridgeScena
           coverImageUrl: null,
           coverSummary: null,
         };
+        projects = [created, ...projects.filter((project) => project.id !== created.id)];
+        return created;
       },
       async selectProject(projectId) {
         calls.selectProject.push(projectId);
@@ -106,31 +111,29 @@ export async function mockDesktopBridge(page: Page, scenario: DesktopBridgeScena
         if (bridgeScenario.selectProjectResult === null) {
           return null;
         }
-        if (bridgeScenario.selectProjectResult) {
-          return bridgeScenario.selectProjectResult;
-        }
-        return {
+        const result = bridgeScenario.selectProjectResult || {
           projectId,
           projectDir: `/tmp/${projectId}`,
           apiBaseUrl,
         };
+        backendState = {
+          currentProjectId: projectId,
+          apiBaseUrl: result.apiBaseUrl,
+          running: true,
+        };
+        return result;
       },
       async getBackendState() {
-        return (
-          bridgeScenario.backendState || {
-            currentProjectId: null,
-            apiBaseUrl,
-            running: false,
-          }
-        );
+        return backendState;
       },
       async returnToProjects() {
         calls.returnToProjects += 1;
-        return {
+        backendState = {
           currentProjectId: null,
           apiBaseUrl,
           running: false,
         };
+        return backendState;
       },
       async openProjectFolder() {
         return '';
