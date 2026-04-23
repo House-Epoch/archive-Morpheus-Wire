@@ -110,6 +110,12 @@ async def batch_write_scenes(
 
     length_tier = story.get("length_tier", "medium_production")
 
+    # Pre-compute the set of act IDs that belong to this story so each scene
+    # fetched by ID can be verified to actually live under this story (the
+    # Supabase service key bypasses RLS, so app-level scoping is required).
+    story_acts_result = supabase.table("morpheus_acts").select("id").eq("story_id", str(story_id)).execute()
+    story_act_ids = {act["id"] for act in (story_acts_result.data or [])}
+
     results = []
     successful = 0
     failed = 0
@@ -126,6 +132,15 @@ async def batch_write_scenes(
                 return {"scene_id": scene_id, "success": False, "error": "Scene not found"}
 
             scene = scene_result.data[0]
+
+            # Reject scenes that don't belong to an act of this story.
+            if scene.get("act_id") not in story_act_ids:
+                failed += 1
+                return {
+                    "scene_id": scene_id,
+                    "success": False,
+                    "error": "Scene does not belong to this story",
+                }
 
             # Skip if already written
             if scene.get("status") == "complete" and scene.get("prose"):
@@ -236,19 +251,29 @@ async def batch_generate_events(
     entities_result = supabase.table("morpheus_entity_profiles").select("*").eq("story_id", str(story_id)).execute()
     entities = entities_result.data or []
 
+    # Collect the story's act IDs up front so we can restrict any user-supplied
+    # scene IDs to scenes that actually belong to this story (service key
+    # bypasses RLS, so app-level scoping is required).
+    acts_result = supabase.table("morpheus_acts").select("id").eq("story_id", str(story_id)).execute()
+    story_act_ids = {act["id"] for act in (acts_result.data or [])}
+
     # Get scenes to process
     if request.scene_ids:
         scenes = []
         for scene_id in request.scene_ids:
             result = supabase.table("morpheus_scenes").select("*").eq("id", scene_id).execute()
-            if result.data:
-                scenes.extend(result.data)
+            for scene in result.data or []:
+                if scene.get("act_id") in story_act_ids:
+                    scenes.append(scene)
+                else:
+                    logger.warning(
+                        f"[BATCH] Skipping scene {scene_id}: does not belong to story {story_id}"
+                    )
     else:
         # Get all scenes for the story
-        acts_result = supabase.table("morpheus_acts").select("id").eq("story_id", str(story_id)).execute()
         scenes = []
-        for act in acts_result.data:
-            result = supabase.table("morpheus_scenes").select("*").eq("act_id", act["id"]).execute()
+        for act_id in story_act_ids:
+            result = supabase.table("morpheus_scenes").select("*").eq("act_id", act_id).execute()
             scenes.extend(result.data)
 
     results = []
