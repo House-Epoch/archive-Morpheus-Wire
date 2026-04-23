@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-23T19:50:27.439184+00:00`
+- Generated at: `2026-04-23T20:30:14.189747+00:00`
 - Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
 - Included files: `391`
 - Text files embedded: `361`
 - Binary files summarized: `30`
-- Total bytes scanned: `8227218`
+- Total bytes scanned: `8229163`
 
 ## `.claude/launch.json`
 
@@ -63062,32 +63062,16 @@ def _compose_authored_blocking_line(composition: "FrameComposition") -> str:
     """Return a single-line BLOCKING entry for any author-supplied stage
     direction captured on FrameComposition.
 
-    The fields on FrameComposition (blocking, placement, grouping,
-    transition, rule) are authored free-text — either by the LLM during
-    enrichment or by operators via the DetailPanel "Blocking" textarea.
-    They used to be invisible to prompt assembly; this helper surfaces
-    them as one compact stage-direction line so the image/video prompts
-    actually obey them.
+    Only the free-text `blocking` field is surfaced here because it has
+    no other path into the prompt. The structured composition fields —
+    placement, grouping, transition, rule — are already rendered by
+    SHOT INTENT (see ``_shot_intent_lines`` in prompt_assembler), so
+    emitting them here too would double-count them in the final prompt.
     """
-    parts: list[str] = []
     blocking = (getattr(composition, "blocking", None) or "").strip()
-    if blocking:
-        parts.append(blocking)
-    placement = (getattr(composition, "placement", None) or "").strip()
-    if placement:
-        parts.append(f"placement: {placement}")
-    grouping = (getattr(composition, "grouping", None) or "").strip()
-    if grouping:
-        parts.append(f"grouping: {grouping}")
-    transition = (getattr(composition, "transition", None) or "").strip()
-    if transition:
-        parts.append(f"transition in: {transition}")
-    rule = (getattr(composition, "rule", None) or "").strip()
-    if rule:
-        parts.append(f"rule: {rule}")
-    if not parts:
+    if not blocking:
         return ""
-    return "Authored stage direction: " + " | ".join(parts)
+    return f"Authored stage direction: {blocking}"
 
 
 def _build_blocking_lines(
@@ -120926,7 +120910,8 @@ from tests.live_smoke_graph import build_live_smoke_graph
 
 
 def test_authored_composition_blocking_reaches_shot_packet(tmp_path: Path) -> None:
-    """Blocking textarea text must survive round-trip into ShotPacket."""
+    """Blocking textarea free-text must survive round-trip into ShotPacket
+    and appear only once, in BLOCKING (not mirrored in SHOT INTENT)."""
     graph = build_live_smoke_graph(tmp_path)
     frame = graph.frames["f_002"]
     frame.composition.blocking = (
@@ -120941,11 +120926,20 @@ def test_authored_composition_blocking_reaches_shot_packet(tmp_path: Path) -> No
     assert "Nova steps in from frame-left" in first
     assert "pager raised to eye line" in first
 
+    # SHOT INTENT has no dedicated carrier for the free-text blocking
+    # field, so it must NOT echo this content anywhere.
+    rendered_intent = "\n".join(line for line in _shot_intent_lines(packet) if line)
+    assert "Nova steps in from frame-left" not in rendered_intent
 
-def test_composition_detail_fields_flow_through_shot_intent(tmp_path: Path) -> None:
-    """placement / grouping / transition / rule must land in SHOT INTENT."""
+
+def test_composition_detail_fields_flow_through_shot_intent_only(tmp_path: Path) -> None:
+    """placement / grouping / transition / rule are carried by SHOT INTENT
+    alone. They must NOT be duplicated into the BLOCKING authored line
+    — doing so would reintroduce exactly the kind of redundancy this
+    audit set out to eliminate."""
     graph = build_live_smoke_graph(tmp_path)
     frame = graph.frames["f_002"]
+    frame.composition.blocking = ""  # isolate the structured-field path
     frame.composition.placement = "lower-third"
     frame.composition.grouping = "Nova isolated, pager foreground"
     frame.composition.transition = "hard cut from wide"
@@ -120958,11 +120952,60 @@ def test_composition_detail_fields_flow_through_shot_intent(tmp_path: Path) -> N
     assert packet.shot_intent.transition == "hard cut from wide"
     assert packet.shot_intent.rule == "rule_of_thirds"
 
-    rendered = "\n".join(line for line in _shot_intent_lines(packet) if line)
-    assert "placement lower-third" in rendered
-    assert "grouping Nova isolated, pager foreground" in rendered
-    assert "rule rule_of_thirds" in rendered
-    assert "Transition in: hard cut from wide" in rendered
+    rendered_intent = "\n".join(line for line in _shot_intent_lines(packet) if line)
+    assert "placement lower-third" in rendered_intent
+    assert "grouping Nova isolated, pager foreground" in rendered_intent
+    assert "rule rule_of_thirds" in rendered_intent
+    assert "Transition in: hard cut from wide" in rendered_intent
+
+    # BLOCKING must not restate any of the structured composition fields
+    # that SHOT INTENT already carries.
+    authored_lines = [
+        line for line in packet.blocking
+        if line.startswith("Authored stage direction:")
+    ]
+    assert authored_lines == [], (
+        f"structured composition fields leaked into BLOCKING: {authored_lines!r}"
+    )
+    blocking_text = "\n".join(packet.blocking)
+    for fragment in (
+        "lower-third",
+        "Nova isolated, pager foreground",
+        "hard cut from wide",
+        "rule_of_thirds",
+    ):
+        assert fragment not in blocking_text, (
+            f"{fragment!r} must appear only in SHOT INTENT, not in BLOCKING"
+        )
+
+
+def test_authored_blocking_and_structured_fields_coexist_single_emission(
+    tmp_path: Path,
+) -> None:
+    """When both the free-text `blocking` and the structured composition
+    fields are set, BLOCKING carries only the free-text line and SHOT
+    INTENT carries only the structured fields — neither echoes the other."""
+    graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_002"]
+    frame.composition.blocking = "Nova steps in from frame-left"
+    frame.composition.placement = "lower-third"
+    frame.composition.grouping = "Nova isolated, pager foreground"
+
+    packet = build_shot_packet(graph, "f_002")
+
+    authored_lines = [
+        line for line in packet.blocking
+        if line.startswith("Authored stage direction:")
+    ]
+    assert len(authored_lines) == 1
+    assert "Nova steps in from frame-left" in authored_lines[0]
+    assert "lower-third" not in authored_lines[0]
+    assert "Nova isolated" not in authored_lines[0]
+
+    rendered_intent = "\n".join(line for line in _shot_intent_lines(packet) if line)
+    assert "placement lower-third" in rendered_intent
+    assert "grouping Nova isolated, pager foreground" in rendered_intent
+    assert "Nova steps in from frame-left" not in rendered_intent
 
 
 def test_blocking_dedups_reciprocal_cast_prop_interaction(tmp_path: Path) -> None:

@@ -1016,32 +1016,16 @@ def _compose_authored_blocking_line(composition: "FrameComposition") -> str:
     """Return a single-line BLOCKING entry for any author-supplied stage
     direction captured on FrameComposition.
 
-    The fields on FrameComposition (blocking, placement, grouping,
-    transition, rule) are authored free-text — either by the LLM during
-    enrichment or by operators via the DetailPanel "Blocking" textarea.
-    They used to be invisible to prompt assembly; this helper surfaces
-    them as one compact stage-direction line so the image/video prompts
-    actually obey them.
+    Only the free-text `blocking` field is surfaced here because it has
+    no other path into the prompt. The structured composition fields —
+    placement, grouping, transition, rule — are already rendered by
+    SHOT INTENT (see ``_shot_intent_lines`` in prompt_assembler), so
+    emitting them here too would double-count them in the final prompt.
     """
-    parts: list[str] = []
     blocking = (getattr(composition, "blocking", None) or "").strip()
-    if blocking:
-        parts.append(blocking)
-    placement = (getattr(composition, "placement", None) or "").strip()
-    if placement:
-        parts.append(f"placement: {placement}")
-    grouping = (getattr(composition, "grouping", None) or "").strip()
-    if grouping:
-        parts.append(f"grouping: {grouping}")
-    transition = (getattr(composition, "transition", None) or "").strip()
-    if transition:
-        parts.append(f"transition in: {transition}")
-    rule = (getattr(composition, "rule", None) or "").strip()
-    if rule:
-        parts.append(f"rule: {rule}")
-    if not parts:
+    if not blocking:
         return ""
-    return "Authored stage direction: " + " | ".join(parts)
+    return f"Authored stage direction: {blocking}"
 
 
 def _build_blocking_lines(
