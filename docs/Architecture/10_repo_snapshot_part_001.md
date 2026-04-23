@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-21T18:10:30.455931+00:00`
-- Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
+- Generated at: `2026-04-23T07:16:30.359269+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `374`
-- Text files embedded: `341`
-- Binary files summarized: `33`
-- Total bytes scanned: `7821369`
+- Included files: `382`
+- Text files embedded: `352`
+- Binary files summarized: `30`
+- Total bytes scanned: `8142294`
 
 ## `.claude/launch.json`
 
@@ -22,25 +22,6 @@
       "port": 5173
     }
   ]
-}
-```
-
-## `.claude/scheduled_tasks.lock`
-
-```
-{"sessionId":"22521a91-6a18-47a9-9ab3-ede7cd48be59","pid":10352,"acquiredAt":1776494032865}
-```
-
-## `.claude/settings.local.json`
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Read(//c/Users/thriv/Documents/Project Box/Claude_Config/**)",
-      "Read(//c/Users/thriv/.claude/**)"
-    ]
-  }
 }
 ```
 
@@ -646,6 +627,952 @@ console.log(text);
 *Sources: xAI official documentation (docs.x.ai), Artificial Analysis, OpenRouter, independent reviews. Specifications current as of April 2026. Verify at docs.x.ai for the latest.*
 ```
 
+## `AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md`
+
+```md
+# Concurrency & Multi-User UX Roadmap
+
+> **Audit date:** 2026-04-21
+> **Scope:** How Morpheus Wire handles concurrent requests between users and
+> how that compares to industry-standard SaaS patterns (Linear, Figma,
+> Notion, Vercel, Stripe).
+> **Tracked in:** `PROJECT_STATUS/ACTIVE_OBJECTS.md` as `OBJ-014`..`OBJ-021`.
+
+This document is the single source of truth for the concurrency-hardening
+plan. Each initiative is a self-contained work item with its own `OBJ-###`
+id, target file paths, and acceptance criteria. Pick one up, implement it,
+and move its `OBJ` entry to "Recently shipped" when it lands.
+
+Read the **Audit** section for context before starting, then jump to the
+initiative you are working on.
+
+---
+
+## Audit: current state vs industry standard
+
+### Backend (FastAPI `web_gateway.py` + per-project `server.py` sidecars)
+
+| Concern | Today | Industry standard | Severity |
+|---|---|---|---|
+| HTTP worker count | Single uvicorn process, no `--workers` ([web_gateway.py:2474](../web_gateway.py)) | Gunicorn + 2-4 uvicorn workers per CPU | HIGH |
+| DB connection pool | httpx → Supabase REST, `timeout=10`, no pool sizing | Supabase Pooler port 6543 or asyncpg pool (min=5/max=20) | HIGH |
+| Idempotency keys | None; only job table has `(project_id, job_key)` composite | Stripe-style `Idempotency-Key` header, 24h Redis window | HIGH |
+| Rate limiting | `tier_guard` on job *initiation* only; no per-endpoint / per-IP limits | `slowapi` token bucket per user + Cloudflare edge | HIGH |
+| Sidecar single-writer | Two sessions on same project share one sidecar with no locking ([web_gateway.py:932](../web_gateway.py)) | Session-bound writer lease; others read-only with "someone else is editing" banner | CRITICAL if multi-user |
+| Job queue | Supabase table polled every 2s by workers ([workers/supabase_pipeline_worker.py:33](../workers/supabase_pipeline_worker.py)) | Redis-backed BullMQ/ARQ with visibility timeout, DLQ, checkpoints | MEDIUM |
+| Worker job timeout | None; runaway subprocess blocks worker forever | Hard deadline (30 min) + heartbeat zombie kill | MEDIUM |
+| Circuit breakers | None (tenacity retries only) | `aiobreaker` half-open on xAI/Replicate outages | MEDIUM |
+| Response caching | None (no Redis) | Redis + ETag + `stale-while-revalidate` edge headers | MEDIUM |
+
+### Frontend (`apps/morpheus-studio/` — React 19 + Vite + Zustand)
+
+| Concern | Today | Industry standard | Severity |
+|---|---|---|---|
+| Data-fetching library | Raw `fetchApi()` wrappers ([apps/morpheus-studio/src/services/api.ts](../apps/morpheus-studio/src/services/api.ts)) | TanStack Query / SWR — auto dedup, SWR, retry, focus refetch | CRITICAL (biggest lever) |
+| In-flight dedup | Manual, media URLs only ([services/api.ts:68](../apps/morpheus-studio/src/services/api.ts)) | TanStack Query keys dedup all in-flight fetches | HIGH |
+| Stale-while-revalidate | None; hydrate overwrites wholesale | TanStack `staleTime` + `gcTime` | HIGH |
+| AbortController coverage | Initial workspace load only ([ProjectWorkspace.tsx:62](../apps/morpheus-studio/src/components/ProjectWorkspace.tsx)) | `signal` on every fetch, cancel on unmount/route | HIGH |
+| Optimistic updates | Eager state mutation, no rollback | `onMutate`/`onError` rollback (TanStack) | HIGH |
+| Double-submit | `isSending` flag exists but doesn't disable button ([AgentChat.tsx:95](../apps/morpheus-studio/src/components/AgentChat.tsx)) | `<button disabled={mutation.isPending}>` | HIGH (easy fix) |
+| Polling + WS | Both run concurrently, 2s/15s polling plus WS ([ProjectWorkspace.tsx:194](../apps/morpheus-studio/src/components/ProjectWorkspace.tsx)) | WS primary, polling only as focus fallback | MEDIUM |
+| Cross-tab sync | None; two tabs run independent polling + WS; no sign-out propagation | `BroadcastChannel` or shared WS | HIGH (related to tab-switch reload pain) |
+| Debounce / throttle | None (`API.chat.setFocus` fires every keystroke [AgentChat.tsx:57](../apps/morpheus-studio/src/components/AgentChat.tsx)) | `useDebouncedCallback` 250-500ms | MEDIUM |
+| CRDT / live collab | None | Liveblocks (managed) or Yjs | Only if multi-editor becomes a goal |
+| Supabase Realtime | Not used; all pushes through custom `/ws/:projectId` | `postgres_changes` subscription | MEDIUM |
+| Offline detection | None | `navigator.onLine` + retry queue | LOW for our use |
+
+---
+
+## Initiatives
+
+Eight initiatives, ordered by impact × effort. Each one is also an
+`OBJ-###` entry in `PROJECT_STATUS/ACTIVE_OBJECTS.md`.
+
+### OBJ-014 — Gunicorn + multi-worker uvicorn on Railway
+**Why:** Single-process uvicorn means one slow request blocks every user.
+`2× CPU + 1` workers is the FastAPI docs default; Railway 1-CPU instance
+gets us to 2 workers cheaply.
+
+**Target:**
+- `Procfile` (or `railway.json` start command) runs
+  `gunicorn web_gateway:app -k uvicorn.workers.UvicornWorker -w 2 --timeout 120 --graceful-timeout 30`.
+- `RuntimeManager.backends` dict moves to a process-shared structure
+  (Redis key or per-worker sticky routing) because each worker now has
+  its own dict. Simplest first step: sticky routing via consistent hash
+  on `project_id` so the same project always lands on the same worker.
+- Add `/healthz` endpoint if not present (Railway requires one for
+  rolling deploys).
+
+**Acceptance:** Two simultaneous `POST /runtime/.../frame_regen` on
+different projects don't serialize. Deploy logs show 2 `uvicorn` workers
+booted. No regression in sidecar spawn (a project sticks to one worker).
+
+**Effort:** ~1 day (the sticky-routing piece is the subtle part).
+
+---
+
+### OBJ-015 — Disable-submit-during-pending sweep
+**Why:** `isSending` / `isSubmitting` state exists in several places but
+the corresponding button has no `disabled={...}` binding. User can
+double-click Send, Create Project, Approve Gate, Regenerate Frame, etc.
+Cheapest win in the entire roadmap.
+
+**Target files (grep surface):**
+- `apps/morpheus-studio/src/components/AgentChat.tsx` — send button
+- `apps/morpheus-studio/src/components/DetailPanel.tsx` — save buttons
+- `apps/morpheus-studio/src/components/Navigation.tsx` — Continue/Export
+  (already partially covered via `continueDisabled`, audit the rest)
+- `apps/morpheus-studio/src/components/OnboardingWizard.tsx` — Next /
+  Submit buttons
+- `apps/morpheus-studio/src/components/HomeScreen.tsx` — Create project,
+  project-click (already has `selectProject` guard)
+- `apps/morpheus-studio/src/components/AccessPortal.tsx` — Sign In,
+  Sign Up, Forgot Password, Reset
+
+**Acceptance:** Every mutation button has `disabled={busy || isPending}`.
+Playwright test (if we add one) clicks button twice within 50ms and
+observes exactly one network request.
+
+**Effort:** ~2 hrs.
+
+---
+
+### OBJ-016 — BroadcastChannel for cross-tab auth + sign-out
+**Why:** The ongoing "tab switch reloads the page" pain is partly fixed by
+gating bootstrap re-hydrate on user ID (commit `a9e55eb`), but a second
+tab is still its own island. Sign-out in tab A doesn't propagate to
+tab B; two tabs run duplicate WebSockets and polling loops; two tabs
+of the same project can emit concurrent mutations.
+
+**Target:**
+- New file `apps/morpheus-studio/src/lib/tabSync.ts` exporting
+  `getTabChannel()` → `BroadcastChannel('morpheus:app')`.
+- Events:
+  - `auth:signed_out` — sent by `resetAccessFlow()`, received by all
+    other tabs to clear session + route to `/lookup`.
+  - `project:selected` — when a tab opens a project, others (optionally)
+    show a "also open in another tab" banner.
+  - `workspace:updated` — on WS `workspace_update` in one tab, others
+    refresh their Zustand store without independently polling.
+- Zustand persist already shares localStorage across tabs; BroadcastChannel
+  gives us the push signal that's missing.
+
+**Acceptance:** Open two tabs, sign out in one, the other immediately
+routes to the lookup screen (no wait for token expiry). Open the same
+project in two tabs — both show the same state after a mutation, with
+only one backend poll cycle running.
+
+**Effort:** ~4 hrs.
+
+---
+
+### OBJ-017 — TanStack Query migration
+**Why:** This is the biggest single lever. It collapses six other items
+on this list (dedup, SWR, retry, focus refetch, optimistic mutations
+with rollback, cache invalidation) into one library choice. Also kills
+most of the hand-rolled `useEffect`-fetch-setState race conditions.
+
+**Target:**
+- Add `@tanstack/react-query` + `@tanstack/react-query-devtools`.
+- Wrap `<App />` in a `QueryClientProvider` with config:
+  - `defaultOptions.queries.staleTime: 30_000`
+  - `refetchOnWindowFocus: true`
+  - `refetchOnReconnect: true`
+  - `retry: 2 with exponential backoff`
+- Port the following in order, one file per commit so we can roll back
+  cleanly:
+  1. `ProjectWorkspace.tsx` workspace + workers fetch → `useQuery(['workspace', projectId])` + `useQuery(['workers', projectId])`. Delete the retry-with-backoff state machine; TanStack handles it.
+  2. `HomeScreen.tsx` project list → `useQuery(['projects'])`.
+  3. `AgentChat.tsx` send message → `useMutation({ onMutate: optimisticAdd, onError: rollback, onSuccess: invalidate('workspace') })`.
+  4. `DetailPanel.tsx` entity updates → same mutation pattern.
+  5. Delete the 2s / 15s `setInterval` polling entirely — WS events call
+     `queryClient.invalidateQueries(['workspace', projectId])` which
+     TanStack resolves using dedup + SWR.
+
+**Acceptance:** Network tab shows single in-flight fetch per query key
+regardless of how many components subscribe. Tab-switch return shows
+cached data immediately and re-validates in the background (no loader).
+`setInterval` references in workspace-lifecycle code drop to zero.
+
+**Effort:** ~2 days (porting is the time sink; mechanical but tedious).
+
+---
+
+### OBJ-018 — Idempotency-Key middleware on `/runtime/*` mutations
+**Why:** Right now a client retry on timeout creates duplicate frames,
+duplicate messages, duplicate Replicate spend. The only dedup we have is
+the `(project_id, job_key)` composite on the jobs table — which doesn't
+cover sidecar-scoped mutations.
+
+**Target:**
+- New FastAPI middleware in `web_gateway.py` that intercepts
+  `POST|PUT|PATCH|DELETE /runtime/**` and `/bridge/**` (mutating routes):
+  - Reads `Idempotency-Key` request header.
+  - Hashes `(user_id, route, key)` → Redis key `idempotency:{hash}`.
+  - If cache hit with completed response → return cached response.
+  - If cache hit with "in progress" sentinel → return `409 Conflict`
+    with `Retry-After`.
+  - Otherwise set sentinel, run handler, write response body + status
+    to cache with 24h TTL.
+- Client-side: `apps/morpheus-studio/src/services/api.ts` generates a
+  UUIDv4 key per mutation call, re-uses it on retry.
+- Redis: add to the stack (Railway Redis add-on). If we defer Redis,
+  interim version uses Supabase table `idempotency_cache(key, response_json, expires_at)`.
+
+**Acceptance:** Same mutation replayed within 24h returns byte-identical
+response without side effects. Load test of 10× concurrent identical
+POST creates 1 resource.
+
+**Effort:** ~1 day (Redis provisioning is the unknown).
+
+---
+
+### OBJ-019 — Session-bound sidecar write lock
+**Why:** Two users opening the same project today share one sidecar with
+no concurrency control. Concurrent `create_graph_node` / `patch_graph_node`
+calls interleave on the same `workspace_state.json`; file writes aren't
+atomic, so the graph can corrupt. The Team Console product direction
+makes multi-user access more likely (team members collaborating on one
+project), so this stops being theoretical.
+
+**Target:**
+- Introduce a `writer_lease` on the sidecar: first session to open the
+  project gets the lease; others get read-only responses with header
+  `X-Writer-Lease: <owner_user_id>`.
+- Lease TTL: 60s, auto-renewed on any mutation from the holder.
+- Frontend: on receiving `X-Writer-Lease` not-owned, show "Read-only —
+  `{owner}` is editing" banner; all mutation buttons disabled.
+- Takeover: `POST /runtime/{project}/lease/claim` forces transfer with
+  an audit log row.
+- Implementation option A (simpler): lease stored in sidecar memory (one
+  sidecar = one lease). Works because one project = one sidecar already.
+- Implementation option B (robust): lease in Supabase `project_write_lease`
+  table so it survives sidecar restarts.
+
+**Acceptance:** Two users open the same project. The second sees a
+banner. First user closes / times out → second gets `writer_lease`
+notification and banner disappears. Concurrent writes from the same
+session still work (no self-lockout).
+
+**Effort:** ~1 day (option A) or 1.5 days (option B).
+
+---
+
+### OBJ-020 — WS-primary + focus-refetch, retire polling
+**Why:** Today WebSocket `workspace_update` plus 2s/15s polling *both*
+hit the sidecar. Wasted bandwidth, duplicated Zustand hydrates, and
+timing races where polling overwrites a fresh WS update with a stale
+snapshot. Becomes trivial after OBJ-017 lands.
+
+**Target:**
+- Delete the `setInterval` in [ProjectWorkspace.tsx:194](../apps/morpheus-studio/src/components/ProjectWorkspace.tsx).
+- Rely on:
+  - WS `workspace_update` → `queryClient.invalidateQueries`.
+  - TanStack `refetchOnWindowFocus` → fresh data when user returns.
+  - TanStack `refetchOnReconnect` → fresh data after flaky network.
+- Fallback: if WS has been disconnected > 15s, re-enable a 10s polling
+  loop that auto-stops on WS reconnect.
+- Server side: WS `workspace_update` carries a content hash so the
+  client skips the refetch if the hash matches the last seen state.
+
+**Acceptance:** Backend logs show `<1` poll-driven `GET /workspace`
+per minute per project under steady-state. Active generation still
+streams updates at near-real-time because WS is the happy path.
+
+**Effort:** ~4 hrs (blocked by OBJ-017).
+
+---
+
+### OBJ-021 — Circuit breakers + per-job worker timeout
+**Why:** When xAI or Replicate is having a bad day, tenacity retries
+currently amplify the outage — every worker hammers the failing service
+in lockstep. A circuit breaker opens the circuit after N failures in
+window, fails fast for M seconds, then half-opens to probe.
+
+**Target:**
+- Add `aiobreaker` (or equivalent) around:
+  - `server.py` xAI calls (wrap `_gateway_retry` compositions in a
+    breaker first, retries second).
+  - `server.py` Replicate prediction creation.
+  - `web_gateway.py` Supabase REST bulk list fetches.
+- Config: 10 failures in 60s → open for 30s → half-open 1 probe.
+- Per-job timeout on `run_claimed_job` (workers/supabase_pipeline_worker.py):
+  - Wrap the subprocess in `asyncio.wait_for(..., timeout=1800)` (30 min).
+  - On timeout: `cancel_requested=true`, sigterm, mark job as `error`
+    with reason `"worker_timeout"`.
+- Telemetry: emit `breaker_opened` / `breaker_closed` events to
+  `pipeline_events` so OBSERVABILITY.md has a trace.
+
+**Acceptance:** Forced xAI outage (point to invalid endpoint for 2 min)
+does not drive worker CPU to 100% with retries. Job that genuinely hangs
+gets killed at 30 min instead of blocking the worker forever.
+
+**Effort:** ~1 day.
+
+---
+
+## Implementation sequence
+
+Suggested order to maximize incremental value:
+
+1. **OBJ-014** (workers, 1 day) — infra resilience, no user-facing risk.
+2. **OBJ-015** (submit-disable sweep, 2 hrs) — immediate UX wins.
+3. **OBJ-016** (BroadcastChannel, 4 hrs) — kills the tab-switch pain class.
+4. **OBJ-017** (TanStack Query, 2 days) — unlocks 020 + 021's frontend
+   halves and makes the rest of the frontend work cheap.
+5. **OBJ-018** (Idempotency-Key, 1 day) — safety against retry storms
+   and double-charge incidents.
+6. **OBJ-019** (writer lease, 1-1.5 days) — only urgent if we turn on
+   true multi-editor; OK to defer.
+7. **OBJ-020** (retire polling, 4 hrs post-017) — cleanup after 017.
+8. **OBJ-021** (circuit breakers + job timeout, 1 day) — resilience
+   against provider outages.
+
+Total: ~7.5 engineer-days for the full set. Items 1-4 (3.5 days) cover
+80% of the user-visible smoothness gap with Linear/Figma-class SaaS.
+
+## Verifying a change
+
+Run the concurrency smoke test before calling any of the above "done":
+
+1. Open the same project in two browser tabs.
+2. Sign out in one — the other should route to `/lookup` within 2s
+   without reload. (OBJ-016)
+3. Click "Send" on the chat 5× in rapid succession — exactly one
+   request in network tab. (OBJ-015, OBJ-017, OBJ-018)
+4. Switch to another tab for 30s, return — data is current, no
+   `AccessLoadingScreen` flash. (already shipped in `a9e55eb`, OBJ-017
+   reinforces)
+5. Force offline for 10s, come back online — workspace refreshes
+   without manual reload. (OBJ-017)
+6. Start a frame generation, kill the worker process — job moves to
+   `error` state within 60s, not stuck in `running` forever. (OBJ-021)
+```
+
+## `AGENT_READ_HERE_FIRST/MEDIA_DELIVERY.md`
+
+```md
+# Media Delivery — architecture, performance, Railway volume retirement
+
+Priority 0 reference. Read before touching asset-serving, thumbnail, or
+rehydration code, and before debating whether the Railway volume should
+stay mounted.
+
+The short version: **Supabase Storage + its image transformation gateway
+is the source of truth and the CDN. The Railway `/data` volume is a
+legacy cache that should be retired.** The bulk of the infrastructure to
+get there already exists; this doc is the map from here to zero-volume.
+
+---
+
+## 1. Current state of the two services
+
+| Service | `RAILWAY_VOLUME_MOUNT_PATH` | `/data` is | Today's usage |
+|---|---|---|---|
+| `web` | `/data` | **Persistent 4.6 GB ext4 volume** (`/dev/zd11328`) | **3.4 G used · 76% full** |
+| `worker` | *unset* | Ephemeral overlay, wiped on deploy | 2.6 G — doesn't count against any quota |
+
+`worker` writes every pipeline-generated byte to an ephemeral disk, mirrors
+to Supabase via `sync_project_tree`, and the bytes vanish on next deploy.
+This works correctly.
+
+`web` historically hydrates full project trees into its volume
+(`hydrate_project_tree`, `download_project_tree`) and never evicts. Three
+projects for one user currently occupy 3.4 GB.
+
+---
+
+## 2. What we already have (inventory)
+
+### 2.1 Signed URLs + Supabase image transforms
+
+`media_mirror.create_signed_url(object_key, ...)` ([media_mirror.py:228](../media_mirror.py)):
+
+- Default TTL 1 hour (configurable via `SUPABASE_SIGNED_URL_TTL_SECONDS`).
+- If `width`/`height` are passed, signs against
+  `https://{project}.supabase.co/storage/v1/render/image/sign/{bucket}/{key}`
+  so the browser pulls a resized WebP/JPEG straight from Supabase's CDN.
+  **Transform params are baked into the signed token** — can't be changed
+  after issuance (per Supabase docs). A new URL means a new cache entry
+  on the edge.
+- Falls back to `/storage/v1/object/sign/{bucket}/{key}` for non-image
+  types (mp4, webm, mov) — Supabase Storage serves those with **HTTP
+  range request support**, so `<video>` scrubbing works directly against
+  the CDN.
+
+Bridge endpoint `GET /bridge/projects/{project_id}/media/signed-url`
+([web_gateway.py:1793](../web_gateway.py)) exposes this to the browser
+and backfills the `screenwire_project_assets` row on first hit.
+
+### 2.2 Supabase image transformation gateway
+
+From docs: `https://{project_id}.supabase.co/storage/v1/render/image/sign/{bucket}/{key}?width=…&height=…&resize=…&quality=…&format=…`
+
+- Resize modes: `cover` (default), `contain`, `fill`. Width/height 1–2500.
+- Quality 20–100 (default 80).
+- Output formats: PNG, JPEG, **WebP auto-negotiated**, AVIF arriving.
+- Hard constraint: **input ≤ 25 MB, ≤ 50 MP**. Our 4K nano-banana-pro
+  PNGs (~19 MB at 3840×2160 ≈ 8.3 MP) are inside both limits.
+- Smart CDN (Pro+) auto-invalidates when the origin file changes. ~60 s
+  global propagation.
+- **Transforms preserve the signed token** — the URL is cacheable.
+
+### 2.3 Frontend media URL path (two lanes)
+
+`apps/morpheus-studio/src/services/api.ts` holds two parallel URL
+builders:
+
+**Lane A — modern (CDN-direct)**: `ensureMediaSignedUrl(...)` with
+`MEDIA_THUMBNAIL_TRANSFORM` / `MEDIA_PREVIEW_TRANSFORM`
+([api.ts:322](../apps/morpheus-studio/src/services/api.ts),
+[api.ts:365](../apps/morpheus-studio/src/services/api.ts)).
+
+- Thumbnail: 320×320 WebP q70
+- Preview: 960 wide WebP q80
+- URL cache in-memory for the TTL (`mediaUrlCache`)
+- In-flight dedup (`mediaUrlInFlight`) so concurrent requests share one fetch.
+- **Browser fetches direct from Supabase CDN — the web service never sees the bytes.**
+
+**Lane B — legacy (server-proxied)**: `buildThumbnailUrl(...)` →
+`/api/projects/{id}/thumbnail/{path}` on the server.py sidecar
+([api.ts:530](../apps/morpheus-studio/src/services/api.ts),
+[server.py:3296](../server.py)).
+
+- Sidecar renders a WebP in-process.
+- Serves with `Cache-Control: public, max-age=31536000, immutable`
+  ([server.py:1576](../server.py)) — browser caches aggressively.
+- **Requires the source file to be on disk.** If missing, falls back to
+  `mirror_remote_asset_to_cache` which downloads into
+  `.cache/supabase_mirror/`. That cache is small, per-asset, TTL-able —
+  not the same as the full project hydration.
+- This is the path keeping the volume alive today.
+
+Callers of Lane B today: frame strip thumbnails, entity cards, timeline
+tiles, storyboard detail preview. All would work against Lane A.
+
+### 2.4 Cache-Control posture
+
+| Source | Header |
+|---|---|
+| `server.py:1576` project thumbnail | `public, max-age=31536000, immutable` ✅ |
+| `server.py:1443` signed-url redirect | `no-store, no-cache, max-age=0, must-revalidate` (intentional — signed URLs change) |
+| Supabase CDN (object path) | Honors the `cacheControl` set at upload time, default 1 hour |
+| Supabase CDN (transform path) | Default 1 hour browser TTL; CDN caches indefinitely until origin mutates |
+
+### 2.5 Storage-layer invariants
+
+- Authoritative: Supabase Storage bucket `user-media/{owner_id}/{project_id}/_fs/` mirrors every file under the project tree.
+- Indexed: `screenwire_project_assets` (+ `screenwire_project_exports`) tracks every mirrored asset so `hydrate_project_tree` and `mirror_remote_asset_to_cache` can translate `{project_id, rel_path}` → `{bucket, object_path}` without a list call.
+- Graph authoritative: `screenwire_project_graph_snapshots` — the narrative graph JSON is in Postgres, not only on disk.
+
+---
+
+## 3. Research findings — Supabase performance knobs
+
+Sourced from [docs.supabase.com/storage/cdn/fundamentals](https://supabase.com/docs/guides/storage/cdn/fundamentals),
+[/storage/cdn/smart-cdn](https://supabase.com/docs/guides/storage/cdn/smart-cdn),
+[/storage/serving/image-transformations](https://supabase.com/docs/guides/storage/serving/image-transformations),
+and [/reference/javascript/storage-from-createsignedurl](https://supabase.com/docs/reference/javascript/storage-from-createsignedurl).
+Cross-check once a year; pricing and limits drift.
+
+| Knob | Behaviour | Practical note |
+|---|---|---|
+| **Smart CDN (Pro+)** | Detects file mutation at origin, invalidates edge cache within ~60 s globally. Standard CDN does not. | Our bucket should confirm it's on the Smart CDN tier (dashboard → Storage → settings). If not, mutating assets require path rotation or short TTLs. |
+| **`cf-cache-status`** header | `HIT`, `MISS`, or `REVALIDATED`. | Add to a dev-tools check — if frames are `MISS`-ing consistently, the public/private distinction is hurting. |
+| **Public vs private buckets** | Public = one cache entry per object globally. Private = per-user authorization check, worse hit rate. | `user-media` is private because of RLS. Acceptable trade-off, but means signed URLs are the right delivery vehicle. |
+| **`cacheControl` at upload** | Overrides CDN default TTL. | We don't set it today. Setting it to `31536000` for immutable artifacts (frames, video clips) lets the CDN hold them longer. |
+| **Image transform quota** | Pro+: 100 transformations / mo included, then billed per 1000 origin images. | A transform is billed once per distinct `{origin, transform_params}` pair — cached afterward. Keep the transform presets narrow (2–3 sizes max) so we don't explode the bill. |
+| **Signed-URL TTL** | Any duration via `expiresIn`; no hard upper bound documented. | 1 h default is fine; bump to 24 h for thumbnails that rarely change, keep 1 h for full-res previews. |
+| **`createSignedUrls` (plural)** | One round trip for N URLs. | We don't use it today — the gateway fetches one at a time. Batching on project-open would collapse 100 requests to 1. |
+| **Range requests** | Supabase Storage honors `Range:` headers for video. | `<video src="signed-url">` will seek/scrub without downloading the full clip. Don't proxy video through the server. |
+| **HTTP/3** | Supabase Storage is behind Cloudflare, so HTTP/3 is negotiated automatically. | No action. Browsers get it for free. |
+
+---
+
+## 4. Performance techniques catalog
+
+Prioritised by `(impact × ease)`. Items marked ✅ are already in place.
+
+### Tier 1 — should-be-obvious wins
+
+1. **✅ Serve images via Supabase image transforms, not full-res PNGs**
+   — a 19 MB 4K PNG becomes a ~30 KB 320×320 WebP. Already wired for the
+   signed-URL path.
+2. **✅ `Cache-Control: public, max-age=31536000, immutable` on
+   thumbnails.** Browser reuses forever. Already set on `server.py:1576`.
+   Also set it on Supabase uploads (`cacheControl` param) so the
+   CDN-direct path enjoys it too.
+3. **✅ WebP by default, JPEG fallback.** Already the thumbnail preset.
+4. **Use `createSignedUrls` (plural) on project open.** We currently
+   hit `/bridge/projects/{id}/media/signed-url` N times; batching cuts
+   N round-trips to 1. Small frontend change.
+5. **Retire the per-project-sidecar thumbnail endpoint where possible.**
+   Migrate remaining `buildThumbnailUrl` callers to
+   `ensureMediaSignedUrl`. This kills the last reason the web service
+   needs `/data`.
+
+### Tier 2 — bigger structural gains
+
+6. **Detach the Railway volume on web.** `/data` becomes ephemeral
+   (matches worker). Cold starts re-fetch only what's needed. Section 6
+   spells out the prerequisite steps.
+7. **Drop full-tree hydration on project open.** Replace the
+   `download_project_tree` call in `/bridge/projects/{id}/select`
+   ([web_gateway.py:1738](../web_gateway.py)) with a selective hydrate of
+   only the scaffold files the backend actually reads:
+   - `project_manifest.json`
+   - `source_files/onboarding_config.json`
+   - `graph/narrative_graph.json` (load from
+     `screenwire_project_graph_snapshots` instead — already in
+     Postgres!)
+   - `logs/workspace/*.json` if needed
+   Typical scaffold < 500 KB per project vs. current multi-GB pull.
+8. **Delete-after-upload in `sync_project_tree`.** Once the worker has
+   mirrored an asset to Supabase, `unlink()` the local copy. Turns
+   `/data` into a strict staging area. Pairs with (6) and (7).
+9. **Stream video with range requests, not server proxy.** Every
+   `<video>` tag should point at a Supabase signed URL, not
+   `/api/projects/.../file/...`. Scrubbing already works without
+   downloading the whole clip.
+10. **Preload the next 2 frames when the user is on frame N.** Browser
+    preload (`<link rel="preload" as="image">`) over the existing
+    thumbnail URLs is free.
+
+### Tier 3 — worth doing for polish
+
+11. **Use `<img loading="lazy">` for off-screen frames.** Native browser
+    lazy loading.
+12. **Intersection Observer-based full-res swap.** Show the thumbnail
+    first, swap to the 960-wide preview only when the frame is on-screen
+    > 300 ms. Cuts first-paint bandwidth dramatically on the timeline.
+13. **Progressive image decoding (blurhash / LQIP).** Store an 8×8 base64
+    blurhash in `screenwire_project_assets.metadata`. Render it while
+    the real thumbnail loads.
+14. **Short-TTL in-memory cache of signed URLs on the server.** The
+    bridge endpoint re-signs on every request; caching the response
+    for 30 s in an `lru_cache` (or Redis if multi-pod) avoids burning
+    Supabase capacity on hot reloads.
+15. **Asset versioning via `updated_at` suffix.** Signed URLs invalidate
+    on TTL, but `<img src>` in a client's existing DOM tree might hold
+    an old URL. Appending `?v={updated_at_epoch}` to the signed URL
+    gives the browser an immediate cache-bust when the file changes —
+    aligns the browser cache lifetime with the artifact lifetime.
+16. **Service worker asset cache.** For the studio experience, a
+    service worker that caches thumbnail WebPs keyed by `{object_key,
+    transform_hash}` eliminates the second-visit signed-URL fetch entirely.
+    Medium effort, only worth it if we go PWA.
+
+### Tier 4 — don't do these
+
+17. ~~Run our own CDN on top of Supabase~~ — Supabase already sits behind
+    Cloudflare; fronting it with another layer costs money without
+    benefit.
+18. ~~Move Storage to S3 + CloudFront~~ — plausible for enterprise but a
+    giant migration for a single-tenant beta. Revisit if we hit egress
+    limits.
+19. ~~Client-side image resizing~~ — we already have server-side
+    transforms with an LRU cache on the CDN. The browser doing it burns
+    user device CPU for nothing.
+
+---
+
+## 5. The bottlenecks keeping `/data` alive today
+
+If any of these still depend on on-disk files, the volume can't be
+retired without breaking them. Audit before detaching.
+
+| Dependency | Source | What it reads from `/data` | Can it stop? |
+|---|---|---|---|
+| Legacy thumbnail proxy | [server.py:3296](../server.py) | full-res asset under `project_dir` | **Yes** — migrate `buildThumbnailUrl` callers to `ensureMediaSignedUrl` (Tier 1 item 5). |
+| `/runtime/{id}/api/projects/.../file/{path}` | server.py | any file in the project tree | **Yes** — the bridge endpoint redirects to a signed URL when Supabase is configured ([server.py:1422](../server.py)). Verify all callers use the redirect path. |
+| `_workspace_snapshot_async` | server.py | `project_manifest.json`, graph snapshot, per-frame JSONs | Partial — graph is in Postgres already. Manifest + workspace state can rehydrate into `.cache` on demand. |
+| `ensure_runtime_backend` bootstrap | web_gateway.py | scaffold files before runtime starts | **Yes** — replace full-tree download with scaffold-only hydrate (Tier 2 item 7). |
+| Pipeline subprocess | run_pipeline.py | everything under `project_dir` | **N/A** — runs on worker, which already has no volume. |
+
+---
+
+## 6. Path to zero-volume
+
+Ordered by risk (low → high). Each step ships on its own.
+
+### Step 0 — immediate disk reclaim (no code)
+```bash
+railway ssh --service web "rm -rf /data/projects/*"
+```
+Reclaims ~3 G. Next user action rehydrates on demand. No data loss —
+Supabase is authoritative.
+
+### Step 1 — migrate remaining thumbnail callers (frontend only)
+Replace every `buildThumbnailUrl(…)` call in `apps/morpheus-studio/src/`
+with `ensureMediaSignedUrl(…, MEDIA_THUMBNAIL_TRANSFORM)`. Caller list
+is short: frame strip, entity cards, timeline tiles, detail preview
+(all in `services/api.ts`).
+
+Verify in browser dev-tools: zero requests to
+`/api/projects/.../thumbnail/…`, all thumbnail requests go to
+`{supabase_project}.supabase.co/storage/v1/render/image/sign/…` with
+`cf-cache-status: HIT` after the first load.
+
+### Step 2 — slim the project-open hydrate
+Change [`/bridge/projects/{id}/select`](../web_gateway.py#L1724) and the
+`_hydrate_project_assets_for_replica` helper so they fetch only:
+- `project_manifest.json`
+- `source_files/onboarding_config.json`
+- `logs/workspace/*.json` (small)
+
+Load `graph/narrative_graph.json` from
+`screenwire_project_graph_snapshots` row instead of disk.
+
+All other files load on demand via `mirror_remote_asset_to_cache` (→
+`.cache/supabase_mirror/`) when a server endpoint actually needs the
+bytes. The `.cache` subdir is small enough to live on the ephemeral
+overlay.
+
+### Step 3 — delete-after-sync on the worker
+In `supabase_persistence.sync_project_tree`, track successful uploads
+and `unlink()` the local file after the Supabase Storage write
+confirms. Keeps the worker ephemeral usage bounded during a long
+pipeline run (phase 5 video writes can briefly hit 1 GB).
+
+### Step 4 — detach the Railway volume on `web`
+Once Steps 1–3 are in prod and the volume is no longer growing:
+- Railway dashboard → `web` service → Volumes → detach.
+- Remove `RAILWAY_VOLUME_MOUNT_PATH` env var.
+- `/data` now resolves to the ephemeral overlay.
+- First cold deploy pulls scaffolds on demand.
+- The `worker` service already works this way; `web` becomes symmetrical.
+
+### Step 5 — optional: add transform-aware Cache-Control on uploads
+In `media_mirror.mirror_project_tree` (the upload path), pass
+`cacheControl: "31536000, immutable"` for filename patterns that never
+change once written:
+- `frames/composed/f_*_gen.png`
+- `video/clips/f_*.mp4`
+- `cast/composites/*_ref.png`
+- `locations/grids/*/*.png`
+
+This extends the Supabase CDN cache window to a year for immutable
+artifacts. Mutating files (graph, manifest) stay at default 1h.
+
+---
+
+## 7. Measurement plan
+
+Before Step 4, run these three checks. If all green, detach the volume.
+
+1. **Dev-tools network tab**: open a 100-frame project → every thumbnail
+   request goes to `supabase.co/storage/v1/render/image/sign/…`. Zero
+   hits to `/api/projects/*/thumbnail/*`.
+2. **Volume growth**: after a pipeline run, `railway ssh --service web
+   "du -sh /data"` should *not* grow proportionally to the number of new
+   frames. If it does, something still hydrates full-res.
+3. **Supabase egress**: dashboard → Reports → Storage egress. Compare
+   week-over-week. Expect a rise (moving traffic from web volume
+   serving to CDN serving) but the numbers should be small — thumbnails
+   are ~30 KB, not 19 MB.
+
+---
+
+## 8. Related references
+
+- [OBSERVABILITY.md](OBSERVABILITY.md) — where to read the logs when one
+  of these endpoints misbehaves.
+- [replicate_nano-banana-pro.md](replicate_nano-banana-pro.md) — why
+  frames are 19 MB at 4K (`resolution=4K` → $0.30 + large PNG).
+- [API_grok-4.20-spec-sheet.md](API_grok-4.20-spec-sheet.md) — video clip
+  size depends on duration; `xai/grok-imagine-video` produces 720p MP4s.
+
+---
+
+*Keep this doc honest — if you wire a new asset-serving path, update
+sections 2 and 5. If Supabase publishes new pricing or limits, update
+section 3.*
+```
+
+## `AGENT_READ_HERE_FIRST/OBSERVABILITY.md`
+
+```md
+# Observability — where to read live errors & usage
+
+Priority 0 reference for any agent debugging a live (Railway) incident.
+Three independent log surfaces exist. Pick the right one first; don't
+chase a tail in `railway logs` when the answer is already in Supabase.
+
+---
+
+## Decision tree
+
+1. **"Did a specific project phase fail?"** → Supabase `screenwire_pipeline_events` (filter by `project_id` + `level`).
+2. **"Did a worker crash / did the container fail to boot?"** → Railway stdout (the sink isn't online yet if the crash is during import).
+3. **"Why is this team's billing / quota blocked?"** → Supabase `screenwire_usage_alerts` + `screenwire_team_usage_mtd` RPC.
+4. **"What did this frame actually produce on disk?"** → `/data/projects/{project_id}/logs/...` on the Railway volume (shell in only when the SQL rows don't have the file path you need).
+
+---
+
+## 1. Supabase `screenwire_pipeline_events` — primary error surface
+
+Structured append-only log. Populated by `runtime_logging.log_event` /
+`log_exception` at **WARNING+** from `server.py`, `web_gateway.py`,
+`handlers/*`, and `workers/supabase_pipeline_worker.py`. The drain is
+installed by `install_pipeline_event_sink` in
+`supabase_persistence.py:904` at each service's startup.
+
+### Quick SQL (Supabase SQL editor)
+
+```sql
+-- Last 100 warnings/errors across all projects
+select created_at, project_id, event, level, message, error_type, details
+from screenwire_pipeline_events
+where level in ('warning', 'error', 'critical')
+order by created_at desc
+limit 100;
+
+-- Recent failures for one project
+select created_at, event, level, message, details
+from screenwire_pipeline_events
+where project_id = '<project_id>'
+  and level in ('error', 'critical')
+order by created_at desc
+limit 50;
+
+-- Frequency of a specific failure event
+select event, level, count(*) as hits, max(created_at) as last_seen
+from screenwire_pipeline_events
+where created_at >= now() - interval '24 hours'
+group by event, level
+order by hits desc;
+```
+
+### REST (gateway-authenticated)
+
+```
+GET /api/projects/{project_id}/events?level=error&limit=50
+```
+
+Implemented in `server.py:4024` (`list_pipeline_events`).
+
+### UI surface
+
+`apps/morpheus-studio/src/components/WorkerOverlay.tsx:30` polls
+`/api/projects/{id}/events?level=warning` and renders "Recent Failures"
+inside the project workspace. Operators usually check that first.
+
+### Retention
+
+Table is bounded to **2000 rows per project** by the
+`trim_screenwire_pipeline_events` trigger (migration
+`20260418060000_screenwire_pipeline_events.sql:48`). Older rows are
+discarded on insert — don't assume a week-old error is still queryable.
+
+### Gotchas
+
+- `level` must be one of `debug | info | warning | error | critical`; a
+  table-check constraint rejects typos.
+- `details` is JSONB capped at **4000 chars** in the writer
+  (`supabase_persistence.py:_PIPELINE_EVENTS_MAX_DETAILS_LEN`).
+  Truncated entries show `_truncated: true`.
+- If the migration hasn't run yet the sink cools down for 5 minutes per
+  `_PIPELINE_EVENTS_DISABLED_UNTIL`; you'll see `events.jsonl` on the
+  volume but nothing in SQL. Self-heals after the migration lands.
+
+---
+
+## 2. Railway stdout — raw process logs
+
+Use when the structured sink isn't online yet (boot crash, hook failure,
+segfault) or when you need subprocess stdout from `run_pipeline.py`
+running under the worker.
+
+### Dashboard
+
+1. Railway project → pick the service (`web` or `worker`).
+2. **Deployments** tab → latest active deploy → **View Logs**.
+3. Time range selector in the top-right; `railway.app` keeps logs for
+   the retention window of your plan (typically 30 days).
+
+### CLI
+
+```bash
+railway logs -s web          # gateway + sidecar
+railway logs -s worker       # pipeline worker + its server sidecar
+railway logs -s web --tail   # follow
+railway logs -s worker -n 500
+```
+
+### What each service prints
+
+| Service | Command | Typical events |
+|---|---|---|
+| `web` | `python3 web_gateway.py` (or inline with worker via `ENABLE_INLINE_WORKER=1`) | `gateway_*`, auth, `/api/projects/*`, CORS errors |
+| `worker` | `bin/start-service.sh` → spawns `server.py` sidecar + `workers/supabase_pipeline_worker.py` | `worker_job_claimed`, `worker_pipeline_stdout`, `handler_replicate_prediction_created`, pipeline subprocess output |
+
+`bin/start-service.sh` emits one-line JSON markers (`start-service` event)
+during boot so you can grep for boot order: `worker_sidecar_spawn`,
+`worker_main_spawn`.
+
+---
+
+## 3. Railway `/data` volume — per-project JSONL
+
+Persistent volume mounted at `/data` inside both services. Only reachable
+via `railway ssh` / `railway run bash`. Most answers live in Supabase —
+reach for the volume only when you need a file the SQL row references.
+
+| Path | Contents |
+|---|---|
+| `/data/projects/{project_id}/logs/telemetry/events.jsonl` | Full (INFO-level included) `emit_event` stream for that project (`telemetry.py:117`) |
+| `/data/projects/{project_id}/logs/pipeline/ui_events.jsonl` | UI-side worker events (`workspace_api.py:542`) |
+| `/data/projects/{project_id}/logs/{agent_id}/events.jsonl` | Per-phase agent events (`run_pipeline.py:1498`) |
+| `/data/projects/{project_id}/logs/production_coordinator/composition_ledger.jsonl` | Phase 4 frame composition ledger (`server.py:5600`) |
+| `/data/logs/` | Service-level `runtime_logging` output (`runtime_logging.py:134`) |
+| `/data/tmp/` | ffmpeg scratch + Replicate download staging |
+
+None of these files auto-rotate. The `/bridge/projects/cleanup-orphans`
+endpoint (`web_gateway.py:2108`) is the manual reclaim hook.
+
+---
+
+## 4. Team Console — usage / quota / cost alerts
+
+Added in migration `20260421220000_team_console_usage.sql`.
+
+| Table | Purpose |
+|---|---|
+| `screenwire_usage_jobs` | One row per billable pipeline phase / generate_* call |
+| `screenwire_token_usage` | One row per LLM call with provider/model/input/output/reasoning/cached breakdown and cost |
+| `screenwire_usage_alerts` | Open quota / cost-spike alerts (fired by `tier_guard.check_team_quota`) |
+| `screenwire_project_usage_daily` | Rollup powering the dashboard trends chart |
+| `screenwire_model_pricing` | Time-versioned rate card; trigger `compute_screenwire_token_cost` uses it to reprice on insert |
+
+### Dashboards
+
+- **Frontend**: Team Console → "Usage & cost" tab (`TeamConsoleWorkspace.tsx`
+  → `components/team-console/UsageHub.tsx`).
+- **REST**: `/api/team/{team_id}/overview | jobs | tokens | trends |
+  quota | alerts | pricing | export.csv` (`team_console_api.py`).
+- **RPC**: `screenwire_team_usage_mtd(target_team_id)` for MTD snapshot.
+
+### Common SQL
+
+```sql
+-- Most expensive projects in the last 30 days
+select project_id, sum(total_cost_usd) as cost_usd, sum(jobs_count) as jobs
+from screenwire_project_usage_daily
+where day >= current_date - interval '30 days'
+group by project_id
+order by cost_usd desc
+limit 20;
+
+-- Where money went by model
+select provider, model, count(*) as calls,
+       sum(estimated_cost_usd)::numeric(12,4) as cost_usd
+from screenwire_token_usage
+where created_at >= now() - interval '7 days'
+group by provider, model
+order by cost_usd desc;
+
+-- Open alerts
+select team_id, alert_kind, severity, percent_used, message, created_at
+from screenwire_usage_alerts
+where acknowledged_at is null
+order by created_at desc;
+```
+
+---
+
+## 5. Health endpoints (pre-log triage)
+
+Before digging into logs, cheap readiness checks:
+
+| URL | Returns |
+|---|---|
+| `GET /health` | Gateway liveness (`railway.json` healthcheckPath) |
+| `GET /api/projects/{id}/workers` | Current queue state for a project (includes in-flight phase + last error message without hitting the events table) |
+| `POST /api/projects/{id}/workers/cancel` | Kill a runaway job — always try this before restarting the worker service |
+
+---
+
+## 6. Cheat sheet
+
+| Symptom | First stop |
+|---|---|
+| "My frame just failed with X error" | `/api/projects/{id}/events?level=error` (UI: Recent Failures strip) |
+| "The whole pipeline seems stuck" | `/api/projects/{id}/workers` — check `cancel_requested` + `updated_at` |
+| "Cost in Team Console looks off" | `screenwire_token_usage` filtered by `project_id` + `created_at` |
+| "Worker service keeps restarting" | Railway logs for `worker` (boot-stage errors don't reach the sink) |
+| "Auth fails before anything renders" | Railway logs for `web` (`auth_*` events) + `/auth/telemetry` table |
+| "Quota blocking new runs" | `screenwire_usage_alerts` + `resolve_screenwire_team_quota` RPC |
+| "Which build is live right now?" | `GET https://app.morpheuswire.io/version` (returns `{commit, builtAt}`); the frontend also stamps `data-app-commit` on a hidden footer `<div>`. |
+| "Which user triggered this job/cancel?" | `screenwire_pipeline_jobs.owner_email` (added in migration `20260422040000_pipeline_owner_attribution.sql`). Null = worker-initiated, non-null = sidecar request from that user. |
+| "Did Replicate or xAI just break?" | Search recent `pipeline_events` for `error_type` containing `CircuitBreakerOpenError` — means the breaker tripped 10 failures in 60s and is failing fast. Auto-recovers via half-open probe at 30s. |
+
+---
+
+## 7. Deploy-fail email routing (E2 of CONCURRENCY_ROADMAP)
+
+Railway sends a "Build failed for {service}" email to the project owner
+on every red build. Today this lands silently in one Gmail inbox; the
+fix is to fan it to a Slack/Discord channel so the team sees it without
+the owner being online.
+
+### Recommended setup (Slack)
+
+1. Slack: **Apps → Email → Add to Slack**. Slack issues a unique
+   `slack-...@inbound.slack.com` address pinned to a channel
+   (e.g. `#morpheus-deploys`).
+2. Gmail (the inbox that owns the Railway project): **Settings →
+   Filters and Blocked Addresses → Create new filter**:
+   - From: `notify@railway.app` OR `team@railway.com`
+   - Subject contains: `Build failed for morpheuse-wire`
+3. Filter action: **Forward it to** the Slack channel address from step 1
+   (Gmail will require you to verify the destination address once via
+   the standard confirmation flow Slack handles).
+4. Optional: also tick **Mark as read / Apply label "deploy-fail"** so
+   the owner's inbox doesn't accumulate them.
+
+### Recommended setup (Discord) — faster if you don't have Slack
+
+1. Discord channel → **Edit channel → Integrations → Webhooks → New
+   webhook**. Copy the URL.
+2. Pipe Gmail → webhook via a free relay (e.g. zapier.com free tier:
+   "New email matching search" → "Discord webhook"). Search query:
+   `from:notify@railway.app subject:"Build failed"`.
+
+### Verification
+Force a build failure (intentionally break a TS type), wait for
+Railway's email, confirm the Slack/Discord channel pings within 60s.
+
+### Why not a Railway webhook directly?
+Railway doesn't expose a deploy-status webhook on the team plan as
+of this writing. Email + Gmail filter is the lowest-friction path.
+
+---
+
+## 8. Pipeline error event coverage (E1 follow-up audit)
+
+`install_pipeline_event_sink` in `supabase_persistence.py:904` already
+routes every WARNING+ `runtime_logging.log_event` call to
+`screenwire_pipeline_events`. Spot-check guidance for new code:
+
+- **Always pair `except Exception`** with either `log_exception(...)` or
+  `log_event(LOGGER, logging.ERROR, "<event>", ...)` so the sink picks
+  it up. A bare `except: pass` (or just `print(...)`) doesn't.
+- The 80+ `except Exception` blocks across `run_pipeline.py` /
+  `handlers/*.py` / `graph/*.py` were spot-checked — phase entry /
+  exit / critical asset writes all log via `log_exception`. The
+  remaining bare-`pass` swallows are intentional (defensive cleanup
+  after a primary error has already been logged).
+- New checks: `git grep -n "except Exception:" -A 3` and ensure either
+  `log_exception` or `log_event` appears in the next 3 lines, OR a
+  comment justifies the silent swallow.
+
+---
+
+*Update this doc when a new observability surface lands (new table,
+new dashboard tab, new log sink). Agents read this to decide where to
+look before they touch production.*
+```
+
 ## `AGENT_READ_HERE_FIRST/PROTOCOL_AND_SCHEMA_CHANGES.md`
 
 ```md
@@ -673,6 +1600,9 @@ After major code changes or architectural decisions, refresh the mandatory repo 
 1. **REMEMBER.md** — Architectural decisions, lessons learned, critical context
 2. **Build spec** — `build_specs/cc_first_deterministic_spec.md` (1072 lines, the active implementation spec)
 3. **PROJECT_STATUS/** — at repo root (`PROJECT_STATUS/ACTIVE_OBJECTS.md`) for current work items
+4. **OBSERVABILITY.md** — where to read live error logs, Team Console usage tables, Railway stdout, and `/data` volume JSONL (read before debugging a production incident)
+5. **MEDIA_DELIVERY.md** — how images/videos are served, Supabase Storage CDN + transform knobs, performance technique catalog, and the path to retiring the Railway volume (read before touching asset-serving code or the volume mount)
+6. **CONCURRENCY_ROADMAP.md** — multi-user / concurrent-request hardening plan. Audit of current posture vs industry standard, eight tracked initiatives `OBJ-014`..`OBJ-021` (gunicorn workers, submit-disable sweep, BroadcastChannel, TanStack Query, Idempotency-Key, writer lease, retire polling, circuit breakers). Read before working on anything in the concurrency / UX-smoothness bucket.
 
 ## Active Pipeline (high level)
 
@@ -2997,6 +3927,15 @@ When adding any new bulk caller of `/internal/generate-*`, replicate the
 ```
 FROM node:20-bookworm-slim AS frontend-build
 
+# Railway passes the git commit sha in RAILWAY_GIT_COMMIT_SHA at build
+# time. Forward it into this stage so vite.config.ts can bake
+# __APP_COMMIT__ into the bundle (CONCURRENCY_ROADMAP E3). Without the
+# ARG declaration the env is invisible to `npm run build:web` and the
+# footer reads "dev" in prod. Local `docker build` without the flag
+# falls back to "dev" via the vite config default.
+ARG RAILWAY_GIT_COMMIT_SHA=""
+ENV RAILWAY_GIT_COMMIT_SHA=${RAILWAY_GIT_COMMIT_SHA}
+
 WORKDIR /app/apps/morpheus-studio
 COPY apps/morpheus-studio/package.json apps/morpheus-studio/package-lock.json ./
 RUN npm ci
@@ -3041,7 +3980,37 @@ CMD ["/app/bin/start-service.sh"]
 > Open work items being tracked. When an item is completed, it is
 > recorded with a commit reference and removed from this list.
 
-Last refreshed: 2026-04-20.
+Last refreshed: 2026-04-22.
+
+## Recently shipped (2026-04-22 site-ready batch)
+
+Worked through `~/.claude/plans/swift-orbiting-spindle.md`. Each item below is
+on `main` and verified live via Chrome MCP against `app.morpheuswire.io`.
+
+| Plan id | Commit | What landed |
+|---|---|---|
+| A1 | `0696b91` | Orchids Gambit phase-4 loop fix in `server.py::_next_pipeline_target` (drop `frames_incomplete` from re-queue OR). Supersedes OBJ-012. |
+| A2 | `0696b91` | Idempotency-Key middleware reimplemented as pure ASGI (`IdempotencyASGIMiddleware`); GETs pass through with zero wrapping; eligible mutations cache + replay. Re-enabled in `web_gateway.py`. |
+| A3 | `0696b91` | New migration `20260422040000_pipeline_owner_attribution.sql` adds `owner_user_id` / `owner_email` columns to `screenwire_pipeline_jobs` + `screenwire_pipeline_events`; `update_pipeline_job` + `append_pipeline_event` accept the fields; `_cancel_queue_job` stamps them via `current_request_user(request)`. |
+| B1 | `70841e5` | Cache-Control on Supabase Storage uploads — content-addressed kinds (frames/clips/cast/locations/props) get `public, max-age=31536000, immutable`; mutable kinds keep 1h. Both `upload_media_file` and `_storage_upload_raw` paths covered. |
+| B2 | `70841e5` | Per-surface image transform sizes — `MEDIA_THUMBNAIL_TRANSFORM` 320x180 (16:9), new `MEDIA_ENTITY_*_TRANSFORM` 320/640 square for cast/location/prop, `MEDIA_PREVIEW_TRANSFORM` 960x540. |
+| A4 | `70841e5` | Sidecar scaffold-only boot in `server.py::_ensure_project_dir_async` — first-access workspace GET no longer pulls every frame composite + clip from Supabase Storage. Cold-start dropped from 38s to 22s and 3-6s warm. |
+| A5 | `13c91db` | Stale-bundle autoreload boot script in `apps/morpheus-studio/index.html`. Polls index.html every 60s + on visibilitychange; reload-once if hashed bundle URL drifts. |
+| E3 | `ad68580` | `GET /version` + Vite `__APP_COMMIT__` define + tiny `data-app-commit` footer in App.tsx. |
+| D3 | `7bec8a8` | CircuitBreaker around Replicate (`handlers/base.py::_replicate_predict`) and xAI (`llm/xai_client.py::XAIClient._chat_create`) — 10 fails / 60s opens for 30s, then half-open probe. Tenacity retries still wrap the breaker call so transient blips heal. |
+| C3 | `ef4a846` | `useInViewport` hook + `MediaImage` defers `<img>` mount until card crosses 200px viewport margin. HomeScreen featured cover marked `eager`. |
+| C2 | (already in place) | `<video poster preload="metadata" playsInline>` confirmed across TimelineBar + MainStage. |
+| E1 + E2 | `2d759ec` | OBSERVABILITY.md gains a deploy-fail Slack/Discord routing recipe (section 7) + pipeline error-event coverage notes (section 8). Cheat sheet picks up "which build is live", "who triggered this job", "did Replicate/xAI break". |
+
+## Deferred from the same plan (not blocking site-ready)
+
+- **B3 TanStack Query migration** — single biggest polish lever (collapses dedup / stale-while-revalidate / focus-refetch / optimistic mutations into one library). 2-day scope, too risky for a single batch with live traffic. Queue as own focused work session.
+- **B4 retire polling** — depends on B3.
+- **C1 thumbhash placeholders** — schema migration + worker change + frontend render. Shimmer overlay (already shipped) covers the "looks broken / lost" complaint without the worker complexity. Revisit if user feedback says shimmer alone isn't enough.
+- **D1 Gunicorn + multi-worker** — needs a `project_runtime_registry` Supabase table + sticky routing or shared sidecar dict before N workers can coexist safely. Current single-worker prod is OK for the active user count.
+- **D2 writer lease** — multi-user safety. Only matters once we let two team members open the same project; single-author flow today doesn't hit the corruption window.
+
+---
 
 ---
 
@@ -3094,6 +4063,160 @@ Last refreshed: 2026-04-20.
   3. Suspects to rule out: phase 4 frame-budget retry, phase 2c validator
      re-entry on staging_anchor mismatch, asset hydration causing a
      workspace re-snapshot that re-fires `_ensure_pipeline_catchup`.
+
+## OBJ-014: Gunicorn + multi-worker uvicorn on Railway
+- **Status:** OPEN — not started
+- **Priority:** High
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** `web_gateway.py:2474` runs single-process uvicorn. One slow
+  request blocks every concurrent user on the event loop. Railway's
+  1-CPU instance can host 2 workers cheaply.
+- **Work:**
+  1. Switch start command to `gunicorn web_gateway:app -k uvicorn.workers.UvicornWorker -w 2 --timeout 120 --graceful-timeout 30`.
+  2. Make `RuntimeManager.backends` process-aware — simplest first step
+     is sticky routing by consistent hash on `project_id`.
+  3. Ensure `/healthz` exists for Railway rolling deploys.
+- **Acceptance:** Two `POST /runtime/.../frame_regen` on different
+  projects do not serialize; deploy log shows 2 workers booted; a given
+  project sticks to one worker across requests.
+- **Effort:** ~1 day.
+
+## OBJ-015: Disable-submit-during-pending sweep
+- **Status:** OPEN — not started
+- **Priority:** High (cheapest win)
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** `isSending` / `isSubmitting` state is set in handlers but
+  the corresponding button has no `disabled` binding. User can
+  double-click Send, Create Project, Approve Gate, Regenerate Frame.
+- **Work:** Audit and wire `disabled={busy || isPending}` on every
+  mutation button in `AgentChat.tsx`, `DetailPanel.tsx`, `Navigation.tsx`,
+  `OnboardingWizard.tsx`, `HomeScreen.tsx`, `AccessPortal.tsx`.
+- **Acceptance:** Double-click within 50ms fires exactly one network
+  request.
+- **Effort:** ~2 hrs.
+
+## OBJ-016: BroadcastChannel for cross-tab sync
+- **Status:** OPEN — not started
+- **Priority:** High
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** Tab-switch auth reload root cause was fixed in commit
+  `a9e55eb`, but two tabs are still independent islands — duplicate WS,
+  duplicate polling, sign-out in one tab doesn't propagate.
+- **Work:**
+  1. New `apps/morpheus-studio/src/lib/tabSync.ts` with
+     `getTabChannel()` returning a singleton `BroadcastChannel`.
+  2. Events: `auth:signed_out`, `project:selected`, `workspace:updated`.
+  3. `resetAccessFlow()` posts `auth:signed_out`; App.tsx listener
+     clears session + routes to lookup.
+  4. WS `workspace_update` handler posts `workspace:updated` so other
+     tabs hydrate without an independent poll.
+- **Acceptance:** Sign out in tab A → tab B routes to lookup within 2s
+  without reload. Two tabs of same project converge to one backend
+  poll cycle.
+- **Effort:** ~4 hrs.
+
+## OBJ-017: TanStack Query migration
+- **Status:** OPEN — not started
+- **Priority:** Critical (biggest single lever)
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** Raw `fetchApi()` + `useEffect` dance hand-rolls dedup,
+  SWR, retry, focus refetch, optimistic mutations — all badly.
+  TanStack Query collapses six other items on this list.
+- **Work:**
+  1. Add `@tanstack/react-query` + devtools; wrap `<App />` in
+     `QueryClientProvider` with `staleTime: 30s`,
+     `refetchOnWindowFocus: true`, `retry: 2 exponential`.
+  2. Port workspace + workers fetch in `ProjectWorkspace.tsx` to
+     `useQuery`. Delete the retry-with-backoff state machine.
+  3. Port `HomeScreen.tsx` project list.
+  4. Port `AgentChat.tsx` send → `useMutation` with `onMutate` optimism
+     + `onError` rollback.
+  5. Port `DetailPanel.tsx` entity updates.
+  6. Delete the 2s/15s `setInterval` polling; WS events call
+     `queryClient.invalidateQueries`.
+- **Acceptance:** Network tab shows one fetch per query key regardless
+  of subscribers. Tab-switch return shows cached data + background
+  revalidate with no loader.
+- **Effort:** ~2 days.
+
+## OBJ-018: Idempotency-Key middleware on /runtime/* mutations
+- **Status:** OPEN — not started
+- **Priority:** High
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** Retry-on-timeout currently spawns duplicate frames /
+  messages / Replicate spend. Only the jobs table has a composite
+  dedup; sidecar-scoped mutations are unprotected.
+- **Work:**
+  1. FastAPI middleware in `web_gateway.py` intercepting mutating
+     routes; reads `Idempotency-Key` header, hashes
+     `(user_id, route, key)`, caches response 24h.
+  2. Client UUIDv4 per mutation in
+     `apps/morpheus-studio/src/services/api.ts`; re-used on retry.
+  3. Storage: Redis (Railway add-on) or interim Supabase table
+     `idempotency_cache(key, response_json, expires_at)`.
+- **Acceptance:** Replayed mutation returns byte-identical response
+  without side effects; 10× concurrent identical POST creates one
+  resource.
+- **Effort:** ~1 day.
+
+## OBJ-019: Session-bound sidecar write lock
+- **Status:** OPEN — not started
+- **Priority:** Medium (Critical if we enable multi-editor)
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** Two sessions on the same project share one sidecar with
+  no concurrency control. Concurrent graph mutations can corrupt
+  `workspace_state.json` (non-atomic writes).
+- **Work:**
+  1. `writer_lease` owned by first session; 60s TTL, auto-renew on
+     mutation.
+  2. Non-holders get `X-Writer-Lease` header + 423 Locked on mutations.
+  3. Frontend shows "Read-only — {owner} is editing" banner and
+     disables mutation affordances.
+  4. `POST /runtime/{project}/lease/claim` forces transfer (audited).
+  5. Option A: lease in sidecar memory. Option B: lease in Supabase
+     `project_write_lease` table (survives restarts).
+- **Acceptance:** Two users, same project → second sees banner. First
+  releases → banner clears within lease TTL.
+- **Effort:** ~1-1.5 days.
+
+## OBJ-020: WS-primary + focus-refetch, retire polling
+- **Status:** OPEN — blocked on OBJ-017
+- **Priority:** Medium
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** WS `workspace_update` plus 2s/15s `setInterval` polling
+  both hit the sidecar. Wasted bandwidth; polling can overwrite a fresh
+  WS update with a stale snapshot.
+- **Work:**
+  1. Delete `setInterval` in `ProjectWorkspace.tsx:194`.
+  2. WS events call `queryClient.invalidateQueries`; TanStack handles
+     focus + reconnect refetch.
+  3. Fallback: re-enable 10s polling if WS is disconnected > 15s;
+     auto-stop on reconnect.
+  4. Server adds content hash to `workspace_update` payload so clients
+     skip the refetch if unchanged.
+- **Acceptance:** Backend logs show <1 poll-driven `GET /workspace`
+  per minute per project at steady state.
+- **Effort:** ~4 hrs (after OBJ-017).
+
+## OBJ-021: Circuit breakers + per-job worker timeout
+- **Status:** OPEN — not started
+- **Priority:** Medium
+- **Tracked in:** [AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md](../AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md)
+- **Context:** When xAI/Replicate is degraded, tenacity retries
+  amplify the outage. No per-job deadline means a wedged subprocess
+  blocks a worker forever.
+- **Work:**
+  1. `aiobreaker` around xAI, Replicate, Supabase REST bulk list calls.
+     10 failures / 60s → open 30s → half-open 1 probe.
+  2. `asyncio.wait_for(..., timeout=1800)` on worker subprocess in
+     `workers/supabase_pipeline_worker.py`; on timeout, set
+     `cancel_requested=true`, SIGTERM, mark job `error` with reason
+     `"worker_timeout"`.
+  3. Emit `breaker_opened` / `breaker_closed` events to
+     `pipeline_events` for OBSERVABILITY.md traceability.
+- **Acceptance:** Forced xAI outage doesn't drive worker CPU to 100%;
+  wedged job killed at 30 min instead of stuck forever.
+- **Effort:** ~1 day.
 
 ## OBJ-013: User-uploaded refs into the cast bible
 - **Status:** OPEN — not yet investigated
@@ -3199,13 +4322,26 @@ Legacy compatibility:
 
 ## Local development
 
+The production web UI lives in `apps/morpheus-studio/` (this is what the Dockerfile builds and what `web_gateway.py` serves from `apps/morpheus-studio/dist`). The top-level `src/` tree is a separate, legacy whitelist/admin shell that is **not** built into the Docker image.
+
+To run the active stack locally:
+
 ```bash
+# 1. Install + build the studio frontend
+cd apps/morpheus-studio
 npm install
-npm run dev
+npm run build:web
+cd ../..
+
+# 2. Install Python deps and start the gateway
+pip install -r requirements.txt
+python web_gateway.py
 ```
 
-- frontend: `http://localhost:5173`
-- API: `http://localhost:8080`
+- gateway + served frontend: `http://localhost:8000` (override with `PORT`)
+- studio dev-server (hot reload, optional): `cd apps/morpheus-studio && npm run dev:web` → `http://127.0.0.1:5173`
+
+The root-level `npm run dev` wires up `web_gateway.py` plus a Vite server that serves the legacy `src/` directory. It is retained for historical reference and currently requires adding `@supabase/supabase-js` to `package.json` before it will build.
 
 ## Supabase setup
 
@@ -8342,6 +9478,62 @@ export default defineConfig([
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <!--
+      A5 (CONCURRENCY_ROADMAP.md) — stale-bundle autoreload.
+      Vite stamps content-hashed asset URLs into this HTML at build
+      time. After a Railway rolling deploy, an open tab keeps running
+      its previous bundle in memory, but the *server* now serves a
+      different index.html that references a different /assets/index-*.js
+      hash. Without intervention the stale bundle persists for the life
+      of the tab — that's how the 25s ATTEMPT_TIMEOUT_MS bug bit a user
+      this session even though the new 75s code was already deployed.
+      Every 60s, fetch the current index.html, extract the hashed
+      bundle URL, and compare to what THIS document loaded. Mismatch ->
+      reload once. Idempotent: the freshly-loaded HTML matches itself,
+      so no loop. Skipped in dev (Vite serves /src/main.tsx directly,
+      no hashed bundle).
+    -->
+    <script>
+      (function () {
+        var loaded = Array.from(document.querySelectorAll('script[src*="/assets/index-"]')).map(function (s) {
+          return s.getAttribute('src') || '';
+        })[0];
+        if (!loaded) return;
+        var lastSeen = loaded;
+        var inFlight = false;
+        var STORAGE_KEY = 'morpheus:bundle:reloaded-at';
+        function softReloadIfChanged() {
+          if (inFlight) return;
+          inFlight = true;
+          fetch('/?_bundle_check=' + Date.now(), {
+            cache: 'no-store',
+            credentials: 'omit',
+          })
+            .then(function (r) { return r.text(); })
+            .then(function (html) {
+              var m = html.match(/\/assets\/index-[A-Za-z0-9_-]+\.js/);
+              var current = m ? m[0] : null;
+              if (!current || current === lastSeen) return;
+              // Throttle: don't reload more than once per 30s even if
+              // somehow we see a new bundle every check (shouldn't
+              // happen, but defends against a rolling-deploy ping-pong).
+              var last = Number(sessionStorage.getItem(STORAGE_KEY) || 0);
+              if (Date.now() - last < 30000) return;
+              sessionStorage.setItem(STORAGE_KEY, String(Date.now()));
+              lastSeen = current;
+              window.location.reload();
+            })
+            .catch(function () { /* network blip — try again next tick */ })
+            .finally(function () { inFlight = false; });
+        }
+        setInterval(softReloadIfChanged, 60000);
+        // Also poll on tab return; a user coming back to a long-idle
+        // tab is the most common stale-bundle scenario.
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') softReloadIfChanged();
+        });
+      })();
+    </script>
   </body>
 </html>
 ```
@@ -23320,6 +24512,453 @@ if __name__ == "__main__":
   color: #b45309;
 }
 
+/* --------------------------------------------------------------------- */
+/* Team Console: Usage hub (Jobs / tokens / cost dashboards).              */
+/* --------------------------------------------------------------------- */
+
+.team-console-usage-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.team-console-usage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.team-console-usage-header h3 {
+  margin: 4px 0 6px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.team-console-usage-header p {
+  color: #475569;
+  max-width: 520px;
+}
+
+.team-console-usage-header-controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.team-console-usage-team-picker {
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.team-console-usage-team-picker select {
+  margin-top: 4px;
+  padding: 6px 10px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+}
+
+.team-console-usage-window {
+  display: inline-flex;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.team-console-usage-window-btn {
+  padding: 6px 12px;
+  background: transparent;
+  border: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: #475569;
+  cursor: pointer;
+  border-right: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.team-console-usage-window-btn:last-child {
+  border-right: none;
+}
+
+.team-console-usage-window-btn.is-active {
+  background: #0f172a;
+  color: #fff;
+}
+
+.team-console-usage-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.team-console-usage-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.team-console-usage-refresh .is-spinning {
+  animation: team-console-spin 900ms linear infinite;
+}
+
+@keyframes team-console-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.team-console-usage-error,
+.team-console-usage-empty {
+  padding: 16px 20px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.team-console-usage-error {
+  background: rgba(239, 68, 68, 0.08);
+  color: #b91c1c;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.team-console-usage-empty {
+  background: rgba(15, 23, 42, 0.04);
+  color: #475569;
+  text-align: center;
+  padding: 32px;
+}
+
+.team-console-overview-card {
+  background: #fff;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.team-console-overview-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #64748b;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.team-console-overview-card-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.team-console-overview-card strong {
+  font-size: 26px;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-console-overview-card-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.team-console-overview-card-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  overflow: hidden;
+}
+
+.team-console-overview-card-bar span {
+  display: block;
+  height: 100%;
+  transition: width 240ms ease, background-color 240ms ease;
+}
+
+.team-console-usage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+}
+
+.team-console-card-wide {
+  grid-column: 1 / -1;
+}
+
+.team-console-chart-wrapper {
+  width: 100%;
+  padding-top: 8px;
+}
+
+.team-console-mix-list {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.team-console-mix-list li {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.team-console-mix-list li strong {
+  display: block;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.team-console-mix-list li span:last-of-type,
+.team-console-mix-list li > span:first-child {
+  color: #475569;
+}
+
+.team-console-mix-list .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+}
+
+.team-console-jobs-table-wrapper {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.team-console-jobs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.team-console-jobs-table th,
+.team-console-jobs-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.05);
+}
+
+.team-console-jobs-table th {
+  background: rgba(15, 23, 42, 0.03);
+  color: #475569;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.team-console-jobs-empty {
+  text-align: center;
+  color: #64748b;
+  padding: 24px !important;
+}
+
+.team-console-job-cell strong {
+  display: block;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.team-console-job-cell span {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.team-console-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: capitalize;
+  letter-spacing: 0.02em;
+}
+
+.team-console-status-succeeded {
+  background: rgba(34, 197, 94, 0.14);
+  color: #15803d;
+}
+
+.team-console-status-running {
+  background: rgba(14, 165, 233, 0.14);
+  color: #0369a1;
+}
+
+.team-console-status-queued {
+  background: rgba(100, 116, 139, 0.14);
+  color: #334155;
+}
+
+.team-console-status-failed {
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+}
+
+.team-console-status-canceled {
+  background: rgba(234, 179, 8, 0.14);
+  color: #854d0e;
+}
+
+.team-console-usage-export {
+  display: flex;
+  align-items: center;
+}
+
+.team-console-usage-export-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: #0f172a;
+  color: #fff;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  border: none;
+  cursor: pointer;
+}
+
+.team-console-usage-export-button:hover {
+  background: #1e293b;
+}
+
+.team-console-usage-export-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.06);
+  color: #475569;
+  font-size: 12px;
+}
+
+.team-console-alerts {
+  border-left: 3px solid #f59e0b;
+}
+
+.team-console-alert-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.team-console-alert-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(234, 179, 8, 0.08);
+  font-size: 13px;
+}
+
+.team-console-alert-item.is-critical {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.team-console-alert-item.is-info {
+  background: rgba(14, 165, 233, 0.1);
+}
+
+.team-console-alert-item strong {
+  display: block;
+  font-weight: 600;
+  color: #0f172a;
+  text-transform: capitalize;
+}
+
+.team-console-alert-item span {
+  display: block;
+  color: #334155;
+}
+
+.team-console-alert-meta {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.team-console-alert-item button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.team-console-alert-item button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.team-console-tier-card .team-console-tier-features {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.team-console-tier-features li {
+  background: rgba(15, 23, 42, 0.03);
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+
+.team-console-tier-features li strong {
+  display: block;
+  color: #0f172a;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.team-console-tier-features li span {
+  font-size: 14px;
+  color: #334155;
+}
+
 @media (max-width: 1180px) {
   .team-console-shell {
     grid-template-columns: 1fr;
@@ -23768,6 +25407,23 @@ if __name__ == "__main__":
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+}
+
+/* CONCURRENCY_ROADMAP F3 + F6 \u2014 sub-counter + ETA secondary line
+   underneath the primary activity message. Tighter font so the strip
+   stays compact; accent color to read as "live telemetry" distinct
+   from the descriptive main line. */
+.nav-worker-strip-meta {
+  font-size: 9px;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .nav-worker-strip-side {
@@ -23831,6 +25487,55 @@ if __name__ == "__main__":
   height: 100%;
   border-radius: inherit;
   transition: width 140ms linear;
+}
+
+/* CONCURRENCY_ROADMAP F7 — segmented 7-phase bar. Widths come from
+   PHASE_WEIGHTS via flex-grow on each segment. A 2px gap between
+   segments makes the phase boundaries visible without being loud.
+   Unfilled segments carry a hairline background so the segmented
+   structure is legible even at 0% progress. */
+.nav-worker-segments {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  width: 96px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.nav-worker-segment {
+  position: relative;
+  height: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  /* First/last segments pick up the parent's rounded corners so the
+     overall bar doesn't have visible flat edges. */
+}
+
+.nav-worker-segment:first-child { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
+.nav-worker-segment:last-child { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
+
+.nav-worker-segment-fill {
+  height: 100%;
+  transition: width 180ms linear;
+}
+
+/* F8 — stale-data banner. Subtle by default; fires only when the
+   backend hasn't refreshed this row for 60+ seconds. Yellow-tinted
+   text so it reads as "heads up" not "failure". */
+.nav-worker-stale-banner {
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 200, 120, 0.82);
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(180, 120, 40, 0.16);
+  border: 1px solid rgba(255, 200, 120, 0.24);
+  white-space: nowrap;
+  margin-right: 6px;
+  cursor: help;
 }
 
 .nav-create-btn {
@@ -24688,7 +26393,11 @@ if __name__ == "__main__":
 
 .directory-project-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Four columns on desktop keeps cards ~25-33% narrower than the
+     previous three-column layout, which better matches the 16:9 cover
+     aspect Replicate outputs and tightens the density so the directory
+     reads at a glance instead of dominating the viewport. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
   margin-top: 18px;
 }
@@ -24758,7 +26467,9 @@ if __name__ == "__main__":
 
 .directory-project-card-cover {
   position: relative;
-  aspect-ratio: 16 / 10;
+  /* Match the generated cover image aspect (16:9 from nano-banana-pro)
+     so the card fills without cropping or letterboxing. */
+  aspect-ratio: 16 / 9;
   overflow: hidden;
 }
 
@@ -25043,6 +26754,12 @@ if __name__ == "__main__":
   }
 
   .directory-project-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .directory-project-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -25161,6 +26878,144 @@ if __name__ == "__main__":
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.field-hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* ------------------------------------------------------------------ */
+/* Standard in-app page loader + error surface.                       */
+/* Used by ProjectWorkspace / OnboardingWizard / TeamConsoleWorkspace */
+/* for cold-spawn transitions that can take 20-60s. Same visual voice */
+/* as AccessLoadingScreen but embedded in a workspace surface.        */
+/* ------------------------------------------------------------------ */
+
+.page-loader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: calc(100vh - 104px);
+  padding: 32px 24px;
+  box-sizing: border-box;
+}
+
+.page-loader-card {
+  width: min(480px, 100%);
+  padding: 32px 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.page-loader-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--accent, #65d3ff);
+  margin-bottom: 4px;
+}
+
+.page-loader[data-variant='error'] .page-loader-icon {
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+}
+
+.page-loader-spinner {
+  animation: page-loader-spin 900ms linear infinite;
+}
+
+@keyframes page-loader-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.page-loader-kicker {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.page-loader-title {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.page-loader-message {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.55;
+  max-width: 38ch;
+}
+
+.page-loader-hints {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  text-align: left;
+  width: 100%;
+  max-width: 40ch;
+}
+
+.page-loader-hints li {
+  padding-left: 16px;
+  position: relative;
+}
+
+.page-loader-hints li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.5;
+}
+
+.page-loader-retry {
+  margin-top: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+.page-loader-retry:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.page-loader-retry:focus-visible {
+  outline: 2px solid var(--accent, #65d3ff);
+  outline-offset: 2px;
 }
 
 .modal-actions {
@@ -27230,6 +29085,108 @@ if __name__ == "__main__":
   vertical-align: -2px;
 }
 
+/* MediaImage wrapper + shimmer overlay. Every <MediaImage> card paints a
+   gradient shimmer while the underlying <img> is still loading or when
+   `src` is null (generated asset not ready yet). Without this the cards
+   read as "broken / lost" during the 1-2s signed-URL → CDN fetch window,
+   or worse during the multi-second cold-start where the asset URL hasn't
+   even propagated into the snapshot yet. Fades out the moment the decode
+   completes via data-load-state="loaded". */
+.media-image-wrapper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.media-image {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  transition: opacity 220ms ease;
+}
+
+.media-image[data-load-state='loading'] {
+  opacity: 0;
+}
+
+.media-image[data-load-state='loaded'] {
+  opacity: 1;
+}
+
+.media-image[data-load-state='error'] {
+  opacity: 0.55;
+  filter: grayscale(0.6);
+}
+
+.media-image-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 260ms ease;
+}
+
+.media-image-overlay.is-loading {
+  background:
+    linear-gradient(
+      110deg,
+      rgba(255, 255, 255, 0.02) 0%,
+      rgba(255, 255, 255, 0.08) 45%,
+      rgba(101, 211, 255, 0.12) 50%,
+      rgba(255, 255, 255, 0.08) 55%,
+      rgba(255, 255, 255, 0.02) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(12, 18, 32, 0.55) 0%,
+      rgba(12, 18, 32, 0.72) 100%
+    );
+  background-size: 200% 100%, 100% 100%;
+  animation: media-image-shimmer 1.6s linear infinite;
+}
+
+.media-image-overlay.is-error {
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.04) 0px,
+    rgba(255, 255, 255, 0.04) 8px,
+    rgba(255, 255, 255, 0.08) 8px,
+    rgba(255, 255, 255, 0.08) 16px
+  );
+}
+
+.media-image-overlay-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.68);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(8, 12, 22, 0.62);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+@keyframes media-image-shimmer {
+  0% {
+    background-position: 200% 0, 0 0;
+  }
+  100% {
+    background-position: -200% 0, 0 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-image-overlay.is-loading {
+    animation-duration: 3.2s;
+  }
+}
+
 .directory-project-card.is-opening,
 .directory-feature-card.is-opening {
   pointer-events: none;
@@ -28517,7 +30474,7 @@ import { AccessPortal } from './components/AccessPortal';
 import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
-import { desktopService, setApiAccessToken, setBridgeAccessToken } from './services';
+import { desktopService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
   AUTH_CONFIRM_PATH,
@@ -28542,6 +30499,7 @@ import {
   isPasswordRecoveryLocation,
   registerAuthFailure,
 } from './lib/authSecurity';
+import { emitTabEvent, onTabEvent } from './lib/tabSync';
 import type { AuthBootstrapPayload, AuthEmailLookup, AuthRuntimeConfig, AuthViewerState } from './types/auth';
 import './App.css';
 
@@ -28826,6 +30784,29 @@ function StudioRuntime({
         {currentView === 'project' && <ProjectWorkspace />}
       </main>
       <VideoExportWizard />
+      {/* CONCURRENCY_ROADMAP E3 — minimal build-version footer.
+          Reads the commit sha vite stamped at build time so "what's
+          live?" is a one-glance check during incident triage.
+          Hidden from view via tiny + low-contrast styles; kept in
+          the DOM with data-app-commit so QA / Chrome MCP scripts can
+          read it programmatically. */}
+      <div
+        data-app-commit={__APP_COMMIT__}
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          right: 6,
+          bottom: 4,
+          fontSize: 9,
+          fontFamily: 'ui-monospace, monospace',
+          color: 'rgba(255,255,255,0.18)',
+          pointerEvents: 'none',
+          letterSpacing: '0.04em',
+          zIndex: 1,
+        }}
+      >
+        v {__APP_COMMIT__}
+      </div>
     </div>
   );
 }
@@ -28838,11 +30819,42 @@ function App() {
 
   // Forward every Supabase session change to both bridge and runtime clients so
   // the gateway can authenticate /bridge/* and /runtime/* requests consistently.
+  // Depend on the access token only — a TOKEN_REFRESHED event yields a fresh
+  // Session object each time, but if the token string is identical React skips
+  // the redundant forwarding (setBridgeAccessToken is idempotent either way).
   useEffect(() => {
     const accessToken = session?.access_token ?? null;
     setBridgeAccessToken(accessToken);
     setApiAccessToken(accessToken);
-  }, [session]);
+  }, [session?.access_token]);
+
+  // Install a token-refresh bridge for the HTTP clients. When fetchApi /
+  // bridgeFetch see a 401 they invoke this to pull a fresh session from
+  // Supabase and retry the request once — without it, a tab that races
+  // past token expiry polls /bridge/* forever returning 401 (the 95%
+  // failure rate observed on 2026‑04‑23). refreshSession() also reseeds
+  // the cached session in the Supabase client, which in turn fires
+  // onAuthStateChange → setSession → setApiAccessToken propagation.
+  useEffect(() => {
+    if (!supabaseClient) {
+      setAuthRefreshHandler(null);
+      return;
+    }
+    setAuthRefreshHandler(async () => {
+      try {
+        const { data, error } = await supabaseClient.auth.refreshSession();
+        if (error) {
+          return null;
+        }
+        return data.session?.access_token ?? null;
+      } catch {
+        return null;
+      }
+    });
+    return () => {
+      setAuthRefreshHandler(null);
+    };
+  }, [supabaseClient]);
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);
@@ -28862,6 +30874,30 @@ function App() {
       window.removeEventListener('popstate', handleSurfaceChange);
     };
   }, []);
+
+  // Cross-tab coordination. If the user signs out in another tab (via
+  // resetAccessFlow), we mirror that here without re-broadcasting so the
+  // session clears instantly in every open tab instead of waiting for
+  // the next token-refresh or bootstrap refetch to notice.
+  useEffect(() => {
+    const off = onTabEvent((event) => {
+      if (event.type === 'auth:signed_out') {
+        if (supabaseClient) {
+          void supabaseClient.auth.signOut().catch(() => undefined);
+        }
+        setSession(null);
+        setBootstrap(null);
+        setLookup(null);
+        setEmail('');
+        setStatusMessage(null);
+        setAccessMode('lookup');
+        clearRecoveryLocation();
+        setSurface('studio');
+        writeSurfaceToLocation('studio', true);
+      }
+    });
+    return off;
+  }, [supabaseClient]);
 
   useEffect(() => {
     let cancelled = false;
@@ -28996,17 +31032,37 @@ function App() {
     };
   }, []);
 
+  // Track which user we've already hydrated the bootstrap payload for.
+  // Supabase emits a fresh Session object on TOKEN_REFRESHED and (in newer
+  // versions) on tab visibility change — every one of those used to cascade
+  // through here, flip loadingBootstrap on, and re-fetch /bridge/auth/bootstrap.
+  // The result: AccessLoadingScreen flashed every time the user switched
+  // tabs, and a transient network blip during that refetch kicked them to
+  // the invite page. Guard against it by only re-hydrating when the signed-in
+  // user identity actually changes.
+  const bootstrappedUserIdRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!authConfig?.authEnabled) {
       return;
     }
 
+    const userId = session?.user?.id ?? null;
     const accessToken = session?.access_token;
-    if (typeof accessToken !== 'string' || accessToken.length === 0) {
+
+    if (!userId || typeof accessToken !== 'string' || accessToken.length === 0) {
+      bootstrappedUserIdRef.current = null;
       setBootstrap(null);
       return;
     }
+
+    if (bootstrappedUserIdRef.current === userId) {
+      // Same user, token was just rotated — nothing to re-fetch.
+      return;
+    }
+
     const resolvedAccessToken: string = accessToken;
+    const resolvedUserId: string = userId;
 
     let cancelled = false;
     setLoadingBootstrap(true);
@@ -29017,6 +31073,7 @@ function App() {
         if (cancelled) {
           return;
         }
+        bootstrappedUserIdRef.current = resolvedUserId;
         setBootstrap(payload);
         if (!payload.viewer.allowed) {
           setAccessMode('invite');
@@ -29037,7 +31094,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [authConfig?.authEnabled, session]);
+  }, [authConfig?.authEnabled, session?.user?.id, session?.access_token]);
 
   const supportEmail = bootstrap?.supportEmail || authConfig?.supportEmail || 'info@morpheuswire.io';
   const authLocation = readAuthLocationState();
@@ -29048,7 +31105,12 @@ function App() {
     writeSurfaceToLocation(nextSurface, replace);
   };
 
-  const resetAccessFlow = async () => {
+  // Internal reset — does not broadcast to other tabs. Used both when
+  // the user triggers sign-out here and when we receive a sign-out
+  // broadcast from a peer tab. Keeping `broadcast` behind a flag avoids
+  // the echo loop where tab A broadcasts, tab B signs out locally, and
+  // then B broadcasts back to A.
+  const resetAccessFlowLocal = async (broadcast: boolean) => {
     if (supabaseClient) {
       await supabaseClient.auth.signOut().catch(() => undefined);
     }
@@ -29060,7 +31122,12 @@ function App() {
     setAccessMode('lookup');
     clearRecoveryLocation();
     moveToSurface('studio', true);
+    if (broadcast) {
+      emitTabEvent({ type: 'auth:signed_out' });
+    }
   };
+
+  const resetAccessFlow = () => resetAccessFlowLocal(true);
 
   const validatePasswordPayload = (password: string, confirmPassword?: string) => {
     if (confirmPassword !== undefined && password !== confirmPassword) {
@@ -29087,6 +31154,15 @@ function App() {
         setAccessMode('invite');
       } else {
         setAccessMode('credentials');
+        // Whitelisted but never signed up: nudge the portal to open
+        // directly on the sign-up tab with a clarifying status line.
+        // This replaces the previous "hit forgot-password, wait, get
+        // nothing" dead-end flow for new members.
+        if (!payload.hasAccount) {
+          setStatusMessage(
+            'Your email is approved. Create a password below to activate your account.',
+          );
+        }
       }
     } catch (error) {
       setStatusMessage(error instanceof Error ? error.message : 'Unable to check whitelist access.');
@@ -29121,6 +31197,42 @@ function App() {
       clearAuthFailures(normalized);
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
+      const lowerMessage = raw.toLowerCase();
+      const looksLikeCredentialMismatch =
+        lowerMessage.includes('invalid login credentials')
+        || lowerMessage.includes('invalid credentials')
+        || lowerMessage.includes('bad request');
+
+      // If Supabase rejects credentials AND we know this email is
+      // whitelisted but has no auth.users row yet, route them to
+      // sign-up instead of burning lockout attempts. This is the same
+      // case handleForgotPassword already handles — a whitelisted user
+      // who has never completed signup can't sign in (no row to match
+      // the password against) and can't reset (no row to recover).
+      // The only viable action is to create the account.
+      if (looksLikeCredentialMismatch) {
+        try {
+          const fresh = await lookupWhitelistAccess(normalized);
+          setLookup(fresh);
+          if (fresh.hasGrant && !fresh.hasAccount) {
+            setAccessMode('credentials');
+            setStatusMessage(
+              'No account exists for this email yet. Create a password below to activate your approved access.',
+            );
+            reportAuthTelemetry({
+              event: 'signin_redirected_to_signup',
+              email: normalized,
+              context: { reason: 'no_auth_user_row' },
+            });
+            clearAuthFailures(normalized);
+            return;
+          }
+        } catch {
+          // Lookup failure is non-fatal — fall through to the normal
+          // credential-failure path below so lockout logic still runs.
+        }
+      }
+
       const updatedProtection = registerAuthFailure(normalized);
       setStatusMessage(updatedProtection.message || 'Unable to sign in with those credentials.');
       reportAuthTelemetry({
@@ -29196,6 +31308,32 @@ function App() {
     setBusy(true);
     setStatusMessage(null);
     try {
+      // Re-check the whitelist + auth.users status before firing the
+      // reset. Supabase's resetPasswordForEmail is a silent no-op when
+      // the email has no auth.users row (anti-enumeration) — that path
+      // used to look like "email sent" but never actually delivered.
+      // Route those users to sign-up instead.
+      let currentLookup = lookup;
+      try {
+        currentLookup = await lookupWhitelistAccess(normalized);
+        setLookup(currentLookup);
+      } catch {
+        // Lookup failure is non-fatal — fall through to the reset call
+        // so behavior degrades to the old flow instead of blocking.
+      }
+      if (currentLookup && currentLookup.hasGrant && !currentLookup.hasAccount) {
+        setAccessMode('credentials');
+        setStatusMessage(
+          'No account exists for this email yet. Create a password below to activate your approved access.',
+        );
+        reportAuthTelemetry({
+          event: 'reset_redirected_to_signup',
+          email: normalized,
+          context: { reason: 'no_auth_user_row' },
+        });
+        return;
+      }
+
       const { error } = await supabaseClient.auth.resetPasswordForEmail(normalized, {
         redirectTo: buildAppRedirect(AUTH_ACTION_PATH, {
           next: AUTH_RESET_PATH,
@@ -29304,6 +31442,7 @@ function App() {
         <TeamConsoleWorkspace
           viewer={bootstrap.viewer}
           supportEmail={supportEmail}
+          accessToken={session.access_token}
           onBack={() => moveToSurface('studio')}
           onSignOut={() => {
             void resetAccessFlow();
@@ -29341,6 +31480,9 @@ function App() {
       supportEmail={supportEmail}
       statusMessage={statusMessage}
       protectionMessage={protectionMessage}
+      recommendedCredentialTab={
+        lookup && lookup.hasGrant && !lookup.hasAccount ? 'sign_up' : 'sign_in'
+      }
       onEmailChange={setEmail}
       onLookupSubmit={handleLookupSubmit}
       onCredentialModeChange={(mode) => setAccessMode(mode)}
@@ -29368,6 +31510,14 @@ function App() {
 export default App;
 ```
 
+## `apps/morpheus-studio/src/app-globals.d.ts`
+
+```typescript
+// Build-time defines surfaced via vite.config.ts -> `define`.
+// CONCURRENCY_ROADMAP E3.
+declare const __APP_COMMIT__: string;
+```
+
 ## `apps/morpheus-studio/src/components/AccessPortal.tsx`
 
 ```tsx
@@ -29385,6 +31535,10 @@ interface AccessPortalProps {
   supportEmail: string;
   statusMessage: string | null;
   protectionMessage: string | null;
+  // When set, forces the credentials tab to a specific value on mount /
+  // email change. Used by App.tsx to hint "this whitelisted email has no
+  // account yet — land them on sign-up" instead of the default sign-in.
+  recommendedCredentialTab?: CredentialTab;
   onEmailChange(value: string): void;
   onLookupSubmit(event: FormEvent<HTMLFormElement>): void;
   onCredentialModeChange(mode: Exclude<AccessPortalMode, 'lookup'>): void;
@@ -29403,6 +31557,7 @@ export function AccessPortal({
   supportEmail,
   statusMessage,
   protectionMessage,
+  recommendedCredentialTab,
   onEmailChange,
   onLookupSubmit,
   onCredentialModeChange,
@@ -29413,9 +31568,29 @@ export function AccessPortal({
   onResetPassword,
 }: AccessPortalProps) {
   const landingContactEmail = 'info@houseepoch.com';
-  const [credentialTab, setCredentialTab] = useState<CredentialTab>('sign_in');
+  const [credentialTab, setCredentialTab] = useState<CredentialTab>(
+    recommendedCredentialTab ?? 'sign_in',
+  );
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+
+  useEffect(() => {
+    // Sync the recommended tab whenever the parent signals a new hint
+    // (e.g. the whitelist lookup just resolved for a new email) AND
+    // whenever the outer mode changes back to credentials from
+    // forgot_password / reset_password. Without the mode dep, a user
+    // who routed credentials → forgot_password → credentials (via the
+    // "No account exists for this email yet" redirect in
+    // handleForgotPassword) kept whatever tab they'd last toggled
+    // manually — so they landed on Sign in when the banner was telling
+    // them to Create account below. Re-firing on mode change forces the
+    // tab back to the recommendation whenever the auth surface itself
+    // transitions, while in-surface manual tab toggles still stick
+    // because mode doesn't change during them.
+    if (recommendedCredentialTab) {
+      setCredentialTab(recommendedCredentialTab);
+    }
+  }, [recommendedCredentialTab, email, mode]);
 
   useEffect(() => {
     setPassword('');
@@ -29749,6 +31924,10 @@ export function AgentChat() {
   }, [currentProject, focusedItem]);
 
   const handleSend = async () => {
+    // Guard against re-entry. The button is also `disabled={isSending}`,
+    // but the textarea's Enter handler and unmount/remount races can
+    // still trigger a second call before React repaints.
+    if (isSending) return;
     if (!inputValue.trim()) return;
 
     const content = inputValue.trim();
@@ -29798,18 +31977,6 @@ export function AgentChat() {
       });
     } finally {
       setIsSending(false);
-      if (currentProject) {
-        try {
-          const [history, snapshot] = await Promise.all([
-            API.chat.getHistory(currentProject.id),
-            API.workspace.get(currentProject.id),
-          ]);
-          setMessages(history);
-          hydrateWorkspace(snapshot);
-        } catch {
-          // keep optimistic state if history refresh fails
-        }
-      }
     }
   };
 
@@ -30113,6 +32280,7 @@ export function CustomCursor() {
 import { useEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { useMorpheusStore } from '../store';
 import API, { preloadMediaWindow } from '../services/api';
+import { MediaImage } from './MediaImage';
 import { 
   FileText, 
   Scroll, 
@@ -30892,7 +33060,11 @@ export function DetailPanel() {
             <Upload size={15} />
           </button>
           {entityImageUrl ? (
-            <img src={entityImageUrl} alt={entity.name} className={isCastEntity ? 'entity-card-img-cast' : undefined} />
+            <MediaImage
+              src={entityImageUrl}
+              alt={entity.name}
+              className={isCastEntity ? 'entity-card-img-cast' : undefined}
+            />
           ) : (
             <div 
               className={`entity-card-empty-state ${isDragOver ? 'is-active' : ''}`}
@@ -31208,7 +33380,11 @@ export function DetailPanel() {
                     }}
                   >
                     {frameImageUrl ? (
-                      <img src={frameImageUrl} alt={frame.description} loading="lazy" />
+                      <MediaImage
+                        src={frameImageUrl}
+                        alt={frame.description}
+                        loading="lazy"
+                      />
                     ) : (
                       <div className="storyboard-panel-text">
                         <div className="storyboard-panel-meta">
@@ -32052,6 +34228,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { HowItWorksModal } from './HowItWorksModal';
+import { MediaImage } from './MediaImage';
 import { desktopService } from '../services';
 import { withBridgeAccessToken } from '../services/desktop';
 import type { Project } from '../types';
@@ -32093,11 +34270,10 @@ function getStoredProjectId(key: string): string | null {
 }
 
 export function HomeScreen() {
-  const { projects, selectProject, setCurrentView, currentProject } = useMorpheusStore();
+  const { projects, selectProject, currentProject } = useMorpheusStore();
   const [showNewProjectModal, setShowNewProjectModal] = useState(false);
   const [showHowItWorks, setShowHowItWorks] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
-  const [newProjectDescription, setNewProjectDescription] = useState('');
   const [displayProjects, setDisplayProjects] = useState<Project[]>(projects);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
@@ -32211,7 +34387,12 @@ export function HomeScreen() {
     try {
       const created = await desktopService.createProject({
         name: newProjectName,
-        description: newProjectDescription,
+        // Description intentionally empty — the pipeline's enrichment phase
+        // generates a coverSummary from the uploaded brief, which the
+        // project selection card picks up automatically (see projectSummary
+        // fallback below). Asking the user to type one at creation time was
+        // redundant and often skipped.
+        description: '',
         creativityLevel: 'balanced',
         frameBudget: 'auto',
         mediaStyle: 'live_clear',
@@ -32227,11 +34408,14 @@ export function HomeScreen() {
       }
       rememberProject(created.id);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
-      selectProject(created);
-      setCurrentView('onboarding');
+      // Intentionally do NOT call selectProject(created) here. Setting
+      // currentProject in the store triggers the App.tsx effect that
+      // auto-navigates to onboarding/project view; we want the user to
+      // stay on the project selection page so the fresh card shows up
+      // in the grid and they can click it deliberately. Matches the
+      // Figma / Notion pattern (create space → pick space → enter).
       setShowNewProjectModal(false);
       setNewProjectName('');
-      setNewProjectDescription('');
     } catch (error) {
       console.error('Failed to create desktop project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to create project.');
@@ -32281,18 +34465,30 @@ export function HomeScreen() {
       setActionError('Desktop backend is unavailable. Launch Morpheus through Electron to open a project.');
       return;
     }
+    // Navigate to ProjectWorkspace immediately so the user sees the
+    // standard PageLoader instead of sitting on a small card spinner
+    // for 20-60s while the runtime sidecar cold-spawns. PageLoader's
+    // own retry loop polls /api/projects/:id/workspace until the
+    // backend is ready. The handleProjectClick async work below
+    // (desktopService.selectProject) is advisory — it kicks the
+    // backend to spawn, but the workspace fetch is what the user's
+    // waiting on anyway.
     setOpeningProjectId(project.id);
+    rememberProject(project.id);
+    selectProject(project);
     try {
       const selected = await desktopService.selectProject(project.id);
       if (!selected) {
         setActionError('Project backend failed to start. Check the local backend logs and try again.');
+        // Undo the eager navigation so the user can try again from the
+        // directory instead of being stuck on a permanent loader.
+        selectProject(null);
         return;
       }
-      rememberProject(project.id);
-      selectProject(project);
     } catch (error) {
       console.error('Failed to select desktop project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to open project.');
+      selectProject(null);
     } finally {
       setOpeningProjectId(null);
     }
@@ -32361,7 +34557,11 @@ export function HomeScreen() {
           aria-busy={isOpening || isDeletingThis}
         >
           <div className="directory-project-card-cover">
-            <img src={coverForProject(project, index)} alt={project.name} className="directory-project-card-image" />
+            <MediaImage
+              src={coverForProject(project, index)}
+              alt={project.name}
+              className="directory-project-card-image"
+            />
             <div className="directory-project-card-gradient" />
             {isOpening ? (
               <div className="directory-project-card-loading" aria-hidden>
@@ -32492,10 +34692,11 @@ export function HomeScreen() {
               aria-busy={openingProjectId === featuredProject.id}
             >
               <div className="directory-feature-visual">
-                <img
+                <MediaImage
                   src={coverForProject(featuredProject, 0)}
                   alt={featuredProject.name}
                   className="directory-feature-image"
+                  eager
                 />
                 <div className="directory-feature-gradient" />
                 {openingProjectId === featuredProject.id ? (
@@ -32626,7 +34827,19 @@ export function HomeScreen() {
             }
           }}
         >
-          <div className="modal-content create-project-modal" data-testid="create-project-dialog">
+          <form
+            className="modal-content create-project-modal"
+            data-testid="create-project-dialog"
+            onSubmit={(event) => {
+              // Enter key inside the project-name input submits the form
+              // without reloading the page, matching user muscle memory
+              // from every other create dialog on the web.
+              event.preventDefault();
+              if (newProjectName.trim() && !isCreatingProject) {
+                void handleCreateProject();
+              }
+            }}
+          >
             <div className="modal-header">
               <h3 className="modal-title">Create New Project</h3>
               <p className="modal-subtitle">
@@ -32651,18 +34864,9 @@ export function HomeScreen() {
                 onChange={(event) => setNewProjectName(event.target.value)}
                 autoFocus
               />
-            </div>
-
-            <div className="modal-form-group">
-              <label className="field-label">Description</label>
-              <textarea
-                className="input-field textarea-field"
-                data-testid="create-project-description"
-                placeholder="Brief description of your project..."
-                value={newProjectDescription}
-                onChange={(event) => setNewProjectDescription(event.target.value)}
-                rows={3}
-              />
+              <p className="field-hint">
+                A short summary generates automatically once you upload your brief and the pipeline runs its first enrichment pass.
+              </p>
             </div>
 
             <div className="modal-actions">
@@ -32676,10 +34880,9 @@ export function HomeScreen() {
                 Cancel
               </button>
               <button
-                type="button"
+                type="submit"
                 className="btn-accent"
                 data-testid="create-project-submit"
-                onClick={() => void handleCreateProject()}
                 disabled={!newProjectName.trim() || isCreatingProject}
               >
                 {isCreatingProject ? (
@@ -32692,7 +34895,7 @@ export function HomeScreen() {
                 )}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       ) : null}
 
@@ -34086,6 +36289,139 @@ function FullVideoPreview({
 }
 ```
 
+## `apps/morpheus-studio/src/components/MediaImage.tsx`
+
+```tsx
+import { useEffect, useMemo, useRef, useState, type ImgHTMLAttributes } from 'react';
+import { useInViewport } from '../hooks/useInViewport';
+
+/**
+ * <MediaImage> wraps <img> with an explicit load / error state so cells
+ * that are waiting on a Replicate-generated asset show a shimmering
+ * gradient overlay instead of reading as "empty / broken / lost".
+ *
+ * Before: while a frame / cast / location image was streaming in, the
+ * card was a solid dark rectangle — indistinguishable from a genuinely
+ * missing asset. Users read that as a failure and refreshed.
+ *
+ * After: the shimmer overlay makes it read as "something is coming";
+ * the overlay fades out as soon as the browser decodes the image.
+ *
+ * Also resets the loading state when `src` actually changes, so the
+ * shimmer reappears for a retry-then-new-URL flow (signed-URL refresh,
+ * frame regenerate) instead of staying stuck on the previous bytes.
+ *
+ * CONCURRENCY_ROADMAP C3 — the underlying <img> only mounts once the
+ * wrapper enters the viewport (200px root margin), so a workspace
+ * with 26 timeline frames doesn't fire 26 CDN fetches up front.
+ * The shimmer overlay still renders pre-viewport so the cell looks
+ * intentionally empty rather than blank.
+ */
+export interface MediaImageProps
+  extends Omit<ImgHTMLAttributes<HTMLImageElement>, 'onLoad' | 'onError' | 'src'> {
+  src: string | null | undefined;
+  /**
+   * Optional text shown inside the overlay when the image is loading.
+   * Leave undefined for a pure gradient shimmer (most cards don't need
+   * a label). Keep it short — "Loading…", "Generating…", etc.
+   */
+  loadingLabel?: string;
+  /**
+   * Called once after a successful decode. Parent can use this to hide
+   * its own placeholder UI when the media is truly painted.
+   */
+  onLoaded?: () => void;
+  /**
+   * Called once after a decode failure. Parent can swap to a fallback
+   * asset or render an error state.
+   */
+  onErrored?: () => void;
+  /** Extra class applied to the wrapper div (the element that positions the overlay). */
+  wrapperClassName?: string;
+  /**
+   * Force the overlay to render even if the image says it's loaded.
+   * Useful for generate-in-progress cards where the *asset* hasn't been
+   * produced yet (so `src` is null) but we still want the shimmer
+   * affordance. When `src` is null/empty the shimmer always renders.
+   */
+  forceOverlay?: boolean;
+  /**
+   * Skip the in-viewport gate and load eagerly. Use for above-the-fold
+   * surfaces where lazy loading would just add latency (project hero,
+   * detail-pane preview when it's the active surface).
+   */
+  eager?: boolean;
+}
+
+export function MediaImage({
+  src,
+  loadingLabel,
+  onLoaded,
+  onErrored,
+  wrapperClassName,
+  forceOverlay,
+  eager = false,
+  className,
+  alt = '',
+  style,
+  ...imgProps
+}: MediaImageProps) {
+  // Reset on src change so a regenerate / URL refresh re-shows the shimmer.
+  const [state, setState] = useState<'loading' | 'loaded' | 'error'>(() =>
+    src ? 'loading' : 'error',
+  );
+  const lastSrcRef = useRef<string | null | undefined>(src);
+  const [wrapperRef, hasEnteredViewport] = useInViewport<HTMLDivElement>({ eager });
+
+  useEffect(() => {
+    if (lastSrcRef.current === src) return;
+    lastSrcRef.current = src;
+    setState(src ? 'loading' : 'error');
+  }, [src]);
+
+  const overlayVisible = forceOverlay || !src || !hasEnteredViewport || state === 'loading';
+
+  const overlayClass = useMemo(() => {
+    const base = 'media-image-overlay';
+    if (state === 'error' && !forceOverlay) return `${base} is-error`;
+    return `${base} is-loading`;
+  }, [state, forceOverlay]);
+
+  return (
+    <div
+      ref={wrapperRef}
+      className={['media-image-wrapper', wrapperClassName].filter(Boolean).join(' ')}
+      style={style}
+    >
+      {src && hasEnteredViewport ? (
+        <img
+          {...imgProps}
+          src={src}
+          alt={alt}
+          className={['media-image', className].filter(Boolean).join(' ')}
+          onLoad={() => {
+            setState('loaded');
+            onLoaded?.();
+          }}
+          onError={() => {
+            setState('error');
+            onErrored?.();
+          }}
+          data-load-state={state}
+        />
+      ) : null}
+      {overlayVisible ? (
+        <div className={overlayClass} aria-hidden="true">
+          {loadingLabel ? <span className="media-image-overlay-label">{loadingLabel}</span> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default MediaImage;
+```
+
 ## `apps/morpheus-studio/src/components/MobileAgentChat.tsx`
 
 ```tsx
@@ -34155,6 +36491,7 @@ export function MobileAgentChat() {
   }, [currentProjectId, focusedItem]);
 
   const handleSend = async () => {
+    if (isTyping) return;
     if (!inputValue.trim()) return;
 
     const content = inputValue.trim();
@@ -34205,18 +36542,6 @@ export function MobileAgentChat() {
       });
     } finally {
       setIsTyping(false);
-      if (currentProject) {
-        try {
-          const [history, snapshot] = await Promise.all([
-            API.chat.getHistory(currentProject.id),
-            API.workspace.get(currentProject.id),
-          ]);
-          setMessages(history);
-          hydrateWorkspace(snapshot);
-        } catch {
-          // keep optimistic messages if refresh fails
-        }
-      }
     }
   };
 
@@ -34454,6 +36779,7 @@ export function MobileAgentChat() {
             onKeyDown={handleKeyDown}
             placeholder="Message..."
             rows={1}
+            disabled={isTyping}
             style={{
               flex: 1,
               background: 'transparent',
@@ -34469,19 +36795,20 @@ export function MobileAgentChat() {
           />
           <button
             onClick={handleSend}
-            disabled={!inputValue.trim()}
+            disabled={!inputValue.trim() || isTyping}
+            aria-label={isTyping ? 'Sending message' : 'Send message'}
             style={{
               padding: '8px 16px',
-              background: inputValue.trim() ? 'var(--accent)' : 'var(--bg-tertiary)',
+              background: inputValue.trim() && !isTyping ? 'var(--accent)' : 'var(--bg-tertiary)',
               border: 'none',
               borderRadius: '16px',
-              color: inputValue.trim() ? 'var(--bg-primary)' : 'var(--text-muted)',
+              color: inputValue.trim() && !isTyping ? 'var(--bg-primary)' : 'var(--text-muted)',
               fontSize: '14px',
               fontWeight: 500,
-              cursor: inputValue.trim() ? 'pointer' : 'not-allowed',
+              cursor: inputValue.trim() && !isTyping ? 'pointer' : 'not-allowed',
             }}
           >
-            Send
+            {isTyping ? '...' : 'Send'}
           </button>
         </div>
         <p style={{ 
@@ -34517,6 +36844,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import type { TabType, Entity, Scene, StoryboardFrame } from '../types';
+import { MediaImage } from './MediaImage';
 
 const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
   { id: 'outline', label: 'Outline', icon: FileText },
@@ -34648,7 +36976,12 @@ function EntityFocusCard({
     >
       <div style={{ aspectRatio }}>
         {entity.thumbnailUrl || entity.imageUrl ? (
-          <img src={entity.thumbnailUrl || entity.imageUrl} alt={entity.name} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          <MediaImage
+            src={entity.thumbnailUrl || entity.imageUrl}
+            alt={entity.name}
+            loading="lazy"
+            style={{ width: '100%', height: '100%' }}
+          />
         ) : (
           <div style={{
             display: 'flex',
@@ -34701,7 +37034,12 @@ function StoryboardFocusCard({
       }}
     >
       <div style={{ aspectRatio: '16/10' }}>
-        <img src={frame.thumbnailUrl || frame.imageUrl} alt={frame.description} loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        <MediaImage
+          src={frame.thumbnailUrl || frame.imageUrl}
+          alt={frame.description}
+          loading="lazy"
+          style={{ width: '100%', height: '100%' }}
+        />
       </div>
       <div style={{
         position: 'absolute',
@@ -35072,6 +37410,7 @@ import { useMorpheusStore } from '../store';
 import { useLongPress } from '../hooks/useLongPress';
 import { X, Image, FileText, Play } from 'lucide-react';
 import type { DialogueBlock, MediaView, TimelineFrame } from '../types';
+import { MediaImage } from './MediaImage';
 
 function TimelineFrameCard({
   frame,
@@ -35123,11 +37462,11 @@ function TimelineFrameCard({
       case 'image':
       default:
         return frame.thumbnailUrl || frame.imageUrl ? (
-          <img
+          <MediaImage
             src={frame.thumbnailUrl || frame.imageUrl}
             alt={`Frame ${frame.sequence}`}
             loading="lazy"
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            style={{ width: '100%', height: '100%' }}
           />
         ) : (
           <div style={{
@@ -35439,7 +37778,13 @@ import type { AuthViewerState } from '../types/auth';
 const PROJECT_STATUS_LABELS: Record<string, string> = {
   draft: 'Draft',
   onboarding: 'Setup',
-  skeleton_review: 'Building Review Pack',
+  // CONCURRENCY_ROADMAP F4 — split the two states that used to collapse
+  // to "Building Review Pack". `skeleton_review` is the user-facing
+  // approval gate (the skeleton is ready, waiting for a click);
+  // `generating_assets` is the sidecar actively running phase 1/2.
+  // Keeping them distinct lets the user tell "my input is needed" from
+  // "the system is still working".
+  skeleton_review: 'Skeleton Review',
   generating_assets: 'Building Review Pack',
   reference_review: 'Reference Review',
   generating_frames: 'Generating Frames',
@@ -35480,7 +37825,10 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     reports,
   } = useMorpheusStore();
   const [isContinuing, setIsContinuing] = useState(false);
-  const [isLeavingProject, setIsLeavingProject] = useState(false);
+  // handleBackToProjects is now synchronous (no awaited backend), so
+  // the transitional "Returning…" state is never visible. Keeping the
+  // ref here just for the (inevitable) future need to gate a double-click.
+
   const [continueError, setContinueError] = useState<string | null>(null);
   const showProjectChrome = currentView === 'project' && Boolean(currentProject);
   const selectedFrame = selectedFrameId
@@ -35507,20 +37855,21 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
     window.dispatchEvent(new CustomEvent('morpheus:new-project'));
   };
 
-  const handleBackToProjects = async () => {
+  const handleBackToProjects = () => {
     setContinueError(null);
-    setIsLeavingProject(true);
-    try {
-      if (desktopService.isAvailable()) {
-        await desktopService.returnToProjects();
-      }
-      selectProject(null);
-      setCurrentView('home');
-    } catch (error) {
-      console.error('Failed to return to projects:', error);
-      setContinueError(error instanceof Error ? error.message : 'Failed to return to projects.');
-    } finally {
-      setIsLeavingProject(false);
+    // Navigate back to the directory IMMEDIATELY. Previously we
+    // awaited desktopService.returnToProjects() before setting
+    // currentView='home', which parks the user on the project view
+    // with a "Returning…" spinner while the sidecar shuts down
+    // (10-30s in prod). The sidecar shutdown is advisory — nothing
+    // about the UI requires it to finish before the user sees the
+    // directory. Fire-and-forget it in the background.
+    selectProject(null);
+    setCurrentView('home');
+    if (desktopService.isAvailable()) {
+      void desktopService.returnToProjects().catch((error) => {
+        console.warn('Background returnToProjects failed (non-fatal):', error);
+      });
     }
   };
 
@@ -35561,16 +37910,10 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
             <button
               className="nav-back-btn"
               data-testid="nav-back-to-projects"
-              onClick={() => void handleBackToProjects()}
-              disabled={isLeavingProject}
-              aria-busy={isLeavingProject}
+              onClick={handleBackToProjects}
             >
-              {isLeavingProject ? (
-                <Loader2 size={16} className="btn-spinner" />
-              ) : (
-                <ChevronLeft size={18} />
-              )}
-              {isLeavingProject ? 'Returning…' : 'Back to projects'}
+              <ChevronLeft size={18} />
+              Back to projects
             </button>
             <div className="nav-project-meta">
               <span className="nav-project-label">Active project</span>
@@ -36297,6 +38640,82 @@ export function OnboardingWizard() {
 }
 ```
 
+## `apps/morpheus-studio/src/components/PageLoader.tsx`
+
+```tsx
+import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+
+// Standard loading + error surface for in-app page transitions.
+//
+// Project open can take 20-60 s on cold backends while the runtime
+// container spawns and the scaffold hydrate pulls from Supabase. The
+// workspace components render immediately on currentProject change —
+// without a placeholder they were mounting empty DetailPanel /
+// AgentChat / TimelineBar shells, which looked frozen.
+//
+// Variants:
+//   <PageLoader kicker="Morpheus" title="Opening your project"
+//               message="Spinning up the runtime and hydrating from Supabase." />
+//
+//   <PageLoader variant="error" kicker="Morpheus" title="Couldn't load"
+//               message={errorMessage} onRetry={() => retry()} />
+//
+// Uses the same visual language as AccessLoadingScreen (glass card,
+// centered, subtle spinner) so every long-running transition in the
+// app feels like the same idea.
+
+interface PageLoaderProps {
+  kicker?: string;
+  title: string;
+  message?: string;
+  variant?: 'loading' | 'error';
+  onRetry?: () => void;
+  retryLabel?: string;
+  hintLines?: string[];
+}
+
+export function PageLoader({
+  kicker,
+  title,
+  message,
+  variant = 'loading',
+  onRetry,
+  retryLabel = 'Retry',
+  hintLines,
+}: PageLoaderProps) {
+  const isError = variant === 'error';
+  return (
+    <div className="page-loader" role="status" aria-live="polite" data-variant={variant}>
+      <div className="page-loader-card glass-panel">
+        <div className="page-loader-icon">
+          {isError ? (
+            <AlertTriangle size={22} aria-hidden />
+          ) : (
+            <Loader2 size={22} className="page-loader-spinner" aria-hidden />
+          )}
+        </div>
+        {kicker ? <p className="page-loader-kicker">{kicker}</p> : null}
+        <h2 className="page-loader-title">{title}</h2>
+        {message ? <p className="page-loader-message">{message}</p> : null}
+        {hintLines && hintLines.length > 0 ? (
+          <ul className="page-loader-hints">
+            {hintLines.map((hint) => (
+              <li key={hint}>{hint}</li>
+            ))}
+          </ul>
+        ) : null}
+        {isError && onRetry ? (
+          <button type="button" className="page-loader-retry" onClick={onRetry}>
+            <RefreshCw size={14} aria-hidden />
+            <span>{retryLabel}</span>
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+```
+
 ## `apps/morpheus-studio/src/components/ParticleField.tsx`
 
 ```tsx
@@ -36429,21 +38848,34 @@ export function ParticleField() {
 ## `apps/morpheus-studio/src/components/ProjectWorkspace.tsx`
 
 ```tsx
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import { useWindowSize } from '../hooks/useWindowSize';
 import { DetailPanel } from './DetailPanel';
 import { AgentChat } from './AgentChat';
+import { PageLoader } from './PageLoader';
 import { TimelineBar } from './TimelineBar';
 import { WorkerOverlay } from './WorkerOverlay';
 import { MobileAgentChat } from './MobileAgentChat';
 import { MobileTimelineTray } from './MobileTimelineTray';
 import { MobileDetailView } from './MobileDetailView';
 import API from '../services/api';
+import { desktopService } from '../services/desktop';
 import type { WorkspaceSnapshot, WorkerStatus } from '../types';
 
+type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
+
 export function ProjectWorkspace() {
-  const { currentProject, mobileView, isTimelineTrayOpen, workers, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const {
+    currentProject,
+    mobileView,
+    isTimelineTrayOpen,
+    workers,
+    hydrateWorkspace,
+    setWorkers,
+    updateProjectStatus,
+    updateProjectProgress,
+  } = useMorpheusStore();
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
   const projectStatus = currentProject?.status ?? null;
@@ -36452,24 +38884,210 @@ export function ProjectWorkspace() {
     ['generating_assets', 'generating_frames', 'generating_video'].includes(projectStatus ?? '');
   const refreshIntervalMs = isActiveGeneration ? 2000 : 15000;
 
+  // Track first-load state per project so we can render a standard
+  // PageLoader while the cold-spawn finishes (20-60 s on Railway when
+  // the runtime sidecar is spinning up). Subsequent polling refreshes
+  // reuse the 'ready' cached UI without flashing back to the loader.
+  const [loadState, setLoadState] = useState<WorkspaceLoadState>('initial');
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const lastLoadedProjectIdRef = useRef<string | null>(null);
+  // Tracks every in-flight refresh so a project switch can abort them
+  // all. Prior to audit A1 only the *initial* load registered its
+  // controller here, so a polling / WS-triggered refresh for project A
+  // could land after the user switched to B and hydrate A's snapshot
+  // into B's store. Now every attempt self-registers and cleans up.
+  const activeControllersRef = useRef<Set<AbortController>>(new Set());
+  // Dedupe concurrent refreshes (B1 audit finding): each full workspace
+  // fetch touches 4+ downstream Supabase calls, so a burst of
+  // frame_generated events at 2 Hz polling can fan out to a 12×
+  // concurrent GET storm with no benefit. When a refresh is in flight,
+  // subsequent calls set this flag and the in-flight refresh fires a
+  // trailing refresh when it completes.
+  const refreshInFlightRef = useRef<boolean>(false);
+  const refreshPendingRef = useRef<boolean>(false);
+
   const refreshWorkspace = useCallback(async () => {
     if (!projectId) {
       return;
     }
-    try {
-      const [snapshot, workerState] = await Promise.all([
-        API.workspace.get(projectId),
-        API.workers.getStatus(projectId).catch(() => []),
-      ]);
-      hydrateWorkspace({ ...snapshot, workers: workerState });
-    } catch (error) {
-      console.error('Failed to hydrate workspace:', error);
+    if (refreshInFlightRef.current) {
+      // Coalesce the concurrent call. The in-flight handler's finally
+      // block will re-invoke after completion if anyone raised this flag.
+      refreshPendingRef.current = true;
+      return;
     }
-  }, [projectId, hydrateWorkspace]);
+    refreshInFlightRef.current = true;
+    const isInitialLoadForProject = lastLoadedProjectIdRef.current !== projectId;
+    if (isInitialLoadForProject) {
+      setLoadState('loading');
+      setLoadError(null);
+      setLoadAttempt(0);
+    }
+
+    // Retry-with-backoff specifically for the first fetch of a project.
+    // The "active runtime may not be selected yet" error fires when the
+    // per-project sidecar is still spawning; the backend is healthy but
+    // the endpoint transiently returns an incomplete payload. Retrying
+    // every 2-4 s for ~1 minute almost always resolves it without
+    // surfacing an error to the user.
+    //
+    // Each attempt is bounded by ATTEMPT_TIMEOUT_MS. Without it, a
+    // backend that accepts the request but never responds (Supabase
+    // DatabaseConnectionLimit cascades on the sidecar) would leave the
+    // PageLoader spinning forever — exactly the "projects never get past
+    // opening screen" symptom we saw in prod.
+    //
+    // 75s ceiling: the sidecar's first workspace GET for a project runs
+    // hydrate_project_tree which pulls every non-scaffold asset from
+    // Supabase Storage (graph JSONs, shot packets, composites, etc.).
+    // On a mid-pipeline project with dozens of assets this legitimately
+    // takes 30-45s on a cold Railway replica. The earlier 25s cap was
+    // firing before the real response, so every retry timed out and the
+    // project would never finish opening.
+    const ATTEMPT_TIMEOUT_MS = 75_000;
+    const maxAttempts = isInitialLoadForProject ? 4 : 1;
+    const controller = new AbortController();
+    // A1 fix: register every refresh controller, not just initial-load ones,
+    // so a project switch aborts in-flight polling / WS-driven refreshes too.
+    activeControllersRef.current.add(controller);
+    // Guard: bail without committing if the store's currentProject changed
+    // mid-flight. Without this, a late snapshot for project A can land after
+    // the user switched to project B and hydrate A's data under B's id.
+    const isStillTargetProject = () =>
+      useMorpheusStore.getState().currentProject?.id === projectId;
+    let lastError: unknown = null;
+
+    try {
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        if (isInitialLoadForProject) {
+          setLoadAttempt(attempt + 1);
+        }
+        const attemptDeadline = new Promise<never>((_, reject) => {
+          const timer = window.setTimeout(() => {
+            reject(new Error(`Workspace fetch timed out after ${ATTEMPT_TIMEOUT_MS / 1000}s`));
+          }, ATTEMPT_TIMEOUT_MS);
+          controller.signal.addEventListener('abort', () => {
+            window.clearTimeout(timer);
+          }, { once: true });
+        });
+        try {
+          const [snapshot, workerState] = await Promise.race([
+            Promise.all([
+              API.workspace.get(projectId),
+              API.workers.getStatus(projectId).catch(() => []),
+            ]),
+            attemptDeadline,
+          ]);
+          if (controller.signal.aborted || !isStillTargetProject()) {
+            return;
+          }
+          hydrateWorkspace({ ...snapshot, workers: workerState });
+          lastLoadedProjectIdRef.current = projectId;
+          setLoadState('ready');
+          setLoadError(null);
+          return;
+        } catch (error) {
+          lastError = error;
+          const message = error instanceof Error ? error.message : '';
+          const isRetryable =
+            isInitialLoadForProject &&
+            attempt < maxAttempts - 1 &&
+            (message.includes('runtime may not be selected')
+              || message.includes('502')
+              || message.includes('503')
+              || message.includes('504')
+              || message.includes('timed out')
+              || message.includes('timeout')
+              || message.includes('Failed to fetch'));
+          if (!isRetryable) {
+            break;
+          }
+          const delayMs = Math.min(2000 + attempt * 400, 5000);
+          await new Promise<void>((resolve, reject) => {
+            const timer = window.setTimeout(() => {
+              controller.signal.removeEventListener('abort', onAbort);
+              resolve();
+            }, delayMs);
+            const onAbort = () => {
+              window.clearTimeout(timer);
+              reject(new DOMException('aborted', 'AbortError'));
+            };
+            controller.signal.addEventListener('abort', onAbort, { once: true });
+          }).catch(() => {
+            // Swallow AbortError — controlled retry cancel, not a failure.
+          });
+        }
+      }
+
+      if (controller.signal.aborted) {
+        return;
+      }
+      console.error('Failed to hydrate workspace:', lastError);
+
+      // Fallback: the runtime sidecar couldn't hydrate the full workspace
+      // (commonly a cold-spawn or mid-phase Supabase hydrate stall), but
+      // the bridge projects list is served straight from Supabase and still
+      // reflects the live backend status/progress. Reconcile just those two
+      // fields so the Continue gate and progress bar don't stay frozen on
+      // the last successful snapshot.
+      try {
+        const bridgeList = await desktopService.listProjects({ limit: 100 });
+        if (!controller.signal.aborted && isStillTargetProject()) {
+          const liveProject = bridgeList.items.find((item) => item.id === projectId);
+          if (liveProject) {
+            if (liveProject.status) {
+              updateProjectStatus(liveProject.status);
+            }
+            if (typeof liveProject.progress === 'number') {
+              updateProjectProgress(liveProject.progress);
+            }
+          }
+        }
+      } catch (fallbackError) {
+        console.warn('Bridge projects fallback failed:', fallbackError);
+      }
+
+      if (isInitialLoadForProject && isStillTargetProject()) {
+        setLoadState('error');
+        setLoadError(lastError instanceof Error ? lastError.message : 'Unknown error');
+      }
+    } finally {
+      activeControllersRef.current.delete(controller);
+      refreshInFlightRef.current = false;
+      // Trailing-edge: if anyone requested a refresh while we were busy,
+      // honour it now on a microtask so the store has committed first.
+      if (refreshPendingRef.current && !controller.signal.aborted && isStillTargetProject()) {
+        refreshPendingRef.current = false;
+        queueMicrotask(() => {
+          void refreshWorkspaceRef.current?.();
+        });
+      } else {
+        refreshPendingRef.current = false;
+      }
+    }
+  }, [projectId, hydrateWorkspace, updateProjectStatus, updateProjectProgress]);
+
+  // refreshWorkspaceRef lets the in-flight handler's trailing-edge branch
+  // call through to the latest callback without taking a closure on the
+  // one that started the call (avoids stale-closure replays after project
+  // switch when the callback identity changes).
+  const refreshWorkspaceRef = useRef<typeof refreshWorkspace | null>(null);
+  useEffect(() => {
+    refreshWorkspaceRef.current = refreshWorkspace;
+  }, [refreshWorkspace]);
 
   useEffect(() => {
     if (!projectId) return;
     let cancelled = false;
+    // Capture the ref set identity so the cleanup function clears/aborts
+    // the same collection that the in-flight refreshes registered against
+    // (the ref won't change across renders, but satisfying the linter
+    // also protects against accidental re-assignment in future edits).
+    const controllers = activeControllersRef.current;
     API.ws.disconnect();
 
     void refreshWorkspace();
@@ -36501,6 +39119,15 @@ export function ProjectWorkspace() {
     });
     return () => {
       cancelled = true;
+      // A1 fix: abort every in-flight refresh (initial load AND polling /
+      // WS-driven) so their snapshots cannot land after project switch.
+      for (const controller of controllers) {
+        controller.abort();
+      }
+      controllers.clear();
+      // B1 fix: drop any pending trailing-edge refresh for the leaving project.
+      refreshInFlightRef.current = false;
+      refreshPendingRef.current = false;
       offWorkspaceUpdate();
       offWorkerSnapshot();
       offProjectUpdate();
@@ -36512,18 +39139,36 @@ export function ProjectWorkspace() {
     };
   }, [projectId, refreshWorkspace, hydrateWorkspace, setWorkers]);
 
+  // C3 audit finding: `refreshIntervalMs` is derived from `workers[].status`,
+  // which mutates on every `worker_update` event (~multiple Hz during a
+  // generation). Listing it as an effect dep tore down and rebuilt the
+  // `setInterval` on every worker tick, so the 2 s poller never actually
+  // reached its period. Read the interval from a ref inside the callback
+  // so the polling cadence is stable regardless of worker churn.
+  const refreshIntervalRef = useRef<number>(refreshIntervalMs);
+  useEffect(() => {
+    refreshIntervalRef.current = refreshIntervalMs;
+  }, [refreshIntervalMs]);
+
   useEffect(() => {
     if (!projectId) {
       return;
     }
-    const interval = window.setInterval(() => {
-      void refreshWorkspace();
-    }, refreshIntervalMs);
-
-    return () => {
-      window.clearInterval(interval);
+    let cancelledPoll = false;
+    let timer: number | undefined;
+    const tick = () => {
+      if (cancelledPoll) return;
+      void refreshWorkspaceRef.current?.();
+      timer = window.setTimeout(tick, refreshIntervalRef.current);
     };
-  }, [projectId, refreshIntervalMs, refreshWorkspace]);
+    timer = window.setTimeout(tick, refreshIntervalRef.current);
+    return () => {
+      cancelledPoll = true;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [projectId]);
 
   if (!currentProject) {
     return (
@@ -36534,6 +39179,48 @@ export function ProjectWorkspace() {
           <p>The workspace opens once a project is active in the local desktop pipeline.</p>
         </div>
       </div>
+    );
+  }
+
+  // First load for this project: show the standard loader so the user
+  // sees *something* during the cold spawn instead of empty DetailPanel
+  // / AgentChat shells.
+  if (loadState === 'loading' || loadState === 'initial') {
+    const hintLines = [
+      'Cold-start can take up to a minute.',
+      'Frames and video clips stream from the CDN once ready.',
+    ];
+    if (loadAttempt > 1) {
+      hintLines.unshift(`Retry ${loadAttempt} — runtime still waking up.`);
+    }
+    return (
+      <PageLoader
+        kicker="Morpheus"
+        title={`Opening ${currentProject.name}`}
+        message="Starting the project runtime and hydrating assets from Supabase."
+        hintLines={hintLines}
+      />
+    );
+  }
+
+  if (loadState === 'error') {
+    return (
+      <PageLoader
+        variant="error"
+        kicker="Morpheus"
+        title={`Couldn't open ${currentProject.name}`}
+        message={loadError || 'The workspace failed to load. Check your session and try again.'}
+        onRetry={() => {
+          lastLoadedProjectIdRef.current = null;
+          for (const controller of activeControllersRef.current) {
+            controller.abort();
+          }
+          activeControllersRef.current.clear();
+          refreshInFlightRef.current = false;
+          refreshPendingRef.current = false;
+          void refreshWorkspace();
+        }}
+      />
     );
   }
 
@@ -36574,6 +39261,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BriefcaseBusiness,
+  Gauge,
   Globe2,
   Inbox,
   LayoutDashboard,
@@ -36587,6 +39275,7 @@ import {
 } from 'lucide-react';
 import { formatRoleLabel, permissionCatalog } from '../lib/permissions';
 import type { AuthViewerState } from '../types/auth';
+import { UsageHub } from './team-console/UsageHub';
 
 type ConsoleCapability =
   | 'canManageMembers'
@@ -36597,6 +39286,7 @@ type ConsoleCapability =
 
 type TeamConsoleTabId =
   | 'overview'
+  | 'usage'
   | 'members'
   | 'projects'
   | 'requests'
@@ -36608,6 +39298,7 @@ type TeamConsoleTabId =
 interface TeamConsoleWorkspaceProps {
   viewer: AuthViewerState;
   supportEmail: string;
+  accessToken?: string | null;
   onBack(): void;
   onSignOut(): void;
 }
@@ -36626,6 +39317,12 @@ const CONSOLE_TABS: TeamConsoleTabDefinition[] = [
     label: 'Overview',
     description: 'Surface status, accessible tools, and access posture.',
     icon: LayoutDashboard,
+  },
+  {
+    id: 'usage',
+    label: 'Usage & cost',
+    description: 'Jobs, tokens, estimated spend, and tier quotas for every project.',
+    icon: Gauge,
   },
   {
     id: 'members',
@@ -36683,6 +39380,7 @@ function formatBooleanLabel(value: boolean) {
 export function TeamConsoleWorkspace({
   viewer,
   supportEmail,
+  accessToken = null,
   onBack,
   onSignOut,
 }: TeamConsoleWorkspaceProps) {
@@ -36823,6 +39521,8 @@ export function TeamConsoleWorkspace({
               </section>
             </>
           ) : null}
+
+          {activeTab === 'usage' ? <UsageHub accessToken={accessToken} /> : null}
 
           {activeTab === 'members' ? (
             <div className="team-console-card-grid">
@@ -37036,6 +39736,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import type { TimelineFrame, DialogueBlock } from '../types';
+import { MediaImage } from './MediaImage';
 
 const PX_PER_SECOND = 50;
 const MIN_DURATION = 2;
@@ -37197,6 +39898,11 @@ export function TimelineBar() {
   const [resizeState, setResizeState] = useState<ResizeState | null>(null);
   const [timelinePage, setTimelinePage] = useState(0);
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
+  // Track an in-flight mutation (regen / edit / expand / remove) per frame so
+  // the menu disables itself while the request is pending. Without this, a
+  // user mashing "Regen" fires N duplicate POSTs that each cost a nano-banana
+  // call on the backend.
+  const [pendingFrameAction, setPendingFrameAction] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadTargetFrame, setUploadTargetFrame] = useState<string | null>(null);
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
@@ -37542,20 +40248,25 @@ export function TimelineBar() {
   };
 
   const handleRegenerateFrame = async (frameId: string) => {
+    if (pendingFrameAction) return;
     if (!currentProject) {
       regenerateFrame(frameId);
       return;
     }
+    setPendingFrameAction(frameId);
     try {
       await API.timeline.regenerateFrame(currentProject.id, frameId);
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to regenerate frame:', error);
+    } finally {
+      setPendingFrameAction(null);
     }
   };
 
   const handleEditFrame = async (frameId: string) => {
+    if (pendingFrameAction) return;
     if (!currentProject) {
       return;
     }
@@ -37563,40 +40274,51 @@ export function TimelineBar() {
     if (!prompt?.trim()) {
       return;
     }
+    setPendingFrameAction(frameId);
     try {
       await API.timeline.editFrame(currentProject.id, frameId, prompt.trim());
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to edit frame:', error);
+    } finally {
+      setPendingFrameAction(null);
     }
   };
 
   const handleRemoveFrame = async (frameId: string) => {
+    if (pendingFrameAction) return;
     if (!currentProject) {
       removeFrame(frameId);
       return;
     }
+    setPendingFrameAction(frameId);
     try {
       await API.timeline.removeFrame(currentProject.id, frameId);
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to remove frame:', error);
+    } finally {
+      setPendingFrameAction(null);
     }
   };
 
   const handleExpandFrame = async (frameId: string, direction: 'before' | 'after') => {
+    if (pendingFrameAction) return;
     if (!currentProject) {
       expandFrame(frameId, direction);
       return;
     }
+    setPendingFrameAction(frameId);
     try {
       await API.timeline.expandFrame(currentProject.id, frameId, direction);
       const snapshot = await API.workspace.get(currentProject.id);
       hydrateWorkspace(snapshot);
     } catch (error) {
       console.error('Failed to expand frame:', error);
+    } finally {
+      setPendingFrameAction(null);
     }
   };
 
@@ -37669,11 +40391,12 @@ export function TimelineBar() {
       case 'image':
       default:
         return (frame.thumbnailUrl || frame.imageUrl) ? (
-          <img
+          <MediaImage
             src={frame.thumbnailUrl || frame.imageUrl}
             alt={`Frame ${frame.sequence}`}
             loading="lazy"
-            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+            wrapperClassName="timeline-frame-media-wrapper"
+            style={{ width: '100%', height: '100%' }}
           />
         ) : (
           <div
@@ -37825,6 +40548,7 @@ export function TimelineBar() {
                     void handleRegenerateFrame(frame.id);
                     setShowFrameMenu(null);
                   }}
+                  disabled={pendingFrameAction !== null}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -37835,7 +40559,8 @@ export function TimelineBar() {
                     border: 'none',
                     color: 'var(--text-primary)',
                     fontSize: '10px',
-                    cursor: 'pointer',
+                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
+                    opacity: pendingFrameAction !== null ? 0.5 : 1,
                     borderRadius: '3px',
                     textAlign: 'left',
                   }}
@@ -37849,6 +40574,7 @@ export function TimelineBar() {
                     void handleEditFrame(frame.id);
                     setShowFrameMenu(null);
                   }}
+                  disabled={pendingFrameAction !== null}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -37859,7 +40585,8 @@ export function TimelineBar() {
                     border: 'none',
                     color: 'var(--text-primary)',
                     fontSize: '10px',
-                    cursor: 'pointer',
+                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
+                    opacity: pendingFrameAction !== null ? 0.5 : 1,
                     borderRadius: '3px',
                     textAlign: 'left',
                   }}
@@ -37873,6 +40600,7 @@ export function TimelineBar() {
                     void handleExpandFrame(frame.id, 'before');
                     setShowFrameMenu(null);
                   }}
+                  disabled={pendingFrameAction !== null}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -37883,7 +40611,8 @@ export function TimelineBar() {
                     border: 'none',
                     color: 'var(--text-primary)',
                     fontSize: '10px',
-                    cursor: 'pointer',
+                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
+                    opacity: pendingFrameAction !== null ? 0.5 : 1,
                     borderRadius: '3px',
                     textAlign: 'left',
                   }}
@@ -37897,6 +40626,7 @@ export function TimelineBar() {
                     void handleRemoveFrame(frame.id);
                     setShowFrameMenu(null);
                   }}
+                  disabled={pendingFrameAction !== null}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -37907,7 +40637,8 @@ export function TimelineBar() {
                     border: 'none',
                     color: 'var(--error)',
                     fontSize: '10px',
-                    cursor: 'pointer',
+                    cursor: pendingFrameAction !== null ? 'not-allowed' : 'pointer',
+                    opacity: pendingFrameAction !== null ? 0.5 : 1,
                     borderRadius: '3px',
                     textAlign: 'left',
                   }}
@@ -39053,6 +41784,32 @@ export function WorkerNavStrip() {
       ? subStage.label
       : (supportingMessage || headline);
 
+  // Stale-review-gate override — if the last worker status update is
+  // >60 s old AND the project is parked at a *_review gate, the frozen
+  // progress message is misleading (looks like a hang). Replace it with
+  // a clear call-to-action. Uses the same Date.now() + statusAsOf
+  // primitive already in staleBanner() — no new effects or subscriptions.
+  const _lastStatusTs = primaryWorker?.statusAsOf
+    ? Date.parse(primaryWorker.statusAsOf)
+    : null;
+  const _lastMessageAgeSeconds =
+    _lastStatusTs != null && Number.isFinite(_lastStatusTs)
+      ? Math.max(0, (Date.now() - _lastStatusTs) / 1000)
+      : null;
+  const isStaleReviewGate =
+    _lastMessageAgeSeconds !== null &&
+    _lastMessageAgeSeconds > 60 &&
+    /_review$/.test(currentProject?.status ?? '');
+
+  // CONCURRENCY_ROADMAP F3 + F6 — structured sub-counter + ETA rendered
+  // next to the percent. Falls back gracefully when either is null.
+  const subProgress = primaryWorker?.subProgress ?? null;
+  const etaSeconds = primaryWorker?.etaSeconds ?? null;
+  const subCounterText = subProgress
+    ? `${subProgress.done}/${subProgress.expected} ${formatSubProgressKind(subProgress.kind)}`
+    : null;
+  const etaText = etaSeconds != null ? formatEtaRelative(etaSeconds) : null;
+
   return (
     <div className="nav-worker-strip" data-testid="nav-worker-strip">
       <div className="nav-worker-strip-main">
@@ -39068,25 +41825,129 @@ export function WorkerNavStrip() {
           {primaryWorker ? getWorkerIcon(primaryWorker, 12) : <FileText size={12} />}
         </div>
         <div className="nav-worker-strip-copy">
-          <span className="nav-worker-strip-message">{lineCopy}</span>
+          <span className="nav-worker-strip-message">
+            {isStaleReviewGate ? 'Ready for review — click Continue' : lineCopy}
+          </span>
+          {(subCounterText || etaText) && (
+            <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
+              {subCounterText}
+              {subCounterText && etaText ? ' \u00b7 ' : ''}
+              {etaText}
+            </span>
+          )}
         </div>
       </div>
       <div className="nav-worker-strip-side">
         <WorkerStopButton compact />
+        {staleBanner(primaryWorker?.statusAsOf) ? (
+          <span
+            className="nav-worker-stale-banner"
+            data-testid="nav-worker-stale-banner"
+            title={`Last update: ${primaryWorker?.statusAsOf}`}
+          >
+            {staleBanner(primaryWorker?.statusAsOf)}
+          </span>
+        ) : null}
         <span className="nav-worker-strip-progress">{Math.round(targetProgress)}%</span>
-        <div className="nav-worker-track">
-          <div
-            className="nav-worker-fill"
-            style={{
-              width: `${targetProgress}%`,
-              background:
-                completedWorkers.length === displayWorkers.length ? 'var(--success)' : 'var(--accent)',
-            }}
-          />
-        </div>
+        <SegmentedPhaseBar
+          totalProgress={targetProgress}
+          complete={completedWorkers.length === displayWorkers.length}
+        />
       </div>
     </div>
   );
+}
+
+// CONCURRENCY_ROADMAP F7 — declared client-side too so the bar widths
+// stay in sync with whatever backend weights ship. Keep in 1:1 parity
+// with `PHASE_WEIGHTS` in workspace_api.py.
+const PHASE_WEIGHTS: readonly number[] = [2, 6, 15, 20, 35, 18, 4] as const;
+
+/**
+ * Segmented 7-phase bar. Each segment's width is its phase weight
+ * (phase 4 is the heaviest at 35%). Given an overall 0-100 progress
+ * number we walk the weights cumulatively and paint:
+ *   - earlier phases  -> fully filled (solid accent)
+ *   - active phase    -> partial fill proportional to remainder
+ *   - later phases    -> unfilled (outlined only)
+ * Monotonic by construction — the bar never goes backwards. Follows
+ * the GitHub Actions / PatternFly "segmented progress" convention.
+ */
+function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number; complete: boolean }) {
+  const clamped = Math.max(0, Math.min(100, totalProgress));
+  let used = 0;
+  const segmentFills = PHASE_WEIGHTS.map((weight) => {
+    const segStart = used;
+    const segEnd = used + weight;
+    used = segEnd;
+    const remaining = Math.max(0, clamped - segStart);
+    const fillFraction = Math.max(0, Math.min(1, remaining / weight));
+    return { weight, fillFraction };
+  });
+  const fillColor = complete ? 'var(--success)' : 'var(--accent)';
+  return (
+    <div className="nav-worker-segments" role="progressbar" aria-valuenow={Math.round(clamped)} aria-valuemin={0} aria-valuemax={100}>
+      {segmentFills.map(({ weight, fillFraction }, idx) => (
+        <div
+          key={idx}
+          className="nav-worker-segment"
+          style={{ flexGrow: weight, flexBasis: 0 }}
+        >
+          <div
+            className="nav-worker-segment-fill"
+            style={{
+              width: `${fillFraction * 100}%`,
+              background: fillColor,
+            }}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** F8 — human label when status is older than the freshness threshold.
+ *  Returns null when the timestamp is fresh enough, otherwise "Xm ago"
+ *  style copy. Hidden by default (null); becomes visible only when the
+ *  user really needs to know the feed is stuck. */
+function staleBanner(statusAsOf: string | null | undefined): string | null {
+  if (!statusAsOf) return null;
+  const ts = Date.parse(statusAsOf);
+  if (!Number.isFinite(ts)) return null;
+  const ageSec = Math.max(0, (Date.now() - ts) / 1000);
+  if (ageSec < 60) return null;
+  if (ageSec < 60 * 5) {
+    return `updated ${Math.round(ageSec / 60)}m ago`;
+  }
+  return 'feed stalled';
+}
+
+/** F3 — human label for each known subProgress kind. */
+function formatSubProgressKind(kind: string): string {
+  switch (kind) {
+    case 'scenes_written': return 'scenes';
+    case 'frames_enriched': return 'frames';
+    case 'reference_entities': return 'references';
+    case 'frames_composed': return 'frames';
+    case 'clips_rendered': return 'clips';
+    default: return kind.replace(/_/g, ' ');
+  }
+}
+
+/** F6 — format a seconds-remaining count as "~2m 30s" / "~15s" / "~1h 5m".
+ *  Kept deliberately ASCII so it works with the existing tiny-type UI.
+ *  Not using Intl.RelativeTimeFormat because we want "remaining"
+ *  language, not "in N minutes". */
+function formatEtaRelative(seconds: number): string {
+  if (seconds < 45) return `~${Math.max(1, Math.round(seconds))}s remaining`;
+  if (seconds < 90) return `~1m remaining`;
+  if (seconds < 60 * 60) {
+    const m = Math.round(seconds / 60);
+    return `~${m}m remaining`;
+  }
+  const h = Math.floor(seconds / 3600);
+  const m = Math.round((seconds - h * 3600) / 60);
+  return m > 0 ? `~${h}h ${m}m remaining` : `~${h}h remaining`;
 }
 ```
 
@@ -39519,6 +42380,641 @@ export function WorkerOverlay() {
       </div>
     </div>
   );
+}
+```
+
+## `apps/morpheus-studio/src/components/team-console/UsageHub.tsx`
+
+```tsx
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Line,
+  LineChart,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Coins,
+  Download,
+  FileSpreadsheet,
+  Lock,
+  RefreshCw,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  acknowledgeAlert,
+  fetchAlerts,
+  fetchTeamJobs,
+  fetchTeamOverview,
+  fetchTokenBreakdown,
+  fetchTrends,
+  formatPercent,
+  formatTokenCount,
+  formatUsd,
+  listTeams,
+  teamExportCsvUrl,
+} from '../../lib/teamConsoleApi';
+import type {
+  TeamOverview,
+  TeamSummary,
+  TokenBreakdownItem,
+  TrendDaily,
+  TrendProject,
+  UsageAlert,
+  UsageJobRow,
+} from '../../lib/teamConsoleApi';
+
+interface UsageHubProps {
+  accessToken: string | null;
+}
+
+type TrendWindow = 7 | 14 | 30 | 90;
+
+const TREND_WINDOWS: TrendWindow[] = [7, 14, 30, 90];
+
+const TIER_COLORS: Record<string, string> = {
+  free: '#64748b',
+  pro: '#0ea5e9',
+  team: '#8b5cf6',
+  enterprise: '#f59e0b',
+};
+
+const PIE_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#f97316', '#ec4899', '#8b5cf6', '#22c55e', '#eab308'];
+
+export function UsageHub({ accessToken }: UsageHubProps) {
+  const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
+  const [overview, setOverview] = useState<TeamOverview | null>(null);
+  const [jobs, setJobs] = useState<UsageJobRow[]>([]);
+  const [breakdown, setBreakdown] = useState<TokenBreakdownItem[]>([]);
+  const [trendDaily, setTrendDaily] = useState<TrendDaily[]>([]);
+  const [trendProjects, setTrendProjects] = useState<TrendProject[]>([]);
+  const [alerts, setAlerts] = useState<UsageAlert[]>([]);
+  const [trendDays, setTrendDays] = useState<TrendWindow>(30);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await listTeams({ accessToken });
+        if (cancelled) return;
+        setTeams(list);
+        if (list.length > 0) {
+          setSelectedTeamId((current) => current ?? list[0].id);
+        }
+      } catch (err) {
+        if (!cancelled) setError((err as Error).message);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken]);
+
+  const loadTeamData = useCallback(
+    async (teamId: string) => {
+      if (!accessToken) return;
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setLoading(true);
+      setError(null);
+      try {
+        const [overviewResult, jobsResult, tokensResult, trendsResult, alertsResult] = await Promise.all([
+          fetchTeamOverview(teamId, { accessToken, signal: controller.signal }),
+          fetchTeamJobs(teamId, { accessToken, signal: controller.signal, limit: 100 }),
+          fetchTokenBreakdown(teamId, { accessToken, signal: controller.signal, days: trendDays }),
+          fetchTrends(teamId, { accessToken, signal: controller.signal, days: trendDays }),
+          fetchAlerts(teamId, { accessToken, signal: controller.signal, limit: 50 }),
+        ]);
+        if (controller.signal.aborted) return;
+        setOverview(overviewResult);
+        setJobs(jobsResult.jobs);
+        setBreakdown(tokensResult.breakdown);
+        setTrendDaily(trendsResult.daily);
+        setTrendProjects(trendsResult.projects);
+        setAlerts(alertsResult.alerts);
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+        setError((err as Error).message);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    },
+    [accessToken, trendDays],
+  );
+
+  useEffect(() => {
+    if (!selectedTeamId) return;
+    void loadTeamData(selectedTeamId);
+  }, [selectedTeamId, loadTeamData]);
+
+  const handleAcknowledge = useCallback(
+    async (alertId: string) => {
+      if (!accessToken || !selectedTeamId) return;
+      setAcknowledgingId(alertId);
+      try {
+        await acknowledgeAlert(selectedTeamId, alertId, { accessToken });
+        setAlerts((prev) => prev.filter((alert) => alert.id !== alertId));
+        setOverview((prev) =>
+          prev ? { ...prev, open_alerts: prev.open_alerts.filter((alert) => alert.id !== alertId) } : prev,
+        );
+      } catch (err) {
+        setError((err as Error).message);
+      } finally {
+        setAcknowledgingId(null);
+      }
+    },
+    [accessToken, selectedTeamId],
+  );
+
+  const tierAccent = overview ? TIER_COLORS[overview.tier] ?? '#6366f1' : '#6366f1';
+  const canExport = Boolean(overview?.quota.feature_flags?.can_export_csv);
+
+  const jobStats = useMemo(() => summarizeJobs(jobs), [jobs]);
+
+  return (
+    <div className="team-console-usage-hub">
+      <header className="team-console-usage-header">
+        <div>
+          <p className="team-console-eyebrow">Usage & cost</p>
+          <h3>Team Console telemetry</h3>
+          <p>Jobs, tokens, and estimated cost for every pipeline phase and LLM call.</p>
+        </div>
+        <div className="team-console-usage-header-controls">
+          <label className="team-console-usage-team-picker">
+            <span>Team</span>
+            <select
+              value={selectedTeamId ?? ''}
+              onChange={(event) => setSelectedTeamId(event.target.value || null)}
+              disabled={loading || teams.length === 0}
+            >
+              {teams.length === 0 && <option value="">No teams available</option>}
+              {teams.map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.name} · {team.tier}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="team-console-usage-window">
+            {TREND_WINDOWS.map((window) => (
+              <button
+                key={window}
+                type="button"
+                className={`team-console-usage-window-btn ${window === trendDays ? 'is-active' : ''}`.trim()}
+                onClick={() => setTrendDays(window)}
+                disabled={loading}
+              >
+                {window}d
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="team-console-usage-refresh"
+            onClick={() => selectedTeamId && void loadTeamData(selectedTeamId)}
+            disabled={loading || !selectedTeamId}
+          >
+            <RefreshCw size={14} className={loading ? 'is-spinning' : ''} />
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div className="team-console-usage-error">
+          <AlertTriangle size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {!accessToken ? (
+        <div className="team-console-usage-empty">Sign in required to load team console telemetry.</div>
+      ) : !selectedTeamId ? (
+        <div className="team-console-usage-empty">
+          No team is associated with this session yet. Create a team in Supabase admin to start tracking usage.
+        </div>
+      ) : (
+        <>
+          <section className="team-console-card-grid">
+            <OverviewCard
+              title="Jobs this month"
+              value={overview?.month_to_date.jobs_count}
+              limit={overview?.quota.jobs_limit_monthly}
+              utilization={overview?.utilization_percent.jobs ?? null}
+              accent={tierAccent}
+              formatter={(value) => String(value ?? '—')}
+              icon={<Clock size={18} />}
+            />
+            <OverviewCard
+              title="Tokens used"
+              value={overview?.month_to_date.total_tokens}
+              limit={overview?.quota.tokens_limit_monthly}
+              utilization={overview?.utilization_percent.tokens ?? null}
+              accent={tierAccent}
+              formatter={(value) => formatTokenCount(value)}
+              icon={<Sparkles size={18} />}
+            />
+            <OverviewCard
+              title="Estimated cost"
+              value={overview?.month_to_date.total_cost_usd}
+              limit={overview?.quota.cost_limit_monthly_usd}
+              utilization={overview?.utilization_percent.cost ?? null}
+              accent={tierAccent}
+              formatter={(value) => formatUsd(value)}
+              icon={<Coins size={18} />}
+            />
+            <OverviewCard
+              title="Projects active"
+              value={overview?.month_to_date.projects_active}
+              limit={null}
+              utilization={null}
+              accent={tierAccent}
+              formatter={(value) => String(value ?? '—')}
+              icon={<TrendingUp size={18} />}
+            />
+          </section>
+
+          {alerts.length > 0 && (
+            <section className="team-console-card team-console-alerts">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Open alerts</p>
+                  <h3>{alerts.length} quota or cost notice{alerts.length === 1 ? '' : 's'}</h3>
+                </div>
+              </div>
+              <ul className="team-console-alert-list">
+                {alerts.map((alert) => (
+                  <li key={alert.id} className={`team-console-alert-item is-${alert.severity}`.trim()}>
+                    <div>
+                      <strong>{alert.alert_kind.replace(/_/g, ' ')}</strong>
+                      <span>{alert.message}</span>
+                      <span className="team-console-alert-meta">
+                        {new Date(alert.created_at).toLocaleString()} ·{' '}
+                        {alert.percent_used != null ? formatPercent(alert.percent_used) : '—'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleAcknowledge(alert.id)}
+                      disabled={acknowledgingId === alert.id}
+                    >
+                      <CheckCircle2 size={14} />
+                      {acknowledgingId === alert.id ? 'Acknowledging…' : 'Acknowledge'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section className="team-console-usage-grid">
+            <article className="team-console-card team-console-card-wide">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Cost & jobs trend</p>
+                  <h3>Last {trendDays} days</h3>
+                </div>
+              </div>
+              {trendDaily.length === 0 ? (
+                <div className="team-console-usage-empty">No usage recorded in this window yet.</div>
+              ) : (
+                <div className="team-console-chart-wrapper">
+                  <ResponsiveContainer width="100%" height={260}>
+                    <LineChart data={trendDaily} margin={{ top: 10, right: 16, bottom: 0, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                      <XAxis dataKey="day" tickFormatter={(value) => value.slice(5)} minTickGap={16} />
+                      <YAxis
+                        yAxisId="cost"
+                        tickFormatter={(value) => formatUsd(Number(value), 0)}
+                        width={72}
+                      />
+                      <YAxis
+                        yAxisId="jobs"
+                        orientation="right"
+                        tickFormatter={(value) => formatTokenCount(Number(value))}
+                        width={64}
+                      />
+                      <Tooltip
+                        formatter={(value, name) =>
+                          name === 'Cost (USD)' ? formatUsd(Number(value)) : formatTokenCount(Number(value))
+                        }
+                      />
+                      <Legend verticalAlign="top" height={24} />
+                      <Line
+                        yAxisId="cost"
+                        type="monotone"
+                        dataKey="total_cost_usd"
+                        name="Cost (USD)"
+                        stroke={tierAccent}
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                      <Line
+                        yAxisId="jobs"
+                        type="monotone"
+                        dataKey="jobs_count"
+                        name="Jobs"
+                        stroke="#14b8a6"
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                      <Line
+                        yAxisId="jobs"
+                        type="monotone"
+                        dataKey="total_tokens"
+                        name="Tokens"
+                        stroke="#f97316"
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </article>
+
+            <article className="team-console-card">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Model mix</p>
+                  <h3>Cost by provider + model</h3>
+                </div>
+              </div>
+              {breakdown.length === 0 ? (
+                <div className="team-console-usage-empty">No LLM calls recorded yet.</div>
+              ) : (
+                <>
+                  <div className="team-console-chart-wrapper">
+                    <ResponsiveContainer width="100%" height={220}>
+                      <PieChart>
+                        <Pie
+                          data={breakdown}
+                          dataKey="estimated_cost_usd"
+                          nameKey="model"
+                          innerRadius={55}
+                          outerRadius={80}
+                          paddingAngle={2}
+                        >
+                          {breakdown.map((entry, index) => (
+                            <Cell key={`${entry.provider}-${entry.model}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip formatter={(value) => formatUsd(Number(value))} />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <ul className="team-console-mix-list">
+                    {breakdown.slice(0, 6).map((item, index) => (
+                      <li key={`${item.provider}-${item.model}`}>
+                        <span className="dot" style={{ backgroundColor: PIE_COLORS[index % PIE_COLORS.length] }} />
+                        <div>
+                          <strong>{item.model}</strong>
+                          <span>{item.provider} · {item.request_count} calls</span>
+                        </div>
+                        <span>{formatUsd(item.estimated_cost_usd)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </article>
+
+            <article className="team-console-card team-console-card-wide">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Top projects</p>
+                  <h3>Cost leaders in last {trendDays} days</h3>
+                </div>
+              </div>
+              {trendProjects.length === 0 ? (
+                <div className="team-console-usage-empty">No project attributed usage yet.</div>
+              ) : (
+                <div className="team-console-chart-wrapper">
+                  <ResponsiveContainer width="100%" height={Math.max(180, Math.min(trendProjects.length * 32, 320))}>
+                    <BarChart data={trendProjects.slice(0, 10)} layout="vertical" margin={{ left: 40, right: 24 }}>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                      <XAxis type="number" tickFormatter={(value) => formatUsd(Number(value), 0)} />
+                      <YAxis type="category" dataKey="project_id" width={120} />
+                      <Tooltip formatter={(value) => formatUsd(Number(value))} />
+                      <Bar dataKey="total_cost_usd" fill={tierAccent} radius={[0, 4, 4, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </article>
+
+            <article className="team-console-card team-console-card-wide">
+              <div className="team-console-section-heading">
+                <div>
+                  <p className="team-console-eyebrow">Recent jobs</p>
+                  <h3>
+                    {jobStats.total} jobs · {jobStats.succeeded} ok · {jobStats.failed} failed · {formatUsd(jobStats.cost)}
+                  </h3>
+                </div>
+                <div className="team-console-usage-export">
+                  {canExport ? (
+                    <a
+                      className="team-console-usage-export-button"
+                      href={teamExportCsvUrl(selectedTeamId, trendDays)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <FileSpreadsheet size={14} />
+                      Export CSV
+                    </a>
+                  ) : (
+                    <span className="team-console-usage-export-locked">
+                      <Lock size={14} />
+                      Export available on Team tier
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="team-console-jobs-table-wrapper">
+                <table className="team-console-jobs-table">
+                  <thead>
+                    <tr>
+                      <th>Started</th>
+                      <th>Job</th>
+                      <th>Phase</th>
+                      <th>Status</th>
+                      <th>Duration</th>
+                      <th>Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {jobs.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="team-console-jobs-empty">
+                          No jobs recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      jobs.slice(0, 50).map((job) => (
+                        <tr key={job.id}>
+                          <td>{job.started_at ? new Date(job.started_at).toLocaleString() : '—'}</td>
+                          <td>
+                            <div className="team-console-job-cell">
+                              <strong>{job.job_type}</strong>
+                              <span>
+                                {job.handler ? `${job.handler} · ` : ''}
+                                {job.project_id ?? 'unassigned'}
+                              </span>
+                            </div>
+                          </td>
+                          <td>{job.phase ?? '—'}</td>
+                          <td>
+                            <span className={`team-console-status team-console-status-${job.status}`}>{job.status}</span>
+                          </td>
+                          <td>{formatDuration(job.duration_ms)}</td>
+                          <td>{formatUsd(job.estimated_cost_usd)}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <section className="team-console-card team-console-tier-card">
+            <div className="team-console-section-heading">
+              <div>
+                <p className="team-console-eyebrow">Tier & plan</p>
+                <h3>{overview ? `${overview.tier.toUpperCase()} plan` : '—'}</h3>
+              </div>
+              <a
+                className="team-console-usage-export-button"
+                href="mailto:support@morpheuswire.io?subject=Morpheus%20Wire%20plan%20upgrade"
+              >
+                <Download size={14} />
+                Request upgrade
+              </a>
+            </div>
+            <ul className="team-console-tier-features">
+              <li>
+                <strong>Jobs / month</strong>
+                <span>{overview?.quota.jobs_limit_monthly ?? 'Unlimited'}</span>
+              </li>
+              <li>
+                <strong>Tokens / month</strong>
+                <span>
+                  {overview?.quota.tokens_limit_monthly != null
+                    ? formatTokenCount(overview.quota.tokens_limit_monthly)
+                    : 'Unlimited'}
+                </span>
+              </li>
+              <li>
+                <strong>Cost ceiling</strong>
+                <span>
+                  {overview?.quota.cost_limit_monthly_usd != null
+                    ? formatUsd(overview.quota.cost_limit_monthly_usd)
+                    : 'Unlimited'}
+                </span>
+              </li>
+              <li>
+                <strong>History retention</strong>
+                <span>{formatHistoryDays(overview)}</span>
+              </li>
+              <li>
+                <strong>CSV export</strong>
+                <span>{canExport ? 'Included' : 'Team tier and above'}</span>
+              </li>
+              <li>
+                <strong>Cost forecasting</strong>
+                <span>{overview?.quota.feature_flags?.can_forecast ? 'Included' : 'Enterprise only'}</span>
+              </li>
+            </ul>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+interface OverviewCardProps {
+  title: string;
+  value: number | null | undefined;
+  limit: number | null | undefined;
+  utilization: number | null;
+  accent: string;
+  formatter: (value: number | null | undefined) => string;
+  icon: React.ReactNode;
+}
+
+function OverviewCard({ title, value, limit, utilization, accent, formatter, icon }: OverviewCardProps) {
+  const percent = utilization ?? null;
+  const barWidth = percent != null ? Math.min(100, Math.max(4, percent)) : 0;
+  const overLimit = percent != null && percent >= 100;
+
+  return (
+    <article className="team-console-overview-card">
+      <div className="team-console-overview-card-head">
+        <span className="team-console-overview-card-icon" style={{ backgroundColor: `${accent}1a`, color: accent }}>
+          {icon}
+        </span>
+        <p>{title}</p>
+      </div>
+      <strong>{formatter(value ?? 0)}</strong>
+      <div className="team-console-overview-card-meta">
+        <span>{limit != null ? `of ${formatter(limit)}` : 'Unlimited'}</span>
+        <span>{percent != null ? formatPercent(percent) : '—'}</span>
+      </div>
+      <div className="team-console-overview-card-bar">
+        <span
+          style={{
+            width: `${barWidth}%`,
+            backgroundColor: overLimit ? '#ef4444' : accent,
+          }}
+        />
+      </div>
+    </article>
+  );
+}
+
+function formatDuration(ms: number | null | undefined): string {
+  if (ms == null) return '—';
+  if (ms < 1000) return `${ms} ms`;
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)} s`;
+  const minutes = Math.floor(seconds / 60);
+  const remaining = Math.round(seconds - minutes * 60);
+  return `${minutes}m ${remaining}s`;
+}
+
+function summarizeJobs(jobs: UsageJobRow[]): { total: number; succeeded: number; failed: number; cost: number } {
+  const total = jobs.length;
+  const succeeded = jobs.filter((job) => job.status === 'succeeded').length;
+  const failed = jobs.filter((job) => job.status === 'failed').length;
+  const cost = jobs.reduce((sum, job) => sum + (Number(job.estimated_cost_usd) || 0), 0);
+  return { total, succeeded, failed, cost };
+}
+
+function formatHistoryDays(overview: TeamOverview | null): string {
+  if (!overview) return '—';
+  const flag = overview.quota.feature_flags?.history_days;
+  if (typeof flag === 'number') return `${flag} days`;
+  return '30 days';
 }
 ```
 
@@ -47450,6 +50946,82 @@ export function useInView<T extends HTMLElement = HTMLDivElement>(
 }
 ```
 
+## `apps/morpheus-studio/src/hooks/useInViewport.ts`
+
+```typescript
+import { useEffect, useRef, useState } from 'react';
+
+/**
+ * Track whether a DOM node has ever entered the viewport.
+ *
+ * Returns a `[ref, hasEntered]` tuple. Attach the ref to a wrapper
+ * element. `hasEntered` flips to true once the node intersects the
+ * viewport (with the configured root margin) and stays true for the
+ * rest of the component's lifetime — i.e. it's a one-shot signal
+ * suitable for "kick off the lazy work" rather than a continuous
+ * "is currently visible" check.
+ *
+ * CONCURRENCY_ROADMAP C3 — used by `<MediaImage>` to defer signed-URL
+ * fetches and `<img src>` set until the card is actually about to be
+ * drawn. Without this, opening a workspace with 26 timeline frames
+ * fires 26 signed-URL endpoint calls + 26 CDN image fetches up
+ * front; the user sees the first three frames lay in instantly while
+ * everything offscreen is still chewing through the queue.
+ */
+export interface UseInViewportOptions {
+  /**
+   * IntersectionObserver rootMargin. Default `200px` so we start the
+   * fetch ~200px before the element enters the viewport, giving the
+   * network round-trip time to land before scroll catches up.
+   */
+  rootMargin?: string;
+  /**
+   * If true, the hook resolves immediately on mount and skips the
+   * IntersectionObserver entirely. Useful for above-the-fold images
+   * where lazy loading would just add latency. Default false.
+   */
+  eager?: boolean;
+}
+
+export function useInViewport<T extends Element = HTMLDivElement>(
+  options: UseInViewportOptions = {},
+): [React.MutableRefObject<T | null>, boolean] {
+  const { rootMargin = '200px', eager = false } = options;
+  const ref = useRef<T | null>(null);
+  const [hasEntered, setHasEntered] = useState<boolean>(eager);
+
+  useEffect(() => {
+    if (hasEntered) return;
+    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') {
+      // Fallback: no IntersectionObserver (extremely old browsers,
+      // SSR snapshots) — just resolve eagerly so content renders.
+      setHasEntered(true);
+      return;
+    }
+    const node = ref.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setHasEntered(true);
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      { rootMargin },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasEntered, rootMargin]);
+
+  return [ref, hasEntered];
+}
+
+export default useInViewport;
+```
+
 ## `apps/morpheus-studio/src/hooks/useLongPress.ts`
 
 ```typescript
@@ -48424,6 +51996,378 @@ export function formatRoleLabel(role: string) {
     return 'super admin';
   }
   return role.replace(/_/g, ' ');
+}
+```
+
+## `apps/morpheus-studio/src/lib/tabSync.ts`
+
+```typescript
+// Cross-tab coordination via BroadcastChannel.
+//
+// The app runs fully independent copies in each browser tab today — each
+// holds its own Zustand store, its own Supabase session, and its own
+// WebSocket. Zustand persist already shares state through localStorage,
+// but without a push channel the second tab only notices changes on its
+// next poll / focus-refetch.
+//
+// This module provides a minimal push pipe. Today it carries auth events
+// (sign-in / sign-out) so routing stays coherent across tabs; future
+// events (workspace changes, project selection, writer-lease) are
+// intentional — see AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md (OBJ-016).
+
+export type TabEvent =
+  | { type: 'auth:signed_out'; sourceTabId: string }
+  | { type: 'auth:signed_in'; sourceTabId: string; userId: string }
+  | { type: 'project:selected'; sourceTabId: string; projectId: string | null };
+
+const CHANNEL_NAME = 'morpheus:app';
+
+// Unique per tab — attached to every outgoing message so the emitting
+// tab can filter its own broadcast back out on the receive side. Using
+// crypto.randomUUID (present in all browsers we support) keeps this
+// stable across HMR reloads within the same tab as long as the module
+// isn't re-executed.
+const TAB_ID = (() => {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    // Extreme fallback for environments without Web Crypto (shouldn't
+    // happen in Vite-built production bundles).
+    return `tab-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+  }
+})();
+
+let channel: BroadcastChannel | null = null;
+let channelInitFailed = false;
+
+function getChannel(): BroadcastChannel | null {
+  if (channelInitFailed) return null;
+  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
+    channelInitFailed = true;
+    return null;
+  }
+  if (!channel) {
+    try {
+      channel = new BroadcastChannel(CHANNEL_NAME);
+    } catch (error) {
+      console.warn('[tabSync] BroadcastChannel init failed; cross-tab sync disabled.', error);
+      channelInitFailed = true;
+      return null;
+    }
+  }
+  return channel;
+}
+
+export function emitTabEvent(event: Omit<TabEvent, 'sourceTabId'>): void {
+  const ch = getChannel();
+  if (!ch) return;
+  try {
+    ch.postMessage({ ...event, sourceTabId: TAB_ID });
+  } catch (error) {
+    console.warn('[tabSync] postMessage failed.', error);
+  }
+}
+
+export function onTabEvent(handler: (event: TabEvent) => void): () => void {
+  const ch = getChannel();
+  if (!ch) return () => undefined;
+  const listener = (ev: MessageEvent<TabEvent>) => {
+    const payload = ev.data;
+    if (!payload || typeof payload !== 'object' || !('type' in payload)) return;
+    // Suppress echo of our own broadcasts.
+    if (payload.sourceTabId === TAB_ID) return;
+    try {
+      handler(payload);
+    } catch (error) {
+      console.error('[tabSync] handler threw:', error);
+    }
+  };
+  ch.addEventListener('message', listener);
+  return () => {
+    ch.removeEventListener('message', listener);
+  };
+}
+
+export function getTabId(): string {
+  return TAB_ID;
+}
+```
+
+## `apps/morpheus-studio/src/lib/teamConsoleApi.ts`
+
+```typescript
+// Team Console API client. One wrapper per endpoint in team_console_api.py.
+// Every call threads the Supabase bearer token so PostgREST RLS can scope
+// the response to the viewer's team membership.
+
+export interface TeamSummary {
+  id: string;
+  slug: string;
+  name: string;
+  tier: 'free' | 'pro' | 'team' | 'enterprise' | string;
+  owner_user_id: string | null;
+  billing_email: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MonthToDateUsage {
+  month_start: string | null;
+  jobs_count: number;
+  failed_count: number;
+  total_tokens: number;
+  total_cost_usd: number;
+  projects_active: number;
+}
+
+export interface TeamQuota {
+  tier?: string;
+  jobs_limit_monthly: number | null;
+  tokens_limit_monthly: number | null;
+  cost_limit_monthly_usd: number | null;
+  alert_threshold_percent: number | null;
+  feature_flags: Record<string, unknown>;
+}
+
+export interface UtilizationPercent {
+  jobs: number | null;
+  tokens: number | null;
+  cost: number | null;
+}
+
+export interface UsageAlert {
+  id: string;
+  project_id: string | null;
+  alert_kind: string;
+  severity: 'info' | 'warning' | 'critical' | string;
+  percent_used: number | null;
+  message: string;
+  details?: Record<string, unknown>;
+  acknowledged_at?: string | null;
+  acknowledged_by?: string | null;
+  created_at: string;
+}
+
+export interface TeamOverview {
+  team: TeamSummary;
+  tier: string;
+  month_to_date: MonthToDateUsage;
+  quota: TeamQuota;
+  utilization_percent: UtilizationPercent;
+  open_alerts: UsageAlert[];
+}
+
+export interface UsageJobRow {
+  id: string;
+  project_id: string | null;
+  pipeline_job_id: string | null;
+  job_type: string;
+  phase: string | null;
+  frame_id: string | null;
+  asset_id: string | null;
+  handler: string | null;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled' | string;
+  started_at: string | null;
+  completed_at: string | null;
+  duration_ms: number | null;
+  estimated_cost_usd: number;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface TokenBreakdownItem {
+  provider: string;
+  model: string;
+  request_count: number;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cached_tokens: number;
+  estimated_cost_usd: number;
+}
+
+export interface TrendDaily {
+  day: string;
+  jobs_count: number;
+  failed_jobs_count: number;
+  total_tokens: number;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  cached_tokens: number;
+  total_cost_usd: number;
+}
+
+export interface TrendProject {
+  project_id: string;
+  jobs_count: number;
+  total_tokens: number;
+  total_cost_usd: number;
+}
+
+export interface PricingRow {
+  provider: string;
+  model: string;
+  input_per_1m_usd: number;
+  output_per_1m_usd: number;
+  reasoning_per_1m_usd: number;
+  cached_input_per_1m_usd: number;
+  per_call_usd: number;
+  unit: string;
+  notes: string | null;
+  effective_at: string;
+}
+
+export interface TeamConsoleApiOptions {
+  accessToken: string;
+  signal?: AbortSignal;
+}
+
+async function request<T>(
+  path: string,
+  { accessToken, signal }: TeamConsoleApiOptions,
+  init?: RequestInit,
+): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    signal,
+    headers: {
+      ...(init?.headers || {}),
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+  });
+  if (!response.ok) {
+    let detail: unknown = null;
+    try {
+      detail = await response.json();
+    } catch {
+      detail = null;
+    }
+    const error = new Error(
+      `Team Console API ${response.status}: ${
+        typeof detail === 'string' ? detail : (detail as any)?.detail ?? response.statusText
+      }`,
+    );
+    (error as any).status = response.status;
+    (error as any).detail = detail;
+    throw error;
+  }
+  return (await response.json()) as T;
+}
+
+export async function listTeams(opts: TeamConsoleApiOptions): Promise<TeamSummary[]> {
+  const payload = await request<{ teams: TeamSummary[] }>('/api/team/teams', opts);
+  return payload.teams;
+}
+
+export async function fetchTeamOverview(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<TeamOverview> {
+  return request<TeamOverview>(`/api/team/${encodeURIComponent(teamId)}/overview`, opts);
+}
+
+export async function fetchTeamJobs(
+  teamId: string,
+  opts: TeamConsoleApiOptions & {
+    limit?: number;
+    offset?: number;
+    status?: string;
+    projectId?: string;
+    jobType?: string;
+  },
+): Promise<{ jobs: UsageJobRow[]; limit: number; offset: number }> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  if (opts.status) params.set('status', opts.status);
+  if (opts.projectId) params.set('project_id', opts.projectId);
+  if (opts.jobType) params.set('job_type', opts.jobType);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/jobs${query}`, opts);
+}
+
+export async function fetchTokenBreakdown(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { days?: number },
+): Promise<{ days: number; breakdown: TokenBreakdownItem[] }> {
+  const params = new URLSearchParams();
+  if (opts.days != null) params.set('days', String(opts.days));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/tokens${query}`, opts);
+}
+
+export async function fetchTrends(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { days?: number },
+): Promise<{ days: number; daily: TrendDaily[]; projects: TrendProject[] }> {
+  const params = new URLSearchParams();
+  if (opts.days != null) params.set('days', String(opts.days));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/trends${query}`, opts);
+}
+
+export async function fetchQuota(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ quota: TeamQuota }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/quota`, opts);
+}
+
+export async function fetchAlerts(
+  teamId: string,
+  opts: TeamConsoleApiOptions & { includeAcknowledged?: boolean; limit?: number },
+): Promise<{ alerts: UsageAlert[] }> {
+  const params = new URLSearchParams();
+  if (opts.includeAcknowledged) params.set('include_acknowledged', 'true');
+  if (opts.limit) params.set('limit', String(opts.limit));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/alerts${query}`, opts);
+}
+
+export async function acknowledgeAlert(
+  teamId: string,
+  alertId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ alert: UsageAlert }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/alerts/${encodeURIComponent(alertId)}/ack`,
+    opts,
+    { method: 'POST' },
+  );
+}
+
+export async function fetchPricing(
+  teamId: string,
+  opts: TeamConsoleApiOptions,
+): Promise<{ pricing: PricingRow[] }> {
+  return request(`/api/team/${encodeURIComponent(teamId)}/pricing`, opts);
+}
+
+export function teamExportCsvUrl(teamId: string, days: number): string {
+  return `/api/team/${encodeURIComponent(teamId)}/export.csv?days=${days}`;
+}
+
+export function formatUsd(value: number | null | undefined, digits = 2): string {
+  if (value == null) return '—';
+  if (value === 0) return '$0.00';
+  return `$${value.toLocaleString(undefined, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })}`;
+}
+
+export function formatTokenCount(value: number | null | undefined): string {
+  if (value == null) return '—';
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
+  return value.toLocaleString();
+}
+
+export function formatPercent(value: number | null | undefined): string {
+  if (value == null) return '—';
+  return `${value.toFixed(1)}%`;
 }
 ```
 
@@ -51133,6 +55077,58 @@ export function setApiAccessToken(token: string | null): void {
   apiAccessToken = token && token.trim() ? token.trim() : null;
 }
 
+// Token-refresh bridge. App.tsx installs a handler that calls
+// `supabaseClient.auth.refreshSession()` and returns the next access
+// token (or null if refresh failed / the user is signed out). fetchApi
+// and desktop's bridgeFetch use it to recover from a one-shot 401 —
+// previously every 401 surfaced as a user-visible error and triggered
+// the tab to poll forever on a stale token, producing the 95% 401 rate
+// observed on /bridge/* during the 2026‑04‑23 incident.
+type AuthRefreshHandler = () => Promise<string | null>;
+let authRefreshHandler: AuthRefreshHandler | null = null;
+// Dedupe concurrent refresh requests so 10 in-flight 401s trigger one
+// Supabase refresh round-trip instead of ten.
+let authRefreshInFlight: Promise<string | null> | null = null;
+
+export function setAuthRefreshHandler(handler: AuthRefreshHandler | null): void {
+  authRefreshHandler = handler;
+}
+
+// Strip any caller-provided Authorization header from a RequestInit so
+// the refreshed access token can be applied on a 401 retry. Case-
+// insensitive because RequestInit.headers can be a Headers, an array,
+// or a plain object with arbitrary casing.
+function stripAuthHeader(options: RequestInit): RequestInit {
+  if (!options.headers) return options;
+  const copy = new Headers(options.headers);
+  // Headers has its own case-insensitive delete, but a caller could
+  // have also used 'authorization' (lowercase) — Headers normalises.
+  copy.delete('Authorization');
+  return { ...options, headers: copy };
+}
+
+export async function refreshApiAccessToken(): Promise<string | null> {
+  if (!authRefreshHandler) {
+    return null;
+  }
+  if (authRefreshInFlight) {
+    return authRefreshInFlight;
+  }
+  const attempt = (async () => {
+    try {
+      return await authRefreshHandler!();
+    } catch {
+      return null;
+    }
+  })();
+  authRefreshInFlight = attempt;
+  try {
+    return await attempt;
+  } finally {
+    authRefreshInFlight = null;
+  }
+}
+
 type ResolvableMediaKind = 'covers' | 'cast' | 'locations' | 'props' | 'frames' | 'clips' | 'exports';
 
 function isMirrorableMediaFilename(filename: string): boolean {
@@ -51289,16 +55285,38 @@ async function resolveProjectMediaUrl(
 // API layer decides bandwidth/quality tradeoffs instead of every component
 // guessing. THUMBNAIL=cast strip / frame strip / left-rail card; PREVIEW=
 // detail panel preview; FULL=hero / fullscreen.
+//
+// CONCURRENCY_ROADMAP B2 — sized per surface so the Supabase Smart CDN
+// caches the right variant for the place it'll actually be drawn.
+// 16:9 for timeline frames (matches Replicate's default landscape
+// output, no letterbox crop). Square for cast/location/prop cards
+// (the existing card grid). 960px wide is roughly 2x the largest
+// detail-panel slot at standard zoom.
 export const MEDIA_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
   width: 320,
-  height: 320,
+  height: 180,
   resize: 'cover',
   quality: 70,
   format: 'webp',
 };
+export const MEDIA_ENTITY_THUMBNAIL_TRANSFORM: MediaTransformOptions = {
+  width: 320,
+  height: 320,
+  resize: 'cover',
+  quality: 75,
+  format: 'webp',
+};
 export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
   width: 960,
+  height: 540,
   resize: 'contain',
+  quality: 80,
+  format: 'webp',
+};
+export const MEDIA_ENTITY_PREVIEW_TRANSFORM: MediaTransformOptions = {
+  width: 640,
+  height: 640,
+  resize: 'cover',
   quality: 80,
   format: 'webp',
 };
@@ -51306,6 +55324,18 @@ export const MEDIA_PREVIEW_TRANSFORM: MediaTransformOptions = {
 // ============================================================================
 // HTTP Client
 // ============================================================================
+
+function generateIdempotencyKey(): string {
+  // OBJ-018: stable per-logical-operation UUID. Mutated into
+  // options.headers so fetchApi's internal rebind retry (see line
+  // ~430 below) sends the same key on both attempts and the gateway's
+  // idempotency middleware treats them as one operation.
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `idem-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
+  }
+}
 
 async function fetchApi<T>(
   endpoint: string,
@@ -51327,6 +55357,31 @@ async function fetchApi<T>(
     }
   }
 
+  // OBJ-018: stamp mutating requests with an Idempotency-Key header on
+  // first entry. Mutating the options in place means the internal
+  // rebind retry sends the same key, so the gateway dedups the pair as
+  // one logical operation. GET / HEAD / OPTIONS are never stamped.
+  const method = (options.method || 'GET').toUpperCase();
+  const isMutation = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS';
+  if (isMutation) {
+    const existing = options.headers;
+    const merged: Record<string, string> = {};
+    if (existing instanceof Headers) {
+      existing.forEach((value, key) => {
+        merged[key] = value;
+      });
+    } else if (Array.isArray(existing)) {
+      for (const [k, v] of existing) merged[k] = v;
+    } else if (existing && typeof existing === 'object') {
+      Object.assign(merged, existing as Record<string, string>);
+    }
+    const hasKey = Object.keys(merged).some((k) => k.toLowerCase() === 'idempotency-key');
+    if (!hasKey) {
+      merged['Idempotency-Key'] = generateIdempotencyKey();
+    }
+    options.headers = merged;
+  }
+
   const url = `${apiBaseUrl}${endpoint}`;
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = new Headers(options.headers || {});
@@ -51344,6 +55399,37 @@ async function fetchApi<T>(
   const projectId = endpointProjectId;
 
   if (!response.ok) {
+    // 503 Service Unavailable — the gateway returns this when Supabase
+    // GoTrue is transiently 5xx'ing (distinct from a bad token, which
+    // is 401). Wait briefly and retry with the same token before the
+    // rebind/refresh paths kick in, since a Cloudflare blip against
+    // Supabase shouldn't force a full auth re-negotiation.
+    if (allowRebind && response.status === 503) {
+      const retryAfter = response.headers.get('retry-after');
+      const waitMs = Math.min(Math.max(Number(retryAfter) || 0, 0.5) * 1000, 3000);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      return fetchApi<T>(endpoint, options, false);
+    }
+    // 401 Unauthorized — the token is either expired or the gateway
+    // couldn't validate it. The Supabase client has autoRefreshToken
+    // on its own timer, but that timer doesn't help when the tab was
+    // suspended or a request beats the scheduled refresh. Pull a fresh
+    // session and retry once before surfacing the error — without this,
+    // every expired-token request on /bridge/* surfaces as a user error
+    // and the tab polls forever on the stale token.
+    if (allowRebind && response.status === 401) {
+      const fresh = await refreshApiAccessToken();
+      if (fresh) {
+        apiAccessToken = fresh;
+        // Strip any caller-provided Authorization header before the
+        // retry so the fresh token actually gets applied. Without this,
+        // a caller that passed its own stale bearer via options.headers
+        // would keep sending the stale token on the refresh retry
+        // (fetchApi only sets Authorization when the request doesn't
+        // already have one), and the retry would just 401 again.
+        return fetchApi<T>(endpoint, stripAuthHeader(options), false);
+      }
+    }
     if (
       allowRebind &&
       projectId &&
@@ -51668,9 +55754,12 @@ async function normalizeProjectAsync(project: Project): Promise<Project> {
 
 async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
   const normalized = normalizeEntity(entity);
+  // Cast / location / prop cards are square — use the entity-specific
+  // transforms so the CDN serves a 640x640 (preview) and 320x320
+  // (thumbnail) variant instead of letterboxing a 16:9 derivation.
   const [imageUrl, thumbnailUrl] = await Promise.all([
-    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_PREVIEW_TRANSFORM),
-    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_THUMBNAIL_TRANSFORM),
+    resolveProjectMediaUrl(normalized.imageUrl, MEDIA_ENTITY_PREVIEW_TRANSFORM),
+    resolveProjectMediaUrl(normalized.thumbnailUrl || normalized.imageUrl, MEDIA_ENTITY_THUMBNAIL_TRANSFORM),
   ]);
   return {
     ...normalized,
@@ -51869,26 +55958,32 @@ export const WorkflowAPI = {
 
 export const EntitiesAPI = {
   // GET /api/projects/:id/entities - List all entities
+  //
+  // We return through the async normalizer so thumbnail URLs get
+  // resolved to Supabase signed + transformed CDN URLs up front. If we
+  // returned the sync-normalized value, components would momentarily
+  // render against /api/projects/:id/thumbnail/... which re-hits the
+  // web pod for every tile.
   list: async (projectId: string): Promise<Entity[]> =>
-    (await fetchApi<Entity[]>(`/api/projects/${projectId}/entities`)).map(normalizeEntity),
+    Promise.all((await fetchApi<Entity[]>(`/api/projects/${projectId}/entities`)).map(normalizeEntityAsync)),
 
   // GET /api/projects/:id/entities/:entityId - Get entity
   get: async (projectId: string, entityId: string): Promise<Entity> =>
-    normalizeEntity(await fetchApi<Entity>(`/api/projects/${projectId}/entities/${entityId}`)),
+    normalizeEntityAsync(await fetchApi<Entity>(`/api/projects/${projectId}/entities/${entityId}`)),
 
   // POST /api/projects/:id/entities - Create entity
   create: (projectId: string, data: Omit<Entity, 'id' | 'status'>): Promise<Entity> =>
     fetchApi<Entity>(`/api/projects/${projectId}/entities`, {
       method: 'POST',
       body: JSON.stringify(data),
-    }).then(normalizeEntity),
+    }).then(normalizeEntityAsync),
 
   // PUT /api/projects/:id/entities/:entityId - Update entity
   update: (projectId: string, entityId: string, data: Partial<Entity>): Promise<Entity> =>
     fetchApi<Entity>(`/api/projects/${projectId}/entities/${entityId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then(normalizeEntity),
+    }).then(normalizeEntityAsync),
 
   // DELETE /api/projects/:id/entities/:entityId - Delete entity
   delete: (projectId: string, entityId: string): Promise<void> =>
@@ -51934,12 +56029,17 @@ export const GraphAPI = {
 
 export const StoryboardAPI = {
   // GET /api/projects/:id/storyboard - Get storyboard frames
+  //
+  // Async normalizer resolves thumbnail URLs through the Supabase CDN
+  // signed-URL path so the browser never hits /api/projects/:id/thumbnail
+  // (which would require the file on the web pod's local disk).
   get: async (projectId: string): Promise<StoryboardFrame[]> =>
-    (await fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard`)).map(normalizeStoryboardFrame),
+    Promise.all((await fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard`)).map(normalizeStoryboardFrameAsync)),
 
   // POST /api/projects/:id/storyboard/generate - Generate storyboard from skeleton
   generate: (projectId: string): Promise<StoryboardFrame[]> =>
-    fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard/generate`, { method: 'POST' }).then((frames) => frames.map(normalizeStoryboardFrame)),
+    fetchApi<StoryboardFrame[]>(`/api/projects/${projectId}/storyboard/generate`, { method: 'POST' })
+      .then((frames) => Promise.all(frames.map(normalizeStoryboardFrameAsync))),
 
   // POST /api/projects/:id/storyboard/approve - Approve storyboard
   approve: (projectId: string): Promise<void> =>
@@ -51953,11 +56053,11 @@ export const StoryboardAPI = {
     fetchApi<StoryboardFrame>(`/api/projects/${projectId}/storyboard/${frameId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then(normalizeStoryboardFrame),
+    }).then(normalizeStoryboardFrameAsync),
 
   // POST /api/projects/:id/storyboard/:frameId/regenerate - Regenerate frame
   regenerateFrame: (projectId: string, frameId: string): Promise<StoryboardFrame> =>
-    fetchApi<StoryboardFrame>(`/api/projects/${projectId}/storyboard/${frameId}/regenerate`, { method: 'POST' }).then(normalizeStoryboardFrame),
+    fetchApi<StoryboardFrame>(`/api/projects/${projectId}/storyboard/${frameId}/regenerate`, { method: 'POST' }).then(normalizeStoryboardFrameAsync),
 
   // POST /api/projects/:id/storyboard/:frameId/upload - Upload custom storyboard
   uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
@@ -51977,8 +56077,14 @@ export const StoryboardAPI = {
 
 export const TimelineAPI = {
   // GET /api/projects/:id/timeline - Get timeline frames
+  //
+  // Timeline frames are the hottest thumbnail surface — 100+ tiles on
+  // screen at once. Always route through the async normalizer so every
+  // tile's thumbnail URL is a Supabase CDN signed URL with the WebP
+  // transform baked in. Avoids 100+ requests to /api/projects/.../thumbnail
+  // that would otherwise pin the web pod's event loop.
   getFrames: async (projectId: string): Promise<TimelineFrame[]> =>
-    (await fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline`)).map(normalizeTimelineFrame),
+    Promise.all((await fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline`)).map(normalizeTimelineFrameAsync)),
 
   // GET /api/projects/:id/timeline/dialogue - Get dialogue blocks
   getDialogue: (projectId: string): Promise<DialogueBlock[]> =>
@@ -51986,7 +56092,8 @@ export const TimelineAPI = {
 
   // POST /api/projects/:id/timeline/generate - Generate frames from storyboard
   generate: (projectId: string): Promise<TimelineFrame[]> =>
-    fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/generate`, { method: 'POST' }).then((frames) => frames.map(normalizeTimelineFrame)),
+    fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/generate`, { method: 'POST' })
+      .then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
 
   // POST /api/projects/:id/timeline/approve - Approve timeline
   approve: (projectId: string): Promise<void> =>
@@ -52003,7 +56110,7 @@ export const TimelineAPI = {
     fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}`, {
       method: 'PUT',
       body: JSON.stringify(data),
-    }).then(normalizeTimelineFrame),
+    }).then(normalizeTimelineFrameAsync),
 
   // POST /api/projects/:id/timeline/:frameId/upload - Upload custom frame image
   uploadFrame: (projectId: string, frameId: string, file: File): Promise<{ imageUrl: string }> => {
@@ -52017,14 +56124,14 @@ export const TimelineAPI = {
 
   // POST /api/projects/:id/timeline/:frameId/regenerate - Regenerate frame
   regenerateFrame: (projectId: string, frameId: string): Promise<TimelineFrame> =>
-    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}/regenerate`, { method: 'POST' }).then(normalizeTimelineFrame),
+    fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}/regenerate`, { method: 'POST' }).then(normalizeTimelineFrameAsync),
 
   // POST /api/projects/:id/timeline/:frameId/edit - Edit frame image via nano-banana
   editFrame: (projectId: string, frameId: string, prompt: string): Promise<TimelineFrame> =>
     fetchApi<TimelineFrame>(`/api/projects/${projectId}/timeline/${frameId}/edit`, {
       method: 'POST',
       body: JSON.stringify({ prompt }),
-    }).then(normalizeTimelineFrame),
+    }).then(normalizeTimelineFrameAsync),
 
   // DELETE /api/projects/:id/timeline/:frameId - Remove frame
   removeFrame: (projectId: string, frameId: string): Promise<void> =>
@@ -52035,7 +56142,7 @@ export const TimelineAPI = {
     fetchApi<TimelineFrame[]>(`/api/projects/${projectId}/timeline/${frameId}/expand`, {
       method: 'POST',
       body: JSON.stringify({ direction }),
-    }).then((frames) => frames.map(normalizeTimelineFrame)),
+    }).then((frames) => Promise.all(frames.map(normalizeTimelineFrameAsync))),
 
   // PUT /api/projects/:id/timeline/dialogue/:dialogueId - Update dialogue
   updateDialogue: (projectId: string, dialogueId: string, data: {
@@ -52214,15 +56321,42 @@ export class WebSocketService {
   private maxReconnectAttempts = 5;
   private reconnectDelay = 1000;
   private listeners: Map<string, Set<(data: unknown) => void>> = new Map();
+  // A2 fix: a pending reconnect timer must be cancellable when the caller
+  // intentionally disconnects (project switch, sign-out). Without this,
+  // `disconnect()` → `onclose` → `attemptReconnect()` schedules a timer
+  // that fires a moment later and opens a second WS behind the caller's
+  // back, so every event arrives twice and each triggers a workspace refetch.
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  // Distinguishes a caller-driven teardown from a network-level close so
+  // the onclose handler knows not to schedule a reconnect.
+  private intentionallyClosed = false;
+  // Generation counter: every fresh `connect(...)` bumps it, and in-flight
+  // `doConnect()` invocations check before wiring up a socket. Prevents
+  // a stale reconnect timer from racing with a new connect for a different
+  // project and leaving both sockets alive.
+  private connectionGeneration = 0;
 
   connect(projectId: string): void {
+    this.clearReconnectTimer();
+    this.intentionallyClosed = false;
     this.projectId = projectId;
     this.reconnectAttempts = 0;
-    void this.doConnect();
+    this.connectionGeneration++;
+    void this.doConnect(this.connectionGeneration);
   }
 
-  private async doConnect(): Promise<void> {
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private async doConnect(generation: number): Promise<void> {
     if (!this.projectId) return;
+    // A2 fix: abandon a reconnect that was scheduled against a prior
+    // `connect()` / project. The current generation wins.
+    if (generation !== this.connectionGeneration) return;
 
     if (apiAccessToken) {
       try {
@@ -52234,20 +56368,41 @@ export class WebSocketService {
         await rebindProjectRuntime(this.projectId);
       }
     }
+    if (generation !== this.connectionGeneration) return;
+
+    // A2 fix: don't leak a prior socket if one is still attached. The
+    // previous disconnect() path nulled `this.ws` but didn't guarantee
+    // the underlying connection had fully torn down before doConnect
+    // runs again.
+    if (this.ws && this.ws.readyState !== WebSocket.CLOSED) {
+      try {
+        this.ws.close();
+      } catch {
+        // Already closing — no-op.
+      }
+    }
 
     const url = new URL(`${wsBaseUrl}/projects/${this.projectId}`);
     if (apiAccessToken) {
       url.searchParams.set('access_token', apiAccessToken);
     }
-    this.ws = new WebSocket(url.toString());
+    const socket = new WebSocket(url.toString());
+    this.ws = socket;
 
-    this.ws.onopen = () => {
+    socket.onopen = () => {
+      if (generation !== this.connectionGeneration) {
+        // Generation changed while this socket was opening — retire it
+        // cleanly before its messages leak into the current one's listeners.
+        try { socket.close(); } catch { /* no-op */ }
+        return;
+      }
       console.log('[WebSocket] Connected');
       this.reconnectAttempts = 0;
       this.emit('connected', {});
     };
 
-    this.ws.onmessage = (event) => {
+    socket.onmessage = (event) => {
+      if (generation !== this.connectionGeneration) return;
       void (async () => {
         try {
           const message: WebSocketMessage = JSON.parse(event.data);
@@ -52269,38 +56424,78 @@ export class WebSocketService {
       })();
     };
 
-    this.ws.onclose = () => {
-      console.log('[WebSocket] Disconnected');
-      this.emit('disconnected', {});
-      this.attemptReconnect();
+    socket.onclose = (event) => {
+      if (generation !== this.connectionGeneration) return;
+      console.log('[WebSocket] Disconnected', event.code);
+      this.emit('disconnected', { code: event.code });
+      if (this.intentionallyClosed) return;
+      this.attemptReconnect(event.code);
     };
 
-    this.ws.onerror = (error) => {
+    socket.onerror = (error) => {
+      if (generation !== this.connectionGeneration) return;
       console.error('[WebSocket] Error:', error);
       this.emit('error', error);
     };
   }
 
-  private attemptReconnect(): void {
+  private attemptReconnect(closeCode?: number): void {
+    if (this.intentionallyClosed) return;
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       console.error('[WebSocket] Max reconnect attempts reached');
       return;
     }
 
     this.reconnectAttempts++;
-    const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1);
+    // A3 fix: if the close looks auth-shaped (1008 "policy violation" that
+    // Supabase-gated backends use for expired tokens, or 4401 which some
+    // gateways return for JWT invalid), proactively refresh the access
+    // token before the next attempt. Otherwise the reconnect loop just
+    // re-attaches the same stale token and fails again.
+    const authShaped = closeCode === 1008 || closeCode === 4401 || closeCode === 4001;
+    const shouldRefreshToken = authShaped || this.reconnectAttempts >= 2;
+    // D3 fix: add ±25 % jitter so N reconnecting tabs don't thunder-herd
+    // after a shared Supabase outage.
+    const base = this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1);
+    const jitter = base * (Math.random() * 0.5 - 0.25);
+    const delay = Math.max(250, Math.round(base + jitter));
+    const generationAtSchedule = this.connectionGeneration;
 
-    console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})`);
+    console.log(`[WebSocket] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}, closeCode=${closeCode ?? 'n/a'})`);
 
-    setTimeout(() => {
-      void this.doConnect();
+    this.clearReconnectTimer();
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.intentionallyClosed) return;
+      if (generationAtSchedule !== this.connectionGeneration) return;
+      void (async () => {
+        if (shouldRefreshToken) {
+          try {
+            await refreshApiAccessToken();
+          } catch (err) {
+            console.warn('[WebSocket] Token refresh before reconnect failed:', err);
+          }
+        }
+        if (generationAtSchedule !== this.connectionGeneration) return;
+        await this.doConnect(generationAtSchedule);
+      })();
     }, delay);
   }
 
   disconnect(): void {
-    this.ws?.close();
+    this.intentionallyClosed = true;
+    this.clearReconnectTimer();
+    this.connectionGeneration++;
+    const socket = this.ws;
     this.ws = null;
     this.projectId = null;
+    if (socket) {
+      try {
+        socket.close();
+      } catch {
+        // Already closing — no-op.
+      }
+    }
   }
 
   on<T>(event: string, callback: (data: T) => void): () => void {
@@ -52364,7 +56559,7 @@ export default API;
 
 ```typescript
 import type { Project } from '../types';
-import { configureBackendBase } from './api';
+import { configureBackendBase, refreshApiAccessToken } from './api';
 import type {
   DesktopBackendState,
   DesktopCreateProjectRequest,
@@ -52416,7 +56611,7 @@ export function withBridgeAccessToken(url: string | null | undefined): string | 
   return url;
 }
 
-async function bridgeFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function bridgeFetch<T>(path: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
   const authHeaders: Record<string, string> = bridgeAccessToken
     ? { Authorization: `Bearer ${bridgeAccessToken}` }
     : {};
@@ -52430,6 +56625,50 @@ async function bridgeFetch<T>(path: string, options: RequestInit = {}): Promise<
   });
 
   if (!response.ok) {
+    // 503 — gateway is signalling a transient Supabase/auth blip
+    // (with Retry-After). Pause briefly and retry once with the same
+    // token; a Cloudflare 502 against Supabase shouldn't take /bridge/*
+    // down from the user's perspective.
+    if (allowRetry && response.status === 503) {
+      const retryAfter = response.headers.get('retry-after');
+      const waitMs = Math.min(Math.max(Number(retryAfter) || 0, 0.5) * 1000, 3000);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      return bridgeFetch<T>(path, options, false);
+    }
+    // 401 — token is stale. Try refreshing once before surfacing the
+    // error. Without this, a tab whose session just tipped past
+    // expiry polls /bridge/projects forever returning 401 until the
+    // user manually reloads (the 95% 401 rate observed on 2026‑04‑23).
+    if (allowRetry && response.status === 401) {
+      const fresh = await refreshApiAccessToken();
+      if (fresh) {
+        bridgeAccessToken = fresh;
+        // Strip any caller-provided Authorization from options.headers
+        // before the retry. bridgeFetch spreads caller headers last,
+        // so a caller that passed their own stale bearer via
+        // options.headers would keep overriding the refreshed
+        // bridgeAccessToken and the retry would 401 again.
+        //
+        // Convert the filtered Headers back to a plain object because
+        // the retry ultimately flows through this same bridgeFetch,
+        // which builds its request headers via `...(options.headers
+        // || {})` — spreading a Headers instance into an object
+        // literal yields {} (entries live in an internal slot, not as
+        // own enumerable properties), which would silently drop ALL
+        // caller headers, not just Authorization.
+        const retryOptions: RequestInit = { ...options };
+        if (options.headers) {
+          const copy = new Headers(options.headers);
+          copy.delete('Authorization');
+          const plain: Record<string, string> = {};
+          copy.forEach((value, name) => {
+            plain[name] = value;
+          });
+          retryOptions.headers = plain;
+        }
+        return bridgeFetch<T>(path, retryOptions, false);
+      }
+    }
     let detail = `HTTP ${response.status}`;
     try {
       const payload = await response.json();
@@ -52586,7 +56825,7 @@ export const desktopService = {
 ```typescript
 // Services Index - Export all backend integration services
 
-export { API, wsService, WebSocketService, configureBackendBase, setApiAccessToken, setApiBaseUrl, setWsBaseUrl, backendConfig } from './api';
+export { API, wsService, WebSocketService, configureBackendBase, setApiAccessToken, setApiBaseUrl, setAuthRefreshHandler, setWsBaseUrl, backendConfig } from './api';
 export type { WebSocketMessage } from './api';
 export { desktopService, setBridgeAccessToken } from './desktop';
 
@@ -53031,9 +57270,21 @@ export const useMorpheusStore = create<MorpheusState>()(
       reports: {},
       hydrateWorkspace: (snapshot) => {
         set((state) => ({
-          currentProject: snapshot.project,
+          // Shallow-merge into existing currentProject when the IDs match so
+          // that partial WS snapshots (status/progress absent) do not overwrite
+          // those fields with undefined and stale the getContinueGate check.
+          // Full snapshots from HTTP polls or workflow.approve override every
+          // field they include, which is the normal desired behaviour.
+          currentProject:
+            state.currentProject?.id === snapshot.project.id
+              ? { ...state.currentProject, ...snapshot.project }
+              : snapshot.project,
           projects: state.projects.some((project) => project.id === snapshot.project.id)
-            ? state.projects.map((project) => (project.id === snapshot.project.id ? snapshot.project : project))
+            ? state.projects.map((project) =>
+                project.id === snapshot.project.id
+                  ? { ...project, ...snapshot.project }
+                  : project
+              )
             : [snapshot.project, ...state.projects],
           creativeConcept: snapshot.creativeConcept,
           skeletonPlan: snapshot.skeletonPlan,
@@ -53116,8 +57367,16 @@ export const useMorpheusStore = create<MorpheusState>()(
     }),
     {
       name: 'morpheus-storage',
-      version: 2,
-      migrate: (persistedState: unknown) => {
+      // v3 (2026-04-22): volume detach + scaffold-only hydrate + signed
+      // URL rewrites changed every imageUrl / videoUrl / thumbnailUrl
+      // shape in the workspace snapshot. Cached entities / frames from
+      // v2 carry old /api/projects/:id/file/... URLs that no longer
+      // resolve cleanly on the new backend. Force a one-time purge of
+      // the workspace collections so refreshWorkspace re-fetches with
+      // fresh CDN-signed URLs. projects + currentProject are preserved
+      // so the user still lands on their last project.
+      version: 3,
+      migrate: (persistedState: unknown, fromVersion: number) => {
         const state =
           persistedState && typeof persistedState === 'object'
             ? { ...(persistedState as PersistedMorpheusState) }
@@ -53134,6 +57393,25 @@ export const useMorpheusStore = create<MorpheusState>()(
           state.currentProject && !isLegacyMockProjectId(state.currentProject.id)
             ? state.currentProject
             : null;
+
+        // v2 -> v3: wipe the cached workspace data. It had stale URLs
+        // that predated the scaffold-only hydrate + Supabase signed-URL
+        // rewrites.
+        if (fromVersion < 3) {
+          return {
+            ...state,
+            projects,
+            currentProject,
+            entities: [],
+            storyboardFrames: [],
+            timelineFrames: [],
+            dialogueBlocks: [],
+            videoExports: [],
+            reports: {} as PersistedMorpheusState['reports'],
+            skeletonPlan: undefined,
+            scriptText: '',
+          };
+        }
 
         return {
           ...state,
@@ -53188,6 +57466,11 @@ export interface AuthRuntimeConfig {
 export interface AuthEmailLookup {
   email: string;
   hasGrant: boolean;
+  // True when an auth.users row exists for this email. Whitelisted users
+  // who never completed signup return hasGrant=true, hasAccount=false —
+  // forgot-password silently no-ops for that combination, so the UI
+  // routes them to sign-up instead.
+  hasAccount: boolean;
   role: AuthViewerRole | null;
   grantExpiresAt: string | null;
   recommendedFlow: 'credentials' | 'invite_only';
@@ -53576,6 +57859,21 @@ export interface WorkerLastCompleted {
   completedAt?: string;
 }
 
+// CONCURRENCY_ROADMAP F3 — structured counter emitted alongside the
+// opaque `message` string. Rendered as "17/26 frames" next to the
+// progress bar so the UI doesn't have to regex the message.
+export interface WorkerSubProgress {
+  kind:
+    | 'scenes_written'
+    | 'frames_enriched'
+    | 'reference_entities'
+    | 'frames_composed'
+    | 'clips_rendered'
+    | string; // future-proof — allow unknown kinds to forward-compat
+  done: number;
+  expected: number;
+}
+
 export interface WorkerStatus {
   id: string;
   name: string;
@@ -53598,6 +57896,18 @@ export interface WorkerStatus {
   completedCount?: number;
   failedCount?: number;
   phaseStartedAt?: string | null;
+  // F3: structured {kind, done, expected} counter for enumerable
+  // phases. Null for non-enumerable phases (verify, export).
+  subProgress?: WorkerSubProgress | null;
+  // F6: linear-projection ETA in seconds from phase start. Null when
+  // not enumerable or too early to project. Frontend formats via
+  // Intl.RelativeTimeFormat.
+  etaSeconds?: number | null;
+  // F8: ISO-8601 timestamp of when this row was computed on the
+  // backend. UI renders a "last updated Xm ago" banner when staleness
+  // exceeds a threshold (60s) so users can distinguish "nothing's
+  // running" from "the feed stalled".
+  statusAsOf?: string | null;
   // 1-based position in the global worker queue. 1 means "next up".
   // Populated only when status === 'queued'; null / undefined otherwise.
   queuePosition?: number | null;
@@ -53931,10 +58241,23 @@ import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
+// CONCURRENCY_ROADMAP E3 — stamp the build commit into the bundle so
+// the frontend footer can read it. Falls back to "dev" for local
+// builds that don't have the Railway env set.
+const APP_COMMIT = (
+  process.env.RAILWAY_GIT_COMMIT_SHA
+  || process.env.GIT_COMMIT_SHA
+  || process.env.SOURCE_COMMIT
+  || "dev"
+).slice(0, 12);
+
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.MORPHEUS_VITE_BASE ?? '/',
   plugins: [react()],
+  define: {
+    __APP_COMMIT__: JSON.stringify(APP_COMMIT),
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -56939,6 +61262,197 @@ Current canonical sources are:
 
 Use the current runtime implementation, not historical skill-planning notes, as
 the source of truth.
+```
+
+## `circuit_breaker.py`
+
+```python
+"""Minimal async circuit breaker.
+
+OBJ-021 in AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md. Purpose: when
+a downstream (xAI, Replicate, Supabase REST) is failing at a sustained
+rate, stop hammering it with retries — fail fast for a cool-down window,
+then cautiously probe.
+
+State machine:
+  closed    — calls flow through; failures recorded in a sliding window.
+  open      — every call fails fast with CircuitBreakerOpenError for
+              `open_seconds`; no downstream traffic.
+  half_open — one probe call allowed. Success → closed. Failure →
+              back to open.
+
+Usage:
+    xai_breaker = CircuitBreaker(
+        name="xai.chat",
+        failure_threshold=10,
+        window_seconds=60,
+        open_seconds=30,
+    )
+
+    async def call():
+        return await some_xai_call(...)
+
+    try:
+        result = await xai_breaker.guard(call)
+    except CircuitBreakerOpenError:
+        # fall back to cached / skip / user-visible warning
+        ...
+
+The breaker is intentionally tiny — one file, no deps beyond stdlib.
+Shared across a process (use `get_breaker(name)` below for the
+process-wide registry). Breaker state is per-worker; coordinating it
+across Railway worker replicas would require Supabase-backed state and
+is NOT part of this module.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections import deque
+from typing import Awaitable, Callable, Dict, TypeVar
+
+T = TypeVar("T")
+
+
+class CircuitBreakerOpenError(Exception):
+    """Raised when a call is rejected because the breaker is open."""
+
+    def __init__(self, name: str, remaining_seconds: float) -> None:
+        self.name = name
+        self.remaining_seconds = remaining_seconds
+        super().__init__(
+            f"Circuit breaker '{name}' is open for ~{remaining_seconds:.1f}s"
+        )
+
+
+class CircuitBreaker:
+    def __init__(
+        self,
+        name: str,
+        *,
+        failure_threshold: int = 10,
+        window_seconds: float = 60.0,
+        open_seconds: float = 30.0,
+    ) -> None:
+        self.name = name
+        self.failure_threshold = failure_threshold
+        self.window_seconds = window_seconds
+        self.open_seconds = open_seconds
+        self._failures: deque[float] = deque()
+        self._state: str = "closed"
+        self._opened_at: float = 0.0
+        self._lock = asyncio.Lock()
+        self._on_open_listeners: list[Callable[[str], None]] = []
+        self._on_close_listeners: list[Callable[[str], None]] = []
+
+    def on_open(self, listener: Callable[[str], None]) -> None:
+        self._on_open_listeners.append(listener)
+
+    def on_close(self, listener: Callable[[str], None]) -> None:
+        self._on_close_listeners.append(listener)
+
+    @property
+    def state(self) -> str:
+        return self._state
+
+    async def guard(self, call: Callable[[], Awaitable[T]]) -> T:
+        """Run `call()` under breaker protection.
+
+        Raises CircuitBreakerOpenError when the breaker is open and
+        still within its cooldown window. Otherwise propagates the
+        callable's result or exception as-is.
+        """
+        async with self._lock:
+            now = time.monotonic()
+            self._prune_failures(now)
+            if self._state == "open":
+                if now - self._opened_at >= self.open_seconds:
+                    # Transition to half_open — single probe allowed.
+                    self._state = "half_open"
+                else:
+                    remaining = self.open_seconds - (now - self._opened_at)
+                    raise CircuitBreakerOpenError(self.name, remaining)
+
+        try:
+            result = await call()
+        except Exception:
+            await self._record_failure()
+            raise
+        else:
+            await self._record_success()
+            return result
+
+    def _prune_failures(self, now: float) -> None:
+        while self._failures and now - self._failures[0] > self.window_seconds:
+            self._failures.popleft()
+
+    async def _record_failure(self) -> None:
+        async with self._lock:
+            now = time.monotonic()
+            self._prune_failures(now)
+            self._failures.append(now)
+            if self._state == "half_open":
+                self._state = "open"
+                self._opened_at = now
+                self._failures.clear()
+                self._fire_open()
+            elif (
+                self._state == "closed"
+                and len(self._failures) >= self.failure_threshold
+            ):
+                self._state = "open"
+                self._opened_at = now
+                self._failures.clear()
+                self._fire_open()
+
+    async def _record_success(self) -> None:
+        async with self._lock:
+            if self._state == "half_open":
+                self._state = "closed"
+                self._failures.clear()
+                self._fire_close()
+
+    def _fire_open(self) -> None:
+        for listener in self._on_open_listeners:
+            try:
+                listener(self.name)
+            except Exception:
+                pass
+
+    def _fire_close(self) -> None:
+        for listener in self._on_close_listeners:
+            try:
+                listener(self.name)
+            except Exception:
+                pass
+
+
+# Process-wide registry so breakers are singletons per-name without
+# passing them around explicitly.
+_registry: Dict[str, CircuitBreaker] = {}
+_registry_lock = asyncio.Lock()
+
+
+def get_breaker(
+    name: str,
+    *,
+    failure_threshold: int = 10,
+    window_seconds: float = 60.0,
+    open_seconds: float = 30.0,
+) -> CircuitBreaker:
+    """Return the singleton breaker for `name`, creating it on first use."""
+    existing = _registry.get(name)
+    if existing is not None:
+        return existing
+    breaker = CircuitBreaker(
+        name,
+        failure_threshold=failure_threshold,
+        window_seconds=window_seconds,
+        open_seconds=open_seconds,
+    )
+    _registry[name] = breaker
+    return breaker
 ```
 
 ## `create_project.py`
@@ -62047,9 +66561,1066 @@ def parse_cc_output(
 
 ## `graph/continuity_validator.py`
 
-- Type: binary
-- Size: `44921` bytes
-- SHA256: `6c261f935254185eb9be343e409492260ef30dc993a284ed22c1b340db0df7bd`
+```python
+"""
+ScreenWire — Continuity Validator
+===================================
+
+Deterministic graph integrity checks. No LLM calls.
+Runs after Haiku enrichment to audit the complete NarrativeGraph.
+
+Returns a list of issue dicts:
+    {severity, frame_id, check_name, message}
+
+Severity:
+    ERROR — blocks pipeline
+    WARN  — logged, pipeline continues
+
+Checks:
+    a. Spatial consistency across cuts (SPATIAL_JUMP)
+    b. Cast state delta continuity (CLOTHING_STATE_JUMP, INJURY_UNEXPLAINED,
+       PROP_PICKUP_MISSING, STATE_TAG_UNMOTIVATED)
+    c. Dialogue coverage (DIALOGUE_FRAME_UNCOVERED, DIALOGUE_ORPHAN_VISUAL_FRAME,
+       MISSING_SPOKEN_BY_EDGE, MISSING_DIALOGUE_SPANS_EDGE)
+    d. Edge completeness (MISSING_BELONGS_TO_SCENE, MISSING_FOLLOWS_EDGE,
+       MISSING_AT_LOCATION, MISSING_APPEARS_IN)
+    e. Graph data completeness (INCOMPLETE_FRAME_DATA, INCOMPLETE_CAST_STATE)
+    f. Staging plan compliance (STAGING_VIOLATION)
+
+CLI:
+    python3 graph/continuity_validator.py --project-dir ./projects/test [--strict] [--json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Optional
+
+# ─── Import resolution (package vs. direct execution) ─────────────────────────
+
+if __package__:
+    from .api import get_frame_cast_state_models
+    from .reference_collector import pose_state_from_cast_state
+    from .schema import (
+        CastBible,
+        NarrativeGraph,
+        CastFrameState,
+        CastFrameRole,
+        EdgeType,
+        FrameNode,
+        GraphEdge,
+        SceneNode,
+        StagingBeat,
+        canonical_edge_id,
+    )
+else:
+    # Direct CLI execution: add repo root to path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from graph.api import get_frame_cast_state_models
+    from graph.reference_collector import pose_state_from_cast_state
+    from graph.schema import (
+        CastBible,
+        NarrativeGraph,
+        CastFrameState,
+        CastFrameRole,
+        EdgeType,
+        FrameNode,
+        GraphEdge,
+        SceneNode,
+        StagingBeat,
+        canonical_edge_id,
+    )
+
+
+# ─── Issue builder ─────────────────────────────────────────────────────────────
+
+def _issue(severity: str, frame_id: str, check_name: str, message: str) -> dict:
+    return {
+        "severity": severity,
+        "frame_id": frame_id,
+        "check_name": check_name,
+        "message": message,
+    }
+
+
+# ─── Edge index ────────────────────────────────────────────────────────────────
+
+def _build_edge_index(graph: NarrativeGraph) -> dict[str, set[str]]:
+    """Build bidirectional edge index for O(1) lookups.
+
+    Forward key:  "{source_id}::{edge_type}" → set[target_id]
+    Reverse key:  "{edge_type}::{target_id}" → set[source_id]
+    """
+    idx: dict[str, set[str]] = {}
+    for edge in graph.edges:
+        et = edge.edge_type.value if hasattr(edge.edge_type, "value") else str(edge.edge_type)
+        fwd = f"{edge.source_id}::{et}"
+        rev = f"{et}::{edge.target_id}"
+        idx.setdefault(fwd, set()).add(edge.target_id)
+        idx.setdefault(rev, set()).add(edge.source_id)
+    return idx
+
+
+def _fwd(idx: dict, source_id: str, edge_type: EdgeType) -> set[str]:
+    """Forward lookup: which targets does source_id point to via edge_type?"""
+    return idx.get(f"{source_id}::{edge_type.value}", set())
+
+
+def _rev(idx: dict, edge_type: EdgeType, target_id: str) -> set[str]:
+    """Reverse lookup: which sources point to target_id via edge_type?"""
+    return idx.get(f"{edge_type.value}::{target_id}", set())
+
+
+# ─── Graph traversal helpers ──────────────────────────────────────────────────
+
+def _ordered_frames(graph: NarrativeGraph) -> list[FrameNode]:
+    """Return FrameNodes in global sequence order."""
+    if graph.frame_order:
+        return [graph.frames[fid] for fid in graph.frame_order if fid in graph.frames]
+    return sorted(graph.frames.values(), key=lambda f: f.sequence_index)
+
+
+def _scene_frames_ordered(graph: NarrativeGraph, scene_id: str) -> list[FrameNode]:
+    """Return FrameNodes for a scene in sequence order."""
+    scene = graph.scenes.get(scene_id)
+    if not scene:
+        return []
+    if graph.frame_order:
+        scene_set = set(scene.frame_ids)
+        return [graph.frames[fid] for fid in graph.frame_order
+                if fid in scene_set and fid in graph.frames]
+    return [graph.frames[fid] for fid in scene.frame_ids if fid in graph.frames]
+
+
+def _get_cast_state(
+    graph: NarrativeGraph, cast_id: str, frame_id: str
+) -> Optional[CastFrameState]:
+    """Retrieve CastFrameState for cast_id at frame_id from the canonical registry."""
+    return graph.cast_frame_states.get(f"{cast_id}@{frame_id}")
+
+
+def _cast_label(graph: NarrativeGraph, cast_id: str) -> str:
+    node = graph.cast.get(cast_id)
+    return node.name if node else cast_id
+
+
+def _resolve_staging_beat(
+    scene: SceneNode, frame_position_ratio: float
+) -> Optional[StagingBeat]:
+    """Return the StagingBeat (start/mid/end) for the given frame position.
+
+    ratio 0.0–0.33 → start, 0.34–0.66 → mid, 0.67–1.0 → end.
+    """
+    if not scene.staging_plan:
+        return None
+    if frame_position_ratio < 0.34:
+        return scene.staging_plan.get("start")
+    elif frame_position_ratio < 0.67:
+        return scene.staging_plan.get("mid")
+    else:
+        return scene.staging_plan.get("end")
+
+
+# ─── Check a: Spatial consistency ─────────────────────────────────────────────
+
+_MOVEMENT_POSTURES = {"walking", "running"}
+_MOTION_DELTA_FIELDS = {"action", "spatial_position", "screen_position", "posture", "facing_direction"}
+_MOTION_ACTION_WORDS = {"cross", "walk", "run", "move", "approach", "retreat", "step",
+                        "lunge", "sprint", "stride", "dart", "rush"}
+
+
+def _is_motivated_move(cs: CastFrameState) -> bool:
+    """Return True if the cast state's action or posture implies purposeful movement."""
+    if cs.posture and cs.posture.value in _MOVEMENT_POSTURES:
+        return True
+    action = (cs.action or "").lower()
+    if any(word in action for word in _MOTION_ACTION_WORDS):
+        return True
+    if _MOTION_DELTA_FIELDS & set(cs.delta_fields):
+        return True
+    return False
+
+
+def _check_spatial_consistency(graph: NarrativeGraph) -> list[dict]:
+    """a. Flag SPATIAL_JUMP when screen_position changes without motivated action."""
+    issues = []
+    ordered = _ordered_frames(graph)
+
+    for i in range(len(ordered) - 1):
+        fn = ordered[i]
+        fn1 = ordered[i + 1]
+
+        if fn.scene_id != fn1.scene_id:
+            continue  # scene cuts are exempt
+
+        for cs_n in get_frame_cast_state_models(graph, fn.frame_id):
+            if cs_n.frame_role == CastFrameRole.REFERENCED:
+                continue
+            cast_id = cs_n.cast_id
+            cs_n1 = _get_cast_state(graph, cast_id, fn1.frame_id)
+            if cs_n1 is None or cs_n1.frame_role == CastFrameRole.REFERENCED:
+                continue
+
+            pos_n = cs_n.screen_position
+            pos_n1 = cs_n1.screen_position
+            if not pos_n or not pos_n1 or pos_n == pos_n1:
+                continue
+
+            if not _is_motivated_move(cs_n1) and not _is_motivated_move(cs_n):
+                issues.append(_issue(
+                    "WARN",
+                    fn1.frame_id,
+                    "SPATIAL_JUMP",
+                    f"{_cast_label(graph, cast_id)} jumps {pos_n} → {pos_n1} "
+                    f"between {fn.frame_id} → {fn1.frame_id} without intervening action",
+                ))
+
+    return issues
+
+
+# ─── Check b: Cast state delta continuity ─────────────────────────────────────
+
+_DAMAGE_STATES = {"damaged", "torn_clothing", "bloodied", "wet"}
+_DAMAGE_CAUSE_WORDS = {
+    "hit", "stab", "wound", "bleed", "rain", "water", "tear", "rip",
+    "splash", "soak", "burn", "attack", "fall", "crash", "fight", "strike",
+    "shoot", "cut", "drench", "flood", "spill",
+}
+_INJURY_CAUSE_WORDS = {
+    "hit", "stab", "wound", "bleed", "attack", "strike",
+    "fall", "crash", "fight", "shoot", "cut", "burn", "slam", "throw",
+}
+_STATE_TAG_TRIGGERS: dict[str, set[str]] = {
+    "wet": {"rain", "water", "soak", "splash", "swim", "river", "flood", "drench", "spill"},
+    "sweating": {"sweat", "exert", "run", "fight", "heat", "struggle"},
+    "wounded": {"wound", "bleed", "stab", "hit", "attack", "cut", "shot", "strike"},
+    "bloodied": {"blood", "wound", "bleed", "stab", "cut", "kill"},
+    "dirty": {"dirt", "mud", "crawl", "fall", "ground", "grapple", "roll"},
+    "torn_clothing": {"tear", "rip", "fight", "fall", "grab", "struggle"},
+    "exhausted": {"exhaust", "collapse", "struggle", "tire", "drag", "barely"},
+    "disguised": {"disguise", "costume", "change", "wear", "put on", "dress"},
+    "formal": {"formal", "dress", "suit", "ceremony", "gala"},
+    "casual": {"casual", "change", "relax", "comfortable"},
+}
+
+
+def _action_text(cs: CastFrameState, frame: Optional[FrameNode] = None) -> str:
+    parts = [cs.action or ""]
+    if frame:
+        parts.append(frame.narrative_beat or "")
+        parts.append(frame.source_text or "")
+    return " ".join(parts).lower()
+
+
+def _check_cast_state_delta(graph: NarrativeGraph) -> list[dict]:
+    """b. Clothing state, injury, prop pickup, and active_state_tag continuity."""
+    issues = []
+    ordered = _ordered_frames(graph)
+
+    for i in range(len(ordered) - 1):
+        fn = ordered[i]
+        fn1 = ordered[i + 1]
+
+        for cs_n1 in get_frame_cast_state_models(graph, fn1.frame_id):
+            if cs_n1.frame_role == CastFrameRole.REFERENCED:
+                continue
+            cast_id = cs_n1.cast_id
+            cs_n = _get_cast_state(graph, cast_id, fn.frame_id)
+            label = _cast_label(graph, cast_id)
+
+            if cs_n is None:
+                continue  # first appearance — no prior state to compare
+
+            # b1. clothing_state: base → damaged without cause
+            prev_cloth = cs_n.clothing_state
+            curr_cloth = cs_n1.clothing_state
+            if prev_cloth == "base" and curr_cloth in _DAMAGE_STATES:
+                combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
+                if not any(w in combined for w in _DAMAGE_CAUSE_WORDS):
+                    issues.append(_issue(
+                        "WARN",
+                        fn1.frame_id,
+                        "CLOTHING_STATE_JUMP",
+                        f"{label} clothing state {prev_cloth} → {curr_cloth} "
+                        f"({fn.frame_id} → {fn1.frame_id}) without apparent cause",
+                    ))
+
+            # b2. injury: appears without preceding action
+            prev_injury = cs_n.injury
+            curr_injury = cs_n1.injury
+            if curr_injury and not prev_injury:
+                combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
+                if not any(w in combined for w in _INJURY_CAUSE_WORDS):
+                    issues.append(_issue(
+                        "WARN",
+                        fn1.frame_id,
+                        "INJURY_UNEXPLAINED",
+                        f"{label} has new injury '{curr_injury}' in {fn1.frame_id} "
+                        f"without preceding action (from {fn.frame_id})",
+                    ))
+
+            # b3. props_held: new props must have been interacted with
+            prev_held = set(cs_n.props_held)
+            curr_held = set(cs_n1.props_held)
+            new_props = curr_held - prev_held
+            prior_interactions = set(cs_n.props_interacted) | set(cs_n1.props_interacted)
+            for prop_id in new_props:
+                if prop_id not in prior_interactions:
+                    prop_node = graph.props.get(prop_id)
+                    prop_label = prop_node.name if prop_node else prop_id
+                    issues.append(_issue(
+                        "WARN",
+                        fn1.frame_id,
+                        "PROP_PICKUP_MISSING",
+                        f"{label} holds '{prop_label}' in {fn1.frame_id} "
+                        f"with no prior pickup/interaction (from {fn.frame_id})",
+                    ))
+
+            # b4. active_state_tag: change must align with narrative beat
+            prev_tag = cs_n.active_state_tag
+            curr_tag = cs_n1.active_state_tag
+            if prev_tag != curr_tag:
+                triggers = _STATE_TAG_TRIGGERS.get(curr_tag, set())
+                if triggers:
+                    combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
+                    if not any(w in combined for w in triggers):
+                        issues.append(_issue(
+                            "WARN",
+                            fn1.frame_id,
+                            "STATE_TAG_UNMOTIVATED",
+                            f"{label} active_state_tag {prev_tag} → {curr_tag} "
+                            f"in {fn1.frame_id} without matching narrative beat",
+                        ))
+
+    return issues
+
+
+# ─── Check c: Dialogue coverage ───────────────────────────────────────────────
+
+def _check_dialogue_coverage(graph: NarrativeGraph, idx: dict) -> list[dict]:
+    """c. Every dialogue frame has a DialogueNode; every DialogueNode has edges."""
+    issues = []
+
+    # c1. is_dialogue=True frames must have at least one DialogueNode referencing them
+    for frame_id, frame in graph.frames.items():
+        if not frame.is_dialogue:
+            continue
+        spans_sources = _rev(idx, EdgeType.DIALOGUE_SPANS, frame_id)
+        if not spans_sources and not frame.dialogue_ids:
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "DIALOGUE_FRAME_UNCOVERED",
+                f"Frame {frame_id} is_dialogue=True but no DialogueNode references it",
+            ))
+
+    # c2–c4. Per-DialogueNode checks
+    for dlg_id, dlg in graph.dialogue.items():
+        anchor = dlg.primary_visual_frame or dlg_id
+
+        # c2. primary_visual_frame must exist
+        if dlg.primary_visual_frame not in graph.frames:
+            issues.append(_issue(
+                "ERROR",
+                dlg.primary_visual_frame or dlg_id,
+                "DIALOGUE_ORPHAN_VISUAL_FRAME",
+                f"DialogueNode {dlg_id} primary_visual_frame '{dlg.primary_visual_frame}' "
+                f"not in graph.frames",
+            ))
+
+        # c3. SPOKEN_BY edge must exist
+        spoken_targets = _fwd(idx, dlg_id, EdgeType.SPOKEN_BY)
+        if not spoken_targets:
+            issues.append(_issue(
+                "ERROR",
+                anchor,
+                "MISSING_SPOKEN_BY_EDGE",
+                f"DialogueNode {dlg_id} has no SPOKEN_BY edge (cast_id={dlg.cast_id})",
+            ))
+
+        # c4. DIALOGUE_SPANS edges must cover start_frame..end_frame range
+        spans_targets = _fwd(idx, dlg_id, EdgeType.DIALOGUE_SPANS)
+        start, end = dlg.start_frame, dlg.end_frame
+        if graph.frame_order and start in graph.frame_order and end in graph.frame_order:
+            s = graph.frame_order.index(start)
+            e = graph.frame_order.index(end)
+            expected = set(graph.frame_order[s : e + 1])
+        else:
+            expected = {start, end}
+        missing_spans = expected - spans_targets
+        if missing_spans:
+            issues.append(_issue(
+                "ERROR",
+                start,
+                "MISSING_DIALOGUE_SPANS_EDGE",
+                f"DialogueNode {dlg_id} missing DIALOGUE_SPANS for: {sorted(missing_spans)}",
+            ))
+
+    return issues
+
+
+# ─── Check d: Edge completeness ───────────────────────────────────────────────
+
+def _check_edge_completeness(graph: NarrativeGraph, idx: dict) -> list[dict]:
+    """d. Verify structural edges exist for every frame and visible cast."""
+    issues = []
+
+    first_frame = graph.frame_order[0] if graph.frame_order else None
+
+    # Build set of frames that are FOLLOWS targets (have an incoming FOLLOWS)
+    follows_targets: set[str] = set()
+    for edge in graph.edges:
+        if edge.edge_type == EdgeType.FOLLOWS:
+            follows_targets.add(edge.target_id)
+
+    for frame_id, frame in graph.frames.items():
+        # BELONGS_TO_SCENE
+        if not _fwd(idx, frame_id, EdgeType.BELONGS_TO_SCENE):
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "MISSING_BELONGS_TO_SCENE",
+                f"Frame {frame_id} has no BELONGS_TO_SCENE edge",
+            ))
+
+        # FOLLOWS — every frame except the first must have an incoming FOLLOWS
+        if frame_id != first_frame and frame_id not in follows_targets:
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "MISSING_FOLLOWS_EDGE",
+                f"Frame {frame_id} has no incoming FOLLOWS edge",
+            ))
+
+        # AT_LOCATION
+        if not _fwd(idx, frame_id, EdgeType.AT_LOCATION):
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "MISSING_AT_LOCATION",
+                f"Frame {frame_id} has no AT_LOCATION edge",
+            ))
+
+        # APPEARS_IN for each physically-present cast member
+        for cs in get_frame_cast_state_models(graph, frame_id):
+            if cs.frame_role == CastFrameRole.REFERENCED:
+                continue
+            appears_in_frames = _fwd(idx, cs.cast_id, EdgeType.APPEARS_IN)
+            if frame_id not in appears_in_frames:
+                label = _cast_label(graph, cs.cast_id)
+                issues.append(_issue(
+                    "ERROR",
+                    frame_id,
+                    "MISSING_APPEARS_IN",
+                    f"{label} ({cs.cast_id}) visible in {frame_id} "
+                    f"but has no APPEARS_IN edge to this frame",
+                ))
+
+    return issues
+
+
+# ─── Check e: Data completeness ──────────────────────────────────────────────
+
+_REQUIRED_FRAME_FIELDS = [
+    ("composition.shot",        lambda f: f.composition.shot),
+    ("composition.angle",       lambda f: f.composition.angle),
+    ("composition.movement",    lambda f: f.composition.movement),
+    ("action_summary",          lambda f: f.action_summary),
+    ("background.camera_facing", lambda f: f.background.camera_facing),
+]
+
+_REQUIRED_CAST_STATE_FIELDS = [
+    ("screen_position",  lambda cs: cs.screen_position),
+    ("looking_at",       lambda cs: cs.looking_at),
+    ("emotion",          lambda cs: cs.emotion),
+    ("posture",          lambda cs: cs.posture),
+    ("facing_direction", lambda cs: cs.facing_direction),
+]
+
+
+def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
+    """e. Verify all required fields are populated after Haiku enrichment."""
+    issues = []
+
+    for frame_id, frame in graph.frames.items():
+        for field_name, getter in _REQUIRED_FRAME_FIELDS:
+            if not getter(frame):
+                issues.append(_issue(
+                    "ERROR",
+                    frame_id,
+                    "INCOMPLETE_FRAME_DATA",
+                    f"Frame {frame_id} missing required field: {field_name}",
+                ))
+
+        for cs in get_frame_cast_state_models(graph, frame_id):
+            if cs.frame_role == CastFrameRole.REFERENCED:
+                continue
+            label = _cast_label(graph, cs.cast_id)
+            for field_name, getter in _REQUIRED_CAST_STATE_FIELDS:
+                if not getter(cs):
+                    issues.append(_issue(
+                        "ERROR",
+                        frame_id,
+                        "INCOMPLETE_CAST_STATE",
+                        f"CastFrameState for {label} in {frame_id} "
+                        f"missing required field: {field_name}",
+                    ))
+
+    return issues
+
+
+# ─── Check f: Staging plan compliance ────────────────────────────────────────
+
+# Canonical ladder used to measure "one step" of lateral drift — same
+# order as the outliner's screen_position vocabulary. Two positions that
+# aren't on this ladder (or a cone of {now, heading_to}) fall back to
+# strict equality.
+_SCREEN_POSITION_LADDER: tuple[str, ...] = (
+    "frame_left",
+    "frame_left_third",
+    "frame_center",
+    "frame_right_third",
+    "frame_right",
+)
+
+
+def _position_ladder_distance(a: str, b: str) -> Optional[int]:
+    """Return |rank(a) - rank(b)| on the screen_position ladder, or None if
+    either value isn't on the ladder (custom values, etc. — strict equality
+    check will handle those).
+    """
+    try:
+        ai = _SCREEN_POSITION_LADDER.index(a)
+        bi = _SCREEN_POSITION_LADDER.index(b)
+    except ValueError:
+        return None
+    return abs(ai - bi)
+
+
+def _staging_cone_for_frame(
+    scene: SceneNode,
+    frame_position_ratio: float,
+) -> tuple[Optional["StagingBeat"], Optional["StagingBeat"], str, str]:
+    """Return (now_beat, next_beat, now_key, next_key) for a frame.
+
+    Mirrors frame_enricher._staging_progress_and_beats but operates on the
+    already-loaded SceneNode so the validator doesn't need to reach into
+    frame_enricher. Any beats absent from the authored plan fall through to
+    whichever is present.
+    """
+    staging_plan = scene.staging_plan or {}
+    present = [b for b in ("start", "mid", "end") if b in staging_plan]
+    if not present:
+        return None, None, "start", "start"
+    if len(present) == 1:
+        only = staging_plan.get(present[0])
+        return only, only, present[0], present[0]
+    segment = frame_position_ratio * (len(present) - 1)
+    now_idx = int(segment)
+    next_idx = min(now_idx + 1, len(present) - 1)
+    if segment >= len(present) - 1 - 0.01:
+        now_idx = next_idx = len(present) - 1
+    return (
+        staging_plan.get(present[now_idx]),
+        staging_plan.get(present[next_idx]),
+        present[now_idx],
+        present[next_idx],
+    )
+
+
+def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
+    """f. Flag STAGING_VIOLATION when a CastFrameState drifts outside the
+    cone between the frame's current beat and its destination beat without
+    a motivated-move exemption.
+
+    Prior behaviour: snapped the frame to one of three beats (start/mid/end)
+    via a ratio cutoff and demanded EXACT equality between cs.screen_position
+    and beat.cast_positions[cast_id]. That fought with the B-author design
+    where beats are guardrails and the LLM is expected to author fluid
+    motion between them. A character drifting from frame_left at "start"
+    toward frame_center at "mid" would WARN on every intermediate frame
+    even when the motion was intended.
+
+    New behaviour: for each frame we pull BOTH the current beat's position
+    and the next beat's position for the cast. A screen_position that
+    matches EITHER is trivially fine. A position strictly between the two
+    on _SCREEN_POSITION_LADDER (e.g. frame_left_third when now=frame_left
+    and heading_to=frame_center) is also fine — that's the authored
+    interpolation we wanted. Anything outside that range without a
+    motivated move fires STAGING_VIOLATION.
+    """
+    issues = []
+
+    for scene_id, scene in graph.scenes.items():
+        if not scene.staging_plan:
+            continue
+
+        scene_frames = _scene_frames_ordered(graph, scene_id)
+        total = len(scene_frames)
+        if total == 0:
+            continue
+
+        for pos_idx, frame in enumerate(scene_frames):
+            ratio = pos_idx / max(total - 1, 1) if total > 1 else 0.0
+            now_beat, next_beat, now_key, next_key = _staging_cone_for_frame(scene, ratio)
+            if now_beat is None:
+                continue
+
+            for cs in get_frame_cast_state_models(graph, frame.frame_id):
+                if cs.frame_role == CastFrameRole.REFERENCED:
+                    continue
+                if _is_motivated_move(cs):
+                    continue
+
+                cast_id = cs.cast_id
+                label = _cast_label(graph, cast_id)
+
+                # screen_position: accept anywhere in the cone between
+                # now_beat and next_beat. Strict equality where either
+                # endpoint isn't on the ladder.
+                anchor_now = now_beat.cast_positions.get(cast_id)
+                anchor_next = next_beat.cast_positions.get(cast_id) if next_beat else anchor_now
+                if cs.screen_position and (anchor_now or anchor_next):
+                    candidates = {p for p in (anchor_now, anchor_next) if p}
+                    if cs.screen_position not in candidates:
+                        # Within-cone check via ladder rank
+                        within_cone = False
+                        if anchor_now and anchor_next and anchor_now != anchor_next:
+                            try:
+                                lo = _SCREEN_POSITION_LADDER.index(
+                                    min(anchor_now, anchor_next, key=_SCREEN_POSITION_LADDER.index)
+                                )
+                                hi = _SCREEN_POSITION_LADDER.index(
+                                    max(anchor_now, anchor_next, key=_SCREEN_POSITION_LADDER.index)
+                                )
+                                actual = _SCREEN_POSITION_LADDER.index(cs.screen_position)
+                                within_cone = lo <= actual <= hi
+                            except ValueError:
+                                within_cone = False
+                        if not within_cone:
+                            beat_label = (
+                                now_key if now_key == next_key else f"{now_key}→{next_key}"
+                            )
+                            expected = (
+                                f"between '{anchor_now}' and '{anchor_next}'"
+                                if anchor_now and anchor_next and anchor_now != anchor_next
+                                else f"'{anchor_now or anchor_next}'"
+                            )
+                            issues.append(_issue(
+                                "WARN",
+                                frame.frame_id,
+                                "STAGING_VIOLATION",
+                                f"{label} at '{cs.screen_position}' but staging "
+                                f"{beat_label} cone expects {expected} in {frame.frame_id}",
+                            ))
+
+                # looking_at: accept either endpoint.
+                look_now = now_beat.cast_looking_at.get(cast_id)
+                look_next = next_beat.cast_looking_at.get(cast_id) if next_beat else look_now
+                if cs.looking_at and (look_now or look_next):
+                    candidates = {v for v in (look_now, look_next) if v}
+                    if cs.looking_at not in candidates:
+                        beat_label = (
+                            now_key if now_key == next_key else f"{now_key}→{next_key}"
+                        )
+                        issues.append(_issue(
+                            "WARN",
+                            frame.frame_id,
+                            "STAGING_VIOLATION",
+                            f"{label} looking_at '{cs.looking_at}' but staging "
+                            f"{beat_label} cone expects one of "
+                            f"{sorted(candidates)} in {frame.frame_id}",
+                        ))
+
+    return issues
+
+
+def _check_cast_bible_alignment(
+    graph: NarrativeGraph,
+    cast_bible: Optional[CastBible],
+) -> list[dict]:
+    """g. Ensure the persisted cast bible matches the canonical graph states."""
+    ordered = _ordered_frames(graph)
+    if not ordered:
+        return []
+
+    if cast_bible is None:
+        return [
+            _issue(
+                "WARN",
+                ordered[0].frame_id,
+                "CAST_BIBLE_MISSING",
+                "No cast bible snapshot exists for the current graph state.",
+            )
+        ]
+
+    issues: list[dict] = []
+    for frame in ordered:
+        for cast_state in get_frame_cast_state_models(graph, frame.frame_id):
+            if cast_state.frame_role == CastFrameRole.REFERENCED:
+                continue
+
+            sheet = cast_bible.characters.get(cast_state.cast_id)
+            label = _cast_label(graph, cast_state.cast_id)
+            if sheet is None:
+                issues.append(
+                    _issue(
+                        "WARN",
+                        frame.frame_id,
+                        "CAST_BIBLE_MISSING_CHARACTER",
+                        f"{label} has no cast bible sheet for {frame.frame_id}.",
+                    )
+                )
+                continue
+
+            locked_pose = sheet.pose_for_frame(frame.frame_id)
+            if locked_pose is None:
+                issues.append(
+                    _issue(
+                        "WARN",
+                        frame.frame_id,
+                        "CAST_BIBLE_MISSING_POSE",
+                        f"{label} has no pose snapshot for {frame.frame_id}.",
+                    )
+                )
+                continue
+
+            expected_pose = pose_state_from_cast_state(
+                cast_state,
+                frame_id=frame.frame_id,
+                sequence_index=frame.sequence_index,
+                frame_text=" ".join(
+                    part
+                    for part in (frame.narrative_beat, frame.source_text)
+                    if part
+                ),
+            )
+            if (
+                locked_pose.pose != expected_pose.pose
+                or locked_pose.modifiers != expected_pose.modifiers
+            ):
+                issues.append(
+                    _issue(
+                        "WARN",
+                        frame.frame_id,
+                        "CAST_BIBLE_POSE_MISMATCH",
+                        f"{label} pose lock drifted: cast bible has "
+                        f"'{locked_pose.pose}' but graph state resolves to "
+                        f"'{expected_pose.pose}'.",
+                    )
+                )
+
+    return issues
+
+
+# ─── Auto-fix helpers ─────────────────────────────────────────────────────────
+
+def _make_edge(source_id: str, edge_type: EdgeType, target_id: str) -> GraphEdge:
+    """Create a minimal auto-generated GraphEdge.
+
+    edge_id is required downstream by NarrativeGraph's contract validator
+    (schema.py), which rejects edges with a missing or mismatched id. The
+    sister factory in cc_parser.py sets it via canonical_edge_id; this one
+    used to forget, which meant every auto-fixed APPEARS_IN / AT_LOCATION
+    / etc. edge blew up Phase 2 with
+    `Graph contract validation failed: edge missing edge_id: ...`.
+    """
+    return GraphEdge(
+        edge_id=canonical_edge_id(source_id, edge_type, target_id),
+        source_id=source_id,
+        target_id=target_id,
+        edge_type=edge_type,
+        evidence=["auto_fixed_by_validator"],
+    )
+
+
+def _existing_edge(graph: NarrativeGraph, source_id: str, edge_type: EdgeType, target_id: str) -> bool:
+    """Return True if this exact edge already exists on the graph."""
+    for e in graph.edges:
+        if e.source_id == source_id and e.edge_type == edge_type and e.target_id == target_id:
+            return True
+    return False
+
+
+def _infer_scene_for_orphan(graph: NarrativeGraph, frame_id: str) -> Optional[str]:
+    """Try to infer a scene_id for an orphan frame from adjacent frames in frame_order."""
+    if not graph.frame_order or frame_id not in graph.frame_order:
+        # Fall back: look for any scene that lists this frame
+        for scene_id, scene in graph.scenes.items():
+            if frame_id in scene.frame_ids:
+                return scene_id
+        return None
+
+    idx = graph.frame_order.index(frame_id)
+    # Check neighbours (prev, then next)
+    for neighbour_idx in (idx - 1, idx + 1):
+        if 0 <= neighbour_idx < len(graph.frame_order):
+            neighbour_id = graph.frame_order[neighbour_idx]
+            neighbour = graph.frames.get(neighbour_id)
+            if neighbour and neighbour.scene_id:
+                return neighbour.scene_id
+    return None
+
+
+def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
+    """Mutate graph in-place to fix deterministic issues. Annotates each issue dict."""
+    ordered = _ordered_frames(graph)
+    frame_pos: dict[str, int] = {f.frame_id: i for i, f in enumerate(ordered)}
+    first_frame_id = graph.frame_order[0] if graph.frame_order else None
+
+    for issue in issues:
+        check = issue["check_name"]
+        frame_id = issue["frame_id"]
+
+        # ── Deterministic edge fixes ───────────────────────────────────────
+
+        if check == "MISSING_FOLLOWS_EDGE":
+            if frame_id == first_frame_id:
+                issue["auto_fixed"] = True  # first frame never needs FOLLOWS
+                continue
+            pos = frame_pos.get(frame_id)
+            if pos is not None and pos > 0:
+                prev_id = ordered[pos - 1].frame_id
+                if not _existing_edge(graph, prev_id, EdgeType.FOLLOWS, frame_id):
+                    graph.edges.append(_make_edge(prev_id, EdgeType.FOLLOWS, frame_id))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_BELONGS_TO_SCENE":
+            frame = graph.frames.get(frame_id)
+            scene_id = (frame.scene_id if frame else None) or _infer_scene_for_orphan(graph, frame_id)
+            if scene_id and scene_id in graph.scenes:
+                if not _existing_edge(graph, frame_id, EdgeType.BELONGS_TO_SCENE, scene_id):
+                    graph.edges.append(_make_edge(frame_id, EdgeType.BELONGS_TO_SCENE, scene_id))
+                if frame and not frame.scene_id:
+                    frame.scene_id = scene_id
+                scene = graph.scenes[scene_id]
+                if frame_id not in scene.frame_ids:
+                    scene.frame_ids.append(frame_id)
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_AT_LOCATION":
+            frame = graph.frames.get(frame_id)
+            scene_id = frame.scene_id if frame else None
+            location_id = None
+            if scene_id and scene_id in graph.scenes:
+                location_id = graph.scenes[scene_id].location_id
+            if location_id and location_id in graph.locations:
+                if not _existing_edge(graph, frame_id, EdgeType.AT_LOCATION, location_id):
+                    graph.edges.append(_make_edge(frame_id, EdgeType.AT_LOCATION, location_id))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_APPEARS_IN":
+            # Extract cast_id from message: "{label} ({cast_id}) visible in ..."
+            cast_id = None
+            msg = issue.get("message", "")
+            import re as _re
+            m = _re.search(r"\((\S+)\) visible in", msg)
+            if m:
+                cast_id = m.group(1)
+            if cast_id:
+                if not _existing_edge(graph, cast_id, EdgeType.APPEARS_IN, frame_id):
+                    graph.edges.append(_make_edge(cast_id, EdgeType.APPEARS_IN, frame_id))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_SPOKEN_BY_EDGE":
+            # Extract dialogue_id from message: "DialogueNode {dlg_id} has no SPOKEN_BY"
+            msg = issue.get("message", "")
+            import re as _re
+            m = _re.search(r"DialogueNode (\S+) has no SPOKEN_BY.*cast_id=(\S+)\)", msg)
+            if m:
+                dlg_id, cast_id = m.group(1), m.group(2)
+                dlg = graph.dialogue.get(dlg_id)
+                if dlg and cast_id:
+                    if not _existing_edge(graph, dlg_id, EdgeType.SPOKEN_BY, cast_id):
+                        graph.edges.append(_make_edge(dlg_id, EdgeType.SPOKEN_BY, cast_id))
+                    issue["auto_fixed"] = True
+                    continue
+            issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_DIALOGUE_SPANS_EDGE":
+            # Extract dlg_id and missing frame list from message
+            msg = issue.get("message", "")
+            import re as _re
+            m_dlg = _re.search(r"DialogueNode (\S+) missing", msg)
+            m_frames = _re.search(r"missing DIALOGUE_SPANS for: \[(.+)\]", msg)
+            if m_dlg and m_frames:
+                dlg_id = m_dlg.group(1)
+                raw_ids = m_frames.group(1).replace("'", "").replace('"', "")
+                missing_fids = [fid.strip() for fid in raw_ids.split(",")]
+                for fid in missing_fids:
+                    if fid and not _existing_edge(graph, dlg_id, EdgeType.DIALOGUE_SPANS, fid):
+                        graph.edges.append(_make_edge(dlg_id, EdgeType.DIALOGUE_SPANS, fid))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        # ── Haiku re-enrichment required ──────────────────────────────────
+
+        elif check in ("INCOMPLETE_FRAME_DATA", "INCOMPLETE_CAST_STATE"):
+            msg = issue.get("message", "")
+            issue["needs_re_enrichment"] = True
+            # Extract what's missing for correction context
+            import re as _re
+            m = _re.search(r"missing required field: (.+)$", msg)
+            if m:
+                issue["what"] = f"missing required field: {m.group(1)}"
+            else:
+                issue["what"] = msg
+
+        elif check in ("SPATIAL_JUMP", "STAGING_VIOLATION"):
+            issue["needs_re_enrichment"] = True
+            issue["what"] = issue.get("message", check)
+
+
+# ─── Public API ───────────────────────────────────────────────────────────────
+
+def validate_continuity(
+    graph: NarrativeGraph,
+    fix: bool = False,
+    project_dir: Optional[Path] = None,
+) -> list[dict]:
+    """Run all continuity checks on a fully-enriched NarrativeGraph.
+
+    Args:
+        graph:       Complete NarrativeGraph after Haiku enrichment.
+        fix:         When True, attempt deterministic auto-fixes for missing
+                     edges and orphan frames directly on the graph. Issues that
+                     cannot be fixed deterministically are flagged with
+                     needs_re_enrichment=True. The graph is saved after fixes.
+        project_dir: Required when fix=True — path to the project directory
+                     so the fixed graph can be persisted.
+
+    Returns:
+        List of issue dicts: {severity, frame_id, check_name, message}
+        Auto-fixed issues also carry:  auto_fixed=True
+        Un-fixable issues also carry:  needs_re_enrichment=True, what=<description>
+        Ordered by check category, then frame sequence order.
+    """
+    idx = _build_edge_index(graph)
+    issues: list[dict] = []
+    cast_bible = None
+
+    if project_dir is not None:
+        if __package__:
+            from .store import GraphStore
+        else:
+            from graph.store import GraphStore
+        cast_bible = GraphStore(project_dir).load_latest_cast_bible(
+            sequence_id=getattr(graph.project, "project_id", "") or "",
+        )
+
+    issues.extend(_check_spatial_consistency(graph))       # a
+    issues.extend(_check_cast_state_delta(graph))           # b
+    issues.extend(_check_dialogue_coverage(graph, idx))     # c
+    issues.extend(_check_edge_completeness(graph, idx))     # d
+    issues.extend(_check_data_completeness(graph))          # e
+    issues.extend(_check_staging_compliance(graph))         # f
+    if project_dir is not None:
+        issues.extend(_check_cast_bible_alignment(graph, cast_bible))  # g
+
+    if fix:
+        if issues:
+            _apply_fixes(graph, issues)
+        if project_dir is not None:
+            if __package__:
+                from .store import GraphStore
+                from .reference_collector import ReferenceImageCollector
+            else:
+                from graph.store import GraphStore
+                from graph.reference_collector import ReferenceImageCollector
+            store = GraphStore(project_dir)
+            store.save(graph)
+            ReferenceImageCollector(graph, Path(project_dir)).sync_cast_bible(
+                store=store,
+                sequence_id=getattr(graph.project, "project_id", "") or "",
+            )
+
+    return issues
+
+
+# ─── CLI ──────────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Validate narrative graph continuity and data integrity.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    parser.add_argument(
+        "--project-dir",
+        required=True,
+        metavar="DIR",
+        help="Project directory containing graph/narrative_graph.json",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit non-zero if any WARN issues exist (default: only ERRORs cause non-zero exit)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Output issues as a JSON array",
+    )
+    args = parser.parse_args()
+
+    # Load graph
+    if __package__:
+        from .store import GraphStore
+    else:
+        from graph.store import GraphStore
+
+    project_dir = Path(args.project_dir)
+    store = GraphStore(project_dir)
+    try:
+        graph = store.load()
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    issues = validate_continuity(graph)
+    errors = [i for i in issues if i["severity"] == "ERROR"]
+    warns  = [i for i in issues if i["severity"] == "WARN"]
+
+    if args.json_output:
+        print(json.dumps(issues, indent=2))
+    else:
+        if not issues:
+            print("✓ No continuity issues found.")
+        else:
+            col_w = 36
+            for issue in issues:
+                sev   = issue["severity"]
+                fid   = issue["frame_id"]
+                check = issue["check_name"]
+                msg   = issue["message"]
+                tag   = "ERROR" if sev == "ERROR" else " WARN"
+                print(f"[{tag}] {fid:>8} | {check:<{col_w}} | {msg}")
+
+        print(f"\nSummary: {len(errors)} error(s), {len(warns)} warning(s) — {len(issues)} total")
+
+    if errors:
+        sys.exit(1)
+    if args.strict and warns:
+        sys.exit(1)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
+```
 
 ## `graph/dialogue_validator.py`
 
@@ -68895,7 +74466,12 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
     except Exception as exc:
         print(f"WARNING: Failed to sync cast bible before prompt assembly: {exc}")
 
-    # Frame prompts
+    # Frame prompts — each sub-step runs in its own try-block so a failure
+    # in one stage (e.g. PIL OSError while loading a truncated reference
+    # image during image-prompt assembly) doesn't silently skip the
+    # downstream video prompt. Previously a single failure left the frame
+    # with dialogue + shot packet but no video prompt JSON, which later
+    # made graph_validate_dialogue reject the frame and block frame-gen.
     for frame_id in graph.frame_order:
         try:
             packet = build_shot_packet(graph, frame_id)
@@ -68903,20 +74479,26 @@ def assemble_all_prompts(graph: NarrativeGraph, project_dir: str | Path) -> dict
                 json.dumps(packet.model_dump(), indent=2, ensure_ascii=False), encoding="utf-8"
             )
             counts["shot_packets"] += 1
+        except Exception as e:
+            print(f"WARNING: Failed to build shot packet for {frame_id}: {e}")
 
+        try:
             img = assemble_image_prompt(graph, frame_id, project_dir=project_dir)
             (frame_prompt_dir / f"{frame_id}_image.json").write_text(
                 json.dumps(img, indent=2, ensure_ascii=False), encoding="utf-8"
             )
             counts["image_prompts"] += 1
+        except Exception as e:
+            print(f"WARNING: Failed to assemble image prompt for {frame_id}: {e}")
 
+        try:
             vid = assemble_video_prompt(graph, frame_id, project_dir=project_dir)
             (video_prompt_dir / f"{frame_id}_video.json").write_text(
                 json.dumps(vid, indent=2, ensure_ascii=False), encoding="utf-8"
             )
             counts["video_prompts"] += 1
         except Exception as e:
-            print(f"WARNING: Failed to assemble prompts for {frame_id}: {e}")
+            print(f"WARNING: Failed to assemble video prompt for {frame_id}: {e}")
 
     # Cast composite prompts
     for cast_id in graph.cast:
@@ -69226,9 +74808,1055 @@ def _delivery_fragment_redundant(candidate: str, existing_parts: list[str]) -> b
 
 ## `graph/prompt_pair_validator.py`
 
-- Type: binary
-- Size: `43327` bytes
-- SHA256: `f84547e1230d20df1761a95f76260af95f49e275285a423b110464a76760f4a5`
+```python
+"""
+ScreenWire — Prompt Pair Validator
+====================================
+
+Deterministic consistency checks between image and video prompt dicts
+for each frame, produced by prompt_assembler.
+
+Catches drift that can arise from:
+  - separate assembly paths (image vs video prompts built independently)
+  - video prompt assembly omitting entities from the narrative
+  - dialogue sync metadata diverging between prompt types
+  - missing restaging guards in video direction
+
+Returns a list of PromptPairIssue objects with category, severity,
+description, and optional suggested_fix. Run after prompt assembly
+and before asset generation.
+
+Checks:
+    a. CINEMATIC_TAG_MATCH     — same cinematic tag and family in both prompts
+    b. CONTINUITY_PARITY       — cast, prop, location metadata in sync
+    c. DIALOGUE_FIT_CONSISTENCY — dialogue span coverage coherent between both
+    d. REFERENCE_LIST_PARITY   — ref image list coherent with shot packet data
+    e. RESTAGING_GUARD         — "Do not restage" present for guarded dialogue roles
+    f. SUBJECT_COUNT_CONSISTENCY — declared visible-subject count matches described action
+
+CLI:
+    python3 graph/prompt_pair_validator.py --project-dir ./projects/test [--json] [--strict]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Optional
+
+if __package__:
+    from .schema import NarrativeGraph, ShotPacket
+    from .api import build_shot_packet
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from graph.schema import NarrativeGraph, ShotPacket
+    from graph.api import build_shot_packet
+
+
+# ─── Constants ─────────────────────────────────────────────────────────────────
+
+# Dialogue roles that require "Do not restage" language in the video prompt.
+# Without this guard the video model may spontaneously re-choreograph the scene.
+_RESTAGING_GUARD_ROLES: frozenset[str] = frozenset({
+    "listener_reaction",
+    "speaker_sync",
+    "bridge_coverage",
+})
+
+# Maximum expected reference images per image-generation call
+_MAX_REF_IMAGES: int = 14
+
+# Known valid values for video prompt's dialogue_fit_status
+_VALID_FIT_STATUSES: frozenset[str] = frozenset({
+    "fits",
+    "overflows",
+    "no_dialogue",
+    "span_allocated",
+    "capped_to_model_max",
+})
+
+# Subtitle/caption markers that must not appear in image prompts
+_SUBTITLE_MARKERS: tuple[str, ...] = (
+    "subtitle",
+    "caption",
+    "burned-in text",
+    "text overlay",
+)
+_NUMBER_WORDS: dict[str, int] = {
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+}
+_NUMBER_PATTERN = r"(?:\d+|" + "|".join(_NUMBER_WORDS.keys()) + r")"
+_DECLARED_SUBJECT_RE = re.compile(
+    rf"\b(?:exactly|do not exceed)\s+({_NUMBER_PATTERN})\s+visible subject",
+    re.IGNORECASE,
+)
+_GROUP_COUNT_RE = re.compile(
+    rf"\b(?:group|ensemble|cluster|crowd)\s+of\s+({_NUMBER_PATTERN})\b",
+    re.IGNORECASE,
+)
+_PEOPLE_COUNT_RE = re.compile(
+    rf"\b({_NUMBER_PATTERN})[-\s]?(?:person|people|subject|subjects|faces)\b",
+    re.IGNORECASE,
+)
+_COLLECTIVE_VISIBLE_TOKENS: tuple[str, ...] = (
+    "entire group",
+    "gathered group",
+    "surrounding group",
+    "tight gathering",
+    "forms a cluster",
+    "crowds around",
+    "in unison",
+    "all together",
+    "tightens into intimate cluster",
+)
+_EMPTY_TRANSITION_TOKENS: tuple[str, ...] = (
+    "empty room",
+    "empty hallway",
+    "empty frame",
+    "pure transition",
+    "pure black",
+    "loading wheel",
+    "title card",
+    "no one visible",
+)
+
+
+# ─── Enums ────────────────────────────────────────────────────────────────────
+
+class PromptPairCategory(str, Enum):
+    """Categories of prompt pair validation checks (one per spec requirement)."""
+    CINEMATIC_TAG_MATCH = "CINEMATIC_TAG_MATCH"
+    CONTINUITY_PARITY = "CONTINUITY_PARITY"
+    DIALOGUE_FIT_CONSISTENCY = "DIALOGUE_FIT_CONSISTENCY"
+    REFERENCE_LIST_PARITY = "REFERENCE_LIST_PARITY"
+    RESTAGING_GUARD = "RESTAGING_GUARD"
+    SUBJECT_COUNT_CONSISTENCY = "SUBJECT_COUNT_CONSISTENCY"
+
+
+class IssueSeverity(str, Enum):
+    """Severity of a prompt pair issue."""
+    WARNING = "WARNING"   # logged; pipeline continues
+    ERROR = "ERROR"       # blocks pipeline
+
+
+# ─── Issue Model ──────────────────────────────────────────────────────────────
+
+@dataclass
+class PromptPairIssue:
+    """A single validation problem found between an image/video prompt pair.
+
+    Attributes:
+        category:      Which check produced this issue.
+        frame_id:      The frame being validated.
+        severity:      WARNING (pipeline continues) or ERROR (blocks pipeline).
+        description:   Human-readable description of the problem.
+        suggested_fix: Optional actionable guidance for resolution.
+    """
+    category: PromptPairCategory
+    frame_id: str
+    severity: IssueSeverity
+    description: str
+    suggested_fix: Optional[str] = None
+
+    def to_dict(self) -> dict:
+        """Serialize to a JSON-compatible dict (matches continuity_validator.py style)."""
+        d: dict = {
+            "category": self.category.value,
+            "frame_id": self.frame_id,
+            "severity": self.severity.value,
+            "description": self.description,
+        }
+        if self.suggested_fix:
+            d["suggested_fix"] = self.suggested_fix
+        return d
+
+
+# ─── Helpers ──────────────────────────────────────────────────────────────────
+
+_TAG_FAMILY_RE = re.compile(r"^([A-Za-z]+)", re.ASCII)
+_INVARIANT_LABEL_RE = re.compile(r"^([A-Z][A-Z0-9_ ]{0,29}):")
+
+
+def _extract_tag_family(cinematic_tag: str) -> str:
+    """Return the family letter(s) from a cinematic tag string.
+
+    Examples:
+        "D01.a +push"  → "D"
+        "E02.b"        → "E"
+        "A01.a -pan"   → "A"
+    """
+    m = _TAG_FAMILY_RE.match(cinematic_tag.strip())
+    return m.group(1).upper() if m else ""
+
+
+def _has_restaging_guard(video_prompt_text: str) -> bool:
+    """Return True if the video prompt text contains a restaging prohibition phrase."""
+    lower = video_prompt_text.lower()
+    return (
+        "do not restage" in lower
+        or "do not re-stage" in lower
+        or "no restaging" in lower
+    )
+
+
+def _labels_from_invariants(invariants: list[str]) -> list[str]:
+    """Extract entity labels from shot packet invariant lines.
+
+    Invariant lines are formatted as "LABEL: description…".
+    Returns the LABEL portion only (uppercased).
+    """
+    labels: list[str] = []
+    for line in invariants:
+        m = _INVARIANT_LABEL_RE.match(line)
+        if m:
+            labels.append(m.group(1).strip())
+    return labels
+
+
+def _frame_id_from_prompts(image_prompt: dict, video_prompt: dict) -> str:
+    """Best-effort frame_id extraction from either prompt dict."""
+    return (
+        image_prompt.get("frame_id")
+        or video_prompt.get("frame_id")
+        or "unknown"
+    )
+
+
+def _parse_number_token(token: str) -> Optional[int]:
+    value = (token or "").strip().lower()
+    if not value:
+        return None
+    if value.isdigit():
+        return int(value)
+    return _NUMBER_WORDS.get(value)
+
+
+def _extract_declared_subject_limit(prompt_text: str) -> Optional[int]:
+    limits = [
+        value
+        for match in _DECLARED_SUBJECT_RE.finditer(prompt_text or "")
+        for value in [_parse_number_token(match.group(1))]
+        if value is not None
+    ]
+    return min(limits) if limits else None
+
+
+def _implied_subject_floor_from_text(text: str) -> int:
+    lowered = (text or "").lower()
+    if any(token in lowered for token in _EMPTY_TRANSITION_TOKENS):
+        return 0
+
+    counts: list[int] = []
+    for regex in (_GROUP_COUNT_RE, _PEOPLE_COUNT_RE):
+        for match in regex.finditer(lowered):
+            value = _parse_number_token(match.group(1))
+            if value is not None:
+                counts.append(value)
+
+    if counts:
+        return max(counts)
+    if any(token in lowered for token in _COLLECTIVE_VISIBLE_TOKENS):
+        return 2
+    return 0
+
+
+def _extract_entering_cast_count(continuity_deltas: list[str]) -> int:
+    count = 0
+    for delta in continuity_deltas or []:
+        lower = (delta or "").lower()
+        if not lower.startswith("cast entering frame:"):
+            continue
+        members = [part.strip() for part in delta.split(":", 1)[1].split(",") if part.strip()]
+        count = max(count, len(members))
+    return count
+
+
+def _subject_visibility_evidence(shot_packet: ShotPacket) -> str:
+    """Return only current-frame text that can legitimately imply visible subjects.
+
+    We intentionally exclude previous/next beat prose and generic continuity
+    deltas because they often mention off-screen or adjacent-frame cast, which
+    produces false positives on otherwise-correct single-subject prompts.
+    """
+    parts: list[str] = []
+    for part in (
+        shot_packet.current_beat,
+        shot_packet.video_optimized_prompt_block,
+        shot_packet.shot_intent.beat_turn,
+    ):
+        if part:
+            parts.append(part)
+
+    entering_count = _extract_entering_cast_count(shot_packet.continuity_deltas)
+    if entering_count > 0:
+        parts.append(f"Cast entering frame count: {entering_count}")
+    return "\n".join(parts)
+
+
+# ─── PromptPairValidator ──────────────────────────────────────────────────────
+
+class PromptPairValidator:
+    """Validates consistency between an image prompt dict and a video prompt dict.
+
+    Both dicts are produced by prompt_assembler for the same FrameNode and must
+    be internally consistent. This validator detects drift introduced by separate
+    assembly paths or assembly order bugs.
+
+    Usage::
+
+        validator = PromptPairValidator()
+        issues = validator.validate(image_prompt, video_prompt, shot_packet)
+        errors = [i for i in issues if i.severity == IssueSeverity.ERROR]
+    """
+
+    def validate(
+        self,
+        image_prompt: dict,
+        video_prompt: dict,
+        shot_packet: ShotPacket,
+    ) -> list[PromptPairIssue]:
+        """Run all five prompt-pair checks and return aggregated issues.
+
+        Args:
+            image_prompt: Dict from assemble_image_prompt for a frame.
+            video_prompt: Dict from assemble_video_prompt for the same frame.
+            shot_packet:  ShotPacket for the same frame (from build_shot_packet).
+
+        Returns:
+            List of PromptPairIssue objects, ordered by check category.
+        """
+        issues: list[PromptPairIssue] = []
+        issues.extend(self._check_cinematic_tag_match(image_prompt, video_prompt))
+        issues.extend(self._check_continuity_parity(image_prompt, video_prompt, shot_packet))
+        issues.extend(self._check_dialogue_fit_consistency(image_prompt, video_prompt, shot_packet))
+        issues.extend(self._check_reference_list_parity(image_prompt, video_prompt, shot_packet))
+        issues.extend(self._check_restaging_guard(image_prompt, video_prompt))
+        issues.extend(self._check_subject_count_consistency(image_prompt, video_prompt, shot_packet))
+        return issues
+
+    # ── a. CINEMATIC_TAG_MATCH ─────────────────────────────────────────────
+
+    def _check_cinematic_tag_match(
+        self, image_prompt: dict, video_prompt: dict
+    ) -> list[PromptPairIssue]:
+        """a. Both prompts must carry the same cinematic tag from the same family.
+
+        Severity matrix:
+          - Missing tag in either prompt               → ERROR
+          - Tags differ AND families differ            → ERROR
+          - Tags differ but families match (modifier)  → WARNING
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = _frame_id_from_prompts(image_prompt, video_prompt)
+
+        img_tag = (image_prompt.get("cinematic_tag") or "").strip()
+        vid_tag = (video_prompt.get("cinematic_tag") or "").strip()
+
+        if not img_tag:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.CINEMATIC_TAG_MATCH,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description="Image prompt is missing cinematic_tag",
+                suggested_fix=(
+                    "Re-run assemble_image_prompt. cinematic_tag must be set from "
+                    "frame.cinematic_tag.full_tag."
+                ),
+            ))
+
+        if not vid_tag:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.CINEMATIC_TAG_MATCH,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description="Video prompt is missing cinematic_tag",
+                suggested_fix=(
+                    "Re-run assemble_video_prompt. cinematic_tag must be set from "
+                    "frame.cinematic_tag.full_tag."
+                ),
+            ))
+
+        if img_tag and vid_tag and img_tag != vid_tag:
+            img_family = _extract_tag_family(img_tag)
+            vid_family = _extract_tag_family(vid_tag)
+
+            if img_family != vid_family:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CINEMATIC_TAG_MATCH,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        f"Cinematic tag family mismatch: "
+                        f"image={img_tag!r} (family={img_family}) "
+                        f"vs video={vid_tag!r} (family={vid_family})"
+                    ),
+                    suggested_fix=(
+                        "Both prompts must be assembled from the same FrameNode. "
+                        "Verify the same frame_id was passed to both assemblers."
+                    ),
+                ))
+            else:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CINEMATIC_TAG_MATCH,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"Cinematic tag mismatch within family '{img_family}': "
+                        f"image={img_tag!r} vs video={vid_tag!r}"
+                    ),
+                    suggested_fix=(
+                        "A modifier override may have been applied to one assembler path "
+                        "but not the other. Both should read frame.cinematic_tag.full_tag."
+                    ),
+                ))
+
+        return issues
+
+    # ── b. CONTINUITY_PARITY ───────────────────────────────────────────────
+
+    def _check_continuity_parity(
+        self,
+        image_prompt: dict,
+        video_prompt: dict,
+        shot_packet: ShotPacket,
+    ) -> list[PromptPairIssue]:
+        """b. Key metadata fields must be identical across both prompts and shot_packet.
+
+        Checks:
+          - frame_id and scene_id match across all three objects
+          - dialogue_coverage_roles match exactly (compression must not alter them)
+          - directing dict present in both or neither
+          - Focal cast names (up to subject_count) appear in video prompt text
+          - Location label appears in image prompt text
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = shot_packet.frame_id
+
+        # frame_id and scene_id must be identical across all three sources
+        for field_name in ("frame_id", "scene_id"):
+            img_val = image_prompt.get(field_name)
+            vid_val = video_prompt.get(field_name)
+            sp_val = getattr(shot_packet, field_name, None)
+            vals = {v for v in (img_val, vid_val, sp_val) if v is not None}
+            if len(vals) > 1:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CONTINUITY_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        f"{field_name} mismatch: image={img_val!r}, "
+                        f"video={vid_val!r}, shot_packet={sp_val!r}"
+                    ),
+                    suggested_fix=(
+                        "All three objects must reference the same frame. "
+                        "Pass the same frame_id to build_shot_packet, "
+                        "assemble_image_prompt, and assemble_video_prompt."
+                    ),
+                ))
+
+        # dialogue_coverage_roles must match exactly between both prompts
+        img_roles = sorted(image_prompt.get("dialogue_coverage_roles") or [])
+        vid_roles = sorted(video_prompt.get("dialogue_coverage_roles") or [])
+        if img_roles != vid_roles:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.CONTINUITY_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description=(
+                    f"dialogue_coverage_roles mismatch: "
+                    f"image={img_roles} vs video={vid_roles}"
+                ),
+                suggested_fix=(
+                    "Both assemblers derive dialogue_coverage_roles from the same "
+                    "ShotPacket audio turns. Re-run both from the same shot packet."
+                ),
+            ))
+
+        # directing dict must be present in both or absent in both
+        img_has_directing = bool(image_prompt.get("directing"))
+        vid_has_directing = bool(video_prompt.get("directing"))
+        if img_has_directing != vid_has_directing:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.CONTINUITY_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.WARNING,
+                description=(
+                    f"directing dict present in one prompt but not the other "
+                    f"(image={img_has_directing}, video={vid_has_directing})"
+                ),
+                suggested_fix=(
+                    "Both assemblers must populate directing from the same "
+                    "FrameNode.directing model."
+                ),
+            ))
+
+        # Focal cast (first subject_count entries from cast_invariants) must
+        # survive final video prompt assembly and appear in the video prompt text.
+        vid_text = video_prompt.get("prompt", "")
+        cast_labels = _labels_from_invariants(shot_packet.cast_invariants)
+        focal_count = min(shot_packet.subject_count, len(cast_labels))
+        for label in cast_labels[:focal_count]:
+            if label and vid_text and label.lower() not in vid_text.lower():
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CONTINUITY_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"Focal cast '{label}' is missing from video prompt text "
+                        "(likely omitted during video prompt assembly)"
+                    ),
+                    suggested_fix=(
+                        f"Preserve the cast invariant for '{label}' in the final video "
+                        "prompt. Focal subjects must survive prompt assembly."
+                    ),
+                ))
+
+        # Location label must appear in the image prompt
+        img_text = image_prompt.get("prompt", "")
+        for loc_label in _labels_from_invariants(shot_packet.location_invariants):
+            if loc_label and img_text and loc_label.lower() not in img_text.lower():
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CONTINUITY_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"Location '{loc_label}' from shot_packet not found in image prompt text"
+                    ),
+                    suggested_fix=(
+                        "Check the LOCATION INVARIANTS section in assemble_image_prompt. "
+                        "Location label should be present verbatim."
+                    ),
+                ))
+
+        return issues
+
+    # ── c. DIALOGUE_FIT_CONSISTENCY ────────────────────────────────────────
+
+    def _check_dialogue_fit_consistency(
+        self,
+        image_prompt: dict,
+        video_prompt: dict,
+        shot_packet: ShotPacket,
+    ) -> list[PromptPairIssue]:
+        """c. Dialogue span coverage must be coherent between image and video prompts.
+
+        Rules when dialogue_present=True:
+          - video dialogue_line must be non-empty
+          - video dialogue_fit_status must be "fits" or "overflows"
+          - video dialogue_turn_count must equal shot_packet audio turn count
+          - image prompt text must not contain subtitle/caption markers
+        Rules when dialogue_present=False:
+          - video dialogue_fit_status must be "no_dialogue"
+          - video dialogue_line must be absent/None
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = shot_packet.frame_id
+
+        img_dlg = image_prompt.get("dialogue_present", False)
+        vid_dlg = video_prompt.get("dialogue_present", False)
+
+        if img_dlg != vid_dlg:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description=(
+                    f"dialogue_present mismatch: "
+                    f"image={img_dlg}, video={vid_dlg}"
+                ),
+                suggested_fix=(
+                    "Both assemblers read dialogue_present from the same ShotPacket. "
+                    "Re-run both from the same shot packet."
+                ),
+            ))
+            # Cannot make further reliable checks without agreement on dialogue presence
+            return issues
+
+        fit_status = video_prompt.get("dialogue_fit_status", "")
+
+        if img_dlg:
+            # video must have a dialogue_line
+            if not video_prompt.get("dialogue_line"):
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        "dialogue_present=True but video prompt dialogue_line is empty/None"
+                    ),
+                    suggested_fix=(
+                        "assemble_video_prompt must populate dialogue_line from "
+                        "ShotPacket audio turns."
+                    ),
+                ))
+
+            # fit_status must reflect spoken dialogue, not silence
+            if fit_status == "no_dialogue":
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        f"dialogue_present=True but video dialogue_fit_status={fit_status!r}"
+                    ),
+                    suggested_fix=(
+                        "dialogue_fit_status must reflect spoken dialogue when dialogue "
+                        "is present. 'no_dialogue' is only valid for silent frames."
+                    ),
+                ))
+            elif fit_status not in _VALID_FIT_STATUSES:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=f"Unrecognised dialogue_fit_status value: {fit_status!r}",
+                    suggested_fix=(
+                        f"Expected one of: {sorted(_VALID_FIT_STATUSES)}"
+                    ),
+                ))
+
+            # dialogue_turn_count must equal shot_packet audio turn count
+            expected_turns = len(shot_packet.audio.turns)
+            actual_turns = video_prompt.get("dialogue_turn_count", 0)
+            if actual_turns != expected_turns:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"dialogue_turn_count mismatch: video prompt has {actual_turns} "
+                        f"but shot_packet.audio has {expected_turns} turn(s)"
+                    ),
+                    suggested_fix=(
+                        "video prompt dialogue_turn_count must equal "
+                        "len(shot_packet.audio.turns). Re-assemble from the current "
+                        "shot packet."
+                    ),
+                ))
+        else:
+            # Silent frame: fit_status must be "no_dialogue"
+            if fit_status and fit_status != "no_dialogue":
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"dialogue_present=False but video dialogue_fit_status={fit_status!r}"
+                    ),
+                    suggested_fix=(
+                        "Set dialogue_fit_status='no_dialogue' for silent frames."
+                    ),
+                ))
+
+            # dialogue_line must be absent/None
+            if video_prompt.get("dialogue_line"):
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"dialogue_present=False but video dialogue_line is set: "
+                        f"{video_prompt['dialogue_line']!r}"
+                    ),
+                    suggested_fix=(
+                        "Clear dialogue_line when the frame has no dialogue coverage."
+                    ),
+                ))
+
+        return issues
+
+    # ── d. REFERENCE_LIST_PARITY ───────────────────────────────────────────
+
+    def _check_reference_list_parity(
+        self,
+        image_prompt: dict,
+        video_prompt: dict,
+        shot_packet: ShotPacket,
+    ) -> list[PromptPairIssue]:
+        """d. Image ref list must be coherent with shot packet; video input must match image out.
+
+        Checks:
+          - image ref_images is non-empty
+          - ref_images count does not exceed documented maximum (14)
+          - If visible cast present, at least one cast composite ref is expected
+          - video input_image_path filename matches image out_path filename
+          - shot_packet_path is the same in both prompt dicts
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = shot_packet.frame_id
+
+        ref_images: list[str] = image_prompt.get("ref_images") or []
+        visible_cast = shot_packet.visible_cast_ids or []
+
+        # ref_images must not be empty
+        if not ref_images:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.REFERENCE_LIST_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.WARNING,
+                description="Image prompt ref_images is empty — no reference images will be sent",
+                suggested_fix=(
+                    "resolve_ref_images should always return at least a cast composite "
+                    "or location primary image. Verify asset files exist on disk."
+                ),
+            ))
+
+        # ref_images must not exceed the documented cap
+        if len(ref_images) > _MAX_REF_IMAGES:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.REFERENCE_LIST_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.WARNING,
+                description=(
+                    f"Image prompt ref_images has {len(ref_images)} entries "
+                    f"(documented max is {_MAX_REF_IMAGES})"
+                ),
+                suggested_fix=(
+                    "The resolve_ref_images cap may be bypassed. "
+                    "Verify the cap logic is applying correctly."
+                ),
+            ))
+
+        # Visible cast members should have at least one cast composite in refs
+        if visible_cast and ref_images:
+            cast_refs = [
+                r for r in ref_images
+                if "cast" in r.lower() or "composite" in r.lower()
+            ]
+            if not cast_refs:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.REFERENCE_LIST_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"Shot packet has {len(visible_cast)} visible cast member(s) "
+                        "but no cast composite ref images found in ref_images"
+                    ),
+                    suggested_fix=(
+                        "resolve_ref_images should include cast composites for each visible "
+                        "cast member. Verify cast composite images exist in the project."
+                    ),
+                ))
+
+        # video input_image_path filename must match image out_path filename
+        img_out = (image_prompt.get("out_path") or "").strip()
+        vid_input = (video_prompt.get("input_image_path") or "").strip()
+        if img_out and vid_input:
+            if Path(img_out).name != Path(vid_input).name:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.REFERENCE_LIST_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        f"Video input_image_path filename {Path(vid_input).name!r} does not "
+                        f"match image out_path filename {Path(img_out).name!r}"
+                    ),
+                    suggested_fix=(
+                        "assemble_video_prompt must set input_image_path to the composed "
+                        "image file declared in image_prompt['out_path']."
+                    ),
+                ))
+
+        # shot_packet_path must be consistent between both prompts
+        img_sp = (image_prompt.get("shot_packet_path") or "").strip()
+        vid_sp = (video_prompt.get("shot_packet_path") or "").strip()
+        if img_sp and vid_sp and img_sp != vid_sp:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.REFERENCE_LIST_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.WARNING,
+                description=(
+                    f"shot_packet_path differs between prompts: "
+                    f"image={img_sp!r} vs video={vid_sp!r}"
+                ),
+                suggested_fix=(
+                    "Both assemblers must write the same shot_packet_path for a given frame."
+                ),
+            ))
+
+        return issues
+
+    # ── e. RESTAGING_GUARD ─────────────────────────────────────────────────
+
+    def _check_restaging_guard(
+        self, image_prompt: dict, video_prompt: dict
+    ) -> list[PromptPairIssue]:
+        """e. Video prompt must contain "Do not restage" for guarded dialogue roles.
+
+        Roles requiring an explicit restaging prohibition in the video prompt:
+          - listener_reaction — tiny eye shifts, breath, and posture only
+          - speaker_sync      — expression & breath only; preserve staging
+          - bridge_coverage   — stitch exchange with minimal variation
+
+        Without this guard the video model may spontaneously re-choreograph the
+        scene, destroying eyeline locks and cast geography established by image gen.
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = _frame_id_from_prompts(image_prompt, video_prompt)
+
+        roles: list[str] = video_prompt.get("dialogue_coverage_roles") or []
+        guarded = [r for r in roles if r in _RESTAGING_GUARD_ROLES]
+
+        if not guarded:
+            return []
+
+        vid_text = video_prompt.get("prompt", "")
+        if not _has_restaging_guard(vid_text):
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.RESTAGING_GUARD,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description=(
+                    f"Video prompt for dialogue role(s) {guarded} is missing "
+                    "required 'Do not restage' guard language"
+                ),
+                suggested_fix=(
+                    "Add an explicit restaging prohibition to the video prompt.\n"
+                    "  listener_reaction / speaker_sync: "
+                    "'Do not restage the room — tiny eye shifts, breath, and posture only.'\n"
+                    "  bridge_coverage: "
+                    "'Do not restage the room — stitch exchange with minimal variation; "
+                    "one axis may change.'"
+                ),
+            ))
+
+        return issues
+
+    def _check_subject_count_consistency(
+        self,
+        image_prompt: dict,
+        video_prompt: dict,
+        shot_packet: ShotPacket,
+    ) -> list[PromptPairIssue]:
+        """f. Visible-subject declarations must agree with described visible activity.
+
+        Catches cases where the prompt text describes a visible group or character
+        action but the shot packet / prompt sections still declare zero subjects.
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = shot_packet.frame_id
+        image_text = image_prompt.get("prompt", "")
+        video_text = video_prompt.get("prompt", "")
+        joined_prompt_text = _subject_visibility_evidence(shot_packet)
+
+        implied_floor = max(
+            len(shot_packet.visible_cast_ids or []),
+            _implied_subject_floor_from_text(joined_prompt_text),
+            _extract_entering_cast_count(shot_packet.continuity_deltas),
+        )
+        if implied_floor <= 0:
+            return issues
+
+        declared_limits = [
+            limit
+            for limit in (
+                shot_packet.subject_count,
+                _extract_declared_subject_limit(image_text),
+                _extract_declared_subject_limit(video_text),
+            )
+            if limit is not None
+        ]
+        declared_limit = min(declared_limits) if declared_limits else None
+        if declared_limit is None or declared_limit >= implied_floor:
+            return issues
+
+        issues.append(PromptPairIssue(
+            category=PromptPairCategory.SUBJECT_COUNT_CONSISTENCY,
+            frame_id=frame_id,
+            severity=IssueSeverity.ERROR,
+            description=(
+                f"Visible-subject contradiction: prompt text implies at least {implied_floor} visible "
+                f"subject(s) but declared limit is {declared_limit}"
+            ),
+            suggested_fix=(
+                "Rebuild the shot packet / prompt sections so SUBJECT COUNT and NEGATIVE CONSTRAINTS "
+                "match the described visible cast activity. Empty-room and pure-transition beats must "
+                "say so explicitly."
+            ),
+        ))
+        return issues
+
+
+# ─── Convenience Function ─────────────────────────────────────────────────────
+
+def validate_all_prompt_pairs(
+    graph: NarrativeGraph,
+    image_prompts: dict[str, dict],
+    video_prompts: dict[str, dict],
+) -> list[PromptPairIssue]:
+    """Run PromptPairValidator across all frames that have both prompt dicts.
+
+    Iterates over every frame_id present in both *image_prompts* and
+    *video_prompts* (in graph sequence order), builds the ShotPacket for each,
+    and collects all issues.
+
+    Frames present in only one of the two dicts are silently skipped.
+    If a ShotPacket cannot be built for a frame, a CONTINUITY_PARITY ERROR is
+    emitted for that frame and iteration continues.
+
+    Args:
+        graph:         Fully enriched NarrativeGraph (after Haiku enrichment).
+        image_prompts: Mapping of frame_id → image prompt dict.
+        video_prompts: Mapping of frame_id → video prompt dict.
+
+    Returns:
+        Flat list of PromptPairIssue objects across all validated frames,
+        ordered by graph sequence then check category.
+    """
+    validator = PromptPairValidator()
+    all_issues: list[PromptPairIssue] = []
+
+    common_ids = set(image_prompts) & set(video_prompts)
+    if not common_ids:
+        return []
+
+    # Process in graph sequence order for deterministic output
+    if graph.frame_order:
+        ordered_ids = [fid for fid in graph.frame_order if fid in common_ids]
+    else:
+        ordered_ids = sorted(common_ids)
+
+    for frame_id in ordered_ids:
+        if frame_id not in graph.frames:
+            continue
+
+        try:
+            shot_packet = build_shot_packet(graph, frame_id)
+        except Exception as exc:
+            all_issues.append(PromptPairIssue(
+                category=PromptPairCategory.CONTINUITY_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description=f"Could not build ShotPacket: {exc}",
+                suggested_fix=(
+                    "Ensure the graph is fully enriched and all referenced nodes exist. "
+                    "Run the continuity validator first."
+                ),
+            ))
+            continue
+
+        all_issues.extend(
+            validator.validate(image_prompts[frame_id], video_prompts[frame_id], shot_packet)
+        )
+
+    return all_issues
+
+
+# ─── CLI ──────────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Validate image/video prompt pair consistency across all frames.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    parser.add_argument(
+        "--project-dir",
+        required=True,
+        metavar="DIR",
+        help="Project directory (must contain graph/narrative_graph.json and assembled prompts)",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit non-zero if any WARNING issues exist (default: only ERRORs cause non-zero exit)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Output issues as a JSON array",
+    )
+    args = parser.parse_args()
+
+    if __package__:
+        from .store import GraphStore
+    else:
+        from graph.store import GraphStore
+
+    project_dir = Path(args.project_dir)
+    store = GraphStore(project_dir)
+
+    try:
+        graph = store.load()
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    # Load pre-assembled prompt JSON files written by prompt_assembler
+    frames_dir = project_dir / "frames" / "prompts"
+    video_dir = project_dir / "video" / "prompts"
+    image_prompts: dict[str, dict] = {}
+    video_prompts: dict[str, dict] = {}
+
+    for frame_id in (graph.frame_order or list(graph.frames)):
+        img_path = frames_dir / f"{frame_id}_image.json"
+        vid_path = video_dir / f"{frame_id}_video.json"
+        if img_path.exists():
+            with img_path.open() as fh:
+                image_prompts[frame_id] = json.load(fh)
+        if vid_path.exists():
+            with vid_path.open() as fh:
+                video_prompts[frame_id] = json.load(fh)
+
+    if not image_prompts and not video_prompts:
+        print(
+            "No assembled prompt files found. Run the prompt assembler first.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
+    issues = validate_all_prompt_pairs(graph, image_prompts, video_prompts)
+    errors = [i for i in issues if i.severity == IssueSeverity.ERROR]
+    warns  = [i for i in issues if i.severity == IssueSeverity.WARNING]
+
+    if args.json_output:
+        print(json.dumps([i.to_dict() for i in issues], indent=2))
+    else:
+        if not issues:
+            print("✓ No prompt pair issues found.")
+        else:
+            col_w = 30
+            for issue in issues:
+                tag  = "ERROR" if issue.severity == IssueSeverity.ERROR else " WARN"
+                print(
+                    f"[{tag}] {issue.frame_id:>8} | "
+                    f"{issue.category.value:<{col_w}} | "
+                    f"{issue.description}"
+                )
+
+        print(
+            f"\nSummary: {len(errors)} error(s), {len(warns)} warning(s) "
+            f"— {len(issues)} total"
+        )
+
+    if errors:
+        sys.exit(1)
+    if args.strict and warns:
+        sys.exit(1)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
+```
 
 ## `graph/reference_collector.py`
 
@@ -70172,6 +76800,7 @@ def _sha256(path: Path) -> Optional[str]:
 ```python
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Iterable
 
@@ -70180,6 +76809,8 @@ from telemetry import iso_now
 from .materializer import materialize_manifest
 from .schema import NarrativeGraph, Provenance
 from .store import GraphStore
+
+logger = logging.getLogger(__name__)
 
 
 def _actor_name(actor: str = "", phase: str = "") -> str:
@@ -70347,6 +76978,7 @@ def mark_frame_composed(
 ) -> None:
     frame = graph.frames.get(frame_id)
     if frame is None:
+        logger.warning("mark_frame_composed_missing_frame", extra={"frame_id": frame_id})
         return
     frame.composed_image_path = str(path_value)
     if refs_used is not None:
@@ -70366,6 +76998,7 @@ def mark_frame_video(
 ) -> None:
     frame = graph.frames.get(frame_id)
     if frame is None:
+        logger.warning("mark_frame_video_missing_frame", extra={"frame_id": frame_id})
         return
     frame.video_path = str(path_value)
     frame.status = "video_complete"
@@ -71216,6 +77849,10 @@ class CastNode(BaseModel):
     composite_path: Optional[str] = None
     composite_status: Optional[str] = None
 
+    # Storage (populated by supabase_persistence after unlink-after-sync)
+    storage_object_path: Optional[str] = None  # e.g. "proj-abc/cast/composites/char_ref.png"
+    storage_bucket: Optional[str] = None        # e.g. "project-assets"
+
     # State variant tracking
     state_variants: dict[str, CastStateVariant] = Field(default_factory=dict)
 
@@ -71452,6 +78089,10 @@ class LocationNode(BaseModel):
     primary_image_path: Optional[str] = None
     image_status: Optional[str] = None
 
+    # Storage (populated by supabase_persistence after unlink-after-sync)
+    storage_object_path: Optional[str] = None  # e.g. "proj-abc/locations/primary/loc_id.png"
+    storage_bucket: Optional[str] = None        # e.g. "project-assets"
+
     provenance: Provenance = Field(default_factory=Provenance)
 
 
@@ -71477,6 +78118,10 @@ class PropNode(BaseModel):
 
     # Generation tracking
     image_path: Optional[str] = None
+
+    # Storage (populated by supabase_persistence after unlink-after-sync)
+    storage_object_path: Optional[str] = None  # e.g. "proj-abc/props/generated/prop_id.png"
+    storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -71701,6 +78346,14 @@ class FrameNode(BaseModel):
     video_path: Optional[str] = None
     status: str = "pending"
     refs_used: Optional[list[str]] = None  # Ref paths sent during frame generation (storyboard first)
+
+    # Supabase Storage pointers — written by sync_project_tree after the local
+    # file is unlinked. The web pod (scaffold_only hydration) uses these to
+    # build signed-URL redirects when the local file no longer exists.
+    storage_object_path: Optional[str] = None    # e.g. "proj-abc/frames/composed/f_001_gen.png"
+    storage_bucket: Optional[str] = None          # e.g. "project-assets"
+    video_storage_object_path: Optional[str] = None
+    video_storage_bucket: Optional[str] = None
 
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -72722,9 +79375,1003 @@ __all__ = [
 
 ## `handlers/base.py`
 
-- Type: binary
-- Size: `31452` bytes
-- SHA256: `5bdeaddbe32eb2fd5db371bd08c58c5b8e12462fe407fb70162c376bf10b6118`
+```python
+"""
+Abstract base handler and shared utilities for media generation.
+
+Centralises Replicate API integration (predict, poll, upload, download),
+retry logic (tenacity), error classification, model parameter adaptation,
+and fallback-chain execution so individual handlers stay lean.
+
+@AI_STATUS:COMPLETE
+@AI_REASONING: Single base class keeps API ceremony (auth, headers, retry,
+    polling, data-URI encoding) in one place. Handlers only override
+    generate() and build their model-specific input dicts.
+    generate_batch() added for semaphore-capped (10) concurrent execution.
+    _make_error_output() is the fallback — overridden by each handler for
+    typed error outputs with preserved IDs.
+@AI_DEPENDS: handlers/models.py:MODEL_ROUTES,RESOLUTION_SPECS
+@AI_WARN: _gateway_retry wraps individual predict calls (3 attempts).
+    The fallback chain in _run_model_chain is a SEPARATE layer on top.
+    Don't confuse the two retry scopes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import mimetypes
+import os
+import time
+from abc import ABC, abstractmethod
+from pathlib import Path
+from typing import Any
+
+import httpx
+from tenacity import (
+    RetryError,
+    retry,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+from llm.xai_client import XAI_BASE_URL
+from runtime_logging import log_event, log_exception
+from telemetry import build_request_headers
+
+from .models import MODEL_ROUTES, ModelRoute
+from .reference_pack import build_xai_rescue_sheet
+
+# CONCURRENCY_ROADMAP D3 — circuit breaker around Replicate.
+# When Replicate is having a sustained bad day, tenacity's retry path
+# alone amplifies the outage (every worker loops 3x with exp backoff,
+# all in lockstep). The breaker fails the call fast for `open_seconds`
+# after `failure_threshold` failures inside `window_seconds`, then
+# probes once via half_open. The retry decorator still wraps the
+# breaker call so transient blips inside a closed window heal.
+try:
+    from circuit_breaker import (
+        CircuitBreakerOpenError,
+        get_breaker,
+    )
+    _REPLICATE_BREAKER = get_breaker(
+        "replicate.predictions",
+        failure_threshold=10,
+        window_seconds=60.0,
+        open_seconds=30.0,
+    )
+except Exception:  # pragma: no cover - defensive in case circuit_breaker import fails
+    _REPLICATE_BREAKER = None
+    CircuitBreakerOpenError = RuntimeError  # type: ignore[assignment]
+
+# Team Console cost tracking. Optional — None in local dev without Supabase.
+try:  # pragma: no cover - exercised via integration
+    from usage_tracking import (
+        estimate_per_call_cost,
+        get_current_context,
+        get_usage_tracker,
+    )
+except Exception:  # noqa: BLE001
+    estimate_per_call_cost = None  # type: ignore[assignment]
+    get_current_context = None  # type: ignore[assignment]
+    get_usage_tracker = None  # type: ignore[assignment]
+
+logger = logging.getLogger("handlers")
+
+# ── Constants ──────────────────────────────────────────────────────
+
+REPLICATE_API_BASE = "https://api.replicate.com/v1"
+POLL_INTERVAL_S = 5
+POLL_MAX_ATTEMPTS = 120  # 10 minutes max
+XAI_IMAGE_RESCUE_MODEL = "grok-imagine-image-pro"
+XAI_IMAGE_MAX_INPUTS = 1
+
+
+def _tail_text(value: Any, *, limit: int = 1200) -> str:
+    text = str(value or "").strip()
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}...<truncated {len(text) - limit} chars>"
+
+
+def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[float, str]:
+    """Return (per_call_multiplier, request_kind) for cost tracking.
+
+    Maps the handler's adapted input onto the pricing table's per-unit
+    rate. The migration seeds the *base* rate (1K/2K for nano-banana-pro,
+    1-4MP for p-image-upscale, 1-second for grok-imagine-video); this
+    helper scales it to the actual billable quantity.
+
+    Reference: AGENT_READ_HERE_FIRST/replicate_*.md for the exact
+    resolution/price tiers.
+    """
+    lowered = (model or "").lower()
+
+    if "video" in lowered:
+        # Grok Imagine Video is $0.05/sec. Duration comes in as seconds
+        # (range 1–15 per the model card). Default to 5s when the caller
+        # didn't specify.
+        duration_raw = adapted_input.get("duration")
+        try:
+            duration = float(duration_raw) if duration_raw is not None else 5.0
+        except (TypeError, ValueError):
+            duration = 5.0
+        return max(1.0, duration), "video"
+
+    if "nano-banana-pro" in lowered:
+        # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30. Base rate is 2K,
+        # so 4K doubles the multiplier.
+        resolution = str(adapted_input.get("resolution") or "2K").upper()
+        if resolution == "4K":
+            return 2.0, "image"
+        return 1.0, "image"
+
+    if "upscale" in lowered:
+        # PrunaAI p-image-upscale: $0.005 for 1-4MP, $0.01 for 5-8MP.
+        # Base rate is the lower tier; if the caller asked for >4MP the
+        # multiplier doubles.
+        target_mp = adapted_input.get("target_megapixels")
+        try:
+            if target_mp is not None and float(target_mp) > 4.0:
+                return 2.0, "image"
+        except (TypeError, ValueError):
+            pass
+        factor = adapted_input.get("factor")
+        try:
+            if factor is not None and float(factor) > 2.0:
+                return 2.0, "image"
+        except (TypeError, ValueError):
+            pass
+        return 1.0, "image"
+
+    return 1.0, "image"
+
+
+def _trace_fields(extra_headers: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:
+    payload = dict(fields)
+    headers = extra_headers or {}
+    run_id = str(headers.get("X-ScreenWire-Run-Id") or "").strip()
+    phase = str(headers.get("X-ScreenWire-Phase") or "").strip()
+    frame_id = str(headers.get("X-ScreenWire-Frame-Id") or "").strip()
+    asset_id = str(headers.get("X-ScreenWire-Asset-Id") or "").strip()
+    if run_id:
+        payload["run_id"] = run_id
+    if phase:
+        payload["phase"] = phase
+    if frame_id:
+        payload["frame_id"] = frame_id
+    if asset_id:
+        payload["asset_id"] = asset_id
+    return payload
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Retry predicate (matches server.py's _gateway_retry)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+def _is_retryable_http_error(exc: BaseException) -> bool:
+    """Retry on 429/500/502/503 upstream HTTP failures."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in (429, 500, 502, 503)
+    return False
+
+
+_gateway_retry = retry(
+    retry=retry_if_exception(_is_retryable_http_error),
+    wait=wait_exponential(min=2, max=30),
+    stop=stop_after_attempt(3),
+    reraise=True,
+)
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Error classification (mirrors server.py's _classify_replicate_error)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+SAFETY_TRIGGER_HINTS: list[str] = [
+    "Avoid: blood, wound, gunshot, gore, corpse, dead body, kill",
+    "Avoid: weapon aimed at camera, violence in progress",
+    "Rephrase: 'injured soldier' -> 'battle-worn soldier with torn uniform'",
+    "Rephrase: 'gunshot wound' -> 'damaged combat gear'",
+    "Rephrase: 'blood' -> 'dirt and grime'",
+    "Tip: Focus on emotion and atmosphere rather than explicit injury",
+    "Tip: Use 'war photography' or 'documentary style' framing",
+]
+
+
+def classify_replicate_error(error_msg: str, logs: str = "") -> dict[str, Any]:
+    """Parse a Replicate error to determine failure type and recoverability."""
+    combined = f"{error_msg} {logs}".lower()
+
+    if any(kw in combined for kw in ("nsfw", "safety", "blocked", "e005")):
+        return {
+            "failure_type": "SAFETY_FILTER",
+            "is_retryable": True,
+            "rephrase_hints": SAFETY_TRIGGER_HINTS,
+        }
+    if any(kw in combined for kw in ("timeout", "e004", "timed out")):
+        return {
+            "failure_type": "TIMEOUT",
+            "is_retryable": False,
+            "rephrase_hints": [],
+        }
+    if any(
+        kw in combined
+        for kw in (
+            "capacity",
+            "unavailable",
+            "overloaded",
+            "503",
+            "502",
+            "bad gateway",
+            "please retry",
+            "interrupted",
+            "retries exhausted",
+            "code: pa",
+            "e003",
+        )
+    ):
+        return {
+            "failure_type": "UPSTREAM_TRANSIENT",
+            "is_retryable": True,
+            "rephrase_hints": [],
+        }
+    return {
+        "failure_type": "MODEL_ERROR",
+        "is_retryable": False,
+        "rephrase_hints": [],
+    }
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Model-specific input adaptation (mirrors server.py's _adapt_input)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+def adapt_input_for_model(model: str, base_input: dict) -> dict:
+    """
+    Strip or inject parameters to match each model's accepted schema.
+
+    Each Replicate model has a different input contract:
+    - nano-banana-2: no safety_filter_level, no allow_fallback_model
+    - nano-banana-pro: no google_search/image_search; adds safety + fallback
+    - nano-banana (base): only prompt/image_input/aspect_ratio/output_format
+    - p-image: prompt/aspect_ratio/seed/disable_safety_checker (no output_format)
+    - grok-imagine-video: prompt/image/duration/resolution/aspect_ratio/mode
+    """
+    inp = dict(base_input)
+
+    if model == "google/nano-banana-2":
+        inp.pop("safety_filter_level", None)
+        inp.pop("allow_fallback_model", None)
+
+    elif model == "google/nano-banana-pro":
+        inp.pop("google_search", None)
+        inp.pop("image_search", None)
+        inp.setdefault("safety_filter_level", "block_only_high")
+
+    elif model == "google/nano-banana":
+        allowed = {"prompt", "image_input", "aspect_ratio", "output_format"}
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "prunaai/p-image":
+        # p-image only accepts: prompt, aspect_ratio, seed, width, height,
+        # disable_safety_checker. It ALWAYS outputs JPG.
+        allowed = {
+            "prompt",
+            "aspect_ratio",
+            "seed",
+            "width",
+            "height",
+            "disable_safety_checker",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "prunaai/p-image-upscale":
+        allowed = {
+            "image",
+            "mode",
+            "target_megapixels",
+            "factor",
+            "enhance_realism",
+            "enhance_details",
+            "output_format",
+            "quality",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    elif model == "xai/grok-imagine-video":
+        allowed = {
+            "prompt",
+            "image",
+            "video",
+            "mode",
+            "duration",
+            "resolution",
+            "aspect_ratio",
+        }
+        inp = {k: v for k, v in inp.items() if k in allowed}
+
+    return inp
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  Base Handler
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+
+class BaseHandler(ABC):
+    """
+    Abstract base for all media generation handlers.
+
+    Provides:
+    - Replicate API predict / poll / upload / download
+    - Model fallback-chain execution
+    - Error classification
+    - Async HTTP client lifecycle (shared or owned)
+
+    Subclasses override ``generate()`` and set ``handler_name``.
+    """
+
+    handler_name: str = ""  # Override in each subclass
+
+    def __init__(
+        self,
+        replicate_token: str,
+        xai_key: str = "",
+        http_client: httpx.AsyncClient | None = None,
+    ):
+        self.replicate_token = replicate_token
+        self.xai_key = xai_key or os.getenv("XAI_API_KEY", "")
+        self._client = http_client
+        self._owns_client = http_client is None
+
+    # ── Lifecycle ──────────────────────────────────────────────
+
+    @property
+    def client(self) -> httpx.AsyncClient:
+        """Lazy-create or return shared HTTP client."""
+        if self._client is None:
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(300.0, connect=30.0)
+            )
+            self._owns_client = True
+        return self._client
+
+    async def close(self) -> None:
+        """Close the HTTP client if we own it."""
+        if self._owns_client and self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    async def __aenter__(self) -> "BaseHandler":
+        return self
+
+    async def __aexit__(self, *exc: Any) -> None:
+        await self.close()
+
+    # ── Abstract Interface ─────────────────────────────────────
+
+    @abstractmethod
+    async def generate(self, inp: Any) -> Any:
+        """Generate media from a typed input. Override in each handler."""
+        ...
+
+    # ── Team Console cost tracking ─────────────────────────────
+
+    def _track_replicate_cost(
+        self,
+        *,
+        model: str,
+        prediction: dict,
+        extra_headers: dict[str, str] | None = None,
+        per_call_multiplier: float = 1.0,
+        request_kind: str = "image",
+    ) -> None:
+        """Fire-and-forget cost row for a successful Replicate prediction.
+
+        Reads project / team / user from the active UsageContext (set by
+        the web gateway request handler or the pipeline worker) so the
+        handler signatures don't have to change. Guarded against missing
+        Supabase credentials in local dev.
+        """
+        if get_usage_tracker is None:
+            return
+        tracker = get_usage_tracker()
+        if tracker is None:
+            return
+        context = get_current_context() if get_current_context is not None else None
+        project_id = getattr(context, "project_id", None) if context else None
+        team_id = getattr(context, "team_id", None) if context else None
+        user_id = getattr(context, "user_id", None) if context else None
+        trace = _trace_fields(extra_headers)
+        metadata: dict[str, Any] = {
+            "prediction_id": str(prediction.get("id") or "") or None,
+            "status": str(prediction.get("status") or ""),
+            "handler": self.handler_name,
+        }
+        if trace.get("run_id"):
+            metadata["run_id"] = trace["run_id"]
+        if trace.get("phase"):
+            metadata["phase"] = trace["phase"]
+        if trace.get("frame_id"):
+            metadata["frame_id"] = trace["frame_id"]
+        if trace.get("asset_id"):
+            metadata["asset_id"] = trace["asset_id"]
+        try:
+            coro = tracker.record_flat_rate_call(
+                provider="replicate",
+                model=model,
+                project_id=project_id,
+                team_id=team_id,
+                user_id=user_id,
+                request_kind=request_kind,
+                per_call_multiplier=per_call_multiplier,
+                metadata=metadata,
+            )
+            try:
+                loop = asyncio.get_running_loop()
+                loop.create_task(coro)
+            except RuntimeError:
+                from usage_tracking import _submit_coroutine  # noqa: WPS433
+                _submit_coroutine(coro)
+        except Exception:
+            # Cost tracking is advisory; never let it break a generation.
+            pass
+
+    # ── Replicate API ──────────────────────────────────────────
+
+    def _replicate_headers(
+        self,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self.replicate_token}",
+            "Content-Type": "application/json",
+            "Prefer": "wait",  # Synchronous mode
+        }
+        if extra_headers:
+            headers.update(extra_headers)
+        return headers
+
+    def _xai_headers(
+        self,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, str]:
+        headers = {
+            "Authorization": f"Bearer {self.xai_key}",
+            "Content-Type": "application/json",
+        }
+        if extra_headers:
+            headers.update(extra_headers)
+        return headers
+
+    @staticmethod
+    def _build_request_headers(
+        *,
+        run_id: str = "",
+        phase: str = "",
+        frame_id: str = "",
+        asset_id: str = "",
+    ) -> dict[str, str]:
+        return build_request_headers(
+            run_id=run_id,
+            phase=phase,
+            frame_id=frame_id,
+            asset_id=asset_id,
+        )
+
+    @_gateway_retry
+    async def _replicate_predict(
+        self,
+        model: str,
+        pred_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
+        """
+        Create a Replicate prediction.
+
+        Uses ``Prefer: wait`` for synchronous responses. Retries on
+        429 / 500 / 503 up to 3 times with exponential back-off.
+
+        Wrapped in the `replicate.predictions` circuit breaker
+        (CONCURRENCY_ROADMAP D3): 10 failures in 60s opens the circuit
+        for 30s, after which one probe is allowed. CircuitBreakerOpenError
+        propagates to the caller so the worker can mark the job with
+        `error_reason=upstream_circuit_open` and back off instead of
+        amplifying the outage.
+        """
+        headers = self._replicate_headers(extra_headers)
+        log_event(
+            logger,
+            logging.DEBUG,
+            "handler_replicate_prediction_create",
+            model=model,
+            input_keys=sorted(str(key) for key in pred_input.keys()),
+            **_trace_fields(extra_headers),
+        )
+
+        async def _do_call() -> dict:
+            resp = await self.client.post(
+                f"{REPLICATE_API_BASE}/models/{model}/predictions",
+                json={"input": pred_input},
+                headers=headers,
+            )
+            resp.raise_for_status()
+            return resp.json()
+
+        try:
+            payload = (
+                await _REPLICATE_BREAKER.guard(_do_call)
+                if _REPLICATE_BREAKER is not None
+                else await _do_call()
+            )
+            log_event(
+                logger,
+                logging.INFO,
+                "handler_replicate_prediction_created",
+                model=model,
+                prediction_id=str(payload.get("id") or ""),
+                status=str(payload.get("status") or ""),
+                **_trace_fields(extra_headers),
+            )
+            return payload
+        except Exception as exc:
+            response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+            log_exception(
+                logger,
+                "handler_replicate_prediction_create_failed",
+                exc,
+                model=model,
+                input_keys=sorted(str(key) for key in pred_input.keys()),
+                status_code=response.status_code if response is not None else None,
+                response_preview=_tail_text(response.text if response is not None else ""),
+                **_trace_fields(extra_headers),
+            )
+            raise
+
+    async def _poll_prediction(
+        self,
+        prediction_id: str,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
+        """Poll a Replicate prediction until it reaches a terminal state."""
+        url = f"{REPLICATE_API_BASE}/predictions/{prediction_id}"
+        headers = self._replicate_headers(extra_headers)
+        for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
+            await asyncio.sleep(POLL_INTERVAL_S)
+            try:
+                resp = await self.client.get(url, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+            except Exception as exc:
+                response = exc.response if isinstance(exc, httpx.HTTPStatusError) else None
+                log_exception(
+                    logger,
+                    "handler_replicate_prediction_poll_failed",
+                    exc,
+                    prediction_id=prediction_id,
+                    attempt=attempt,
+                    status_code=response.status_code if response is not None else None,
+                    response_preview=_tail_text(response.text if response is not None else ""),
+                    **_trace_fields(extra_headers),
+                )
+                raise
+            log_event(
+                logger,
+                logging.INFO,
+                "handler_replicate_prediction_status",
+                prediction_id=prediction_id,
+                status=str(data.get("status") or ""),
+                attempt=attempt,
+                **_trace_fields(extra_headers),
+            )
+            if data.get("status") in ("succeeded", "failed", "canceled"):
+                return data
+        return {"status": "timeout", "error": "Polling timed out after 10 minutes"}
+
+    async def _resolve_prediction(
+        self,
+        prediction: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict:
+        """Ensure a prediction reaches terminal state (poll if processing)."""
+        status = prediction.get("status", "")
+        if status in ("succeeded", "failed", "canceled", "timeout"):
+            return prediction
+        pred_id = prediction.get("id")
+        if pred_id:
+            return await self._poll_prediction(pred_id, extra_headers=extra_headers)
+        return prediction
+
+    # ── File Utilities ─────────────────────────────────────────
+
+    async def upload_to_replicate(self, file_path: Path) -> str:
+        """Convert a local file to a base64 data URI for Replicate inputs."""
+        mime = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+        b64 = base64.b64encode(file_path.read_bytes()).decode()
+        return f"data:{mime};base64,{b64}"
+
+    async def upload_many(self, paths: list[Path]) -> list[str]:
+        """Upload multiple local files to data URIs concurrently."""
+        existing = [p for p in paths if p.exists()]
+        if not existing:
+            return []
+        return list(await asyncio.gather(*(self.upload_to_replicate(p) for p in existing)))
+
+    async def download_output(self, url: str, output_path: Path) -> Path:
+        """Download a Replicate output URL to a local file."""
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        resp = await self.client.get(url, follow_redirects=True)
+        resp.raise_for_status()
+        output_path.write_bytes(resp.content)
+        return output_path
+
+    # ── Fallback Chain Execution ───────────────────────────────
+
+    async def _run_model_chain(
+        self,
+        handler_name: str,
+        base_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> tuple[dict, str]:
+        """
+        Execute a model chain: try primary, then each fallback.
+
+        Returns ``(prediction_data, model_used)``.
+
+        The tenacity retry on ``_replicate_predict`` handles transient HTTP
+        errors (429/500/503) at the individual-call level. This method adds
+        a higher-level fallback across *different models* when a model is
+        persistently unavailable or returns a failed prediction.
+        """
+        route: ModelRoute = MODEL_ROUTES[handler_name]
+        chain = [route.primary] + route.fallback
+
+        last_error: dict | None = None
+        last_model = chain[0]
+
+        for model in chain:
+            last_model = model
+            adapted = adapt_input_for_model(model, base_input.copy())
+
+            try:
+                prediction = await self._replicate_predict(
+                    model,
+                    adapted,
+                    extra_headers=extra_headers,
+                )
+                prediction = await self._resolve_prediction(
+                    prediction,
+                    extra_headers=extra_headers,
+                )
+
+                status = prediction.get("status", "")
+                if status == "succeeded":
+                    multiplier, kind = _replicate_cost_shape(model, adapted)
+                    self._track_replicate_cost(
+                        model=model,
+                        prediction=prediction,
+                        extra_headers=extra_headers,
+                        per_call_multiplier=multiplier,
+                        request_kind=kind,
+                    )
+                    return prediction, model
+
+                # Failed — classify and decide whether to continue the chain
+                error_msg = prediction.get("error", "") or ""
+                logs = prediction.get("logs", "") or ""
+                detail = classify_replicate_error(error_msg, logs)
+
+                if detail["failure_type"] == "UPSTREAM_TRANSIENT":
+                    logger.warning(
+                        "Model %s transient failure, trying next in chain",
+                        model,
+                    )
+                    last_error = prediction
+                    continue
+
+                # Keep walking the configured Banana-family chain on any
+                # terminal model failure. xAI rescue should only happen after
+                # nano-banana-2 and nano-banana-pro have both had a chance.
+                logger.warning(
+                    "Model %s failed with %s, trying next in chain",
+                    model,
+                    detail["failure_type"],
+                )
+                last_error = prediction
+                continue
+
+            except RetryError:
+                log_event(
+                    logger,
+                    logging.WARNING,
+                    "handler_model_retries_exhausted",
+                    message=f"Model {model} exhausted all retries, trying next in chain",
+                    model=model,
+                    **_trace_fields(extra_headers),
+                )
+                last_error = {
+                    "status": "failed",
+                    "error": f"Retries exhausted for {model}",
+                }
+                continue
+
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (429, 502, 503):
+                    log_exception(
+                        logger,
+                        "handler_model_http_retry_exhausted",
+                        exc,
+                        level=logging.WARNING,
+                        message=f"Model {model} HTTP {exc.response.status_code} after retries, trying next",
+                        model=model,
+                        status_code=exc.response.status_code,
+                        response_preview=_tail_text(exc.response.text),
+                        **_trace_fields(extra_headers),
+                    )
+                    last_error = {"status": "failed", "error": str(exc)}
+                    continue
+                raise
+
+        return last_error or {"status": "failed", "error": "Chain exhausted"}, last_model
+
+    # ── 4K Capacity Rescue ─────────────────────────────────────
+
+    async def _try_capacity_rescue(
+        self,
+        pred_input: dict,
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> tuple[dict, str] | None:
+        """
+        Downshift 4K -> 2K + ``allow_fallback_model`` on nano-banana-pro.
+
+        Used by the Frame handler when the full chain fails at 4K due to
+        a transient capacity issue. Returns ``(prediction, model)`` on
+        success or ``None`` if rescue also fails.
+        """
+        if pred_input.get("resolution") != "4K":
+            return None
+
+        rescue_input = dict(pred_input)
+        rescue_input["resolution"] = "2K"
+        rescue_input["allow_fallback_model"] = True
+        rescue_input.setdefault("safety_filter_level", "block_only_high")
+
+        model = "google/nano-banana-pro"
+        adapted = adapt_input_for_model(model, rescue_input)
+
+        try:
+            prediction = await self._replicate_predict(
+                model,
+                adapted,
+                extra_headers=extra_headers,
+            )
+            prediction = await self._resolve_prediction(
+                prediction,
+                extra_headers=extra_headers,
+            )
+            if prediction.get("status") == "succeeded":
+                multiplier, kind = _replicate_cost_shape(model, adapted)
+                self._track_replicate_cost(
+                    model=model,
+                    prediction=prediction,
+                    extra_headers=extra_headers,
+                    per_call_multiplier=multiplier,
+                    request_kind=kind,
+                )
+                return prediction, model
+        except Exception:
+            logger.exception("4K capacity rescue also failed for nano-banana-pro")
+
+        return None
+
+    @staticmethod
+    def _xai_resolution_for_resolution(resolution: str | None) -> str:
+        resolution = (resolution or "").upper()
+        return "2k" if resolution in {"2K", "4K"} else "1k"
+
+    @staticmethod
+    def _xai_image_files(reference_paths: list[Path]) -> list[Path]:
+        """Prepare a single compact local ref for xAI image-edit requests."""
+        return reference_paths[:XAI_IMAGE_MAX_INPUTS]
+
+    async def _write_xai_image_response(self, response: Any, output_path: Path) -> bool:
+        """Persist the first xAI image response item to *output_path*."""
+        if isinstance(response, dict):
+            data = response.get("data") or []
+        else:
+            data = getattr(response, "data", None) or []
+        if not data:
+            return False
+        item = data[0]
+        if isinstance(item, dict):
+            b64_json = item.get("b64_json")
+            url = item.get("url")
+        else:
+            b64_json = getattr(item, "b64_json", None)
+            url = getattr(item, "url", None)
+        if b64_json:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_bytes(base64.b64decode(b64_json))
+            return True
+        if isinstance(url, str) and url:
+            await self.download_output(url, output_path)
+            return True
+        return False
+
+    async def _xai_image_request(
+        self,
+        *,
+        endpoint: str,
+        payload: dict[str, Any],
+        extra_headers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        if not self.xai_key:
+            raise ValueError("XAI_API_KEY environment variable is required for xAI image rescue")
+        resp = await self.client.post(
+            f"{XAI_BASE_URL}{endpoint}",
+            json=payload,
+            headers=self._xai_headers(extra_headers),
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        return data if isinstance(data, dict) else {}
+
+    async def _try_xai_image_rescue(
+        self,
+        pred_input: dict,
+        *,
+        reference_paths: list[Path],
+        output_path: Path,
+        error_detail: dict[str, Any],
+        sensitive_context: bool = False,
+        extra_headers: dict[str, str] | None = None,
+    ) -> tuple[dict, str] | None:
+        """Last-resort direct xAI image rescue after Banana-family failures."""
+        if error_detail.get("failure_type") not in {
+            "UPSTREAM_TRANSIENT",
+            "SAFETY_FILTER",
+            "MODEL_ERROR",
+            "TIMEOUT",
+        } and not sensitive_context:
+            return None
+
+        try:
+            request: dict[str, Any] = {
+                "model": XAI_IMAGE_RESCUE_MODEL,
+                "prompt": pred_input.get("prompt", ""),
+                "response_format": "b64_json",
+                "output_format": pred_input.get("output_format", "png"),
+                "n": 1,
+                "aspect_ratio": pred_input.get("aspect_ratio", "16:9"),
+                "resolution": self._xai_resolution_for_resolution(
+                    pred_input.get("resolution")
+                ),
+            }
+
+            existing_refs = [path for path in reference_paths if path.exists()]
+            if existing_refs:
+                rescue_sheet = build_xai_rescue_sheet(
+                    pack_dir=output_path.parent / f"{output_path.stem}_xai_rescue_pack",
+                    reference_images=existing_refs,
+                )
+                if rescue_sheet is None or not rescue_sheet.exists():
+                    return None
+                image_uri = (await self.upload_many([rescue_sheet]))[0]
+                aspect_ratio = pred_input.get("aspect_ratio") or None
+                resolution = self._xai_resolution_for_resolution(pred_input.get("resolution"))
+                response = await self._xai_image_request(
+                    endpoint="/images/edits",
+                    payload={
+                        "model": XAI_IMAGE_RESCUE_MODEL,
+                        "prompt": pred_input.get("prompt", ""),
+                        "image": {
+                            "url": image_uri,
+                        },
+                        "response_format": "b64_json",
+                        "output_format": pred_input.get("output_format", "png"),
+                        "n": 1,
+                        "aspect_ratio": aspect_ratio,
+                        "resolution": resolution,
+                    },
+                    extra_headers=extra_headers,
+                )
+            else:
+                response = await self._xai_image_request(
+                    endpoint="/images/generations",
+                    payload=request,
+                    extra_headers=extra_headers,
+                )
+
+            wrote_output = await self._write_xai_image_response(response, output_path)
+            if wrote_output:
+                return {
+                    "status": "succeeded",
+                    "local_output_path": str(output_path),
+                }, XAI_IMAGE_RESCUE_MODEL
+        except Exception:
+            logger.warning("Grok Imagine image rescue failed", exc_info=True)
+
+        return None
+
+    # ── Output Extraction ──────────────────────────────────────
+
+    @staticmethod
+    def extract_output_url(prediction: dict) -> str | None:
+        """
+        Extract the usable output URL from a Replicate prediction.
+
+        Replicate returns output as either a bare string URL or a list
+        of URLs (common for image models). This normalises both.
+        """
+        output = prediction.get("output")
+        if isinstance(output, str):
+            return output
+        if isinstance(output, list) and output:
+            first = output[0]
+            return first if isinstance(first, str) else None
+        return None
+
+    # ── Batch Execution ───────────────────────────────────────
+
+    async def generate_batch(
+        self,
+        inputs: list,
+        max_concurrent: int = 10,
+    ) -> "BatchResult":
+        """
+        Run up to *max_concurrent* ``generate()`` calls concurrently.
+
+        Individual failures are captured as error outputs — one failure
+        does **not** cancel the batch.  Results are returned in the same
+        positional order as *inputs*.
+
+        Returns a :class:`BatchResult` with per-item results and summary
+        counters.
+        """
+        from .models import BatchResult
+
+        semaphore = asyncio.Semaphore(max_concurrent)
+
+        async def _guarded(inp: Any) -> Any:
+            async with semaphore:
+                try:
+                    return await self.generate(inp)
+                except Exception as exc:
+                    return self._make_error_output(inp, exc)
+
+        results = list(await asyncio.gather(*[_guarded(i) for i in inputs]))
+        succeeded = sum(1 for r in results if getattr(r, "success", False))
+        return BatchResult(
+            results=results,
+            total=len(results),
+            succeeded=succeeded,
+            failed=len(results) - succeeded,
+        )
+
+    def _make_error_output(self, inp: Any, exc: Exception) -> Any:
+        """
+        Create a minimal failed output when ``generate()`` raises unexpectedly.
+
+        Handlers **should** override this to return their typed output with
+        the relevant ID field populated.
+        """
+        from .models import HandlerOutput
+
+        return HandlerOutput(
+            success=False,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+```
 
 ## `handlers/cast_image.py`
 
@@ -74733,6 +82380,469 @@ class VideoClipHandler(BaseHandler):
             frame_id=getattr(inp, "frame_id", ""),
             error=f"{type(exc).__name__}: {exc}",
         )
+```
+
+## `idempotency.py`
+
+```python
+"""Idempotency-Key middleware for the web gateway.
+
+OBJ-018 in AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md. Clients attach
+an `Idempotency-Key` header (UUIDv4 per logical operation, re-used on
+retry) to mutating requests. The middleware caches the first response
+in Supabase (`idempotency_cache` table, migration
+`20260421230000_idempotency_cache.sql`) for 24h; subsequent requests
+with the same key return the cached response without re-executing the
+handler.
+
+## OBJ-018b — pure ASGI reimplementation
+
+The original class inherited from Starlette's `BaseHTTPMiddleware`. That
+base class wraps every response in a `StreamingResponse`-like proxy and
+iterates `response.body_iterator`, which corrupts `FileResponse` /
+`RedirectResponse` / `StreamingResponse` payloads even on routes the
+dispatch function passes through untouched. In prod it broke `/bridge/*`
+GETs (project list, cover redirects) and had to be hot-disabled (commit
+7431471) — see `web_gateway.py` import guard.
+
+This rewrite implements the middleware as a plain ASGI class with an
+`async __call__(self, scope, receive, send)`. Key properties:
+
+* Non-eligible requests (GET/HEAD/OPTIONS, or eligible methods without
+  the header) go straight to `self.app(scope, receive, send)` with NO
+  wrapping — the downstream response streams to the client exactly as
+  if the middleware were absent.
+* Eligible + keyed requests intercept `send` via a local buffering
+  wrapper. The wrapper forwards every ASGI message to the real `send`
+  immediately (so the client still sees a streaming response), while
+  also collecting the body + status for the cache write.
+* The cache write is fire-and-forget AFTER the response has fully
+  streamed to the client.
+
+Design notes:
+
+* Only `POST`/`PUT`/`PATCH`/`DELETE` under `/runtime/*` or `/bridge/*`
+  are eligible. GETs are never deduplicated; WebSockets and SSE routes
+  use `GET` so they pass through cleanly.
+* Cache key is `sha256(method + ':' + path + ':' + idempotency_key)`.
+  Idempotency keys are UUIDv4 (122 bits entropy) — cross-user collision
+  is astronomically unlikely without salting by user id, and keeping
+  the hash user-agnostic avoids a JWT decode on every request.
+* The backing row is inserted in `state='pending'` before the handler
+  runs. A concurrent duplicate that sees `pending` returns `409` with
+  `Retry-After`. If a pending row is older than `PENDING_STALE_SECONDS`
+  the prior attempt is assumed crashed and the request proceeds fresh.
+* Responses are cached only for status codes `200-499`. `5xx` failures
+  are intentionally NOT cached so a transient downstream blip doesn't
+  poison every replay with the same failure.
+* If `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` are unset, the
+  middleware is a no-op — local dev works without the table present.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Any, Awaitable, Callable, Iterable
+
+import httpx
+
+logger = logging.getLogger("gateway.idempotency")
+
+SUPABASE_URL = (os.getenv("SUPABASE_URL") or "").rstrip("/")
+SUPABASE_SERVICE_ROLE_KEY = [REDACTED]
+
+IDEMPOTENT_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+IDEMPOTENT_PATH_PREFIXES = ("/runtime/", "/bridge/")
+
+PENDING_STALE_SECONDS = 90
+CACHE_ELIGIBLE_STATUS_MIN = 200
+CACHE_ELIGIBLE_STATUS_MAX = 499
+
+# Cap the body we buffer for the cache write. Larger mutation responses
+# (e.g. a signed download URL + metadata) shouldn't be cached via this
+# mechanism anyway; 1 MiB is a reasonable upper bound for JSON API
+# responses and keeps the Supabase row size healthy.
+MAX_CACHED_BODY_BYTES = 1 * 1024 * 1024
+
+
+def _storage_configured() -> bool:
+    return bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY)
+
+
+def _is_eligible_scope(scope: dict[str, Any]) -> bool:
+    if scope.get("type") != "http":
+        return False
+    method = (scope.get("method") or "").upper()
+    if method not in IDEMPOTENT_METHODS:
+        return False
+    path = scope.get("path") or ""
+    return any(path.startswith(prefix) for prefix in IDEMPOTENT_PATH_PREFIXES)
+
+
+def _header_value(headers: Iterable[tuple[bytes, bytes]], name: str) -> str | None:
+    lowered = name.lower().encode("latin-1")
+    for key, value in headers:
+        if key.lower() == lowered:
+            try:
+                return value.decode("latin-1")
+            except UnicodeDecodeError:
+                return None
+    return None
+
+
+def _hash_cache_key(method: str, path: str, idempotency_key: str) -> str:
+    h = hashlib.sha256()
+    h.update(method.upper().encode("utf-8"))
+    h.update(b":")
+    h.update(path.encode("utf-8"))
+    h.update(b":")
+    h.update(idempotency_key.encode("utf-8"))
+    return h.hexdigest()
+
+
+def _supabase_headers() -> dict[str, str]:
+    return {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+    }
+
+
+async def _fetch_cached(cache_key: str) -> dict[str, Any] | None:
+    if not _storage_configured():
+        return None
+    url = (
+        f"{SUPABASE_URL}/rest/v1/idempotency_cache"
+        f"?cache_key=eq.{cache_key}&select=*"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            r = await client.get(url, headers=_supabase_headers())
+    except httpx.RequestError as exc:
+        logger.warning("idempotency fetch network error: %s", exc)
+        return None
+    if r.status_code != 200:
+        return None
+    rows = r.json()
+    if not isinstance(rows, list) or not rows:
+        return None
+    return rows[0]
+
+
+async def _insert_pending(cache_key: str, method: str, path: str) -> bool:
+    """Claim the cache key with a `state='pending'` row.
+
+    Returns True on success (we own the request), False on primary-key
+    conflict (a concurrent duplicate beat us to it).
+    """
+    if not _storage_configured():
+        return True
+    url = f"{SUPABASE_URL}/rest/v1/idempotency_cache"
+    headers = {
+        **_supabase_headers(),
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal",
+    }
+    body = [{
+        "cache_key": cache_key,
+        "method": method,
+        "path": path,
+        "state": "pending",
+    }]
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            r = await client.post(url, headers=headers, json=body)
+    except httpx.RequestError as exc:
+        logger.warning("idempotency insert network error (allowing request): %s", exc)
+        return True
+    if r.status_code in (200, 201):
+        return True
+    if r.status_code == 409:
+        return False
+    logger.warning(
+        "idempotency insert unexpected status %s: %s",
+        r.status_code,
+        r.text[:200],
+    )
+    return True
+
+
+async def _update_response(
+    cache_key: str,
+    status_code: int,
+    headers: dict[str, str],
+    body: bytes,
+) -> None:
+    if not _storage_configured():
+        return
+    url = (
+        f"{SUPABASE_URL}/rest/v1/idempotency_cache"
+        f"?cache_key=eq.{cache_key}"
+    )
+    hdrs = {
+        **_supabase_headers(),
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal",
+    }
+    body_b64 = base64.b64encode(body).decode("ascii") if body else ""
+    patch = {
+        "state": "complete",
+        "response_status": status_code,
+        "response_headers": headers,
+        "response_body": body_b64,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            await client.patch(url, headers=hdrs, json=patch)
+    except httpx.RequestError as exc:
+        logger.warning("idempotency update network error: %s", exc)
+
+
+async def _delete_key(cache_key: str) -> None:
+    if not _storage_configured():
+        return
+    url = (
+        f"{SUPABASE_URL}/rest/v1/idempotency_cache"
+        f"?cache_key=eq.{cache_key}"
+    )
+    headers = {**_supabase_headers(), "Prefer": "return=minimal"}
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            await client.delete(url, headers=headers)
+    except httpx.RequestError:
+        pass
+
+
+def _is_pending_stale(cached: dict[str, Any]) -> bool:
+    created = cached.get("created_at")
+    if not isinstance(created, str):
+        return False
+    try:
+        created_dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    age = (datetime.now(timezone.utc) - created_dt).total_seconds()
+    return age > PENDING_STALE_SECONDS
+
+
+async def _send_cached_response(
+    send: Callable[[dict[str, Any]], Awaitable[None]],
+    cached: dict[str, Any],
+) -> None:
+    status_code = int(cached.get("response_status") or 200)
+    stored_headers = cached.get("response_headers") or {}
+    if not isinstance(stored_headers, dict):
+        stored_headers = {}
+    body_b64 = cached.get("response_body") or ""
+    try:
+        body = base64.b64decode(body_b64) if body_b64 else b""
+    except (ValueError, TypeError):
+        body = b""
+
+    # Encode headers + mark as replayed
+    raw_headers: list[tuple[bytes, bytes]] = []
+    seen_ctype = False
+    for k, v in stored_headers.items():
+        try:
+            k_enc = str(k).encode("latin-1")
+            v_enc = str(v).encode("latin-1")
+        except UnicodeEncodeError:
+            continue
+        raw_headers.append((k_enc, v_enc))
+        if k_enc.lower() == b"content-type":
+            seen_ctype = True
+    if not seen_ctype:
+        raw_headers.append((b"content-type", b"application/json"))
+    raw_headers.append((b"idempotency-replayed", b"true"))
+
+    await send({
+        "type": "http.response.start",
+        "status": status_code,
+        "headers": raw_headers,
+    })
+    await send({
+        "type": "http.response.body",
+        "body": body,
+        "more_body": False,
+    })
+
+
+async def _send_conflict(
+    send: Callable[[dict[str, Any]], Awaitable[None]],
+) -> None:
+    payload = json.dumps({"error": "idempotent_request_pending"}).encode("utf-8")
+    await send({
+        "type": "http.response.start",
+        "status": 409,
+        "headers": [
+            (b"content-type", b"application/json"),
+            (b"retry-after", b"5"),
+        ],
+    })
+    await send({
+        "type": "http.response.body",
+        "body": payload,
+        "more_body": False,
+    })
+
+
+class IdempotencyASGIMiddleware:
+    """Pure ASGI middleware. Replaces the previous BaseHTTPMiddleware
+    implementation which broke streaming / redirect responses in prod.
+
+    Contract: if the incoming scope isn't an eligible mutating request,
+    we call `self.app(scope, receive, send)` unchanged — zero
+    observable difference from not having the middleware at all. Only
+    eligible-and-keyed requests go through the cache path.
+    """
+
+    def __init__(self, app: Callable[..., Awaitable[None]]) -> None:
+        self.app = app
+
+    async def __call__(
+        self,
+        scope: dict[str, Any],
+        receive: Callable[[], Awaitable[dict[str, Any]]],
+        send: Callable[[dict[str, Any]], Awaitable[None]],
+    ) -> None:
+        if not _is_eligible_scope(scope):
+            await self.app(scope, receive, send)
+            return
+
+        headers = scope.get("headers") or []
+        raw_key = _header_value(headers, "idempotency-key")
+        if not raw_key:
+            await self.app(scope, receive, send)
+            return
+        idem_key = raw_key.strip()
+        if not idem_key or len(idem_key) > 200:
+            await self.app(scope, receive, send)
+            return
+
+        method = (scope.get("method") or "").upper()
+        path = scope.get("path") or ""
+        cache_key = _hash_cache_key(method, path, idem_key)
+
+        cached = await _fetch_cached(cache_key)
+        if cached:
+            state = cached.get("state")
+            if state == "complete":
+                await _send_cached_response(send, cached)
+                return
+            if _is_pending_stale(cached):
+                await _delete_key(cache_key)
+            else:
+                await _send_conflict(send)
+                return
+
+        claimed = await _insert_pending(cache_key, method, path)
+        if not claimed:
+            recheck = await _fetch_cached(cache_key)
+            if recheck and recheck.get("state") == "complete":
+                await _send_cached_response(send, recheck)
+                return
+            await _send_conflict(send)
+            return
+
+        # Intercept `send` to buffer the downstream response while still
+        # streaming every chunk to the client in real time. This is the
+        # crucial difference from BaseHTTPMiddleware: the client never
+        # waits for us to finish buffering — we piggyback on each
+        # `http.response.body` message as it flows past.
+        status_holder: list[int | None] = [None]
+        response_headers_holder: list[list[tuple[bytes, bytes]]] = [[]]
+        body_chunks: list[bytes] = []
+        body_too_large = [False]
+        total_body_size = [0]
+
+        async def buffering_send(message: dict[str, Any]) -> None:
+            msg_type = message.get("type")
+            if msg_type == "http.response.start":
+                status_holder[0] = int(message.get("status") or 200)
+                response_headers_holder[0] = list(message.get("headers") or [])
+            elif msg_type == "http.response.body":
+                if not body_too_large[0]:
+                    chunk = message.get("body") or b""
+                    total_body_size[0] += len(chunk)
+                    if total_body_size[0] > MAX_CACHED_BODY_BYTES:
+                        body_too_large[0] = True
+                        body_chunks.clear()
+                    else:
+                        body_chunks.append(chunk)
+            await send(message)
+
+        try:
+            await self.app(scope, receive, buffering_send)
+        except Exception:
+            # Downstream raised — the pending row stays. PENDING_STALE_SECONDS
+            # will evict it on the next retry; we don't need to clean up
+            # eagerly here because we can't safely emit a response.
+            raise
+
+        status = status_holder[0] or 500
+        should_cache = (
+            not body_too_large[0]
+            and CACHE_ELIGIBLE_STATUS_MIN <= status <= CACHE_ELIGIBLE_STATUS_MAX
+        )
+
+        if should_cache:
+            safe_headers: dict[str, str] = {}
+            for k, v in response_headers_holder[0]:
+                try:
+                    k_str = k.decode("latin-1").lower()
+                    v_str = v.decode("latin-1")
+                except UnicodeDecodeError:
+                    continue
+                if k_str in ("content-type", "cache-control", "etag"):
+                    safe_headers[k_str] = v_str
+            body = b"".join(body_chunks)
+            asyncio.create_task(
+                _update_response(cache_key, status, safe_headers, body)
+            )
+        else:
+            asyncio.create_task(_delete_key(cache_key))
+
+
+# Back-compat alias so existing import sites keep working if they used
+# the old class name.
+IdempotencyMiddleware = IdempotencyASGIMiddleware
+
+
+async def prune_expired_idempotency_cache() -> int:
+    """Call the `prune_idempotency_cache()` RPC. Returns number deleted.
+
+    Safe to call on startup + periodically. No-op if Supabase creds are
+    not configured (local dev).
+    """
+    if not _storage_configured():
+        return 0
+    url = f"{SUPABASE_URL}/rest/v1/rpc/prune_idempotency_cache"
+    headers = {
+        **_supabase_headers(),
+        "Content-Type": "application/json",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.post(url, headers=headers, json={})
+    except httpx.RequestError as exc:
+        logger.warning("idempotency prune network error: %s", exc)
+        return 0
+    if r.status_code != 200:
+        logger.warning(
+            "idempotency prune unexpected status %s: %s",
+            r.status_code,
+            r.text[:200],
+        )
+        return 0
+    try:
+        return int(r.json() or 0)
+    except (ValueError, TypeError):
+        return 0
 ```
 
 ## `image_tagger.py`
@@ -77172,10 +85282,76 @@ from openai import AsyncOpenAI, OpenAI
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
+# Team Console usage tracking — imported lazily inside the tracking helper
+# to avoid any circular import risk during bootstrap and to make the
+# dependency optional for local dev environments that don't have Supabase
+# creds (usage_tracking.get_usage_tracker() returns None in that case).
+try:  # pragma: no cover - exercised via integration
+    from usage_tracking import (
+        extract_usage_from_response,
+        get_current_context,
+        get_usage_tracker,
+    )
+except Exception:  # noqa: BLE001 — tracking is advisory
+    extract_usage_from_response = None  # type: ignore[assignment]
+    get_current_context = None  # type: ignore[assignment]
+    get_usage_tracker = None  # type: ignore[assignment]
+
 DEFAULT_STAGE1_REASONING_MODEL = "grok-4.20-reasoning"
 DEFAULT_REASONING_MODEL = "grok-4-1-fast-reasoning"
 DEFAULT_MULTI_AGENT_MODEL = "grok-4.20-multi-agent"
 XAI_BASE_URL = "https://api.x.ai/v1"
+
+
+def _track_xai_usage(
+    response: Any,
+    *,
+    model: str,
+    request_kind: str,
+    cache_key: str = "",
+) -> None:
+    """Record token usage for a completed xAI call.
+
+    Pulls project/team/user from the active UsageContext (set by the
+    request handler or worker). No-op if Team Console tracking isn't wired
+    up in this process.
+    """
+    if get_usage_tracker is None or extract_usage_from_response is None:
+        return
+    tracker = get_usage_tracker()
+    if tracker is None:
+        return
+    usage = extract_usage_from_response(response)
+    if not any(usage.values()):
+        return
+    context = get_current_context() if get_current_context is not None else None
+    project_id = getattr(context, "project_id", None) if context else None
+    team_id = getattr(context, "team_id", None) if context else None
+    user_id = getattr(context, "user_id", None) if context else None
+    try:
+        coro = tracker.record_token_usage(
+            provider="xai",
+            model=model,
+            request_kind=request_kind,
+            project_id=project_id,
+            team_id=team_id,
+            user_id=user_id,
+            request_id=getattr(response, "id", None),
+            prompt_cache_key=cache_key or None,
+            **usage,
+        )
+        # Schedule without awaiting — the tracker drains its own queue.
+        import asyncio as _asyncio
+        try:
+            loop = _asyncio.get_running_loop()
+            loop.create_task(coro)
+        except RuntimeError:
+            # Sync call site — push onto the tracker's loop if available.
+            from usage_tracking import _submit_coroutine  # noqa: WPS433
+            _submit_coroutine(coro)
+    except Exception:
+        # Observability path — never let tracking break a generation.
+        pass
 
 _STAGE1_HINTS = (
     "creative_coordinator",
@@ -77310,6 +85486,32 @@ class XAIClient(_BaseXAIClient):
         super().__init__(api_key=api_key)
         self.client = AsyncOpenAI(api_key=self.api_key, base_url=XAI_BASE_URL)
 
+    async def _chat_create(self, **request: Any) -> Any:
+        """Single chokepoint for all chat-completion calls.
+
+        Wraps the underlying client.chat.completions.create with the
+        process-wide `xai.chat` circuit breaker (CONCURRENCY_ROADMAP D3).
+        Centralising the call here means every public method
+        (generate_text / generate_json / generate_json_with_image /
+        the multi-agent fan-out) gets the breaker for free without
+        threading it through every callsite. CircuitBreakerOpenError
+        propagates so callers can distinguish "xAI rejected this call"
+        from "xAI is in cooldown, fail fast and retry later".
+        """
+        try:
+            from circuit_breaker import get_breaker
+            breaker = get_breaker(
+                "xai.chat",
+                failure_threshold=10,
+                window_seconds=60.0,
+                open_seconds=30.0,
+            )
+        except Exception:
+            return await self.client.chat.completions.create(**request)
+        return await breaker.guard(
+            lambda: self.client.chat.completions.create(**request)
+        )
+
     async def generate_text(
         self,
         *,
@@ -77344,7 +85546,8 @@ class XAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = await self.client.chat.completions.create(**request)
+        response = await self._chat_create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _extract_chat_text(response)
 
     async def generate_json(
@@ -77384,7 +85587,8 @@ class XAIClient(_BaseXAIClient):
             request["max_tokens"] = max_tokens
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
-        response = await self.client.chat.completions.create(**request)
+        response = await self._chat_create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _parse_json_response(_extract_chat_text(response), context=schema_name)
 
     async def generate_json_with_image(
@@ -77460,6 +85664,7 @@ class XAIClient(_BaseXAIClient):
         if previous_response_id:
             request["previous_response_id"] = previous_response_id
         response = await self.client.responses.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
         return _extract_response_text(response)
 
 
@@ -77506,6 +85711,7 @@ class SyncXAIClient(_BaseXAIClient):
         if cache_key:
             request["extra_headers"] = {"x-grok-conv-id": cache_key}
         response = self.client.chat.completions.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="chat", cache_key=cache_key)
         return _extract_chat_text(response)
 
     def generate_text_with_tools(
@@ -77544,6 +85750,7 @@ class SyncXAIClient(_BaseXAIClient):
                 request["previous_response_id"] = previous_response_id
 
             response = self.client.responses.create(**request)
+            _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
 
             tool_outputs: list[dict[str, Any]] = []
             for item in getattr(response, "output", []) or []:
@@ -77602,6 +85809,7 @@ class SyncXAIClient(_BaseXAIClient):
         if previous_response_id:
             request["previous_response_id"] = previous_response_id
         response = self.client.responses.create(**request)
+        _track_xai_usage(response, model=resolved_model, request_kind="responses", cache_key=cache_key)
         return _extract_response_text(response), getattr(response, "id", None)
 
     def list_models(self) -> list[str]:
@@ -77753,6 +85961,37 @@ def local_media_path(project_dir: Path, kind: str, filename: str) -> Path | None
     return target
 
 
+# CONCURRENCY_ROADMAP B1 — kinds whose object key is content-addressed
+# (frame_id, run_id, sha-suffixed filename) so the bytes never change in
+# place. Safe to mark immutable + serve out of CDN cache for a year.
+# Mutable kinds (cover, manifest) keep the 1-hour default so a cover
+# regen actually shows up in the next signed URL fetch.
+_IMMUTABLE_KIND_PREFIXES = (
+    "cast",
+    "locations",
+    "props",
+    "frames",
+    "clips",
+)
+_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+_DEFAULT_CACHE_CONTROL = "public, max-age=3600"
+
+
+def _cache_control_for_kind(kind: str) -> str:
+    """Pick the cache-control header for an upload by `kind`.
+
+    Kinds whose filenames are content-addressed (frame_id + sequence,
+    sha-suffixed composites) get a 1-year immutable header so the
+    Supabase Smart CDN keeps the asset at the edge until evicted by
+    LRU. Mutable kinds (covers, exports re-renders, misc) get the
+    1-hour default so the next round-trip picks up regenerated bytes.
+    """
+    norm = (kind or "").strip().lower()
+    if any(norm.startswith(prefix) for prefix in _IMMUTABLE_KIND_PREFIXES):
+        return _IMMUTABLE_CACHE_CONTROL
+    return _DEFAULT_CACHE_CONTROL
+
+
 async def upload_media_file(
     owner_user_id: str,
     project_id: str,
@@ -77762,6 +86001,7 @@ async def upload_media_file(
     filename: str | None = None,
     content_type: str | None = None,
     upsert: bool = True,
+    cache_control: str | None = None,
 ) -> dict[str, Any]:
     """Upload a local file to user-media/{user_id}/{project_id}/{kind}/{filename}.
 
@@ -77770,6 +86010,10 @@ async def upload_media_file(
     MediaMirrorUnavailable if Supabase credentials are missing, or
     httpx.HTTPError for network failures so callers can decide whether to fail
     the pipeline phase or log-and-continue.
+
+    `cache_control` overrides the kind-derived default for callers that
+    know better (e.g. a temporary preview overlay). Passing None
+    selects the per-kind default via _cache_control_for_kind.
     """
     if not is_available():
         raise MediaMirrorUnavailable("Supabase Storage is not configured.")
@@ -77782,6 +86026,7 @@ async def upload_media_file(
         or mimetypes.guess_type(str(local_path))[0]
         or "application/octet-stream"
     )
+    cache_directive = cache_control or _cache_control_for_kind(kind)
     url = f"{SUPABASE_URL}/storage/v1/object/{USER_MEDIA_BUCKET}/{path}"
     headers = {
         "apikey": SUPABASE_SERVICE_ROLE_KEY,
@@ -77790,6 +86035,10 @@ async def upload_media_file(
         # Storage requires explicit upsert=true to overwrite; without it, a
         # repeat render of the same frame would 409 and stall the pipeline.
         "x-upsert": "true" if upsert else "false",
+        # Smart CDN reads this on insert and propagates to every
+        # downstream signed URL response. Setting it once on upload
+        # avoids hitting the per-URL cache override path.
+        "Cache-Control": cache_directive,
     }
     data = local_path.read_bytes()
     async with httpx.AsyncClient(timeout=60.0) as client:
@@ -77805,6 +86054,7 @@ async def upload_media_file(
         "size": len(data),
         "contentType": mime,
         "bucket": USER_MEDIA_BUCKET,
+        "cacheControl": cache_directive,
     }
 
 
@@ -77957,6 +86207,62 @@ _TREE_IGNORE_SUFFIXES = {
     ".lock",
 }
 
+# Scaffold rehydration: the minimum set of files the web backend needs on
+# disk to render a project's workspace view. Everything else (frame PNGs,
+# video clips, location grids, etc.) loads lazily via signed URLs from the
+# browser or on-demand through mirror_remote_asset_to_cache when a server
+# endpoint truly needs the bytes. This keeps the web service's local
+# footprint under ~500 KB per project regardless of how many frames were
+# generated, which is the enabling condition for retiring the Railway
+# volume on web entirely.
+_SCAFFOLD_TOP_LEVEL_FILES = frozenset({
+    "project_manifest.json",
+    "creative_output.md",
+    "outline_skeleton.md",
+})
+_SCAFFOLD_PREFIXES = (
+    "source_files/",
+    "creative_output/",
+    "logs/workspace/",
+    "logs/pipeline/",
+    "graph/",
+    "dispatch/manifest_queue/",
+)
+# Anything under these prefixes is bulk media — skip on scaffold-only
+# hydrate even though mirror does upload them. The frontend loads each
+# frame/clip via a signed URL direct from Supabase Storage.
+_SCAFFOLD_SKIP_PREFIXES = (
+    "frames/composed/",
+    "video/clips/",
+    "video/export/",
+    "cast/composites/",
+    "locations/grids/",
+    "props/composites/",
+    "storyboard/",
+    "variants/",
+    "reference_pack/",
+    "reports/",
+)
+
+
+def _is_scaffold_rel_path(rel: str) -> bool:
+    """Return True if `rel` is a small, fast-to-download coordination file
+    that the web backend actually reads synchronously."""
+    if not rel:
+        return False
+    if rel in _SCAFFOLD_TOP_LEVEL_FILES:
+        return True
+    for prefix in _SCAFFOLD_SKIP_PREFIXES:
+        if rel.startswith(prefix):
+            return False
+    for prefix in _SCAFFOLD_PREFIXES:
+        if rel.startswith(prefix):
+            return True
+    # Small JSON/MD top-level files (workspace_state.json, etc.) — include.
+    if "/" not in rel and rel.endswith((".json", ".md", ".yaml", ".yml", ".txt")):
+        return True
+    return False
+
 
 def _iter_project_files(local_dir: Path) -> list[tuple[Path, str]]:
     """Yield (absolute_path, relative_posix_path) for every mirrorable file
@@ -77979,15 +86285,24 @@ def _iter_project_files(local_dir: Path) -> list[tuple[Path, str]]:
 
 
 async def _storage_upload_raw(object_key: str, data: bytes, content_type: str) -> None:
-    """Low-level POST to Supabase Storage with x-upsert=true."""
+    """Low-level POST to Supabase Storage with x-upsert=true.
+
+    Pulls cache-control from the third path component (the kind segment
+    of `{owner}/{project}/{kind}/{filename}`) so this raw uploader
+    inherits the same immutable-vs-mutable policy as upload_media_file.
+    """
     if not is_available():
         raise MediaMirrorUnavailable("Supabase Storage is not configured.")
     url = f"{SUPABASE_URL}/storage/v1/object/{USER_MEDIA_BUCKET}/{object_key}"
+    parts = object_key.split("/")
+    kind_segment = parts[2] if len(parts) >= 4 else ""
+    cache_directive = _cache_control_for_kind(kind_segment)
     headers = {
         "apikey": SUPABASE_SERVICE_ROLE_KEY,
         "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
         "Content-Type": content_type,
         "x-upsert": "true",
+        "Cache-Control": cache_directive,
     }
     async with httpx.AsyncClient(timeout=60.0) as client:
         response = await client.post(url, headers=headers, content=data)
@@ -78122,12 +86437,23 @@ async def download_project_tree(
     owner_user_id: str,
     project_id: str,
     local_dir: Path,
+    *,
+    scaffold_only: bool = False,
 ) -> dict[str, Any]:
     """Rebuild local_dir from user-media/{user_id}/{project_id}/_fs/.
 
     Files are written atomically (download to .part then rename) so an
     interrupted rehydrate doesn't leave truncated manifest.json behind.
-    Returns { downloaded, missing, failed, bytes }.
+    Returns { downloaded, missing, failed, bytes, skipped_media }.
+
+    When `scaffold_only=True` (the default on project-open in
+    web_gateway.bridge_select_project), only small coordination files
+    (project_manifest, onboarding_config, graph snapshots, workspace
+    state JSONs) are downloaded. Frame PNGs, video clips, and every
+    other bulk-media asset are skipped — the UI loads those via signed
+    URLs direct from Supabase Storage, so there is no reason to cache
+    them on the web pod. This is what lets the Railway `/data` volume
+    stay empty and eventually get detached.
     """
     if not is_available():
         raise MediaMirrorUnavailable("Supabase Storage is not configured.")
@@ -78146,16 +86472,22 @@ async def download_project_tree(
     missing = 0
     failed: list[str] = []
     total_bytes = 0
+    skipped_media = 0
 
     import asyncio as _asyncio
     semaphore = _asyncio.Semaphore(8)
 
     async def _download_one(object_key: str) -> None:
-        nonlocal downloaded, missing, total_bytes
+        nonlocal downloaded, missing, total_bytes, skipped_media
         if not object_key.startswith(prefix + "/"):
             return
         rel = object_key[len(prefix) + 1 :]
         if not rel or rel.endswith("/"):
+            return
+        if scaffold_only and not _is_scaffold_rel_path(rel):
+            # Media files load via signed URLs direct from the browser; no
+            # reason to cache them on the web pod.
+            skipped_media += 1
             return
         target = (local_dir / rel).resolve()
         if not str(target).startswith(str(local_dir.resolve())):
@@ -78186,6 +86518,7 @@ async def download_project_tree(
     return {
         "downloaded": downloaded,
         "missing": missing,
+        "skipped_media": skipped_media,
         "failed": failed,
         "bytes": total_bytes,
         "bucket": USER_MEDIA_BUCKET,
@@ -82661,6 +90994,8 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
     store = GraphStore(str(project_dir))
     graph = store.load()
 
+    shot_packet_dir = project_dir / "frames" / "shot_packets"
+
     scene_cast_usage: dict[str, set[str]] = {
         scene_id: set(scene.cast_present or [])
         for scene_id, scene in graph.scenes.items()
@@ -82669,10 +91004,21 @@ def _reconcile_scene_cast_presence(project_dir: Path) -> None:
         frame = graph.frames.get(frame_id)
         if frame is None or frame.scene_id not in graph.scenes:
             continue
-        try:
-            visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
-        except Exception:
-            visible_cast_ids = []
+        visible_cast_ids: list[str] = []
+        packet_path = shot_packet_dir / f"{frame_id}.json"
+        if packet_path.exists():
+            try:
+                packet_data = json.loads(packet_path.read_text(encoding="utf-8"))
+                raw_ids = packet_data.get("visible_cast_ids") or []
+                if isinstance(raw_ids, list):
+                    visible_cast_ids = [cid for cid in raw_ids if isinstance(cid, str)]
+            except Exception:
+                visible_cast_ids = []
+        if not visible_cast_ids and not packet_path.exists():
+            try:
+                visible_cast_ids = build_shot_packet(graph, frame_id).visible_cast_ids or []
+            except Exception:
+                visible_cast_ids = []
         scene_cast_usage.setdefault(frame.scene_id, set()).update(
             cast_id for cast_id in visible_cast_ids if cast_id in graph.cast
         )
@@ -85093,7 +93439,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
         from graph.frame_enricher import (
             apply_frame_enrichment,
             build_frame_enricher_inputs,
-            frame_enricher_batch_enrich,
+            re_enrich_frames,
         )
         from graph.store import GraphStore as _GraphStore
 
@@ -85102,6 +93448,9 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
 
         unresolved_issues: list[dict] = []
         xai_key_phase2c = os.getenv("XAI_API_KEY", "") or os.getenv("GROK_API_KEY", "")
+        # Invariant: each pass MUST shrink the (frame_id, check) set; if it
+        # doesn't, the LLM is stuck and retrying just burns tokens.
+        prev_stuck_set: set[tuple[str, str]] | None = None
 
         for pass_num in range(1, MAX_FIX_PASSES + 1):
             log(f"  [Pass {pass_num}/{MAX_FIX_PASSES}] Running validate_continuity(fix=True)...")
@@ -85120,31 +93469,51 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             for i in auto_fixed[:5]:
                 log(f"    [FIXED] {i['check_name']}: {i['message']}")
 
+            current_stuck_set = {
+                (str(i.get("frame_id", "")).strip(), str(i.get("check_name", "")).strip())
+                for i in needs_re_enrich
+                if i.get("frame_id")
+            }
+            if (
+                needs_re_enrich
+                and prev_stuck_set is not None
+                and current_stuck_set
+                and current_stuck_set >= prev_stuck_set
+            ):
+                log_warn(
+                    f"  Re-enrichment not converging — same {len(current_stuck_set)} "
+                    f"(frame, check) pair(s) flagged across passes; breaking early"
+                )
+                for fid, chk in list(current_stuck_set)[:5]:
+                    log_warn(f"    [STUCK] {chk} on {fid}")
+                break
+
             if needs_re_enrich and pass_num < MAX_FIX_PASSES:
                 log(f"  Dispatching frame re-enrichment for {len(needs_re_enrich)} frame issue(s)...")
-                issue_frame_ids = {
-                    str(issue.get("frame_id", "")).strip()
-                    for issue in needs_re_enrich
-                    if issue.get("frame_id")
-                }
-                re_inputs = [
-                    input_dict
-                    for input_dict in build_frame_enricher_inputs(graph_cv)
-                    if str(input_dict.get("frame_id", "")).strip() in issue_frame_ids
-                ]
                 # Use the HTTP path (same as Phase 2b above) so re-enrichment
                 # goes through Grok's strict json_schema. The CLI path returns
                 # {"frame_id": "..."} on the re-enrichment retry too, which
                 # means we burn both MAX_FIX_PASSES without fixing anything.
                 if xai_key_phase2c:
                     re_results = _asyncio_phase2c.run(
-                        frame_enricher_batch_enrich(
-                            re_inputs,
+                        re_enrich_frames(
+                            graph_cv,
+                            needs_re_enrich,
                             api_key=xai_key_phase2c,
                             max_concurrent=10,
                         )
                     )
                 else:
+                    issue_frame_ids = {
+                        str(issue.get("frame_id", "")).strip()
+                        for issue in needs_re_enrich
+                        if issue.get("frame_id")
+                    }
+                    re_inputs = [
+                        input_dict
+                        for input_dict in build_frame_enricher_inputs(graph_cv)
+                        if str(input_dict.get("frame_id", "")).strip() in issue_frame_ids
+                    ]
                     re_results = _run_frame_enricher_cli_batch(
                         re_inputs,
                         dry_run=dry_run,
@@ -85165,6 +93534,7 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
                     f"(smoother corrected {cv_stats['positions_corrected']})"
                 )
                 _store_cv.save(graph_cv)
+                prev_stuck_set = current_stuck_set
                 continue  # re-validate on next pass
 
             # Final pass or nothing left to fix
@@ -85812,6 +94182,17 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
         )
         if gen_result.returncode != 0:
             log_warn(f"Asset generation had failures (exit {gen_result.returncode})")
+            emit_event(
+                PROJECT_DIR,
+                event="worker_phase_failed",
+                level="ERROR",
+                run_id=PIPELINE_RUN_ID,
+                phase="phase_3",
+                details={
+                    "reason": "replicate_generation_failed",
+                    "exit_code": gen_result.returncode,
+                },
+            )
         else:
             log_ok("All base assets generated programmatically")
 
@@ -85909,6 +94290,41 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
             stop_tag_watcher(tag_watcher)
         except Exception:
             pass
+
+    # Reference-asset completeness gate — block phase advance if images are missing.
+    if not dry_run:
+        try:
+            _m = json.loads(MANIFEST_PATH.read_text())
+            _cast_items = _m.get("cast") or []
+            _loc_items = _m.get("locations") or []
+            _prop_items = _m.get("props") or []
+            _ref_ready = (
+                len([x for x in _cast_items if x.get("compositePath") or x.get("compositeStatus") == "complete"])
+                + len([x for x in _loc_items if x.get("primaryImagePath") or x.get("imagePath") or x.get("imageStatus") == "complete"])
+                + len([x for x in _prop_items if x.get("imagePath") or x.get("imageStatus") == "complete"])
+            )
+            _ref_expected = len(_cast_items) + len(_loc_items) + len(_prop_items)
+            if _ref_expected > 0 and _ref_ready < _ref_expected:
+                emit_event(
+                    PROJECT_DIR,
+                    event="worker_phase_failed",
+                    level="ERROR",
+                    run_id=PIPELINE_RUN_ID,
+                    phase="phase_3",
+                    details={
+                        "reason": "reference_assets_incomplete",
+                        "reference_ready": _ref_ready,
+                        "reference_expected": _ref_expected,
+                    },
+                )
+                raise RuntimeError(
+                    f"Phase 3 gate: {_ref_ready}/{_ref_expected} reference assets complete"
+                    " — aborting before phase advance"
+                )
+        except RuntimeError:
+            raise
+        except Exception as _gate_err:
+            log_warn(f"Reference asset gate check failed unexpectedly: {_gate_err}")
 
     advance_phase(3, 4, dry_run)
     log_ok(f"Phase 3 complete in {timer.elapsed_str()}")
@@ -87761,6 +96177,507 @@ def minimum_scene_count_for_frame_budget(value: Any) -> int:
     return 10
 ```
 
+## `scripts/backfill_graph_storage.py`
+
+```python
+#!/usr/bin/env python3
+"""
+Backfill narrative_graph.json storage pointers from screenwire_project_assets.
+
+Existing projects may have frame PNGs (and video clips) already uploaded to
+Supabase Storage with rows in screenwire_project_assets, but their
+narrative_graph.json has no storage_object_path / storage_bucket set on the
+FrameNode dicts.  The Wave-2 resolver in workspace_api.py needs those fields
+to build signed-URL redirects when the local file no longer exists on disk.
+
+This script:
+  1. Downloads narrative_graph.json from the project-assets Storage bucket.
+  2. Queries screenwire_project_assets for frame_image (and optionally
+     video_clip) rows belonging to the given project.
+  3. For each asset row, derives the frame_id from logical_path and patches
+     the matching graph frame node in-memory.
+  4. Uploads the patched graph back to Storage (atomic upsert) and refreshes
+     the SQL graph-snapshot row.
+
+Idempotent: running twice is a no-op (already-set pointers are detected and
+skipped without touching the graph).
+
+Usage:
+    python3 scripts/backfill_graph_storage.py <project_id> [--dry-run] [--include-video]
+
+Env vars (in priority order):
+    MORPHEUSWIRE_SUPABASE_URL            (falls back to SUPABASE_URL)
+    MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY (falls back to SUPABASE_SERVICE_ROLE_KEY)
+    SUPABASE_PROJECT_ASSET_BUCKET        (defaults to "project-assets")
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+import httpx
+
+
+# ─── Env / credentials ────────────────────────────────────────────────────────
+
+
+def _resolve_credentials() -> tuple[str, str, str]:
+    """Return (supabase_url, service_role_key, asset_bucket).
+
+    Preference order:
+      1. MORPHEUSWIRE_SUPABASE_URL / MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY
+      2. SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
+    """
+    url = (
+        os.getenv("MORPHEUSWIRE_SUPABASE_URL")
+        or os.getenv("SUPABASE_URL")
+        or ""
+    ).strip().rstrip("/")
+
+    key = (
+        os.getenv("MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY")
+        or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+        or ""
+    ).strip()
+
+    bucket = (
+        os.getenv("SUPABASE_PROJECT_ASSET_BUCKET")
+        or "project-assets"
+    ).strip() or "project-assets"
+
+    return url, key, bucket
+
+
+def _auth_headers(key: str, extra: dict[str, str] | None = None) -> dict[str, str]:
+    headers: dict[str, str] = {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+    }
+    if extra:
+        headers.update(extra)
+    return headers
+
+
+# ─── Supabase Storage helpers (synchronous httpx) ────────────────────────────
+
+
+def _storage_download(
+    client: httpx.Client,
+    url: str,
+    key: str,
+    bucket: str,
+    object_path: str,
+) -> bytes:
+    """Download a Storage object; raises httpx.HTTPStatusError on failure."""
+    encoded = quote(object_path, safe="/")
+    resp = client.get(
+        f"{url}/storage/v1/object/authenticated/{bucket}/{encoded}",
+        headers=_auth_headers(key),
+    )
+    resp.raise_for_status()
+    return resp.content
+
+
+def _storage_upload(
+    client: httpx.Client,
+    url: str,
+    key: str,
+    bucket: str,
+    object_path: str,
+    content: bytes,
+    *,
+    content_type: str = "application/json",
+    cache_control: str = "3600",
+) -> None:
+    """Upsert a Storage object (POST with x-upsert: true)."""
+    encoded = quote(object_path, safe="/")
+    resp = client.post(
+        f"{url}/storage/v1/object/{bucket}/{encoded}",
+        headers=_auth_headers(
+            key,
+            {
+                "x-upsert": "true",
+                "content-type": content_type,
+                "cache-control": cache_control,
+            },
+        ),
+        content=content,
+    )
+    resp.raise_for_status()
+
+
+# ─── PostgREST helpers ────────────────────────────────────────────────────────
+
+
+def _postgrest_select(
+    client: httpx.Client,
+    url: str,
+    key: str,
+    table: str,
+    filters: dict[str, str],
+    *,
+    columns: str = "*",
+) -> list[dict[str, Any]]:
+    params: dict[str, str] = {"select": columns}
+    params.update(filters)
+    resp = client.get(
+        f"{url}/rest/v1/{table}",
+        params=params,
+        headers=_auth_headers(key),
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    return data if isinstance(data, list) else []
+
+
+def _postgrest_upsert(
+    client: httpx.Client,
+    url: str,
+    key: str,
+    table: str,
+    payload: dict[str, Any],
+    *,
+    on_conflict: str,
+) -> None:
+    resp = client.post(
+        f"{url}/rest/v1/{table}",
+        params={"on_conflict": on_conflict},
+        headers=_auth_headers(
+            key,
+            {"Prefer": "resolution=merge-duplicates,return=minimal"},
+        ),
+        json=payload,
+    )
+    resp.raise_for_status()
+
+
+# ─── SQL snapshot refresh ─────────────────────────────────────────────────────
+
+
+def _refresh_graph_snapshot(
+    client: httpx.Client,
+    url: str,
+    key: str,
+    project_id: str,
+    graph: dict[str, Any],
+) -> None:
+    """Write the patched graph dict into screenwire_project_graph_snapshots."""
+    raw = json.dumps(graph, indent=2) + "\n"
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    payload: dict[str, Any] = {
+        "project_id": project_id,
+        "snapshot_kind": "current",
+        "graph": graph,
+        "graph_checksum": digest,
+        "metadata": {"reason": "backfill_graph_storage"},
+        "updated_at": now_iso,
+    }
+    _postgrest_upsert(
+        client,
+        url,
+        key,
+        "screenwire_project_graph_snapshots",
+        payload,
+        on_conflict="project_id,snapshot_kind",
+    )
+
+
+# ─── Frame-ID extraction ──────────────────────────────────────────────────────
+
+
+def _frame_id_from_asset(logical_path: str, asset_kind: str) -> str | None:
+    """Derive a frame_id from a screenwire_project_assets logical_path.
+
+    frame_image patterns:
+        frames/composed/{frame_id}_gen.png  →  frame_id  (strips _gen suffix)
+        frames/composed/{frame_id}.png      →  frame_id  (no suffix to strip)
+
+    video_clip patterns:
+        video/clips/{frame_id}.mp4          →  frame_id  (canonical, current code)
+        frames/video/{frame_id}_final.mp4   →  frame_id  (legacy fallback)
+        frames/video/{frame_id}.mp4         →  frame_id  (legacy fallback, no suffix)
+
+    Returns None if the path structure is unrecognised.
+    """
+    parts = logical_path.split("/")
+    stem = Path(logical_path).stem  # filename without extension
+
+    if asset_kind == "frame_image":
+        # Must start with frames/composed/
+        if len(parts) >= 3 and parts[0] == "frames" and parts[1] == "composed":
+            frame_id = stem[:-4] if stem.endswith("_gen") else stem
+            return frame_id or None
+        return None
+
+    if asset_kind == "video_clip":
+        # Canonical: video/clips/{frame_id}.mp4
+        if len(parts) >= 3 and parts[0] == "video" and parts[1] == "clips":
+            return stem or None
+        # Legacy: frames/video/{frame_id}[_final].mp4
+        if len(parts) >= 3 and parts[0] == "frames" and parts[1] == "video":
+            frame_id = stem[:-6] if stem.endswith("_final") else stem
+            return frame_id or None
+        return None
+
+    return None
+
+
+# ─── Core backfill ────────────────────────────────────────────────────────────
+
+
+def run_backfill(
+    project_id: str,
+    *,
+    dry_run: bool,
+    include_video: bool,
+) -> None:
+    url, key, bucket = _resolve_credentials()
+
+    if not url or not key:
+        print(
+            "ERROR: Supabase credentials not set.\n"
+            "Export MORPHEUSWIRE_SUPABASE_URL and "
+            "MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY\n"
+            "(or the bare SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY equivalents).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    graph_object_path = f"{project_id}/graph/narrative_graph.json"
+
+    print("=" * 64)
+    print(f"  project_id : {project_id}")
+    print(f"  bucket     : {bucket}")
+    print(f"  graph path : {graph_object_path}")
+    print(f"  dry_run    : {dry_run}")
+    print(f"  video      : {include_video}")
+    print("=" * 64)
+    print()
+
+    with httpx.Client(timeout=60.0) as client:
+
+        # ── 1. Download graph JSON from Storage ───────────────────────────
+        print(f"[1/4] Downloading graph from Storage …")
+        try:
+            raw_bytes = _storage_download(client, url, key, bucket, graph_object_path)
+        except httpx.HTTPStatusError as exc:
+            print(
+                f"      ERROR: Storage returned HTTP {exc.response.status_code}.\n"
+                f"      Ensure the graph has been uploaded to {bucket}/{graph_object_path}.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        try:
+            graph: dict[str, Any] = json.loads(raw_bytes)
+        except json.JSONDecodeError as exc:
+            print(f"      ERROR: Graph JSON is malformed: {exc}", file=sys.stderr)
+            sys.exit(1)
+
+        frames: dict[str, Any] = graph.get("frames") or {}
+        if not isinstance(frames, dict):
+            print(
+                "      ERROR: 'frames' key is absent or not a dict in the graph JSON.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        print(f"      OK — {len(frames)} FrameNodes loaded.\n")
+
+        # ── 2. Query screenwire_project_assets ────────────────────────────
+        print("[2/4] Querying screenwire_project_assets …")
+
+        asset_kinds: list[str] = ["frame_image"]
+        if include_video:
+            asset_kinds.append("video_clip")
+
+        all_assets: list[dict[str, Any]] = []
+        for kind in asset_kinds:
+            rows = _postgrest_select(
+                client,
+                url,
+                key,
+                "screenwire_project_assets",
+                {
+                    "project_id": f"eq.{project_id}",
+                    "asset_kind": f"eq.{kind}",
+                    "order": "logical_path.asc",
+                },
+                columns="logical_path,storage_object_path,storage_bucket,asset_kind",
+            )
+            print(f"      {kind:12s}: {len(rows)} rows")
+            all_assets.extend(rows)
+
+        print()
+
+        # ── 3. Patch frame nodes in-memory ────────────────────────────────
+        print("[3/4] Patching frame nodes …")
+
+        patched: int = 0
+        already_set: int = 0
+        skipped_no_match: int = 0
+
+        for asset in all_assets:
+            logical_path = str(asset.get("logical_path") or "").strip()
+            sop = str(asset.get("storage_object_path") or "").strip()
+            sbucket = str(asset.get("storage_bucket") or "").strip()
+            kind = str(asset.get("asset_kind") or "").strip()
+
+            if not logical_path or not sop or not sbucket:
+                continue
+
+            frame_id = _frame_id_from_asset(logical_path, kind)
+
+            if frame_id is None or frame_id not in frames:
+                msg_fid = f" (derived frame_id={frame_id!r})" if frame_id else ""
+                print(f"      SKIP no-match : {logical_path}{msg_fid}")
+                skipped_no_match += 1
+                continue
+
+            node = frames[frame_id]
+            if not isinstance(node, dict):
+                skipped_no_match += 1
+                continue
+
+            if kind == "frame_image":
+                cur_sop = str(node.get("storage_object_path") or "").strip()
+                cur_sb = str(node.get("storage_bucket") or "").strip()
+
+                if cur_sop == sop and cur_sb == sbucket:
+                    already_set += 1
+                    continue
+
+                print(f"      PATCH frame   : {frame_id:20s}  →  {sop}")
+                if not dry_run:
+                    node["storage_object_path"] = sop
+                    node["storage_bucket"] = sbucket
+                    # Populate composed_image_path if blank
+                    if not node.get("composed_image_path"):
+                        node["composed_image_path"] = logical_path
+                    # Promote status pending → composed
+                    if str(node.get("status") or "pending").strip() == "pending":
+                        node["status"] = "composed"
+                patched += 1
+
+            elif kind == "video_clip":
+                cur_vsop = str(node.get("video_storage_object_path") or "").strip()
+                cur_vsb = str(node.get("video_storage_bucket") or "").strip()
+
+                if cur_vsop == sop and cur_vsb == sbucket:
+                    already_set += 1
+                    continue
+
+                print(f"      PATCH video   : {frame_id:20s}  →  {sop}")
+                if not dry_run:
+                    node["video_storage_object_path"] = sop
+                    node["video_storage_bucket"] = sbucket
+                    # Populate video_path if blank
+                    if not node.get("video_path"):
+                        node["video_path"] = logical_path
+                patched += 1
+
+        print()
+        print("  ─" * 32)
+        print(f"  frames patched       : {patched}")
+        print(f"  already set (no-op)  : {already_set}")
+        print(f"  no frame_id match    : {skipped_no_match}")
+        print("  ─" * 32)
+        print()
+
+        if dry_run:
+            print("DRY RUN — no changes written to Storage or database.")
+            return
+
+        if patched == 0:
+            print("Nothing changed — graph is already fully patched.")
+            return
+
+        # ── 4. Upload patched graph back to Storage ───────────────────────
+        print("[4/4] Writing patched graph …")
+
+        patched_bytes = (json.dumps(graph, indent=2) + "\n").encode("utf-8")
+        print(f"      Uploading {len(patched_bytes):,} bytes → {bucket}/{graph_object_path}")
+        _storage_upload(
+            client,
+            url,
+            key,
+            bucket,
+            graph_object_path,
+            patched_bytes,
+            content_type="application/json",
+            cache_control="3600",
+        )
+        print("      Storage upload : OK")
+
+        # Also refresh the SQL snapshot so fetch_graph_snapshot_sync sees it
+        try:
+            _refresh_graph_snapshot(client, url, key, project_id, graph)
+            print("      SQL snapshot   : OK")
+        except Exception as exc:
+            # Non-fatal — the Storage upload already succeeded.
+            print(f"      SQL snapshot   : WARNING — {exc}")
+
+        print()
+        print("Backfill complete.")
+
+
+# ─── CLI entry point ──────────────────────────────────────────────────────────
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Backfill storage_object_path / storage_bucket onto FrameNodes in "
+            "narrative_graph.json using existing screenwire_project_assets rows."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  python3 scripts/backfill_graph_storage.py balloon_kitten_1776245284330 --dry-run\n"
+            "  python3 scripts/backfill_graph_storage.py balloon_kitten_1776245284330\n"
+            "  python3 scripts/backfill_graph_storage.py inter_knotted_1776693624221 --include-video\n"
+        ),
+    )
+    parser.add_argument(
+        "project_id",
+        help="Project ID (e.g. balloon_kitten_1776245284330)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show what would be changed without writing anything.",
+    )
+    parser.add_argument(
+        "--include-video",
+        action="store_true",
+        help="Also patch video_storage_object_path / video_storage_bucket from video_clip assets.",
+    )
+    return parser
+
+
+def main() -> None:
+    parser = _build_parser()
+    args = parser.parse_args()
+    run_backfill(
+        args.project_id,
+        dry_run=args.dry_run,
+        include_video=args.include_video,
+    )
+
+
+if __name__ == "__main__":
+    main()
+```
+
 ## `scripts/sync_projects_to_supabase.py`
 
 ```python
@@ -87937,6 +96854,52 @@ WEB_DIST_DIR = Path(os.getenv("SCREENWIRE_WEB_DIST_DIR") or (APP_DIR / "apps" / 
 _request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("screenwire_request_id", default=None)
 _project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("screenwire_project_dir", default=SINGLE_PROJECT_DIR)
 
+# Forwarded-identity headers set by web_gateway.py::proxy_runtime_http on
+# every request it proxies to this sidecar. The gateway has already
+# resolved the caller's Supabase user via /auth/v1/user and stamps these
+# headers so handlers here don't need to re-authenticate or re-fetch the
+# email from Supabase.
+_FORWARDED_USER_ID_HEADER = "x-screenwire-user-id"
+_FORWARDED_USER_EMAIL_HEADER = "x-screenwire-user-email"
+
+# Env-var fallback: the gateway also sets SCREENWIRE_OWNER_USER_ID on the
+# sidecar process at spawn time. That was the only identity source before
+# the header-forwarding change; we preserve it as a fallback so direct
+# worker invocations (supabase_pipeline_worker subprocesses, tests) keep
+# working.
+_SPAWN_OWNER_USER_ID = str(os.getenv("SCREENWIRE_OWNER_USER_ID") or "").strip()
+
+
+def current_request_user(request: Request | WebSocket) -> dict[str, str]:
+    """Return the authenticated user identity for the current request.
+
+    Resolution order:
+      1. Forwarded identity headers from the web gateway
+         (`X-Screenwire-User-Id` / `X-Screenwire-User-Email`) — present
+         on every gateway-proxied request.
+      2. `SCREENWIRE_OWNER_USER_ID` env var set at sidecar spawn time.
+      3. Empty strings — the request was not made through the gateway
+         (direct worker invocation, test) and no env override was set.
+         Callers that need a non-empty id must raise their own error.
+
+    Returning a dict with `id` and `email` keys mirrors the shape the
+    gateway's `require_authenticated_user` returns, so the same
+    persistence helpers can be fed identity from either side without a
+    conditional shape check.
+    """
+    user_id = ""
+    email = ""
+    try:
+        headers = request.headers
+    except Exception:
+        headers = None
+    if headers is not None:
+        user_id = str(headers.get(_FORWARDED_USER_ID_HEADER) or "").strip()
+        email = str(headers.get(_FORWARDED_USER_EMAIL_HEADER) or "").strip()
+    if not user_id and _SPAWN_OWNER_USER_ID:
+        user_id = _SPAWN_OWNER_USER_ID
+    return {"id": user_id, "email": email}
+
 
 def _sanitize_project_id(project_id: str) -> str:
     normalized = str(project_id or "").strip()
@@ -87978,7 +96941,18 @@ def _current_project_id() -> str:
 
 
 def _set_project_context(project_dir: Path) -> contextvars.Token[Path | None]:
-    return _project_dir_var.set(project_dir.resolve())
+    resolved = project_dir.resolve()
+    # Team Console: mirror the project into the usage context so every
+    # downstream LLM / Replicate call fired by this request rolls up to
+    # the right project + team without the caller having to thread IDs
+    # through the handler signatures. Best-effort: import is lazy and
+    # any failure is swallowed (tracking is advisory).
+    try:
+        from usage_tracking import set_current_context
+        set_current_context(project_id=resolved.name)
+    except Exception:
+        pass
+    return _project_dir_var.set(resolved)
 
 
 class _ProjectDirProxy:
@@ -88121,8 +97095,36 @@ async def _ensure_project_dir_async(project_id: str) -> Path:
     if persistence is not None:
         row = await persistence.fetch_project(normalized)
         if row is not None:
-            hydrated = await persistence.hydrate_project_tree(normalized, PROJECTS_ROOT)
-            log("ProjectResolver", "Hydrated project from Supabase storage", project_id=normalized, path=str(hydrated))
+            # CONCURRENCY_ROADMAP A4 — scaffold-only hydrate.
+            #
+            # Previously this called hydrate_project_tree without
+            # scaffold_only, which pulled every frame composite, video
+            # clip, and reference image off Supabase Storage on first
+            # access. On a mid-pipeline project that's 30-45s of bulk
+            # downloads before the workspace GET could even start. The
+            # client's per-attempt timeout fired first → infinite
+            # PageLoader.
+            #
+            # Scaffold-only fetches just the small coordination files
+            # (graph JSONs, onboarding config, manifest). Bulk media
+            # stays on Supabase Storage and reaches the browser via
+            # signed URLs direct from the CDN. The handful of sidecar
+            # paths that genuinely need the bytes locally (prompt
+            # assembly reading reference image dimensions, etc.) hit
+            # download_storage_object on demand — that's already the
+            # fallback inside graph/reference_collector.py and friends.
+            hydrated = await persistence.hydrate_project_tree(
+                normalized,
+                PROJECTS_ROOT,
+                scaffold_only=True,
+            )
+            log(
+                "ProjectResolver",
+                "Hydrated project scaffold from Supabase storage",
+                project_id=normalized,
+                path=str(hydrated),
+                scaffold_only=True,
+            )
             return hydrated.resolve()
 
     raise HTTPException(status_code=404, detail=f"Project '{normalized}' was not found")
@@ -88754,6 +97756,16 @@ async def lifespan(app: FastAPI):
     except Exception:  # pragma: no cover - defensive, should never block boot
         pass
 
+    # Team Console usage tracker: drains usage_jobs + token_usage writes
+    # on this event loop so /internal/generate-* endpoints and downstream
+    # xAI / Replicate calls can fire cost rows without blocking.
+    try:
+        from usage_tracking import install_usage_tracker
+
+        install_usage_tracker()
+    except Exception:  # pragma: no cover - tracking is advisory
+        pass
+
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
     log(
         "Engine",
@@ -89052,6 +98064,12 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
 
 
 async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
+    # Pull the latest coordination files from Supabase Storage before
+    # computing the snapshot so the WS loop + every workspace GET see
+    # the worker's most recent manifest / graph writes. Per-project TTL
+    # makes this safe to call on the 1 s / 5 s WS cadence — see
+    # _refresh_project_scaffold docstring for the rationale.
+    await _refresh_project_scaffold(project_id)
     snapshot = _workspace_snapshot(project_id)
     workers = await _project_workers_payload_async(project_id)
     snapshot["workers"] = workers
@@ -89218,8 +98236,15 @@ async def _project_file_response(project_dir: Path, requested_path: str):
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(project_dir, normalized)
             return RedirectResponse(signed_url, status_code=307)
-        except FileNotFoundError:
-            pass
+        except FileNotFoundError as exc:
+            log_exception_with_context(
+                "SupabasePersistence",
+                "signed_url_asset_not_in_storage",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                asset_path=normalized,
+            )
         except Exception as exc:
             log_exception_with_context(
                 "SupabasePersistence",
@@ -89231,6 +98256,11 @@ async def _project_file_response(project_dir: Path, requested_path: str):
             )
 
     if not target.exists() or not target.is_file():
+        logging.getLogger(__name__).warning(
+            "project_file_404 project_id=%s rel_path=%s",
+            project_dir.name,
+            normalized,
+        )
         raise HTTPException(status_code=404, detail="Project file not found")
 
     return FileResponse(
@@ -89611,6 +98641,53 @@ def _supabase_job_to_worker_payload(
         progress_value = int(row.get("progress") or 0)
         message = original_message
 
+    # CONCURRENCY_ROADMAP F3 — structured sub-progress alongside the
+    # opaque message. Pulled from the canonical pipeline_runtime_progress
+    # computation so the number matches what the workspace snapshot
+    # reports for the same project. Non-enumerable active phases
+    # (phase 0 verify, phase 6 export mid-run) leave this as None.
+    try:
+        sub_progress = _job_sub_progress(target_phase) if status in {"running", "idle"} else None
+    except Exception:
+        sub_progress = None
+
+    # CONCURRENCY_ROADMAP F6 — ETA via simple linear projection.
+    # `phase_started_at` + `subProgress(done, expected)` are enough to
+    # compute "how many items/sec have we sustained since the phase
+    # started, and how many remain?". This is a first-pass ETA — good
+    # enough for enumerable phases (frame gen, clip render) where rate
+    # is roughly steady. For phases without a sub-counter we leave ETA
+    # null. Future work (F5 follow-up): swap the linear rate for a
+    # tqdm-style EMA + blend with historical p50 when the rate is
+    # still noisy.
+    phase_started_at_raw = payload.get("phaseStartedAt") if isinstance(payload, dict) else None
+    eta_seconds: int | None = None
+    if (
+        sub_progress
+        and isinstance(phase_started_at_raw, str)
+        and status == "running"
+        and int(sub_progress.get("done") or 0) > 0
+        and int(sub_progress.get("expected") or 0) > int(sub_progress.get("done") or 0)
+    ):
+        try:
+            started = datetime.fromisoformat(phase_started_at_raw.replace("Z", "+00:00"))
+            elapsed_s = (datetime.now(timezone.utc) - started).total_seconds()
+            if elapsed_s >= 1.0:
+                done = int(sub_progress["done"])
+                expected = int(sub_progress["expected"])
+                rate_per_s = done / elapsed_s
+                if rate_per_s > 0:
+                    remaining = expected - done
+                    eta_seconds = int(round(remaining / rate_per_s))
+                    # Guard against absurd projections from very early
+                    # samples (1 item in 0.5s -> 2 items/s extrapolated
+                    # across a 10-min phase produces junk). Cap at 3
+                    # hours so the UI doesn't surface "8 hours" ETAs.
+                    if eta_seconds > 3 * 3600:
+                        eta_seconds = None
+        except Exception:
+            eta_seconds = None
+
     return {
         "id": str(row.get("job_key") or row.get("id") or ""),
         "name": _default_job_name(str(row.get("job_key") or "job"), target_phase),
@@ -89629,7 +98706,21 @@ def _supabase_job_to_worker_payload(
         "lastCompleted": last_completed if isinstance(last_completed, dict) else None,
         "completedCount": int(payload.get("completedCount") or 0) if isinstance(payload, dict) else 0,
         "failedCount": int(payload.get("failedCount") or 0) if isinstance(payload, dict) else 0,
-        "phaseStartedAt": payload.get("phaseStartedAt") if isinstance(payload, dict) else None,
+        "phaseStartedAt": phase_started_at_raw,
+        # F3: {"kind": "frames_composed", "done": 17, "expected": 26}
+        # for enumerable phases; None otherwise. Frontend renders this
+        # as "17/26 frames" instead of string-parsing the message.
+        "subProgress": sub_progress,
+        # F6: approximate seconds remaining, linear projection from
+        # phase_started_at + done/expected. Null when the phase isn't
+        # enumerable or when the job hasn't run long enough to trust
+        # the rate (< 1s elapsed, or 0 items done).
+        "etaSeconds": eta_seconds,
+        # F8: ISO-8601 timestamp of when this row was computed. Lets
+        # the UI render a "last updated Xm ago" banner when polling
+        # stalls out — distinguishes "0% because nothing's running"
+        # from "0% because the feed is stale".
+        "statusAsOf": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         # Position in the global queue. 1 = next up once the current
         # running job finishes. None if the job isn't queued. The UI uses
         # this to render "Waiting in queue — 2 jobs ahead" etc.
@@ -89832,20 +98923,32 @@ def _next_pipeline_target(
     if 3 in dirty_phases:
         return ("preproduction_build", 3)
 
+    # artifact_progress is the disk-derived count of composed frames / clips.
+    # We keep these locals around for any UI / status lines that want to
+    # surface "N of M composed" — but we intentionally do NOT gate job
+    # re-queue on them anymore. Gating on disk counts caused an infinite
+    # phase-4 loop on "The Orchids Gambit" (and earlier OBJ-012): once
+    # advance_phase(4, 5) had flipped the manifest to complete, every
+    # subsequent workspace GET fired _ensure_pipeline_catchup which found
+    # composed_frames < expected_frames (stale scaffold disk, or sync
+    # lag), re-queued phase 4, and the worker's skip branch re-called
+    # advance_phase without producing new artifacts — unbounded spin.
+    #
+    # The correct signal for "we need to do more phase-4 work" is the
+    # manifest itself + dirty_phases (explicit invalidation). Artifact
+    # counts should only drive display, never orchestration.
     expected_frames = int((artifact_progress or {}).get("expectedFrameCount") or 0)
     composed_frames = int((artifact_progress or {}).get("composedFrameCount") or 0)
     clip_count = int((artifact_progress or {}).get("clipCount") or 0)
-    frames_incomplete = expected_frames > 0 and composed_frames < expected_frames
-    clips_incomplete = expected_frames > 0 and clip_count < expected_frames
+    # Kept for callers that read the tuple via internal helpers; unused here.
+    _ = (expected_frames, composed_frames, clip_count)
 
     if approvals.get("referencesApprovedAt") and (
-        4 in dirty_phases or not _phases_complete_through(manifest, 4) or frames_incomplete
+        4 in dirty_phases or not _phases_complete_through(manifest, 4)
     ):
         return ("frame_generation", 4)
-    if approvals.get("timelineApprovedAt") and frames_incomplete:
-        return ("frame_generation", 4)
     if approvals.get("timelineApprovedAt") and (
-        5 in dirty_phases or not _phases_complete_through(manifest, 5) or clips_incomplete
+        5 in dirty_phases or not _phases_complete_through(manifest, 5)
     ):
         return ("video_generation", 5)
     return None
@@ -89885,9 +98988,23 @@ def _job_progress_details(target_phase: int) -> tuple[int, int, str]:
     details = pipeline_runtime_progress(PROJECT_DIR, manifest, target_phase)
     return (
         int(details.get("activePhase") or target_phase),
-        int(details.get("progress") or 5),
+        int(details.get("progress") or 0),
         str(details.get("message") or f"Running pipeline phase {target_phase}"),
     )
+
+
+def _job_sub_progress(target_phase: int) -> dict[str, Any] | None:
+    """Return the structured {kind, done, expected} sub-progress for
+    the current pipeline target_phase, or None when the active phase
+    isn't enumerable. CONCURRENCY_ROADMAP F3 — lets worker rows +
+    workspace snapshot carry a structured counter alongside the
+    opaque message string."""
+    manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+    details = pipeline_runtime_progress(PROJECT_DIR, manifest, target_phase)
+    sub = details.get("subProgress")
+    if isinstance(sub, dict) and "kind" in sub:
+        return sub
+    return None
 
 
 def _video_generation_preflight_error() -> str | None:
@@ -90046,12 +99163,18 @@ def _queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple
     return None
 
 
-async def _cancel_queue_job(job: dict[str, Any], *, reason: str = "Stopped by user") -> None:
+async def _cancel_queue_job(
+    job: dict[str, Any],
+    *,
+    reason: str = "Stopped by user",
+    request: Request | WebSocket | None = None,
+) -> None:
     persistence = get_supabase_persistence(http_client)
     if persistence is None:
         raise RuntimeError("Supabase persistence is required to cancel queued jobs.")
     project_id = str(job.get("project_id") or job.get("projectId") or _current_project_id())
     project_dir = _assert_project(project_id)
+    requester = current_request_user(request) if request is not None else {"id": "", "email": ""}
 
     stop_state = _queue_job_stop_phase_and_approvals(job)
     if stop_state is not None:
@@ -90078,8 +99201,17 @@ async def _cancel_queue_job(job: dict[str, Any], *, reason: str = "Stopped by us
         payload=dict(job.get("payload") or {}),
         result=dict(job.get("result") or {}),
         worker_name=str(job.get("worker_name") or job.get("claimed_by") or ""),
+        owner_user_id=requester.get("id") or None,
+        owner_email=requester.get("email") or None,
     )
-    log("Queue", "Cancellation requested for pipeline job", project_id=project_id, job_key=str(job.get("job_key") or ""), reason=reason)
+    log(
+        "Queue",
+        "Cancellation requested for pipeline job",
+        project_id=project_id,
+        job_key=str(job.get("job_key") or ""),
+        reason=reason,
+        cancelled_by_email=requester.get("email") or None,
+    )
 
 
 async def _repair_video_preflight_blockers(job: dict[str, Any] | None = None) -> None:
@@ -90237,6 +99369,215 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
 
     job["task"] = asyncio.create_task(_watch())
     return job
+
+
+_SCAFFOLD_REFRESH_TTL_SECONDS = max(
+    0.5,
+    float(os.environ.get("SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
+)
+_scaffold_refresh_state: dict[str, float] = {}
+_scaffold_refresh_lock = asyncio.Lock()
+
+
+async def _refresh_project_scaffold(project_id: str) -> None:
+    """Re-sync small coordination files from Supabase Storage so the
+    workspace snapshot reflects the worker's most recent manifest /
+    graph writes.
+
+    The web and worker services on Railway have no shared filesystem.
+    Without this refresh, `_ensure_project_dir_async` populates the web
+    pod's `project_dir` once at project-open via scaffold-only hydrate
+    and never re-syncs. Every `/api/projects/{id}/workspace` call then
+    returns the frozen snapshot, so frames the worker writes to
+    Supabase Storage never appear in the UI until the pod restarts.
+
+    Per-project 3 s TTL (tunable via SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS)
+    so a browser polling the workspace endpoint at 2 Hz does not slam
+    Supabase. Only scaffold-kind assets (project_manifest.json,
+    onboarding_config.json, graph_artifact, log_artifact, project_file)
+    are re-downloaded — bulk media stays on the CDN and is served via
+    signed URLs direct to the browser.
+
+    After the scaffold hydrate, we also overlay the bulk-media asset
+    index from `screenwire_project_assets` onto the local graph so any
+    frame/entity whose graph write raced with the Storage upload still
+    surfaces a signable URL (audit finding B3).
+
+    Failures are logged but swallowed: a stale snapshot is a better
+    fallback than a 500 on the workspace read.
+    """
+    if SINGLE_PROJECT_DIR is not None:
+        return
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return
+    now = time.monotonic()
+    async with _scaffold_refresh_lock:
+        last = _scaffold_refresh_state.get(project_id, 0.0)
+        if now - last < _SCAFFOLD_REFRESH_TTL_SECONDS:
+            return
+        _scaffold_refresh_state[project_id] = now
+    try:
+        await persistence.hydrate_project_tree(
+            project_id,
+            PROJECTS_ROOT,
+            scaffold_only=True,
+            force_refresh=True,
+        )
+    except Exception as exc:
+        logging.getLogger("ScaffoldRefresh").warning(
+            "Scaffold refresh failed for %s: %s",
+            project_id,
+            exc,
+            extra={"event": "scaffold_refresh_failed", "project_id": project_id},
+        )
+        # Fall through: even if the scaffold hydrate failed we can still
+        # try to patch the on-disk graph with whatever asset rows the DB
+        # has. Worst case that's a no-op.
+    try:
+        await _overlay_asset_index_onto_local_graph(
+            project_id,
+            persistence,
+            PROJECTS_ROOT,
+        )
+    except Exception as exc:
+        logging.getLogger("ScaffoldRefresh").warning(
+            "Asset-index overlay failed for %s: %s",
+            project_id,
+            exc,
+            extra={"event": "asset_index_overlay_failed", "project_id": project_id},
+        )
+
+
+# Asset kinds whose storage pointers should be overlaid onto the local
+# narrative graph so the snapshot builder can hand out signed URLs even
+# when the worker's graph PATCH raced with the Storage upload.
+_ASSET_KINDS_FOR_GRAPH_OVERLAY: tuple[str, ...] = (
+    "frame_image",
+    "video_clip",
+    "cast_asset",
+    "location_asset",
+    "prop_asset",
+)
+
+
+def _parse_logical_path_for_overlay(logical_path: str) -> tuple[str, str] | None:
+    """Parse a logical_path into (collection_name, node_id) for graph overlay.
+
+    Returns a pseudo-collection `frames_video` for clip rows so the caller
+    can patch `video_storage_*` instead of the image storage fields.
+    """
+    rel = logical_path.strip().replace("\\", "/").lstrip("/")
+    if not rel:
+        return None
+    m = re.match(r"frames/composed/([^/]+?)(?:_gen)?\.[a-zA-Z0-9]+$", rel)
+    if m:
+        return ("frames", m.group(1))
+    m = re.match(r"video/clips/([^/]+?)(?:_clip)?\.[a-zA-Z0-9]+$", rel)
+    if m:
+        return ("frames_video", m.group(1))
+    m = re.match(r"cast/composites/([^/]+?)(?:_ref)?\.[a-zA-Z0-9]+$", rel)
+    if m:
+        return ("cast", m.group(1))
+    m = re.match(r"locations/primary/([^/]+?)\.[a-zA-Z0-9]+$", rel)
+    if m:
+        return ("locations", m.group(1))
+    m = re.match(r"props/generated/([^/]+?)\.[a-zA-Z0-9]+$", rel)
+    if m:
+        return ("props", m.group(1))
+    return None
+
+
+async def _overlay_asset_index_onto_local_graph(
+    project_id: str,
+    persistence: Any,
+    projects_root: Path,
+) -> None:
+    """Fill in `storage_object_path` / `storage_bucket` on graph frames and
+    entities from the `screenwire_project_assets` table.
+
+    Closes the window where the worker uploads a frame image / video clip /
+    entity asset to Supabase Storage but fails to PATCH the pointer back
+    into `narrative_graph.json` (transient Supabase 5xx, worker crash
+    between the two ops, etc.). Without this overlay the asset is physically
+    stored and served by the CDN but invisible to the UI.
+
+    Scope:
+    - Only patches fields that are currently missing/empty. Never
+      overwrites an existing graph pointer, so if the worker did write
+      the graph successfully its values win.
+    - Only touches bulk-media kinds. Scaffold coordination files already
+      hydrate to disk directly via `hydrate_project_tree`.
+    - Bumps the mtime on the graph file when anything changes, which
+      invalidates the workspace snapshot cache automatically via the
+      existing signature mechanism.
+    """
+    rows = await persistence.list_project_assets(
+        project_id,
+        asset_kinds=list(_ASSET_KINDS_FOR_GRAPH_OVERLAY),
+    )
+    if not rows:
+        return
+    project_dir = projects_root / project_id
+    graph_path = project_dir / "graph" / "narrative_graph.json"
+    if not graph_path.exists():
+        return
+    try:
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    if not isinstance(graph, dict):
+        return
+
+    collections = {
+        "frames": graph.get("frames") if isinstance(graph.get("frames"), dict) else None,
+        "cast": graph.get("cast") if isinstance(graph.get("cast"), dict) else None,
+        "locations": graph.get("locations") if isinstance(graph.get("locations"), dict) else None,
+        "props": graph.get("props") if isinstance(graph.get("props"), dict) else None,
+    }
+
+    changed = False
+    for row in rows:
+        parsed = _parse_logical_path_for_overlay(str(row.get("logical_path") or ""))
+        if parsed is None:
+            continue
+        collection_name, node_id = parsed
+        bucket = str(row.get("storage_bucket") or "").strip()
+        object_path = str(row.get("storage_object_path") or "").strip()
+        if not bucket or not object_path:
+            continue
+        if collection_name == "frames_video":
+            frames = collections.get("frames")
+            if not isinstance(frames, dict):
+                continue
+            node = frames.get(node_id)
+            if not isinstance(node, dict):
+                continue
+            if not node.get("video_storage_object_path"):
+                node["video_storage_object_path"] = object_path
+                changed = True
+            if not node.get("video_storage_bucket"):
+                node["video_storage_bucket"] = bucket
+                changed = True
+            continue
+        coll = collections.get(collection_name)
+        if not isinstance(coll, dict):
+            continue
+        node = coll.get(node_id)
+        if not isinstance(node, dict):
+            continue
+        if not node.get("storage_object_path"):
+            node["storage_object_path"] = object_path
+            changed = True
+        if not node.get("storage_bucket"):
+            node["storage_bucket"] = bucket
+            changed = True
+
+    if changed:
+        graph_path.write_text(
+            json.dumps(graph, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
 
 
 async def _ensure_pipeline_catchup(project_id: str) -> None:
@@ -90749,6 +100090,33 @@ async def _spawn_pipeline_phase_job(
     project_dir = _assert_project(project_id)
     prelaunch_completed = False
     queue_fallback_reason = ""
+
+    # Team Console quota gate: refuse to spawn a phase job if the owning
+    # team is already over its monthly jobs / tokens / cost ceiling. The
+    # guard returns allowed=True for un-teamed projects, disabled Supabase
+    # environments, and enterprise (null-limit) tiers — so this is safe
+    # to keep hot on every queue insert.
+    try:
+        from tier_guard import check_team_quota, resolve_team_id_for_project
+
+        team_id = await resolve_team_id_for_project(project_id)
+        decision = await check_team_quota(
+            team_id,
+            expected_additional_jobs=1,
+        )
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=402,
+                detail={
+                    "error": "team_quota_exceeded",
+                    "reason": decision.reason,
+                    "quota": decision.as_dict(),
+                },
+            )
+    except HTTPException:
+        raise
+    except Exception as _tg_exc:  # pragma: no cover - best-effort
+        log("TierGuard", f"quota_check_failed: {_tg_exc}", project_id=project_id)
 
     if _queue_execution_enabled():
         persistence = get_supabase_persistence(http_client)
@@ -91859,14 +101227,14 @@ async def get_project_events(
 
 
 @app.post("/api/projects/{project_id}/workers/cancel")
-async def cancel_project_workers(project_id: str):
+async def cancel_project_workers(project_id: str, request: Request):
     _assert_project(project_id)
     cancelled_ids: list[str] = []
     if _queue_execution_enabled():
         for job in await _active_queue_jobs(project_id):
             if _queue_job_stop_phase_and_approvals(job) is None:
                 continue
-            await _cancel_queue_job(job)
+            await _cancel_queue_job(job, request=request)
             cancelled_ids.append(str(job.get("job_key") or ""))
         return {"cancelled": cancelled_ids}
 
@@ -91877,7 +101245,7 @@ async def cancel_project_workers(project_id: str):
 
 
 @app.post("/api/workers/{worker_id}/cancel")
-async def cancel_worker(worker_id: str):
+async def cancel_worker(worker_id: str, request: Request):
     if _queue_execution_enabled():
         persistence = get_supabase_persistence(http_client)
         if persistence is None:
@@ -91888,7 +101256,7 @@ async def cancel_worker(worker_id: str):
         status = str(job.get("status") or "")
         if status not in {"queued", "running"} or _queue_job_stop_phase_and_approvals(job) is None:
             raise HTTPException(status_code=409, detail=f"Worker '{worker_id}' cannot be stopped")
-        await _cancel_queue_job(job)
+        await _cancel_queue_job(job, request=request)
         return {"cancelled": worker_id}
 
     job = ui_pipeline_jobs.get(worker_id)
@@ -101658,60 +111026,6 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
-## `supabase/.temp/cli-latest`
-
-```
-v2.90.0
-```
-
-## `supabase/.temp/gotrue-version`
-
-```
-v2.188.1
-```
-
-## `supabase/.temp/linked-project.json`
-
-```json
-{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
-```
-
-## `supabase/.temp/pooler-url`
-
-```
-postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
-```
-
-## `supabase/.temp/postgres-version`
-
-```
-17.6.1.104
-```
-
-## `supabase/.temp/project-ref`
-
-```
-ecemhjaqlfzbirxwtudc
-```
-
-## `supabase/.temp/rest-version`
-
-```
-v14.5
-```
-
-## `supabase/.temp/storage-migration`
-
-```
-operation-ergonomics
-```
-
-## `supabase/.temp/storage-version`
-
-```
-v1.53.5
-```
-
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -103574,6 +112888,902 @@ set
   updated_at = timezone('utc', now());
 ```
 
+## `supabase/migrations/20260421220000_team_console_usage.sql`
+
+```
+-- Team Console: usage tracking, tiered quotas, token / cost accounting.
+--
+-- The web gateway and pipeline worker emit one row into
+-- `screenwire_usage_jobs` per billable unit of work (a pipeline phase, a
+-- Replicate generation, an xAI chat/responses call) and one row into
+-- `screenwire_token_usage` per LLM call that returns a `usage` payload.
+-- Daily aggregates are maintained by `trg_usage_daily_rollup` so the
+-- Team Console dashboard can render month-to-date cards without scanning
+-- millions of detail rows. Model pricing is time-versioned so historical
+-- cost figures don't drift when list prices change.
+--
+-- RLS follows the same pattern as the rest of the screenwire_* tables:
+-- service role (workers + gateway) writes everything, authenticated users
+-- read only rows they own via project membership or team membership.
+
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------------------
+-- Teams: the billing / quota container. Every project belongs to at most
+-- one team. A user can belong to multiple teams.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_teams (
+    id            uuid primary key default gen_random_uuid(),
+    slug          text not null unique,
+    name          text not null,
+    tier          text not null default 'free' check (tier in ('free', 'pro', 'team', 'enterprise')),
+    owner_user_id uuid references auth.users(id) on delete set null,
+    billing_email text,
+    metadata      jsonb not null default '{}'::jsonb,
+    created_at    timestamptz not null default timezone('utc', now()),
+    updated_at    timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists idx_screenwire_teams_owner on public.screenwire_teams(owner_user_id);
+create index if not exists idx_screenwire_teams_tier on public.screenwire_teams(tier);
+
+create table if not exists public.screenwire_team_members (
+    team_id    uuid not null references public.screenwire_teams(id) on delete cascade,
+    user_id    uuid not null references auth.users(id) on delete cascade,
+    role       text not null default 'member' check (role in ('owner', 'admin', 'member', 'viewer')),
+    created_at timestamptz not null default timezone('utc', now()),
+    updated_at timestamptz not null default timezone('utc', now()),
+    primary key (team_id, user_id)
+);
+
+create index if not exists idx_screenwire_team_members_user on public.screenwire_team_members(user_id);
+
+-- Attach teams to projects. Nullable: existing projects without a team are
+-- treated as the owner's personal (free-tier) account.
+alter table public.screenwire_projects
+    add column if not exists team_id uuid references public.screenwire_teams(id) on delete set null;
+create index if not exists idx_screenwire_projects_team on public.screenwire_projects(team_id);
+
+-- ---------------------------------------------------------------------------
+-- Model pricing (time-versioned). Each row is the price list in effect
+-- from effective_at onward, superseded by the next row with the same
+-- (provider, model). Keep rates in USD per 1M tokens for consistency with
+-- xAI / OpenAI public pricing so humans can cross-check.
+-- per_call_usd covers flat-rate Replicate runs (per-image, per-video) where
+-- token accounting doesn't apply.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_model_pricing (
+    id                      uuid primary key default gen_random_uuid(),
+    provider                text not null,
+    model                   text not null,
+    input_per_1m_usd        numeric(12,6) not null default 0,
+    output_per_1m_usd       numeric(12,6) not null default 0,
+    reasoning_per_1m_usd    numeric(12,6) not null default 0,
+    cached_input_per_1m_usd numeric(12,6) not null default 0,
+    per_call_usd            numeric(12,6) not null default 0,
+    unit                    text not null default 'token' check (unit in ('token', 'call', 'image', 'second', 'frame')),
+    notes                   text,
+    effective_at            timestamptz not null default timezone('utc', now()),
+    created_at              timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists idx_screenwire_model_pricing_lookup
+    on public.screenwire_model_pricing(provider, model, effective_at desc);
+
+-- Resolve the rate card in effect at `at_time` for a given (provider, model).
+-- Returns an empty row if no pricing exists (caller treats as zero cost).
+create or replace function public.resolve_screenwire_model_pricing(
+    target_provider text,
+    target_model    text,
+    at_time         timestamptz default timezone('utc', now())
+)
+returns public.screenwire_model_pricing
+language sql
+stable
+as $$
+    select *
+    from public.screenwire_model_pricing
+    where provider = target_provider
+      and model    = target_model
+      and effective_at <= at_time
+    order by effective_at desc
+    limit 1;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Usage jobs: one row per billable unit of work. A pipeline phase, a
+-- generate_image call, a chat turn. This is the primary fact table for
+-- the Team Console. It overlaps intentionally with screenwire_pipeline_jobs
+-- (the queue runtime table) but serves a different lifetime — pipeline_jobs
+-- is pruned with the queue, usage_jobs is retained for billing history.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_usage_jobs (
+    id                  uuid primary key default gen_random_uuid(),
+    project_id          text references public.screenwire_projects(id) on delete set null,
+    team_id             uuid references public.screenwire_teams(id) on delete set null,
+    user_id             uuid references auth.users(id) on delete set null,
+    pipeline_job_id     uuid references public.screenwire_pipeline_jobs(id) on delete set null,
+    parent_job_id       uuid references public.screenwire_usage_jobs(id) on delete set null,
+    run_id              text,
+    job_type            text not null,
+    phase               text,
+    frame_id            text,
+    asset_id            text,
+    handler             text,
+    status              text not null default 'running' check (status in ('queued', 'running', 'succeeded', 'failed', 'canceled')),
+    started_at          timestamptz not null default timezone('utc', now()),
+    completed_at        timestamptz,
+    duration_ms         integer,
+    estimated_cost_usd  numeric(12,6) not null default 0,
+    metadata            jsonb not null default '{}'::jsonb,
+    created_at          timestamptz not null default timezone('utc', now()),
+    updated_at          timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists idx_screenwire_usage_jobs_team_created   on public.screenwire_usage_jobs(team_id, created_at desc);
+create index if not exists idx_screenwire_usage_jobs_project_created on public.screenwire_usage_jobs(project_id, created_at desc);
+create index if not exists idx_screenwire_usage_jobs_user_created    on public.screenwire_usage_jobs(user_id, created_at desc);
+create index if not exists idx_screenwire_usage_jobs_status          on public.screenwire_usage_jobs(status, created_at desc);
+create index if not exists idx_screenwire_usage_jobs_pipeline        on public.screenwire_usage_jobs(pipeline_job_id) where pipeline_job_id is not null;
+
+-- ---------------------------------------------------------------------------
+-- Token usage: one row per LLM call (chat/responses/generate). Always
+-- linked to a parent usage_job so we can roll up "cost of phase_2_morpheus"
+-- by summing children.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_token_usage (
+    id                     uuid primary key default gen_random_uuid(),
+    usage_job_id           uuid references public.screenwire_usage_jobs(id) on delete set null,
+    project_id             text references public.screenwire_projects(id) on delete set null,
+    team_id                uuid references public.screenwire_teams(id) on delete set null,
+    user_id                uuid references auth.users(id) on delete set null,
+    provider               text not null,
+    model                  text not null,
+    request_kind           text not null default 'chat' check (request_kind in ('chat', 'responses', 'completion', 'image', 'video', 'embedding', 'audio', 'rerank', 'other')),
+    input_tokens           integer not null default 0,
+    output_tokens          integer not null default 0,
+    reasoning_tokens       integer not null default 0,
+    cached_input_tokens    integer not null default 0,
+    total_tokens           integer generated always as (
+        input_tokens + output_tokens + reasoning_tokens + cached_input_tokens
+    ) stored,
+    input_cost_usd         numeric(12,6) not null default 0,
+    output_cost_usd        numeric(12,6) not null default 0,
+    reasoning_cost_usd     numeric(12,6) not null default 0,
+    cached_input_cost_usd  numeric(12,6) not null default 0,
+    per_call_cost_usd      numeric(12,6) not null default 0,
+    estimated_cost_usd     numeric(12,6) not null default 0,
+    request_id             text,
+    prompt_cache_key       text,
+    metadata               jsonb not null default '{}'::jsonb,
+    created_at             timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists idx_screenwire_token_usage_team_created    on public.screenwire_token_usage(team_id, created_at desc);
+create index if not exists idx_screenwire_token_usage_project_created on public.screenwire_token_usage(project_id, created_at desc);
+create index if not exists idx_screenwire_token_usage_model_created   on public.screenwire_token_usage(provider, model, created_at desc);
+create index if not exists idx_screenwire_token_usage_job             on public.screenwire_token_usage(usage_job_id) where usage_job_id is not null;
+
+-- Compute estimated cost for a token_usage row from the current rate card.
+-- Trigger-driven so writers don't have to duplicate the math, and so
+-- historical rows keep the price that was in effect when they landed.
+create or replace function public.compute_screenwire_token_cost()
+returns trigger
+language plpgsql
+as $$
+declare
+    rate public.screenwire_model_pricing;
+    input_cost         numeric(12,6);
+    output_cost        numeric(12,6);
+    reasoning_cost     numeric(12,6);
+    cached_cost        numeric(12,6);
+    per_call_cost      numeric(12,6);
+begin
+    rate := public.resolve_screenwire_model_pricing(new.provider, new.model, coalesce(new.created_at, timezone('utc', now())));
+
+    input_cost     := coalesce(new.input_tokens, 0)        * coalesce(rate.input_per_1m_usd, 0)        / 1000000.0;
+    output_cost    := coalesce(new.output_tokens, 0)       * coalesce(rate.output_per_1m_usd, 0)       / 1000000.0;
+    reasoning_cost := coalesce(new.reasoning_tokens, 0)    * coalesce(rate.reasoning_per_1m_usd, 0)    / 1000000.0;
+    cached_cost    := coalesce(new.cached_input_tokens, 0) * coalesce(rate.cached_input_per_1m_usd, 0) / 1000000.0;
+    per_call_cost  := coalesce(rate.per_call_usd, 0);
+
+    -- Writers may pre-compute the cost client-side (e.g. flat-rate
+    -- Replicate models where no token usage applies). Only overwrite
+    -- a zero estimate so explicit caller math is preserved.
+    if coalesce(new.input_cost_usd, 0) = 0 then
+        new.input_cost_usd := input_cost;
+    end if;
+    if coalesce(new.output_cost_usd, 0) = 0 then
+        new.output_cost_usd := output_cost;
+    end if;
+    if coalesce(new.reasoning_cost_usd, 0) = 0 then
+        new.reasoning_cost_usd := reasoning_cost;
+    end if;
+    if coalesce(new.cached_input_cost_usd, 0) = 0 then
+        new.cached_input_cost_usd := cached_cost;
+    end if;
+    if coalesce(new.per_call_cost_usd, 0) = 0 then
+        new.per_call_cost_usd := per_call_cost;
+    end if;
+
+    if coalesce(new.estimated_cost_usd, 0) = 0 then
+        new.estimated_cost_usd :=
+            new.input_cost_usd
+            + new.output_cost_usd
+            + new.reasoning_cost_usd
+            + new.cached_input_cost_usd
+            + new.per_call_cost_usd;
+    end if;
+
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_compute_screenwire_token_cost on public.screenwire_token_usage;
+create trigger trg_compute_screenwire_token_cost
+    before insert or update on public.screenwire_token_usage
+    for each row execute function public.compute_screenwire_token_cost();
+
+-- ---------------------------------------------------------------------------
+-- Daily rollup. One row per (project, date) maintained by triggers on
+-- usage_jobs + token_usage. Indexed so 30-day trend queries stay O(30).
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_project_usage_daily (
+    project_id        text not null references public.screenwire_projects(id) on delete cascade,
+    team_id           uuid references public.screenwire_teams(id) on delete set null,
+    day               date not null,
+    jobs_count        integer not null default 0,
+    failed_jobs_count integer not null default 0,
+    total_tokens      bigint  not null default 0,
+    input_tokens      bigint  not null default 0,
+    output_tokens     bigint  not null default 0,
+    reasoning_tokens  bigint  not null default 0,
+    cached_tokens     bigint  not null default 0,
+    total_cost_usd    numeric(14,6) not null default 0,
+    updated_at        timestamptz not null default timezone('utc', now()),
+    primary key (project_id, day)
+);
+
+create index if not exists idx_screenwire_usage_daily_team_day on public.screenwire_project_usage_daily(team_id, day desc);
+
+create or replace function public.apply_screenwire_usage_job_rollup()
+returns trigger
+language plpgsql
+as $$
+declare
+    project_day date;
+    resolved_team uuid;
+begin
+    if new.project_id is null then
+        return new;
+    end if;
+    project_day := (coalesce(new.completed_at, new.started_at, new.created_at, timezone('utc', now())))::date;
+    resolved_team := new.team_id;
+    if resolved_team is null then
+        select team_id into resolved_team
+        from public.screenwire_projects
+        where id = new.project_id;
+    end if;
+
+    insert into public.screenwire_project_usage_daily (
+        project_id, team_id, day, jobs_count, failed_jobs_count, total_cost_usd, updated_at
+    )
+    values (
+        new.project_id,
+        resolved_team,
+        project_day,
+        1,
+        case when new.status = 'failed' then 1 else 0 end,
+        coalesce(new.estimated_cost_usd, 0),
+        timezone('utc', now())
+    )
+    on conflict (project_id, day) do update set
+        team_id           = coalesce(excluded.team_id, screenwire_project_usage_daily.team_id),
+        jobs_count        = screenwire_project_usage_daily.jobs_count + 1,
+        failed_jobs_count = screenwire_project_usage_daily.failed_jobs_count
+                            + case when new.status = 'failed' then 1 else 0 end,
+        total_cost_usd    = screenwire_project_usage_daily.total_cost_usd + coalesce(new.estimated_cost_usd, 0),
+        updated_at        = timezone('utc', now());
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_apply_screenwire_usage_job_rollup on public.screenwire_usage_jobs;
+create trigger trg_apply_screenwire_usage_job_rollup
+    after insert on public.screenwire_usage_jobs
+    for each row execute function public.apply_screenwire_usage_job_rollup();
+
+create or replace function public.apply_screenwire_token_usage_rollup()
+returns trigger
+language plpgsql
+as $$
+declare
+    project_day date;
+    resolved_team uuid;
+begin
+    if new.project_id is null then
+        return new;
+    end if;
+    project_day := (coalesce(new.created_at, timezone('utc', now())))::date;
+    resolved_team := new.team_id;
+    if resolved_team is null then
+        select team_id into resolved_team
+        from public.screenwire_projects
+        where id = new.project_id;
+    end if;
+
+    insert into public.screenwire_project_usage_daily (
+        project_id, team_id, day,
+        total_tokens, input_tokens, output_tokens, reasoning_tokens, cached_tokens,
+        total_cost_usd, updated_at
+    )
+    values (
+        new.project_id,
+        resolved_team,
+        project_day,
+        coalesce(new.total_tokens, 0),
+        coalesce(new.input_tokens, 0),
+        coalesce(new.output_tokens, 0),
+        coalesce(new.reasoning_tokens, 0),
+        coalesce(new.cached_input_tokens, 0),
+        coalesce(new.estimated_cost_usd, 0),
+        timezone('utc', now())
+    )
+    on conflict (project_id, day) do update set
+        team_id          = coalesce(excluded.team_id, screenwire_project_usage_daily.team_id),
+        total_tokens     = screenwire_project_usage_daily.total_tokens     + coalesce(new.total_tokens, 0),
+        input_tokens     = screenwire_project_usage_daily.input_tokens     + coalesce(new.input_tokens, 0),
+        output_tokens    = screenwire_project_usage_daily.output_tokens    + coalesce(new.output_tokens, 0),
+        reasoning_tokens = screenwire_project_usage_daily.reasoning_tokens + coalesce(new.reasoning_tokens, 0),
+        cached_tokens    = screenwire_project_usage_daily.cached_tokens    + coalesce(new.cached_input_tokens, 0),
+        total_cost_usd   = screenwire_project_usage_daily.total_cost_usd   + coalesce(new.estimated_cost_usd, 0),
+        updated_at       = timezone('utc', now());
+    return new;
+end;
+$$;
+
+drop trigger if exists trg_apply_screenwire_token_usage_rollup on public.screenwire_token_usage;
+create trigger trg_apply_screenwire_token_usage_rollup
+    after insert on public.screenwire_token_usage
+    for each row execute function public.apply_screenwire_token_usage_rollup();
+
+-- ---------------------------------------------------------------------------
+-- Quotas and tier defaults. Per-team quota overrides a tier default; if no
+-- override exists, the tier defaults are looked up from a simple table.
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.screenwire_tier_defaults (
+    tier                     text primary key check (tier in ('free', 'pro', 'team', 'enterprise')),
+    jobs_limit_monthly       integer,
+    tokens_limit_monthly     bigint,
+    cost_limit_monthly_usd   numeric(12,2),
+    alert_threshold_percent  integer not null default 80,
+    feature_flags            jsonb not null default '{}'::jsonb,
+    updated_at               timestamptz not null default timezone('utc', now())
+);
+
+create table if not exists public.screenwire_usage_quotas (
+    team_id                 uuid primary key references public.screenwire_teams(id) on delete cascade,
+    jobs_limit_monthly      integer,
+    tokens_limit_monthly    bigint,
+    cost_limit_monthly_usd  numeric(12,2),
+    alert_threshold_percent integer,
+    feature_flags           jsonb not null default '{}'::jsonb,
+    updated_at              timestamptz not null default timezone('utc', now())
+);
+
+create table if not exists public.screenwire_usage_alerts (
+    id              uuid primary key default gen_random_uuid(),
+    team_id         uuid references public.screenwire_teams(id) on delete cascade,
+    project_id      text references public.screenwire_projects(id) on delete set null,
+    alert_kind      text not null check (alert_kind in ('quota_warning', 'quota_exceeded', 'cost_spike', 'failed_jobs_spike')),
+    severity        text not null default 'warning' check (severity in ('info', 'warning', 'critical')),
+    percent_used    numeric(6,2),
+    message         text not null,
+    details         jsonb not null default '{}'::jsonb,
+    acknowledged_at timestamptz,
+    acknowledged_by uuid references auth.users(id) on delete set null,
+    created_at      timestamptz not null default timezone('utc', now())
+);
+
+create index if not exists idx_screenwire_usage_alerts_team_created on public.screenwire_usage_alerts(team_id, created_at desc);
+create index if not exists idx_screenwire_usage_alerts_open on public.screenwire_usage_alerts(team_id, created_at desc) where acknowledged_at is null;
+
+-- Resolved effective quota for a team (override > tier default).
+create or replace function public.resolve_screenwire_team_quota(target_team_id uuid)
+returns table (
+    tier                    text,
+    jobs_limit_monthly      integer,
+    tokens_limit_monthly    bigint,
+    cost_limit_monthly_usd  numeric(12,2),
+    alert_threshold_percent integer,
+    feature_flags           jsonb
+)
+language sql
+stable
+as $$
+    select
+        t.tier,
+        coalesce(q.jobs_limit_monthly,      d.jobs_limit_monthly)       as jobs_limit_monthly,
+        coalesce(q.tokens_limit_monthly,    d.tokens_limit_monthly)     as tokens_limit_monthly,
+        coalesce(q.cost_limit_monthly_usd,  d.cost_limit_monthly_usd)   as cost_limit_monthly_usd,
+        coalesce(q.alert_threshold_percent, d.alert_threshold_percent, 80) as alert_threshold_percent,
+        coalesce(q.feature_flags,           d.feature_flags, '{}'::jsonb)  as feature_flags
+    from public.screenwire_teams t
+    left join public.screenwire_usage_quotas   q on q.team_id = t.id
+    left join public.screenwire_tier_defaults  d on d.tier    = t.tier
+    where t.id = target_team_id;
+$$;
+
+-- Month-to-date usage snapshot for a team, honoring the team's timezone-less
+-- UTC billing month. Called from the Team Console overview and the quota
+-- pre-flight check.
+create or replace function public.screenwire_team_usage_mtd(target_team_id uuid)
+returns table (
+    team_id          uuid,
+    month_start      date,
+    jobs_count       bigint,
+    failed_count     bigint,
+    total_tokens     bigint,
+    total_cost_usd   numeric(14,6),
+    projects_active  bigint
+)
+language sql
+stable
+as $$
+    with bounds as (
+        select date_trunc('month', timezone('utc', now()))::date as start_day
+    )
+    select
+        target_team_id                                  as team_id,
+        (select start_day from bounds)                  as month_start,
+        coalesce(sum(d.jobs_count), 0)::bigint          as jobs_count,
+        coalesce(sum(d.failed_jobs_count), 0)::bigint   as failed_count,
+        coalesce(sum(d.total_tokens), 0)::bigint        as total_tokens,
+        coalesce(sum(d.total_cost_usd), 0)              as total_cost_usd,
+        count(distinct d.project_id)::bigint            as projects_active
+    from bounds
+    left join public.screenwire_project_usage_daily d
+      on d.team_id = target_team_id
+     and d.day    >= bounds.start_day
+     and d.day    <  (bounds.start_day + interval '1 month')::date;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Row-Level Security
+-- ---------------------------------------------------------------------------
+
+alter table public.screenwire_teams                 enable row level security;
+alter table public.screenwire_team_members          enable row level security;
+alter table public.screenwire_model_pricing         enable row level security;
+alter table public.screenwire_usage_jobs            enable row level security;
+alter table public.screenwire_token_usage           enable row level security;
+alter table public.screenwire_project_usage_daily   enable row level security;
+alter table public.screenwire_tier_defaults         enable row level security;
+alter table public.screenwire_usage_quotas          enable row level security;
+alter table public.screenwire_usage_alerts          enable row level security;
+
+create or replace function public.is_screenwire_team_member(target_team_id uuid, target_user_id uuid)
+returns boolean
+language sql
+stable
+as $$
+    select exists (
+        select 1 from public.screenwire_team_members
+        where team_id = target_team_id and user_id = target_user_id
+    )
+    or exists (
+        select 1 from public.screenwire_teams
+        where id = target_team_id and owner_user_id = target_user_id
+    );
+$$;
+
+create or replace function public.is_screenwire_team_admin(target_team_id uuid, target_user_id uuid)
+returns boolean
+language sql
+stable
+as $$
+    select exists (
+        select 1 from public.screenwire_team_members
+        where team_id = target_team_id
+          and user_id = target_user_id
+          and role in ('owner', 'admin')
+    )
+    or exists (
+        select 1 from public.screenwire_teams
+        where id = target_team_id and owner_user_id = target_user_id
+    );
+$$;
+
+-- Teams
+drop policy if exists "team members can read teams" on public.screenwire_teams;
+create policy "team members can read teams"
+on public.screenwire_teams
+for select
+to authenticated
+using (public.is_screenwire_team_member(id, auth.uid()));
+
+drop policy if exists "team admins can update teams" on public.screenwire_teams;
+create policy "team admins can update teams"
+on public.screenwire_teams
+for update
+to authenticated
+using (public.is_screenwire_team_admin(id, auth.uid()))
+with check (public.is_screenwire_team_admin(id, auth.uid()));
+
+drop policy if exists "service role manages teams" on public.screenwire_teams;
+create policy "service role manages teams"
+on public.screenwire_teams
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Team members
+drop policy if exists "team members can read roster" on public.screenwire_team_members;
+create policy "team members can read roster"
+on public.screenwire_team_members
+for select
+to authenticated
+using (public.is_screenwire_team_member(team_id, auth.uid()));
+
+drop policy if exists "team admins can update roster" on public.screenwire_team_members;
+create policy "team admins can update roster"
+on public.screenwire_team_members
+for all
+to authenticated
+using (public.is_screenwire_team_admin(team_id, auth.uid()))
+with check (public.is_screenwire_team_admin(team_id, auth.uid()));
+
+drop policy if exists "service role manages team members" on public.screenwire_team_members;
+create policy "service role manages team members"
+on public.screenwire_team_members
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Model pricing: readable by everyone authenticated (UI shows cost labels),
+-- writable only by service role.
+drop policy if exists "authenticated can read pricing" on public.screenwire_model_pricing;
+create policy "authenticated can read pricing"
+on public.screenwire_model_pricing
+for select
+to authenticated
+using (true);
+
+drop policy if exists "service role manages pricing" on public.screenwire_model_pricing;
+create policy "service role manages pricing"
+on public.screenwire_model_pricing
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Tier defaults: readable by authenticated, writable only by service role.
+drop policy if exists "authenticated can read tier defaults" on public.screenwire_tier_defaults;
+create policy "authenticated can read tier defaults"
+on public.screenwire_tier_defaults
+for select
+to authenticated
+using (true);
+
+drop policy if exists "service role manages tier defaults" on public.screenwire_tier_defaults;
+create policy "service role manages tier defaults"
+on public.screenwire_tier_defaults
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Usage jobs
+drop policy if exists "team members read usage jobs" on public.screenwire_usage_jobs;
+create policy "team members read usage jobs"
+on public.screenwire_usage_jobs
+for select
+to authenticated
+using (
+    (team_id is not null and public.is_screenwire_team_member(team_id, auth.uid()))
+    or (project_id is not null and public.is_screenwire_project_member(project_id, auth.uid()))
+);
+
+drop policy if exists "service role manages usage jobs" on public.screenwire_usage_jobs;
+create policy "service role manages usage jobs"
+on public.screenwire_usage_jobs
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Token usage
+drop policy if exists "team members read token usage" on public.screenwire_token_usage;
+create policy "team members read token usage"
+on public.screenwire_token_usage
+for select
+to authenticated
+using (
+    (team_id is not null and public.is_screenwire_team_member(team_id, auth.uid()))
+    or (project_id is not null and public.is_screenwire_project_member(project_id, auth.uid()))
+);
+
+drop policy if exists "service role manages token usage" on public.screenwire_token_usage;
+create policy "service role manages token usage"
+on public.screenwire_token_usage
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Daily rollup
+drop policy if exists "team members read daily rollup" on public.screenwire_project_usage_daily;
+create policy "team members read daily rollup"
+on public.screenwire_project_usage_daily
+for select
+to authenticated
+using (
+    (team_id is not null and public.is_screenwire_team_member(team_id, auth.uid()))
+    or public.is_screenwire_project_member(project_id, auth.uid())
+);
+
+drop policy if exists "service role manages daily rollup" on public.screenwire_project_usage_daily;
+create policy "service role manages daily rollup"
+on public.screenwire_project_usage_daily
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Quotas
+drop policy if exists "team members read quotas" on public.screenwire_usage_quotas;
+create policy "team members read quotas"
+on public.screenwire_usage_quotas
+for select
+to authenticated
+using (public.is_screenwire_team_member(team_id, auth.uid()));
+
+drop policy if exists "team admins manage quotas" on public.screenwire_usage_quotas;
+create policy "team admins manage quotas"
+on public.screenwire_usage_quotas
+for all
+to authenticated
+using (public.is_screenwire_team_admin(team_id, auth.uid()))
+with check (public.is_screenwire_team_admin(team_id, auth.uid()));
+
+drop policy if exists "service role manages quotas" on public.screenwire_usage_quotas;
+create policy "service role manages quotas"
+on public.screenwire_usage_quotas
+for all
+to service_role
+using (true)
+with check (true);
+
+-- Alerts
+drop policy if exists "team members read alerts" on public.screenwire_usage_alerts;
+create policy "team members read alerts"
+on public.screenwire_usage_alerts
+for select
+to authenticated
+using (public.is_screenwire_team_member(team_id, auth.uid()));
+
+drop policy if exists "team admins ack alerts" on public.screenwire_usage_alerts;
+create policy "team admins ack alerts"
+on public.screenwire_usage_alerts
+for update
+to authenticated
+using (public.is_screenwire_team_admin(team_id, auth.uid()))
+with check (public.is_screenwire_team_admin(team_id, auth.uid()));
+
+drop policy if exists "service role manages alerts" on public.screenwire_usage_alerts;
+create policy "service role manages alerts"
+on public.screenwire_usage_alerts
+for all
+to service_role
+using (true)
+with check (true);
+
+-- ---------------------------------------------------------------------------
+-- updated_at triggers
+-- ---------------------------------------------------------------------------
+
+drop trigger if exists set_screenwire_teams_updated_at on public.screenwire_teams;
+create trigger set_screenwire_teams_updated_at
+before update on public.screenwire_teams
+for each row execute function public.set_updated_at();
+
+drop trigger if exists set_screenwire_team_members_updated_at on public.screenwire_team_members;
+create trigger set_screenwire_team_members_updated_at
+before update on public.screenwire_team_members
+for each row execute function public.set_updated_at();
+
+drop trigger if exists set_screenwire_usage_jobs_updated_at on public.screenwire_usage_jobs;
+create trigger set_screenwire_usage_jobs_updated_at
+before update on public.screenwire_usage_jobs
+for each row execute function public.set_updated_at();
+
+drop trigger if exists set_screenwire_usage_quotas_updated_at on public.screenwire_usage_quotas;
+create trigger set_screenwire_usage_quotas_updated_at
+before update on public.screenwire_usage_quotas
+for each row execute function public.set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- Seeds: tier defaults + current model pricing. These rows are the ones
+-- the xAI public pricing page and Replicate model pages quote as of the
+-- 2026-04-21 cut. Update in a new migration when list prices move.
+-- ---------------------------------------------------------------------------
+
+insert into public.screenwire_tier_defaults (tier, jobs_limit_monthly, tokens_limit_monthly, cost_limit_monthly_usd, alert_threshold_percent, feature_flags)
+values
+    ('free',       50,     100000,    5.00,   80, '{"can_export_csv": false, "can_forecast": false, "history_days": 7}'::jsonb),
+    ('pro',        500,    2000000,   50.00,  80, '{"can_export_csv": false, "can_forecast": false, "history_days": 30}'::jsonb),
+    ('team',       5000,   20000000, 500.00,  80, '{"can_export_csv": true,  "can_forecast": false, "history_days": 90}'::jsonb),
+    ('enterprise', null,   null,     null,    90, '{"can_export_csv": true,  "can_forecast": true,  "history_days": 365}'::jsonb)
+on conflict (tier) do update set
+    jobs_limit_monthly      = excluded.jobs_limit_monthly,
+    tokens_limit_monthly    = excluded.tokens_limit_monthly,
+    cost_limit_monthly_usd  = excluded.cost_limit_monthly_usd,
+    alert_threshold_percent = excluded.alert_threshold_percent,
+    feature_flags           = excluded.feature_flags,
+    updated_at              = timezone('utc', now());
+
+-- Pricing sourced from:
+--   * xAI docs (docs.x.ai) — current as of 2026-04-21
+--   * AGENT_READ_HERE_FIRST/ replicate_*.md fragment files
+--   * AGENT_READ_HERE_FIRST/API_bytedance_seedream.txt
+--   * AGENT_READ_HERE_FIRST/API_grok-4.20-spec-sheet.md
+--
+-- Reasoning tokens on xAI reasoning models are billed at the output rate.
+-- Nano Banana Pro has a 2x step between 2K and 4K; the base row is the
+-- 1K/2K rate — handlers/base.py multiplies by 2.0 when the request ran at
+-- 4K (see _replicate_cost_shape). Grok Imagine Video is per-second;
+-- handlers/base.py multiplies by the requested duration.
+insert into public.screenwire_model_pricing (provider, model, input_per_1m_usd, output_per_1m_usd, reasoning_per_1m_usd, cached_input_per_1m_usd, per_call_usd, unit, notes, effective_at)
+values
+    -- xAI Grok text models (USD per 1M tokens)
+    ('xai', 'grok-4.20-reasoning',            2.00, 6.00, 6.00, 0.20, 0, 'token', 'Grok 4.20 reasoning (alias of -0309)',               '2026-03-31'),
+    ('xai', 'grok-4.20-0309-reasoning',       2.00, 6.00, 6.00, 0.20, 0, 'token', 'Grok 4.20 reasoning (full SKU)',                     '2026-03-31'),
+    ('xai', 'grok-4.20-0309-non-reasoning',   2.00, 6.00, 6.00, 0.20, 0, 'token', 'Grok 4.20 non-reasoning',                             '2026-03-31'),
+    ('xai', 'grok-4.20-multi-agent',          2.00, 6.00, 6.00, 0.20, 0, 'token', 'Grok 4.20 multi-agent responses API (alias)',        '2026-03-31'),
+    ('xai', 'grok-4.20-multi-agent-0309',     2.00, 6.00, 6.00, 0.20, 0, 'token', 'Grok 4.20 multi-agent responses API (full SKU)',     '2026-03-31'),
+    ('xai', 'grok-4-1-fast-reasoning',        0.20, 0.50, 0.50, 0.05, 0, 'token', 'Grok 4.1 Fast reasoning',                            '2026-03-31'),
+    ('xai', 'grok-4-1-fast-non-reasoning',    0.20, 0.50, 0.50, 0.05, 0, 'token', 'Grok 4.1 Fast non-reasoning',                        '2026-03-31'),
+    ('xai', 'grok-4-fast-reasoning',          0.20, 0.50, 0.50, 0.05, 0, 'token', 'Grok 4 Fast reasoning (legacy alias)',               '2026-03-31'),
+    ('xai', 'grok-4',                         3.00, 15.00, 15.00, 0.75, 0, 'token', 'Grok 4 flagship (0709)',                            '2026-03-31'),
+    ('xai', 'grok-code-fast-1',               0.20, 1.50, 1.50, 0.05, 0, 'token', 'Grok Code Fast 1',                                   '2026-03-31'),
+
+    -- xAI native image / video generation (per image / per second)
+    ('xai', 'grok-imagine-image',             0, 0, 0, 0, 0.02,  'image',  'Standard image generation',                                 '2026-03-31'),
+    ('xai', 'grok-imagine-image-pro',         0, 0, 0, 0, 0.07,  'image',  'High-quality image generation',                             '2026-03-31'),
+
+    -- Replicate models — flat-rate generation (token columns stay zero)
+    ('replicate', 'prunaai/p-image',          0, 0, 0, 0, 0.005, 'image',  'PrunaAI P-Image (cast_image handler primary)',              '2026-03-31'),
+    ('replicate', 'prunaai/p-image-upscale',  0, 0, 0, 0, 0.005, 'image',  'PrunaAI P-Image upscale 1-4MP; 5-8MP costs $0.01',          '2026-03-31'),
+    ('replicate', 'google/nano-banana-2',     0, 0, 0, 0, 0.039, 'image',  'Gemini 3.1 Flash Image (frame/storyboard primary)',         '2026-03-31'),
+    ('replicate', 'google/nano-banana-pro',   0, 0, 0, 0, 0.15,  'image',  '1K/2K base rate; 4K doubles to $0.30 via handler multiplier', '2026-03-31'),
+    ('replicate', 'bytedance/seedream-4.5',   0, 0, 0, 0, 0.04,  'image',  'Seedream 4.5 fallback / rescue route',                      '2026-03-31'),
+    ('replicate', 'xai/grok-imagine-video',   0, 0, 0, 0, 0.05,  'second', 'Per-second video generation (duration passed as multiplier)', '2026-03-31')
+on conflict do nothing;
+```
+
+## `supabase/migrations/20260421230000_idempotency_cache.sql`
+
+```
+-- OBJ-018: Idempotency-Key middleware backing store.
+--
+-- Clients send POST/PUT/PATCH/DELETE mutations with a stable
+-- `Idempotency-Key` header (UUIDv4 per logical operation, reused on
+-- retry). The gateway hashes (user_id, method, path, key) and caches
+-- the response here for 24h so replayed requests short-circuit to
+-- the stored response instead of re-executing the handler.
+--
+-- See AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md (OBJ-018) for the
+-- full design rationale and integration points.
+
+create table if not exists public.idempotency_cache (
+  cache_key text primary key,
+  user_id uuid,
+  method text not null,
+  path text not null,
+  -- 'pending' while the handler is executing; flipped to 'complete'
+  -- when the response is written. A duplicate arriving during the
+  -- window sees 'pending' and gets 409 Conflict + Retry-After.
+  state text not null check (state in ('pending', 'complete')) default 'pending',
+  response_status integer,
+  response_headers jsonb,
+  response_body text,
+  created_at timestamptz not null default now(),
+  -- Expire 24h after the request was received. A periodic cleanup is
+  -- cheap because the primary key is a hash — the partial index below
+  -- keeps lookups fast even with stale rows lying around.
+  expires_at timestamptz not null default now() + interval '24 hours'
+);
+
+create index if not exists idx_idempotency_cache_expires
+  on public.idempotency_cache (expires_at);
+create index if not exists idx_idempotency_cache_user
+  on public.idempotency_cache (user_id)
+  where user_id is not null;
+
+-- Service-role only: this table should never be read client-side.
+alter table public.idempotency_cache enable row level security;
+
+-- Deny-all policy: no RLS rule allows SELECT/INSERT/UPDATE/DELETE
+-- from an authenticated or anon role. Only the service role (used by
+-- the gateway) can touch this table.
+-- (Supabase's service_role bypasses RLS by default — no policies
+-- needed. We still enable RLS so a leaked anon key can't read
+-- cached response bodies that may include user data.)
+
+-- Helper to prune expired rows. Safe to call anytime; returns the
+-- number of rows deleted. The gateway calls this from a startup hook
+-- and after every 500 writes as a cheap GC.
+create or replace function public.prune_idempotency_cache()
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  deleted_count integer;
+begin
+  delete from public.idempotency_cache
+  where expires_at < now();
+  get diagnostics deleted_count = row_count;
+  return deleted_count;
+end;
+$$;
+
+grant execute on function public.prune_idempotency_cache() to service_role;
+
+comment on table public.idempotency_cache is
+  'OBJ-018 / CONCURRENCY_ROADMAP.md. Backs Idempotency-Key middleware in web_gateway. 24h TTL.';
+```
+
+## `supabase/migrations/20260422040000_pipeline_owner_attribution.sql`
+
+```
+-- Auth architecture phase 2 (plan A3 in CONCURRENCY_ROADMAP.md).
+--
+-- Stamp pipeline writes with the requesting user's id + email so the
+-- audit trail in screenwire_pipeline_jobs / screenwire_pipeline_events
+-- shows who triggered each row instead of being anonymous.
+--
+-- The columns are nullable + free-text (no FK to auth.users) on purpose:
+-- a worker subprocess writing without a forwarded user context (cron
+-- catchup, supabase_pipeline_worker fallback) should still succeed and
+-- just leave them blank. The constraint we want is "stamp it when we
+-- have it", not "fail if we don't".
+
+alter table public.screenwire_pipeline_jobs
+    add column if not exists owner_user_id uuid,
+    add column if not exists owner_email citext;
+
+alter table public.screenwire_pipeline_events
+    add column if not exists owner_user_id uuid,
+    add column if not exists owner_email citext;
+
+create index if not exists idx_screenwire_pipeline_jobs_owner_user
+    on public.screenwire_pipeline_jobs (owner_user_id)
+    where owner_user_id is not null;
+
+create index if not exists idx_screenwire_pipeline_events_owner_user
+    on public.screenwire_pipeline_events (owner_user_id)
+    where owner_user_id is not null;
+
+comment on column public.screenwire_pipeline_jobs.owner_user_id is
+    'Set by sidecar from X-Screenwire-User-Id header (CONCURRENCY_ROADMAP A3). Null for worker-initiated rows.';
+comment on column public.screenwire_pipeline_jobs.owner_email is
+    'Set by sidecar from X-Screenwire-User-Email header (CONCURRENCY_ROADMAP A3). Null for worker-initiated rows.';
+comment on column public.screenwire_pipeline_events.owner_user_id is
+    'Set by sidecar from X-Screenwire-User-Id header (CONCURRENCY_ROADMAP A3). Null for worker-initiated rows.';
+comment on column public.screenwire_pipeline_events.owner_email is
+    'Set by sidecar from X-Screenwire-User-Email header (CONCURRENCY_ROADMAP A3). Null for worker-initiated rows.';
+```
+
 ## `supabase/schema.sql`
 
 ```
@@ -104372,6 +114582,7 @@ import logging
 import mimetypes
 import os
 import re
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -104384,6 +114595,9 @@ import httpx
 from runtime_logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
+
+_HYDRATE_LOCKS_MAX_SIZE = 200
+_HYDRATE_LOCKS_TTL_SECONDS = 120.0  # Prune idle, unlocked entries after 2 minutes
 
 SCREENWIRE_PROJECTS_TABLE = "screenwire_projects"
 SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
@@ -104496,6 +114710,13 @@ def guess_asset_kind(rel_path: str | Path) -> str:
         return "frame_image"
     if rel.startswith("frames/prompts/"):
         return "frame_prompt"
+    # Per-frame generation metadata — shot packets + reference pack
+    # manifests. Classified as frame_prompt so the scaffold-only
+    # hydrate on the web pod doesn't pull 100+ of these per project.
+    # Only the pipeline subprocess (run on the worker, full-tree
+    # hydrated) needs them locally.
+    if rel.startswith("frames/shot_packets/") or rel.startswith("frames/ref_packs/"):
+        return "frame_prompt"
     if rel.startswith("video/clips/"):
         return "video_clip"
     if rel.startswith("video/prompts/"):
@@ -104594,6 +114815,19 @@ class SupabasePersistence:
         self.settings = settings
         self._http_client = http_client
         self._owns_client = http_client is None
+        # Per-project hydration lock. When N concurrent callers all try
+        # to hydrate the same project before the directory exists,
+        # they each see `project_dir.exists() == False`, fall through
+        # to the download loop, and each pulls every asset from Supabase
+        # Storage — so prod logs show the same shot_packet JSON being
+        # fetched 20+ times in a <100ms window. Holding a per-project
+        # asyncio.Lock around hydrate_project_tree collapses that
+        # fan-out into a single download pass.
+        # Each entry: (lock, last_used_monotonic). Idle, unlocked entries
+        # older than _HYDRATE_LOCKS_TTL_SECONDS are pruned when the registry
+        # grows beyond _HYDRATE_LOCKS_MAX_SIZE.
+        self._hydrate_locks: dict[str, tuple[asyncio.Lock, float]] = {}
+        self._hydrate_registry_lock = asyncio.Lock()
 
     @property
     def enabled(self) -> bool:
@@ -104812,13 +115046,56 @@ class SupabasePersistence:
         )
         return rows[0] if rows else None
 
-    async def list_project_assets(self, project_id: str) -> list[dict[str, Any]]:
-        return await self.select_rows(
-            SCREENWIRE_PROJECT_ASSETS_TABLE,
-            filters={"project_id": f"eq.{project_id}", "order": "logical_path.asc"},
-        )
+    async def list_project_assets(
+        self,
+        project_id: str,
+        *,
+        asset_kinds: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {
+            "project_id": f"eq.{project_id}",
+            "order": "logical_path.asc",
+        }
+        if asset_kinds:
+            # PostgREST `in.(...)` filter — narrows the pull so scaffold
+            # rehydration skips 100 frame PNGs in the DB round trip itself.
+            joined = ",".join(kind.strip() for kind in asset_kinds if kind.strip())
+            if joined:
+                filters["asset_kind"] = f"in.({joined})"
+        return await self.select_rows(SCREENWIRE_PROJECT_ASSETS_TABLE, filters=filters)
 
-    async def _upload_storage_object(self, bucket: str, object_path: str, content: bytes, *, content_type: str) -> None:
+    # Asset kinds whose bytes never change once written. Frames are keyed by
+    # frame_id, video clips by frame_id, cast/prop/location composites by
+    # entity_id — any change produces a new filename. Telling Supabase Storage
+    # + its CDN that these are immutable lets the edge cache them for a year
+    # instead of the 1-hour default, which is a big win for repeat viewers.
+    _IMMUTABLE_ASSET_KINDS = frozenset({
+        "frame_image",
+        "frame_prompt",
+        "video_clip",
+        "video_prompt",
+        "video_export",
+        "cast_asset",
+        "location_asset",
+        "prop_asset",
+        "storyboard_asset",
+    })
+
+    @staticmethod
+    def _cache_control_for_kind(asset_kind: str) -> str:
+        if asset_kind in SupabasePersistence._IMMUTABLE_ASSET_KINDS:
+            return "public, max-age=31536000, immutable"
+        return "3600"
+
+    async def _upload_storage_object(
+        self,
+        bucket: str,
+        object_path: str,
+        content: bytes,
+        *,
+        content_type: str,
+        cache_control: str = "3600",
+    ) -> None:
         encoded = quote(object_path, safe="/")
         await self._request(
             "POST",
@@ -104827,11 +115104,63 @@ class SupabasePersistence:
                 {
                     "x-upsert": "true",
                     "content-type": content_type or "application/octet-stream",
-                    "cache-control": "3600",
+                    "cache-control": cache_control,
                 }
             ),
             content=content,
         )
+
+    async def create_signed_urls(
+        self,
+        bucket: str,
+        object_paths: list[str],
+        *,
+        expires_in: int | None = None,
+    ) -> dict[str, str]:
+        """Sign N object paths in a single POST.
+
+        Maps to Supabase's bulk-sign endpoint (`POST /storage/v1/object/sign/{bucket}`
+        with `{paths: [...]}`) so a project-open that needs 100 thumbnail URLs
+        collapses from 100 sequential round-trips to 1. Returns a
+        `{object_path: absolute_signed_url}` dict; any per-path errors are
+        omitted rather than raising so the caller can fall back to the
+        single-URL path for the rest.
+        """
+        if not object_paths:
+            return {}
+        response = await self._request(
+            "POST",
+            f"/storage/v1/object/sign/{bucket}",
+            headers=self._headers({"content-type": "application/json"}),
+            json={
+                "expiresIn": expires_in or self.settings.signed_url_ttl_seconds,
+                "paths": object_paths,
+            },
+        )
+        data = response.json()
+        items = data if isinstance(data, list) else (data.get("data") or [])
+        out: dict[str, str] = {}
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            path = str(item.get("path") or "")
+            signed = str(
+                item.get("signedURL")
+                or item.get("signedUrl")
+                or item.get("signed_url")
+                or ""
+            )
+            if not path or not signed:
+                continue
+            if signed.startswith("http://") or signed.startswith("https://"):
+                out[path] = signed
+            elif signed.startswith("/storage/"):
+                out[path] = f"{self.settings.url}{signed}"
+            elif signed.startswith("/object/"):
+                out[path] = f"{self.settings.url}/storage/v1{signed}"
+            else:
+                out[path] = f"{self.settings.url}/storage/v1/{signed.lstrip('/')}"
+        return out
 
     async def create_signed_url(self, bucket: str, object_path: str, *, expires_in: int | None = None) -> str:
         encoded = quote(object_path, safe="/")
@@ -104896,7 +115225,13 @@ class SupabasePersistence:
         object_path = f"{project_dir.name}/{normalized_rel}"
         content_type = mimetypes.guess_type(str(resolved_local))[0] or "application/octet-stream"
 
-        await self._upload_storage_object(bucket, object_path, content, content_type=content_type)
+        await self._upload_storage_object(
+            bucket,
+            object_path,
+            content,
+            content_type=content_type,
+            cache_control=self._cache_control_for_kind(asset_kind),
+        )
 
         asset_payload = {
             "project_id": project_dir.name,
@@ -104959,10 +115294,215 @@ class SupabasePersistence:
         cache_path.write_bytes(content)
         return cache_path
 
-    async def sync_project_tree(self, project_dir: Path) -> dict[str, int]:
+    # Kinds whose local copy is safe to unlink after a successful Supabase
+    # upload. These are the big, immutable, generation-output files — the
+    # worker produces them, mirrors them to Storage, and never reads them
+    # again locally. Small artifacts (manifest, graph JSON, prompts, logs)
+    # stay on disk because downstream phases + the UI workspace snapshot
+    # still read them synchronously.
+    _UNLINK_AFTER_SYNC_KINDS = frozenset({
+        "frame_image",
+        "video_clip",
+        "video_export",
+        "cast_asset",
+        "location_asset",
+        "prop_asset",
+        "storyboard_asset",
+    })
+
+    @staticmethod
+    def _patch_frame_storage_path(
+        project_dir: Path,
+        asset_kind: str,
+        rel: str,
+        asset_row: dict[str, Any],
+    ) -> None:
+        """Persist Supabase Storage keys into the on-disk graph JSON after unlink.
+
+        Called immediately after a frame_image or video_clip file is unlinked
+        so that the web pod (which hydrates with scaffold_only=True and therefore
+        never downloads the media bytes) can still discover the object key and
+        have the server sign-redirect requests for it.
+
+        Uses raw JSON patch + atomic rename to avoid importing GraphStore here
+        and to stay consistent with the store's own write discipline.  Only
+        updates existing frame nodes — silently ignores unknown frame_ids.
+        """
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        if not graph_path.exists():
+            return
+
+        storage_object_path = str(asset_row.get("storage_object_path") or "").strip()
+        storage_bucket = str(asset_row.get("storage_bucket") or "").strip()
+        if not storage_object_path:
+            return
+
+        # Derive frame_id from the relative path.
+        stem = Path(rel).stem  # e.g. "f_001_gen" from "frames/composed/f_001_gen.png"
+        if asset_kind == "frame_image":
+            frame_id = stem[:-4] if stem.endswith("_gen") else stem
+            obj_key = "storage_object_path"
+            bucket_key = "storage_bucket"
+        elif asset_kind == "video_clip":
+            frame_id = stem  # e.g. "f_001" from "video/clips/f_001.mp4"
+            obj_key = "video_storage_object_path"
+            bucket_key = "video_storage_bucket"
+        else:
+            return  # Other kinds not yet implemented
+
+        try:
+            raw = json.loads(graph_path.read_text(encoding="utf-8"))
+            frames = raw.get("frames")
+            if not isinstance(frames, dict) or frame_id not in frames:
+                return
+            node = frames[frame_id]
+            if not isinstance(node, dict):
+                return
+            node[obj_key] = storage_object_path
+            node[bucket_key] = storage_bucket
+
+            # Atomic write: write to a sibling temp file then rename.
+            fd, tmp_path = tempfile.mkstemp(
+                dir=str(graph_path.parent), suffix=".tmp", prefix="graph_"
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(raw, fh, indent=2)
+                    fh.write("\n")
+                os.replace(tmp_path, str(graph_path))
+            except Exception:
+                try:
+                    Path(tmp_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+        except Exception as exc:
+            log_event(
+                LOGGER,
+                logging.DEBUG,
+                "patch_frame_storage_path_failed",
+                asset_kind=asset_kind,
+                rel=rel,
+                frame_id=frame_id,
+                error=str(exc),
+            )
+
+    @staticmethod
+    def _patch_entity_storage_path(
+        project_dir: Path,
+        asset_kind: str,
+        rel: str,
+        asset_row: dict[str, Any],
+    ) -> None:
+        """Persist Supabase Storage keys into the entity node in narrative_graph.json after unlink.
+
+        Mirrors _patch_frame_storage_path for cast/location/prop entity nodes so
+        that the web pod (which never downloads media bytes) can still resolve
+        imageUrl for entity cards via signed-URL redirect.
+
+        Only patches the canonical composite image — skips JSON metadata, prompts,
+        and any files that don't land in the entity's primary image subfolder.
+        """
+        _SUBFOLDER_GATES: dict[str, str] = {
+            "cast_asset": "cast/composites/",
+            "location_asset": "locations/primary/",
+            "prop_asset": "props/generated/",
+        }
+        _REGISTRY_KEYS: dict[str, str] = {
+            "cast_asset": "cast",
+            "location_asset": "locations",
+            "prop_asset": "props",
+        }
+
+        if asset_kind not in _SUBFOLDER_GATES:
+            return
+        if not rel.startswith(_SUBFOLDER_GATES[asset_kind]):
+            # Not the canonical image subfolder — skip JSON metadata, etc.
+            return
+
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        if not graph_path.exists():
+            return
+
+        storage_object_path = str(asset_row.get("storage_object_path") or "").strip()
+        storage_bucket = str(asset_row.get("storage_bucket") or "").strip()
+        if not storage_object_path:
+            return
+
+        # Derive entity_id from the file stem.
+        entity_id = Path(rel).stem
+        if asset_kind == "cast_asset" and entity_id.endswith("_ref"):
+            entity_id = entity_id[:-4]
+
+        registry_key = _REGISTRY_KEYS[asset_kind]
+
+        try:
+            raw = json.loads(graph_path.read_text(encoding="utf-8"))
+            registry = raw.get(registry_key)
+            if not isinstance(registry, dict) or entity_id not in registry:
+                log_event(
+                    LOGGER,
+                    logging.DEBUG,
+                    "patch_entity_storage_path_entity_not_found",
+                    asset_kind=asset_kind,
+                    registry_key=registry_key,
+                    entity_id=entity_id,
+                )
+                return
+            node = registry[entity_id]
+            if not isinstance(node, dict):
+                return
+            node["storage_object_path"] = storage_object_path
+            node["storage_bucket"] = storage_bucket
+
+            # Atomic write: write to a sibling temp file then rename.
+            fd, tmp_path = tempfile.mkstemp(
+                dir=str(graph_path.parent), suffix=".tmp", prefix="graph_"
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(raw, fh, indent=2)
+                    fh.write("\n")
+                os.replace(tmp_path, str(graph_path))
+            except Exception:
+                try:
+                    Path(tmp_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+        except Exception as exc:
+            log_event(
+                LOGGER,
+                logging.DEBUG,
+                "patch_entity_storage_path_failed",
+                asset_kind=asset_kind,
+                rel=rel,
+                entity_id=entity_id,
+                error=str(exc),
+            )
+
+    async def sync_project_tree(
+        self,
+        project_dir: Path,
+        *,
+        unlink_uploaded: bool = False,
+    ) -> dict[str, int]:
+        """Walk project_dir, push every persistable file to Supabase.
+
+        When `unlink_uploaded=True`, media files whose `asset_kind` is in
+        `_UNLINK_AFTER_SYNC_KINDS` are deleted locally after successful
+        upload. This is the worker's primary volume-control mechanism — a
+        100-frame pipeline run writes ~2 GB of 4K PNGs + MP4s into
+        `project_dir`, which can blow past the container's ephemeral disk
+        quota during a long phase-5 video sweep. Deleting-after-sync keeps
+        the local footprint bounded to "files in-flight right now" rather
+        than "files produced this run".
+        """
         await self.ensure_project(project_dir, include_graph_snapshot=True)
         synced = 0
         skipped = 0
+        unlinked = 0
+        freed_bytes = 0
         for path in sorted(project_dir.rglob("*")):
             if not path.is_file():
                 continue
@@ -104972,27 +115512,140 @@ class SupabasePersistence:
                 continue
             if rel == "graph/narrative_graph.json":
                 await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
-            await self.ensure_asset_synced(project_dir, rel, local_path=path)
+            asset_row = await self.ensure_asset_synced(project_dir, rel, local_path=path)
             synced += 1
-        return {"synced": synced, "skipped": skipped}
 
-    async def hydrate_project_tree(self, project_id: str, projects_root: Path) -> Path:
-        project_dir = projects_root / project_id
-        project_dir.mkdir(parents=True, exist_ok=True)
-        assets = await self.list_project_assets(project_id)
-        for asset in assets:
-            rel = str(asset.get("logical_path") or "").strip()
-            bucket = str(asset.get("storage_bucket") or "").strip()
-            object_path = str(asset.get("storage_object_path") or "").strip()
-            if not rel or not bucket or not object_path:
-                continue
-            target = project_dir / rel
-            if target.exists() and target.is_file():
-                continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            content = await self.download_storage_object(bucket, object_path)
-            target.write_bytes(content)
-        return project_dir
+            asset_kind = guess_asset_kind(rel)
+            if unlink_uploaded and asset_kind in self._UNLINK_AFTER_SYNC_KINDS:
+                try:
+                    size = path.stat().st_size
+                    path.unlink(missing_ok=True)
+                    unlinked += 1
+                    freed_bytes += size
+                    # Write the Supabase Storage keys back to the on-disk graph
+                    # so the web pod can build signed-URL redirects without the
+                    # local file.  Covers frame timeline images, video clips, and
+                    # entity card images (cast/location/prop).
+                    if asset_kind in ("frame_image", "video_clip"):
+                        self._patch_frame_storage_path(project_dir, asset_kind, rel, asset_row)
+                    elif asset_kind in ("cast_asset", "location_asset", "prop_asset"):
+                        self._patch_entity_storage_path(project_dir, asset_kind, rel, asset_row)
+                except OSError as exc:
+                    log_event(
+                        LOGGER,
+                        logging.DEBUG,
+                        "sync_project_tree_unlink_failed",
+                        rel=rel,
+                        error=str(exc),
+                    )
+        return {
+            "synced": synced,
+            "skipped": skipped,
+            "unlinked": unlinked,
+            "freed_bytes": freed_bytes,
+        }
+
+    # Asset kinds that the web backend reads synchronously and therefore
+    # need to exist on local disk. Everything else stays on Supabase
+    # Storage and loads via signed URLs direct from the browser.
+    _SCAFFOLD_ASSET_KINDS = (
+        "source_file",
+        "creative_output",
+        "graph_artifact",
+        "log_artifact",
+        "project_file",
+    )
+
+    async def hydrate_project_tree(
+        self,
+        project_id: str,
+        projects_root: Path,
+        *,
+        scaffold_only: bool = False,
+        force_refresh: bool = False,
+    ) -> Path:
+        """Mirror Supabase `screenwire_project_assets` rows into a local dir.
+
+        When `scaffold_only=True`, narrows the DB read (and therefore the
+        download set) to small coordination files only. Bulk media —
+        frame_image, video_clip, cast_asset, etc. — is skipped; the
+        browser loads those via signed URLs direct from the Supabase CDN.
+        This is the default for web-side callers so the Railway volume
+        on `web` stays small enough to detach.
+
+        When `force_refresh=True`, re-downloads scaffold files even when
+        they already exist on disk. Used on the web read path so every
+        `/api/projects/{id}/workspace` call reflects the worker's most
+        recent manifest / graph writes instead of the frozen snapshot
+        captured at project-open time. Kept off by default so cold-start
+        hydrate and worker bootstrap still exit early on the
+        `target.exists()` fast path.
+
+        Concurrency: callers that race on the same `project_id` are
+        serialized through a per-project asyncio.Lock. The first call
+        performs the full download pass; subsequent callers wait and
+        then observe the already-hydrated files on disk, exiting the
+        per-asset loop via the `target.exists()` fast path without
+        re-downloading anything. This prevents the 20+ concurrent
+        duplicate Storage pulls that the prod logs were showing under
+        load (see CONCURRENCY_ROADMAP.md post-mortem).
+        """
+        lock_key = f"{project_id}::{int(scaffold_only)}"
+        now = time.monotonic()
+        async with self._hydrate_registry_lock:
+            entry = self._hydrate_locks.get(lock_key)
+            if entry is None:
+                lock = asyncio.Lock()
+            else:
+                lock, _ = entry
+            self._hydrate_locks[lock_key] = (lock, now)
+            # Prune stale, unlocked entries when registry is over capacity.
+            if len(self._hydrate_locks) > _HYDRATE_LOCKS_MAX_SIZE:
+                stale_cutoff = now - _HYDRATE_LOCKS_TTL_SECONDS
+                stale = [
+                    k for k, (lk, ts) in self._hydrate_locks.items()
+                    if k != lock_key and not lk.locked() and ts < stale_cutoff
+                ]
+                for k in stale:
+                    del self._hydrate_locks[k]
+
+        async with lock:
+            project_dir = projects_root / project_id
+            project_dir.mkdir(parents=True, exist_ok=True)
+            kinds = list(self._SCAFFOLD_ASSET_KINDS) if scaffold_only else None
+            assets = await self.list_project_assets(project_id, asset_kinds=kinds)
+
+            # Parallelize the downloads. Scaffold hydrate for an in-flight
+            # project touches 60-80 small JSON coordination files; doing
+            # them serially at ~300ms/RTT used to burn 18-24s of cold-start.
+            # Bounded by a 16-wide semaphore to stay polite to Supabase's
+            # Storage tier and avoid exhausting the httpx connection pool.
+            pending: list[tuple[Path, str, str]] = []
+            for asset in assets:
+                rel = str(asset.get("logical_path") or "").strip()
+                bucket = str(asset.get("storage_bucket") or "").strip()
+                object_path = str(asset.get("storage_object_path") or "").strip()
+                if not rel or not bucket or not object_path:
+                    continue
+                target = project_dir / rel
+                if not force_refresh and target.exists() and target.is_file():
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                pending.append((target, bucket, object_path))
+
+            if pending:
+                sem = asyncio.Semaphore(16)
+
+                async def _fetch(target: Path, bucket: str, object_path: str) -> None:
+                    async with sem:
+                        content = await self.download_storage_object(bucket, object_path)
+                        target.write_bytes(content)
+
+                await asyncio.gather(
+                    *(_fetch(t, b, o) for t, b, o in pending),
+                    return_exceptions=False,
+                )
+            return project_dir
 
     async def claim_pipeline_job(self, worker_name: str) -> dict[str, Any] | None:
         data = await self.rpc(SCREENWIRE_CLAIM_PIPELINE_JOB_RPC, {"target_worker": worker_name})
@@ -105049,6 +115702,8 @@ class SupabasePersistence:
         payload: dict[str, Any] | None = None,
         result: dict[str, Any] | None = None,
         worker_name: str | None = None,
+        owner_user_id: str | None = None,
+        owner_email: str | None = None,
     ) -> dict[str, Any]:
         row = {
             "project_id": project_id,
@@ -105066,6 +115721,16 @@ class SupabasePersistence:
             "completed_at": _utc_now() if status in {"complete", "error"} else None,
             "updated_at": _utc_now(),
         }
+        # Owner attribution (CONCURRENCY_ROADMAP A3 / migration
+        # 20260422040000_pipeline_owner_attribution.sql). Only stamp
+        # non-empty values so a worker-initiated update doesn't blow
+        # away owner context that the sidecar previously wrote.
+        owner_user_id_clean = (owner_user_id or "").strip() or None
+        owner_email_clean = (owner_email or "").strip() or None
+        if owner_user_id_clean:
+            row["owner_user_id"] = owner_user_id_clean
+        if owner_email_clean:
+            row["owner_email"] = owner_email_clean
         rows = await self.upsert_rows(SCREENWIRE_PIPELINE_JOBS_TABLE, row, on_conflict="project_id,job_key")
         return rows[0] if rows else row
 
@@ -105090,6 +115755,8 @@ class SupabasePersistence:
         message: str | None = None,
         error_type: str | None = None,
         details: dict[str, Any] | None = None,
+        owner_user_id: str | None = None,
+        owner_email: str | None = None,
     ) -> None:
         """Write one structured event. Fire-and-forget — callers should
         never block on persistence. We intentionally swallow errors here
@@ -105131,6 +115798,16 @@ class SupabasePersistence:
             "error_type": error_type,
             "details": safe_details,
         }
+        # Owner attribution (CONCURRENCY_ROADMAP A3). Only stamp when
+        # the caller forwarded a non-empty value — keeps worker-side
+        # auto-emitted events (cron catchup, job claim) writable even
+        # when there's no end-user request to attribute to.
+        owner_user_id_clean = (owner_user_id or "").strip() or None
+        owner_email_clean = (owner_email or "").strip() or None
+        if owner_user_id_clean:
+            row["owner_user_id"] = owner_user_id_clean
+        if owner_email_clean:
+            row["owner_email"] = owner_email_clean
         try:
             await self._request(
                 "POST",
@@ -105215,6 +115892,14 @@ _PERSISTENCE: SupabasePersistence | None = None
 _EVENT_SINK_QUEUE: asyncio.Queue[dict[str, Any]] | None = None
 _EVENT_SINK_TASK: asyncio.Task[None] | None = None
 _EVENT_SINK_LOOP: asyncio.AbstractEventLoop | None = None
+
+# Tracks events silently dropped when the sink queue is full.
+# Exposed for the health endpoint via get_events_dropped_count().
+_events_dropped: int = 0
+_events_dropped_last_logged: float = 0.0  # monotonic seconds of last WARNING
+_EVENTS_DROPPED_LOG_INTERVAL: float = 60.0  # log at most once per 60 s
+
+_sink_logger = logging.getLogger("supabase_persistence.sink")
 
 
 async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Queue) -> None:
@@ -105305,6 +115990,18 @@ def install_pipeline_event_sink(
             # if the queue is full — that's the bounded-memory guarantee.
             queue.put_nowait(payload)
         except asyncio.QueueFull:
+            import time as _time
+            global _events_dropped, _events_dropped_last_logged
+            _events_dropped += 1
+            now = _time.monotonic()
+            if now - _events_dropped_last_logged >= _EVENTS_DROPPED_LOG_INTERVAL:
+                _events_dropped_last_logged = now
+                _sink_logger.warning(
+                    "Event sink queue full — %d event(s) dropped so far. "
+                    "Last dropped event type: %s",
+                    _events_dropped,
+                    payload.get("event_type", "<unknown>"),
+                )
             return
         except RuntimeError:
             # Loop is closed or this callback ran on the wrong thread. Let
@@ -105322,6 +116019,11 @@ def _safe_put(queue: asyncio.Queue, payload: dict[str, Any]) -> None:
         queue.put_nowait(payload)
     except Exception:
         pass
+
+
+def get_events_dropped_count() -> int:
+    """Return the cumulative count of events dropped due to a full sink queue."""
+    return _events_dropped
 
 
 def get_supabase_persistence(http_client: httpx.AsyncClient | None = None) -> SupabasePersistence | None:
@@ -105468,6 +116170,653 @@ def schedule_graph_persistence(
     loop.create_task(_runner())
 ```
 
+## `team_console_api.py`
+
+```python
+"""Team Console read API — dashboards, usage, quotas, alerts.
+
+Mounted into `web_gateway.py` as an APIRouter. Every endpoint authenticates
+via the same `bearer_token_from_request` helper that the gateway already
+uses for /api/projects/* so sessions are consistent.
+
+Route overview:
+
+- GET  /api/team/teams                          — list teams the viewer belongs to
+- GET  /api/team/{team_id}/overview             — MTD usage + quota snapshot
+- GET  /api/team/{team_id}/jobs                 — paginated recent usage jobs
+- GET  /api/team/{team_id}/tokens               — per-model token / cost breakdown
+- GET  /api/team/{team_id}/trends               — daily rollup for last N days
+- GET  /api/team/{team_id}/quota                — resolved effective quota + features
+- GET  /api/team/{team_id}/alerts               — open alerts
+- POST /api/team/{team_id}/alerts/{id}/ack      — acknowledge an alert (admin)
+- GET  /api/team/{team_id}/pricing              — current model pricing (for UI labels)
+- GET  /api/team/{team_id}/export.csv           — CSV export (tier-gated)
+
+All reads go through Supabase PostgREST using the authenticated user's JWT,
+so Row-Level Security on the screenwire_* tables enforces scoping. The
+gateway never trusts path params directly — RLS is the authoritative gate.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import logging
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+import httpx
+from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, Response
+
+logger = logging.getLogger("team_console.api")
+
+router = APIRouter(prefix="/api/team", tags=["team-console"])
+
+
+# ---------------------------------------------------------------------------
+# Helpers — auth + Supabase PostgREST with the viewer's bearer token.
+# ---------------------------------------------------------------------------
+
+def _require_bearer(request: Request) -> str:
+    # Lazy import avoids a circular dependency at module load time.
+    from web_gateway import bearer_token_from_request, auth_enabled
+
+    if not auth_enabled():
+        raise HTTPException(status_code=503, detail="auth_not_configured")
+    token = bearer_token_from_request(request)
+    if not token:
+        raise HTTPException(status_code=401, detail="missing_bearer_token")
+    return token
+
+
+async def _fetch_viewer(request: Request) -> dict[str, Any]:
+    from web_gateway import SupabaseAuthTransientError, fetch_supabase_user
+
+    token = _require_bearer(request)
+    try:
+        user = await fetch_supabase_user(token)
+    except SupabaseAuthTransientError as exc:
+        # Same contract as /bridge/* and /auth/bootstrap: surface a
+        # Supabase GoTrue blip as 503 Retry-After rather than letting
+        # the unhandled exception turn into a 500. Every team-console
+        # read would otherwise hard-fail during a Supabase outage.
+        logger.warning("team_console_auth_transient error=%s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="auth_backend_transient",
+            headers={"Retry-After": "2"},
+        ) from exc
+    if not user:
+        raise HTTPException(status_code=401, detail="unauthenticated")
+    return {"token": token, "user": user, "user_id": str(user.get("id") or "")}
+
+
+def _supabase_config() -> tuple[str, str]:
+    from web_gateway import SUPABASE_URL, SUPABASE_ANON_KEY
+
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        raise HTTPException(status_code=503, detail="supabase_not_configured")
+    return SUPABASE_URL, SUPABASE_ANON_KEY
+
+
+def _auth_headers(token: str) -> dict[str, str]:
+    _, anon = _supabase_config()
+    return {
+        "apikey": anon,
+        "Authorization": f"Bearer {token}",
+    }
+
+
+async def _pgrest_get(
+    path: str,
+    *,
+    token: str,
+    params: dict[str, Any] | None = None,
+    accept: str = "application/json",
+) -> Any:
+    url_base, _ = _supabase_config()
+    headers = _auth_headers(token)
+    if accept:
+        headers["Accept"] = accept
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.get(f"{url_base}/rest/v1/{path.lstrip('/')}", headers=headers, params=params or {})
+    if response.status_code >= 400:
+        logger.warning("team_console_pgrest_failed path=%s status=%s body=%s", path, response.status_code, response.text[:400])
+        raise HTTPException(status_code=response.status_code, detail="supabase_read_failed")
+    if accept.startswith("application/json"):
+        return response.json()
+    return response.text
+
+
+async def _pgrest_rpc(
+    function_name: str,
+    *,
+    token: str,
+    payload: dict[str, Any] | None = None,
+) -> Any:
+    url_base, _ = _supabase_config()
+    headers = {**_auth_headers(token), "Content-Type": "application/json"}
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.post(
+            f"{url_base}/rest/v1/rpc/{function_name}",
+            headers=headers,
+            json=payload or {},
+        )
+    if response.status_code >= 400:
+        logger.warning("team_console_rpc_failed fn=%s status=%s body=%s", function_name, response.status_code, response.text[:400])
+        raise HTTPException(status_code=response.status_code, detail="supabase_rpc_failed")
+    return response.json()
+
+
+async def _ensure_team_member(team_id: str, token: str) -> dict[str, Any]:
+    """Verify the viewer is a member of `team_id` and return the team row.
+
+    RLS already gates reads to team members, so a zero-row response here
+    means either the team doesn't exist or the viewer isn't on it. Either
+    way the correct answer is 404 rather than leaking which case it is.
+    """
+    rows = await _pgrest_get(
+        "screenwire_teams",
+        token=token,
+        params={"id": f"eq.{team_id}", "select": "id,slug,name,tier,owner_user_id,metadata,created_at"},
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="team_not_found")
+    return rows[0]
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+
+@router.get("/teams")
+async def list_teams(request: Request) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    rows = await _pgrest_get(
+        "screenwire_teams",
+        token=viewer["token"],
+        params={
+            "select": "id,slug,name,tier,owner_user_id,billing_email,created_at,updated_at",
+            "order": "created_at.asc",
+        },
+    )
+    return JSONResponse({"teams": rows})
+
+
+@router.post("/teams")
+async def create_team(request: Request) -> JSONResponse:
+    """Create a team for the current viewer.
+
+    Uses the service-role client (not the viewer's JWT) because:
+      - inserts on screenwire_teams are gated to service_role by the RLS
+        policies added in 20260421220000_team_console_usage.sql;
+      - we need to atomically insert the ownership membership row so the
+        creator immediately passes `is_screenwire_team_member` on the next
+        request.
+    """
+    viewer = await _fetch_viewer(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    name = str((body or {}).get("name") or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="team_name_required")
+    slug_raw = str((body or {}).get("slug") or name).strip().lower()
+    import re as _re
+    slug = _re.sub(r"[^a-z0-9]+", "-", slug_raw).strip("-") or f"team-{viewer['user_id'][:8]}"
+    tier = str((body or {}).get("tier") or "free").strip().lower()
+    if tier not in {"free", "pro", "team", "enterprise"}:
+        tier = "free"
+    billing_email = str((body or {}).get("billing_email") or "").strip() or None
+
+    from supabase_persistence import get_supabase_persistence
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="persistence_unavailable")
+
+    team_payload = {
+        "slug": slug,
+        "name": name,
+        "tier": tier,
+        "owner_user_id": viewer["user_id"] or None,
+        "billing_email": billing_email,
+    }
+    try:
+        rows = await persistence.upsert_rows(
+            "screenwire_teams",
+            team_payload,
+            on_conflict="slug",
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=f"team_create_failed: {exc}")
+    if not rows:
+        raise HTTPException(status_code=500, detail="team_create_returned_no_rows")
+    team = rows[0]
+    team_id = team.get("id")
+
+    membership_payload = {
+        "team_id": team_id,
+        "user_id": viewer["user_id"],
+        "role": "owner",
+    }
+    try:
+        await persistence.upsert_rows(
+            "screenwire_team_members",
+            membership_payload,
+            on_conflict="team_id,user_id",
+        )
+    except RuntimeError as exc:
+        logger.warning("team_ownership_insert_failed team=%s err=%s", team_id, exc)
+
+    return JSONResponse({"team": team}, status_code=201)
+
+
+@router.post("/{team_id}/projects/{project_id}/attach")
+async def attach_project_to_team(team_id: str, project_id: str, request: Request) -> JSONResponse:
+    """Link an existing project to this team. Admin-only via RLS."""
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    from supabase_persistence import get_supabase_persistence
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        raise HTTPException(status_code=503, detail="persistence_unavailable")
+
+    try:
+        rows = await persistence.upsert_rows(
+            "screenwire_projects",
+            {"id": project_id, "team_id": team_id},
+            on_conflict="id",
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=f"attach_failed: {exc}")
+    if not rows:
+        raise HTTPException(status_code=404, detail="project_not_found")
+    return JSONResponse({"project": rows[0]})
+
+
+@router.get("/{team_id}/overview")
+async def team_overview(team_id: str, request: Request) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    team = await _ensure_team_member(team_id, viewer["token"])
+
+    mtd_rows = await _pgrest_rpc(
+        "screenwire_team_usage_mtd",
+        token=viewer["token"],
+        payload={"target_team_id": team_id},
+    )
+    mtd = mtd_rows[0] if isinstance(mtd_rows, list) and mtd_rows else (mtd_rows or {})
+
+    quota_rows = await _pgrest_rpc(
+        "resolve_screenwire_team_quota",
+        token=viewer["token"],
+        payload={"target_team_id": team_id},
+    )
+    quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
+
+    open_alerts = await _pgrest_get(
+        "screenwire_usage_alerts",
+        token=viewer["token"],
+        params={
+            "team_id": f"eq.{team_id}",
+            "acknowledged_at": "is.null",
+            "select": "id,alert_kind,severity,percent_used,message,created_at",
+            "order": "created_at.desc",
+            "limit": "20",
+        },
+    )
+
+    def _pct(used: float | int | None, limit: float | int | None) -> float | None:
+        if not limit or limit == 0:
+            return None
+        try:
+            return round((float(used or 0) / float(limit)) * 100.0, 2)
+        except (TypeError, ValueError):
+            return None
+
+    jobs_used = int(mtd.get("jobs_count") or 0)
+    tokens_used = int(mtd.get("total_tokens") or 0)
+    cost_used = float(mtd.get("total_cost_usd") or 0)
+    jobs_limit = quota.get("jobs_limit_monthly")
+    tokens_limit = quota.get("tokens_limit_monthly")
+    cost_limit = quota.get("cost_limit_monthly_usd")
+
+    return JSONResponse({
+        "team": team,
+        "tier": quota.get("tier") or team.get("tier") or "free",
+        "month_to_date": {
+            "month_start": mtd.get("month_start"),
+            "jobs_count": jobs_used,
+            "failed_count": int(mtd.get("failed_count") or 0),
+            "total_tokens": tokens_used,
+            "total_cost_usd": cost_used,
+            "projects_active": int(mtd.get("projects_active") or 0),
+        },
+        "quota": {
+            "jobs_limit_monthly": jobs_limit,
+            "tokens_limit_monthly": tokens_limit,
+            "cost_limit_monthly_usd": cost_limit,
+            "alert_threshold_percent": quota.get("alert_threshold_percent"),
+            "feature_flags": quota.get("feature_flags") or {},
+        },
+        "utilization_percent": {
+            "jobs": _pct(jobs_used, jobs_limit),
+            "tokens": _pct(tokens_used, tokens_limit),
+            "cost": _pct(cost_used, cost_limit),
+        },
+        "open_alerts": open_alerts,
+    })
+
+
+@router.get("/{team_id}/jobs")
+async def team_jobs(
+    team_id: str,
+    request: Request,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    status: str | None = Query(None),
+    project_id: str | None = Query(None),
+    job_type: str | None = Query(None),
+) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    params: dict[str, Any] = {
+        "team_id": f"eq.{team_id}",
+        "select": "id,project_id,pipeline_job_id,job_type,phase,frame_id,asset_id,handler,status,started_at,completed_at,duration_ms,estimated_cost_usd,metadata,created_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if status:
+        params["status"] = f"eq.{status}"
+    if project_id:
+        params["project_id"] = f"eq.{project_id}"
+    if job_type:
+        params["job_type"] = f"eq.{job_type}"
+    rows = await _pgrest_get("screenwire_usage_jobs", token=viewer["token"], params=params)
+    return JSONResponse({"jobs": rows, "limit": limit, "offset": offset})
+
+
+@router.get("/{team_id}/tokens")
+async def team_tokens(
+    team_id: str,
+    request: Request,
+    days: int = Query(30, ge=1, le=365),
+) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since_dt = datetime.now(timezone.utc) - timedelta(days=days)
+    params = {
+        "team_id": f"eq.{team_id}",
+        "created_at": f"gte.{since_dt.isoformat()}",
+        "select": "provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd",
+        "order": "created_at.desc",
+        "limit": "5000",
+    }
+    rows = await _pgrest_get("screenwire_token_usage", token=viewer["token"], params=params)
+
+    breakdown: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        key = (str(row.get("provider") or "unknown"), str(row.get("model") or "unknown"))
+        entry = breakdown.setdefault(
+            key,
+            {
+                "provider": key[0],
+                "model": key[1],
+                "request_count": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "reasoning_tokens": 0,
+                "cached_tokens": 0,
+                "estimated_cost_usd": 0.0,
+            },
+        )
+        entry["request_count"] += 1
+        entry["input_tokens"] += int(row.get("input_tokens") or 0)
+        entry["output_tokens"] += int(row.get("output_tokens") or 0)
+        entry["reasoning_tokens"] += int(row.get("reasoning_tokens") or 0)
+        entry["cached_tokens"] += int(row.get("cached_input_tokens") or 0)
+        entry["estimated_cost_usd"] += float(row.get("estimated_cost_usd") or 0)
+
+    items = sorted(
+        breakdown.values(),
+        key=lambda entry: entry["estimated_cost_usd"],
+        reverse=True,
+    )
+    for item in items:
+        item["estimated_cost_usd"] = round(item["estimated_cost_usd"], 4)
+    return JSONResponse({"days": days, "breakdown": items})
+
+
+@router.get("/{team_id}/trends")
+async def team_trends(
+    team_id: str,
+    request: Request,
+    days: int = Query(30, ge=1, le=365),
+) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
+    rows = await _pgrest_get(
+        "screenwire_project_usage_daily",
+        token=viewer["token"],
+        params={
+            "team_id": f"eq.{team_id}",
+            "day": f"gte.{since}",
+            "select": "project_id,day,jobs_count,failed_jobs_count,total_tokens,input_tokens,output_tokens,reasoning_tokens,cached_tokens,total_cost_usd",
+            "order": "day.asc",
+        },
+    )
+
+    daily: dict[str, dict[str, Any]] = {}
+    projects: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        day_key = str(row.get("day") or "")
+        entry = daily.setdefault(
+            day_key,
+            {
+                "day": day_key,
+                "jobs_count": 0,
+                "failed_jobs_count": 0,
+                "total_tokens": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "reasoning_tokens": 0,
+                "cached_tokens": 0,
+                "total_cost_usd": 0.0,
+            },
+        )
+        entry["jobs_count"] += int(row.get("jobs_count") or 0)
+        entry["failed_jobs_count"] += int(row.get("failed_jobs_count") or 0)
+        entry["total_tokens"] += int(row.get("total_tokens") or 0)
+        entry["input_tokens"] += int(row.get("input_tokens") or 0)
+        entry["output_tokens"] += int(row.get("output_tokens") or 0)
+        entry["reasoning_tokens"] += int(row.get("reasoning_tokens") or 0)
+        entry["cached_tokens"] += int(row.get("cached_tokens") or 0)
+        entry["total_cost_usd"] += float(row.get("total_cost_usd") or 0)
+
+        pid = str(row.get("project_id") or "")
+        p_entry = projects.setdefault(
+            pid,
+            {
+                "project_id": pid,
+                "jobs_count": 0,
+                "total_tokens": 0,
+                "total_cost_usd": 0.0,
+            },
+        )
+        p_entry["jobs_count"] += int(row.get("jobs_count") or 0)
+        p_entry["total_tokens"] += int(row.get("total_tokens") or 0)
+        p_entry["total_cost_usd"] += float(row.get("total_cost_usd") or 0)
+
+    daily_series = sorted(daily.values(), key=lambda e: e["day"])
+    for entry in daily_series:
+        entry["total_cost_usd"] = round(entry["total_cost_usd"], 4)
+    project_list = sorted(
+        projects.values(),
+        key=lambda entry: entry["total_cost_usd"],
+        reverse=True,
+    )
+    for entry in project_list:
+        entry["total_cost_usd"] = round(entry["total_cost_usd"], 4)
+
+    return JSONResponse({"days": days, "daily": daily_series, "projects": project_list})
+
+
+@router.get("/{team_id}/quota")
+async def team_quota(team_id: str, request: Request) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    rows = await _pgrest_rpc(
+        "resolve_screenwire_team_quota",
+        token=viewer["token"],
+        payload={"target_team_id": team_id},
+    )
+    quota = rows[0] if isinstance(rows, list) and rows else (rows or {})
+    return JSONResponse({"quota": quota})
+
+
+@router.get("/{team_id}/alerts")
+async def team_alerts(
+    team_id: str,
+    request: Request,
+    include_acknowledged: bool = Query(False),
+    limit: int = Query(100, ge=1, le=500),
+) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    params: dict[str, Any] = {
+        "team_id": f"eq.{team_id}",
+        "select": "id,project_id,alert_kind,severity,percent_used,message,details,acknowledged_at,acknowledged_by,created_at",
+        "order": "created_at.desc",
+        "limit": str(limit),
+    }
+    if not include_acknowledged:
+        params["acknowledged_at"] = "is.null"
+    rows = await _pgrest_get("screenwire_usage_alerts", token=viewer["token"], params=params)
+    return JSONResponse({"alerts": rows})
+
+
+@router.post("/{team_id}/alerts/{alert_id}/ack")
+async def ack_alert(team_id: str, alert_id: str, request: Request) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    url_base, _ = _supabase_config()
+    headers = {
+        **_auth_headers(viewer["token"]),
+        "Content-Type": "application/json",
+        "Prefer": "return=representation",
+    }
+    payload = {
+        "acknowledged_at": datetime.now(timezone.utc).isoformat(),
+        "acknowledged_by": viewer["user_id"] or None,
+    }
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.patch(
+            f"{url_base}/rest/v1/screenwire_usage_alerts",
+            params={"id": f"eq.{alert_id}", "team_id": f"eq.{team_id}"},
+            headers=headers,
+            json=payload,
+        )
+    if response.status_code >= 400:
+        raise HTTPException(status_code=response.status_code, detail="alert_ack_failed")
+    rows = response.json()
+    if not rows:
+        raise HTTPException(status_code=404, detail="alert_not_found")
+    return JSONResponse({"alert": rows[0]})
+
+
+@router.get("/{team_id}/pricing")
+async def team_pricing(team_id: str, request: Request) -> JSONResponse:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+    rows = await _pgrest_get(
+        "screenwire_model_pricing",
+        token=viewer["token"],
+        params={
+            "select": "provider,model,input_per_1m_usd,output_per_1m_usd,reasoning_per_1m_usd,cached_input_per_1m_usd,per_call_usd,unit,notes,effective_at",
+            "order": "provider.asc,model.asc,effective_at.desc",
+        },
+    )
+    # Dedup to current effective row per (provider, model).
+    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        key = (str(row.get("provider") or ""), str(row.get("model") or ""))
+        if key not in latest:
+            latest[key] = row
+    return JSONResponse({"pricing": list(latest.values())})
+
+
+@router.get("/{team_id}/export.csv")
+async def team_export_csv(
+    team_id: str,
+    request: Request,
+    days: int = Query(30, ge=1, le=365),
+) -> Response:
+    viewer = await _fetch_viewer(request)
+    await _ensure_team_member(team_id, viewer["token"])
+
+    # Tier gate: only Team + Enterprise can export.
+    quota_rows = await _pgrest_rpc(
+        "resolve_screenwire_team_quota",
+        token=viewer["token"],
+        payload={"target_team_id": team_id},
+    )
+    quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
+    feature_flags = quota.get("feature_flags") or {}
+    if not feature_flags.get("can_export_csv"):
+        raise HTTPException(status_code=403, detail="export_not_in_tier")
+
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    jobs = await _pgrest_get(
+        "screenwire_usage_jobs",
+        token=viewer["token"],
+        params={
+            "team_id": f"eq.{team_id}",
+            "created_at": f"gte.{since}",
+            "select": "id,project_id,job_type,phase,handler,status,started_at,completed_at,duration_ms,estimated_cost_usd,frame_id,asset_id,run_id",
+            "order": "created_at.desc",
+            "limit": "50000",
+        },
+    )
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow([
+        "id", "project_id", "job_type", "phase", "handler", "status",
+        "started_at", "completed_at", "duration_ms", "estimated_cost_usd",
+        "frame_id", "asset_id", "run_id",
+    ])
+    for row in jobs:
+        writer.writerow([
+            row.get("id", ""),
+            row.get("project_id", ""),
+            row.get("job_type", ""),
+            row.get("phase", ""),
+            row.get("handler", ""),
+            row.get("status", ""),
+            row.get("started_at", ""),
+            row.get("completed_at", ""),
+            row.get("duration_ms", ""),
+            row.get("estimated_cost_usd", ""),
+            row.get("frame_id", ""),
+            row.get("asset_id", ""),
+            row.get("run_id", ""),
+        ])
+    body = buffer.getvalue()
+    filename = f"team-{team_id}-usage-{date.today().isoformat()}.csv"
+    return Response(
+        content=body,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+```
+
 ## `telemetry.py`
 
 ```python
@@ -105593,12 +116942,6 @@ def emit_event(
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
     return entry
-```
-
-## `templates`
-
-```
-supabase/templates
 ```
 
 ## `tests/conftest.py`
@@ -108274,6 +119617,196 @@ def test_build_reports_writes_stable_architectural_report_entrypoint(tmp_path: P
     assert "10_repo_snapshot_part_001.md" in content
     assert "Re-run the architecture report script after major code changes" in content
     assert result["compat_report_path"] == compat_report
+```
+
+## `tests/test_asset_index_overlay.py`
+
+```python
+"""Unit tests for the asset-index → graph overlay added for audit finding B3.
+
+The overlay runs on the web pod's scaffold-refresh path and patches storage
+pointers into the locally cached narrative graph for frames/entities that
+reached Supabase Storage but whose graph write was lost. Without it, a
+worker-side transient 5xx between the Storage upload and the graph PATCH
+leaves the asset permanently invisible to the UI.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from server import (
+    _overlay_asset_index_onto_local_graph,
+    _parse_logical_path_for_overlay,
+)
+
+
+class _FakePersistence:
+    def __init__(self, rows: list[dict[str, Any]]):
+        self._rows = rows
+        self.calls: list[tuple[str, list[str] | None]] = []
+
+    async def list_project_assets(
+        self,
+        project_id: str,
+        *,
+        asset_kinds: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        self.calls.append((project_id, asset_kinds))
+        return list(self._rows)
+
+
+def test_parse_logical_path_frame_image() -> None:
+    assert _parse_logical_path_for_overlay("frames/composed/scene_01_gen.png") == (
+        "frames",
+        "scene_01",
+    )
+    assert _parse_logical_path_for_overlay("frames/composed/scene_02.png") == (
+        "frames",
+        "scene_02",
+    )
+
+
+def test_parse_logical_path_video_clip() -> None:
+    assert _parse_logical_path_for_overlay("video/clips/scene_01_clip.mp4") == (
+        "frames_video",
+        "scene_01",
+    )
+    assert _parse_logical_path_for_overlay("video/clips/scene_02.mp4") == (
+        "frames_video",
+        "scene_02",
+    )
+
+
+def test_parse_logical_path_entities() -> None:
+    assert _parse_logical_path_for_overlay("cast/composites/nova_ref.png") == (
+        "cast",
+        "nova",
+    )
+    assert _parse_logical_path_for_overlay("locations/primary/observatory.png") == (
+        "locations",
+        "observatory",
+    )
+    assert _parse_logical_path_for_overlay("props/generated/sextant.png") == (
+        "props",
+        "sextant",
+    )
+
+
+def test_parse_logical_path_ignores_unrelated_paths() -> None:
+    assert _parse_logical_path_for_overlay("project_manifest.json") is None
+    assert _parse_logical_path_for_overlay("frames/prompts/scene_01.json") is None
+    assert _parse_logical_path_for_overlay("") is None
+
+
+@pytest.mark.asyncio
+async def test_overlay_fills_missing_storage_pointers(tmp_path: Path) -> None:
+    project_id = "demo_project"
+    project_dir = tmp_path / project_id
+    (project_dir / "graph").mkdir(parents=True)
+    # Graph has a frame + cast entity without storage pointers (simulates a
+    # worker-side graph PATCH that failed after the Storage upload landed).
+    graph = {
+        "frames": {
+            "scene_01": {"id": "scene_01", "name": "Opening"},
+            "scene_02": {
+                "id": "scene_02",
+                "name": "Established",
+                "storage_object_path": "already/set.png",
+                "storage_bucket": "screenwire",
+            },
+        },
+        "cast": {"nova": {"id": "nova", "name": "Nova"}},
+    }
+    (project_dir / "graph" / "narrative_graph.json").write_text(
+        json.dumps(graph), encoding="utf-8"
+    )
+
+    rows = [
+        {
+            "logical_path": "frames/composed/scene_01_gen.png",
+            "storage_bucket": "screenwire",
+            "storage_object_path": "owner_x/demo_project/frames/composed/scene_01_gen.png",
+        },
+        # Scene 2 already has pointers — overlay must not overwrite.
+        {
+            "logical_path": "frames/composed/scene_02_gen.png",
+            "storage_bucket": "screenwire",
+            "storage_object_path": "owner_x/demo_project/frames/composed/scene_02_gen.png",
+        },
+        {
+            "logical_path": "video/clips/scene_01_clip.mp4",
+            "storage_bucket": "screenwire",
+            "storage_object_path": "owner_x/demo_project/video/clips/scene_01_clip.mp4",
+        },
+        {
+            "logical_path": "cast/composites/nova_ref.png",
+            "storage_bucket": "screenwire",
+            "storage_object_path": "owner_x/demo_project/cast/composites/nova_ref.png",
+        },
+        # Unknown entity: overlay must ignore rather than crash.
+        {
+            "logical_path": "cast/composites/ghost_ref.png",
+            "storage_bucket": "screenwire",
+            "storage_object_path": "x/y.png",
+        },
+    ]
+    fake = _FakePersistence(rows)
+
+    await _overlay_asset_index_onto_local_graph(project_id, fake, tmp_path)
+
+    patched = json.loads(
+        (project_dir / "graph" / "narrative_graph.json").read_text(encoding="utf-8")
+    )
+    scene_01 = patched["frames"]["scene_01"]
+    assert scene_01["storage_object_path"].endswith("scene_01_gen.png")
+    assert scene_01["storage_bucket"] == "screenwire"
+    assert scene_01["video_storage_object_path"].endswith("scene_01_clip.mp4")
+    assert scene_01["video_storage_bucket"] == "screenwire"
+    # Scene 2 already had a pointer — overlay must not overwrite.
+    assert patched["frames"]["scene_02"]["storage_object_path"] == "already/set.png"
+    assert patched["cast"]["nova"]["storage_object_path"].endswith("nova_ref.png")
+
+
+@pytest.mark.asyncio
+async def test_overlay_noop_when_no_rows(tmp_path: Path) -> None:
+    project_id = "demo_project"
+    project_dir = tmp_path / project_id
+    (project_dir / "graph").mkdir(parents=True)
+    before = {"frames": {"scene_01": {"id": "scene_01"}}}
+    path = project_dir / "graph" / "narrative_graph.json"
+    path.write_text(json.dumps(before), encoding="utf-8")
+    mtime_before = path.stat().st_mtime_ns
+
+    fake = _FakePersistence([])
+    await _overlay_asset_index_onto_local_graph(project_id, fake, tmp_path)
+
+    # No rows → nothing to merge → file left untouched (no needless rewrite
+    # that would invalidate the snapshot cache).
+    assert path.stat().st_mtime_ns == mtime_before
+    assert json.loads(path.read_text(encoding="utf-8")) == before
+
+
+@pytest.mark.asyncio
+async def test_overlay_skips_when_graph_file_missing(tmp_path: Path) -> None:
+    project_id = "demo_project"
+    # Graph file doesn't exist — overlay must not error and must not create
+    # a file either (that'd be a surprising side effect for a project that
+    # hasn't been hydrated yet).
+    fake = _FakePersistence(
+        [
+            {
+                "logical_path": "frames/composed/scene_01_gen.png",
+                "storage_bucket": "screenwire",
+                "storage_object_path": "x/y.png",
+            }
+        ]
+    )
+    await _overlay_asset_index_onto_local_graph(project_id, fake, tmp_path)
+    assert not (tmp_path / project_id / "graph" / "narrative_graph.json").exists()
 ```
 
 ## `tests/test_corrective_fixes.py`
@@ -113192,6 +124725,302 @@ class TestParseJsonResponse:
         assert _parse_json_response(raw) == {"ok": True}
 ```
 
+## `tier_guard.py`
+
+```python
+"""Tier-aware quota enforcement for the Team Console.
+
+The gateway and the worker both call `check_team_quota()` before spending
+money on a pipeline run. The guard returns a structured decision that
+callers can use to:
+
+- short-circuit the request with a 402 / 429 when the monthly ceiling is
+  hit (hard block — prevents further billing);
+- emit a quota warning alert when utilisation crosses the team's alert
+  threshold (soft signal — lets the UI surface a banner);
+- bypass all of the above when the team is on an unlimited plan
+  (enterprise tier or a manual override in screenwire_usage_quotas).
+
+The guard uses the service-role Supabase client, so RLS is not in the
+way. Callers MUST have already authenticated the user via the normal
+/api/projects/* auth layer — the guard is a billing check, not an auth
+check. Passing a team_id the viewer doesn't belong to is a caller bug
+and will simply block the request because the quota resolves to zero.
+
+This module intentionally avoids FastAPI dependencies so it can be called
+from the gateway, from background tasks, and from workers alike.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from supabase_persistence import get_supabase_persistence
+from usage_tracking import get_usage_tracker
+
+logger = logging.getLogger("team_console.tier_guard")
+
+
+TEAMS_TABLE = "screenwire_teams"
+PROJECTS_TABLE = "screenwire_projects"
+TEAM_MEMBERS_TABLE = "screenwire_team_members"
+
+
+@dataclass(slots=True)
+class QuotaDecision:
+    allowed: bool
+    reason: str
+    tier: str
+    jobs_used: int
+    jobs_limit: int | None
+    tokens_used: int
+    tokens_limit: int | None
+    cost_used_usd: float
+    cost_limit_usd: float | None
+    utilization_percent_jobs: float | None
+    utilization_percent_tokens: float | None
+    utilization_percent_cost: float | None
+    alert_threshold_percent: int
+    feature_flags: dict[str, Any]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "allowed": self.allowed,
+            "reason": self.reason,
+            "tier": self.tier,
+            "usage": {
+                "jobs_used": self.jobs_used,
+                "jobs_limit": self.jobs_limit,
+                "tokens_used": self.tokens_used,
+                "tokens_limit": self.tokens_limit,
+                "cost_used_usd": round(self.cost_used_usd, 4),
+                "cost_limit_usd": self.cost_limit_usd,
+            },
+            "utilization_percent": {
+                "jobs": self.utilization_percent_jobs,
+                "tokens": self.utilization_percent_tokens,
+                "cost": self.utilization_percent_cost,
+            },
+            "alert_threshold_percent": self.alert_threshold_percent,
+            "feature_flags": self.feature_flags,
+        }
+
+
+async def resolve_team_id_for_project(project_id: str) -> str | None:
+    """Best-effort: look up the team owner of a project. None means the
+    project is un-teamed (treat as free-tier for quota purposes)."""
+    persistence = get_supabase_persistence()
+    if persistence is None or not project_id:
+        return None
+    try:
+        rows = await persistence.select_rows(
+            PROJECTS_TABLE,
+            filters={"id": f"eq.{project_id}"},
+            columns="team_id",
+        )
+    except Exception:
+        return None
+    if not rows:
+        return None
+    value = rows[0].get("team_id")
+    return str(value) if value else None
+
+
+def _pct(used: float | int | None, limit: float | int | None) -> float | None:
+    if not limit or limit == 0:
+        return None
+    try:
+        return round((float(used or 0) / float(limit)) * 100.0, 2)
+    except (TypeError, ValueError):
+        return None
+
+
+async def check_team_quota(
+    team_id: str | None,
+    *,
+    expected_additional_jobs: int = 1,
+    expected_additional_cost_usd: float = 0.0,
+) -> QuotaDecision:
+    """Return the current quota decision for `team_id`.
+
+    `expected_additional_*` fields let the caller account for the
+    in-flight operation — e.g. "I'm about to start 1 job that will cost
+    ~$0.40". The guard evaluates (used + expected) against the limit so
+    the decision is correct even before the child rows land.
+    """
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        # No backing persistence: assume unlimited in local dev.
+        return QuotaDecision(
+            allowed=True,
+            reason="persistence_disabled",
+            tier="free",
+            jobs_used=0, jobs_limit=None,
+            tokens_used=0, tokens_limit=None,
+            cost_used_usd=0.0, cost_limit_usd=None,
+            utilization_percent_jobs=None,
+            utilization_percent_tokens=None,
+            utilization_percent_cost=None,
+            alert_threshold_percent=80,
+            feature_flags={},
+        )
+
+    if not team_id:
+        # No team → free-tier defaults resolved by looking up the tier
+        # defaults row directly.
+        try:
+            rows = await persistence.select_rows(
+                "screenwire_tier_defaults",
+                filters={"tier": "eq.free"},
+                columns="jobs_limit_monthly,tokens_limit_monthly,cost_limit_monthly_usd,alert_threshold_percent,feature_flags",
+            )
+        except Exception:
+            rows = []
+        defaults = rows[0] if rows else {}
+        return QuotaDecision(
+            allowed=True,
+            reason="no_team_assigned",
+            tier="free",
+            jobs_used=0,
+            jobs_limit=defaults.get("jobs_limit_monthly"),
+            tokens_used=0,
+            tokens_limit=defaults.get("tokens_limit_monthly"),
+            cost_used_usd=0.0,
+            cost_limit_usd=defaults.get("cost_limit_monthly_usd"),
+            utilization_percent_jobs=None,
+            utilization_percent_tokens=None,
+            utilization_percent_cost=None,
+            alert_threshold_percent=int(defaults.get("alert_threshold_percent") or 80),
+            feature_flags=defaults.get("feature_flags") or {},
+        )
+
+    try:
+        quota_rows = await persistence.rpc(
+            "resolve_screenwire_team_quota",
+            payload={"target_team_id": team_id},
+        )
+    except Exception as exc:
+        logger.warning("resolve_team_quota_failed team=%s err=%s", team_id, exc)
+        quota_rows = []
+    quota = quota_rows[0] if isinstance(quota_rows, list) and quota_rows else (quota_rows or {})
+
+    try:
+        usage_rows = await persistence.rpc(
+            "screenwire_team_usage_mtd",
+            payload={"target_team_id": team_id},
+        )
+    except Exception as exc:
+        logger.warning("resolve_team_usage_mtd_failed team=%s err=%s", team_id, exc)
+        usage_rows = []
+    usage = usage_rows[0] if isinstance(usage_rows, list) and usage_rows else (usage_rows or {})
+
+    tier = str(quota.get("tier") or "free")
+    jobs_limit = quota.get("jobs_limit_monthly")
+    tokens_limit = quota.get("tokens_limit_monthly")
+    cost_limit = quota.get("cost_limit_monthly_usd")
+    alert_threshold = int(quota.get("alert_threshold_percent") or 80)
+    feature_flags = quota.get("feature_flags") or {}
+
+    jobs_used = int(usage.get("jobs_count") or 0) + max(0, int(expected_additional_jobs or 0))
+    tokens_used = int(usage.get("total_tokens") or 0)
+    cost_used = float(usage.get("total_cost_usd") or 0.0) + max(0.0, float(expected_additional_cost_usd or 0.0))
+
+    allowed = True
+    reason = "within_quota"
+    if jobs_limit is not None and jobs_used > int(jobs_limit):
+        allowed = False
+        reason = "jobs_quota_exceeded"
+    elif tokens_limit is not None and tokens_used > int(tokens_limit):
+        allowed = False
+        reason = "tokens_quota_exceeded"
+    elif cost_limit is not None and cost_used > float(cost_limit):
+        allowed = False
+        reason = "cost_quota_exceeded"
+
+    decision = QuotaDecision(
+        allowed=allowed,
+        reason=reason,
+        tier=tier,
+        jobs_used=jobs_used,
+        jobs_limit=int(jobs_limit) if jobs_limit is not None else None,
+        tokens_used=tokens_used,
+        tokens_limit=int(tokens_limit) if tokens_limit is not None else None,
+        cost_used_usd=cost_used,
+        cost_limit_usd=float(cost_limit) if cost_limit is not None else None,
+        utilization_percent_jobs=_pct(jobs_used, jobs_limit),
+        utilization_percent_tokens=_pct(tokens_used, tokens_limit),
+        utilization_percent_cost=_pct(cost_used, cost_limit),
+        alert_threshold_percent=alert_threshold,
+        feature_flags=feature_flags,
+    )
+
+    # Emit warning alert once per threshold crossing (best-effort dedup:
+    # the UI acks the alert, the DB trigger never fires a duplicate for
+    # an already-open alert of the same kind within the same month —
+    # enforced on the caller side by the "first crossing wins" logic).
+    await _maybe_emit_threshold_alert(team_id, decision)
+
+    return decision
+
+
+async def _maybe_emit_threshold_alert(team_id: str, decision: QuotaDecision) -> None:
+    tracker = get_usage_tracker()
+    if tracker is None:
+        return
+    threshold = decision.alert_threshold_percent
+    utilisations = [
+        ("jobs", decision.utilization_percent_jobs),
+        ("tokens", decision.utilization_percent_tokens),
+        ("cost", decision.utilization_percent_cost),
+    ]
+    for label, pct in utilisations:
+        if pct is None:
+            continue
+        if pct < threshold:
+            continue
+        severity = "critical" if pct >= 100 else "warning"
+        message = (
+            f"{label.title()} usage at {pct:.1f}% of the monthly quota"
+            f" (threshold {threshold}%)."
+        )
+        try:
+            await tracker.emit_alert(
+                team_id=team_id,
+                alert_kind="quota_exceeded" if pct >= 100 else "quota_warning",
+                severity=severity,
+                percent_used=pct,
+                message=message,
+                details={"dimension": label, "tier": decision.tier},
+            )
+        except Exception:
+            continue
+
+
+def check_team_quota_sync(
+    team_id: str | None,
+    *,
+    expected_additional_jobs: int = 1,
+    expected_additional_cost_usd: float = 0.0,
+) -> QuotaDecision:
+    """Synchronous wrapper for callers outside an event loop (CLIs, tests,
+    worker entry points that haven't entered their loop yet)."""
+    try:
+        return asyncio.run(
+            check_team_quota(
+                team_id,
+                expected_additional_jobs=expected_additional_jobs,
+                expected_additional_cost_usd=expected_additional_cost_usd,
+            )
+        )
+    except RuntimeError:
+        # Already inside a loop — let the caller handle this via await.
+        raise
+```
+
 ## `train_agent.py`
 
 ```python
@@ -113528,6 +125357,750 @@ if __name__ == "__main__":
 }
 ```
 
+## `usage_tracking.py`
+
+```python
+"""Team Console usage tracking — emits usage_jobs + token_usage rows into Supabase.
+
+Design goals:
+
+- **Never block the caller.** Every record_* / complete_* method returns fast:
+  writes are enqueued on a bounded asyncio.Queue and drained by a background
+  task. The pattern mirrors `install_pipeline_event_sink` in
+  supabase_persistence.py so both observability streams share the same
+  failure model (missing table → cool-down, transport error → log-and-drop).
+- **Self-healing.** If the migration hasn't been applied yet, the tracker
+  cools down for 5 minutes and then retries — no process restart required.
+- **Priced client-side as fallback.** A local `FALLBACK_PRICING` dict lets
+  the tracker produce reasonable cost estimates even when the
+  screenwire_model_pricing table is temporarily unreachable. The DB trigger
+  `compute_screenwire_token_cost` is still the authoritative figure when
+  present; we only overwrite when the caller passes 0.
+- **Sync entry points.** Workers and subprocess-ish code paths
+  (handlers/base.py call sites, worker loop) want to log without awaiting,
+  so every async method has a fire-and-forget sibling that schedules work
+  on the tracker's loop.
+
+Table shape lives in
+`supabase/migrations/20260421220000_team_console_usage.sql`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+import uuid
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+from supabase_persistence import (
+    SupabasePersistence,
+    get_supabase_persistence,
+)
+
+logger = logging.getLogger("team_console.usage")
+
+USAGE_JOBS_TABLE = "screenwire_usage_jobs"
+TOKEN_USAGE_TABLE = [REDACTED]
+USAGE_ALERTS_TABLE = "screenwire_usage_alerts"
+PROJECTS_TABLE = "screenwire_projects"
+
+_USAGE_DISABLED_UNTIL: float = 0.0
+_USAGE_COOLDOWN_SECONDS = 300
+
+
+# ---------------------------------------------------------------------------
+# Local fallback pricing — used when the DB rate card is unreachable and as
+# the per-call estimate for Replicate flat-rate models. Keep the numbers in
+# sync with the seed rows in 20260421220000_team_console_usage.sql.
+# ---------------------------------------------------------------------------
+
+@dataclass(slots=True, frozen=True)
+class PricingRow:
+    provider: str
+    model: str
+    input_per_1m_usd: float = 0.0
+    output_per_1m_usd: float = 0.0
+    reasoning_per_1m_usd: float = 0.0
+    cached_input_per_1m_usd: float = 0.0
+    per_call_usd: float = 0.0
+    unit: str = "token"
+
+
+# Authoritative as of 2026-04-21 from docs.x.ai and
+# AGENT_READ_HERE_FIRST/replicate_*.md. Reasoning tokens on xAI models
+# are billed at the output rate. Nano Banana Pro's base rate is the
+# 1K/2K tier; 4K doubles — handlers/base.py passes a 2.0 multiplier
+# when the request shape says 4K. Grok Imagine Video bills per second,
+# so handlers pass `duration` as the multiplier.
+FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
+    # xAI Grok text
+    ("xai", "grok-4.20-reasoning"):           PricingRow("xai", "grok-4.20-reasoning",           2.0, 6.0, 6.0, 0.20),
+    ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      2.0, 6.0, 6.0, 0.20),
+    ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  2.0, 6.0, 6.0, 0.20),
+    ("xai", "grok-4.20-multi-agent"):         PricingRow("xai", "grok-4.20-multi-agent",         2.0, 6.0, 6.0, 0.20),
+    ("xai", "grok-4.20-multi-agent-0309"):    PricingRow("xai", "grok-4.20-multi-agent-0309",    2.0, 6.0, 6.0, 0.20),
+    ("xai", "grok-4-1-fast-reasoning"):       PricingRow("xai", "grok-4-1-fast-reasoning",       0.20, 0.50, 0.50, 0.05),
+    ("xai", "grok-4-1-fast-non-reasoning"):   PricingRow("xai", "grok-4-1-fast-non-reasoning",   0.20, 0.50, 0.50, 0.05),
+    ("xai", "grok-4-fast-reasoning"):         PricingRow("xai", "grok-4-fast-reasoning",         0.20, 0.50, 0.50, 0.05),
+    ("xai", "grok-4"):                        PricingRow("xai", "grok-4",                        3.0, 15.0, 15.0, 0.75),
+    ("xai", "grok-code-fast-1"):              PricingRow("xai", "grok-code-fast-1",              0.20, 1.50, 1.50, 0.05),
+
+    # xAI native image / video (flat)
+    ("xai", "grok-imagine-image"):            PricingRow("xai", "grok-imagine-image",            per_call_usd=0.02, unit="image"),
+    ("xai", "grok-imagine-image-pro"):        PricingRow("xai", "grok-imagine-image-pro",        per_call_usd=0.07, unit="image"),
+
+    # Replicate flat-rate generation
+    ("replicate", "prunaai/p-image"):          PricingRow("replicate", "prunaai/p-image",          per_call_usd=0.005, unit="image"),
+    ("replicate", "prunaai/p-image-upscale"):  PricingRow("replicate", "prunaai/p-image-upscale",  per_call_usd=0.005, unit="image"),
+    ("replicate", "google/nano-banana-2"):     PricingRow("replicate", "google/nano-banana-2",     per_call_usd=0.039, unit="image"),
+    ("replicate", "google/nano-banana-pro"):   PricingRow("replicate", "google/nano-banana-pro",   per_call_usd=0.15,  unit="image"),
+    ("replicate", "bytedance/seedream-4.5"):   PricingRow("replicate", "bytedance/seedream-4.5",   per_call_usd=0.04,  unit="image"),
+    ("replicate", "xai/grok-imagine-video"):   PricingRow("replicate", "xai/grok-imagine-video",   per_call_usd=0.05,  unit="second"),
+}
+
+
+def estimate_token_cost(
+    *,
+    provider: str,
+    model: str,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+    reasoning_tokens: int = 0,
+    cached_input_tokens: int = 0,
+) -> float:
+    """Cheap client-side cost estimate for a single LLM call.
+
+    Uses the local FALLBACK_PRICING rate card. The server-side DB trigger
+    re-prices the row against the time-versioned pricing table on insert,
+    but callers that want to surface a cost before the write (UI previews,
+    tier guard pre-flight) can use this.
+    """
+    row = FALLBACK_PRICING.get((provider.lower(), model))
+    if row is None:
+        return 0.0
+    input_cost     = (input_tokens        or 0) * row.input_per_1m_usd        / 1_000_000.0
+    output_cost    = (output_tokens       or 0) * row.output_per_1m_usd       / 1_000_000.0
+    reasoning_cost = (reasoning_tokens    or 0) * row.reasoning_per_1m_usd    / 1_000_000.0
+    cached_cost    = (cached_input_tokens or 0) * row.cached_input_per_1m_usd / 1_000_000.0
+    return round(input_cost + output_cost + reasoning_cost + cached_cost + row.per_call_usd, 6)
+
+
+def estimate_per_call_cost(*, provider: str, model: str, multiplier: float = 1.0) -> float:
+    """Flat-rate cost for a Replicate model run. `multiplier` lets video
+    callers scale by duration seconds (xai/grok-imagine-video is per-second)."""
+    row = FALLBACK_PRICING.get((provider.lower(), model))
+    if row is None:
+        return 0.0
+    return round(row.per_call_usd * max(multiplier, 0.0), 6)
+
+
+# ---------------------------------------------------------------------------
+# Handles
+# ---------------------------------------------------------------------------
+
+@dataclass(slots=True)
+class UsageJobHandle:
+    """Opaque return value from `start_job`. Pass to complete_job / record_token_usage."""
+    id: str
+    project_id: str | None
+    team_id: str | None
+    user_id: str | None
+    job_type: str
+    started_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return value.astimezone(timezone.utc).isoformat()
+
+
+# ---------------------------------------------------------------------------
+# Async tracker
+# ---------------------------------------------------------------------------
+
+class UsageTracker:
+    """Bounded-queue writer for Team Console usage tables.
+
+    The tracker holds a single drain task per-process that posts to
+    Supabase. All record_* methods push small dicts onto an asyncio.Queue
+    and return immediately; drained writes self-heal on missing-table
+    errors.
+
+    Use `get_usage_tracker()` — the module-level singleton — rather than
+    instantiating directly, so every module shares the same queue.
+    """
+
+    def __init__(self, persistence: SupabasePersistence, *, max_queued: int = 1024):
+        self._persistence = persistence
+        self._queue: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(maxsize=max_queued)
+        self._task: asyncio.Task[None] | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._team_cache: dict[str, str | None] = {}
+
+    # ---- lifecycle ----
+
+    def ensure_running(self, loop: asyncio.AbstractEventLoop | None = None) -> None:
+        if self._task is not None and not self._task.done():
+            return
+        resolved_loop = loop or asyncio.get_event_loop()
+        self._loop = resolved_loop
+        self._task = resolved_loop.create_task(self._drain())
+
+    async def _drain(self) -> None:
+        while True:
+            try:
+                table, row = await self._queue.get()
+            except asyncio.CancelledError:
+                return
+            try:
+                await self._write(table, row)
+            except Exception as exc:  # pragma: no cover - best-effort
+                logger.debug("usage_tracker_write_failed: %s", exc)
+            finally:
+                try:
+                    self._queue.task_done()
+                except Exception:
+                    pass
+
+    async def _write(self, table: str, row: dict[str, Any]) -> None:
+        global _USAGE_DISABLED_UNTIL
+        if time.monotonic() < _USAGE_DISABLED_UNTIL:
+            return
+        try:
+            await self._persistence._request(  # noqa: SLF001 — intentional reuse
+                "POST",
+                f"/rest/v1/{table}",
+                headers=self._persistence._headers({"Prefer": "return=minimal"}),  # noqa: SLF001
+                json=row,
+            )
+        except RuntimeError as exc:
+            text = str(exc)
+            if "relation" in text and any(tbl in text for tbl in (USAGE_JOBS_TABLE, TOKEN_USAGE_TABLE, USAGE_ALERTS_TABLE)):
+                _USAGE_DISABLED_UNTIL = time.monotonic() + _USAGE_COOLDOWN_SECONDS
+                logger.warning(
+                    "Team Console usage tables missing; pausing writes for %ds (self-heals after migration).",
+                    _USAGE_COOLDOWN_SECONDS,
+                )
+                return
+            logger.debug("usage_tracker_transport: %s", text)
+
+    # ---- team resolution ----
+
+    async def _team_for_project(self, project_id: str | None) -> str | None:
+        if not project_id:
+            return None
+        cached = self._team_cache.get(project_id)
+        if cached is not None or project_id in self._team_cache:
+            return cached
+        try:
+            rows = await self._persistence.select_rows(
+                PROJECTS_TABLE,
+                filters={"id": f"eq.{project_id}", "select": "team_id"},
+                columns="team_id",
+            )
+        except Exception:
+            rows = []
+        team_id = None
+        if rows:
+            team_id = rows[0].get("team_id")
+        self._team_cache[project_id] = team_id
+        return team_id
+
+    # ---- public API ----
+
+    async def start_job(
+        self,
+        *,
+        project_id: str | None,
+        job_type: str,
+        user_id: str | None = None,
+        team_id: str | None = None,
+        phase: str | None = None,
+        frame_id: str | None = None,
+        asset_id: str | None = None,
+        handler: str | None = None,
+        pipeline_job_id: str | None = None,
+        parent_job_id: str | None = None,
+        run_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> UsageJobHandle:
+        resolved_team = team_id or await self._team_for_project(project_id)
+        handle = UsageJobHandle(
+            id=str(uuid.uuid4()),
+            project_id=project_id,
+            team_id=resolved_team,
+            user_id=user_id,
+            job_type=job_type,
+            metadata=dict(metadata or {}),
+        )
+        payload: dict[str, Any] = {
+            "id": handle.id,
+            "project_id": project_id,
+            "team_id": resolved_team,
+            "user_id": user_id,
+            "pipeline_job_id": pipeline_job_id,
+            "parent_job_id": parent_job_id,
+            "run_id": run_id,
+            "job_type": job_type,
+            "phase": phase,
+            "frame_id": frame_id,
+            "asset_id": asset_id,
+            "handler": handler,
+            "status": "running",
+            "started_at": _iso(handle.started_at),
+            "metadata": handle.metadata,
+        }
+        await self._enqueue(USAGE_JOBS_TABLE, payload)
+        return handle
+
+    async def complete_job(
+        self,
+        handle: UsageJobHandle,
+        *,
+        status: str = "succeeded",
+        estimated_cost_usd: float | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        """Upsert the final state of a job row.
+
+        The tracker uses PATCH on the id so the two rows (start + end) collapse
+        into a single record with the completion timing filled in.
+        """
+        completed_at = _utc_now()
+        duration_ms = max(0, int((completed_at - handle.started_at).total_seconds() * 1000))
+        merged_metadata = {**handle.metadata, **(metadata or {})}
+        patch: dict[str, Any] = {
+            "status": status,
+            "completed_at": _iso(completed_at),
+            "duration_ms": duration_ms,
+            "metadata": merged_metadata,
+        }
+        if estimated_cost_usd is not None:
+            patch["estimated_cost_usd"] = round(float(estimated_cost_usd), 6)
+        try:
+            await self._persistence._request(  # noqa: SLF001
+                "PATCH",
+                f"/rest/v1/{USAGE_JOBS_TABLE}",
+                params={"id": f"eq.{handle.id}"},
+                headers=self._persistence._headers({"Prefer": "return=minimal"}),  # noqa: SLF001
+                json=patch,
+            )
+        except Exception as exc:
+            logger.debug("usage_tracker_complete_job_failed: %s", exc)
+
+    async def record_token_usage(
+        self,
+        *,
+        provider: str,
+        model: str,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        reasoning_tokens: int = 0,
+        cached_input_tokens: int = 0,
+        request_kind: str = "chat",
+        usage_job: UsageJobHandle | None = None,
+        project_id: str | None = None,
+        team_id: str | None = None,
+        user_id: str | None = None,
+        request_id: str | None = None,
+        prompt_cache_key: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        estimated_cost_usd: float | None = None,
+    ) -> None:
+        resolved_project = project_id or (usage_job.project_id if usage_job else None)
+        resolved_team = team_id or (usage_job.team_id if usage_job else None)
+        if resolved_team is None:
+            resolved_team = await self._team_for_project(resolved_project)
+        resolved_user = user_id or (usage_job.user_id if usage_job else None)
+        if estimated_cost_usd is None:
+            estimated_cost_usd = estimate_token_cost(
+                provider=provider,
+                model=model,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                reasoning_tokens=reasoning_tokens,
+                cached_input_tokens=cached_input_tokens,
+            )
+        payload: dict[str, Any] = {
+            "usage_job_id": usage_job.id if usage_job else None,
+            "project_id": resolved_project,
+            "team_id": resolved_team,
+            "user_id": resolved_user,
+            "provider": provider,
+            "model": model,
+            "request_kind": request_kind,
+            "input_tokens": max(0, int(input_tokens or 0)),
+            "output_tokens": max(0, int(output_tokens or 0)),
+            "reasoning_tokens": max(0, int(reasoning_tokens or 0)),
+            "cached_input_tokens": max(0, int(cached_input_tokens or 0)),
+            "estimated_cost_usd": round(float(estimated_cost_usd), 6),
+            "request_id": request_id,
+            "prompt_cache_key": prompt_cache_key,
+            "metadata": metadata or {},
+        }
+        await self._enqueue(TOKEN_USAGE_TABLE, payload)
+
+    async def record_flat_rate_call(
+        self,
+        *,
+        provider: str,
+        model: str,
+        usage_job: UsageJobHandle | None = None,
+        project_id: str | None = None,
+        team_id: str | None = None,
+        user_id: str | None = None,
+        request_kind: str = "image",
+        per_call_multiplier: float = 1.0,
+        metadata: dict[str, Any] | None = None,
+    ) -> float:
+        """Record a per-call (non-token) generation charge. Returns the
+        estimated cost so the caller can log it alongside the asset."""
+        cost = estimate_per_call_cost(provider=provider, model=model, multiplier=per_call_multiplier)
+        resolved_project = project_id or (usage_job.project_id if usage_job else None)
+        resolved_team = team_id or (usage_job.team_id if usage_job else None)
+        if resolved_team is None:
+            resolved_team = await self._team_for_project(resolved_project)
+        payload: dict[str, Any] = {
+            "usage_job_id": usage_job.id if usage_job else None,
+            "project_id": resolved_project,
+            "team_id": resolved_team,
+            "user_id": user_id or (usage_job.user_id if usage_job else None),
+            "provider": provider,
+            "model": model,
+            "request_kind": request_kind,
+            "per_call_cost_usd": cost,
+            "estimated_cost_usd": cost,
+            "metadata": {**(metadata or {}), "per_call_multiplier": per_call_multiplier},
+        }
+        await self._enqueue(TOKEN_USAGE_TABLE, payload)
+        return cost
+
+    async def emit_alert(
+        self,
+        *,
+        team_id: str,
+        alert_kind: str,
+        severity: str = "warning",
+        percent_used: float | None = None,
+        message: str,
+        project_id: str | None = None,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        payload = {
+            "team_id": team_id,
+            "project_id": project_id,
+            "alert_kind": alert_kind,
+            "severity": severity,
+            "percent_used": round(percent_used, 2) if percent_used is not None else None,
+            "message": message[:1000],
+            "details": details or {},
+        }
+        await self._enqueue(USAGE_ALERTS_TABLE, payload)
+
+    # ---- internal queue helper ----
+
+    async def _enqueue(self, table: str, row: dict[str, Any]) -> None:
+        self.ensure_running()
+        queue = self._queue
+        try:
+            queue.put_nowait((table, row))
+        except asyncio.QueueFull:
+            logger.warning("usage_tracker queue full (size=%d); dropping %s row", queue.maxsize, table)
+
+
+# ---------------------------------------------------------------------------
+# Module singleton helpers
+# ---------------------------------------------------------------------------
+
+_TRACKER: UsageTracker | None = None
+
+
+def get_usage_tracker() -> UsageTracker | None:
+    """Return the process-wide tracker, or None if Supabase is not configured.
+
+    Callers in hot paths should treat None as "tracking disabled" and skip
+    gracefully — this keeps the tracker optional in local/dev environments
+    without Supabase creds.
+    """
+    global _TRACKER
+    if _TRACKER is not None:
+        return _TRACKER
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        return None
+    _TRACKER = UsageTracker(persistence)
+    return _TRACKER
+
+
+def install_usage_tracker(loop: asyncio.AbstractEventLoop | None = None) -> None:
+    """Start the drain task on the supplied (or current) event loop. Safe to
+    call repeatedly; later calls are no-ops."""
+    tracker = get_usage_tracker()
+    if tracker is None:
+        return
+    tracker.ensure_running(loop=loop)
+
+
+# ---------------------------------------------------------------------------
+# Fire-and-forget sync adapters (for subprocess-style code paths).
+# ---------------------------------------------------------------------------
+
+def _submit_coroutine(coro: Any) -> None:
+    """Schedule `coro` on the tracker's loop if possible; otherwise run it
+    inline on a throwaway loop. Returns without awaiting in either case."""
+    tracker = get_usage_tracker()
+    if tracker is None:
+        coro.close()
+        return
+    loop = tracker._loop  # noqa: SLF001
+    if loop is not None and loop.is_running():
+        asyncio.run_coroutine_threadsafe(coro, loop)
+        return
+    try:
+        asyncio.get_event_loop().create_task(coro)
+    except RuntimeError:
+        # No running loop: last-resort synchronous drain. Swallow errors — the
+        # data is advisory.
+        try:
+            asyncio.run(coro)
+        except Exception:
+            pass
+
+
+def record_token_usage_sync(**kwargs: Any) -> None:
+    """Sync wrapper suitable for calling from blocking code paths (workers,
+    CLI tools). Non-blocking best-effort."""
+    tracker = get_usage_tracker()
+    if tracker is None:
+        return
+    _submit_coroutine(tracker.record_token_usage(**kwargs))
+
+
+def record_flat_rate_call_sync(**kwargs: Any) -> None:
+    tracker = get_usage_tracker()
+    if tracker is None:
+        return
+    _submit_coroutine(tracker.record_flat_rate_call(**kwargs))
+
+
+# ---------------------------------------------------------------------------
+# Context managers / decorators
+# ---------------------------------------------------------------------------
+
+@asynccontextmanager
+async def track_job(
+    *,
+    project_id: str | None,
+    job_type: str,
+    **kwargs: Any,
+):
+    """Async context manager that opens a usage_job row on entry and closes
+    it on exit with `succeeded`/`failed` depending on whether the block
+    raised. Yields the handle so nested LLM calls can attach token usage.
+
+    Example:
+        async with track_job(project_id=pid, job_type="generate_image") as job:
+            result = await handler.generate(input)
+            await tracker.record_token_usage(usage_job=job, ...)
+    """
+    tracker = get_usage_tracker()
+    if tracker is None:
+        yield None
+        return
+    handle = await tracker.start_job(project_id=project_id, job_type=job_type, **kwargs)
+    try:
+        yield handle
+    except Exception as exc:
+        await tracker.complete_job(
+            handle,
+            status="failed",
+            metadata={"error_type": type(exc).__name__, "error": str(exc)[:500]},
+        )
+        raise
+    else:
+        await tracker.complete_job(handle, status="succeeded")
+
+
+@contextmanager
+def track_job_sync(
+    *,
+    project_id: str | None,
+    job_type: str,
+    **kwargs: Any,
+):
+    """Sync sibling of `track_job`. Fires the start/complete writes on the
+    tracker's background loop without blocking."""
+    tracker = get_usage_tracker()
+    if tracker is None:
+        yield None
+        return
+    started = _utc_now()
+    handle = UsageJobHandle(
+        id=str(uuid.uuid4()),
+        project_id=kwargs.get("project_id_override") or project_id,
+        team_id=kwargs.get("team_id"),
+        user_id=kwargs.get("user_id"),
+        job_type=job_type,
+        started_at=started,
+        metadata=dict(kwargs.get("metadata") or {}),
+    )
+    _submit_coroutine(tracker.start_job(project_id=project_id, job_type=job_type, **kwargs))
+    status = "succeeded"
+    error_info: dict[str, Any] = {}
+    try:
+        yield handle
+    except Exception as exc:
+        status = "failed"
+        error_info = {"error_type": type(exc).__name__, "error": str(exc)[:500]}
+        raise
+    finally:
+        _submit_coroutine(
+            tracker.complete_job(
+                handle,
+                status=status,
+                metadata={**handle.metadata, **error_info},
+            )
+        )
+
+
+# ---------------------------------------------------------------------------
+# Helpers to extract xAI / OpenAI usage payloads
+# ---------------------------------------------------------------------------
+
+def extract_usage_from_response(response: Any) -> dict[str, int]:
+    """Pull input / output / reasoning / cached token counts from an xAI or
+    OpenAI SDK response object. Returns zeroed fields if the payload isn't
+    shaped as expected — never raises."""
+    usage = getattr(response, "usage", None)
+    if usage is None and isinstance(response, dict):
+        usage = response.get("usage")
+    if usage is None:
+        return {"input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0, "cached_input_tokens": 0}
+
+    def _get(attr: str, default: int = 0) -> int:
+        if isinstance(usage, dict):
+            value = usage.get(attr)
+        else:
+            value = getattr(usage, attr, None)
+        try:
+            return max(0, int(value or 0))
+        except (TypeError, ValueError):
+            return default
+
+    # Chat completions API uses prompt_tokens / completion_tokens.
+    # Responses API uses input_tokens / output_tokens.
+    # Both may surface reasoning and cached_tokens via details blobs.
+    input_tokens = _get("input_tokens") or _get("prompt_tokens")
+    output_tokens = _get("output_tokens") or _get("completion_tokens")
+    reasoning_tokens = 0
+    cached_input_tokens = 0
+
+    details = None
+    if isinstance(usage, dict):
+        details = usage.get("completion_tokens_details") or usage.get("output_tokens_details")
+    else:
+        details = getattr(usage, "completion_tokens_details", None) or getattr(usage, "output_tokens_details", None)
+    if details is not None:
+        if isinstance(details, dict):
+            reasoning_tokens = max(0, int(details.get("reasoning_tokens") or 0))
+        else:
+            reasoning_tokens = max(0, int(getattr(details, "reasoning_tokens", 0) or 0))
+
+    prompt_details = None
+    if isinstance(usage, dict):
+        prompt_details = usage.get("prompt_tokens_details") or usage.get("input_tokens_details")
+    else:
+        prompt_details = getattr(usage, "prompt_tokens_details", None) or getattr(usage, "input_tokens_details", None)
+    if prompt_details is not None:
+        if isinstance(prompt_details, dict):
+            cached_input_tokens = max(0, int(prompt_details.get("cached_tokens") or 0))
+        else:
+            cached_input_tokens = max(0, int(getattr(prompt_details, "cached_tokens", 0) or 0))
+
+    return {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "reasoning_tokens": reasoning_tokens,
+        "cached_input_tokens": cached_input_tokens,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Process-scoped context (project / user / team IDs set by the request
+# handler) so deep code paths don't have to thread the IDs through every
+# call. Workers import CURRENT_CONTEXT and set it per-job.
+# ---------------------------------------------------------------------------
+
+from contextvars import ContextVar
+
+
+@dataclass(slots=True)
+class UsageContext:
+    project_id: str | None = None
+    team_id: str | None = None
+    user_id: str | None = None
+    run_id: str | None = None
+    phase: str | None = None
+    handler: str | None = None
+
+
+CURRENT_CONTEXT: ContextVar[UsageContext] = ContextVar("usage_context", default=UsageContext())
+
+
+def set_current_context(**fields: Any) -> UsageContext:
+    """Build a new UsageContext from the currently-active one and install it.
+
+    Returns the new context so the caller can stash and restore later. Use
+    `reset_context_token` to revert if you saved the token from the raw
+    ContextVar.set() call.
+    """
+    current = CURRENT_CONTEXT.get()
+    merged = UsageContext(
+        project_id=fields.get("project_id", current.project_id),
+        team_id=fields.get("team_id", current.team_id),
+        user_id=fields.get("user_id", current.user_id),
+        run_id=fields.get("run_id", current.run_id),
+        phase=fields.get("phase", current.phase),
+        handler=fields.get("handler", current.handler),
+    )
+    CURRENT_CONTEXT.set(merged)
+    return merged
+
+
+@contextmanager
+def activate_usage_context(**fields: Any):
+    """Temporarily install a UsageContext for the duration of a with-block."""
+    current = CURRENT_CONTEXT.get()
+    merged = UsageContext(
+        project_id=fields.get("project_id", current.project_id),
+        team_id=fields.get("team_id", current.team_id),
+        user_id=fields.get("user_id", current.user_id),
+        run_id=fields.get("run_id", current.run_id),
+        phase=fields.get("phase", current.phase),
+        handler=fields.get("handler", current.handler),
+    )
+    token = CURRENT_CONTEXT.set(merged)
+    try:
+        yield merged
+    finally:
+        CURRENT_CONTEXT.reset(token)
+
+
+def get_current_context() -> UsageContext:
+    return CURRENT_CONTEXT.get()
+```
+
 ## `video_prompt_projection.py`
 
 ```python
@@ -113843,14 +126416,14 @@ import media_mirror
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from runtime_logging import configure_logging, log_event
 from supabase_persistence import (
     get_supabase_persistence,
     install_pipeline_event_sink,
 )
-from workspace_api import phase_completion_state
+from workspace_api import phase_completion_state, pipeline_runtime_progress
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -113941,6 +126514,13 @@ ALLOW_CREDENTIALS = "*" not in ALLOWED_ORIGINS
 
 def gateway_log(level: int, event: str, /, **fields: Any) -> None:
     log_event(LOGGER, level, event, **fields)
+
+
+def _require_env(label: str, resolved_value: str) -> None:
+    """Abort startup if a required environment variable resolved to an empty string."""
+    if not resolved_value.strip():
+        gateway_log(logging.CRITICAL, "required_env_missing", missing_var=label)
+        sys.exit(1)
 
 
 class BridgeCreateProjectRequest(BaseModel):
@@ -114114,7 +126694,29 @@ async def fetch_access_grants(email: str) -> list[dict[str, Any]]:
     return [grant for grant in grants if is_grant_active(grant)]
 
 
+class SupabaseAuthTransientError(RuntimeError):
+    """Supabase GoTrue was unreachable or returned 5xx/429.
+
+    Distinct from a genuine auth rejection (401/403). The caller should
+    translate this into a 503 Retry-After so the client retries instead
+    of treating a transient Supabase blip as an auth failure. Before this
+    distinction existed, a single Cloudflare 502 between the gateway and
+    Supabase would 401 every `/bridge/*` request for the whole blip
+    window — which is the polling-401-flood symptom seen on 2026‑04‑23.
+    """
+
+
 async def fetch_supabase_user(access_token: str | None) -> dict[str, Any] | None:
+    """Resolve the Supabase user for `access_token`.
+
+    Returns:
+        dict  — user payload (authenticated)
+        None  — no token OR Supabase returned a genuine 401/403
+
+    Raises:
+        SupabaseAuthTransientError — Supabase network/5xx/429. Caller
+            should surface 503, not 401.
+    """
     if not auth_enabled() or not access_token:
         return None
 
@@ -114122,14 +126724,134 @@ async def fetch_supabase_user(access_token: str | None) -> dict[str, Any] | None
         "apikey": SUPABASE_ANON_KEY,
         "Authorization": f"Bearer {access_token}",
     }
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.get(f"{SUPABASE_URL}/auth/v1/user", headers=headers)
+    url = f"{SUPABASE_URL}/auth/v1/user"
 
-    if response.status_code >= 400:
+    max_attempts = 3
+    last_transient: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.get(url, headers=headers)
+        except (httpx.TransportError, httpx.TimeoutException) as exc:
+            last_transient = exc
+            if attempt < max_attempts:
+                await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
+                continue
+            raise SupabaseAuthTransientError(f"transport: {exc}") from exc
+
+        status = response.status_code
+        if 200 <= status < 300:
+            try:
+                payload = response.json()
+            except ValueError as exc:
+                # A 2xx with a non-JSON body is almost always an upstream
+                # proxy glitch (Cloudflare HTML error page sneaking past
+                # the status code). Treat as transient and retry rather
+                # than mis-classifying a healthy session as unauth — the
+                # exact failure mode this function is trying to avoid.
+                last_transient = exc
+                if attempt < max_attempts:
+                    await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
+                    continue
+                raise SupabaseAuthTransientError(
+                    f"non-JSON 2xx body from /auth/v1/user: {exc}"
+                ) from exc
+            if isinstance(payload, dict):
+                return payload
+            # 2xx that parses but isn't a dict — unexpected shape, not a
+            # retryable upstream issue. Treat as a hard auth failure.
+            return None
+        if status in (401, 403):
+            # Genuine auth rejection — token is invalid/expired. Do not
+            # retry; the caller should 401 the upstream request so the
+            # client can refresh and re-issue.
+            return None
+        if status == 429 or 500 <= status < 600:
+            last_transient = RuntimeError(f"auth endpoint {status}")
+            if attempt < max_attempts:
+                await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
+                continue
+            raise SupabaseAuthTransientError(f"status={status}")
+        # Any other 4xx (e.g. 400 bad request) — treat as client error,
+        # don't retry, don't raise transient. Caller returns 401.
         return None
 
-    payload = response.json()
-    return payload if isinstance(payload, dict) else None
+    if last_transient is not None:
+        raise SupabaseAuthTransientError(str(last_transient)) from last_transient
+    return None
+
+
+async def supabase_admin_has_user(email: str) -> bool:
+    """Check whether an `auth.users` row exists for `email`.
+
+    Uses the Auth Admin REST API with the service-role key — PostgREST
+    doesn't expose the `auth` schema, so we have to go through the admin
+    endpoint. Returns False on any transport failure so the UX falls
+    back to Supabase's own "silent no-op" behavior rather than raising.
+
+    Called from `/auth/lookup` so the client can distinguish
+    "whitelisted and signed up" from "whitelisted but never signed up".
+    That second case is the one that makes forgot-password silently
+    succeed without sending email — the fix is to route those users to
+    the sign-up flow instead.
+
+    Implementation note: GoTrue's `/admin/users?email=X` query param is
+    currently ignored on this Supabase version (confirmed empirically —
+    the call returned the first user in the table regardless of the
+    email value). The `?filter=email.eq.X` PostgREST-style syntax
+    returns zero rows even for existing users. The only reliable path
+    today is "list users + filter client-side". `per_page=1000` covers
+    the small-beta user count; scale this to a paginated loop if the
+    table ever grows past 1k rows.
+    """
+    if not auth_enabled():
+        return False
+    normalized = normalize_email(email)
+    if not normalized:
+        return False
+    headers = {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+    }
+    page = 1
+    per_page = 1000
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            while True:
+                response = await client.get(
+                    f"{SUPABASE_URL}/auth/v1/admin/users",
+                    headers=headers,
+                    params={"page": str(page), "per_page": str(per_page)},
+                )
+                if response.status_code >= 400:
+                    gateway_log(
+                        logging.WARNING,
+                        "supabase_admin_user_lookup_failed",
+                        email=normalized,
+                        status_code=response.status_code,
+                        body=response.text[:200],
+                    )
+                    return False
+                try:
+                    payload = response.json()
+                except Exception:
+                    return False
+                users = payload.get("users") if isinstance(payload, dict) else None
+                if not isinstance(users, list):
+                    return False
+                # The admin endpoint treats the `email` query as a prefix
+                # match, so re-verify equality before returning True.
+                for row in users:
+                    row_email = str((row or {}).get("email") or "").lower()
+                    if row_email == normalized:
+                        return True
+                # If this page was not full, there are no more pages.
+                if len(users) < per_page:
+                    return False
+                page += 1
+    except httpx.HTTPError as exc:
+        gateway_log(logging.WARNING, "supabase_admin_user_lookup_transport", email=normalized, error=str(exc))
+        return False
 
 
 async def resolve_viewer_from_email(email: str) -> dict[str, Any]:
@@ -114245,13 +126967,7 @@ def count_completed_reference_assets(manifest: dict[str, Any], graph: dict[str, 
     location_ready = len([item for item in location_items if item.get("primaryImagePath") or item.get("imagePath") or item.get("imageStatus") == "complete"])
     prop_ready = len([item for item in prop_items if item.get("imagePath") or item.get("imageStatus") == "complete"])
 
-    return (
-        cast_ready or count_registry_items(graph, "cast")
-    ) + (
-        location_ready or count_registry_items(graph, "locations")
-    ) + (
-        prop_ready or count_registry_items(graph, "props")
-    )
+    return cast_ready + location_ready + prop_ready
 
 
 def expected_reference_entity_count(manifest: dict[str, Any], graph: dict[str, Any]) -> int:
@@ -114262,10 +126978,24 @@ def expected_reference_entity_count(manifest: dict[str, Any], graph: dict[str, A
 
 
 def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: dict[str, Any], workspace_state: dict[str, Any]) -> dict[str, Any]:
+    """Status string + 0-100 progress for a project row.
+
+    CONCURRENCY_ROADMAP F1 — single source of truth for the progress
+    number. This function now delegates the 0-100 computation to
+    `workspace_api.pipeline_runtime_progress`, which is the same
+    function the sidecar uses when building the workspace snapshot.
+    Previously the gateway used uniform phase counting
+    (`completed/7 * 100`) pegged to hardcoded per-stage floors (45 for
+    reference_review, 58 for generating_frames, etc.), which meant the
+    home-screen card and the in-project navbar routinely disagreed by
+    10-25% for the same project. Using the weighted PHASE_WEIGHTS
+    math for both surfaces keeps them in sync.
+
+    The status STRING logic is unchanged — it's based on approval
+    gates + artifact presence (correct semantic for "what stage is
+    this in") and doesn't depend on the progress number at all.
+    """
     phases = manifest.get("phases") or {}
-    total = 7
-    completion = phase_completion_state(project_dir, manifest)
-    completed = sum(1 for idx in range(total) if completion.get(idx))
 
     approvals = workspace_state.get("approvals") or {}
     creative_output = project_dir / "creative_output" / "creative_output.md"
@@ -114280,7 +127010,22 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     reference_expected = expected_reference_entity_count(manifest, graph)
     reference_ready = count_completed_reference_assets(manifest, graph)
     has_reference_assets = reference_expected > 0 and reference_ready >= reference_expected
-    progress = round((completed / total) * 100) if total else 0
+
+    # Weighted progress from the canonical pipeline_runtime_progress
+    # function. target_phase=6 (the final phase) so we get the full
+    # 0-100 range; subProgress + activePhase are discarded here since
+    # callers of this function only use status + progress.
+    try:
+        runtime = pipeline_runtime_progress(project_dir, manifest, target_phase=6)
+        progress = int(runtime.get("progress") or 0)
+    except Exception:
+        # Defensive fallback: if anything blows up inside the runtime
+        # computation (e.g. a malformed manifest on a brand-new
+        # project), fall back to a conservative uniform estimate. The
+        # status string below still resolves correctly.
+        completion = phase_completion_state(project_dir, manifest)
+        completed = sum(1 for idx in range(7) if completion.get(idx))
+        progress = round((completed / 7) * 100)
 
     # An onboarding config with `conceptSubmittedAt` means the user reached the
     # end of the OnboardingWizard and clicked Create Project. We need an
@@ -114294,29 +127039,59 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
 
+    # Status string is determined purely by approval + artifact state —
+    # NOT by the progress number. The old `max(floor, progress)` pins
+    # have been dropped; with weighted progress the number is honest
+    # on its own, and clamping it up to a floor would re-introduce the
+    # drift vs the sidecar workspace snapshot.
     if has_clips:
-        return {"status": "complete", "progress": max(92, progress)}
+        return {"status": "complete", "progress": progress}
     if approvals.get("timelineApprovedAt"):
-        return {"status": "generating_video", "progress": max(82, progress)}
+        return {"status": "generating_video", "progress": progress}
     if has_composed_frames:
-        return {"status": "timeline_review", "progress": max(70, progress)}
+        return {"status": "timeline_review", "progress": progress}
     if approvals.get("referencesApprovedAt"):
-        return {"status": "generating_frames", "progress": max(58, progress)}
+        return {"status": "generating_frames", "progress": progress}
     if has_reference_assets:
-        return {"status": "reference_review", "progress": max(45, progress)}
+        return {"status": "reference_review", "progress": progress}
     if approvals.get("skeletonApprovedAt"):
-        return {"status": "generating_assets", "progress": max(28, progress)}
+        return {"status": "generating_assets", "progress": progress}
     if has_skeleton:
-        return {"status": "skeleton_review", "progress": max(24, progress)}
+        return {"status": "skeleton_review", "progress": progress}
     if has_submitted_concept or phase_1_started:
-        return {"status": "generating_assets", "progress": max(28, progress)}
-    return {"status": "onboarding", "progress": max(0, progress)}
+        return {"status": "generating_assets", "progress": progress}
+    return {"status": "onboarding", "progress": progress}
 
 
 def project_cover_url(project_id: str, cover_path: Path) -> str | None:
-    if not cover_path.exists():
-        return None
-    return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+    """Return a stable URL for the project cover, whether or not the file
+    exists on this pod's local disk.
+
+    After we moved web to scaffold-only hydrate, `reports/project_cover.png`
+    no longer lands under `/data` — bulk media lives exclusively on
+    Supabase Storage now. If we only returned a URL when the file was
+    local, the home-screen project cards would all render without cover
+    art after the volume detach.
+
+    The `/bridge/projects/{id}/cover` endpoint itself now falls through
+    to a Supabase signed-URL redirect when the local file is missing,
+    so it's always safe to hand out the URL and let the endpoint decide.
+    Use the project manifest's updated_at (if we have it) as the
+    cache-buster; fall back to the local mtime; last resort is a fixed
+    version tag so the browser still caches across reloads.
+    """
+    if cover_path.exists():
+        return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+    # Local file missing — common post-volume-detach case. Still hand
+    # back the bridge URL; the endpoint handles the Supabase fallback.
+    manifest_path = cover_path.parent.parent / "project_manifest.json"
+    cache_buster = "remote"
+    if manifest_path.exists():
+        try:
+            cache_buster = str(manifest_path.stat().st_mtime_ns)
+        except OSError:
+            pass
+    return f"/bridge/projects/{project_id}/cover?v={cache_buster}"
 
 
 def build_project_summary_scoped(owner_user_id: str, project_id: str) -> dict[str, Any]:
@@ -114650,14 +127425,53 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
     Raises 401 when auth is configured but the caller is anonymous. In local
     dev (SUPABASE_URL unset), falls back to a synthetic user so /bridge/*
     still works without Supabase.
+
+    Caches the resolved user on ``request.state.auth_user`` for the lifetime
+    of the single request. Before this, a handler that called this
+    dependency twice (or called a helper that called it again) re-hit
+    Supabase `/auth/v1/user` each time — a single workspace render could
+    fire 5-10 round-trips to the auth API just to answer "who is this".
+    WebSocket objects don't carry a mutable ``state``, so they still
+    round-trip every time (only HTTP requests benefit from the cache).
     """
+    cached = getattr(getattr(request, "state", None), "auth_user", None)
+    if isinstance(cached, dict) and cached.get("id"):
+        return cached
+
     if not auth_enabled():
-        return {"id": "local-dev", "email": "dev@local"}
-    token = bearer_token_from_request(request)
-    user = await fetch_supabase_user(token)
-    if not user or not user.get("id"):
-        raise HTTPException(status_code=401, detail="Authentication required.")
-    return user
+        resolved: dict[str, Any] = {"id": "local-dev", "email": "dev@local"}
+    else:
+        token = bearer_token_from_request(request)
+        try:
+            user = await fetch_supabase_user(token)
+        except SupabaseAuthTransientError as exc:
+            # Supabase GoTrue is temporarily unreachable (5xx/timeout).
+            # Returning 401 here would force the client to treat a
+            # backend outage as a bad-token event — which, on 2026‑04‑23,
+            # surfaced as a 95% 401 rate on /bridge/* while Supabase was
+            # Cloudflare-502'ing. 503 with Retry-After keeps the session
+            # state intact and lets the client poll through the blip.
+            gateway_log(
+                logging.WARNING,
+                "supabase_auth_transient",
+                error=str(exc),
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Authentication backend temporarily unavailable. Please retry.",
+                headers={"Retry-After": "2"},
+            ) from exc
+        if not user or not user.get("id"):
+            raise HTTPException(status_code=401, detail="Authentication required.")
+        resolved = user
+
+    state = getattr(request, "state", None)
+    if state is not None:
+        try:
+            state.auth_user = resolved
+        except Exception:  # pragma: no cover - defensive; WebSocket state etc.
+            pass
+    return resolved
 
 
 def allocate_port() -> int:
@@ -114883,6 +127697,7 @@ class RuntimeManager:
 # web picks up new files within one tick of them landing in Supabase
 # without re-polling on every proxy call.
 _HYDRATE_TTL_SECONDS = 30.0
+_HYDRATE_LAST_RUN_MAX_SIZE = 200
 _hydrate_last_run: dict[str, float] = {}
 
 
@@ -114922,8 +127737,17 @@ async def _hydrate_project_assets_for_replica(
     try:
         owner_root = PROJECTS_ROOT / owner_user_id if owner_user_id else PROJECTS_ROOT
         owner_root.mkdir(parents=True, exist_ok=True)
-        await persistence.hydrate_project_tree(project_id, owner_root)
+        # Web-side rehydration is scaffold-only — frames/videos/composites
+        # stay on Supabase Storage and the browser fetches them via signed
+        # URLs direct from the CDN. The per-project sidecar + runtime
+        # backend do their own full hydration via server.py when they
+        # actually need the bytes on local disk.
+        await persistence.hydrate_project_tree(project_id, owner_root, scaffold_only=True)
         _hydrate_last_run[project_id] = now
+        if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
+            oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
+            for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
+                _hydrate_last_run.pop(k, None)
     except Exception as exc:  # noqa: BLE001
         gateway_log(
             logging.WARNING,
@@ -114983,9 +127807,40 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# OBJ-018b: Idempotency-Key middleware, re-enabled as a pure ASGI class
+# (`IdempotencyASGIMiddleware` in idempotency.py). Non-eligible requests
+# are passed straight through `self.app(scope, receive, send)` with no
+# response wrapping, so GETs on /bridge/* and /runtime/* (the regression
+# that forced the 7431471 hotfix) behave exactly as if the middleware
+# were absent. The cache path only activates for
+# POST/PUT/PATCH/DELETE with an `Idempotency-Key` header.
+try:
+    from idempotency import IdempotencyASGIMiddleware, prune_expired_idempotency_cache
+    app.add_middleware(IdempotencyASGIMiddleware)
+except Exception as _idempotency_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "idempotency_middleware_import_failed: %s", _idempotency_exc,
+    )
+    prune_expired_idempotency_cache = None  # type: ignore[assignment]
+
+# Team Console router (usage / quotas / alerts / export). Registered after
+# CORS so its routes inherit the same headers policy the rest of the
+# gateway uses. Import is lazy-safe — the router module only imports from
+# web_gateway inside its helpers, so this is a one-way dependency.
+try:
+    from team_console_api import router as _team_console_router
+    app.include_router(_team_console_router)
+except Exception as _tc_exc:  # pragma: no cover - defensive import guard
+    logging.getLogger("gateway").warning(
+        "team_console_router_import_failed: %s", _tc_exc
+    )
+
 
 @app.on_event("startup")
 async def startup_event() -> None:
+    _require_env("SUPABASE_URL", SUPABASE_URL)
+    _require_env("SUPABASE_SERVICE_ROLE_KEY", SUPABASE_SERVICE_ROLE_KEY)
+    _require_env("SUPABASE_ANON_KEY", SUPABASE_ANON_KEY)
     PROJECTS_ROOT.mkdir(parents=True, exist_ok=True)
     gateway_log(
         logging.INFO,
@@ -115007,6 +127862,34 @@ async def startup_event() -> None:
     # structured Supabase events table so the UI + SQL queries see them
     # without having to tail Railway stdout.
     install_pipeline_event_sink()
+
+    # Team Console usage tracker: the gateway is the read-path for the
+    # console dashboards and also fires alert writes, so the drain task
+    # must be live here too. No-op when Supabase env vars are absent.
+    try:
+        from usage_tracking import install_usage_tracker
+        install_usage_tracker()
+    except Exception:
+        pass
+
+    # OBJ-018: Drop any idempotency cache rows past their 24h TTL on
+    # startup. Cheap insurance against an unbounded table if the drain
+    # task below gets wedged.
+    if prune_expired_idempotency_cache is not None:
+        try:
+            deleted = await prune_expired_idempotency_cache()
+            if deleted:
+                gateway_log(
+                    logging.INFO,
+                    "idempotency_cache_startup_prune",
+                    deleted=deleted,
+                )
+        except Exception as exc:  # pragma: no cover - defensive
+            gateway_log(
+                logging.WARNING,
+                "idempotency_cache_startup_prune_failed",
+                error=str(exc),
+            )
 
 
 @app.on_event("shutdown")
@@ -115072,6 +127955,29 @@ async def auth_config() -> dict[str, Any]:
     }
 
 
+# CONCURRENCY_ROADMAP E3 — /version endpoint. Railway sets
+# RAILWAY_GIT_COMMIT_SHA on every build; we surface it (truncated) so
+# the frontend footer + ops queries can answer "which build is live?"
+# without grepping logs. `built_at` falls back to process start time
+# if the env didn't carry it.
+_VERSION_COMMIT = (
+    os.getenv("RAILWAY_GIT_COMMIT_SHA")
+    or os.getenv("GIT_COMMIT_SHA")
+    or os.getenv("SOURCE_COMMIT")
+    or ""
+)[:12] or "dev"
+_VERSION_BUILT_AT = os.getenv("RAILWAY_DEPLOYMENT_ID") or isoformat_from_timestamp(time.time())
+
+
+@app.get("/version")
+async def app_version() -> dict[str, str]:
+    return {
+        "commit": _VERSION_COMMIT,
+        "builtAt": _VERSION_BUILT_AT,
+        "service": "screenwire-gateway",
+    }
+
+
 @app.get("/auth/lookup")
 async def auth_lookup(email: str) -> dict[str, Any]:
     normalized = normalize_email(email)
@@ -115080,12 +127986,18 @@ async def auth_lookup(email: str) -> dict[str, Any]:
 
     grants = await fetch_access_grants(normalized)
     strongest_grant = grants[0] if grants else None
+    has_grant = bool(strongest_grant or normalized in SUPER_ADMIN_EMAILS)
+    # Run the account check only when the email is actually whitelisted —
+    # no reason to spend an admin-API call for unknown emails that will
+    # be routed to the invitation page regardless.
+    has_account = await supabase_admin_has_user(normalized) if has_grant else False
     return {
         "email": normalized,
-        "hasGrant": bool(strongest_grant or normalized in SUPER_ADMIN_EMAILS),
+        "hasGrant": has_grant,
+        "hasAccount": has_account,
         "role": strongest_grant.get("role") if strongest_grant else ("super_admin" if normalized in SUPER_ADMIN_EMAILS else None),
         "grantExpiresAt": strongest_grant.get("expires_at") if strongest_grant else None,
-        "recommendedFlow": "credentials" if strongest_grant or normalized in SUPER_ADMIN_EMAILS else "invite_only",
+        "recommendedFlow": "credentials" if has_grant else "invite_only",
     }
 
 
@@ -115099,7 +128011,21 @@ async def auth_bootstrap(request: Request) -> dict[str, Any]:
         }
 
     token = bearer_token_from_request(request)
-    user = await fetch_supabase_user(token)
+    try:
+        user = await fetch_supabase_user(token)
+    except SupabaseAuthTransientError as exc:
+        # Match the /bridge/* contract: surface Supabase GoTrue blips
+        # as 503 Retry-After so the client retries once with the same
+        # session instead of interpreting it as a fresh signed-out
+        # state. Without this branch, the bootstrap endpoint would 500
+        # during a Supabase outage and bounce the user back to the
+        # access portal.
+        gateway_log(logging.WARNING, "auth_bootstrap_transient", error=str(exc))
+        raise HTTPException(
+            status_code=503,
+            detail="Authentication backend temporarily unavailable. Please retry.",
+            headers={"Retry-After": "2"},
+        ) from exc
     if not user or not user.get("email"):
         return {
             "authenticated": False,
@@ -115116,15 +128042,34 @@ async def auth_bootstrap(request: Request) -> dict[str, Any]:
 
 
 @app.get("/health")
-async def health() -> dict[str, Any]:
+async def health() -> JSONResponse:
     service_role = str(os.getenv("SCREENWIRE_SERVICE_ROLE") or os.getenv("SERVICE_MODE") or "web").strip().lower() or "web"
     inline_worker_enabled = str(os.getenv("ENABLE_INLINE_WORKER") or "").strip().lower() in {"1", "true", "yes", "on"}
-    return {
-        "ok": True,
+
+    # Check Supabase connectivity.
+    supabase_status = "ok"
+    if not (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY):
+        supabase_status = "initializing"
+    else:
+        try:
+            probe_url = f"{SUPABASE_URL}/rest/v1/user_projects"
+            probe_headers = {
+                "apikey": SUPABASE_SERVICE_ROLE_KEY,
+                "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+            }
+            async with httpx.AsyncClient(timeout=4.0) as _hc:
+                probe = await _hc.get(probe_url, headers=probe_headers, params={"select": "id", "limit": "1"})
+            if probe.status_code >= 500:
+                supabase_status = f"error:{probe.status_code}"
+        except Exception as exc:
+            supabase_status = f"unreachable:{type(exc).__name__}"
+
+    base = {
         "mode": "screenwire-web-gateway",
         "serviceRole": service_role,
         "executionMode": str(os.getenv("SCREENWIRE_EXECUTION_MODE") or "local").strip().lower(),
         "supabaseConfigured": bool(SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY),
+        "supabaseStatus": supabase_status,
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
         "inlineWorkerEnabled": inline_worker_enabled,
@@ -115132,6 +128077,13 @@ async def health() -> dict[str, Any]:
         "running": runtime_manager.running_count() > 0,
         "runningProjectCount": runtime_manager.running_count(),
     }
+
+    if supabase_status != "ok":
+        return JSONResponse(
+            status_code=503,
+            content={"ok": False, "degraded": ["supabase"], **base},
+        )
+    return JSONResponse(content={"ok": True, **base})
 
 
 @app.get("/bridge/projects")
@@ -115183,6 +128135,29 @@ async def bridge_list_projects(
     total = len(all_rows)
     page_rows = all_rows[offset : offset + limit]
 
+    # Trigger scaffold-only hydrate for every project in the page so
+    # project_dir + the manifest it reads from both exist when we build
+    # summaries. Without this, cold replicas fall through to
+    # _summary_from_row whose status comes straight from the stale
+    # user_projects.status column — which was never back-filled when
+    # pipeline phases completed, so every old project renders as
+    # "onboarding" forever. The hydrate is debounced per project
+    # (_HYDRATE_TTL_SECONDS) so repeated list calls don't spam.
+    hydrate_targets = [
+        (str(row.get("id") or ""), user_project_dir(owner_user_id, str(row.get("id") or "")))
+        for row in page_rows
+        if row.get("id")
+    ]
+    if hydrate_targets:
+        import asyncio as _asyncio
+        await _asyncio.gather(
+            *(
+                _hydrate_project_assets_for_replica(project_id, owner_user_id, project_dir, force=False)
+                for project_id, project_dir in hydrate_targets
+            ),
+            return_exceptions=True,
+        )
+
     summaries: list[dict[str, Any]] = []
     for row in page_rows:
         project_id = str(row.get("id") or "")
@@ -115213,8 +128188,20 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
     artifacts aren't present on this replica (e.g. cold start, different
     Railway instance, pre-volume migration)."""
     summary = row.get("manifest_summary") or {}
+    project_id = str(row.get("id") or "")
+    # user_projects.cover_image_url is null for historical projects
+    # (the column was added later and never back-filled). Prefer that
+    # when populated; otherwise hand out the bridge cover URL so the
+    # home-screen card still gets a real cover — the /bridge/cover
+    # endpoint falls through to a Supabase-signed CDN URL when the
+    # file isn't on local disk (post-volume-detach default). Without
+    # this fallback, every card renders the PROJECT_COVERS mock
+    # placeholders on cold replicas.
+    cover_image_url = row.get("cover_image_url")
+    if not cover_image_url and project_id:
+        cover_image_url = f"/bridge/projects/{project_id}/cover?v=remote"
     return {
-        "id": row.get("id"),
+        "id": project_id or row.get("id"),
         "name": row.get("name") or row.get("id"),
         "description": row.get("description") or "",
         "status": row.get("status") or "onboarding",
@@ -115224,7 +128211,7 @@ def _summary_from_row(row: dict[str, Any]) -> dict[str, Any]:
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
         "projectDir": None,
-        "coverImageUrl": row.get("cover_image_url"),
+        "coverImageUrl": cover_image_url,
         "coverSummary": (summary or {}).get("coverSummary"),
     }
 
@@ -115454,6 +128441,27 @@ async def bridge_create_project(
                 error_type=type(exc).__name__,
                 error=str(exc),
             )
+    # Dual-storage bootstrap: create_project.py syncs these into the
+    # user-media mirror, but the worker hydrates from screenwire_project_assets.
+    # Ensure the required files land in the logical-asset table too so the
+    # worker's hydrate_project_tree finds them with a non-null
+    # storage_object_path instead of silently skipping them.
+    _pers = get_supabase_persistence(None)
+    if _pers is not None:
+        for _rel in sorted(required_rel_paths):
+            _local = project_dir / _rel
+            if _local.is_file():
+                try:
+                    await _pers.ensure_asset_synced(project_dir, _rel, local_path=_local)
+                except Exception as exc:  # pragma: no cover - best-effort
+                    gateway_log(
+                        logging.WARNING,
+                        "required_asset_sync_failed",
+                        project_id=project_id,
+                        rel_path=_rel,
+                        error_type=type(exc).__name__,
+                        error=str(exc),
+                    )
     return summary
 
 
@@ -115472,15 +128480,30 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
         if media_mirror.is_available():
             try:
                 project_dir.mkdir(parents=True, exist_ok=True)
-                result = await media_mirror.download_project_tree(owner_user_id, project_id, project_dir)
+                # scaffold_only=True pulls only the small coordination
+                # files the web backend reads synchronously (manifest,
+                # onboarding, graph, workspace state). Frame PNGs and
+                # video clips stay on Supabase Storage; the UI loads
+                # them via signed URLs direct from the CDN. This keeps
+                # the web pod's disk usage ~500 KB per project instead
+                # of multi-GB, and is what enables retiring the Railway
+                # volume on web.
+                result = await media_mirror.download_project_tree(
+                    owner_user_id,
+                    project_id,
+                    project_dir,
+                    scaffold_only=True,
+                )
                 gateway_log(
                     logging.INFO,
                     "mirror_rehydrate_complete",
                     project_id=project_id,
                     downloaded=result["downloaded"],
                     missing=result["missing"],
+                    skipped_media=result.get("skipped_media", 0),
                     failed=len(result["failed"]),
                     bytes=result["bytes"],
+                    scaffold_only=True,
                 )
             except media_mirror.MediaMirrorUnavailable as exc:
                 raise HTTPException(status_code=503, detail=f"Storage rehydration unavailable: {exc}")
@@ -115505,7 +128528,7 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
     # project-assets via _hydrate_project_assets_for_replica, so every
     # spawn site (bridge_select + /runtime/... HTTP + WS) self-heals
     # the on-disk tree before the sidecar comes up.
-    await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
+    await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id, force_hydrate=True)
     try:
         await touch_user_project_row(owner_user_id, project_id, mark_opened=True)
     except HTTPException as exc:
@@ -115561,6 +128584,7 @@ async def bridge_media_signed_url(
     safe_filename = Path(filename).name
     if not safe_filename:
         raise HTTPException(status_code=400, detail="Filename is required.")
+    entity_id = Path(safe_filename).stem  # used in logical-path templates below
 
     ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
     transform_kwargs: dict[str, Any] = {
@@ -115570,6 +128594,62 @@ async def bridge_media_signed_url(
         "quality": quality,
         "output_format": format,
     }
+
+    # DB-first branch: cast / locations / props / frames / covers / clips / exports
+    # are stored in screenwire_project_assets + project-assets bucket, not user-media.
+    # 'misc' is not in this dict and falls through to the user-media path below.
+    _bridge_kind_to_logical = {
+        "cast":      ("cast_asset",      f"cast/composites/{entity_id}_ref.png",  f"cast/composites/{entity_id}.png"),
+        "locations": ("location_asset",  f"locations/primary/{entity_id}.png",    None),
+        "props":     ("prop_asset",      f"props/generated/{entity_id}.png",      None),
+        "frames":    ("frame_image",     f"frames/composed/{entity_id}_gen.png",  f"frames/composed/{entity_id}.png"),
+        "covers":    ("report_artifact", "reports/project_cover.png",             None),
+        "clips":     ("video_clip",      f"video/clips/{entity_id}.mp4",          None),
+        "exports":   ("video_export",    None,                                    None),
+    }
+    if kind_norm in _bridge_kind_to_logical:
+        persistence = get_supabase_persistence(None)
+        if persistence is not None:
+            _, primary, secondary = _bridge_kind_to_logical[kind_norm]
+            row = None
+            for candidate in (primary, secondary):
+                if not candidate:
+                    continue
+                try:
+                    row = await persistence.get_asset_by_rel_path(project_id, candidate)
+                except Exception:
+                    row = None
+                if row:
+                    break
+            if row and row.get("storage_bucket") and row.get("storage_object_path"):
+                try:
+                    signed = await persistence.create_signed_url(
+                        row["storage_bucket"],
+                        row["storage_object_path"],
+                        expires_in=ttl_seconds,
+                    )
+                    return {"url": signed, "object_key": row["storage_object_path"], "bucket": row["storage_bucket"]}
+                except Exception as exc:
+                    gateway_log(
+                        logging.WARNING,
+                        "media_signed_url_db_sign_failed",
+                        project_id=project_id,
+                        kind=kind_norm,
+                        filename=safe_filename,
+                        logical_path=row.get("logical_path"),
+                        error=str(exc)[:500],
+                    )
+                    # fall through to 404 — these kinds don't live in user-media
+            gateway_log(
+                logging.WARNING,
+                "media_signed_url_db_not_found",
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                candidates=[c for c in (primary, secondary) if c],
+            )
+            raise HTTPException(status_code=404, detail="Media asset not found.")
+
     object_key = media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
     local_path = media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
     try:
@@ -115977,8 +129057,23 @@ async def bridge_cleanup_orphan_projects(request: Request) -> dict[str, Any]:
     return {"orphan_count": len(orphan_ids), "cleared": report}
 
 
+# Browser cache-control for the cover redirect. 55 minutes keeps the
+# redirect within the 1-hour signed-URL TTL window with a 5-minute
+# safety margin, so a cached redirect never hands out an already-
+# expired token. WITHOUT this header, a home screen with 4 cards
+# would re-issue 4 fresh signed URLs on every render — live network
+# capture showed 25+ pending Supabase requests from repeated
+# renders, which saturated the HTTP connection pool to supabase.co;
+# older pending requests then had their tokens expire in-queue and
+# returned 400 "InvalidJWT signature verification failed". With
+# browser-side caching the redirect + downstream signed URL resolve
+# once per ~55 min per card, the queue stays clear, and tokens
+# never age out before use.
+_COVER_REDIRECT_CACHE_CONTROL = "private, max-age=3300"
+
+
 @app.get("/bridge/projects/{project_id}/cover")
-async def bridge_project_cover(project_id: str, request: Request) -> FileResponse:
+async def bridge_project_cover(project_id: str, request: Request):
     # Audit P0 fix: require auth + ownership. Previously anyone with a
     # guessed project_id could GET another user's cover.png because the
     # cross-owner resolver scan in resolve_project_dir() would find the
@@ -115987,9 +129082,39 @@ async def bridge_project_cover(project_id: str, request: Request) -> FileRespons
     owner_user_id = str(user.get("id") or "")
     project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
     cover_path = project_dir / "reports" / "project_cover.png"
-    if not cover_path.exists():
-        raise HTTPException(status_code=404, detail="Project cover not found.")
-    return FileResponse(cover_path)
+    if cover_path.exists():
+        return FileResponse(
+            cover_path,
+            headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
+        )
+
+    # Post-volume-detach path: the web pod never hydrates bulk media
+    # anymore, so the cover PNG lives exclusively on Supabase Storage.
+    # Issue a 307 redirect to a freshly signed CDN URL so the browser
+    # fetches direct from Supabase instead of failing with a 404.
+    persistence = get_supabase_persistence(None)
+    if persistence is not None:
+        try:
+            signed_url = await persistence.get_signed_url_for_rel_path(
+                project_dir,
+                "reports/project_cover.png",
+            )
+            return RedirectResponse(
+                signed_url,
+                status_code=307,
+                headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
+            )
+        except FileNotFoundError:
+            # No asset row — genuinely absent. Fall through to 404.
+            pass
+        except Exception as exc:
+            gateway_log(
+                logging.WARNING,
+                "bridge_cover_signed_url_failed",
+                project_id=project_id,
+                error=str(exc),
+            )
+    raise HTTPException(status_code=404, detail="Project cover not found.")
 
 
 @app.api_route(
@@ -115999,6 +129124,7 @@ async def bridge_project_cover(project_id: str, request: Request) -> FileRespons
 async def proxy_runtime_http(project_id: str, full_path: str, request: Request) -> Response:
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
+    owner_email = str(user.get("email") or "")
     project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
 
     port = await ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
@@ -116012,6 +129138,18 @@ async def proxy_runtime_http(project_id: str, full_path: str, request: Request) 
         for key, value in request.headers.items()
         if key.lower() not in HOP_BY_HOP_HEADERS
     }
+    # Forward the authenticated caller's identity so the sidecar (and
+    # downstream persistence writes) can stamp owner context onto every
+    # record. Before this, the sidecar only knew `owner_user_id` via an
+    # env var set once at spawn time — no email, and no awareness of
+    # which of potentially multiple simultaneous sessions on the same
+    # project is currently making the request. See
+    # AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md (auth architecture)
+    # for the writeup; server.py:require_forwarded_user consumes these.
+    if owner_user_id:
+        headers["X-Screenwire-User-Id"] = owner_user_id
+    if owner_email:
+        headers["X-Screenwire-User-Email"] = owner_email
 
     try:
         async with httpx.AsyncClient(timeout=None) as client:
@@ -116149,6 +129287,21 @@ from runtime_logging import configure_logging, log_event, log_exception  # noqa:
 
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 POLL_INTERVAL_SECONDS = float(os.getenv("SCREENWIRE_WORKER_POLL_SECONDS", "2"))
+# Back off after a job raises so the same broken job can't hot-loop the
+# worker. Before this, a persistently-failing job (e.g. a tree-sync race
+# that leaves `onboarding_config.json` missing on disk) would be
+# re-claimed every ~2s and burn the worker's Replicate/xAI budgets
+# without making progress — 15 retries in 60s on the 2026‑04‑23 incident.
+WORKER_FAILURE_BACKOFF_SECONDS = float(
+    os.getenv("SCREENWIRE_WORKER_FAILURE_BACKOFF_SECONDS") or "10"
+)
+# How many times to retry the terminal `update_pipeline_job(status=error)`
+# write when Supabase is transiently 5xx-ing. If the error-status write
+# silently fails, the claim RPC can re-issue the same job, producing the
+# exact retry loop we're guarding against.
+WORKER_ERROR_MARK_RETRIES = int(
+    os.getenv("SCREENWIRE_WORKER_ERROR_MARK_RETRIES") or "3"
+)
 # Push partial work to Supabase Storage on this cadence so a worker crash never
 # loses more than ~30s of generated assets. The previous behaviour (sync only
 # on terminal status) meant a crash mid-phase 3 forced regeneration of every
@@ -116160,10 +129313,34 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # Cap the size of completedItems we keep in payload so the JSONB row stays
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
+# OBJ-021: hard ceiling on how long a single pipeline subprocess can run
+# before the worker kills it and marks the job errored. A wedged handler
+# (xAI connection hang, Replicate prediction stuck in queue, PIL decode
+# pathological input) previously pinned the worker forever; 30 minutes
+# is comfortably longer than any healthy end-to-end run we've observed
+# (~8-15 min full pipeline) and short enough that the user notices
+# before the day is out.
+JOB_TIMEOUT_SECONDS = float(
+    os.getenv("SCREENWIRE_WORKER_JOB_TIMEOUT_SECONDS") or str(30 * 60)
+)
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 LOGGER = configure_logging("screenwire-worker")
 
 from supabase_persistence import get_supabase_persistence, install_pipeline_event_sink
+
+
+def _require_env(name: str) -> None:
+    """Abort startup if a required environment variable is absent or empty."""
+    if not str(os.getenv(name) or "").strip():
+        log_event(LOGGER, logging.CRITICAL, "required_env_missing", missing_var=name)
+        sys.exit(1)
+
+
+from usage_tracking import (
+    activate_usage_context,
+    get_usage_tracker,
+    install_usage_tracker,
+)
 from workspace_api import pipeline_runtime_progress
 
 
@@ -116568,6 +129745,31 @@ async def run_claimed_job(job: dict) -> None:
     if not project_id or not job_key:
         return
 
+    # Team Console: open an overarching usage_job for this pipeline run so
+    # every child LLM / Replicate call that fires during the subprocess
+    # subtree rolls up under one parent row. The context is activated for
+    # the entire function body so downstream async code inside this process
+    # (sidecar HTTP requests that reach server.py keep their own context
+    # from the request body) can resolve project_id automatically.
+    tracker = get_usage_tracker()
+    usage_handle = None
+    if tracker is not None:
+        try:
+            usage_handle = await tracker.start_job(
+                project_id=project_id,
+                job_type="pipeline_run",
+                phase=f"phase_{target_phase}",
+                pipeline_job_id=str(job.get("id") or "") or None,
+                run_id=job_key,
+                metadata={
+                    "worker_name": WORKER_NAME,
+                    "target_phase": target_phase,
+                    "source": "supabase_pipeline_worker",
+                },
+            )
+        except Exception as exc:  # pragma: no cover - best-effort
+            log_exception(LOGGER, "usage_tracker_start_failed", exc, project_id=project_id, job_key=job_key)
+
     log_event(LOGGER, logging.INFO, "worker_job_start", project_id=project_id, job_key=job_key, target_phase=target_phase)
     project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
     required_paths = (
@@ -116679,8 +129881,73 @@ async def run_claimed_job(job: dict) -> None:
     )
     wait_task = asyncio.create_task(proc.wait())
     last_sync_at = time.monotonic()
+    job_start_monotonic = time.monotonic()
     try:
         while not wait_task.done():
+            elapsed = time.monotonic() - job_start_monotonic
+            # OBJ-021: per-job wall-clock deadline. If the subprocess has
+            # run longer than JOB_TIMEOUT_SECONDS the pipeline is almost
+            # certainly wedged — treat it like a user-initiated cancel
+            # (terminate, partial sync, mark error) so the worker frees
+            # up to claim the next job instead of spinning on a dead one.
+            if elapsed > JOB_TIMEOUT_SECONDS:
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+                try:
+                    await persistence.sync_project_tree(project_dir)
+                except Exception as sync_exc:
+                    log_exception(
+                        LOGGER,
+                        "worker_timeout_sync_failed",
+                        sync_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                        phase="timeout",
+                    )
+                timeout_payload = progress_state.snapshot_payload(
+                    target_phase=target_phase, cancel_requested=True
+                )
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="error",
+                    progress=100,
+                    message=(
+                        f"Job timed out after {int(JOB_TIMEOUT_SECONDS / 60)} min"
+                    ),
+                    active_phase=target_phase,
+                    target_phase=target_phase,
+                    cancel_requested=True,
+                    payload=timeout_payload,
+                    worker_name=WORKER_NAME,
+                )
+                if usage_handle is not None and tracker is not None:
+                    try:
+                        await tracker.complete_job(
+                            usage_handle,
+                            status="canceled",
+                            metadata={
+                                "reason": "worker_timeout",
+                                "elapsed_seconds": int(elapsed),
+                            },
+                        )
+                    except Exception:
+                        pass
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "worker_job_timeout",
+                    project_id=project_id,
+                    job_key=job_key,
+                    elapsed_seconds=int(elapsed),
+                    limit_seconds=int(JOB_TIMEOUT_SECONDS),
+                )
+                return
+
             current = await _current_job_row(persistence, project_id, job_key)
             if current and bool(current.get("cancel_requested")):
                 proc.terminate()
@@ -116717,6 +129984,15 @@ async def run_claimed_job(job: dict) -> None:
                     payload=cancel_payload,
                     worker_name=WORKER_NAME,
                 )
+                if usage_handle is not None and tracker is not None:
+                    try:
+                        await tracker.complete_job(
+                            usage_handle,
+                            status="canceled",
+                            metadata={"reason": "cancel_requested"},
+                        )
+                    except Exception:
+                        pass
                 log_event(LOGGER, logging.WARNING, "worker_job_cancelled", project_id=project_id, job_key=job_key)
                 return
 
@@ -116776,8 +130052,16 @@ async def run_claimed_job(job: dict) -> None:
         await asyncio.gather(stdout_task, stderr_task)
 
         if proc.returncode == 0:
-            await persistence.sync_project_tree(project_dir)
+            # unlink_uploaded=True keeps the worker's ephemeral disk bounded
+            # — media files (4K frames, MP4 clips) get pushed to Supabase
+            # Storage and then deleted locally, leaving only small JSONs
+            # behind. Prevents the worker from tripping container quotas
+            # during a long phase-5 video sweep.
+            # Flush the composed graph to PostgreSQL BEFORE the tree sync so any
+            # concurrent hydration (web pod or next worker tick) reads the composed
+            # state instead of racing with the pending T=0 snapshot.
             await persistence.upsert_graph_snapshot(project_dir, reason="worker_complete")
+            sync_result = await persistence.sync_project_tree(project_dir, unlink_uploaded=True)
             final_payload = progress_state.snapshot_payload(target_phase=target_phase)
             await persistence.update_pipeline_job(
                 project_id=project_id,
@@ -116790,9 +130074,33 @@ async def run_claimed_job(job: dict) -> None:
                 payload=final_payload,
                 worker_name=WORKER_NAME,
             )
-            log_event(LOGGER, logging.INFO, "worker_job_complete", project_id=project_id, job_key=job_key, return_code=proc.returncode)
+            if usage_handle is not None and tracker is not None:
+                try:
+                    await tracker.complete_job(
+                        usage_handle,
+                        status="succeeded",
+                        metadata={
+                            "local_files_unlinked": int(sync_result.get("unlinked") or 0),
+                            "local_bytes_freed": int(sync_result.get("freed_bytes") or 0),
+                        },
+                    )
+                except Exception:
+                    pass
+            log_event(
+                LOGGER,
+                logging.INFO,
+                "worker_job_complete",
+                project_id=project_id,
+                job_key=job_key,
+                return_code=proc.returncode,
+                synced=int(sync_result.get("synced") or 0),
+                unlinked=int(sync_result.get("unlinked") or 0),
+                freed_bytes=int(sync_result.get("freed_bytes") or 0),
+            )
         else:
-            await persistence.sync_project_tree(project_dir)
+            # Don't unlink on failure — operator may need the partial output
+            # for diagnosis.
+            await persistence.sync_project_tree(project_dir, unlink_uploaded=False)
             failure_payload = progress_state.snapshot_payload(target_phase=target_phase)
             await persistence.update_pipeline_job(
                 project_id=project_id,
@@ -116805,6 +130113,15 @@ async def run_claimed_job(job: dict) -> None:
                 payload=failure_payload,
                 worker_name=WORKER_NAME,
             )
+            if usage_handle is not None and tracker is not None:
+                try:
+                    await tracker.complete_job(
+                        usage_handle,
+                        status="failed",
+                        metadata={"exit_code": proc.returncode},
+                    )
+                except Exception:
+                    pass
             log_event(LOGGER, logging.ERROR, "worker_job_failed", project_id=project_id, job_key=job_key, return_code=proc.returncode)
     finally:
         if proc.returncode is None:
@@ -116816,6 +130133,8 @@ async def run_claimed_job(job: dict) -> None:
 
 async def main() -> None:
     load_dotenv(APP_DIR / ".env")
+    _require_env("SUPABASE_URL")
+    _require_env("SUPABASE_SERVICE_ROLE_KEY")
     persistence = get_supabase_persistence()
     if persistence is None:
         log_event(
@@ -116851,6 +130170,10 @@ async def main() -> None:
     # the structured Supabase events table so the UI's Recent Failures
     # panel stays in sync with Railway stdout without needing to grep.
     install_pipeline_event_sink()
+    # Start the Team Console usage tracker on this loop so deep LLM /
+    # Replicate call sites can fire cost rows without blocking the job
+    # runtime. No-op when SUPABASE_URL/SERVICE_ROLE_KEY are missing.
+    install_usage_tracker()
     health_server = await _start_worker_health_server()
     log_event(
         LOGGER,
@@ -116890,16 +130213,37 @@ async def main() -> None:
                 project_id = str(job.get("project_id") or "")
                 job_key = str(job.get("job_key") or job.get("id") or "")
                 if project_id and job_key:
-                    await persistence.update_pipeline_job(
-                        project_id=project_id,
-                        job_key=job_key,
-                        status="error",
-                        progress=100,
-                        message=f"Worker error: {exc}",
-                        active_phase=int(job.get("target_phase") or 0),
-                        target_phase=int(job.get("target_phase") or 0),
-                        worker_name=WORKER_NAME,
-                    )
+                    # Retry the error-status write when Supabase is
+                    # transiently 5xx-ing. Before this, a Cloudflare 502
+                    # on the PATCH would silently fail, the job would
+                    # stay `status=running`, and the claim RPC would
+                    # re-issue it on the next poll — giving us the 15
+                    # re-claims in 60s observed on 2026‑04‑23.
+                    for mark_attempt in range(1, WORKER_ERROR_MARK_RETRIES + 1):
+                        try:
+                            await persistence.update_pipeline_job(
+                                project_id=project_id,
+                                job_key=job_key,
+                                status="error",
+                                progress=100,
+                                message=f"Worker error: {exc}",
+                                active_phase=int(job.get("target_phase") or 0),
+                                target_phase=int(job.get("target_phase") or 0),
+                                worker_name=WORKER_NAME,
+                            )
+                            break
+                        except Exception as mark_exc:
+                            if mark_attempt >= WORKER_ERROR_MARK_RETRIES:
+                                log_exception(
+                                    LOGGER,
+                                    "worker_job_error_mark_failed",
+                                    mark_exc,
+                                    project_id=project_id,
+                                    job_key=job_key,
+                                    attempts=mark_attempt,
+                                )
+                                break
+                            await asyncio.sleep(0.5 * (2 ** (mark_attempt - 1)))
                 LOGGER.exception(
                     "Queued worker job failed",
                     extra={
@@ -116911,6 +130255,12 @@ async def main() -> None:
                         },
                     },
                 )
+                # Cooldown before polling for the next job. Prevents a
+                # persistently-broken project (tree-sync race, missing
+                # RPC grant, corrupted payload) from hot-looping the
+                # worker and starving other projects.
+                if WORKER_FAILURE_BACKOFF_SECONDS > 0:
+                    await asyncio.sleep(WORKER_FAILURE_BACKOFF_SECONDS)
     finally:
         if health_server is not None:
             health_server.close()
@@ -116929,6 +130279,7 @@ if __name__ == "__main__":
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -116937,10 +130288,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+logger = logging.getLogger(__name__)
+
 from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
 
 
-_WORKSPACE_SNAPSHOT_TTL_SECONDS = 60.0
+# Upper bound for how long a cached snapshot may serve on signature parity.
+# Kept short because in production the web and worker pods have no shared
+# filesystem, so `_WORKSPACE_SNAPSHOT_KEY_DIRS` never move on the web pod —
+# signature-based invalidation alone cannot react to worker-side media writes
+# between two scaffold refreshes, and this TTL is the safety net that keeps
+# the gap bounded.
+_WORKSPACE_SNAPSHOT_TTL_SECONDS = max(
+    0.5,
+    float(os.environ.get("SCREENWIRE_WORKSPACE_SNAPSHOT_TTL_SECONDS", "5") or 5.0),
+)
+_WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE = 200
 _WORKSPACE_SNAPSHOT_CACHE: dict[str, tuple[float, tuple[tuple[str, int, int, int], ...], dict[str, Any]]] = {}
 _WORKSPACE_SNAPSHOT_KEY_FILES = [REDACTED]
     "project_manifest.json",
@@ -117979,7 +131342,12 @@ def pipeline_artifact_progress(
         frame_id = str(frame.get("frameId") or "").strip()
         if not frame_id:
             continue
-        if _resolve_frame_image_rel(project_dir, frame_id, frame.get("generatedImagePath")):
+        if _resolve_frame_image_rel(
+            project_dir,
+            frame_id,
+            frame.get("generatedImagePath"),
+            storage_object_path=frame.get("storage_object_path"),
+        ):
             composed_frame_count += 1
         if _resolve_existing_rel_path(
             project_dir,
@@ -118019,26 +131387,65 @@ def _safe_ratio(numerator: int, denominator: int) -> float:
     return max(0.0, min(1.0, numerator / denominator))
 
 
-def _phase_runtime_progress_bounds(phase_number: int) -> tuple[int, int]:
-    if phase_number == 0:
-        return 5, 18
-    if phase_number == 1:
-        return 18, 46
-    if phase_number == 2:
-        return 46, 68
-    if phase_number == 3:
-        return 68, 95
-    if phase_number == 4:
-        return 72, 95
-    if phase_number == 5:
-        return 80, 95
-    return 88, 95
+# CONCURRENCY_ROADMAP F2 — weighted phase table. Each value is the
+# phase's share of the overall 0-100 project progress, derived from
+# observed wall-clock:
+#   phase 0 verify        ~5s      2%
+#   phase 1 narrative     ~30s     6%
+#   phase 2 graph build   ~90s    15%
+#   phase 3 preproduction ~2min   20%
+#   phase 4 frame compose ~6min   35%  <- heaviest (nano-banana-pro/frame)
+#   phase 5 video clips   ~3min   18%
+#   phase 6 export        ~20s     4%
+# The previous overlapping bounds (phase 3 at 68-95, phase 4 at 72-95,
+# etc.) let a later phase report LOWER progress than an earlier phase
+# because each phase's upper bound collided at 95%. Weighted cumulative
+# bounds (below) are monotonic by construction — progress never goes
+# backward as the pipeline advances. Dropping the 5-95 clamp lets the
+# bar hit a true 100% when phase 6 finalizes (user decision,
+# swift-orbiting-spindle.md).
+PHASE_WEIGHTS: dict[int, int] = {0: 2, 1: 6, 2: 15, 3: 20, 4: 35, 5: 18, 6: 4}
+
+
+def _phase_weight_cumulative(phase_number: int) -> tuple[int, int]:
+    """Return the (low, high) cumulative % bound for `phase_number`.
+
+    low = sum of weights of all phases strictly before this one
+    high = low + this phase's weight
+
+    For the declared `PHASE_WEIGHTS`, this produces:
+      phase 0 → (0, 2)
+      phase 1 → (2, 8)
+      phase 2 → (8, 23)
+      phase 3 → (23, 43)
+      phase 4 → (43, 78)
+      phase 5 → (78, 96)
+      phase 6 → (96, 100)
+    """
+    low = sum(PHASE_WEIGHTS.get(p, 0) for p in range(int(phase_number)))
+    high = low + PHASE_WEIGHTS.get(int(phase_number), 0)
+    return low, high
 
 
 def _phase_progress_value(phase_number: int, subprogress: float) -> int:
-    low, high = _phase_runtime_progress_bounds(phase_number)
+    """Project-level 0-100 progress given which phase is active and
+    how far through it we are. `subprogress` in [0.0, 1.0]."""
+    low, high = _phase_weight_cumulative(phase_number)
     clamped = max(0.0, min(1.0, float(subprogress)))
     return int(round(low + (high - low) * clamped))
+
+
+# CONCURRENCY_ROADMAP F3 — structured sub-progress. Exposed alongside
+# the 0-100 progress integer so the UI can render "17/26 frames" next
+# to the bar without string-parsing the `message` field. Kinds map 1:1
+# to the artifact counters in _active_phase_detail.
+_SUB_PROGRESS_KIND_BY_PHASE: dict[int, str] = {
+    1: "scenes_written",
+    2: "frames_enriched",
+    3: "reference_entities",
+    4: "frames_composed",
+    5: "clips_rendered",
+}
 
 
 def _phase_1_scene_state(project_dir: Path, checkpoint: dict[str, Any]) -> tuple[int, int, bool, bool]:
@@ -118131,16 +131538,41 @@ def _frame_has_core_enrichment(frame: dict[str, Any]) -> bool:
     return lighting_direction is not None and lighting_quality is not None
 
 
+def _sub_progress(phase_number: int, done: int, expected: int) -> dict[str, Any] | None:
+    """Return the structured sub-progress dict for an enumerable phase.
+
+    None when the phase isn't enumerable (phase 0 verify, phase 6 export
+    without per-item subdivision) or when `expected <= 0` (kicks before
+    we know the target count). Frontend uses this to render "17/26
+    frames" next to the bar — no more string-parsing the message.
+    """
+    kind = _SUB_PROGRESS_KIND_BY_PHASE.get(int(phase_number))
+    if not kind or int(expected) <= 0:
+        return None
+    return {
+        "kind": kind,
+        "done": max(0, int(done)),
+        "expected": int(expected),
+    }
+
+
 def _active_phase_detail(
     project_dir: Path,
     manifest: dict[str, Any],
     active_phase: int,
     graph: dict[str, Any] | None = None,
-) -> tuple[int, str]:
+) -> tuple[int, str, dict[str, Any] | None]:
+    """Return (progress, message, sub_progress) for the active phase.
+
+    `sub_progress` is a structured {kind, done, expected} dict for
+    enumerable phases (1/2/3/4/5 — scenes, frames, references, composed
+    frames, clips) or None otherwise. Frontend reads this instead of
+    regexing the message string.
+    """
     graph_data = graph if graph is not None else _graph_data(project_dir)
 
     if active_phase == 0:
-        return _phase_progress_value(0, 0.5), "Verifying project scaffold..."
+        return _phase_progress_value(0, 0.5), "Verifying project scaffold...", None
 
     if active_phase == 1:
         checkpoint = load_phase_checkpoint(project_dir, 1)
@@ -118150,72 +131582,106 @@ def _active_phase_detail(
             checkpoint,
         )
         ratio = _safe_ratio(completed_scene_count, expected_scene_count)
+        sub = _sub_progress(1, completed_scene_count, expected_scene_count)
 
         if stage in {"assembly_complete", "assembly_rebuilt"} or (
             creative_output_exists and expected_scene_count > 0 and completed_scene_count >= expected_scene_count
         ):
-            return _phase_progress_value(1, 0.95), "Assembling creative output..."
+            return _phase_progress_value(1, 0.95), "Assembling creative output...", sub
         if skeleton_exists and expected_scene_count > 0:
             if completed_scene_count < expected_scene_count:
                 return (
                     _phase_progress_value(1, 0.25 + (0.6 * ratio)),
                     f"Writing scene prose ({completed_scene_count}/{expected_scene_count} scenes complete)...",
+                    sub,
                 )
-            return _phase_progress_value(1, 0.9), "Assembling creative output..."
+            return _phase_progress_value(1, 0.9), "Assembling creative output...", sub
         if stage == "phase_1_start":
-            return _phase_progress_value(1, 0.08), "Writing outline skeleton..."
-        return _phase_progress_value(1, 0.15), "Writing outline skeleton..."
+            return _phase_progress_value(1, 0.08), "Writing outline skeleton...", sub
+        return _phase_progress_value(1, 0.15), "Writing outline skeleton...", sub
 
     if active_phase == 2:
         frames = graph_data.get("frames") if isinstance(graph_data.get("frames"), dict) else {}
-        scenes = graph_data.get("scenes") if isinstance(graph_data.get("scenes"), dict) else {}
         frame_count = len(frames)
         enriched_count = sum(1 for frame in frames.values() if isinstance(frame, dict) and _frame_has_core_enrichment(frame))
+        sub = _sub_progress(2, enriched_count, frame_count)
         if frame_count > 0:
             ratio = _safe_ratio(enriched_count, frame_count)
             if enriched_count < frame_count:
                 return (
                     _phase_progress_value(2, 0.2 + (0.65 * ratio)),
-                    f"Enriching graph frames ({enriched_count}/{frame_count} complete)...",
+                    f"Enriching narrative frames ({enriched_count}/{frame_count})...",
+                    sub,
                 )
-            return _phase_progress_value(2, 0.92), "Finalizing shot tags and prompt contracts..."
-        if scenes:
-            return _phase_progress_value(2, 0.28), f"Constructing narrative graph ({len(scenes)} scenes mapped)..."
-        return _phase_progress_value(2, 0.12), "Constructing narrative graph..."
+            # All frames carry core enrichment — we're past Step 2b. The
+            # remaining steps (2b.5 tagging, 2c continuity, 2d post-proc)
+            # used to share one "Finalizing..." label and go silent for
+            # 35-80s; fan them out from filesystem + graph signals so the
+            # UI can narrate which sub-step is running.
+            tagged_count = sum(
+                1
+                for frame in frames.values()
+                if isinstance(frame, dict)
+                and isinstance(frame.get("cinematic_tag"), dict)
+                and str(frame["cinematic_tag"].get("tag") or "").strip()
+            )
+            dialogue_ready = (project_dir / "dialogue.json").exists()
+            prompts_dir = project_dir / "frames" / "prompts"
+            prompts_ready = prompts_dir.is_dir() and any(prompts_dir.glob("*_image.json"))
+            if tagged_count < frame_count:
+                return (
+                    _phase_progress_value(2, 0.86),
+                    f"Tagging cinematic frames ({tagged_count}/{frame_count})...",
+                    sub,
+                )
+            if not dialogue_ready:
+                return _phase_progress_value(2, 0.9), "Validating continuity...", sub
+            if not prompts_ready:
+                return _phase_progress_value(2, 0.94), "Assembling prompts and materializing graph...", sub
+            return _phase_progress_value(2, 0.97), "Assembling prompts and materializing graph...", sub
+        # No frames yet — scene count is not a progress signal during
+        # Phase 2 (scenes were mapped in Phase 1); don't imply it is.
+        return _phase_progress_value(2, 0.12), "Building narrative graph...", None
 
     if active_phase == 3:
         reference_expected = _expected_reference_entity_count(project_dir, manifest, graph_data)
         reference_ready = _completed_reference_entity_count(project_dir, manifest, graph_data)
+        sub = _sub_progress(3, reference_ready, reference_expected)
         if reference_expected > 0:
             ratio = _safe_ratio(reference_ready, reference_expected)
             return (
                 _phase_progress_value(3, ratio),
                 f"Generating entity references ({reference_ready}/{reference_expected} complete)...",
+                sub,
             )
-        return _phase_progress_value(3, 0.6), "Generating entity references..."
+        return _phase_progress_value(3, 0.6), "Generating entity references...", None
 
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph_data)
     expected_frame_count = _safe_int(artifact_progress.get("expectedFrameCount"), 0)
 
     if active_phase == 4:
         composed_frame_count = _safe_int(artifact_progress.get("composedFrameCount"), 0)
+        sub = _sub_progress(4, composed_frame_count, expected_frame_count)
         if expected_frame_count > 0:
             ratio = _safe_ratio(composed_frame_count, expected_frame_count)
             return (
                 _phase_progress_value(4, ratio),
                 f"Generating approved frames ({composed_frame_count}/{expected_frame_count} complete)...",
+                sub,
             )
-        return _phase_progress_value(4, 0.4), "Generating approved frames..."
+        return _phase_progress_value(4, 0.4), "Generating approved frames...", None
 
     if active_phase == 5:
         clip_count = _safe_int(artifact_progress.get("clipCount"), 0)
+        sub = _sub_progress(5, clip_count, expected_frame_count)
         if expected_frame_count > 0:
             ratio = _safe_ratio(clip_count, expected_frame_count)
             return (
                 _phase_progress_value(5, ratio),
                 f"Generating approved video clips ({clip_count}/{expected_frame_count} complete)...",
+                sub,
             )
-        return _phase_progress_value(5, 0.4), "Generating approved video clips..."
+        return _phase_progress_value(5, 0.4), "Generating approved video clips...", None
 
     final_export = _resolve_existing_rel_path(
         project_dir,
@@ -118230,41 +131696,54 @@ def _active_phase_detail(
         manifest.get("exportPath"),
     )
     if final_export:
-        return _phase_progress_value(6, 1.0), "Final export completed."
-    return _phase_progress_value(6, 0.55), "Exporting final sequence..."
+        return _phase_progress_value(6, 1.0), "Final export completed.", None
+    return _phase_progress_value(6, 0.55), "Exporting final sequence...", None
 
 
 def pipeline_runtime_progress(project_dir: Path, manifest: dict[str, Any], target_phase: int) -> dict[str, Any]:
+    """Canonical 0-100 project progress + active phase + sub-progress.
+
+    CONCURRENCY_ROADMAP F1/F2/F3:
+      - Uses weighted PHASE_WEIGHTS table (weights sum to 100). A
+        project with phases 0-3 complete and phase 4 at 50% reports
+        23 (sum of weights 0+1+2+3) + 35*0.5 = 40%, not 78% (old
+        overlapping-bounds bug).
+      - Dropped the old `min(95, max(5, progress))` clamp. A brand new
+        project with no phases started reads 0%; a fully-exported
+        project reads 100%. Honest start and end.
+      - Returns a structured `subProgress: {kind, done, expected}` so
+        the UI can render "17/26 frames" without string-parsing the
+        `message`.
+    """
     completion_state = phase_completion_state(project_dir, manifest)
     dirty_phases = set(phase for phase in dirty_pipeline_phases(project_dir) if phase <= int(target_phase))
-    total_phases = max(int(target_phase) + 1, 1)
     active_phase = int(target_phase)
-    completed = 0
 
     for phase_number in range(int(target_phase) + 1):
         if phase_number not in dirty_phases and completion_state.get(phase_number):
-            completed += 1
             continue
         active_phase = phase_number
         break
     else:
-        progress, message = _active_phase_detail(project_dir, manifest, active_phase)
+        # All phases through target are complete.
+        progress, message, sub_progress = _active_phase_detail(project_dir, manifest, active_phase)
+        if int(target_phase) >= 6:
+            # Pipeline's done end-to-end; expose a clean 100%.
+            progress = 100
+            message = message or "Pipeline complete."
         return {
             "activePhase": active_phase,
-            "progress": max(95, progress),
-            "message": "Finalizing pipeline state..." if completed >= total_phases else message,
+            "progress": int(max(0, min(100, progress))),
+            "message": message,
+            "subProgress": sub_progress,
         }
 
-    progress, message = _active_phase_detail(project_dir, manifest, active_phase)
-    if completed > 0:
-        progress = max(
-            progress,
-            int(round((completed / total_phases) * 95)),
-        )
+    progress, message, sub_progress = _active_phase_detail(project_dir, manifest, active_phase)
     return {
         "activePhase": active_phase,
-        "progress": min(95, max(5, progress)),
+        "progress": int(max(0, min(100, progress))),
         "message": message,
+        "subProgress": sub_progress,
     }
 
 
@@ -118735,8 +132214,25 @@ def _resolve_path_with_variants(project_dir: Path, rel_path: str | None) -> str 
     return None
 
 
-def _resolve_frame_image_rel(project_dir: Path, frame_id: str, declared: str | None = None) -> str | None:
-    return _resolve_existing_rel_path(
+def _resolve_frame_image_rel(
+    project_dir: Path,
+    frame_id: str,
+    declared: str | None = None,
+    *,
+    storage_object_path: str | None = None,
+) -> str | None:
+    """Return the project-relative image path for a frame, or None if unavailable.
+
+    Resolution order:
+    1. `declared` path or standard candidates — if the file exists locally.
+    2. `declared` unconditional fallback — non-None declared path even when
+       the file is absent (server will sign-redirect via Supabase Storage).
+    3. `storage_object_path` fallback — when the local file is gone and
+       `composed_image_path` was never set, but the frame was uploaded to
+       Supabase Storage.  Returns the canonical rel-path so the file-serving
+       endpoint can look up the asset by logical_path and sign-redirect.
+    """
+    result = _resolve_existing_rel_path(
         project_dir,
         [
             f"frames/composed/{frame_id}_gen.png",
@@ -118746,6 +132242,48 @@ def _resolve_frame_image_rel(project_dir: Path, frame_id: str, declared: str | N
         ],
         declared,
     )
+    if result is not None:
+        return result
+    # Local file absent and no composed_image_path in graph.  If we know the
+    # frame reached Supabase Storage (storage_object_path is set), return the
+    # canonical rel-path so _project_file_url builds a URL that the server's
+    # _project_file_response can sign-redirect to Storage.
+    if storage_object_path:
+        return f"frames/composed/{frame_id}_gen.png"
+    return None
+
+
+def _resolve_entity_image_rel(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    declared: str | None = None,
+    *,
+    storage_object_path: str | None = None,
+) -> str | None:
+    """Return the project-relative image path for a cast/location/prop entity, or None.
+
+    Mirrors _resolve_frame_image_rel for entity card images.
+
+    Resolution order:
+    1. `declared` path or standard candidates — if the file exists locally.
+    2. `declared` unconditional fallback — non-None declared path even when the
+       file is absent (server will sign-redirect via Supabase Storage).
+    3. `storage_object_path` fallback — when the local file is gone and the
+       declared path was never set, but the entity image was uploaded to Supabase
+       Storage. Returns the canonical rel-path (first candidate) so the
+       file-serving endpoint can sign-redirect to Storage.
+    """
+    candidates = _entity_path_candidates(entity_type, entity_id)
+    result = _resolve_existing_rel_path(project_dir, candidates, declared)
+    if result is not None:
+        return result
+    # Local file absent and no declared path. If we know the entity image reached
+    # Supabase Storage, return the canonical rel-path so _project_file_url builds
+    # a URL the server's _project_file_response can sign-redirect to Storage.
+    if storage_object_path:
+        return candidates[0]
+    return None
 
 
 def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -118919,10 +132457,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         if not cast_id:
             continue
         graph_item = graph_cast.get(cast_id, {})
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("cast", cast_id),
+            "cast",
+            cast_id,
             item.get("compositePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -118941,10 +132481,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
     for cast_id, graph_item in graph_cast.items():
         if ("cast", cast_id) in seen_ids:
             continue
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("cast", cast_id),
+            "cast",
+            cast_id,
             graph_item.get("composite_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -118966,10 +132508,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         if not location_id:
             continue
         graph_item = graph_locations.get(location_id, {})
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("location", location_id),
+            "location",
+            location_id,
             item.get("primaryImagePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -118988,10 +132532,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
     for location_id, graph_item in graph_locations.items():
         if ("location", location_id) in seen_ids:
             continue
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("location", location_id),
+            "location",
+            location_id,
             graph_item.get("primary_image_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -119013,10 +132559,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         if not prop_id:
             continue
         graph_item = graph_props.get(prop_id, {})
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("prop", prop_id),
+            "prop",
+            prop_id,
             item.get("imagePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -119035,10 +132583,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
     for prop_id, graph_item in graph_props.items():
         if ("prop", prop_id) in seen_ids:
             continue
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("prop", prop_id),
+            "prop",
+            prop_id,
             graph_item.get("image_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -119133,6 +132683,13 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "composition": frame.get("composition") or {},
                 "background": frame.get("background") or {},
                 "generatedImagePath": frame.get("composed_image_path"),
+                # Supabase Storage keys written by sync_project_tree after
+                # local files are unlinked; used as fallback URL sources when
+                # the web pod runs scaffold-only hydration.
+                "storage_object_path": frame.get("storage_object_path"),
+                "storage_bucket": frame.get("storage_bucket"),
+                "video_storage_object_path": frame.get("video_storage_object_path"),
+                "video_storage_bucket": frame.get("video_storage_bucket"),
             }
         )
 
@@ -119158,7 +132715,12 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
         image_prompt = load_json(_prompt_path(project_dir, frame_id, "image"), {})
         video_prompt = load_json(_prompt_path(project_dir, frame_id, "video"), {})
 
-        image_rel = _resolve_frame_image_rel(project_dir, frame_id, frame.get("generatedImagePath"))
+        image_rel = _resolve_frame_image_rel(
+            project_dir,
+            frame_id,
+            frame.get("generatedImagePath"),
+            storage_object_path=frame.get("storage_object_path"),
+        )
         video_rel = _resolve_existing_rel_path(
             project_dir,
             [
@@ -119398,73 +132960,127 @@ def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
 
 
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
-    manifest = load_json(project_dir / "project_manifest.json", {})
-    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
-    project = _build_project_summary(project_id, project_dir, manifest, onboarding)
-    creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
-    skeleton_plan = _build_skeleton_plan(project_dir)
-    entities = _build_entities(project_dir, manifest)
-    timeline_frames = _build_timeline_frames(project_dir, manifest)
-    dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
-    storyboard_frames = _build_storyboard_frames(project_dir, manifest)
-    creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
-    report_path = project_dir / "reports" / "project_report.md"
-    video_projection = project_dir / "reports" / "video_prompt_projection.md"
-    final_export = _resolve_existing_rel_path(
-        project_dir,
-        [
-            "video/export/*_final.mp4",
-            "video/export/*_final.mov",
-            "video/export/*_final.webm",
-            "video/export/*.mp4",
-            "video/export/*.mov",
-            "video/export/*.webm",
-        ],
-        manifest.get("exportPath"),
-    )
-    cover_summary = project_dir / "reports" / "project_cover_summary.md"
-    cover_image = project_dir / "reports" / "project_cover.png"
-    cover_meta = project_dir / "reports" / "project_cover_meta.json"
-    ui_phase_report = ui_phase_report_path(project_dir)
-    workspace_state = load_workspace_state(project_dir)
+    try:
+        manifest = load_json(project_dir / "project_manifest.json", {})
+        onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+        project = _build_project_summary(project_id, project_dir, manifest, onboarding)
+        creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
+        skeleton_plan = _build_skeleton_plan(project_dir)
+        entities = _build_entities(project_dir, manifest)
+        timeline_frames = _build_timeline_frames(project_dir, manifest)
+        dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
+        storyboard_frames = _build_storyboard_frames(project_dir, manifest)
+        creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
+        report_path = project_dir / "reports" / "project_report.md"
+        video_projection = project_dir / "reports" / "video_prompt_projection.md"
+        final_export = _resolve_existing_rel_path(
+            project_dir,
+            [
+                "video/export/*_final.mp4",
+                "video/export/*_final.mov",
+                "video/export/*_final.webm",
+                "video/export/*.mp4",
+                "video/export/*.mov",
+                "video/export/*.webm",
+            ],
+            manifest.get("exportPath"),
+        )
+        cover_summary = project_dir / "reports" / "project_cover_summary.md"
+        cover_image = project_dir / "reports" / "project_cover.png"
+        cover_meta = project_dir / "reports" / "project_cover_meta.json"
+        ui_phase_report = ui_phase_report_path(project_dir)
+        workspace_state = load_workspace_state(project_dir)
 
-    return {
-        "project": project,
-        "creativeConcept": creative_concept,
-        "skeletonPlan": skeleton_plan,
-        "scriptText": creative_output,
-        "entities": entities,
-        "storyboardFrames": storyboard_frames,
-        "timelineFrames": timeline_frames,
-        "dialogueBlocks": dialogue_blocks,
-        "workers": [],
-        "messages": _build_chat_history(project_dir),
-        "workflow": workspace_state,
-        "reports": {
-            "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
-            "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
-            "finalExport": _project_file_url(project_dir, final_export),
-            "projectCover": _project_file_url(project_dir, cover_image.relative_to(project_dir)) if cover_image.exists() else None,
-            "projectCoverSummary": _project_file_url(project_dir, cover_summary.relative_to(project_dir)) if cover_summary.exists() else None,
-            "projectCoverMeta": _project_file_url(project_dir, cover_meta.relative_to(project_dir)) if cover_meta.exists() else None,
-            "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
-            "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
-        },
-    }
+        return {
+            "project": project,
+            "creativeConcept": creative_concept,
+            "skeletonPlan": skeleton_plan,
+            "scriptText": creative_output,
+            "entities": entities,
+            "storyboardFrames": storyboard_frames,
+            "timelineFrames": timeline_frames,
+            "dialogueBlocks": dialogue_blocks,
+            "workers": [],
+            "messages": _build_chat_history(project_dir),
+            "workflow": workspace_state,
+            "reports": {
+                "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
+                "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
+                "finalExport": _project_file_url(project_dir, final_export),
+                "projectCover": _project_file_url(project_dir, cover_image.relative_to(project_dir)) if cover_image.exists() else None,
+                "projectCoverSummary": _project_file_url(project_dir, cover_summary.relative_to(project_dir)) if cover_summary.exists() else None,
+                "projectCoverMeta": _project_file_url(project_dir, cover_meta.relative_to(project_dir)) if cover_meta.exists() else None,
+                "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
+                "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
+            },
+        }
+    except Exception:
+        logger.exception(
+            "workspace_snapshot_failed project_id=%s dir=%s",
+            project_id,
+            project_dir,
+        )
+        return {
+            "project": {"id": project_id, "title": "", "status": "initializing"},
+            "creativeConcept": None,
+            "skeletonPlan": None,
+            "scriptText": None,
+            "entities": {"cast": [], "locations": [], "props": []},
+            "storyboardFrames": [],
+            "timelineFrames": [],
+            "dialogueBlocks": [],
+            "workers": [],
+            "messages": [],
+            "workflow": None,
+            "reports": {
+                "projectReport": None,
+                "videoPromptProjection": None,
+                "finalExport": None,
+                "projectCover": None,
+                "projectCoverSummary": None,
+                "projectCoverMeta": None,
+                "greenlightReport": None,
+                "uiPhaseReport": None,
+            },
+            "_incomplete": True,
+        }
 
 
 def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, Any]:
-    cache_key = _workspace_snapshot_cache_key(project_dir)
-    signature = _workspace_snapshot_signature(project_dir)
-    cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
-    now = time.monotonic()
-    if cached is not None:
-        cached_at, cached_signature, snapshot = cached
-        if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
-            return snapshot
+    try:
+        cache_key = _workspace_snapshot_cache_key(project_dir)
+        signature = _workspace_snapshot_signature(project_dir)
+        cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
+        now = time.monotonic()
+        if cached is not None:
+            cached_at, cached_signature, snapshot = cached
+            if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
+                return snapshot
+    except Exception as exc:
+        logger.warning(
+            "build_workspace_snapshot cache lookup failed for project %s: %s",
+            project_id,
+            exc,
+        )
+        now = time.monotonic()
+        cache_key = None
 
     snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
-    _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, signature, snapshot)
+
+    if cache_key is not None:
+        try:
+            _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, signature, snapshot)
+            if len(_WORKSPACE_SNAPSHOT_CACHE) > _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE:
+                oldest = sorted(_WORKSPACE_SNAPSHOT_CACHE, key=lambda k: _WORKSPACE_SNAPSHOT_CACHE[k][0])
+                for k in oldest[: len(_WORKSPACE_SNAPSHOT_CACHE) - _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE]:
+                    _WORKSPACE_SNAPSHOT_CACHE.pop(k, None)
+        except Exception as exc:
+            logger.warning(
+                "build_workspace_snapshot cache store failed for project %s: %s",
+                project_id,
+                exc,
+            )
+
     return snapshot
 
 

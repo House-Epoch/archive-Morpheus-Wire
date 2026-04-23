@@ -17,7 +17,16 @@ logger = logging.getLogger(__name__)
 from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
 
 
-_WORKSPACE_SNAPSHOT_TTL_SECONDS = 60.0
+# Upper bound for how long a cached snapshot may serve on signature parity.
+# Kept short because in production the web and worker pods have no shared
+# filesystem, so `_WORKSPACE_SNAPSHOT_KEY_DIRS` never move on the web pod —
+# signature-based invalidation alone cannot react to worker-side media writes
+# between two scaffold refreshes, and this TTL is the safety net that keeps
+# the gap bounded.
+_WORKSPACE_SNAPSHOT_TTL_SECONDS = max(
+    0.5,
+    float(os.environ.get("SCREENWIRE_WORKSPACE_SNAPSHOT_TTL_SECONDS", "5") or 5.0),
+)
 _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE = 200
 _WORKSPACE_SNAPSHOT_CACHE: dict[str, tuple[float, tuple[tuple[str, int, int, int], ...], dict[str, Any]]] = {}
 _WORKSPACE_SNAPSHOT_KEY_FILES = (
