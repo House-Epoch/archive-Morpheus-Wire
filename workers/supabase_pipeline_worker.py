@@ -947,6 +947,24 @@ async def _run_claimed_job_body(
                         pass
                 log_event(LOGGER, logging.WARNING, "worker_job_cancelled", project_id=project_id, job_key=job_key)
                 return
+            elif current is None:
+                # The DB row was deleted (project deleted or hard-purged).
+                # Terminate the subprocess immediately so we don't burn
+                # compute against a vanished project.
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=5)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await proc.wait()
+                log_event(
+                    LOGGER,
+                    "worker_job_row_vanished",
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                )
+                return
 
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
             payload = progress_state.snapshot_payload(target_phase=target_phase)
