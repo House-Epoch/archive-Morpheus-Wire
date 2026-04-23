@@ -383,6 +383,18 @@ def test_line_action_skips_at_and_facing_and_looking_segments() -> None:
     # Empty / missing action falls back to sentinel.
     assert _line_action("") == "holds position"
     assert _line_action("Lyra | at frame_right") == "holds position"
+    # Actions that start with "looking" but are not the "looking at <name>"
+    # gaze-target shape must still be returned as the action.
+    assert (
+        _line_action(
+            "Mara | at frame_left | facing toward_camera | looking out the window"
+        )
+        == "looking out the window"
+    )
+    assert (
+        _line_action("Kael | at frame_center | looking down at the floor")
+        == "looking down at the floor"
+    )
 
 
 def test_blocking_names_excludes_prop_rows_but_keeps_spatial_position_cast() -> None:

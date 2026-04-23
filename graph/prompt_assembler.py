@@ -812,7 +812,10 @@ def _line_action(line: str) -> str:
     non-action prefixes and return the first remaining segment.
     """
     parts = [_compact_text(part) for part in (line or "").split("|")]
-    non_action_prefixes = ("at ", "facing ", "looking at", "looking ", "eyes ")
+    # Only skip "looking at " (the gaze-target shape emitted by
+    # _build_blocking_lines); legitimate actions like "looking out the
+    # window" or "looking down at the floor" must still be returned.
+    non_action_prefixes = ("at ", "facing ", "looking at ", "eyes ")
     for part in parts[1:]:
         if not part:
             continue
