@@ -140,19 +140,23 @@ async def generate_verbose_events_endpoint(
         existing_result = supabase.table("morpheus_verbose_events").select("*").eq("story_id", story_id).execute()
     existing_events = existing_result.data or []
 
+    # Collect the story's act IDs so any user-supplied scene_id can be checked
+    # to belong to an act of this story (service key bypasses RLS).
+    acts_result = supabase.table("morpheus_acts").select("id").eq("story_id", story_id).execute()
+    story_act_ids = {act["id"] for act in (acts_result.data or [])}
+
     # Get scenes to process
     if scene_id:
-        scenes_result = supabase.table("morpheus_scenes").select("*").eq("id", scene_id).execute()
+        scene_result = supabase.table("morpheus_scenes").select("*").eq("id", scene_id).execute()
+        if not scene_result.data or scene_result.data[0].get("act_id") not in story_act_ids:
+            raise HTTPException(status_code=404, detail="Scene not found for this story")
+        scenes = scene_result.data
     else:
         # Get all scenes for the story via acts
-        acts_result = supabase.table("morpheus_acts").select("id").eq("story_id", story_id).execute()
-        act_ids = [act["id"] for act in acts_result.data]
-        scenes_result = {"data": []}
-        for act_id in act_ids:
-            scenes = supabase.table("morpheus_scenes").select("*").eq("act_id", str(act_id)).execute()
-            scenes_result["data"].extend(scenes.data)
-
-    scenes = scenes_result.get("data", []) if isinstance(scenes_result, dict) else scenes_result.data
+        scenes = []
+        for act_id in story_act_ids:
+            result = supabase.table("morpheus_scenes").select("*").eq("act_id", str(act_id)).execute()
+            scenes.extend(result.data or [])
 
     if not scenes:
         return {"message": "No scenes found", "story_id": story_id, "events_created": 0}

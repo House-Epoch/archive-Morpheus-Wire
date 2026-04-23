@@ -215,6 +215,12 @@ async def run_task(
 
     supabase = get_supabase_client()
 
+    # Verify story ownership BEFORE mutating any task state so an unauthorized
+    # caller cannot flip another user's task to in_progress/failed.
+    story_check = supabase.table("morpheus_stories").select("user_id").eq("id", str(story_id)).execute()
+    if not story_check.data or story_check.data[0].get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized")
+
     # Get the task - validate both task_id and story_id to prevent mismatched IDs
     task_result = supabase.table("morpheus_agent_tasks").select("*").eq("id", str(task_id)).eq("story_id", str(story_id)).execute()
     if not task_result.data:
@@ -267,6 +273,13 @@ async def run_all_tasks(story_id: UUID, user_id: str = Depends(get_user_id)):
     logger.info(f"[API] RUNNING ALL TASKS FOR STORY: {story_id}")
 
     supabase = get_supabase_client()
+
+    # Verify story ownership BEFORE touching task state; otherwise any
+    # authenticated user could force another user's pending tasks into the
+    # failed state (a denial-of-service).
+    story_check = supabase.table("morpheus_stories").select("user_id").eq("id", str(story_id)).execute()
+    if not story_check.data or story_check.data[0].get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Not authorized")
 
     # Get all pending tasks
     pending = supabase.table("morpheus_agent_tasks").select("*").eq("story_id", str(story_id)).eq("status", "pending").order("priority", desc=True).execute()
