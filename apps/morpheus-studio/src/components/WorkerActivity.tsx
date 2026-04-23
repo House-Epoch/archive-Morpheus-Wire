@@ -151,6 +151,23 @@ export function WorkerNavStrip() {
       ? subStage.label
       : (supportingMessage || headline);
 
+  // Stale-review-gate override — if the last worker status update is
+  // >60 s old AND the project is parked at a *_review gate, the frozen
+  // progress message is misleading (looks like a hang). Replace it with
+  // a clear call-to-action. Uses the same Date.now() + statusAsOf
+  // primitive already in staleBanner() — no new effects or subscriptions.
+  const _lastStatusTs = primaryWorker?.statusAsOf
+    ? Date.parse(primaryWorker.statusAsOf)
+    : null;
+  const _lastMessageAgeSeconds =
+    _lastStatusTs != null && Number.isFinite(_lastStatusTs)
+      ? Math.max(0, (Date.now() - _lastStatusTs) / 1000)
+      : null;
+  const isStaleReviewGate =
+    _lastMessageAgeSeconds !== null &&
+    _lastMessageAgeSeconds > 60 &&
+    /_review$/.test(currentProject?.status ?? '');
+
   // CONCURRENCY_ROADMAP F3 + F6 — structured sub-counter + ETA rendered
   // next to the percent. Falls back gracefully when either is null.
   const subProgress = primaryWorker?.subProgress ?? null;
@@ -175,7 +192,9 @@ export function WorkerNavStrip() {
           {primaryWorker ? getWorkerIcon(primaryWorker, 12) : <FileText size={12} />}
         </div>
         <div className="nav-worker-strip-copy">
-          <span className="nav-worker-strip-message">{lineCopy}</span>
+          <span className="nav-worker-strip-message">
+            {isStaleReviewGate ? 'Ready for review — click Continue' : lineCopy}
+          </span>
           {(subCounterText || etaText) && (
             <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
               {subCounterText}

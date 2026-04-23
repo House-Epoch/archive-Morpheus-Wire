@@ -56,6 +56,15 @@ WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{o
 LOGGER = configure_logging("screenwire-worker")
 
 from supabase_persistence import get_supabase_persistence, install_pipeline_event_sink
+
+
+def _require_env(name: str) -> None:
+    """Abort startup if a required environment variable is absent or empty."""
+    if not str(os.getenv(name) or "").strip():
+        log_event(LOGGER, logging.CRITICAL, "required_env_missing", missing_var=name)
+        sys.exit(1)
+
+
 from usage_tracking import (
     activate_usage_context,
     get_usage_tracker,
@@ -777,8 +786,11 @@ async def run_claimed_job(job: dict) -> None:
             # Storage and then deleted locally, leaving only small JSONs
             # behind. Prevents the worker from tripping container quotas
             # during a long phase-5 video sweep.
-            sync_result = await persistence.sync_project_tree(project_dir, unlink_uploaded=True)
+            # Flush the composed graph to PostgreSQL BEFORE the tree sync so any
+            # concurrent hydration (web pod or next worker tick) reads the composed
+            # state instead of racing with the pending T=0 snapshot.
             await persistence.upsert_graph_snapshot(project_dir, reason="worker_complete")
+            sync_result = await persistence.sync_project_tree(project_dir, unlink_uploaded=True)
             final_payload = progress_state.snapshot_payload(target_phase=target_phase)
             await persistence.update_pipeline_job(
                 project_id=project_id,
@@ -850,6 +862,8 @@ async def run_claimed_job(job: dict) -> None:
 
 async def main() -> None:
     load_dotenv(APP_DIR / ".env")
+    _require_env("SUPABASE_URL")
+    _require_env("SUPABASE_SERVICE_ROLE_KEY")
     persistence = get_supabase_persistence()
     if persistence is None:
         log_event(

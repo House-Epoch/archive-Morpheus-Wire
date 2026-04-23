@@ -422,9 +422,21 @@ export const useMorpheusStore = create<MorpheusState>()(
       reports: {},
       hydrateWorkspace: (snapshot) => {
         set((state) => ({
-          currentProject: snapshot.project,
+          // Shallow-merge into existing currentProject when the IDs match so
+          // that partial WS snapshots (status/progress absent) do not overwrite
+          // those fields with undefined and stale the getContinueGate check.
+          // Full snapshots from HTTP polls or workflow.approve override every
+          // field they include, which is the normal desired behaviour.
+          currentProject:
+            state.currentProject?.id === snapshot.project.id
+              ? { ...state.currentProject, ...snapshot.project }
+              : snapshot.project,
           projects: state.projects.some((project) => project.id === snapshot.project.id)
-            ? state.projects.map((project) => (project.id === snapshot.project.id ? snapshot.project : project))
+            ? state.projects.map((project) =>
+                project.id === snapshot.project.id
+                  ? { ...project, ...snapshot.project }
+                  : project
+              )
             : [snapshot.project, ...state.projects],
           creativeConcept: snapshot.creativeConcept,
           skeletonPlan: snapshot.skeletonPlan,
