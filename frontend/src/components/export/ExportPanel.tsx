@@ -80,7 +80,7 @@ export function ExportPanel({ storyId, storyTitle }: ExportPanelProps) {
       // Download the file
       downloadFile(content, filename, mimeType);
 
-      if (!exportMessage) {
+      if (exportFormat !== "docx") {
         setExportMessage(`Successfully exported ${filename}`);
       }
     } catch (error) {

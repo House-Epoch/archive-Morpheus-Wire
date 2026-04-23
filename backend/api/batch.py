@@ -85,6 +85,11 @@ async def batch_write_scenes(
         raise HTTPException(status_code=404, detail="Story not found")
 
     story = story_result.data[0]
+
+    # Verify ownership before performing expensive LLM operations
+    if story.get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
     length_tier = story.get("length_tier", "medium_production")
 
     results = []
@@ -99,12 +104,14 @@ async def batch_write_scenes(
             # Get scene data
             scene_result = supabase.table("morpheus_scenes").select("*").eq("id", scene_id).execute()
             if not scene_result.data:
+                failed += 1
                 return {"scene_id": scene_id, "success": False, "error": "Scene not found"}
 
             scene = scene_result.data[0]
 
             # Skip if already written
             if scene.get("status") == "complete" and scene.get("prose"):
+                successful += 1
                 return {"scene_id": scene_id, "success": True, "skipped": True, "word_count": scene.get("word_count", 0)}
 
             # Write the scene
@@ -200,6 +207,11 @@ async def batch_generate_events(
         raise HTTPException(status_code=404, detail="Story not found")
 
     story = story_result.data[0]
+
+    # Verify ownership before performing expensive LLM operations
+    if story.get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
     length_tier = story.get("length_tier", "medium_production")
 
     # Get entities
@@ -329,6 +341,13 @@ async def batch_update_entities(
 
     supabase = get_supabase_client()
 
+    # Verify ownership before modifying entities
+    story_result = supabase.table("morpheus_stories").select("user_id").eq("id", str(story_id)).execute()
+    if not story_result.data:
+        raise HTTPException(status_code=404, detail="Story not found")
+    if story_result.data[0].get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
     results = []
     successful = 0
     failed = 0
@@ -387,6 +406,10 @@ async def get_batch_status(
         raise HTTPException(status_code=404, detail="Story not found")
 
     story = story_result.data[0]
+
+    # Verify ownership before returning status
+    if story.get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
 
     # Get acts and scenes
     acts_result = supabase.table("morpheus_acts").select("*").eq("story_id", str(story_id)).eq("is_current", True).execute()

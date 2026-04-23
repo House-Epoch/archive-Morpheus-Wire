@@ -79,7 +79,15 @@ async def resolve_conflict(
 
     # Get story for length tier
     story_result = supabase.table("morpheus_stories").select("*").eq("id", str(story_id)).execute()
-    story = story_result.data[0] if story_result.data else {}
+    if not story_result.data:
+        raise HTTPException(status_code=404, detail="Story not found")
+
+    story = story_result.data[0]
+
+    # Verify ownership before performing expensive LLM operation
+    if story.get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
     length_tier = story.get("length_tier", "medium_production")
 
     # Get entities
@@ -134,7 +142,13 @@ async def dismiss_conflict(
     if len(parts) != 2:
         raise HTTPException(status_code=400, detail="Invalid conflict ID format")
 
-    scene_id, conflict_index = parts[0], int(parts[1])
+    try:
+        scene_id, conflict_index = parts[0], int(parts[1])
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid conflict ID format: index must be an integer"
+        )
 
     # Get the scene
     scene_result = supabase.table("morpheus_scenes").select("conflict_flags").eq("id", scene_id).execute()
