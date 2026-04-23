@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   BriefcaseBusiness,
@@ -132,11 +132,10 @@ export function TeamConsoleWorkspace({
   );
   const [activeTab, setActiveTab] = useState<TeamConsoleTabId>(availableTabs[0]?.id ?? 'overview');
 
-  useEffect(() => {
-    if (!availableTabs.some((tab) => tab.id === activeTab)) {
-      setActiveTab(availableTabs[0]?.id ?? 'overview');
-    }
-  }, [activeTab, availableTabs]);
+  // Render-time correction: reset tab when viewer permissions change.
+  if (!availableTabs.some((tab) => tab.id === activeTab)) {
+    setActiveTab(availableTabs[0]?.id ?? 'overview');
+  }
 
   const hostname = typeof window !== 'undefined' ? window.location.host : 'app.morpheuswire.io';
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://app.morpheuswire.io';

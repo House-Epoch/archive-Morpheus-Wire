@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -123,8 +123,20 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
   );
 }
 
+const STALENESS_TICK_MS = 15_000;
+
+function useNow(intervalMs = STALENESS_TICK_MS): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
 export function WorkerNavStrip() {
   const { currentProject, workers } = useMorpheusStore();
+  const now = useNow();
   const {
     displayWorkers,
     completedWorkers,
@@ -154,14 +166,14 @@ export function WorkerNavStrip() {
   // Stale-review-gate override — if the last worker status update is
   // >60 s old AND the project is parked at a *_review gate, the frozen
   // progress message is misleading (looks like a hang). Replace it with
-  // a clear call-to-action. Uses the same Date.now() + statusAsOf
-  // primitive already in staleBanner() — no new effects or subscriptions.
+  // a clear call-to-action. `now` comes from useNow() which ticks every
+  // 15 s so the staleness check stays live without manual polling.
   const _lastStatusTs = primaryWorker?.statusAsOf
     ? Date.parse(primaryWorker.statusAsOf)
     : null;
   const _lastMessageAgeSeconds =
     _lastStatusTs != null && Number.isFinite(_lastStatusTs)
-      ? Math.max(0, (Date.now() - _lastStatusTs) / 1000)
+      ? Math.max(0, (now - _lastStatusTs) / 1000)
       : null;
   const isStaleReviewGate =
     _lastMessageAgeSeconds !== null &&
@@ -206,13 +218,13 @@ export function WorkerNavStrip() {
       </div>
       <div className="nav-worker-strip-side">
         <WorkerStopButton compact />
-        {staleBanner(primaryWorker?.statusAsOf) ? (
+        {staleBanner(primaryWorker?.statusAsOf, now) ? (
           <span
             className="nav-worker-stale-banner"
             data-testid="nav-worker-stale-banner"
             title={`Last update: ${primaryWorker?.statusAsOf}`}
           >
-            {staleBanner(primaryWorker?.statusAsOf)}
+            {staleBanner(primaryWorker?.statusAsOf, now)}
           </span>
         ) : null}
         <span className="nav-worker-strip-progress">{Math.round(targetProgress)}%</span>
@@ -241,11 +253,8 @@ const PHASE_WEIGHTS: readonly number[] = [24, 21, 13, 12, 10, 16, 4] as const;
  */
 function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number; complete: boolean }) {
   const clamped = Math.max(0, Math.min(100, totalProgress));
-  let used = 0;
-  const segmentFills = PHASE_WEIGHTS.map((weight) => {
-    const segStart = used;
-    const segEnd = used + weight;
-    used = segEnd;
+  const segmentFills = PHASE_WEIGHTS.map((weight, idx) => {
+    const segStart = PHASE_WEIGHTS.slice(0, idx).reduce((a, b) => a + b, 0);
     const remaining = Math.max(0, clamped - segStart);
     const fillFraction = Math.max(0, Math.min(1, remaining / weight));
     return { weight, fillFraction };
@@ -276,11 +285,11 @@ function SegmentedPhaseBar({ totalProgress, complete }: { totalProgress: number;
  *  Returns null when the timestamp is fresh enough, otherwise "Xm ago"
  *  style copy. Hidden by default (null); becomes visible only when the
  *  user really needs to know the feed is stuck. */
-function staleBanner(statusAsOf: string | null | undefined): string | null {
+function staleBanner(statusAsOf: string | null | undefined, now: number): string | null {
   if (!statusAsOf) return null;
   const ts = Date.parse(statusAsOf);
   if (!Number.isFinite(ts)) return null;
-  const ageSec = Math.max(0, (Date.now() - ts) / 1000);
+  const ageSec = Math.max(0, (now - ts) / 1000);
   if (ageSec < 60) return null;
   if (ageSec < 60 * 5) {
     return `updated ${Math.round(ageSec / 60)}m ago`;

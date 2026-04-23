@@ -146,13 +146,20 @@ async function request<T>(
     } catch {
       detail = null;
     }
-    const error = new Error(
-      `Team Console API ${response.status}: ${
-        typeof detail === 'string' ? detail : (detail as any)?.detail ?? response.statusText
-      }`,
+    const rawDetail =
+      detail != null && typeof detail === 'object' && 'detail' in detail
+        ? (detail as Record<string, unknown>).detail
+        : undefined;
+    const detailMessage =
+      typeof detail === 'string'
+        ? detail
+        : rawDetail != null
+          ? String(rawDetail)
+          : response.statusText;
+    const error: Error & { status?: number; detail?: unknown } = Object.assign(
+      new Error(`Team Console API ${response.status}: ${detailMessage}`),
+      { status: response.status, detail },
     );
-    (error as any).status = response.status;
-    (error as any).detail = detail;
     throw error;
   }
   return (await response.json()) as T;

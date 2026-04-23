@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { fixtureProjectId, generatingAssetsSnapshot, onboardingProject } from './fixtures/workflow-fixtures';
 import { mockAuthenticatedStudio } from './helpers/auth';
 import { buildDesktopProject, mockDesktopBridge, readDesktopCallLog } from './helpers/desktop';
-import { buildPersistedState, mockWorkflowApi, seedPersistedState } from './helpers/morpheus';
+import { mockWorkflowApi } from './helpers/morpheus';
 
 test.beforeEach(async ({ page }) => {
   await mockAuthenticatedStudio(page);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { getPasswordPolicyState } from '../lib/authSecurity';
 
 type AccessPortalMode = 'lookup' | 'credentials' | 'forgot_password' | 'reset_password';
@@ -51,28 +51,27 @@ export function AccessPortal({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  useEffect(() => {
-    // Sync the recommended tab whenever the parent signals a new hint
-    // (e.g. the whitelist lookup just resolved for a new email) AND
-    // whenever the outer mode changes back to credentials from
-    // forgot_password / reset_password. Without the mode dep, a user
-    // who routed credentials → forgot_password → credentials (via the
-    // "No account exists for this email yet" redirect in
-    // handleForgotPassword) kept whatever tab they'd last toggled
-    // manually — so they landed on Sign in when the banner was telling
-    // them to Create account below. Re-firing on mode change forces the
-    // tab back to the recommendation whenever the auth surface itself
-    // transitions, while in-surface manual tab toggles still stick
-    // because mode doesn't change during them.
-    if (recommendedCredentialTab) {
-      setCredentialTab(recommendedCredentialTab);
-    }
-  }, [recommendedCredentialTab, email, mode]);
+  // Render-time state adjustment (replaces useEffect setState).
+  // React supports calling setState during render to derive state from
+  // props — see https://react.dev/reference/react/useState#storing-information-from-previous-renders
+  const [prevTabHint, setPrevTabHint] = useState({ tab: recommendedCredentialTab, email, mode });
+  if (
+    recommendedCredentialTab &&
+    (prevTabHint.tab !== recommendedCredentialTab ||
+      prevTabHint.email !== email ||
+      prevTabHint.mode !== mode)
+  ) {
+    setPrevTabHint({ tab: recommendedCredentialTab, email, mode });
+    setCredentialTab(recommendedCredentialTab);
+  }
 
-  useEffect(() => {
+  const [prevResetKey, setPrevResetKey] = useState(`${mode}|${credentialTab}|${email}`);
+  const resetKey = `${mode}|${credentialTab}|${email}`;
+  if (prevResetKey !== resetKey) {
+    setPrevResetKey(resetKey);
     setPassword('');
     setConfirmPassword('');
-  }, [mode, credentialTab, email]);
+  }
 
   const title = useMemo(() => {
     if (mode === 'reset_password') {

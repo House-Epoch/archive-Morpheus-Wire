@@ -37,16 +37,12 @@ export function useInViewport<T extends Element = HTMLDivElement>(
 ): [React.MutableRefObject<T | null>, boolean] {
   const { rootMargin = '200px', eager = false } = options;
   const ref = useRef<T | null>(null);
-  const [hasEntered, setHasEntered] = useState<boolean>(eager);
+  const noObserver = typeof window === 'undefined' || typeof IntersectionObserver === 'undefined';
+  const [hasEntered, setHasEntered] = useState<boolean>(eager || noObserver);
 
   useEffect(() => {
     if (hasEntered) return;
-    if (typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') {
-      // Fallback: no IntersectionObserver (extremely old browsers,
-      // SSR snapshots) — just resolve eagerly so content renders.
-      setHasEntered(true);
-      return;
-    }
+    if (noObserver) return;
     const node = ref.current;
     if (!node) return;
     const observer = new IntersectionObserver(
@@ -63,7 +59,7 @@ export function useInViewport<T extends Element = HTMLDivElement>(
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasEntered, rootMargin]);
+  }, [hasEntered, noObserver, rootMargin]);
 
   return [ref, hasEntered];
 }
