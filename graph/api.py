@@ -509,6 +509,10 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
         angle=frame.composition.angle,
         movement=frame.composition.movement,
         focus=frame.composition.focus,
+        placement=frame.composition.placement,
+        grouping=frame.composition.grouping,
+        transition=frame.composition.transition,
+        rule=frame.composition.rule,
         dramatic_purpose=frame.directing.dramatic_purpose,
         beat_turn=frame.directing.beat_turn,
         pov_owner=frame.directing.pov_owner,
@@ -520,6 +524,16 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
         movement_path=frame.directing.movement_path,
         reaction_target=frame.directing.reaction_target,
     )
+
+    # Prepend any user/LLM-authored composition.blocking text as the first
+    # BLOCKING line. This was previously written to the graph and round-
+    # tripped through the manifest but silently dropped at prompt assembly,
+    # so operator edits in the "Blocking" textarea never reached the image
+    # or video generator. Tagging it as "Authored stage direction" makes
+    # the provenance explicit in the prompt.
+    authored_blocking = _compose_authored_blocking_line(frame.composition)
+    if authored_blocking:
+        blocking = [authored_blocking, *blocking]
 
     return ShotPacket(
         frame_id=frame.frame_id,
@@ -998,6 +1012,22 @@ def _build_location_invariants(
     return invariants
 
 
+def _compose_authored_blocking_line(composition: "FrameComposition") -> str:
+    """Return a single-line BLOCKING entry for any author-supplied stage
+    direction captured on FrameComposition.
+
+    Only the free-text `blocking` field is surfaced here because it has
+    no other path into the prompt. The structured composition fields —
+    placement, grouping, transition, rule — are already rendered by
+    SHOT INTENT (see ``_shot_intent_lines`` in prompt_assembler), so
+    emitting them here too would double-count them in the final prompt.
+    """
+    blocking = (getattr(composition, "blocking", None) or "").strip()
+    if not blocking:
+        return ""
+    return f"Authored stage direction: {blocking}"
+
+
 def _build_blocking_lines(
     graph: NarrativeGraph,
     ctx: dict,
@@ -1007,6 +1037,19 @@ def _build_blocking_lines(
     blocking: list[str] = []
     cast_lookup = {cast.cast_id: cast.name for cast in graph.cast.values()}
     prop_lookup = {prop.prop_id: prop.name for prop in graph.props.values()}
+
+    # Collect every (cast_id, prop_id, verb) already emitted from the
+    # cast-side blocking line so the reciprocal prop-side line does not
+    # re-state the same fact. The graph deliberately mirrors
+    # CastFrameState.prop_relations <-> PropFrameState.interacting_cast so
+    # the prompt builder could read from either direction, but historically
+    # we emitted BOTH, giving every action two prompt lines (e.g. "Kael |
+    # examining needle" followed by "needle | examined by Kael"). That
+    # wastes prompt budget and framing noise. We now treat the cast side
+    # as canonical and filter the prop side's interacting_cast entries
+    # accordingly.
+    cast_emitted_relations: set[tuple[str, str, str]] = set()
+
     for state in cast_states:
         bits = [cast_lookup.get(state.cast_id, state.cast_id)]
         if state.screen_position:
@@ -1047,6 +1090,10 @@ def _build_blocking_lines(
                 verb_norm = (verb or "").strip().lower().replace("_", " ")
                 name = prop_lookup.get(prop_id, prop_id)
                 grouped.setdefault(verb_norm, []).append(name)
+                # Record the canonical active fact so the prop-side loop
+                # can skip emitting the reciprocal passive form.
+                if verb_norm:
+                    cast_emitted_relations.add((state.cast_id, prop_id, verb_norm))
             for verb_norm, names in grouped.items():
                 if not verb_norm:
                     continue
@@ -1062,6 +1109,13 @@ def _build_blocking_lines(
         ]
         if legacy_held:
             relation_phrases.append("holding " + ", ".join(legacy_held[:3]))
+            # legacy_held synthesises a "holding" relation — mirror it
+            # into the emitted-relations set so the prop-anchored loop
+            # does not re-state "held by …".
+            for pid in (state.props_held or []):
+                if pid in seen_prop_ids:
+                    continue
+                cast_emitted_relations.add((state.cast_id, pid, "holding"))
         for phrase in relation_phrases:
             bits.append(phrase)
 
@@ -1092,10 +1146,15 @@ def _build_blocking_lines(
             prop_bits.append(ps.visibility.replace("_", " "))
         if ps.interacting_cast:
             # Render interactions grouped by verb so repeated verbs
-            # ("looked at by Lyra, Kael") don't duplicate.
+            # ("looked at by Lyra, Kael") don't duplicate. We also filter
+            # out any (cast, prop, verb) triples already stated on the
+            # cast side so the prompt does not carry both "Kael |
+            # examining needle" and "needle | examined by Kael".
             grouped: dict[str, list[str]] = {}
             for cast_id, verb in ps.interacting_cast.items():
                 verb_norm = (verb or "").strip().lower().replace("_", " ")
+                if (cast_id, ps.prop_id, verb_norm) in cast_emitted_relations:
+                    continue
                 cast_name = cast_lookup.get(cast_id, cast_id)
                 grouped.setdefault(verb_norm, []).append(cast_name)
             for verb_norm, names in grouped.items():
@@ -1108,10 +1167,20 @@ def _build_blocking_lines(
                 passive = _PROP_VERB_PASSIVE.get(verb_norm, f"{verb_norm} by")
                 prop_bits.append(f"{passive} {', '.join(names[:3])}")
         elif ps.holder_cast_id:
-            holder = cast_lookup.get(ps.holder_cast_id, ps.holder_cast_id)
-            prop_bits.append(f"held by {holder}")
+            # Skip the legacy holder_cast_id shorthand if the cast side
+            # already emitted the equivalent "holding <prop>" relation.
+            if (ps.holder_cast_id, ps.prop_id, "holding") not in cast_emitted_relations:
+                holder = cast_lookup.get(ps.holder_cast_id, ps.holder_cast_id)
+                prop_bits.append(f"held by {holder}")
         if ps.condition and ps.condition != "intact":
             prop_bits.append(ps.condition)
+        # If the only content left after dedup is the prop's own name
+        # (all interactions were already emitted on the cast side and
+        # there is no spatial/condition payload), suppress the line —
+        # repeating "needle" alone is redundant with the cast row that
+        # already said "Kael | examining needle".
+        if len(prop_bits) <= 1:
+            continue
         blocking.append(" | ".join(bit for bit in prop_bits if bit))
 
     return blocking
@@ -1597,6 +1666,28 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
                         ),
                         frame_id=frame_id,
                         severity="critical",
+                    ))
+
+            # DialogueNode.speaker is a redundant display-name copy of
+            # graph.cast[cast_id].name. If a cast is renamed via the UI
+            # this field goes stale and leaks through to caption rendering
+            # / audio prompt turns. Surface the drift as a warning so
+            # operators can fix it (a downstream cleanup pass can also
+            # auto-resync).
+            cast_node = graph.cast.get(dnode.cast_id)
+            if cast_node and dnode.speaker and cast_node.name:
+                if dnode.speaker.strip().lower() != cast_node.name.strip().lower():
+                    conflicts.append(ContinuityConflict(
+                        conflict_type="dialogue_speaker_name_drift",
+                        node_id=did,
+                        conflicting_node_id=dnode.cast_id,
+                        reason=(
+                            f"Dialogue {did} speaker='{dnode.speaker}' but "
+                            f"cast {dnode.cast_id}.name='{cast_node.name}' "
+                            f"— speaker field drifted from canonical cast name"
+                        ),
+                        frame_id=frame_id,
+                        severity="warning",
                     ))
 
     # 4. Bidirectional frame link consistency

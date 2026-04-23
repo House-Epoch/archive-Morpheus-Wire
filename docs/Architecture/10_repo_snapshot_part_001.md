@@ -1,13 +1,13 @@
 # Repo Snapshot
 
-- Generated at: `2026-04-23T18:21:24.107129+00:00`
-- Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
+- Generated at: `2026-04-23T20:30:14.189747+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
 - Part: `1` of `1`
 - Max part size: `26214400` bytes
-- Included files: `402`
-- Text files embedded: `370`
-- Binary files summarized: `32`
-- Total bytes scanned: `8337871`
+- Included files: `391`
+- Text files embedded: `361`
+- Binary files summarized: `30`
+- Total bytes scanned: `8229163`
 
 ## `.claude/launch.json`
 
@@ -22,34 +22,6 @@
       "port": 5173
     }
   ]
-}
-```
-
-## `.claude/scheduled_tasks.lock`
-
-```
-{"sessionId":"22521a91-6a18-47a9-9ab3-ede7cd48be59","pid":10352,"acquiredAt":1776494032865}
-```
-
-## `.claude/settings.local.json`
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "Read(//c/Users/thriv/Documents/Project Box/Claude_Config/**)",
-      "Read(//c/Users/thriv/.claude/**)",
-      "Bash(python -c \"import ast; ast.parse\\(open\\('server.py', encoding='utf-8'\\).read\\(\\)\\); print\\('server.py syntax OK'\\)\")",
-      "Bash(git pull *)",
-      "Bash(python -m pytest tests/test_xai_client.py -x --no-header)",
-      "Bash(python -c \"import py_compile; py_compile.compile\\('workers/supabase_pipeline_worker.py', doraise=True\\); py_compile.compile\\('run_pipeline.py', doraise=True\\); py_compile.compile\\('llm/xai_client.py', doraise=True\\); py_compile.compile\\('server.py', doraise=True\\); print\\('OK'\\)\")",
-      "Bash(python -m pytest tests/test_worker_service.py -x --no-header)",
-      "Bash(git stash *)",
-      "Bash(python -m pytest tests/test_worker_service.py::test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_five -x --no-header)",
-      "Bash(python -m pytest tests/test_worker_service.py tests/test_xai_client.py --deselect tests/test_worker_service.py::test_project_manifest_progress_treats_missing_clips_as_incomplete_phase_five --no-header)",
-      "Bash(python -m pytest tests/test_worker_service.py -x -q)"
-    ]
-  }
 }
 ```
 
@@ -9920,15 +9892,6 @@ Place in `public/` directory:
 - The FAQ answer text is rendered as a single paragraph (no sentence splitting)
 - Price values animate from 0 to target value when scrolled into view
 - The `language` field in siteConfig should be set to match the content language (e.g., "en", "zh-CN", "ja")
-```
-
-## `apps/morpheus-studio/output/playwright/.last-run.json`
-
-```json
-{
-  "status": "passed",
-  "failedTests": []
-}
 ```
 
 ## `apps/morpheus-studio/package-lock.json`
@@ -62592,6 +62555,10 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
         angle=frame.composition.angle,
         movement=frame.composition.movement,
         focus=frame.composition.focus,
+        placement=frame.composition.placement,
+        grouping=frame.composition.grouping,
+        transition=frame.composition.transition,
+        rule=frame.composition.rule,
         dramatic_purpose=frame.directing.dramatic_purpose,
         beat_turn=frame.directing.beat_turn,
         pov_owner=frame.directing.pov_owner,
@@ -62603,6 +62570,16 @@ def build_shot_packet(graph: NarrativeGraph, frame_id: str) -> ShotPacket:
         movement_path=frame.directing.movement_path,
         reaction_target=frame.directing.reaction_target,
     )
+
+    # Prepend any user/LLM-authored composition.blocking text as the first
+    # BLOCKING line. This was previously written to the graph and round-
+    # tripped through the manifest but silently dropped at prompt assembly,
+    # so operator edits in the "Blocking" textarea never reached the image
+    # or video generator. Tagging it as "Authored stage direction" makes
+    # the provenance explicit in the prompt.
+    authored_blocking = _compose_authored_blocking_line(frame.composition)
+    if authored_blocking:
+        blocking = [authored_blocking, *blocking]
 
     return ShotPacket(
         frame_id=frame.frame_id,
@@ -63081,6 +63058,22 @@ def _build_location_invariants(
     return invariants
 
 
+def _compose_authored_blocking_line(composition: "FrameComposition") -> str:
+    """Return a single-line BLOCKING entry for any author-supplied stage
+    direction captured on FrameComposition.
+
+    Only the free-text `blocking` field is surfaced here because it has
+    no other path into the prompt. The structured composition fields —
+    placement, grouping, transition, rule — are already rendered by
+    SHOT INTENT (see ``_shot_intent_lines`` in prompt_assembler), so
+    emitting them here too would double-count them in the final prompt.
+    """
+    blocking = (getattr(composition, "blocking", None) or "").strip()
+    if not blocking:
+        return ""
+    return f"Authored stage direction: {blocking}"
+
+
 def _build_blocking_lines(
     graph: NarrativeGraph,
     ctx: dict,
@@ -63090,6 +63083,19 @@ def _build_blocking_lines(
     blocking: list[str] = []
     cast_lookup = {cast.cast_id: cast.name for cast in graph.cast.values()}
     prop_lookup = {prop.prop_id: prop.name for prop in graph.props.values()}
+
+    # Collect every (cast_id, prop_id, verb) already emitted from the
+    # cast-side blocking line so the reciprocal prop-side line does not
+    # re-state the same fact. The graph deliberately mirrors
+    # CastFrameState.prop_relations <-> PropFrameState.interacting_cast so
+    # the prompt builder could read from either direction, but historically
+    # we emitted BOTH, giving every action two prompt lines (e.g. "Kael |
+    # examining needle" followed by "needle | examined by Kael"). That
+    # wastes prompt budget and framing noise. We now treat the cast side
+    # as canonical and filter the prop side's interacting_cast entries
+    # accordingly.
+    cast_emitted_relations: set[tuple[str, str, str]] = set()
+
     for state in cast_states:
         bits = [cast_lookup.get(state.cast_id, state.cast_id)]
         if state.screen_position:
@@ -63130,6 +63136,10 @@ def _build_blocking_lines(
                 verb_norm = (verb or "").strip().lower().replace("_", " ")
                 name = prop_lookup.get(prop_id, prop_id)
                 grouped.setdefault(verb_norm, []).append(name)
+                # Record the canonical active fact so the prop-side loop
+                # can skip emitting the reciprocal passive form.
+                if verb_norm:
+                    cast_emitted_relations.add((state.cast_id, prop_id, verb_norm))
             for verb_norm, names in grouped.items():
                 if not verb_norm:
                     continue
@@ -63145,6 +63155,13 @@ def _build_blocking_lines(
         ]
         if legacy_held:
             relation_phrases.append("holding " + ", ".join(legacy_held[:3]))
+            # legacy_held synthesises a "holding" relation — mirror it
+            # into the emitted-relations set so the prop-anchored loop
+            # does not re-state "held by …".
+            for pid in (state.props_held or []):
+                if pid in seen_prop_ids:
+                    continue
+                cast_emitted_relations.add((state.cast_id, pid, "holding"))
         for phrase in relation_phrases:
             bits.append(phrase)
 
@@ -63175,10 +63192,15 @@ def _build_blocking_lines(
             prop_bits.append(ps.visibility.replace("_", " "))
         if ps.interacting_cast:
             # Render interactions grouped by verb so repeated verbs
-            # ("looked at by Lyra, Kael") don't duplicate.
+            # ("looked at by Lyra, Kael") don't duplicate. We also filter
+            # out any (cast, prop, verb) triples already stated on the
+            # cast side so the prompt does not carry both "Kael |
+            # examining needle" and "needle | examined by Kael".
             grouped: dict[str, list[str]] = {}
             for cast_id, verb in ps.interacting_cast.items():
                 verb_norm = (verb or "").strip().lower().replace("_", " ")
+                if (cast_id, ps.prop_id, verb_norm) in cast_emitted_relations:
+                    continue
                 cast_name = cast_lookup.get(cast_id, cast_id)
                 grouped.setdefault(verb_norm, []).append(cast_name)
             for verb_norm, names in grouped.items():
@@ -63191,10 +63213,20 @@ def _build_blocking_lines(
                 passive = _PROP_VERB_PASSIVE.get(verb_norm, f"{verb_norm} by")
                 prop_bits.append(f"{passive} {', '.join(names[:3])}")
         elif ps.holder_cast_id:
-            holder = cast_lookup.get(ps.holder_cast_id, ps.holder_cast_id)
-            prop_bits.append(f"held by {holder}")
+            # Skip the legacy holder_cast_id shorthand if the cast side
+            # already emitted the equivalent "holding <prop>" relation.
+            if (ps.holder_cast_id, ps.prop_id, "holding") not in cast_emitted_relations:
+                holder = cast_lookup.get(ps.holder_cast_id, ps.holder_cast_id)
+                prop_bits.append(f"held by {holder}")
         if ps.condition and ps.condition != "intact":
             prop_bits.append(ps.condition)
+        # If the only content left after dedup is the prop's own name
+        # (all interactions were already emitted on the cast side and
+        # there is no spatial/condition payload), suppress the line —
+        # repeating "needle" alone is redundant with the cast row that
+        # already said "Kael | examining needle".
+        if len(prop_bits) <= 1:
+            continue
         blocking.append(" | ".join(bit for bit in prop_bits if bit))
 
     return blocking
@@ -63680,6 +63712,28 @@ def check_continuity(graph: NarrativeGraph, frame_id: str) -> list[ContinuityCon
                         ),
                         frame_id=frame_id,
                         severity="critical",
+                    ))
+
+            # DialogueNode.speaker is a redundant display-name copy of
+            # graph.cast[cast_id].name. If a cast is renamed via the UI
+            # this field goes stale and leaks through to caption rendering
+            # / audio prompt turns. Surface the drift as a warning so
+            # operators can fix it (a downstream cleanup pass can also
+            # auto-resync).
+            cast_node = graph.cast.get(dnode.cast_id)
+            if cast_node and dnode.speaker and cast_node.name:
+                if dnode.speaker.strip().lower() != cast_node.name.strip().lower():
+                    conflicts.append(ContinuityConflict(
+                        conflict_type="dialogue_speaker_name_drift",
+                        node_id=did,
+                        conflicting_node_id=dnode.cast_id,
+                        reason=(
+                            f"Dialogue {did} speaker='{dnode.speaker}' but "
+                            f"cast {dnode.cast_id}.name='{cast_node.name}' "
+                            f"— speaker field drifted from canonical cast name"
+                        ),
+                        frame_id=frame_id,
+                        severity="warning",
                     ))
 
     # 4. Bidirectional frame link consistency
@@ -66931,9 +66985,1066 @@ def parse_cc_output(
 
 ## `graph/continuity_validator.py`
 
-- Type: binary
-- Size: `44921` bytes
-- SHA256: `6c261f935254185eb9be343e409492260ef30dc993a284ed22c1b340db0df7bd`
+```python
+"""
+ScreenWire — Continuity Validator
+===================================
+
+Deterministic graph integrity checks. No LLM calls.
+Runs after Haiku enrichment to audit the complete NarrativeGraph.
+
+Returns a list of issue dicts:
+    {severity, frame_id, check_name, message}
+
+Severity:
+    ERROR — blocks pipeline
+    WARN  — logged, pipeline continues
+
+Checks:
+    a. Spatial consistency across cuts (SPATIAL_JUMP)
+    b. Cast state delta continuity (CLOTHING_STATE_JUMP, INJURY_UNEXPLAINED,
+       PROP_PICKUP_MISSING, STATE_TAG_UNMOTIVATED)
+    c. Dialogue coverage (DIALOGUE_FRAME_UNCOVERED, DIALOGUE_ORPHAN_VISUAL_FRAME,
+       MISSING_SPOKEN_BY_EDGE, MISSING_DIALOGUE_SPANS_EDGE)
+    d. Edge completeness (MISSING_BELONGS_TO_SCENE, MISSING_FOLLOWS_EDGE,
+       MISSING_AT_LOCATION, MISSING_APPEARS_IN)
+    e. Graph data completeness (INCOMPLETE_FRAME_DATA, INCOMPLETE_CAST_STATE)
+    f. Staging plan compliance (STAGING_VIOLATION)
+
+CLI:
+    python3 graph/continuity_validator.py --project-dir ./projects/test [--strict] [--json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Optional
+
+# ─── Import resolution (package vs. direct execution) ─────────────────────────
+
+if __package__:
+    from .api import get_frame_cast_state_models
+    from .reference_collector import pose_state_from_cast_state
+    from .schema import (
+        CastBible,
+        NarrativeGraph,
+        CastFrameState,
+        CastFrameRole,
+        EdgeType,
+        FrameNode,
+        GraphEdge,
+        SceneNode,
+        StagingBeat,
+        canonical_edge_id,
+    )
+else:
+    # Direct CLI execution: add repo root to path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from graph.api import get_frame_cast_state_models
+    from graph.reference_collector import pose_state_from_cast_state
+    from graph.schema import (
+        CastBible,
+        NarrativeGraph,
+        CastFrameState,
+        CastFrameRole,
+        EdgeType,
+        FrameNode,
+        GraphEdge,
+        SceneNode,
+        StagingBeat,
+        canonical_edge_id,
+    )
+
+
+# ─── Issue builder ─────────────────────────────────────────────────────────────
+
+def _issue(severity: str, frame_id: str, check_name: str, message: str) -> dict:
+    return {
+        "severity": severity,
+        "frame_id": frame_id,
+        "check_name": check_name,
+        "message": message,
+    }
+
+
+# ─── Edge index ────────────────────────────────────────────────────────────────
+
+def _build_edge_index(graph: NarrativeGraph) -> dict[str, set[str]]:
+    """Build bidirectional edge index for O(1) lookups.
+
+    Forward key:  "{source_id}::{edge_type}" → set[target_id]
+    Reverse key:  "{edge_type}::{target_id}" → set[source_id]
+    """
+    idx: dict[str, set[str]] = {}
+    for edge in graph.edges:
+        et = edge.edge_type.value if hasattr(edge.edge_type, "value") else str(edge.edge_type)
+        fwd = f"{edge.source_id}::{et}"
+        rev = f"{et}::{edge.target_id}"
+        idx.setdefault(fwd, set()).add(edge.target_id)
+        idx.setdefault(rev, set()).add(edge.source_id)
+    return idx
+
+
+def _fwd(idx: dict, source_id: str, edge_type: EdgeType) -> set[str]:
+    """Forward lookup: which targets does source_id point to via edge_type?"""
+    return idx.get(f"{source_id}::{edge_type.value}", set())
+
+
+def _rev(idx: dict, edge_type: EdgeType, target_id: str) -> set[str]:
+    """Reverse lookup: which sources point to target_id via edge_type?"""
+    return idx.get(f"{edge_type.value}::{target_id}", set())
+
+
+# ─── Graph traversal helpers ──────────────────────────────────────────────────
+
+def _ordered_frames(graph: NarrativeGraph) -> list[FrameNode]:
+    """Return FrameNodes in global sequence order."""
+    if graph.frame_order:
+        return [graph.frames[fid] for fid in graph.frame_order if fid in graph.frames]
+    return sorted(graph.frames.values(), key=lambda f: f.sequence_index)
+
+
+def _scene_frames_ordered(graph: NarrativeGraph, scene_id: str) -> list[FrameNode]:
+    """Return FrameNodes for a scene in sequence order."""
+    scene = graph.scenes.get(scene_id)
+    if not scene:
+        return []
+    if graph.frame_order:
+        scene_set = set(scene.frame_ids)
+        return [graph.frames[fid] for fid in graph.frame_order
+                if fid in scene_set and fid in graph.frames]
+    return [graph.frames[fid] for fid in scene.frame_ids if fid in graph.frames]
+
+
+def _get_cast_state(
+    graph: NarrativeGraph, cast_id: str, frame_id: str
+) -> Optional[CastFrameState]:
+    """Retrieve CastFrameState for cast_id at frame_id from the canonical registry."""
+    return graph.cast_frame_states.get(f"{cast_id}@{frame_id}")
+
+
+def _cast_label(graph: NarrativeGraph, cast_id: str) -> str:
+    node = graph.cast.get(cast_id)
+    return node.name if node else cast_id
+
+
+def _resolve_staging_beat(
+    scene: SceneNode, frame_position_ratio: float
+) -> Optional[StagingBeat]:
+    """Return the StagingBeat (start/mid/end) for the given frame position.
+
+    ratio 0.0–0.33 → start, 0.34–0.66 → mid, 0.67–1.0 → end.
+    """
+    if not scene.staging_plan:
+        return None
+    if frame_position_ratio < 0.34:
+        return scene.staging_plan.get("start")
+    elif frame_position_ratio < 0.67:
+        return scene.staging_plan.get("mid")
+    else:
+        return scene.staging_plan.get("end")
+
+
+# ─── Check a: Spatial consistency ─────────────────────────────────────────────
+
+_MOVEMENT_POSTURES = {"walking", "running"}
+_MOTION_DELTA_FIELDS = {"action", "spatial_position", "screen_position", "posture", "facing_direction"}
+_MOTION_ACTION_WORDS = {"cross", "walk", "run", "move", "approach", "retreat", "step",
+                        "lunge", "sprint", "stride", "dart", "rush"}
+
+
+def _is_motivated_move(cs: CastFrameState) -> bool:
+    """Return True if the cast state's action or posture implies purposeful movement."""
+    if cs.posture and cs.posture.value in _MOVEMENT_POSTURES:
+        return True
+    action = (cs.action or "").lower()
+    if any(word in action for word in _MOTION_ACTION_WORDS):
+        return True
+    if _MOTION_DELTA_FIELDS & set(cs.delta_fields):
+        return True
+    return False
+
+
+def _check_spatial_consistency(graph: NarrativeGraph) -> list[dict]:
+    """a. Flag SPATIAL_JUMP when screen_position changes without motivated action."""
+    issues = []
+    ordered = _ordered_frames(graph)
+
+    for i in range(len(ordered) - 1):
+        fn = ordered[i]
+        fn1 = ordered[i + 1]
+
+        if fn.scene_id != fn1.scene_id:
+            continue  # scene cuts are exempt
+
+        for cs_n in get_frame_cast_state_models(graph, fn.frame_id):
+            if cs_n.frame_role == CastFrameRole.REFERENCED:
+                continue
+            cast_id = cs_n.cast_id
+            cs_n1 = _get_cast_state(graph, cast_id, fn1.frame_id)
+            if cs_n1 is None or cs_n1.frame_role == CastFrameRole.REFERENCED:
+                continue
+
+            pos_n = cs_n.screen_position
+            pos_n1 = cs_n1.screen_position
+            if not pos_n or not pos_n1 or pos_n == pos_n1:
+                continue
+
+            if not _is_motivated_move(cs_n1) and not _is_motivated_move(cs_n):
+                issues.append(_issue(
+                    "WARN",
+                    fn1.frame_id,
+                    "SPATIAL_JUMP",
+                    f"{_cast_label(graph, cast_id)} jumps {pos_n} → {pos_n1} "
+                    f"between {fn.frame_id} → {fn1.frame_id} without intervening action",
+                ))
+
+    return issues
+
+
+# ─── Check b: Cast state delta continuity ─────────────────────────────────────
+
+_DAMAGE_STATES = {"damaged", "torn_clothing", "bloodied", "wet"}
+_DAMAGE_CAUSE_WORDS = {
+    "hit", "stab", "wound", "bleed", "rain", "water", "tear", "rip",
+    "splash", "soak", "burn", "attack", "fall", "crash", "fight", "strike",
+    "shoot", "cut", "drench", "flood", "spill",
+}
+_INJURY_CAUSE_WORDS = {
+    "hit", "stab", "wound", "bleed", "attack", "strike",
+    "fall", "crash", "fight", "shoot", "cut", "burn", "slam", "throw",
+}
+_STATE_TAG_TRIGGERS: dict[str, set[str]] = {
+    "wet": {"rain", "water", "soak", "splash", "swim", "river", "flood", "drench", "spill"},
+    "sweating": {"sweat", "exert", "run", "fight", "heat", "struggle"},
+    "wounded": {"wound", "bleed", "stab", "hit", "attack", "cut", "shot", "strike"},
+    "bloodied": {"blood", "wound", "bleed", "stab", "cut", "kill"},
+    "dirty": {"dirt", "mud", "crawl", "fall", "ground", "grapple", "roll"},
+    "torn_clothing": {"tear", "rip", "fight", "fall", "grab", "struggle"},
+    "exhausted": {"exhaust", "collapse", "struggle", "tire", "drag", "barely"},
+    "disguised": {"disguise", "costume", "change", "wear", "put on", "dress"},
+    "formal": {"formal", "dress", "suit", "ceremony", "gala"},
+    "casual": {"casual", "change", "relax", "comfortable"},
+}
+
+
+def _action_text(cs: CastFrameState, frame: Optional[FrameNode] = None) -> str:
+    parts = [cs.action or ""]
+    if frame:
+        parts.append(frame.narrative_beat or "")
+        parts.append(frame.source_text or "")
+    return " ".join(parts).lower()
+
+
+def _check_cast_state_delta(graph: NarrativeGraph) -> list[dict]:
+    """b. Clothing state, injury, prop pickup, and active_state_tag continuity."""
+    issues = []
+    ordered = _ordered_frames(graph)
+
+    for i in range(len(ordered) - 1):
+        fn = ordered[i]
+        fn1 = ordered[i + 1]
+
+        for cs_n1 in get_frame_cast_state_models(graph, fn1.frame_id):
+            if cs_n1.frame_role == CastFrameRole.REFERENCED:
+                continue
+            cast_id = cs_n1.cast_id
+            cs_n = _get_cast_state(graph, cast_id, fn.frame_id)
+            label = _cast_label(graph, cast_id)
+
+            if cs_n is None:
+                continue  # first appearance — no prior state to compare
+
+            # b1. clothing_state: base → damaged without cause
+            prev_cloth = cs_n.clothing_state
+            curr_cloth = cs_n1.clothing_state
+            if prev_cloth == "base" and curr_cloth in _DAMAGE_STATES:
+                combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
+                if not any(w in combined for w in _DAMAGE_CAUSE_WORDS):
+                    issues.append(_issue(
+                        "WARN",
+                        fn1.frame_id,
+                        "CLOTHING_STATE_JUMP",
+                        f"{label} clothing state {prev_cloth} → {curr_cloth} "
+                        f"({fn.frame_id} → {fn1.frame_id}) without apparent cause",
+                    ))
+
+            # b2. injury: appears without preceding action
+            prev_injury = cs_n.injury
+            curr_injury = cs_n1.injury
+            if curr_injury and not prev_injury:
+                combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
+                if not any(w in combined for w in _INJURY_CAUSE_WORDS):
+                    issues.append(_issue(
+                        "WARN",
+                        fn1.frame_id,
+                        "INJURY_UNEXPLAINED",
+                        f"{label} has new injury '{curr_injury}' in {fn1.frame_id} "
+                        f"without preceding action (from {fn.frame_id})",
+                    ))
+
+            # b3. props_held: new props must have been interacted with
+            prev_held = set(cs_n.props_held)
+            curr_held = set(cs_n1.props_held)
+            new_props = curr_held - prev_held
+            prior_interactions = set(cs_n.props_interacted) | set(cs_n1.props_interacted)
+            for prop_id in new_props:
+                if prop_id not in prior_interactions:
+                    prop_node = graph.props.get(prop_id)
+                    prop_label = prop_node.name if prop_node else prop_id
+                    issues.append(_issue(
+                        "WARN",
+                        fn1.frame_id,
+                        "PROP_PICKUP_MISSING",
+                        f"{label} holds '{prop_label}' in {fn1.frame_id} "
+                        f"with no prior pickup/interaction (from {fn.frame_id})",
+                    ))
+
+            # b4. active_state_tag: change must align with narrative beat
+            prev_tag = cs_n.active_state_tag
+            curr_tag = cs_n1.active_state_tag
+            if prev_tag != curr_tag:
+                triggers = _STATE_TAG_TRIGGERS.get(curr_tag, set())
+                if triggers:
+                    combined = _action_text(cs_n, fn) + " " + _action_text(cs_n1, fn1)
+                    if not any(w in combined for w in triggers):
+                        issues.append(_issue(
+                            "WARN",
+                            fn1.frame_id,
+                            "STATE_TAG_UNMOTIVATED",
+                            f"{label} active_state_tag {prev_tag} → {curr_tag} "
+                            f"in {fn1.frame_id} without matching narrative beat",
+                        ))
+
+    return issues
+
+
+# ─── Check c: Dialogue coverage ───────────────────────────────────────────────
+
+def _check_dialogue_coverage(graph: NarrativeGraph, idx: dict) -> list[dict]:
+    """c. Every dialogue frame has a DialogueNode; every DialogueNode has edges."""
+    issues = []
+
+    # c1. is_dialogue=True frames must have at least one DialogueNode referencing them
+    for frame_id, frame in graph.frames.items():
+        if not frame.is_dialogue:
+            continue
+        spans_sources = _rev(idx, EdgeType.DIALOGUE_SPANS, frame_id)
+        if not spans_sources and not frame.dialogue_ids:
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "DIALOGUE_FRAME_UNCOVERED",
+                f"Frame {frame_id} is_dialogue=True but no DialogueNode references it",
+            ))
+
+    # c2–c4. Per-DialogueNode checks
+    for dlg_id, dlg in graph.dialogue.items():
+        anchor = dlg.primary_visual_frame or dlg_id
+
+        # c2. primary_visual_frame must exist
+        if dlg.primary_visual_frame not in graph.frames:
+            issues.append(_issue(
+                "ERROR",
+                dlg.primary_visual_frame or dlg_id,
+                "DIALOGUE_ORPHAN_VISUAL_FRAME",
+                f"DialogueNode {dlg_id} primary_visual_frame '{dlg.primary_visual_frame}' "
+                f"not in graph.frames",
+            ))
+
+        # c3. SPOKEN_BY edge must exist
+        spoken_targets = _fwd(idx, dlg_id, EdgeType.SPOKEN_BY)
+        if not spoken_targets:
+            issues.append(_issue(
+                "ERROR",
+                anchor,
+                "MISSING_SPOKEN_BY_EDGE",
+                f"DialogueNode {dlg_id} has no SPOKEN_BY edge (cast_id={dlg.cast_id})",
+            ))
+
+        # c4. DIALOGUE_SPANS edges must cover start_frame..end_frame range
+        spans_targets = _fwd(idx, dlg_id, EdgeType.DIALOGUE_SPANS)
+        start, end = dlg.start_frame, dlg.end_frame
+        if graph.frame_order and start in graph.frame_order and end in graph.frame_order:
+            s = graph.frame_order.index(start)
+            e = graph.frame_order.index(end)
+            expected = set(graph.frame_order[s : e + 1])
+        else:
+            expected = {start, end}
+        missing_spans = expected - spans_targets
+        if missing_spans:
+            issues.append(_issue(
+                "ERROR",
+                start,
+                "MISSING_DIALOGUE_SPANS_EDGE",
+                f"DialogueNode {dlg_id} missing DIALOGUE_SPANS for: {sorted(missing_spans)}",
+            ))
+
+    return issues
+
+
+# ─── Check d: Edge completeness ───────────────────────────────────────────────
+
+def _check_edge_completeness(graph: NarrativeGraph, idx: dict) -> list[dict]:
+    """d. Verify structural edges exist for every frame and visible cast."""
+    issues = []
+
+    first_frame = graph.frame_order[0] if graph.frame_order else None
+
+    # Build set of frames that are FOLLOWS targets (have an incoming FOLLOWS)
+    follows_targets: set[str] = set()
+    for edge in graph.edges:
+        if edge.edge_type == EdgeType.FOLLOWS:
+            follows_targets.add(edge.target_id)
+
+    for frame_id, frame in graph.frames.items():
+        # BELONGS_TO_SCENE
+        if not _fwd(idx, frame_id, EdgeType.BELONGS_TO_SCENE):
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "MISSING_BELONGS_TO_SCENE",
+                f"Frame {frame_id} has no BELONGS_TO_SCENE edge",
+            ))
+
+        # FOLLOWS — every frame except the first must have an incoming FOLLOWS
+        if frame_id != first_frame and frame_id not in follows_targets:
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "MISSING_FOLLOWS_EDGE",
+                f"Frame {frame_id} has no incoming FOLLOWS edge",
+            ))
+
+        # AT_LOCATION
+        if not _fwd(idx, frame_id, EdgeType.AT_LOCATION):
+            issues.append(_issue(
+                "ERROR",
+                frame_id,
+                "MISSING_AT_LOCATION",
+                f"Frame {frame_id} has no AT_LOCATION edge",
+            ))
+
+        # APPEARS_IN for each physically-present cast member
+        for cs in get_frame_cast_state_models(graph, frame_id):
+            if cs.frame_role == CastFrameRole.REFERENCED:
+                continue
+            appears_in_frames = _fwd(idx, cs.cast_id, EdgeType.APPEARS_IN)
+            if frame_id not in appears_in_frames:
+                label = _cast_label(graph, cs.cast_id)
+                issues.append(_issue(
+                    "ERROR",
+                    frame_id,
+                    "MISSING_APPEARS_IN",
+                    f"{label} ({cs.cast_id}) visible in {frame_id} "
+                    f"but has no APPEARS_IN edge to this frame",
+                ))
+
+    return issues
+
+
+# ─── Check e: Data completeness ──────────────────────────────────────────────
+
+_REQUIRED_FRAME_FIELDS = [
+    ("composition.shot",        lambda f: f.composition.shot),
+    ("composition.angle",       lambda f: f.composition.angle),
+    ("composition.movement",    lambda f: f.composition.movement),
+    ("action_summary",          lambda f: f.action_summary),
+    ("background.camera_facing", lambda f: f.background.camera_facing),
+]
+
+_REQUIRED_CAST_STATE_FIELDS = [
+    ("screen_position",  lambda cs: cs.screen_position),
+    ("looking_at",       lambda cs: cs.looking_at),
+    ("emotion",          lambda cs: cs.emotion),
+    ("posture",          lambda cs: cs.posture),
+    ("facing_direction", lambda cs: cs.facing_direction),
+]
+
+
+def _check_data_completeness(graph: NarrativeGraph) -> list[dict]:
+    """e. Verify all required fields are populated after Haiku enrichment."""
+    issues = []
+
+    for frame_id, frame in graph.frames.items():
+        for field_name, getter in _REQUIRED_FRAME_FIELDS:
+            if not getter(frame):
+                issues.append(_issue(
+                    "ERROR",
+                    frame_id,
+                    "INCOMPLETE_FRAME_DATA",
+                    f"Frame {frame_id} missing required field: {field_name}",
+                ))
+
+        for cs in get_frame_cast_state_models(graph, frame_id):
+            if cs.frame_role == CastFrameRole.REFERENCED:
+                continue
+            label = _cast_label(graph, cs.cast_id)
+            for field_name, getter in _REQUIRED_CAST_STATE_FIELDS:
+                if not getter(cs):
+                    issues.append(_issue(
+                        "ERROR",
+                        frame_id,
+                        "INCOMPLETE_CAST_STATE",
+                        f"CastFrameState for {label} in {frame_id} "
+                        f"missing required field: {field_name}",
+                    ))
+
+    return issues
+
+
+# ─── Check f: Staging plan compliance ────────────────────────────────────────
+
+# Canonical ladder used to measure "one step" of lateral drift — same
+# order as the outliner's screen_position vocabulary. Two positions that
+# aren't on this ladder (or a cone of {now, heading_to}) fall back to
+# strict equality.
+_SCREEN_POSITION_LADDER: tuple[str, ...] = (
+    "frame_left",
+    "frame_left_third",
+    "frame_center",
+    "frame_right_third",
+    "frame_right",
+)
+
+
+def _position_ladder_distance(a: str, b: str) -> Optional[int]:
+    """Return |rank(a) - rank(b)| on the screen_position ladder, or None if
+    either value isn't on the ladder (custom values, etc. — strict equality
+    check will handle those).
+    """
+    try:
+        ai = _SCREEN_POSITION_LADDER.index(a)
+        bi = _SCREEN_POSITION_LADDER.index(b)
+    except ValueError:
+        return None
+    return abs(ai - bi)
+
+
+def _staging_cone_for_frame(
+    scene: SceneNode,
+    frame_position_ratio: float,
+) -> tuple[Optional["StagingBeat"], Optional["StagingBeat"], str, str]:
+    """Return (now_beat, next_beat, now_key, next_key) for a frame.
+
+    Mirrors frame_enricher._staging_progress_and_beats but operates on the
+    already-loaded SceneNode so the validator doesn't need to reach into
+    frame_enricher. Any beats absent from the authored plan fall through to
+    whichever is present.
+    """
+    staging_plan = scene.staging_plan or {}
+    present = [b for b in ("start", "mid", "end") if b in staging_plan]
+    if not present:
+        return None, None, "start", "start"
+    if len(present) == 1:
+        only = staging_plan.get(present[0])
+        return only, only, present[0], present[0]
+    segment = frame_position_ratio * (len(present) - 1)
+    now_idx = int(segment)
+    next_idx = min(now_idx + 1, len(present) - 1)
+    if segment >= len(present) - 1 - 0.01:
+        now_idx = next_idx = len(present) - 1
+    return (
+        staging_plan.get(present[now_idx]),
+        staging_plan.get(present[next_idx]),
+        present[now_idx],
+        present[next_idx],
+    )
+
+
+def _check_staging_compliance(graph: NarrativeGraph) -> list[dict]:
+    """f. Flag STAGING_VIOLATION when a CastFrameState drifts outside the
+    cone between the frame's current beat and its destination beat without
+    a motivated-move exemption.
+
+    Prior behaviour: snapped the frame to one of three beats (start/mid/end)
+    via a ratio cutoff and demanded EXACT equality between cs.screen_position
+    and beat.cast_positions[cast_id]. That fought with the B-author design
+    where beats are guardrails and the LLM is expected to author fluid
+    motion between them. A character drifting from frame_left at "start"
+    toward frame_center at "mid" would WARN on every intermediate frame
+    even when the motion was intended.
+
+    New behaviour: for each frame we pull BOTH the current beat's position
+    and the next beat's position for the cast. A screen_position that
+    matches EITHER is trivially fine. A position strictly between the two
+    on _SCREEN_POSITION_LADDER (e.g. frame_left_third when now=frame_left
+    and heading_to=frame_center) is also fine — that's the authored
+    interpolation we wanted. Anything outside that range without a
+    motivated move fires STAGING_VIOLATION.
+    """
+    issues = []
+
+    for scene_id, scene in graph.scenes.items():
+        if not scene.staging_plan:
+            continue
+
+        scene_frames = _scene_frames_ordered(graph, scene_id)
+        total = len(scene_frames)
+        if total == 0:
+            continue
+
+        for pos_idx, frame in enumerate(scene_frames):
+            ratio = pos_idx / max(total - 1, 1) if total > 1 else 0.0
+            now_beat, next_beat, now_key, next_key = _staging_cone_for_frame(scene, ratio)
+            if now_beat is None:
+                continue
+
+            for cs in get_frame_cast_state_models(graph, frame.frame_id):
+                if cs.frame_role == CastFrameRole.REFERENCED:
+                    continue
+                if _is_motivated_move(cs):
+                    continue
+
+                cast_id = cs.cast_id
+                label = _cast_label(graph, cast_id)
+
+                # screen_position: accept anywhere in the cone between
+                # now_beat and next_beat. Strict equality where either
+                # endpoint isn't on the ladder.
+                anchor_now = now_beat.cast_positions.get(cast_id)
+                anchor_next = next_beat.cast_positions.get(cast_id) if next_beat else anchor_now
+                if cs.screen_position and (anchor_now or anchor_next):
+                    candidates = {p for p in (anchor_now, anchor_next) if p}
+                    if cs.screen_position not in candidates:
+                        # Within-cone check via ladder rank
+                        within_cone = False
+                        if anchor_now and anchor_next and anchor_now != anchor_next:
+                            try:
+                                lo = _SCREEN_POSITION_LADDER.index(
+                                    min(anchor_now, anchor_next, key=_SCREEN_POSITION_LADDER.index)
+                                )
+                                hi = _SCREEN_POSITION_LADDER.index(
+                                    max(anchor_now, anchor_next, key=_SCREEN_POSITION_LADDER.index)
+                                )
+                                actual = _SCREEN_POSITION_LADDER.index(cs.screen_position)
+                                within_cone = lo <= actual <= hi
+                            except ValueError:
+                                within_cone = False
+                        if not within_cone:
+                            beat_label = (
+                                now_key if now_key == next_key else f"{now_key}→{next_key}"
+                            )
+                            expected = (
+                                f"between '{anchor_now}' and '{anchor_next}'"
+                                if anchor_now and anchor_next and anchor_now != anchor_next
+                                else f"'{anchor_now or anchor_next}'"
+                            )
+                            issues.append(_issue(
+                                "WARN",
+                                frame.frame_id,
+                                "STAGING_VIOLATION",
+                                f"{label} at '{cs.screen_position}' but staging "
+                                f"{beat_label} cone expects {expected} in {frame.frame_id}",
+                            ))
+
+                # looking_at: accept either endpoint.
+                look_now = now_beat.cast_looking_at.get(cast_id)
+                look_next = next_beat.cast_looking_at.get(cast_id) if next_beat else look_now
+                if cs.looking_at and (look_now or look_next):
+                    candidates = {v for v in (look_now, look_next) if v}
+                    if cs.looking_at not in candidates:
+                        beat_label = (
+                            now_key if now_key == next_key else f"{now_key}→{next_key}"
+                        )
+                        issues.append(_issue(
+                            "WARN",
+                            frame.frame_id,
+                            "STAGING_VIOLATION",
+                            f"{label} looking_at '{cs.looking_at}' but staging "
+                            f"{beat_label} cone expects one of "
+                            f"{sorted(candidates)} in {frame.frame_id}",
+                        ))
+
+    return issues
+
+
+def _check_cast_bible_alignment(
+    graph: NarrativeGraph,
+    cast_bible: Optional[CastBible],
+) -> list[dict]:
+    """g. Ensure the persisted cast bible matches the canonical graph states."""
+    ordered = _ordered_frames(graph)
+    if not ordered:
+        return []
+
+    if cast_bible is None:
+        return [
+            _issue(
+                "WARN",
+                ordered[0].frame_id,
+                "CAST_BIBLE_MISSING",
+                "No cast bible snapshot exists for the current graph state.",
+            )
+        ]
+
+    issues: list[dict] = []
+    for frame in ordered:
+        for cast_state in get_frame_cast_state_models(graph, frame.frame_id):
+            if cast_state.frame_role == CastFrameRole.REFERENCED:
+                continue
+
+            sheet = cast_bible.characters.get(cast_state.cast_id)
+            label = _cast_label(graph, cast_state.cast_id)
+            if sheet is None:
+                issues.append(
+                    _issue(
+                        "WARN",
+                        frame.frame_id,
+                        "CAST_BIBLE_MISSING_CHARACTER",
+                        f"{label} has no cast bible sheet for {frame.frame_id}.",
+                    )
+                )
+                continue
+
+            locked_pose = sheet.pose_for_frame(frame.frame_id)
+            if locked_pose is None:
+                issues.append(
+                    _issue(
+                        "WARN",
+                        frame.frame_id,
+                        "CAST_BIBLE_MISSING_POSE",
+                        f"{label} has no pose snapshot for {frame.frame_id}.",
+                    )
+                )
+                continue
+
+            expected_pose = pose_state_from_cast_state(
+                cast_state,
+                frame_id=frame.frame_id,
+                sequence_index=frame.sequence_index,
+                frame_text=" ".join(
+                    part
+                    for part in (frame.narrative_beat, frame.source_text)
+                    if part
+                ),
+            )
+            if (
+                locked_pose.pose != expected_pose.pose
+                or locked_pose.modifiers != expected_pose.modifiers
+            ):
+                issues.append(
+                    _issue(
+                        "WARN",
+                        frame.frame_id,
+                        "CAST_BIBLE_POSE_MISMATCH",
+                        f"{label} pose lock drifted: cast bible has "
+                        f"'{locked_pose.pose}' but graph state resolves to "
+                        f"'{expected_pose.pose}'.",
+                    )
+                )
+
+    return issues
+
+
+# ─── Auto-fix helpers ─────────────────────────────────────────────────────────
+
+def _make_edge(source_id: str, edge_type: EdgeType, target_id: str) -> GraphEdge:
+    """Create a minimal auto-generated GraphEdge.
+
+    edge_id is required downstream by NarrativeGraph's contract validator
+    (schema.py), which rejects edges with a missing or mismatched id. The
+    sister factory in cc_parser.py sets it via canonical_edge_id; this one
+    used to forget, which meant every auto-fixed APPEARS_IN / AT_LOCATION
+    / etc. edge blew up Phase 2 with
+    `Graph contract validation failed: edge missing edge_id: ...`.
+    """
+    return GraphEdge(
+        edge_id=canonical_edge_id(source_id, edge_type, target_id),
+        source_id=source_id,
+        target_id=target_id,
+        edge_type=edge_type,
+        evidence=["auto_fixed_by_validator"],
+    )
+
+
+def _existing_edge(graph: NarrativeGraph, source_id: str, edge_type: EdgeType, target_id: str) -> bool:
+    """Return True if this exact edge already exists on the graph."""
+    for e in graph.edges:
+        if e.source_id == source_id and e.edge_type == edge_type and e.target_id == target_id:
+            return True
+    return False
+
+
+def _infer_scene_for_orphan(graph: NarrativeGraph, frame_id: str) -> Optional[str]:
+    """Try to infer a scene_id for an orphan frame from adjacent frames in frame_order."""
+    if not graph.frame_order or frame_id not in graph.frame_order:
+        # Fall back: look for any scene that lists this frame
+        for scene_id, scene in graph.scenes.items():
+            if frame_id in scene.frame_ids:
+                return scene_id
+        return None
+
+    idx = graph.frame_order.index(frame_id)
+    # Check neighbours (prev, then next)
+    for neighbour_idx in (idx - 1, idx + 1):
+        if 0 <= neighbour_idx < len(graph.frame_order):
+            neighbour_id = graph.frame_order[neighbour_idx]
+            neighbour = graph.frames.get(neighbour_id)
+            if neighbour and neighbour.scene_id:
+                return neighbour.scene_id
+    return None
+
+
+def _apply_fixes(graph: NarrativeGraph, issues: list[dict]) -> None:
+    """Mutate graph in-place to fix deterministic issues. Annotates each issue dict."""
+    ordered = _ordered_frames(graph)
+    frame_pos: dict[str, int] = {f.frame_id: i for i, f in enumerate(ordered)}
+    first_frame_id = graph.frame_order[0] if graph.frame_order else None
+
+    for issue in issues:
+        check = issue["check_name"]
+        frame_id = issue["frame_id"]
+
+        # ── Deterministic edge fixes ───────────────────────────────────────
+
+        if check == "MISSING_FOLLOWS_EDGE":
+            if frame_id == first_frame_id:
+                issue["auto_fixed"] = True  # first frame never needs FOLLOWS
+                continue
+            pos = frame_pos.get(frame_id)
+            if pos is not None and pos > 0:
+                prev_id = ordered[pos - 1].frame_id
+                if not _existing_edge(graph, prev_id, EdgeType.FOLLOWS, frame_id):
+                    graph.edges.append(_make_edge(prev_id, EdgeType.FOLLOWS, frame_id))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_BELONGS_TO_SCENE":
+            frame = graph.frames.get(frame_id)
+            scene_id = (frame.scene_id if frame else None) or _infer_scene_for_orphan(graph, frame_id)
+            if scene_id and scene_id in graph.scenes:
+                if not _existing_edge(graph, frame_id, EdgeType.BELONGS_TO_SCENE, scene_id):
+                    graph.edges.append(_make_edge(frame_id, EdgeType.BELONGS_TO_SCENE, scene_id))
+                if frame and not frame.scene_id:
+                    frame.scene_id = scene_id
+                scene = graph.scenes[scene_id]
+                if frame_id not in scene.frame_ids:
+                    scene.frame_ids.append(frame_id)
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_AT_LOCATION":
+            frame = graph.frames.get(frame_id)
+            scene_id = frame.scene_id if frame else None
+            location_id = None
+            if scene_id and scene_id in graph.scenes:
+                location_id = graph.scenes[scene_id].location_id
+            if location_id and location_id in graph.locations:
+                if not _existing_edge(graph, frame_id, EdgeType.AT_LOCATION, location_id):
+                    graph.edges.append(_make_edge(frame_id, EdgeType.AT_LOCATION, location_id))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_APPEARS_IN":
+            # Extract cast_id from message: "{label} ({cast_id}) visible in ..."
+            cast_id = None
+            msg = issue.get("message", "")
+            import re as _re
+            m = _re.search(r"\((\S+)\) visible in", msg)
+            if m:
+                cast_id = m.group(1)
+            if cast_id:
+                if not _existing_edge(graph, cast_id, EdgeType.APPEARS_IN, frame_id):
+                    graph.edges.append(_make_edge(cast_id, EdgeType.APPEARS_IN, frame_id))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_SPOKEN_BY_EDGE":
+            # Extract dialogue_id from message: "DialogueNode {dlg_id} has no SPOKEN_BY"
+            msg = issue.get("message", "")
+            import re as _re
+            m = _re.search(r"DialogueNode (\S+) has no SPOKEN_BY.*cast_id=(\S+)\)", msg)
+            if m:
+                dlg_id, cast_id = m.group(1), m.group(2)
+                dlg = graph.dialogue.get(dlg_id)
+                if dlg and cast_id:
+                    if not _existing_edge(graph, dlg_id, EdgeType.SPOKEN_BY, cast_id):
+                        graph.edges.append(_make_edge(dlg_id, EdgeType.SPOKEN_BY, cast_id))
+                    issue["auto_fixed"] = True
+                    continue
+            issue["needs_re_enrichment"] = True
+
+        elif check == "MISSING_DIALOGUE_SPANS_EDGE":
+            # Extract dlg_id and missing frame list from message
+            msg = issue.get("message", "")
+            import re as _re
+            m_dlg = _re.search(r"DialogueNode (\S+) missing", msg)
+            m_frames = _re.search(r"missing DIALOGUE_SPANS for: \[(.+)\]", msg)
+            if m_dlg and m_frames:
+                dlg_id = m_dlg.group(1)
+                raw_ids = m_frames.group(1).replace("'", "").replace('"', "")
+                missing_fids = [fid.strip() for fid in raw_ids.split(",")]
+                for fid in missing_fids:
+                    if fid and not _existing_edge(graph, dlg_id, EdgeType.DIALOGUE_SPANS, fid):
+                        graph.edges.append(_make_edge(dlg_id, EdgeType.DIALOGUE_SPANS, fid))
+                issue["auto_fixed"] = True
+            else:
+                issue["needs_re_enrichment"] = True
+
+        # ── Haiku re-enrichment required ──────────────────────────────────
+
+        elif check in ("INCOMPLETE_FRAME_DATA", "INCOMPLETE_CAST_STATE"):
+            msg = issue.get("message", "")
+            issue["needs_re_enrichment"] = True
+            # Extract what's missing for correction context
+            import re as _re
+            m = _re.search(r"missing required field: (.+)$", msg)
+            if m:
+                issue["what"] = f"missing required field: {m.group(1)}"
+            else:
+                issue["what"] = msg
+
+        elif check in ("SPATIAL_JUMP", "STAGING_VIOLATION"):
+            issue["needs_re_enrichment"] = True
+            issue["what"] = issue.get("message", check)
+
+
+# ─── Public API ───────────────────────────────────────────────────────────────
+
+def validate_continuity(
+    graph: NarrativeGraph,
+    fix: bool = False,
+    project_dir: Optional[Path] = None,
+) -> list[dict]:
+    """Run all continuity checks on a fully-enriched NarrativeGraph.
+
+    Args:
+        graph:       Complete NarrativeGraph after Haiku enrichment.
+        fix:         When True, attempt deterministic auto-fixes for missing
+                     edges and orphan frames directly on the graph. Issues that
+                     cannot be fixed deterministically are flagged with
+                     needs_re_enrichment=True. The graph is saved after fixes.
+        project_dir: Required when fix=True — path to the project directory
+                     so the fixed graph can be persisted.
+
+    Returns:
+        List of issue dicts: {severity, frame_id, check_name, message}
+        Auto-fixed issues also carry:  auto_fixed=True
+        Un-fixable issues also carry:  needs_re_enrichment=True, what=<description>
+        Ordered by check category, then frame sequence order.
+    """
+    idx = _build_edge_index(graph)
+    issues: list[dict] = []
+    cast_bible = None
+
+    if project_dir is not None:
+        if __package__:
+            from .store import GraphStore
+        else:
+            from graph.store import GraphStore
+        cast_bible = GraphStore(project_dir).load_latest_cast_bible(
+            sequence_id=getattr(graph.project, "project_id", "") or "",
+        )
+
+    issues.extend(_check_spatial_consistency(graph))       # a
+    issues.extend(_check_cast_state_delta(graph))           # b
+    issues.extend(_check_dialogue_coverage(graph, idx))     # c
+    issues.extend(_check_edge_completeness(graph, idx))     # d
+    issues.extend(_check_data_completeness(graph))          # e
+    issues.extend(_check_staging_compliance(graph))         # f
+    if project_dir is not None:
+        issues.extend(_check_cast_bible_alignment(graph, cast_bible))  # g
+
+    if fix:
+        if issues:
+            _apply_fixes(graph, issues)
+        if project_dir is not None:
+            if __package__:
+                from .store import GraphStore
+                from .reference_collector import ReferenceImageCollector
+            else:
+                from graph.store import GraphStore
+                from graph.reference_collector import ReferenceImageCollector
+            store = GraphStore(project_dir)
+            store.save(graph)
+            ReferenceImageCollector(graph, Path(project_dir)).sync_cast_bible(
+                store=store,
+                sequence_id=getattr(graph.project, "project_id", "") or "",
+            )
+
+    return issues
+
+
+# ─── CLI ──────────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Validate narrative graph continuity and data integrity.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    parser.add_argument(
+        "--project-dir",
+        required=True,
+        metavar="DIR",
+        help="Project directory containing graph/narrative_graph.json",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit non-zero if any WARN issues exist (default: only ERRORs cause non-zero exit)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Output issues as a JSON array",
+    )
+    args = parser.parse_args()
+
+    # Load graph
+    if __package__:
+        from .store import GraphStore
+    else:
+        from graph.store import GraphStore
+
+    project_dir = Path(args.project_dir)
+    store = GraphStore(project_dir)
+    try:
+        graph = store.load()
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    issues = validate_continuity(graph)
+    errors = [i for i in issues if i["severity"] == "ERROR"]
+    warns  = [i for i in issues if i["severity"] == "WARN"]
+
+    if args.json_output:
+        print(json.dumps(issues, indent=2))
+    else:
+        if not issues:
+            print("✓ No continuity issues found.")
+        else:
+            col_w = 36
+            for issue in issues:
+                sev   = issue["severity"]
+                fid   = issue["frame_id"]
+                check = issue["check_name"]
+                msg   = issue["message"]
+                tag   = "ERROR" if sev == "ERROR" else " WARN"
+                print(f"[{tag}] {fid:>8} | {check:<{col_w}} | {msg}")
+
+        print(f"\nSummary: {len(errors)} error(s), {len(warns)} warning(s) — {len(issues)} total")
+
+    if errors:
+        sys.exit(1)
+    if args.strict and warns:
+        sys.exit(1)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
+```
 
 ## `graph/dialogue_validator.py`
 
@@ -71876,13 +72987,20 @@ def _format_section(title: str, lines: list[str]) -> str:
 
 def _shot_intent_lines(packet) -> list[str]:
     intent = packet.shot_intent
+    composition_bits = [
+        intent.shot,
+        f"{intent.angle} angle" if intent.angle else "",
+        intent.movement,
+        f"focus on {intent.focus}" if intent.focus else "",
+        # Pre-existed on FrameComposition but never reached the prompt
+        # because ShotIntent didn't carry them — now surfaced so the
+        # image model sees the authored composition details.
+        f"placement {intent.placement}" if getattr(intent, "placement", None) else "",
+        f"grouping {intent.grouping}" if getattr(intent, "grouping", None) else "",
+        f"rule {intent.rule}" if getattr(intent, "rule", None) else "",
+    ]
     return [
-        " | ".join(part for part in [
-            intent.shot,
-            f"{intent.angle} angle" if intent.angle else "",
-            intent.movement,
-            f"focus on {intent.focus}" if intent.focus else "",
-        ] if part),
+        " | ".join(part for part in composition_bits if part),
         intent.dramatic_purpose or "",
         intent.beat_turn or "",
         f"POV owner: {intent.pov_owner}" if intent.pov_owner else "",
@@ -71893,6 +73011,7 @@ def _shot_intent_lines(packet) -> list[str]:
         f"Movement motivation: {intent.movement_motivation}" if intent.movement_motivation else "",
         f"Movement path: {intent.movement_path}" if intent.movement_path else "",
         f"Reaction target: {intent.reaction_target}" if intent.reaction_target else "",
+        f"Transition in: {intent.transition}" if getattr(intent, "transition", None) else "",
     ]
 
 
@@ -74121,9 +75240,1055 @@ def _delivery_fragment_redundant(candidate: str, existing_parts: list[str]) -> b
 
 ## `graph/prompt_pair_validator.py`
 
-- Type: binary
-- Size: `43327` bytes
-- SHA256: `f84547e1230d20df1761a95f76260af95f49e275285a423b110464a76760f4a5`
+```python
+"""
+ScreenWire — Prompt Pair Validator
+====================================
+
+Deterministic consistency checks between image and video prompt dicts
+for each frame, produced by prompt_assembler.
+
+Catches drift that can arise from:
+  - separate assembly paths (image vs video prompts built independently)
+  - video prompt assembly omitting entities from the narrative
+  - dialogue sync metadata diverging between prompt types
+  - missing restaging guards in video direction
+
+Returns a list of PromptPairIssue objects with category, severity,
+description, and optional suggested_fix. Run after prompt assembly
+and before asset generation.
+
+Checks:
+    a. CINEMATIC_TAG_MATCH     — same cinematic tag and family in both prompts
+    b. CONTINUITY_PARITY       — cast, prop, location metadata in sync
+    c. DIALOGUE_FIT_CONSISTENCY — dialogue span coverage coherent between both
+    d. REFERENCE_LIST_PARITY   — ref image list coherent with shot packet data
+    e. RESTAGING_GUARD         — "Do not restage" present for guarded dialogue roles
+    f. SUBJECT_COUNT_CONSISTENCY — declared visible-subject count matches described action
+
+CLI:
+    python3 graph/prompt_pair_validator.py --project-dir ./projects/test [--json] [--strict]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Optional
+
+if __package__:
+    from .schema import NarrativeGraph, ShotPacket
+    from .api import build_shot_packet
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from graph.schema import NarrativeGraph, ShotPacket
+    from graph.api import build_shot_packet
+
+
+# ─── Constants ─────────────────────────────────────────────────────────────────
+
+# Dialogue roles that require "Do not restage" language in the video prompt.
+# Without this guard the video model may spontaneously re-choreograph the scene.
+_RESTAGING_GUARD_ROLES: frozenset[str] = frozenset({
+    "listener_reaction",
+    "speaker_sync",
+    "bridge_coverage",
+})
+
+# Maximum expected reference images per image-generation call
+_MAX_REF_IMAGES: int = 14
+
+# Known valid values for video prompt's dialogue_fit_status
+_VALID_FIT_STATUSES: frozenset[str] = frozenset({
+    "fits",
+    "overflows",
+    "no_dialogue",
+    "span_allocated",
+    "capped_to_model_max",
+})
+
+# Subtitle/caption markers that must not appear in image prompts
+_SUBTITLE_MARKERS: tuple[str, ...] = (
+    "subtitle",
+    "caption",
+    "burned-in text",
+    "text overlay",
+)
+_NUMBER_WORDS: dict[str, int] = {
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+}
+_NUMBER_PATTERN = r"(?:\d+|" + "|".join(_NUMBER_WORDS.keys()) + r")"
+_DECLARED_SUBJECT_RE = re.compile(
+    rf"\b(?:exactly|do not exceed)\s+({_NUMBER_PATTERN})\s+visible subject",
+    re.IGNORECASE,
+)
+_GROUP_COUNT_RE = re.compile(
+    rf"\b(?:group|ensemble|cluster|crowd)\s+of\s+({_NUMBER_PATTERN})\b",
+    re.IGNORECASE,
+)
+_PEOPLE_COUNT_RE = re.compile(
+    rf"\b({_NUMBER_PATTERN})[-\s]?(?:person|people|subject|subjects|faces)\b",
+    re.IGNORECASE,
+)
+_COLLECTIVE_VISIBLE_TOKENS: tuple[str, ...] = (
+    "entire group",
+    "gathered group",
+    "surrounding group",
+    "tight gathering",
+    "forms a cluster",
+    "crowds around",
+    "in unison",
+    "all together",
+    "tightens into intimate cluster",
+)
+_EMPTY_TRANSITION_TOKENS: tuple[str, ...] = (
+    "empty room",
+    "empty hallway",
+    "empty frame",
+    "pure transition",
+    "pure black",
+    "loading wheel",
+    "title card",
+    "no one visible",
+)
+
+
+# ─── Enums ────────────────────────────────────────────────────────────────────
+
+class PromptPairCategory(str, Enum):
+    """Categories of prompt pair validation checks (one per spec requirement)."""
+    CINEMATIC_TAG_MATCH = "CINEMATIC_TAG_MATCH"
+    CONTINUITY_PARITY = "CONTINUITY_PARITY"
+    DIALOGUE_FIT_CONSISTENCY = "DIALOGUE_FIT_CONSISTENCY"
+    REFERENCE_LIST_PARITY = "REFERENCE_LIST_PARITY"
+    RESTAGING_GUARD = "RESTAGING_GUARD"
+    SUBJECT_COUNT_CONSISTENCY = "SUBJECT_COUNT_CONSISTENCY"
+
+
+class IssueSeverity(str, Enum):
+    """Severity of a prompt pair issue."""
+    WARNING = "WARNING"   # logged; pipeline continues
+    ERROR = "ERROR"       # blocks pipeline
+
+
+# ─── Issue Model ──────────────────────────────────────────────────────────────
+
+@dataclass
+class PromptPairIssue:
+    """A single validation problem found between an image/video prompt pair.
+
+    Attributes:
+        category:      Which check produced this issue.
+        frame_id:      The frame being validated.
+        severity:      WARNING (pipeline continues) or ERROR (blocks pipeline).
+        description:   Human-readable description of the problem.
+        suggested_fix: Optional actionable guidance for resolution.
+    """
+    category: PromptPairCategory
+    frame_id: str
+    severity: IssueSeverity
+    description: str
+    suggested_fix: Optional[str] = None
+
+    def to_dict(self) -> dict:
+        """Serialize to a JSON-compatible dict (matches continuity_validator.py style)."""
+        d: dict = {
+            "category": self.category.value,
+            "frame_id": self.frame_id,
+            "severity": self.severity.value,
+            "description": self.description,
+        }
+        if self.suggested_fix:
+            d["suggested_fix"] = self.suggested_fix
+        return d
+
+
+# ─── Helpers ──────────────────────────────────────────────────────────────────
+
+_TAG_FAMILY_RE = re.compile(r"^([A-Za-z]+)", re.ASCII)
+_INVARIANT_LABEL_RE = re.compile(r"^([A-Z][A-Z0-9_ ]{0,29}):")
+
+
+def _extract_tag_family(cinematic_tag: str) -> str:
+    """Return the family letter(s) from a cinematic tag string.
+
+    Examples:
+        "D01.a +push"  → "D"
+        "E02.b"        → "E"
+        "A01.a -pan"   → "A"
+    """
+    m = _TAG_FAMILY_RE.match(cinematic_tag.strip())
+    return m.group(1).upper() if m else ""
+
+
+def _has_restaging_guard(video_prompt_text: str) -> bool:
+    """Return True if the video prompt text contains a restaging prohibition phrase."""
+    lower = video_prompt_text.lower()
+    return (
+        "do not restage" in lower
+        or "do not re-stage" in lower
+        or "no restaging" in lower
+    )
+
+
+def _labels_from_invariants(invariants: list[str]) -> list[str]:
+    """Extract entity labels from shot packet invariant lines.
+
+    Invariant lines are formatted as "LABEL: description…".
+    Returns the LABEL portion only (uppercased).
+    """
+    labels: list[str] = []
+    for line in invariants:
+        m = _INVARIANT_LABEL_RE.match(line)
+        if m:
+            labels.append(m.group(1).strip())
+    return labels
+
+
+def _frame_id_from_prompts(image_prompt: dict, video_prompt: dict) -> str:
+    """Best-effort frame_id extraction from either prompt dict."""
+    return (
+        image_prompt.get("frame_id")
+        or video_prompt.get("frame_id")
+        or "unknown"
+    )
+
+
+def _parse_number_token(token: str) -> Optional[int]:
+    value = (token or "").strip().lower()
+    if not value:
+        return None
+    if value.isdigit():
+        return int(value)
+    return _NUMBER_WORDS.get(value)
+
+
+def _extract_declared_subject_limit(prompt_text: str) -> Optional[int]:
+    limits = [
+        value
+        for match in _DECLARED_SUBJECT_RE.finditer(prompt_text or "")
+        for value in [_parse_number_token(match.group(1))]
+        if value is not None
+    ]
+    return min(limits) if limits else None
+
+
+def _implied_subject_floor_from_text(text: str) -> int:
+    lowered = (text or "").lower()
+    if any(token in lowered for token in _EMPTY_TRANSITION_TOKENS):
+        return 0
+
+    counts: list[int] = []
+    for regex in (_GROUP_COUNT_RE, _PEOPLE_COUNT_RE):
+        for match in regex.finditer(lowered):
+            value = _parse_number_token(match.group(1))
+            if value is not None:
+                counts.append(value)
+
+    if counts:
+        return max(counts)
+    if any(token in lowered for token in _COLLECTIVE_VISIBLE_TOKENS):
+        return 2
+    return 0
+
+
+def _extract_entering_cast_count(continuity_deltas: list[str]) -> int:
+    count = 0
+    for delta in continuity_deltas or []:
+        lower = (delta or "").lower()
+        if not lower.startswith("cast entering frame:"):
+            continue
+        members = [part.strip() for part in delta.split(":", 1)[1].split(",") if part.strip()]
+        count = max(count, len(members))
+    return count
+
+
+def _subject_visibility_evidence(shot_packet: ShotPacket) -> str:
+    """Return only current-frame text that can legitimately imply visible subjects.
+
+    We intentionally exclude previous/next beat prose and generic continuity
+    deltas because they often mention off-screen or adjacent-frame cast, which
+    produces false positives on otherwise-correct single-subject prompts.
+    """
+    parts: list[str] = []
+    for part in (
+        shot_packet.current_beat,
+        shot_packet.video_optimized_prompt_block,
+        shot_packet.shot_intent.beat_turn,
+    ):
+        if part:
+            parts.append(part)
+
+    entering_count = _extract_entering_cast_count(shot_packet.continuity_deltas)
+    if entering_count > 0:
+        parts.append(f"Cast entering frame count: {entering_count}")
+    return "\n".join(parts)
+
+
+# ─── PromptPairValidator ──────────────────────────────────────────────────────
+
+class PromptPairValidator:
+    """Validates consistency between an image prompt dict and a video prompt dict.
+
+    Both dicts are produced by prompt_assembler for the same FrameNode and must
+    be internally consistent. This validator detects drift introduced by separate
+    assembly paths or assembly order bugs.
+
+    Usage::
+
+        validator = PromptPairValidator()
+        issues = validator.validate(image_prompt, video_prompt, shot_packet)
+        errors = [i for i in issues if i.severity == IssueSeverity.ERROR]
+    """
+
+    def validate(
+        self,
+        image_prompt: dict,
+        video_prompt: dict,
+        shot_packet: ShotPacket,
+    ) -> list[PromptPairIssue]:
+        """Run all five prompt-pair checks and return aggregated issues.
+
+        Args:
+            image_prompt: Dict from assemble_image_prompt for a frame.
+            video_prompt: Dict from assemble_video_prompt for the same frame.
+            shot_packet:  ShotPacket for the same frame (from build_shot_packet).
+
+        Returns:
+            List of PromptPairIssue objects, ordered by check category.
+        """
+        issues: list[PromptPairIssue] = []
+        issues.extend(self._check_cinematic_tag_match(image_prompt, video_prompt))
+        issues.extend(self._check_continuity_parity(image_prompt, video_prompt, shot_packet))
+        issues.extend(self._check_dialogue_fit_consistency(image_prompt, video_prompt, shot_packet))
+        issues.extend(self._check_reference_list_parity(image_prompt, video_prompt, shot_packet))
+        issues.extend(self._check_restaging_guard(image_prompt, video_prompt))
+        issues.extend(self._check_subject_count_consistency(image_prompt, video_prompt, shot_packet))
+        return issues
+
+    # ── a. CINEMATIC_TAG_MATCH ─────────────────────────────────────────────
+
+    def _check_cinematic_tag_match(
+        self, image_prompt: dict, video_prompt: dict
+    ) -> list[PromptPairIssue]:
+        """a. Both prompts must carry the same cinematic tag from the same family.
+
+        Severity matrix:
+          - Missing tag in either prompt               → ERROR
+          - Tags differ AND families differ            → ERROR
+          - Tags differ but families match (modifier)  → WARNING
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = _frame_id_from_prompts(image_prompt, video_prompt)
+
+        img_tag = (image_prompt.get("cinematic_tag") or "").strip()
+        vid_tag = (video_prompt.get("cinematic_tag") or "").strip()
+
+        if not img_tag:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.CINEMATIC_TAG_MATCH,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description="Image prompt is missing cinematic_tag",
+                suggested_fix=(
+                    "Re-run assemble_image_prompt. cinematic_tag must be set from "
+                    "frame.cinematic_tag.full_tag."
+                ),
+            ))
+
+        if not vid_tag:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.CINEMATIC_TAG_MATCH,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description="Video prompt is missing cinematic_tag",
+                suggested_fix=(
+                    "Re-run assemble_video_prompt. cinematic_tag must be set from "
+                    "frame.cinematic_tag.full_tag."
+                ),
+            ))
+
+        if img_tag and vid_tag and img_tag != vid_tag:
+            img_family = _extract_tag_family(img_tag)
+            vid_family = _extract_tag_family(vid_tag)
+
+            if img_family != vid_family:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CINEMATIC_TAG_MATCH,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        f"Cinematic tag family mismatch: "
+                        f"image={img_tag!r} (family={img_family}) "
+                        f"vs video={vid_tag!r} (family={vid_family})"
+                    ),
+                    suggested_fix=(
+                        "Both prompts must be assembled from the same FrameNode. "
+                        "Verify the same frame_id was passed to both assemblers."
+                    ),
+                ))
+            else:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CINEMATIC_TAG_MATCH,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"Cinematic tag mismatch within family '{img_family}': "
+                        f"image={img_tag!r} vs video={vid_tag!r}"
+                    ),
+                    suggested_fix=(
+                        "A modifier override may have been applied to one assembler path "
+                        "but not the other. Both should read frame.cinematic_tag.full_tag."
+                    ),
+                ))
+
+        return issues
+
+    # ── b. CONTINUITY_PARITY ───────────────────────────────────────────────
+
+    def _check_continuity_parity(
+        self,
+        image_prompt: dict,
+        video_prompt: dict,
+        shot_packet: ShotPacket,
+    ) -> list[PromptPairIssue]:
+        """b. Key metadata fields must be identical across both prompts and shot_packet.
+
+        Checks:
+          - frame_id and scene_id match across all three objects
+          - dialogue_coverage_roles match exactly (compression must not alter them)
+          - directing dict present in both or neither
+          - Focal cast names (up to subject_count) appear in video prompt text
+          - Location label appears in image prompt text
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = shot_packet.frame_id
+
+        # frame_id and scene_id must be identical across all three sources
+        for field_name in ("frame_id", "scene_id"):
+            img_val = image_prompt.get(field_name)
+            vid_val = video_prompt.get(field_name)
+            sp_val = getattr(shot_packet, field_name, None)
+            vals = {v for v in (img_val, vid_val, sp_val) if v is not None}
+            if len(vals) > 1:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CONTINUITY_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        f"{field_name} mismatch: image={img_val!r}, "
+                        f"video={vid_val!r}, shot_packet={sp_val!r}"
+                    ),
+                    suggested_fix=(
+                        "All three objects must reference the same frame. "
+                        "Pass the same frame_id to build_shot_packet, "
+                        "assemble_image_prompt, and assemble_video_prompt."
+                    ),
+                ))
+
+        # dialogue_coverage_roles must match exactly between both prompts
+        img_roles = sorted(image_prompt.get("dialogue_coverage_roles") or [])
+        vid_roles = sorted(video_prompt.get("dialogue_coverage_roles") or [])
+        if img_roles != vid_roles:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.CONTINUITY_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description=(
+                    f"dialogue_coverage_roles mismatch: "
+                    f"image={img_roles} vs video={vid_roles}"
+                ),
+                suggested_fix=(
+                    "Both assemblers derive dialogue_coverage_roles from the same "
+                    "ShotPacket audio turns. Re-run both from the same shot packet."
+                ),
+            ))
+
+        # directing dict must be present in both or absent in both
+        img_has_directing = bool(image_prompt.get("directing"))
+        vid_has_directing = bool(video_prompt.get("directing"))
+        if img_has_directing != vid_has_directing:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.CONTINUITY_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.WARNING,
+                description=(
+                    f"directing dict present in one prompt but not the other "
+                    f"(image={img_has_directing}, video={vid_has_directing})"
+                ),
+                suggested_fix=(
+                    "Both assemblers must populate directing from the same "
+                    "FrameNode.directing model."
+                ),
+            ))
+
+        # Focal cast (first subject_count entries from cast_invariants) must
+        # survive final video prompt assembly and appear in the video prompt text.
+        vid_text = video_prompt.get("prompt", "")
+        cast_labels = _labels_from_invariants(shot_packet.cast_invariants)
+        focal_count = min(shot_packet.subject_count, len(cast_labels))
+        for label in cast_labels[:focal_count]:
+            if label and vid_text and label.lower() not in vid_text.lower():
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CONTINUITY_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"Focal cast '{label}' is missing from video prompt text "
+                        "(likely omitted during video prompt assembly)"
+                    ),
+                    suggested_fix=(
+                        f"Preserve the cast invariant for '{label}' in the final video "
+                        "prompt. Focal subjects must survive prompt assembly."
+                    ),
+                ))
+
+        # Location label must appear in the image prompt
+        img_text = image_prompt.get("prompt", "")
+        for loc_label in _labels_from_invariants(shot_packet.location_invariants):
+            if loc_label and img_text and loc_label.lower() not in img_text.lower():
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.CONTINUITY_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"Location '{loc_label}' from shot_packet not found in image prompt text"
+                    ),
+                    suggested_fix=(
+                        "Check the LOCATION INVARIANTS section in assemble_image_prompt. "
+                        "Location label should be present verbatim."
+                    ),
+                ))
+
+        return issues
+
+    # ── c. DIALOGUE_FIT_CONSISTENCY ────────────────────────────────────────
+
+    def _check_dialogue_fit_consistency(
+        self,
+        image_prompt: dict,
+        video_prompt: dict,
+        shot_packet: ShotPacket,
+    ) -> list[PromptPairIssue]:
+        """c. Dialogue span coverage must be coherent between image and video prompts.
+
+        Rules when dialogue_present=True:
+          - video dialogue_line must be non-empty
+          - video dialogue_fit_status must be "fits" or "overflows"
+          - video dialogue_turn_count must equal shot_packet audio turn count
+          - image prompt text must not contain subtitle/caption markers
+        Rules when dialogue_present=False:
+          - video dialogue_fit_status must be "no_dialogue"
+          - video dialogue_line must be absent/None
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = shot_packet.frame_id
+
+        img_dlg = image_prompt.get("dialogue_present", False)
+        vid_dlg = video_prompt.get("dialogue_present", False)
+
+        if img_dlg != vid_dlg:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description=(
+                    f"dialogue_present mismatch: "
+                    f"image={img_dlg}, video={vid_dlg}"
+                ),
+                suggested_fix=(
+                    "Both assemblers read dialogue_present from the same ShotPacket. "
+                    "Re-run both from the same shot packet."
+                ),
+            ))
+            # Cannot make further reliable checks without agreement on dialogue presence
+            return issues
+
+        fit_status = video_prompt.get("dialogue_fit_status", "")
+
+        if img_dlg:
+            # video must have a dialogue_line
+            if not video_prompt.get("dialogue_line"):
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        "dialogue_present=True but video prompt dialogue_line is empty/None"
+                    ),
+                    suggested_fix=(
+                        "assemble_video_prompt must populate dialogue_line from "
+                        "ShotPacket audio turns."
+                    ),
+                ))
+
+            # fit_status must reflect spoken dialogue, not silence
+            if fit_status == "no_dialogue":
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        f"dialogue_present=True but video dialogue_fit_status={fit_status!r}"
+                    ),
+                    suggested_fix=(
+                        "dialogue_fit_status must reflect spoken dialogue when dialogue "
+                        "is present. 'no_dialogue' is only valid for silent frames."
+                    ),
+                ))
+            elif fit_status not in _VALID_FIT_STATUSES:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=f"Unrecognised dialogue_fit_status value: {fit_status!r}",
+                    suggested_fix=(
+                        f"Expected one of: {sorted(_VALID_FIT_STATUSES)}"
+                    ),
+                ))
+
+            # dialogue_turn_count must equal shot_packet audio turn count
+            expected_turns = len(shot_packet.audio.turns)
+            actual_turns = video_prompt.get("dialogue_turn_count", 0)
+            if actual_turns != expected_turns:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"dialogue_turn_count mismatch: video prompt has {actual_turns} "
+                        f"but shot_packet.audio has {expected_turns} turn(s)"
+                    ),
+                    suggested_fix=(
+                        "video prompt dialogue_turn_count must equal "
+                        "len(shot_packet.audio.turns). Re-assemble from the current "
+                        "shot packet."
+                    ),
+                ))
+        else:
+            # Silent frame: fit_status must be "no_dialogue"
+            if fit_status and fit_status != "no_dialogue":
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"dialogue_present=False but video dialogue_fit_status={fit_status!r}"
+                    ),
+                    suggested_fix=(
+                        "Set dialogue_fit_status='no_dialogue' for silent frames."
+                    ),
+                ))
+
+            # dialogue_line must be absent/None
+            if video_prompt.get("dialogue_line"):
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.DIALOGUE_FIT_CONSISTENCY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"dialogue_present=False but video dialogue_line is set: "
+                        f"{video_prompt['dialogue_line']!r}"
+                    ),
+                    suggested_fix=(
+                        "Clear dialogue_line when the frame has no dialogue coverage."
+                    ),
+                ))
+
+        return issues
+
+    # ── d. REFERENCE_LIST_PARITY ───────────────────────────────────────────
+
+    def _check_reference_list_parity(
+        self,
+        image_prompt: dict,
+        video_prompt: dict,
+        shot_packet: ShotPacket,
+    ) -> list[PromptPairIssue]:
+        """d. Image ref list must be coherent with shot packet; video input must match image out.
+
+        Checks:
+          - image ref_images is non-empty
+          - ref_images count does not exceed documented maximum (14)
+          - If visible cast present, at least one cast composite ref is expected
+          - video input_image_path filename matches image out_path filename
+          - shot_packet_path is the same in both prompt dicts
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = shot_packet.frame_id
+
+        ref_images: list[str] = image_prompt.get("ref_images") or []
+        visible_cast = shot_packet.visible_cast_ids or []
+
+        # ref_images must not be empty
+        if not ref_images:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.REFERENCE_LIST_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.WARNING,
+                description="Image prompt ref_images is empty — no reference images will be sent",
+                suggested_fix=(
+                    "resolve_ref_images should always return at least a cast composite "
+                    "or location primary image. Verify asset files exist on disk."
+                ),
+            ))
+
+        # ref_images must not exceed the documented cap
+        if len(ref_images) > _MAX_REF_IMAGES:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.REFERENCE_LIST_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.WARNING,
+                description=(
+                    f"Image prompt ref_images has {len(ref_images)} entries "
+                    f"(documented max is {_MAX_REF_IMAGES})"
+                ),
+                suggested_fix=(
+                    "The resolve_ref_images cap may be bypassed. "
+                    "Verify the cap logic is applying correctly."
+                ),
+            ))
+
+        # Visible cast members should have at least one cast composite in refs
+        if visible_cast and ref_images:
+            cast_refs = [
+                r for r in ref_images
+                if "cast" in r.lower() or "composite" in r.lower()
+            ]
+            if not cast_refs:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.REFERENCE_LIST_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.WARNING,
+                    description=(
+                        f"Shot packet has {len(visible_cast)} visible cast member(s) "
+                        "but no cast composite ref images found in ref_images"
+                    ),
+                    suggested_fix=(
+                        "resolve_ref_images should include cast composites for each visible "
+                        "cast member. Verify cast composite images exist in the project."
+                    ),
+                ))
+
+        # video input_image_path filename must match image out_path filename
+        img_out = (image_prompt.get("out_path") or "").strip()
+        vid_input = (video_prompt.get("input_image_path") or "").strip()
+        if img_out and vid_input:
+            if Path(img_out).name != Path(vid_input).name:
+                issues.append(PromptPairIssue(
+                    category=PromptPairCategory.REFERENCE_LIST_PARITY,
+                    frame_id=frame_id,
+                    severity=IssueSeverity.ERROR,
+                    description=(
+                        f"Video input_image_path filename {Path(vid_input).name!r} does not "
+                        f"match image out_path filename {Path(img_out).name!r}"
+                    ),
+                    suggested_fix=(
+                        "assemble_video_prompt must set input_image_path to the composed "
+                        "image file declared in image_prompt['out_path']."
+                    ),
+                ))
+
+        # shot_packet_path must be consistent between both prompts
+        img_sp = (image_prompt.get("shot_packet_path") or "").strip()
+        vid_sp = (video_prompt.get("shot_packet_path") or "").strip()
+        if img_sp and vid_sp and img_sp != vid_sp:
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.REFERENCE_LIST_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.WARNING,
+                description=(
+                    f"shot_packet_path differs between prompts: "
+                    f"image={img_sp!r} vs video={vid_sp!r}"
+                ),
+                suggested_fix=(
+                    "Both assemblers must write the same shot_packet_path for a given frame."
+                ),
+            ))
+
+        return issues
+
+    # ── e. RESTAGING_GUARD ─────────────────────────────────────────────────
+
+    def _check_restaging_guard(
+        self, image_prompt: dict, video_prompt: dict
+    ) -> list[PromptPairIssue]:
+        """e. Video prompt must contain "Do not restage" for guarded dialogue roles.
+
+        Roles requiring an explicit restaging prohibition in the video prompt:
+          - listener_reaction — tiny eye shifts, breath, and posture only
+          - speaker_sync      — expression & breath only; preserve staging
+          - bridge_coverage   — stitch exchange with minimal variation
+
+        Without this guard the video model may spontaneously re-choreograph the
+        scene, destroying eyeline locks and cast geography established by image gen.
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = _frame_id_from_prompts(image_prompt, video_prompt)
+
+        roles: list[str] = video_prompt.get("dialogue_coverage_roles") or []
+        guarded = [r for r in roles if r in _RESTAGING_GUARD_ROLES]
+
+        if not guarded:
+            return []
+
+        vid_text = video_prompt.get("prompt", "")
+        if not _has_restaging_guard(vid_text):
+            issues.append(PromptPairIssue(
+                category=PromptPairCategory.RESTAGING_GUARD,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description=(
+                    f"Video prompt for dialogue role(s) {guarded} is missing "
+                    "required 'Do not restage' guard language"
+                ),
+                suggested_fix=(
+                    "Add an explicit restaging prohibition to the video prompt.\n"
+                    "  listener_reaction / speaker_sync: "
+                    "'Do not restage the room — tiny eye shifts, breath, and posture only.'\n"
+                    "  bridge_coverage: "
+                    "'Do not restage the room — stitch exchange with minimal variation; "
+                    "one axis may change.'"
+                ),
+            ))
+
+        return issues
+
+    def _check_subject_count_consistency(
+        self,
+        image_prompt: dict,
+        video_prompt: dict,
+        shot_packet: ShotPacket,
+    ) -> list[PromptPairIssue]:
+        """f. Visible-subject declarations must agree with described visible activity.
+
+        Catches cases where the prompt text describes a visible group or character
+        action but the shot packet / prompt sections still declare zero subjects.
+        """
+        issues: list[PromptPairIssue] = []
+        frame_id = shot_packet.frame_id
+        image_text = image_prompt.get("prompt", "")
+        video_text = video_prompt.get("prompt", "")
+        joined_prompt_text = _subject_visibility_evidence(shot_packet)
+
+        implied_floor = max(
+            len(shot_packet.visible_cast_ids or []),
+            _implied_subject_floor_from_text(joined_prompt_text),
+            _extract_entering_cast_count(shot_packet.continuity_deltas),
+        )
+        if implied_floor <= 0:
+            return issues
+
+        declared_limits = [
+            limit
+            for limit in (
+                shot_packet.subject_count,
+                _extract_declared_subject_limit(image_text),
+                _extract_declared_subject_limit(video_text),
+            )
+            if limit is not None
+        ]
+        declared_limit = min(declared_limits) if declared_limits else None
+        if declared_limit is None or declared_limit >= implied_floor:
+            return issues
+
+        issues.append(PromptPairIssue(
+            category=PromptPairCategory.SUBJECT_COUNT_CONSISTENCY,
+            frame_id=frame_id,
+            severity=IssueSeverity.ERROR,
+            description=(
+                f"Visible-subject contradiction: prompt text implies at least {implied_floor} visible "
+                f"subject(s) but declared limit is {declared_limit}"
+            ),
+            suggested_fix=(
+                "Rebuild the shot packet / prompt sections so SUBJECT COUNT and NEGATIVE CONSTRAINTS "
+                "match the described visible cast activity. Empty-room and pure-transition beats must "
+                "say so explicitly."
+            ),
+        ))
+        return issues
+
+
+# ─── Convenience Function ─────────────────────────────────────────────────────
+
+def validate_all_prompt_pairs(
+    graph: NarrativeGraph,
+    image_prompts: dict[str, dict],
+    video_prompts: dict[str, dict],
+) -> list[PromptPairIssue]:
+    """Run PromptPairValidator across all frames that have both prompt dicts.
+
+    Iterates over every frame_id present in both *image_prompts* and
+    *video_prompts* (in graph sequence order), builds the ShotPacket for each,
+    and collects all issues.
+
+    Frames present in only one of the two dicts are silently skipped.
+    If a ShotPacket cannot be built for a frame, a CONTINUITY_PARITY ERROR is
+    emitted for that frame and iteration continues.
+
+    Args:
+        graph:         Fully enriched NarrativeGraph (after Haiku enrichment).
+        image_prompts: Mapping of frame_id → image prompt dict.
+        video_prompts: Mapping of frame_id → video prompt dict.
+
+    Returns:
+        Flat list of PromptPairIssue objects across all validated frames,
+        ordered by graph sequence then check category.
+    """
+    validator = PromptPairValidator()
+    all_issues: list[PromptPairIssue] = []
+
+    common_ids = set(image_prompts) & set(video_prompts)
+    if not common_ids:
+        return []
+
+    # Process in graph sequence order for deterministic output
+    if graph.frame_order:
+        ordered_ids = [fid for fid in graph.frame_order if fid in common_ids]
+    else:
+        ordered_ids = sorted(common_ids)
+
+    for frame_id in ordered_ids:
+        if frame_id not in graph.frames:
+            continue
+
+        try:
+            shot_packet = build_shot_packet(graph, frame_id)
+        except Exception as exc:
+            all_issues.append(PromptPairIssue(
+                category=PromptPairCategory.CONTINUITY_PARITY,
+                frame_id=frame_id,
+                severity=IssueSeverity.ERROR,
+                description=f"Could not build ShotPacket: {exc}",
+                suggested_fix=(
+                    "Ensure the graph is fully enriched and all referenced nodes exist. "
+                    "Run the continuity validator first."
+                ),
+            ))
+            continue
+
+        all_issues.extend(
+            validator.validate(image_prompts[frame_id], video_prompts[frame_id], shot_packet)
+        )
+
+    return all_issues
+
+
+# ─── CLI ──────────────────────────────────────────────────────────────────────
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Validate image/video prompt pair consistency across all frames.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=__doc__,
+    )
+    parser.add_argument(
+        "--project-dir",
+        required=True,
+        metavar="DIR",
+        help="Project directory (must contain graph/narrative_graph.json and assembled prompts)",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit non-zero if any WARNING issues exist (default: only ERRORs cause non-zero exit)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Output issues as a JSON array",
+    )
+    args = parser.parse_args()
+
+    if __package__:
+        from .store import GraphStore
+    else:
+        from graph.store import GraphStore
+
+    project_dir = Path(args.project_dir)
+    store = GraphStore(project_dir)
+
+    try:
+        graph = store.load()
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
+
+    # Load pre-assembled prompt JSON files written by prompt_assembler
+    frames_dir = project_dir / "frames" / "prompts"
+    video_dir = project_dir / "video" / "prompts"
+    image_prompts: dict[str, dict] = {}
+    video_prompts: dict[str, dict] = {}
+
+    for frame_id in (graph.frame_order or list(graph.frames)):
+        img_path = frames_dir / f"{frame_id}_image.json"
+        vid_path = video_dir / f"{frame_id}_video.json"
+        if img_path.exists():
+            with img_path.open() as fh:
+                image_prompts[frame_id] = json.load(fh)
+        if vid_path.exists():
+            with vid_path.open() as fh:
+                video_prompts[frame_id] = json.load(fh)
+
+    if not image_prompts and not video_prompts:
+        print(
+            "No assembled prompt files found. Run the prompt assembler first.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
+    issues = validate_all_prompt_pairs(graph, image_prompts, video_prompts)
+    errors = [i for i in issues if i.severity == IssueSeverity.ERROR]
+    warns  = [i for i in issues if i.severity == IssueSeverity.WARNING]
+
+    if args.json_output:
+        print(json.dumps([i.to_dict() for i in issues], indent=2))
+    else:
+        if not issues:
+            print("✓ No prompt pair issues found.")
+        else:
+            col_w = 30
+            for issue in issues:
+                tag  = "ERROR" if issue.severity == IssueSeverity.ERROR else " WARN"
+                print(
+                    f"[{tag}] {issue.frame_id:>8} | "
+                    f"{issue.category.value:<{col_w}} | "
+                    f"{issue.description}"
+                )
+
+        print(
+            f"\nSummary: {len(errors)} error(s), {len(warns)} warning(s) "
+            f"— {len(issues)} total"
+        )
+
+    if errors:
+        sys.exit(1)
+    if args.strict and warns:
+        sys.exit(1)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
+```
 
 ## `graph/reference_collector.py`
 
@@ -76747,6 +78912,13 @@ class ShotIntent(BaseModel):
     angle: Optional[str] = None
     movement: Optional[str] = None
     focus: Optional[str] = None
+    # Composition detail fields — authored by the enricher or the user via
+    # the DetailPanel. Previously these lived only on FrameComposition and
+    # never reached the prompt because ShotIntent didn't carry them.
+    placement: Optional[str] = None         # Rule-of-thirds position
+    grouping: Optional[str] = None          # How multiple subjects are arranged
+    transition: Optional[str] = None        # Transition from previous frame
+    rule: Optional[str] = None              # Composition rule applied
     dramatic_purpose: Optional[str] = None
     beat_turn: Optional[str] = None
     pov_owner: Optional[str] = None
@@ -109506,60 +111678,6 @@ export interface AdminSnapshot {
 .env.*.local
 ```
 
-## `supabase/.temp/cli-latest`
-
-```
-v2.90.0
-```
-
-## `supabase/.temp/gotrue-version`
-
-```
-v2.188.1
-```
-
-## `supabase/.temp/linked-project.json`
-
-```json
-{"ref":"ecemhjaqlfzbirxwtudc","name":"morpheus-wire","organization_id":"ysyxdfipqrnzncvvqqhk","organization_slug":"ysyxdfipqrnzncvvqqhk"}
-```
-
-## `supabase/.temp/pooler-url`
-
-```
-postgresql://postgres.ecemhjaqlfzbirxwtudc@aws-1-us-east-1.pooler.supabase.com:5432/postgres
-```
-
-## `supabase/.temp/postgres-version`
-
-```
-17.6.1.104
-```
-
-## `supabase/.temp/project-ref`
-
-```
-ecemhjaqlfzbirxwtudc
-```
-
-## `supabase/.temp/rest-version`
-
-```
-v14.5
-```
-
-## `supabase/.temp/storage-migration`
-
-```
-operation-ergonomics
-```
-
-## `supabase/.temp/storage-version`
-
-```
-v1.53.5
-```
-
 ## `supabase/AUTH_EMAIL_ROLLOUT.md`
 
 ```md
@@ -118746,6 +120864,242 @@ async def test_overlay_skips_when_graph_file_missing(tmp_path: Path) -> None:
     )
     await _overlay_asset_index_onto_local_graph(project_id, fake, tmp_path)
     assert not (tmp_path / project_id / "graph" / "narrative_graph.json").exists()
+```
+
+## `tests/test_composition_blocking_and_dedup.py`
+
+```python
+"""Regression tests for the entity/dialogue redundancy + lost-composition-
+blocking audit.
+
+These tests cover three behavioural fixes landed on the
+`build_shot_packet` / `_build_blocking_lines` / `_shot_intent_lines` path:
+
+1. `FrameComposition.blocking` (the free-text "Blocking" textarea exposed
+   by the DetailPanel and also populated by the frame enricher) now
+   reaches the prompt as the first BLOCKING line, tagged as an "Authored
+   stage direction". Previously it was saved on the graph, round-tripped
+   through the manifest, and silently dropped at prompt assembly.
+
+2. Reciprocal cast <-> prop interactions (`CastFrameState.prop_relations`
+   vs `PropFrameState.interacting_cast`) are no longer emitted twice in
+   BLOCKING. The cast side is canonical; the prop side is filtered.
+
+3. `ShotIntent` now carries the remaining composition fields
+   (`placement`, `grouping`, `transition`, `rule`) so the image/video
+   prompt sees the authored composition detail the user or enricher set.
+
+The fourth fix (dialogue speaker-name drift in `check_continuity`) also
+gets a smoke test here — keeps the regression suite for this audit in
+one place.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from graph.api import build_shot_packet, check_continuity
+from graph.prompt_assembler import _shot_intent_lines
+from graph.schema import (
+    CastFrameRole,
+    CastFrameState,
+    PropFrameRole,
+    PropFrameState,
+)
+from tests.live_smoke_graph import build_live_smoke_graph
+
+
+def test_authored_composition_blocking_reaches_shot_packet(tmp_path: Path) -> None:
+    """Blocking textarea free-text must survive round-trip into ShotPacket
+    and appear only once, in BLOCKING (not mirrored in SHOT INTENT)."""
+    graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_002"]
+    frame.composition.blocking = (
+        "Nova steps in from frame-left, pager raised to eye line"
+    )
+
+    packet = build_shot_packet(graph, "f_002")
+
+    assert packet.blocking, "ShotPacket.blocking should not be empty"
+    first = packet.blocking[0]
+    assert first.startswith("Authored stage direction:"), first
+    assert "Nova steps in from frame-left" in first
+    assert "pager raised to eye line" in first
+
+    # SHOT INTENT has no dedicated carrier for the free-text blocking
+    # field, so it must NOT echo this content anywhere.
+    rendered_intent = "\n".join(line for line in _shot_intent_lines(packet) if line)
+    assert "Nova steps in from frame-left" not in rendered_intent
+
+
+def test_composition_detail_fields_flow_through_shot_intent_only(tmp_path: Path) -> None:
+    """placement / grouping / transition / rule are carried by SHOT INTENT
+    alone. They must NOT be duplicated into the BLOCKING authored line
+    — doing so would reintroduce exactly the kind of redundancy this
+    audit set out to eliminate."""
+    graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_002"]
+    frame.composition.blocking = ""  # isolate the structured-field path
+    frame.composition.placement = "lower-third"
+    frame.composition.grouping = "Nova isolated, pager foreground"
+    frame.composition.transition = "hard cut from wide"
+    frame.composition.rule = "rule_of_thirds"
+
+    packet = build_shot_packet(graph, "f_002")
+
+    assert packet.shot_intent.placement == "lower-third"
+    assert packet.shot_intent.grouping == "Nova isolated, pager foreground"
+    assert packet.shot_intent.transition == "hard cut from wide"
+    assert packet.shot_intent.rule == "rule_of_thirds"
+
+    rendered_intent = "\n".join(line for line in _shot_intent_lines(packet) if line)
+    assert "placement lower-third" in rendered_intent
+    assert "grouping Nova isolated, pager foreground" in rendered_intent
+    assert "rule rule_of_thirds" in rendered_intent
+    assert "Transition in: hard cut from wide" in rendered_intent
+
+    # BLOCKING must not restate any of the structured composition fields
+    # that SHOT INTENT already carries.
+    authored_lines = [
+        line for line in packet.blocking
+        if line.startswith("Authored stage direction:")
+    ]
+    assert authored_lines == [], (
+        f"structured composition fields leaked into BLOCKING: {authored_lines!r}"
+    )
+    blocking_text = "\n".join(packet.blocking)
+    for fragment in (
+        "lower-third",
+        "Nova isolated, pager foreground",
+        "hard cut from wide",
+        "rule_of_thirds",
+    ):
+        assert fragment not in blocking_text, (
+            f"{fragment!r} must appear only in SHOT INTENT, not in BLOCKING"
+        )
+
+
+def test_authored_blocking_and_structured_fields_coexist_single_emission(
+    tmp_path: Path,
+) -> None:
+    """When both the free-text `blocking` and the structured composition
+    fields are set, BLOCKING carries only the free-text line and SHOT
+    INTENT carries only the structured fields — neither echoes the other."""
+    graph = build_live_smoke_graph(tmp_path)
+    frame = graph.frames["f_002"]
+    frame.composition.blocking = "Nova steps in from frame-left"
+    frame.composition.placement = "lower-third"
+    frame.composition.grouping = "Nova isolated, pager foreground"
+
+    packet = build_shot_packet(graph, "f_002")
+
+    authored_lines = [
+        line for line in packet.blocking
+        if line.startswith("Authored stage direction:")
+    ]
+    assert len(authored_lines) == 1
+    assert "Nova steps in from frame-left" in authored_lines[0]
+    assert "lower-third" not in authored_lines[0]
+    assert "Nova isolated" not in authored_lines[0]
+
+    rendered_intent = "\n".join(line for line in _shot_intent_lines(packet) if line)
+    assert "placement lower-third" in rendered_intent
+    assert "grouping Nova isolated, pager foreground" in rendered_intent
+    assert "Nova steps in from frame-left" not in rendered_intent
+
+
+def test_blocking_dedups_reciprocal_cast_prop_interaction(tmp_path: Path) -> None:
+    """PropFrameState.interacting_cast must not re-state a relation the
+    cast side already emitted via CastFrameState.prop_relations."""
+    graph = build_live_smoke_graph(tmp_path)
+
+    # The smoke graph already sets cast_nova.props_held=[prop_signal_pager]
+    # and pager.holder_cast_id=cast_nova. Switch both sides to the structured
+    # `prop_relations` / `interacting_cast` form so we exercise the new
+    # dedup path on a canonical graph.
+    cast_state = graph.cast_frame_states["cast_nova@f_002"]
+    cast_state.props_held = []
+    cast_state.prop_relations = {"prop_signal_pager": "examining"}
+
+    prop_state = graph.prop_frame_states["prop_signal_pager@f_002"]
+    prop_state.holder_cast_id = None
+    prop_state.interacting_cast = {"cast_nova": "examining"}
+
+    packet = build_shot_packet(graph, "f_002")
+
+    cast_lines = [line for line in packet.blocking if line.startswith("Nova")]
+    assert cast_lines, f"expected cast-side blocking line, got {packet.blocking!r}"
+    assert any("examining" in line and "pager" in line.lower() for line in cast_lines), (
+        f"cast-side line missing active verb: {cast_lines!r}"
+    )
+
+    # The prop-side line "signal pager | at in_hand | examined by Nova"
+    # would be pure reciprocity with the cast side. After dedup, that
+    # line either drops entirely or survives only with non-reciprocal
+    # info — it must NOT carry the "examined by" phrase.
+    prop_lines = [
+        line for line in packet.blocking
+        if "signal pager" in line.lower() or line.lower().startswith("pager")
+    ]
+    for line in prop_lines:
+        assert "examined by" not in line, (
+            f"prop-side line duplicated the cast-side relation: {line!r}"
+        )
+
+
+def test_blocking_keeps_prop_line_when_no_reciprocal_cast_claim(tmp_path: Path) -> None:
+    """If a prop's interacting_cast is NOT mirrored on the cast side,
+    the prop-anchored line still renders — dedup must be surgical."""
+    graph = build_live_smoke_graph(tmp_path)
+
+    # Scrub the cast side entirely so there is nothing to dedup against.
+    cast_state = graph.cast_frame_states["cast_nova@f_002"]
+    cast_state.props_held = []
+    cast_state.prop_relations = {}
+
+    # Put the relation only on the prop side. Promote visibility so the
+    # prop line has at least one attribute beyond the name.
+    prop_state = graph.prop_frame_states["prop_signal_pager@f_002"]
+    prop_state.holder_cast_id = None
+    prop_state.interacting_cast = {"cast_nova": "looking_at"}
+
+    packet = build_shot_packet(graph, "f_002")
+
+    prop_lines = [
+        line for line in packet.blocking
+        if "signal pager" in line.lower()
+    ]
+    assert prop_lines, f"expected prop-side line, got {packet.blocking!r}"
+    assert any("looked at by Nova" in line for line in prop_lines), (
+        f"prop-side line lost the unique interaction: {prop_lines!r}"
+    )
+
+
+def test_check_continuity_flags_dialogue_speaker_name_drift(tmp_path: Path) -> None:
+    """If DialogueNode.speaker drifts from graph.cast[cast_id].name,
+    check_continuity emits a warning-severity conflict."""
+    graph = build_live_smoke_graph(tmp_path)
+    # The live_smoke_graph helper creates Nova — rename her cast node
+    # without touching the dialogue. This models a UI rename flow that
+    # forgot to cascade into dialogue.speaker.
+    graph.cast["cast_nova"].name = "Nova Reyes"
+    assert graph.dialogue["dlg_001"].speaker == "Nova"
+
+    conflicts = check_continuity(graph, "f_002")
+    drift = [c for c in conflicts if c.conflict_type == "dialogue_speaker_name_drift"]
+    assert drift, f"expected speaker-name drift warning, got {conflicts!r}"
+    assert drift[0].severity == "warning"
+    assert "Nova" in drift[0].reason and "Nova Reyes" in drift[0].reason
+
+
+def test_check_continuity_quiet_when_dialogue_speaker_matches(tmp_path: Path) -> None:
+    """Baseline: aligned speaker/cast names must NOT trigger a drift warning."""
+    graph = build_live_smoke_graph(tmp_path)
+    assert graph.dialogue["dlg_001"].speaker == graph.cast["cast_nova"].name
+
+    conflicts = check_continuity(graph, "f_002")
+    drift = [c for c in conflicts if c.conflict_type == "dialogue_speaker_name_drift"]
+    assert drift == []
 ```
 
 ## `tests/test_corrective_fixes.py`

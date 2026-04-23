@@ -450,13 +450,20 @@ def _format_section(title: str, lines: list[str]) -> str:
 
 def _shot_intent_lines(packet) -> list[str]:
     intent = packet.shot_intent
+    composition_bits = [
+        intent.shot,
+        f"{intent.angle} angle" if intent.angle else "",
+        intent.movement,
+        f"focus on {intent.focus}" if intent.focus else "",
+        # Pre-existed on FrameComposition but never reached the prompt
+        # because ShotIntent didn't carry them — now surfaced so the
+        # image model sees the authored composition details.
+        f"placement {intent.placement}" if getattr(intent, "placement", None) else "",
+        f"grouping {intent.grouping}" if getattr(intent, "grouping", None) else "",
+        f"rule {intent.rule}" if getattr(intent, "rule", None) else "",
+    ]
     return [
-        " | ".join(part for part in [
-            intent.shot,
-            f"{intent.angle} angle" if intent.angle else "",
-            intent.movement,
-            f"focus on {intent.focus}" if intent.focus else "",
-        ] if part),
+        " | ".join(part for part in composition_bits if part),
         intent.dramatic_purpose or "",
         intent.beat_turn or "",
         f"POV owner: {intent.pov_owner}" if intent.pov_owner else "",
@@ -467,6 +474,7 @@ def _shot_intent_lines(packet) -> list[str]:
         f"Movement motivation: {intent.movement_motivation}" if intent.movement_motivation else "",
         f"Movement path: {intent.movement_path}" if intent.movement_path else "",
         f"Reaction target: {intent.reaction_target}" if intent.reaction_target else "",
+        f"Transition in: {intent.transition}" if getattr(intent, "transition", None) else "",
     ]
 
 
