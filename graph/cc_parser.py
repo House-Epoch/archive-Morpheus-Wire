@@ -2036,7 +2036,11 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
         # cut where the speaker is audio-only, not visible).
         primary_frame = dlg.primary_visual_frame
         evidence = ["dialogue_spoken_by"]
-        if primary_frame is None:
+        # primary_visual_frame is typed as str (graph/schema.py:1095), so
+        # legacy/malformed data surfaces as "" rather than None — mirror the
+        # `or`-style falsy check used elsewhere (cc_parser.py:2241) so the
+        # fallback fires for both shapes.
+        if not primary_frame:
             primary_frame = dlg.start_frame
             evidence.append("legacy_start_frame_fallback")
         if dlg.cast_id and primary_frame and primary_frame in graph.frames:
