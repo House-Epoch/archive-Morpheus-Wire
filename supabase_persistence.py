@@ -7,6 +7,7 @@ import logging
 import mimetypes
 import os
 import re
+import tempfile
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -19,6 +20,9 @@ import httpx
 from runtime_logging import configure_logging, log_event, log_exception
 
 LOGGER = configure_logging("screenwire-runtime")
+
+_HYDRATE_LOCKS_MAX_SIZE = 200
+_HYDRATE_LOCKS_TTL_SECONDS = 120.0  # Prune idle, unlocked entries after 2 minutes
 
 SCREENWIRE_PROJECTS_TABLE = "screenwire_projects"
 SCREENWIRE_PROJECT_MEMBERSHIPS_TABLE = "screenwire_project_memberships"
@@ -244,7 +248,10 @@ class SupabasePersistence:
         # fetched 20+ times in a <100ms window. Holding a per-project
         # asyncio.Lock around hydrate_project_tree collapses that
         # fan-out into a single download pass.
-        self._hydrate_locks: dict[str, asyncio.Lock] = {}
+        # Each entry: (lock, last_used_monotonic). Idle, unlocked entries
+        # older than _HYDRATE_LOCKS_TTL_SECONDS are pruned when the registry
+        # grows beyond _HYDRATE_LOCKS_MAX_SIZE.
+        self._hydrate_locks: dict[str, tuple[asyncio.Lock, float]] = {}
         self._hydrate_registry_lock = asyncio.Lock()
 
     @property
@@ -728,6 +735,83 @@ class SupabasePersistence:
         "storyboard_asset",
     })
 
+    @staticmethod
+    def _patch_frame_storage_path(
+        project_dir: Path,
+        asset_kind: str,
+        rel: str,
+        asset_row: dict[str, Any],
+    ) -> None:
+        """Persist Supabase Storage keys into the on-disk graph JSON after unlink.
+
+        Called immediately after a frame_image or video_clip file is unlinked
+        so that the web pod (which hydrates with scaffold_only=True and therefore
+        never downloads the media bytes) can still discover the object key and
+        have the server sign-redirect requests for it.
+
+        Uses raw JSON patch + atomic rename to avoid importing GraphStore here
+        and to stay consistent with the store's own write discipline.  Only
+        updates existing frame nodes — silently ignores unknown frame_ids.
+        """
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        if not graph_path.exists():
+            return
+
+        storage_object_path = str(asset_row.get("storage_object_path") or "").strip()
+        storage_bucket = str(asset_row.get("storage_bucket") or "").strip()
+        if not storage_object_path:
+            return
+
+        # Derive frame_id from the relative path.
+        stem = Path(rel).stem  # e.g. "f_001_gen" from "frames/composed/f_001_gen.png"
+        if asset_kind == "frame_image":
+            frame_id = stem[:-4] if stem.endswith("_gen") else stem
+            obj_key = "storage_object_path"
+            bucket_key = "storage_bucket"
+        elif asset_kind == "video_clip":
+            frame_id = stem  # e.g. "f_001" from "video/clips/f_001.mp4"
+            obj_key = "video_storage_object_path"
+            bucket_key = "video_storage_bucket"
+        else:
+            return  # Other kinds not yet implemented
+
+        try:
+            raw = json.loads(graph_path.read_text(encoding="utf-8"))
+            frames = raw.get("frames")
+            if not isinstance(frames, dict) or frame_id not in frames:
+                return
+            node = frames[frame_id]
+            if not isinstance(node, dict):
+                return
+            node[obj_key] = storage_object_path
+            node[bucket_key] = storage_bucket
+
+            # Atomic write: write to a sibling temp file then rename.
+            fd, tmp_path = tempfile.mkstemp(
+                dir=str(graph_path.parent), suffix=".tmp", prefix="graph_"
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(raw, fh, indent=2)
+                    fh.write("\n")
+                os.replace(tmp_path, str(graph_path))
+            except Exception:
+                try:
+                    Path(tmp_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+        except Exception as exc:
+            log_event(
+                LOGGER,
+                logging.DEBUG,
+                "patch_frame_storage_path_failed",
+                asset_kind=asset_kind,
+                rel=rel,
+                frame_id=frame_id,
+                error=str(exc),
+            )
+
     async def sync_project_tree(
         self,
         project_dir: Path,
@@ -759,15 +843,22 @@ class SupabasePersistence:
                 continue
             if rel == "graph/narrative_graph.json":
                 await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
-            await self.ensure_asset_synced(project_dir, rel, local_path=path)
+            asset_row = await self.ensure_asset_synced(project_dir, rel, local_path=path)
             synced += 1
 
-            if unlink_uploaded and guess_asset_kind(rel) in self._UNLINK_AFTER_SYNC_KINDS:
+            asset_kind = guess_asset_kind(rel)
+            if unlink_uploaded and asset_kind in self._UNLINK_AFTER_SYNC_KINDS:
                 try:
                     size = path.stat().st_size
                     path.unlink(missing_ok=True)
                     unlinked += 1
                     freed_bytes += size
+                    # Write the Supabase Storage keys back to the on-disk graph
+                    # so the web pod can build signed-URL redirects without the
+                    # local file.  Only implemented for frame_image / video_clip
+                    # because those are the kinds the timeline UI reads directly.
+                    if asset_kind in ("frame_image", "video_clip"):
+                        self._patch_frame_storage_path(project_dir, asset_kind, rel, asset_row)
                 except OSError as exc:
                     log_event(
                         LOGGER,
@@ -820,11 +911,23 @@ class SupabasePersistence:
         load (see CONCURRENCY_ROADMAP.md post-mortem).
         """
         lock_key = f"{project_id}::{int(scaffold_only)}"
+        now = time.monotonic()
         async with self._hydrate_registry_lock:
-            lock = self._hydrate_locks.get(lock_key)
-            if lock is None:
+            entry = self._hydrate_locks.get(lock_key)
+            if entry is None:
                 lock = asyncio.Lock()
-                self._hydrate_locks[lock_key] = lock
+            else:
+                lock, _ = entry
+            self._hydrate_locks[lock_key] = (lock, now)
+            # Prune stale, unlocked entries when registry is over capacity.
+            if len(self._hydrate_locks) > _HYDRATE_LOCKS_MAX_SIZE:
+                stale_cutoff = now - _HYDRATE_LOCKS_TTL_SECONDS
+                stale = [
+                    k for k, (lk, ts) in self._hydrate_locks.items()
+                    if k != lock_key and not lk.locked() and ts < stale_cutoff
+                ]
+                for k in stale:
+                    del self._hydrate_locks[k]
 
         async with lock:
             project_dir = projects_root / project_id
@@ -1110,6 +1213,14 @@ _EVENT_SINK_QUEUE: asyncio.Queue[dict[str, Any]] | None = None
 _EVENT_SINK_TASK: asyncio.Task[None] | None = None
 _EVENT_SINK_LOOP: asyncio.AbstractEventLoop | None = None
 
+# Tracks events silently dropped when the sink queue is full.
+# Exposed for the health endpoint via get_events_dropped_count().
+_events_dropped: int = 0
+_events_dropped_last_logged: float = 0.0  # monotonic seconds of last WARNING
+_EVENTS_DROPPED_LOG_INTERVAL: float = 60.0  # log at most once per 60 s
+
+_sink_logger = logging.getLogger("supabase_persistence.sink")
+
 
 async def _event_sink_drain(persistence: SupabasePersistence, queue: asyncio.Queue) -> None:
     while True:
@@ -1199,6 +1310,18 @@ def install_pipeline_event_sink(
             # if the queue is full — that's the bounded-memory guarantee.
             queue.put_nowait(payload)
         except asyncio.QueueFull:
+            import time as _time
+            global _events_dropped, _events_dropped_last_logged
+            _events_dropped += 1
+            now = _time.monotonic()
+            if now - _events_dropped_last_logged >= _EVENTS_DROPPED_LOG_INTERVAL:
+                _events_dropped_last_logged = now
+                _sink_logger.warning(
+                    "Event sink queue full — %d event(s) dropped so far. "
+                    "Last dropped event type: %s",
+                    _events_dropped,
+                    payload.get("event_type", "<unknown>"),
+                )
             return
         except RuntimeError:
             # Loop is closed or this callback ran on the wrong thread. Let
@@ -1216,6 +1339,11 @@ def _safe_put(queue: asyncio.Queue, payload: dict[str, Any]) -> None:
         queue.put_nowait(payload)
     except Exception:
         pass
+
+
+def get_events_dropped_count() -> int:
+    """Return the cumulative count of events dropped due to a full sink queue."""
+    return _events_dropped
 
 
 def get_supabase_persistence(http_client: httpx.AsyncClient | None = None) -> SupabasePersistence | None:

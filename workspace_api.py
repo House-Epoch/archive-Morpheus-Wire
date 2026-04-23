@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -11,10 +12,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+logger = logging.getLogger(__name__)
+
 from supabase_persistence import schedule_graph_persistence, sync_graph_snapshot_to_local
 
 
 _WORKSPACE_SNAPSHOT_TTL_SECONDS = 60.0
+_WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE = 200
 _WORKSPACE_SNAPSHOT_CACHE: dict[str, tuple[float, tuple[tuple[str, int, int, int], ...], dict[str, Any]]] = {}
 _WORKSPACE_SNAPSHOT_KEY_FILES = (
     "project_manifest.json",
@@ -1053,7 +1057,12 @@ def pipeline_artifact_progress(
         frame_id = str(frame.get("frameId") or "").strip()
         if not frame_id:
             continue
-        if _resolve_frame_image_rel(project_dir, frame_id, frame.get("generatedImagePath")):
+        if _resolve_frame_image_rel(
+            project_dir,
+            frame_id,
+            frame.get("generatedImagePath"),
+            storage_object_path=frame.get("storage_object_path"),
+        ):
             composed_frame_count += 1
         if _resolve_existing_rel_path(
             project_dir,
@@ -1896,8 +1905,25 @@ def _resolve_path_with_variants(project_dir: Path, rel_path: str | None) -> str 
     return None
 
 
-def _resolve_frame_image_rel(project_dir: Path, frame_id: str, declared: str | None = None) -> str | None:
-    return _resolve_existing_rel_path(
+def _resolve_frame_image_rel(
+    project_dir: Path,
+    frame_id: str,
+    declared: str | None = None,
+    *,
+    storage_object_path: str | None = None,
+) -> str | None:
+    """Return the project-relative image path for a frame, or None if unavailable.
+
+    Resolution order:
+    1. `declared` path or standard candidates — if the file exists locally.
+    2. `declared` unconditional fallback — non-None declared path even when
+       the file is absent (server will sign-redirect via Supabase Storage).
+    3. `storage_object_path` fallback — when the local file is gone and
+       `composed_image_path` was never set, but the frame was uploaded to
+       Supabase Storage.  Returns the canonical rel-path so the file-serving
+       endpoint can look up the asset by logical_path and sign-redirect.
+    """
+    result = _resolve_existing_rel_path(
         project_dir,
         [
             f"frames/composed/{frame_id}_gen.png",
@@ -1907,6 +1933,15 @@ def _resolve_frame_image_rel(project_dir: Path, frame_id: str, declared: str | N
         ],
         declared,
     )
+    if result is not None:
+        return result
+    # Local file absent and no composed_image_path in graph.  If we know the
+    # frame reached Supabase Storage (storage_object_path is set), return the
+    # canonical rel-path so _project_file_url builds a URL that the server's
+    # _project_file_response can sign-redirect to Storage.
+    if storage_object_path:
+        return f"frames/composed/{frame_id}_gen.png"
+    return None
 
 
 def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -2294,6 +2329,13 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "composition": frame.get("composition") or {},
                 "background": frame.get("background") or {},
                 "generatedImagePath": frame.get("composed_image_path"),
+                # Supabase Storage keys written by sync_project_tree after
+                # local files are unlinked; used as fallback URL sources when
+                # the web pod runs scaffold-only hydration.
+                "storage_object_path": frame.get("storage_object_path"),
+                "storage_bucket": frame.get("storage_bucket"),
+                "video_storage_object_path": frame.get("video_storage_object_path"),
+                "video_storage_bucket": frame.get("video_storage_bucket"),
             }
         )
 
@@ -2319,7 +2361,12 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
         image_prompt = load_json(_prompt_path(project_dir, frame_id, "image"), {})
         video_prompt = load_json(_prompt_path(project_dir, frame_id, "video"), {})
 
-        image_rel = _resolve_frame_image_rel(project_dir, frame_id, frame.get("generatedImagePath"))
+        image_rel = _resolve_frame_image_rel(
+            project_dir,
+            frame_id,
+            frame.get("generatedImagePath"),
+            storage_object_path=frame.get("storage_object_path"),
+        )
         video_rel = _resolve_existing_rel_path(
             project_dir,
             [
@@ -2559,73 +2606,127 @@ def _build_chat_history(project_dir: Path) -> list[dict[str, Any]]:
 
 
 def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> dict[str, Any]:
-    manifest = load_json(project_dir / "project_manifest.json", {})
-    onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
-    project = _build_project_summary(project_id, project_dir, manifest, onboarding)
-    creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
-    skeleton_plan = _build_skeleton_plan(project_dir)
-    entities = _build_entities(project_dir, manifest)
-    timeline_frames = _build_timeline_frames(project_dir, manifest)
-    dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
-    storyboard_frames = _build_storyboard_frames(project_dir, manifest)
-    creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
-    report_path = project_dir / "reports" / "project_report.md"
-    video_projection = project_dir / "reports" / "video_prompt_projection.md"
-    final_export = _resolve_existing_rel_path(
-        project_dir,
-        [
-            "video/export/*_final.mp4",
-            "video/export/*_final.mov",
-            "video/export/*_final.webm",
-            "video/export/*.mp4",
-            "video/export/*.mov",
-            "video/export/*.webm",
-        ],
-        manifest.get("exportPath"),
-    )
-    cover_summary = project_dir / "reports" / "project_cover_summary.md"
-    cover_image = project_dir / "reports" / "project_cover.png"
-    cover_meta = project_dir / "reports" / "project_cover_meta.json"
-    ui_phase_report = ui_phase_report_path(project_dir)
-    workspace_state = load_workspace_state(project_dir)
+    try:
+        manifest = load_json(project_dir / "project_manifest.json", {})
+        onboarding = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+        project = _build_project_summary(project_id, project_dir, manifest, onboarding)
+        creative_concept = _build_creative_concept(project_dir, manifest, onboarding)
+        skeleton_plan = _build_skeleton_plan(project_dir)
+        entities = _build_entities(project_dir, manifest)
+        timeline_frames = _build_timeline_frames(project_dir, manifest)
+        dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
+        storyboard_frames = _build_storyboard_frames(project_dir, manifest)
+        creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
+        report_path = project_dir / "reports" / "project_report.md"
+        video_projection = project_dir / "reports" / "video_prompt_projection.md"
+        final_export = _resolve_existing_rel_path(
+            project_dir,
+            [
+                "video/export/*_final.mp4",
+                "video/export/*_final.mov",
+                "video/export/*_final.webm",
+                "video/export/*.mp4",
+                "video/export/*.mov",
+                "video/export/*.webm",
+            ],
+            manifest.get("exportPath"),
+        )
+        cover_summary = project_dir / "reports" / "project_cover_summary.md"
+        cover_image = project_dir / "reports" / "project_cover.png"
+        cover_meta = project_dir / "reports" / "project_cover_meta.json"
+        ui_phase_report = ui_phase_report_path(project_dir)
+        workspace_state = load_workspace_state(project_dir)
 
-    return {
-        "project": project,
-        "creativeConcept": creative_concept,
-        "skeletonPlan": skeleton_plan,
-        "scriptText": creative_output,
-        "entities": entities,
-        "storyboardFrames": storyboard_frames,
-        "timelineFrames": timeline_frames,
-        "dialogueBlocks": dialogue_blocks,
-        "workers": [],
-        "messages": _build_chat_history(project_dir),
-        "workflow": workspace_state,
-        "reports": {
-            "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
-            "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
-            "finalExport": _project_file_url(project_dir, final_export),
-            "projectCover": _project_file_url(project_dir, cover_image.relative_to(project_dir)) if cover_image.exists() else None,
-            "projectCoverSummary": _project_file_url(project_dir, cover_summary.relative_to(project_dir)) if cover_summary.exists() else None,
-            "projectCoverMeta": _project_file_url(project_dir, cover_meta.relative_to(project_dir)) if cover_meta.exists() else None,
-            "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
-            "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
-        },
-    }
+        return {
+            "project": project,
+            "creativeConcept": creative_concept,
+            "skeletonPlan": skeleton_plan,
+            "scriptText": creative_output,
+            "entities": entities,
+            "storyboardFrames": storyboard_frames,
+            "timelineFrames": timeline_frames,
+            "dialogueBlocks": dialogue_blocks,
+            "workers": [],
+            "messages": _build_chat_history(project_dir),
+            "workflow": workspace_state,
+            "reports": {
+                "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
+                "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
+                "finalExport": _project_file_url(project_dir, final_export),
+                "projectCover": _project_file_url(project_dir, cover_image.relative_to(project_dir)) if cover_image.exists() else None,
+                "projectCoverSummary": _project_file_url(project_dir, cover_summary.relative_to(project_dir)) if cover_summary.exists() else None,
+                "projectCoverMeta": _project_file_url(project_dir, cover_meta.relative_to(project_dir)) if cover_meta.exists() else None,
+                "greenlightReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
+                "uiPhaseReport": _project_file_url(project_dir, ui_phase_report.relative_to(project_dir)) if ui_phase_report.exists() else None,
+            },
+        }
+    except Exception:
+        logger.exception(
+            "workspace_snapshot_failed project_id=%s dir=%s",
+            project_id,
+            project_dir,
+        )
+        return {
+            "project": {"id": project_id, "title": "", "status": "initializing"},
+            "creativeConcept": None,
+            "skeletonPlan": None,
+            "scriptText": None,
+            "entities": {"cast": [], "locations": [], "props": []},
+            "storyboardFrames": [],
+            "timelineFrames": [],
+            "dialogueBlocks": [],
+            "workers": [],
+            "messages": [],
+            "workflow": None,
+            "reports": {
+                "projectReport": None,
+                "videoPromptProjection": None,
+                "finalExport": None,
+                "projectCover": None,
+                "projectCoverSummary": None,
+                "projectCoverMeta": None,
+                "greenlightReport": None,
+                "uiPhaseReport": None,
+            },
+            "_incomplete": True,
+        }
 
 
 def build_workspace_snapshot(project_id: str, project_dir: Path) -> dict[str, Any]:
-    cache_key = _workspace_snapshot_cache_key(project_dir)
-    signature = _workspace_snapshot_signature(project_dir)
-    cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
-    now = time.monotonic()
-    if cached is not None:
-        cached_at, cached_signature, snapshot = cached
-        if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
-            return snapshot
+    try:
+        cache_key = _workspace_snapshot_cache_key(project_dir)
+        signature = _workspace_snapshot_signature(project_dir)
+        cached = _WORKSPACE_SNAPSHOT_CACHE.get(cache_key)
+        now = time.monotonic()
+        if cached is not None:
+            cached_at, cached_signature, snapshot = cached
+            if cached_signature == signature and (now - cached_at) < _WORKSPACE_SNAPSHOT_TTL_SECONDS:
+                return snapshot
+    except Exception as exc:
+        logger.warning(
+            "build_workspace_snapshot cache lookup failed for project %s: %s",
+            project_id,
+            exc,
+        )
+        now = time.monotonic()
+        cache_key = None
 
     snapshot = _build_workspace_snapshot_uncached(project_id, project_dir)
-    _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, signature, snapshot)
+
+    if cache_key is not None:
+        try:
+            _WORKSPACE_SNAPSHOT_CACHE[cache_key] = (now, signature, snapshot)
+            if len(_WORKSPACE_SNAPSHOT_CACHE) > _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE:
+                oldest = sorted(_WORKSPACE_SNAPSHOT_CACHE, key=lambda k: _WORKSPACE_SNAPSHOT_CACHE[k][0])
+                for k in oldest[: len(_WORKSPACE_SNAPSHOT_CACHE) - _WORKSPACE_SNAPSHOT_CACHE_MAX_SIZE]:
+                    _WORKSPACE_SNAPSHOT_CACHE.pop(k, None)
+        except Exception as exc:
+            logger.warning(
+                "build_workspace_snapshot cache store failed for project %s: %s",
+                project_id,
+                exc,
+            )
+
     return snapshot
 
 

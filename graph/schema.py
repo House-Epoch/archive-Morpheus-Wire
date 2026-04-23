@@ -1022,6 +1022,14 @@ class FrameNode(BaseModel):
     status: str = "pending"
     refs_used: Optional[list[str]] = None  # Ref paths sent during frame generation (storyboard first)
 
+    # Supabase Storage pointers — written by sync_project_tree after the local
+    # file is unlinked. The web pod (scaffold_only hydration) uses these to
+    # build signed-URL redirects when the local file no longer exists.
+    storage_object_path: Optional[str] = None    # e.g. "proj-abc/frames/composed/f_001_gen.png"
+    storage_bucket: Optional[str] = None          # e.g. "project-assets"
+    video_storage_object_path: Optional[str] = None
+    video_storage_bucket: Optional[str] = None
+
     provenance: Provenance = Field(default_factory=Provenance)
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Iterable
 
@@ -8,6 +9,8 @@ from telemetry import iso_now
 from .materializer import materialize_manifest
 from .schema import NarrativeGraph, Provenance
 from .store import GraphStore
+
+logger = logging.getLogger(__name__)
 
 
 def _actor_name(actor: str = "", phase: str = "") -> str:
@@ -175,6 +178,7 @@ def mark_frame_composed(
 ) -> None:
     frame = graph.frames.get(frame_id)
     if frame is None:
+        logger.warning("mark_frame_composed_missing_frame", extra={"frame_id": frame_id})
         return
     frame.composed_image_path = str(path_value)
     if refs_used is not None:
@@ -194,6 +198,7 @@ def mark_frame_video(
 ) -> None:
     frame = graph.frames.get(frame_id)
     if frame is None:
+        logger.warning("mark_frame_video_missing_frame", extra={"frame_id": frame_id})
         return
     frame.video_path = str(path_value)
     frame.status = "video_complete"

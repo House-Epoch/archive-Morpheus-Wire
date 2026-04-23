@@ -1495,8 +1495,15 @@ async def _project_file_response(project_dir: Path, requested_path: str):
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(project_dir, normalized)
             return RedirectResponse(signed_url, status_code=307)
-        except FileNotFoundError:
-            pass
+        except FileNotFoundError as exc:
+            log_exception_with_context(
+                "SupabasePersistence",
+                "signed_url_asset_not_in_storage",
+                exc,
+                level=logging.WARNING,
+                project_id=project_dir.name,
+                asset_path=normalized,
+            )
         except Exception as exc:
             log_exception_with_context(
                 "SupabasePersistence",
@@ -1508,6 +1515,11 @@ async def _project_file_response(project_dir: Path, requested_path: str):
             )
 
     if not target.exists() or not target.is_file():
+        logging.getLogger(__name__).warning(
+            "project_file_404 project_id=%s rel_path=%s",
+            project_dir.name,
+            normalized,
+        )
         raise HTTPException(status_code=404, detail="Project file not found")
 
     return FileResponse(
