@@ -763,8 +763,10 @@ def _image_cast_lines(packet, *, mode: str) -> list[str]:
 
 def _line_action(line: str) -> str:
     parts = [_compact_text(part) for part in (line or "").split("|")]
-    if len(parts) >= 4 and parts[3]:
-        return parts[3]
+    # Blocking format: Name | position | action | looking_at/prop
+    # The action is in position 2 (index 2), not 3.
+    if len(parts) >= 3 and parts[2]:
+        return parts[2]
     return "holds position"
 
 
@@ -774,7 +776,8 @@ def _blocking_names(lines: list[str]) -> list[str]:
     for line in lines:
         name = _line_name(line)
         key = name.lower()
-        if name and key not in seen:
+        # Only count lines that have a frame position (exclude props without one)
+        if name and key not in seen and "frame_" in line:
             names.append(name)
             seen.add(key)
     return names
@@ -802,7 +805,14 @@ def _is_single_subject_focus(packet, mode: str, frame, blocking_lines: list[str]
 def _is_profile_two_shot(packet, mode: str, frame, blocking_lines: list[str]) -> bool:
     if mode != "standard":
         return False
-    if len(_blocking_names(blocking_lines)) != 2:
+    # Count only cast members, not props, so a frame with two cast + one
+    # prop (e.g. "holding needle") still qualifies as a profile two-shot.
+    cast_names = [
+        name for name in _blocking_names(blocking_lines)
+        if name.lower() in {cid.replace("cast_", "") for cid in packet.visible_cast_ids}
+        or name.lower() in {cid for cid in packet.visible_cast_ids}
+    ]
+    if len(cast_names) != 2:
         return False
     shot_text = _shot_descriptor_text(packet, frame)
     return any(token in shot_text for token in _PROFILE_TWO_SHOT_TOKENS)
@@ -827,10 +837,24 @@ def _filter_pose_snapshot(snapshot: dict | None, allowed_names: list[str]) -> di
 def _image_blocking_lines(packet, *, mode: str, profile_two_shot: bool = False) -> list[str]:
     lines = list(packet.blocking)
     if profile_two_shot:
-        names = _blocking_names(lines)
+        # Filter to cast-only names so props don't inflate the count.
+        cast_id_set = {cid.lower() for cid in packet.visible_cast_ids}
+        names = [
+            name for name in _blocking_names(lines)
+            if name.lower() in cast_id_set
+            or name.lower() in {cid.replace("cast_", "") for cid in cast_id_set}
+        ]
         if len(names) == 2:
-            left_action = _line_action(lines[0])
-            right_action = _line_action(lines[1]) if len(lines) > 1 else "holds position"
+            # Find the original lines for each name to preserve actions.
+            name_to_line = {}
+            for line in lines:
+                n = _line_name(line)
+                if n and n.lower() in {name.lower() for name in names} and n not in name_to_line:
+                    name_to_line[n] = line
+            # Sort by original screen position so left stays left and right stays right.
+            names = sorted(names, key=lambda name: _line_screen_position_rank(name_to_line.get(name, "")))
+            left_action = _line_action(name_to_line.get(names[0], lines[0]))
+            right_action = _line_action(name_to_line.get(names[1], lines[1] if len(lines) > 1 else lines[0]))
             return [
                 f"{names[0]} | at frame_left | facing profile_right | {left_action} | looking at {names[1]}",
                 f"{names[1]} | at frame_right | facing profile_left | {right_action} | looking at {names[0]}",

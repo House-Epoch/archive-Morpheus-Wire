@@ -1464,7 +1464,11 @@ def test_run_phase_2_postprocessing_halts_on_validator_failure(tmp_path: Path, m
 
     def fake_stream(cmd, **_kwargs):
         calls.append(cmd[1].split("/")[-1])
-        return SimpleNamespace(returncode=1 if "graph_validate_video_direction" in cmd[1] else 0)
+        return SimpleNamespace(
+            returncode=1 if "graph_validate_video_direction" in cmd[1] else 0,
+            stdout="",
+            stderr="",
+        )
 
     monkeypatch.setattr(run_pipeline, "_stream_subprocess", fake_stream)
     monkeypatch.setattr(run_pipeline, "_reconcile_scene_cast_presence", lambda _project_dir: None)

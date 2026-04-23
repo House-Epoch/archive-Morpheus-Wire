@@ -2028,11 +2028,14 @@ def wire_edges(graph: NarrativeGraph, warnings: list[str]) -> list[GraphEdge]:
         # Dana's audit surfaced without waiting for a re-enrichment pass.
         # Only the primary_visual_frame is treated as conclusive; J/L-cut
         # frames in [start_frame..end_frame] might not show the speaker.
-        if dlg.cast_id and dlg.primary_visual_frame and dlg.primary_visual_frame in graph.frames:
+        # Fallback: legacy dialogue nodes may have primary_visual_frame=null;
+        # use start_frame so APPEARS_IN is still derivable.
+        primary_frame = dlg.primary_visual_frame or dlg.start_frame
+        if dlg.cast_id and primary_frame and primary_frame in graph.frames:
             add_edge(_make_edge(
                 dlg.cast_id,
                 EdgeType.APPEARS_IN,
-                dlg.primary_visual_frame,
+                primary_frame,
                 evidence=["dialogue_spoken_by"],
             ))
 

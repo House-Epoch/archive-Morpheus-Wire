@@ -549,9 +549,6 @@ def _frame_subject_text(frame: FrameNode, ctx: dict[str, Any], audio: ShotAudioB
         frame.narrative_beat,
         frame.action_summary,
         frame.source_text,
-        getattr(frame.directing, "dramatic_purpose", None),
-        getattr(frame.directing, "viewer_knowledge_delta", None),
-        getattr(frame.directing, "reaction_target", None),
     ]
     for turn in audio.turns:
         parts.extend([

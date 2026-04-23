@@ -5,6 +5,9 @@ ROLE="${SCREENWIRE_SERVICE_ROLE:-${SERVICE_MODE:-web}}"
 INLINE_WORKER="${ENABLE_INLINE_WORKER:-false}"
 export PYTHONUNBUFFERED=1
 export PYTHONDONTWRITEBYTECODE=1
+# Volumeless architecture: /data is ephemeral container disk only.
+# All durable state syncs to Supabase DB and Supabase Storage.
+# Do NOT assume /data persists across container restarts.
 export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-/data/projects}"
 export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-/data/logs}"
 mkdir -p "${SCREENWIRE_PROJECTS_ROOT}" "${SCREENWIRE_LOG_DIR}" /data/tmp
