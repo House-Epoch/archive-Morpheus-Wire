@@ -37,13 +37,16 @@ USER_MEDIA_BUCKET = "user-media"
 DEFAULT_SIGNED_URL_TTL_SECONDS = 60 * 60  # 1 hour — refreshed on demand by UI
 
 # Maps the on-disk subdirectory (first relevant path component) to a stable
-# "kind" label inside the bucket. Keeping the set tight so we don't accidentally
-# upload prompts, logs, or other non-media files.
+# "kind" label inside the bucket. Prefixes are narrowed to the *canonical*
+# output directories (mirroring `canonical_relative_media_path` below), so
+# sibling folders like `cast/grids/` or `locations/references/` don't slip
+# in and collide on basename with the real composites. Archive subtrees
+# under these canonical dirs are additionally filtered out in the walker.
 _KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("reports/project_cover", "covers"),
-    ("cast/", "cast"),
-    ("locations/", "locations"),
-    ("props/", "props"),
+    ("cast/composites/", "cast"),
+    ("locations/primary/", "locations"),
+    ("props/generated/", "props"),
     ("frames/composed/", "frames"),
     ("video/clips/", "clips"),
     ("video/export/", "exports"),
@@ -297,6 +300,12 @@ async def mirror_project_media(
         try:
             rel = path.relative_to(project_dir).as_posix()
         except ValueError:
+            continue
+        # Skip archive subtrees (e.g. `cast/composites/archive/v1_.../cast_001_ref.png`
+        # from `sw_archive_cast`) — they share basenames with live composites
+        # and the bucket key is basename-only, so mirroring them races with
+        # the current version and can overwrite it with a stale copy.
+        if "/archive/" in f"/{rel}":
             continue
         kind = storage_kind_for_relative_path(rel)
         if kind is None:
