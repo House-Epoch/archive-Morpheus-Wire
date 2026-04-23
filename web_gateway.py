@@ -2089,6 +2089,7 @@ async def bridge_media_signed_url(
     safe_filename = Path(filename).name
     if not safe_filename:
         raise HTTPException(status_code=400, detail="Filename is required.")
+    entity_id = Path(safe_filename).stem  # used in logical-path templates below
 
     ttl_seconds = max(60, min(int(ttl or 3600), 24 * 3600))
     transform_kwargs: dict[str, Any] = {
@@ -2098,6 +2099,62 @@ async def bridge_media_signed_url(
         "quality": quality,
         "output_format": format,
     }
+
+    # DB-first branch: cast / locations / props / frames / covers / clips / exports
+    # are stored in screenwire_project_assets + project-assets bucket, not user-media.
+    # 'misc' is not in this dict and falls through to the user-media path below.
+    _bridge_kind_to_logical = {
+        "cast":      ("cast_asset",      f"cast/composites/{entity_id}_ref.png",  f"cast/composites/{entity_id}.png"),
+        "locations": ("location_asset",  f"locations/primary/{entity_id}.png",    None),
+        "props":     ("prop_asset",      f"props/generated/{entity_id}.png",      None),
+        "frames":    ("frame_image",     f"frames/composed/{entity_id}_gen.png",  f"frames/composed/{entity_id}.png"),
+        "covers":    ("report_artifact", "reports/project_cover.png",             None),
+        "clips":     ("video_clip",      f"video/clips/{entity_id}.mp4",          None),
+        "exports":   ("video_export",    None,                                    None),
+    }
+    if kind_norm in _bridge_kind_to_logical:
+        persistence = get_supabase_persistence(None)
+        if persistence is not None:
+            _, primary, secondary = _bridge_kind_to_logical[kind_norm]
+            row = None
+            for candidate in (primary, secondary):
+                if not candidate:
+                    continue
+                try:
+                    row = await persistence.get_asset_by_rel_path(project_id, candidate)
+                except Exception:
+                    row = None
+                if row:
+                    break
+            if row and row.get("storage_bucket") and row.get("storage_object_path"):
+                try:
+                    signed = await persistence.create_signed_url(
+                        row["storage_bucket"],
+                        row["storage_object_path"],
+                        expires_in=ttl_seconds,
+                    )
+                    return {"url": signed, "object_key": row["storage_object_path"], "bucket": row["storage_bucket"]}
+                except Exception as exc:
+                    gateway_log(
+                        logging.WARNING,
+                        "media_signed_url_db_sign_failed",
+                        project_id=project_id,
+                        kind=kind_norm,
+                        filename=safe_filename,
+                        logical_path=row.get("logical_path"),
+                        error=str(exc)[:500],
+                    )
+                    # fall through to 404 — these kinds don't live in user-media
+            gateway_log(
+                logging.WARNING,
+                "media_signed_url_db_not_found",
+                project_id=project_id,
+                kind=kind_norm,
+                filename=safe_filename,
+                candidates=[c for c in (primary, secondary) if c],
+            )
+            raise HTTPException(status_code=404, detail="Media asset not found.")
+
     object_key = media_mirror.object_path(owner_user_id, project_id, kind_norm, safe_filename)
     local_path = media_mirror.local_media_path(project_dir, kind_norm, safe_filename)
     try:
