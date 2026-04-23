@@ -2616,6 +2616,71 @@ async def bridge_media_signed_url(
     return result
 
 
+async def _cancel_and_drain_project_jobs(
+    project_id: str,
+    timeout_seconds: float = 15.0,
+) -> dict[str, Any]:
+    """Set cancel_requested on all queued/running jobs and wait for them to exit.
+
+    The worker's poll loop checks cancel_requested every ~2 seconds and
+    SIGTERM's the subprocess when it sees the flag. We PATCH the rows,
+    then poll until no 'running' rows remain (or the timeout fires).
+
+    Returns a report with the number of jobs flagged, whether drain
+    succeeded, and how long it took.
+    """
+    if not auth_enabled():
+        return {"flagged": 0, "drained": True, "elapsed_ms": 0}
+
+    cancellable_statuses = "in.(queued,running)"
+    try:
+        rows = await supabase_rest_write(
+            "PATCH",
+            "screenwire_pipeline_jobs",
+            params={
+                "project_id": f"eq.{project_id}",
+                "status": cancellable_statuses,
+            },
+            body={
+                "status": "cancel_requested",
+                "cancel_requested": True,
+                "message": "Cancellation requested before project deletion",
+            },
+        )
+    except HTTPException:
+        rows = []
+
+    flagged = len(rows) if isinstance(rows, list) else 0
+    if flagged == 0:
+        return {"flagged": 0, "drained": True, "elapsed_ms": 0}
+
+    start = time.monotonic()
+    drained = False
+    while time.monotonic() - start < timeout_seconds:
+        try:
+            running = await supabase_rest_select(
+                "screenwire_pipeline_jobs",
+                params={
+                    "project_id": f"eq.{project_id}",
+                    "status": "eq.running",
+                    "select": "job_key",
+                },
+            )
+        except HTTPException:
+            running = []
+        if not running:
+            drained = True
+            break
+        await asyncio.sleep(1.0)
+
+    elapsed_ms = int((time.monotonic() - start) * 1000)
+    return {
+        "flagged": flagged,
+        "drained": drained,
+        "elapsed_ms": elapsed_ms,
+    }
+
+
 async def _cascade_delete_project_state(
     owner_user_id: str,
     project_id: str,
@@ -2640,7 +2705,28 @@ async def _cascade_delete_project_state(
         "rows_cleared": {},
         "storage_objects_cleared": {},
         "local_dir_removed": False,
+        "jobs_cancelled": {},
+        "backend_stopped": False,
     }
+
+    # 0. Cancel any queued/running pipeline jobs so the worker doesn't
+    #    keep burning compute against a project we're about to erase.
+    result["jobs_cancelled"] = await _cancel_and_drain_project_jobs(project_id)
+
+    # 0b. Stop the runtime backend if it's active locally.  The sidecar
+    #     holds open file handles and in-memory workspace state; killing
+    #     it before we rm -rf the directory prevents file-busy errors
+    #     and gives the backend a chance to flush any pending writes.
+    try:
+        await runtime_manager.stop_project(project_id)
+        result["backend_stopped"] = True
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "delete_project_backend_stop_failed",
+            project_id=project_id,
+            error=str(exc)[:200],
+        )
 
     # 1. Kill the Railway /data volume copy first so the worker stops
     #    hitting it mid-cascade.
