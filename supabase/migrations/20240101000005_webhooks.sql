@@ -39,3 +39,25 @@ CREATE POLICY webhooks_update_own ON morpheus_webhooks
 
 CREATE POLICY webhooks_delete_own ON morpheus_webhooks
     FOR DELETE USING (auth.uid() = user_id);
+
+-- Atomic counter bumps for dispatch bookkeeping. These avoid the
+-- read-modify-write race that concurrent dispatchers would hit if we
+-- incremented the counts from the application layer.
+CREATE OR REPLACE FUNCTION morpheus_webhook_record_success(webhook_id UUID)
+RETURNS VOID
+LANGUAGE SQL
+AS $$
+    UPDATE morpheus_webhooks
+    SET success_count = success_count + 1,
+        last_triggered = NOW()
+    WHERE id = webhook_id;
+$$;
+
+CREATE OR REPLACE FUNCTION morpheus_webhook_record_failure(webhook_id UUID)
+RETURNS VOID
+LANGUAGE SQL
+AS $$
+    UPDATE morpheus_webhooks
+    SET failure_count = failure_count + 1
+    WHERE id = webhook_id;
+$$;

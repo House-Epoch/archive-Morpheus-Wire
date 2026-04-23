@@ -150,22 +150,35 @@ async def dismiss_conflict(
             detail="Invalid conflict ID format: index must be an integer"
         )
 
-    # Get the scene
-    scene_result = supabase.table("morpheus_scenes").select("conflict_flags").eq("id", scene_id).execute()
+    # Verify story ownership before modifying its conflict flags.
+    story_result = supabase.table("morpheus_stories").select("user_id").eq("id", str(story_id)).execute()
+    if not story_result.data:
+        raise HTTPException(status_code=404, detail="Story not found")
+    if story_result.data[0].get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    # Get the scene and ensure it belongs to an act of this story.
+    scene_result = supabase.table("morpheus_scenes").select("conflict_flags, act_id").eq("id", scene_id).execute()
     if not scene_result.data:
         raise HTTPException(status_code=404, detail="Scene not found")
 
-    conflict_flags = scene_result.data[0].get("conflict_flags", [])
+    scene = scene_result.data[0]
+    act_result = supabase.table("morpheus_acts").select("story_id").eq("id", scene.get("act_id")).execute()
+    if not act_result.data or str(act_result.data[0].get("story_id")) != str(story_id):
+        raise HTTPException(status_code=404, detail="Scene not found for this story")
 
-    # Remove the conflict at the specified index
-    if 0 <= conflict_index < len(conflict_flags):
-        conflict_flags.pop(conflict_index)
+    conflict_flags = scene.get("conflict_flags", []) or []
 
-        # Update the scene
-        supabase.table("morpheus_scenes").update({
-            "conflict_flags": conflict_flags,
-            "status": "pending" if not conflict_flags else "flagged"
-        }).eq("id", scene_id).execute()
+    if not (0 <= conflict_index < len(conflict_flags)):
+        raise HTTPException(status_code=404, detail="Conflict not found at the specified index")
+
+    conflict_flags.pop(conflict_index)
+
+    # Update the scene
+    supabase.table("morpheus_scenes").update({
+        "conflict_flags": conflict_flags,
+        "status": "pending" if not conflict_flags else "flagged"
+    }).eq("id", scene_id).execute()
 
     logger.info(f"[API] Conflict dismissed: {conflict_id}")
 

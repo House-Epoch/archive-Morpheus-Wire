@@ -329,11 +329,17 @@ async def dispatch_single_webhook(webhook: dict, event: WebhookEvent, retries: i
                 )
 
                 if response.status_code < 400:
-                    # Success - update stats
-                    supabase.table("morpheus_webhooks").update({
-                        "last_triggered": datetime.utcnow().isoformat(),
-                        "success_count": webhook.get("success_count", 0) + 1
-                    }).eq("id", webhook["id"]).execute()
+                    # Success - atomically bump success_count and last_triggered
+                    # via an RPC so concurrent dispatchers don't lose increments.
+                    try:
+                        supabase.rpc(
+                            "morpheus_webhook_record_success",
+                            {"webhook_id": webhook["id"]}
+                        ).execute()
+                    except Exception as rpc_err:
+                        logger.error(
+                            f"[WEBHOOK] Failed to record success for {webhook['id']}: {rpc_err}"
+                        )
 
                     logger.info(f"[WEBHOOK] Dispatched {event.event_type} to {webhook['url']}")
                     return True
@@ -347,10 +353,16 @@ async def dispatch_single_webhook(webhook: dict, event: WebhookEvent, retries: i
         if attempt < retries - 1:
             await asyncio.sleep(2 ** attempt)
 
-    # All retries failed
-    supabase.table("morpheus_webhooks").update({
-        "failure_count": webhook.get("failure_count", 0) + 1
-    }).eq("id", webhook["id"]).execute()
+    # All retries failed - atomically bump failure_count via RPC.
+    try:
+        supabase.rpc(
+            "morpheus_webhook_record_failure",
+            {"webhook_id": webhook["id"]}
+        ).execute()
+    except Exception as rpc_err:
+        logger.error(
+            f"[WEBHOOK] Failed to record failure for {webhook['id']}: {rpc_err}"
+        )
 
     logger.error(f"[WEBHOOK] Failed to dispatch {event.event_type} to {webhook['url']} after {retries} attempts")
     return False

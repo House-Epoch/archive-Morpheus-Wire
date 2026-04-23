@@ -122,6 +122,11 @@ async def generate_verbose_events_endpoint(
         raise HTTPException(status_code=404, detail="Story not found")
 
     story = story_result.data[0]
+
+    # Verify ownership before performing expensive LLM operations
+    if story.get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="Forbidden")
+
     length_tier = story.get("length_tier", "medium_production")
 
     # Get entities
