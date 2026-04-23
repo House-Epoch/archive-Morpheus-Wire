@@ -1,9 +1,9 @@
 # Python Dependency Report
 
-- Generated at: `2026-04-23T18:21:24.122417+00:00`
-- Repo root: `C:\Users\thriv\Documents\Project Box\Morpheus Wire Environments\morpheuse-wire`
-- Python modules indexed: `78`
-- Internal dependency edges: `204`
+- Generated at: `2026-04-23T19:50:27.468648+00:00`
+- Repo root: `/home/ubuntu/repos/morpheuse-wire`
+- Python modules indexed: `79`
+- Internal dependency edges: `208`
 - Standard-library modules referenced: `48`
 - Third-party packages referenced: `13`
 
@@ -16,51 +16,51 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `run_pipeline` -> `23` internal imports
 - `tests.test_alignment_contracts` -> `20` internal imports
 - `server` -> `17` internal imports
+- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `handlers` -> `7` internal imports
 - `handlers.base` -> `7` internal imports
-- `tests.test_pipeline_smoke_e2e` -> `7` internal imports
 - `web_gateway` -> `7` internal imports
 - `graph.prompt_assembler` -> `6` internal imports
 - `graph.reference_collector` -> `6` internal imports
-- `graph.frame_enricher` -> `5` internal imports
 - `llm.project_tools` -> `5` internal imports
+- `graph.frame_enricher` -> `5` internal imports
 - `tests.test_prompt_refactor_unit` -> `5` internal imports
 - `graph.materializer` -> `4` internal imports
-- `workspace_api` -> `4` internal imports
-- `workers.supabase_pipeline_worker` -> `4` internal imports
 - `graph.runtime_state` -> `4` internal imports
+- `tests.test_composition_blocking_and_dedup` -> `4` internal imports
+- `workspace_api` -> `4` internal imports
 - `graph.grok_tagger` -> `4` internal imports
+- `workers.supabase_pipeline_worker` -> `4` internal imports
 - `graph.continuity_validator` -> `4` internal imports
 - `graph.cc_parser` -> `3` internal imports
-- `handlers.frame` -> `3` internal imports
 
 ## Highest Fan-In Modules
 
+- `graph.schema` <- `17` internal dependents
+- `graph.api` <- `17` internal dependents
 - `graph.store` <- `17` internal dependents
-- `graph.api` <- `16` internal dependents
-- `graph.schema` <- `16` internal dependents
 - `llm.xai_client` <- `11` internal dependents
 - `supabase_persistence` <- `11` internal dependents
 - `handlers.models` <- `8` internal dependents
-- `graph.reference_collector` <- `7` internal dependents
-- `telemetry` <- `7` internal dependents
-- `handlers.base` <- `7` internal dependents
+- `graph.prompt_assembler` <- `7` internal dependents
 - `usage_tracking` <- `7` internal dependents
+- `graph.reference_collector` <- `7` internal dependents
+- `handlers.base` <- `7` internal dependents
+- `telemetry` <- `7` internal dependents
 - `runtime_logging` <- `6` internal dependents
-- `graph.prompt_assembler` <- `6` internal dependents
 - `workspace_api` <- `5` internal dependents
-- `graph.runtime_state` <- `4` internal dependents
-- `handlers.reference_pack` <- `4` internal dependents
 - `graph.materializer` <- `4` internal dependents
-- `run_pipeline` <- `4` internal dependents
+- `tests.live_smoke_graph` <- `4` internal dependents
+- `handlers.reference_pack` <- `4` internal dependents
 - `video_prompt_projection` <- `4` internal dependents
+- `graph.runtime_state` <- `4` internal dependents
+- `run_pipeline` <- `4` internal dependents
 - `web_gateway` <- `3` internal dependents
-- `llm.project_tools` <- `3` internal dependents
 
 ## Standard Library Modules
 
-- `__future__` referenced `67` time(s)
-- `pathlib` referenced `64` time(s)
+- `__future__` referenced `68` time(s)
+- `pathlib` referenced `65` time(s)
 - `json` referenced `46` time(s)
 - `typing` referenced `40` time(s)
 - `asyncio` referenced `34` time(s)
@@ -175,6 +175,7 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_api_reference_builder` -> `tests/test_api_reference_builder.py`
 - `tests.test_architecture_reports` -> `tests/test_architecture_reports.py`
 - `tests.test_asset_index_overlay` -> `tests/test_asset_index_overlay.py`
+- `tests.test_composition_blocking_and_dedup` -> `tests/test_composition_blocking_and_dedup.py`
 - `tests.test_corrective_fixes` -> `tests/test_corrective_fixes.py`
 - `tests.test_pipeline_resume` -> `tests/test_pipeline_resume.py`
 - `tests.test_pipeline_smoke_e2e` -> `tests/test_pipeline_smoke_e2e.py`
@@ -356,6 +357,10 @@ See `21_python_dependency_graph.mmd` for the standalone graph artifact.
 - `tests.test_api_reference_builder` -> `build_api_reference`
 - `tests.test_architecture_reports` -> `build_architecture_reports`
 - `tests.test_asset_index_overlay` -> `server`
+- `tests.test_composition_blocking_and_dedup` -> `graph.api`
+- `tests.test_composition_blocking_and_dedup` -> `graph.prompt_assembler`
+- `tests.test_composition_blocking_and_dedup` -> `graph.schema`
+- `tests.test_composition_blocking_and_dedup` -> `tests.live_smoke_graph`
 - `tests.test_corrective_fixes` -> `graph.prompt_assembler`
 - `tests.test_corrective_fixes` -> `run_pipeline`
 - `tests.test_pipeline_resume` -> `run_pipeline`
