@@ -987,6 +987,7 @@ class SupabasePersistence:
         projects_root: Path,
         *,
         scaffold_only: bool = False,
+        force_refresh: bool = False,
     ) -> Path:
         """Mirror Supabase `screenwire_project_assets` rows into a local dir.
 
@@ -996,6 +997,14 @@ class SupabasePersistence:
         browser loads those via signed URLs direct from the Supabase CDN.
         This is the default for web-side callers so the Railway volume
         on `web` stays small enough to detach.
+
+        When `force_refresh=True`, re-downloads scaffold files even when
+        they already exist on disk. Used on the web read path so every
+        `/api/projects/{id}/workspace` call reflects the worker's most
+        recent manifest / graph writes instead of the frozen snapshot
+        captured at project-open time. Kept off by default so cold-start
+        hydrate and worker bootstrap still exit early on the
+        `target.exists()` fast path.
 
         Concurrency: callers that race on the same `project_id` are
         serialized through a per-project asyncio.Lock. The first call
@@ -1044,7 +1053,7 @@ class SupabasePersistence:
                 if not rel or not bucket or not object_path:
                     continue
                 target = project_dir / rel
-                if target.exists() and target.is_file():
+                if not force_refresh and target.exists() and target.is_file():
                     continue
                 target.parent.mkdir(parents=True, exist_ok=True)
                 pending.append((target, bucket, object_path))
