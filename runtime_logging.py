@@ -39,8 +39,18 @@ def _persist_event_safely(payload: dict[str, Any]) -> None:
         return
     try:
         sink(payload)
-    except Exception:  # pragma: no cover - pure observability path
-        pass
+    except Exception as exc:  # pragma: no cover - pure observability path
+        # Log at DEBUG via the stdlib logger directly. Going through log_event /
+        # log_exception here would re-enter this sink (level >= WARNING) and
+        # can recurse if the sink itself is the failure source. DEBUG bypasses
+        # that path and still surfaces the failure when SCREENWIRE_LOG_LEVEL=DEBUG.
+        logging.getLogger(__name__).debug(
+            "persist_event_sink_failed",
+            extra={
+                "event": "persist_event_sink_failed",
+                "fields": {"error_type": type(exc).__name__, "error": str(exc)[:300]},
+            },
+        )
 
 
 def _utc_now() -> str:

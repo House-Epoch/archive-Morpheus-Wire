@@ -47,6 +47,13 @@ from llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from llm.project_tools import build_project_tools, make_project_tool_executor
 from llm.xai_client import SyncXAIClient
 from runtime_logging import configure_logging, log_event, log_exception
+from graph.api import (
+    bind_correlation_id,
+    current_correlation_id,
+    install_correlation_log_filter,
+    reset_correlation_id,
+    trace_fields as _trace_fields,
+)
 from telemetry import activate_run_context, current_phase, current_run_id, emit_event
 from workspace_api import (
     append_ui_event,
@@ -108,6 +115,13 @@ APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR / ".env")
 
 LOGGER = configure_logging("screenwire-web")
+
+# Pillar 1.3 — Cross-service tracing. The filter stamps every stdout record
+# with [cid=<uuid>] whenever a request/job has bound a correlation_id via
+# bind_correlation_id() (set by ui_route_audit_middleware below). Operators
+# grep the same ID from a pipeline_events JSONB row straight into Railway
+# stdout. See AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+install_correlation_log_filter(logging.getLogger())
 
 _project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()
 SINGLE_PROJECT_DIR = Path(_project_dir_env).resolve() if _project_dir_env else None
@@ -281,10 +295,47 @@ ALLOWED_ORIGINS = _parse_allowed_origins()
 ALLOW_CREDENTIALS = "*" not in ALLOWED_ORIGINS
 
 
+# Pillar 1.3 — shadow the bare `log_event` / `log_exception` imports so
+# direct-call sites in this module (there are ~26 of them) automatically pick
+# up correlation_id / service_origin / timestamp_utc without a mass migration.
+# The `log()` / `log_exception_with_context()` helpers above keep their own
+# injection because they build request_id/project_id first.
+_raw_log_event = log_event
+_raw_log_exception = log_exception
+
+
+def _inject_trace_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    """Pillar 1.3 — stamp every structured event with the canonical trace
+    bundle (correlation_id, service_origin, timestamp_utc) so pipeline_events
+    rows are usable as index cards into Railway stdout. Caller-supplied
+    values win — the middleware-bound correlation_id only fills gaps. When
+    no request is bound (startup, background tasks), service_origin defaults
+    to "web" since this module is only imported by the web gateway.
+    """
+    bundle = _trace_fields()
+    for key, value in bundle.items():
+        if fields.get(key) in (None, "") and value:
+            fields[key] = value
+    if not fields.get("service_origin"):
+        fields["service_origin"] = "web"
+    if not fields.get("timestamp_utc"):
+        fields["timestamp_utc"] = datetime.now(timezone.utc).isoformat()
+    return fields
+
+
+def log_event(logger, level, event, /, **fields):  # type: ignore[no-redef]
+    _raw_log_event(logger, level, event, **_inject_trace_fields(dict(fields)))
+
+
+def log_exception(logger, event, exc, /, *, level=logging.ERROR, **fields):  # type: ignore[no-redef]
+    _raw_log_exception(logger, event, exc, level=level, **_inject_trace_fields(dict(fields)))
+
+
 def log(module: str, message: str, **fields: Any) -> None:
     logger = logging.getLogger(module)
     request_id = fields.pop("request_id", None) or _request_id_var.get()
     project_id = fields.pop("project_id", None) or (_project_dir_var.get().name if _project_dir_var.get() else None)
+    fields = _inject_trace_fields(fields)
     log_event(
         logger,
         logging.INFO,
@@ -307,6 +358,7 @@ def log_exception_with_context(
     logger = logging.getLogger(module)
     request_id = fields.pop("request_id", None) or _request_id_var.get()
     project_id = fields.pop("project_id", None) or (_project_dir_var.get().name if _project_dir_var.get() else None)
+    fields = _inject_trace_fields(fields)
     log_exception(
         logger,
         event,
@@ -1126,6 +1178,19 @@ async def ui_route_audit_middleware(request: Request, call_next):
     started = datetime.now(timezone.utc)
     request_id = request.headers.get("x-request-id") or uuid.uuid4().hex
     request_token = _request_id_var.set(request_id)
+    # Pillar 1.3 — bind a cross-service correlation_id on every inbound
+    # request. Honour an upstream x-correlation-id header (set by the web
+    # gateway when it proxies a request that originated elsewhere) so a
+    # single ID threads from browser -> gateway -> sidecar -> worker. If no
+    # header is present we generate a fresh UUID4. The same ID lands in
+    # pipeline_events JSONB details and in the [cid=...] prefix on every
+    # stdout line, making `grep <id> <railway_log>` a one-step operator drill.
+    inbound_cid = (
+        request.headers.get("x-correlation-id")
+        or request.headers.get("x-screenwire-correlation-id")
+        or request_id
+    )
+    correlation_tokens = bind_correlation_id(inbound_cid, "web")
     project_token: contextvars.Token[Path | None] | None = None
     project_id = _extract_project_id_from_path(path)
     project_dir: Path | None = None
@@ -1138,6 +1203,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
             project_dir = await _ensure_default_project_dir_async()
             project_token = _set_project_context(project_dir)
     except Exception:
+        reset_correlation_id(correlation_tokens)
         _request_id_var.reset(request_token)
         raise
 
@@ -1183,6 +1249,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
         )
         if project_token is not None:
             _project_dir_var.reset(project_token)
+        reset_correlation_id(correlation_tokens)
         _request_id_var.reset(request_token)
         raise
 
@@ -1204,6 +1271,10 @@ async def ui_route_audit_middleware(request: Request, call_next):
 
     duration_ms = (datetime.now(timezone.utc) - started).total_seconds() * 1000.0
     response.headers["x-request-id"] = request_id
+    # Pillar 1.3 — echo the correlation_id so downstream callers (browser,
+    # curl, gateway) can stash it alongside the request and supply it again
+    # on retries to keep the trace chain intact.
+    response.headers["x-correlation-id"] = current_correlation_id()
     log(
         "HTTP",
         "Completed request",
@@ -1216,6 +1287,7 @@ async def ui_route_audit_middleware(request: Request, call_next):
     )
     if project_token is not None:
         _project_dir_var.reset(project_token)
+    reset_correlation_id(correlation_tokens)
     _request_id_var.reset(request_token)
 
     return response
@@ -2096,9 +2168,14 @@ async def _sync_job_state_to_supabase(job: dict[str, Any]) -> None:
             active_phase=int(job.get("activePhase") or 0) or None,
             target_phase=int(job.get("targetPhase") or 0) or None,
             cancel_requested=bool(job.get("cancelRequested")),
+            # Pillar 1.3 — thread the web-side correlation_id into the job
+            # payload so the worker can adopt the same trace ID on claim.
+            # If the job dict already carries one (it will once the local
+            # UI state is the source of truth) we preserve it.
             payload={
                 "phaseNumbers": list(job.get("phaseNumbers") or []),
                 "cancelRequested": bool(job.get("cancelRequested")),
+                "correlation_id": str(job.get("correlationId") or current_correlation_id()),
             },
             worker_name=str(job.get("workerName") or ""),
         )
@@ -3448,6 +3525,12 @@ async def _spawn_pipeline_phase_job(
             )
 
             queue_message = f"Queued: {running_message or progress_message}"
+            # Pillar 1.3 — stamp the web->worker boundary with the
+            # correlation_id bound on this request. The worker reads it off
+            # the job payload in run_claimed_job() and re-binds the same ID
+            # into its own ContextVar so the [cid=...] prefix carries
+            # through subprocess stdout.
+            dispatch_correlation_id = current_correlation_id()
             await persistence.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_name,
@@ -3460,9 +3543,13 @@ async def _spawn_pipeline_phase_job(
                 payload={
                     "phaseNumbers": phases,
                     "cancelRequested": False,
+                    "correlation_id": dispatch_correlation_id,
                 },
                 worker_name="",
             )
+            # Track the correlation_id on the in-memory job row so subsequent
+            # _sync_job_state_to_supabase writes keep the same trace ID.
+            job["correlationId"] = dispatch_correlation_id
             log("Queue", "Queued pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, phases=phases)
             job["message"] = queue_message
             return job

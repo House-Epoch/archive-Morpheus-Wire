@@ -133,6 +133,164 @@ discarded on insert — don't assume a week-old error is still queryable.
 
 ---
 
+## 1.3 Cross-Service Tracing Protocol (Pillar 1.3)
+
+> **The database row is an index card, not the full novel.** Every
+> truncated 4000-char JSONB entry must be usable as a jump-off point
+> into raw Railway stdout. The mechanism: a single `correlation_id`
+> (UUID4 hex) threads from the browser request, through the gateway,
+> into the pipeline_events table, across the web→worker boundary, and
+> into every worker stdout line prefixed with `[cid=<id>]`.
+
+### Why the limits exist — and why they don't matter if you have the ID
+
+| Limit | Where | Why it exists |
+|---|---|---|
+| **2000 rows per project** | `trim_screenwire_pipeline_events` trigger (migration `20260418060000_screenwire_pipeline_events.sql:48`) | UI polling (`WorkerOverlay` queries the last N events on a 2s cadence). An unbounded table turns the polling query into a full scan and the UI into a stuttering mess. 2000 rows is ~1 week of WARNING+ traffic on an active project, which the UI can page in one SELECT. |
+| **4000-char `details` JSONB cap** | `_PIPELINE_EVENTS_MAX_DETAILS_LEN` in `supabase_persistence.py` | Prevents a single runaway stack trace (pydantic ValidationError over a 500-frame project, Replicate error payloads, full tracebacks with 80-frame stack) from bloating the row to hundreds of KB. One bad row could push the table past its partition size budget and starve the trim trigger. 4000 chars is enough for a summary + the correlation_id — the full story lives in Railway stdout, which has no such cap. |
+
+**Consequence:** the database row cannot and will not tell the whole
+story. You must be able to pivot from a truncated row into the raw
+logs without a search party. That pivot is the correlation_id.
+
+### The mandatory trace bundle
+
+Every pipeline_events row written after 2026-04-23 carries these three
+keys inside the JSONB `details` column:
+
+| Key | Source | Example |
+|---|---|---|
+| `correlation_id` | UUID4 hex, minted at request entry in `server.py::ui_route_audit_middleware` or adopted from the `x-correlation-id` / `x-screenwire-correlation-id` header | `a1b2c3d4e5f6...` |
+| `service_origin` | `"web"` when the row is emitted by `server.py` / `web_gateway.py`; `"worker"` when emitted by `workers/supabase_pipeline_worker.py` or downstream `run_pipeline.py` subprocess | `"web"` or `"worker"` |
+| `timestamp_utc` | `datetime.now(timezone.utc).isoformat()` at the moment the log event was built (NOT the DB insert time — rows may be buffered by the sink) | `"2026-04-23T18:05:22.874913+00:00"` |
+
+These are injected automatically:
+
+- **Web side** — `server.py::_inject_trace_fields` wraps `log_event` /
+  `log_exception` and `log()` / `log_exception_with_context()` to stamp
+  every call. Caller-supplied values win.
+- **Worker side** — `workers/supabase_pipeline_worker.py::_inject_worker_trace_fields`
+  shadows the imported `log_event` / `log_exception` symbols with the
+  same idempotent injection, reading the ContextVar bound inside
+  `run_claimed_job()` when the worker picks up a job.
+- **ContextVar infrastructure** — `graph/api.py` defines
+  `correlation_id_var`, `service_origin_var`, `bind_correlation_id()`,
+  `reset_correlation_id()`, `current_correlation_id()`, `trace_fields()`,
+  and `CorrelationLogFilter`. Both services import from here so the
+  vocabulary is single-sourced. No migration was required — the
+  `details` JSONB column is append-friendly.
+
+### The web→worker boundary
+
+When `server.py` queues a job it stamps the correlation_id into the
+job's `payload` JSONB:
+
+```python
+payload={
+    "phaseNumbers": phases,
+    "cancelRequested": False,
+    "correlation_id": current_correlation_id(),   # <-- the handoff
+}
+```
+
+When the worker claims the job (`run_claimed_job()` in
+`workers/supabase_pipeline_worker.py`) it reads the ID back off
+`job["payload"]["correlation_id"]` and calls `bind_correlation_id(...)`
+so every subsequent log line emitted from that async task inherits the
+same ID. The subprocess that runs the actual pipeline
+(`run_pipeline.py`) receives the ID via the `SCREENWIRE_CORRELATION_ID`
+environment variable so its stdout carries the same `[cid=...]` prefix.
+
+```
+browser ──(x-correlation-id header)──▶ gateway
+gateway ──(bind_correlation_id / ContextVar)──▶ server.py
+server.py ──(payload.correlation_id)──▶ screenwire_pipeline_jobs
+screenwire_pipeline_jobs ──(claim_pipeline_job)──▶ worker
+worker ──(bind_correlation_id / ContextVar)──▶ log_event → pipeline_events.details.correlation_id
+worker ──(SCREENWIRE_CORRELATION_ID env)──▶ run_pipeline.py subprocess ──▶ stdout [cid=...]
+```
+
+### Operator navigation guide — 4000-char row → Railway stdout in 60s
+
+You just pulled a `pipeline_events` row in the UI (or in the SQL editor)
+and the `details` JSONB shows `_truncated: true`. You need the full
+stack trace. Here is the drill:
+
+1. **Pull the `correlation_id` from the row's `details`.**
+   ```sql
+   select created_at, event, level, error_type, message,
+          details->>'correlation_id' as cid,
+          details->>'service_origin'  as origin,
+          details->>'timestamp_utc'   as when_utc
+     from screenwire_pipeline_events
+    where project_id = '<project_id>'
+      and level in ('error','critical')
+    order by created_at desc
+    limit 5;
+   ```
+   Grab the `cid` value from the row you care about.
+2. **Pick the Railway service by `origin`.** `web` → the `web` service's
+   stdout. `worker` → the `worker` service's stdout.
+3. **Grep the raw logs.** The structured stdout formatter emits JSON per
+   line, and every line emitted during a bound request carries
+   `[cid=<id>]` in the `message` field plus a top-level
+   `correlation_id`. Any of these work:
+   ```bash
+   # Dashboard: Railway → service → Deployments → View Logs → search box
+   <paste the cid>
+
+   # CLI (if you have the Railway CLI installed):
+   railway logs -s web    | grep <cid>
+   railway logs -s worker | grep <cid>
+
+   # Need more context? Pull a chunk and pipe through jq to read the
+   # message/event/exception cleanly:
+   railway logs -s worker -n 5000 | grep <cid> | \
+     jq -r '[.ts,.level,.event,.message] | @tsv'
+   ```
+4. **Cross-service correlation.** If the `origin` was `web` but the
+   failure signature points at the worker (job stalled, subprocess
+   return code non-zero), grep both services with the same ID —
+   that's the whole point of making it cross-service. No messy
+   timestamp alignment, no guessing which service touched the job
+   first.
+5. **Narrow to the exception line.** The traceback lives in the
+   `exception` field of the JSON record emitted by
+   `runtime_logging.StructuredFormatter`:
+   ```bash
+   railway logs -s worker -n 5000 | grep <cid> | \
+     jq -r 'select(.exception) | .exception'
+   ```
+
+**Target time budget:** 60 seconds from "I see a failure card in the
+UI" to "I'm reading the exact line of Python that raised it." If the
+drill takes longer, the row is missing its `correlation_id` — open an
+issue, that's a bug in the injection wrapper.
+
+### Retry hygiene — keep the trace intact
+
+When the frontend retries a failed request, it should echo the
+`x-correlation-id` header from the original response so the retry,
+the original failure, and any worker job that was already dispatched
+all share the same ID. The middleware already writes the ID to
+`response.headers["x-correlation-id"]` on every request; clients
+should cache it per user action and forward it on retry.
+
+### Verification checklist
+
+- [ ] A fresh WARNING+ `pipeline_events` row's `details` JSONB contains
+      `correlation_id`, `service_origin`, and `timestamp_utc`.
+- [ ] Same row's `correlation_id` appears at least once in Railway
+      stdout for the matching service (`grep <id>` returns ≥ 1 line).
+- [ ] A failed job queued via `server.py` produces events from both
+      `service_origin: "web"` and `service_origin: "worker"` — all
+      sharing one `correlation_id` value.
+- [ ] Worker stdout lines during an active job are prefixed with
+      `[cid=<id>] …`; lines during idle poll are NOT (ContextVar is
+      empty between jobs — that's deliberate, not a bug).
+
+---
+
 ## 2. Railway stdout — raw process logs
 
 Use when the structured sink isn't online yet (boot crash, hook failure,

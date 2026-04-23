@@ -27,6 +27,64 @@ log_jsonl() {
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$event" "$message" "$ROLE"
 }
 
+# ---------------------------------------------------------------------------
+# Pillar 2.3B: Boot-sequence watchdog ("flare gun")
+# ---------------------------------------------------------------------------
+# Fires a one-shot HTTP webhook if the worker_main_spawn marker is not emitted
+# within 30 seconds of starting this script. This catches silent initialization
+# failures BEFORE structured logging is online — the exact gap where the system
+# is normally blindest.
+#
+# Fail-open contract (strict): every failure mode — missing env var, broken
+# webhook URL, DNS failure, curl not installed, slow endpoint, write-protected
+# /tmp — MUST result in normal boot proceeding. Nothing here is allowed to
+# break the boot sequence.
+#
+# Cancellation: start_boot_watchdog spawns a background subshell that sleeps 30s,
+# then checks for $BOOT_WATCHDOG_CANCEL_FILE. If the file exists, the watchdog
+# stands down. cancel_boot_watchdog creates that file AND sends SIGTERM to the
+# subshell (belt-and-suspenders — either mechanism alone is sufficient).
+BOOT_WATCHDOG_CANCEL_FILE="/tmp/mw_boot_watchdog_$$.cancel"
+BOOT_WATCHDOG_PID=""
+
+start_boot_watchdog() {
+  # Skip silently if no webhook URL is configured. This is intentional: ops
+  # without webhook infrastructure still boot normally.
+  if [[ -z "${MORPHEUSWIRE_BOOT_WATCHDOG_WEBHOOK_URL:-}" ]]; then
+    return 0
+  fi
+  # Ensure stale cancel marker from a previous run is cleared.
+  rm -f "${BOOT_WATCHDOG_CANCEL_FILE}" 2>/dev/null || true
+  (
+    # Subshell inherits set -euo pipefail; every external call is guarded with
+    # `|| true` so no failure here ever propagates.
+    sleep 30 || true
+    if [[ -f "${BOOT_WATCHDOG_CANCEL_FILE}" ]]; then
+      exit 0
+    fi
+    # Fire-and-forget. --max-time 5 bounds total wait; || true handles curl
+    # missing, DNS failure, TLS errors, non-2xx responses, etc.
+    curl -sS -X POST \
+      --max-time 5 \
+      -H "Content-Type: application/json" \
+      -d "{\"level\":\"CRITICAL\",\"service\":\"worker\",\"event\":\"boot_failure\",\"marker\":\"worker_main_spawn\",\"timeout_sec\":30,\"host\":\"${HOSTNAME:-unknown}\"}" \
+      "${MORPHEUSWIRE_BOOT_WATCHDOG_WEBHOOK_URL}" >/dev/null 2>&1 || true
+  ) &
+  BOOT_WATCHDOG_PID=$!
+}
+
+cancel_boot_watchdog() {
+  # Idempotent. Called from the happy path (right after worker_main_spawn) and
+  # may also be called defensively from cleanup traps.
+  touch "${BOOT_WATCHDOG_CANCEL_FILE}" 2>/dev/null || true
+  if [[ -n "${BOOT_WATCHDOG_PID}" ]]; then
+    kill "${BOOT_WATCHDOG_PID}" 2>/dev/null || true
+    wait "${BOOT_WATCHDOG_PID}" 2>/dev/null || true
+    BOOT_WATCHDOG_PID=""
+  fi
+  rm -f "${BOOT_WATCHDOG_CANCEL_FILE}" 2>/dev/null || true
+}
+
 cleanup_runtime_files() {
   local deleted_logs=0
   local deleted_tmp=0
@@ -62,6 +120,10 @@ stop_maintenance_loop() {
 start_maintenance_loop
 
 if [[ "${ROLE}" == "worker" ]]; then
+  # Pillar 2.3B: arm the boot-sequence watchdog before any heavy init work.
+  # If worker_main_spawn is not emitted within 30s, an external webhook fires.
+  start_boot_watchdog
+
   # Worker mode must still expose server.py's /internal/generate-* endpoints
   # so the pipeline subprocess chain (run_pipeline.py -> skills/graph_generate_assets
   # -> POST /internal/generate-image) can reach Replicate. Without this the
@@ -78,11 +140,16 @@ if [[ "${ROLE}" == "worker" ]]; then
   spawn_server
 
   log_jsonl info worker_main_spawn "Starting supabase_pipeline_worker.py"
+  # Pillar 2.3B: worker_main_spawn marker emitted — stand down the watchdog.
+  cancel_boot_watchdog
   python3 workers/supabase_pipeline_worker.py &
   WORKER_PID=$!
 
   cleanup_worker() {
     log_jsonl info worker_shutdown "Worker container shutting down"
+    # Defensive: ensure the watchdog is not lingering if we exit before the
+    # marker was emitted (e.g. spawn_server died under set -e).
+    cancel_boot_watchdog
     stop_maintenance_loop
     kill "${SERVER_PID}" "${WORKER_PID}" 2>/dev/null || true
   }

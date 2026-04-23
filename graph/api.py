@@ -18,7 +18,11 @@ down the graph.
 
 from __future__ import annotations
 
+import contextvars
+import logging
+import uuid
 from collections import defaultdict
+from datetime import datetime, timezone
 from itertools import chain
 from typing import Any, Optional
 import re
@@ -35,6 +39,169 @@ from .schema import (
     GraphEdge, EdgeType, Provenance, canonical_edge_id,
 )
 from .store import GraphStore
+
+
+# ============================================================================
+# Cross-Service Correlation Tracing (Pillar 1.3)
+# ============================================================================
+#
+# A shared correlation_id (UUID4) threads through every request from the web
+# gateway -> pipeline_events row -> dispatched job payload -> worker logs.
+# Operators use the ID to jump from a truncated 4000-char SQL row in the UI to
+# the full stack trace in Railway stdout:
+#
+#     grep <correlation_id> <railway_stdout_log>
+#
+# This block is imported by server.py and workers/supabase_pipeline_worker.py
+# so both services speak the same tracing vocabulary. It intentionally has no
+# dependency on runtime_logging or supabase_persistence: it is pure stdlib so
+# it can be imported at any point during boot without creating cycles. See
+# AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3 for the operator drill.
+
+# ContextVar-backed trace state. Empty string means "not set" (ContextVar
+# treats LookupError as not-configured; we use "" instead so every call site
+# can treat it as falsy without a try/except).
+correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "morpheus_correlation_id", default=""
+)
+service_origin_var: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "morpheus_service_origin", default=""
+)
+
+
+def new_correlation_id() -> str:
+    """Return a fresh UUID4 hex string for a new request/job.
+
+    Hex (no dashes) so it greps cleanly and fits comfortably in log prefixes.
+    """
+    return uuid.uuid4().hex
+
+
+def current_correlation_id() -> str:
+    """Return the currently-bound correlation_id, or empty string if unset."""
+    try:
+        return correlation_id_var.get() or ""
+    except LookupError:
+        return ""
+
+
+def current_service_origin() -> str:
+    """Return the currently-bound service_origin (``"web"``/``"worker"``)."""
+    try:
+        return service_origin_var.get() or ""
+    except LookupError:
+        return ""
+
+
+def bind_correlation_id(
+    correlation_id: str | None,
+    service_origin: str,
+) -> tuple[contextvars.Token, contextvars.Token]:
+    """Bind correlation_id + service_origin for the current async task.
+
+    Returns a pair of tokens that callers MAY pass to
+    :func:`reset_correlation_id` to restore the previous values. Middleware
+    and job-claim sites use the returned tokens in a try/finally so context
+    never leaks between requests/jobs.
+
+    A falsy ``correlation_id`` is replaced with a fresh UUID4 so this helper
+    is safe as the single ON-BY-DEFAULT entry point.
+    """
+    cid = correlation_id.strip() if isinstance(correlation_id, str) else ""
+    if not cid:
+        cid = new_correlation_id()
+    origin = (service_origin or "").strip()
+    return (
+        correlation_id_var.set(cid),
+        service_origin_var.set(origin),
+    )
+
+
+def reset_correlation_id(
+    tokens: tuple[contextvars.Token, contextvars.Token] | None,
+) -> None:
+    """Reset both ContextVars from the tokens returned by ``bind_correlation_id``."""
+    if not tokens:
+        return
+    cid_token, origin_token = tokens
+    try:
+        correlation_id_var.reset(cid_token)
+    except (ValueError, LookupError):
+        pass
+    try:
+        service_origin_var.reset(origin_token)
+    except (ValueError, LookupError):
+        pass
+
+
+def trace_fields() -> dict[str, str]:
+    """Return the canonical 3-field trace bundle for pipeline_events ``details``.
+
+    Every pipeline_events row written after Pillar 1.3 must contain these
+    three keys (see OBSERVABILITY.md section 1.3). Missing values are the
+    empty string rather than absent so JSONB field checks stay simple.
+    """
+    return {
+        "correlation_id": current_correlation_id(),
+        "service_origin": current_service_origin(),
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+class CorrelationLogFilter(logging.Filter):
+    """Prefix every log record with ``[cid=<hex>]`` so ``grep <id>`` works.
+
+    Installed on the root logger at web gateway and worker startup so every
+    stdout line carries the active request/job correlation_id — the same ID
+    that lands in the pipeline_events JSONB ``details.correlation_id``
+    column. Records emitted outside a bound request (boot, idle polling)
+    are passed through unchanged rather than stamped with an empty prefix.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:  # noqa: D401
+        cid = current_correlation_id()
+        if not cid:
+            return True
+        # The JSON formatter (runtime_logging.StructuredFormatter) calls
+        # record.getMessage() which applies args to msg. Stamping record.msg
+        # before formatting keeps the prefix in both the JSON payload's
+        # ``message`` field and the text-mode line.
+        try:
+            existing = str(record.msg)
+        except Exception:
+            return True
+        if existing.startswith("[cid="):
+            return True
+        record.msg = f"[cid={cid}] {existing}"
+        # Also surface on the record itself so downstream handlers that
+        # serialize record.__dict__ (Railway stdout, file handler) see it.
+        record.correlation_id = cid
+        return True
+
+
+def install_correlation_log_filter(logger: logging.Logger | None = None) -> None:
+    """Attach :class:`CorrelationLogFilter` to ``logger`` (defaults to root).
+
+    Idempotent: repeated calls never stack duplicate filters.
+    """
+    target = logger if logger is not None else logging.getLogger()
+    for existing in target.filters:
+        if isinstance(existing, CorrelationLogFilter):
+            return
+    target.addFilter(CorrelationLogFilter())
+    # Also attach to each existing handler so records that go directly to a
+    # handler (rather than propagating through the logger tree) still get
+    # stamped. New handlers added later will pick up the logger-level filter.
+    for handler in target.handlers:
+        has_filter = any(isinstance(f, CorrelationLogFilter) for f in handler.filters)
+        if not has_filter:
+            handler.addFilter(CorrelationLogFilter())
+
+
+# --------------------------------------------------------------------------
+# End of cross-service correlation tracing block
+# --------------------------------------------------------------------------
+
 
 _SCREEN_CONTEXT_TOKENS = (
     "screen",

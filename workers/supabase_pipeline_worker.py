@@ -27,7 +27,51 @@ APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parents
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
-from runtime_logging import configure_logging, log_event, log_exception  # noqa: E402
+from runtime_logging import (  # noqa: E402
+    configure_logging,
+    log_event as _raw_log_event,
+    log_exception as _raw_log_exception,
+)
+from graph.api import (  # noqa: E402
+    bind_correlation_id,
+    current_correlation_id,
+    install_correlation_log_filter,
+    reset_correlation_id,
+    trace_fields as _trace_fields,
+)
+
+
+# Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
+# log_exception so every structured event emitted from this worker
+# automatically carries (correlation_id, service_origin="worker",
+# timestamp_utc) in its fields (and therefore in the pipeline_events JSONB
+# details). This is the single choke point — no call site has to opt in.
+# Callers that explicitly pass one of the three keys override the default.
+def _inject_worker_trace_fields(fields: dict[str, Any]) -> dict[str, Any]:
+    from datetime import datetime as _dt, timezone as _tz  # local import keeps top-of-file ordering intact
+    bundle = _trace_fields()
+    for key, value in bundle.items():
+        if fields.get(key) in (None, "") and value:
+            fields[key] = value
+    if not fields.get("service_origin"):
+        fields["service_origin"] = "worker"
+    if not fields.get("timestamp_utc"):
+        fields["timestamp_utc"] = _dt.now(_tz.utc).isoformat()
+    return fields
+
+
+def log_event(logger, level, event, /, **fields):  # type: ignore[no-redef]
+    _raw_log_event(logger, level, event, **_inject_worker_trace_fields(dict(fields)))
+
+
+def log_exception(logger, event, exc, /, *, level=logging.ERROR, **fields):  # type: ignore[no-redef]
+    _raw_log_exception(
+        logger,
+        event,
+        exc,
+        level=level,
+        **_inject_worker_trace_fields(dict(fields)),
+    )
 
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 POLL_INTERVAL_SECONDS = float(os.getenv("SCREENWIRE_WORKER_POLL_SECONDS", "2"))
@@ -77,6 +121,13 @@ JOB_TIMEOUT_SECONDS = float(
 MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 LOGGER = configure_logging("screenwire-worker")
+
+# Pillar 1.3 — Cross-service tracing. Prefix every stdout line emitted from
+# this worker with [cid=<uuid>] while a job is active, so an operator who
+# found a truncated pipeline_events row in the UI can `grep <id>` the Railway
+# worker stdout log and reconstruct the full trace. No-op while idle (empty
+# ContextVar passes through unchanged). See AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
+install_correlation_log_filter(logging.getLogger())
 
 from supabase_persistence import get_supabase_persistence, install_pipeline_event_sink
 
@@ -579,6 +630,41 @@ async def run_claimed_job(job: dict) -> None:
     if not project_id or not job_key:
         return
 
+    # Pillar 1.3 — adopt the web-issued correlation_id (injected into
+    # payload.correlation_id by server.py at dispatch time) so every log
+    # line, every pipeline_events row, and the downstream run_pipeline.py
+    # subprocess observe the same trace ID. If the payload is missing one
+    # (old queued jobs, direct claim for testing) we mint a fresh UUID4 so
+    # the trace is always non-empty. The token is released at the end of
+    # _run_claimed_job_body via try/finally so ContextVar state never leaks
+    # into the next claimed job on this worker slot.
+    payload = job.get("payload") or {}
+    inbound_cid = ""
+    if isinstance(payload, dict):
+        inbound_cid = str(payload.get("correlation_id") or "").strip()
+    correlation_tokens = bind_correlation_id(inbound_cid, "worker")
+    try:
+        log_event(
+            LOGGER,
+            logging.INFO,
+            "worker_correlation_bound",
+            project_id=project_id,
+            job_key=job_key,
+            correlation_id=current_correlation_id(),
+            inbound=bool(inbound_cid),
+        )
+        await _run_claimed_job_with_usage(job, persistence, project_id, job_key, target_phase)
+    finally:
+        reset_correlation_id(correlation_tokens)
+
+
+async def _run_claimed_job_with_usage(
+    job: dict,
+    persistence,
+    project_id: str,
+    job_key: str,
+    target_phase: int,
+) -> None:
     # Activate the usage context for this async task before any tracker
     # calls fire. _track_xai_usage in llm/xai_client.py reads project /
     # user / team from this ContextVar; without it, screenwire_token_usage
@@ -727,6 +813,14 @@ async def _run_claimed_job_body(
     env["SCREENWIRE_CURRENT_PROJECT_ID"] = project_id
     env["SCREENWIRE_CURRENT_RUN_ID"] = job_key
     env["SCREENWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    # Pillar 1.3 — propagate the correlation_id into the pipeline subprocess
+    # environment so run_pipeline.py's stdout carries the same [cid=...]
+    # prefix (via `install_correlation_log_filter` reading this env var on
+    # startup). ContextVars do not cross process boundaries; this env var
+    # is how the trace survives the fork.
+    worker_cid = current_correlation_id()
+    if worker_cid:
+        env["SCREENWIRE_CORRELATION_ID"] = worker_cid
     if owner_user_id:
         env["SCREENWIRE_CURRENT_USER_ID"] = owner_user_id
         env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_user_id)

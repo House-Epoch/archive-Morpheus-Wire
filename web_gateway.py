@@ -199,7 +199,9 @@ def parse_datetime(value: str | None) -> datetime | None:
 def session_id_from_request(request: Request | WebSocket) -> str:
     try:
         headers = request.headers
-    except Exception:
+    except AttributeError:
+        # Synthetic/mock request objects in tests may not expose .headers;
+        # real Request / WebSocket instances always do.
         return ""
     raw = str(
         headers.get(_SCREENWIRE_SESSION_ID_HEADER)
@@ -441,7 +443,9 @@ async def supabase_rest_write(
         )
     try:
         payload = response.json()
-    except Exception:
+    except ValueError:
+        # httpx raises ValueError (JSONDecodeError) on non-JSON bodies; on a
+        # 2xx with an empty body we treat it as "no rows affected".
         return []
     return payload if isinstance(payload, list) else [payload]
 
@@ -636,7 +640,10 @@ async def supabase_admin_has_user(email: str) -> bool:
                 return False
             try:
                 payload = response.json()
-            except Exception:
+            except ValueError:
+                # Malformed / non-JSON admin response — treat as "user not found"
+                # rather than crashing auth. The isinstance guard below handles
+                # shape mismatches.
                 return False
             users = payload.get("users") if isinstance(payload, dict) else None
             if not isinstance(users, list):
@@ -703,7 +710,9 @@ def read_json_if_exists(path: Path, fallback: Any) -> Any:
         return fallback
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, ValueError):
+        # OSError: race between exists() and read_text (file vanished / perm).
+        # ValueError: json.JSONDecodeError on corrupt manifest.
         return fallback
 
 
@@ -820,11 +829,17 @@ def derive_workflow_status(project_dir: Path, manifest: dict[str, Any], graph: d
     try:
         runtime = pipeline_runtime_progress(project_dir, manifest, target_phase=6)
         progress = int(runtime.get("progress") or 0)
-    except Exception:
+    except Exception as exc:
         # Defensive fallback: if anything blows up inside the runtime
         # computation (e.g. a malformed manifest on a brand-new
         # project), fall back to a conservative uniform estimate. The
         # status string below still resolves correctly.
+        gateway_log(
+            logging.WARNING,
+            "pipeline_runtime_progress_fallback",
+            project_dir=str(project_dir),
+            error=str(exc)[:300],
+        )
         completion = phase_completion_state(project_dir, manifest)
         completed = sum(1 for idx in range(7) if completion.get(idx))
         progress = round((completed / 7) * 100)
@@ -1004,7 +1019,9 @@ def _local_owner_project_dir(owner_user_id: str, project_id: str) -> Path | None
 def _local_owner_project_summaries(owner_user_id: str) -> list[dict[str, Any]]:
     try:
         owner_root = (PROJECTS_ROOT / owner_user_id).resolve()
-    except Exception:
+    except (OSError, RuntimeError):
+        # resolve() raises OSError on broken symlinks / perm issues and
+        # RuntimeError on symlink loops; treat as "no local projects".
         return []
     if not str(owner_root).startswith(str(PROJECTS_ROOT.resolve())) or not owner_root.exists():
         return []
@@ -1271,7 +1288,9 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
     if state is not None:
         try:
             state.auth_user = resolved
-        except Exception:  # pragma: no cover - defensive; WebSocket state etc.
+        except AttributeError:  # pragma: no cover - defensive; WebSocket state etc.
+            # Some state containers (WebSocket.state on older Starlette versions)
+            # are read-only; silently skip the stash — callers re-resolve.
             pass
     return resolved
 
@@ -1333,7 +1352,9 @@ class RuntimeManager:
             candidate = project_dir.resolve().parent
             if str(candidate).startswith(str(PROJECTS_ROOT.resolve())) and candidate != PROJECTS_ROOT.resolve():
                 owner_user_id = candidate.name
-        except Exception:
+        except (OSError, RuntimeError):
+            # Broken symlinks / loops / perm errors — fall back to the legacy
+            # flat layout (empty owner means media-mirror is a no-op).
             owner_user_id = ""
         env.update(
             {
@@ -1375,6 +1396,12 @@ class RuntimeManager:
                     payload = response.json()
                     manifest_project_id = str(payload.get("projectId") or "")
                     slug = str(payload.get("slug") or "")
+                    # @AI_WARN: bare-except-ok suppression (inspection report
+                    # §3 item B-1). This inner try wraps pure string
+                    # comparisons and a gateway_log call; none of those raise
+                    # under normal conditions. The except pre-dates the
+                    # response-shape validation above and is effectively dead
+                    # defensive code. Kept as-is to avoid behavior change.
                     try:
                         if (
                             manifest_project_id.endswith(f"_{project_id}")
@@ -1384,11 +1411,18 @@ class RuntimeManager:
                         ):
                             gateway_log(logging.INFO, "backend_ready", project_id=project_id, port=port)
                             return
-                    except Exception:
+                    except Exception:  # noqa: bare-except-ok
                         pass
                 last_probe_error = f"status {response.status_code}: {response.text[:200]}"
             except Exception as exc:
                 last_probe_error = f"{type(exc).__name__}: {exc}"
+                gateway_log(
+                    logging.DEBUG,
+                    "backend_wait_probe_error",
+                    project_id=project_id,
+                    port=port,
+                    error=last_probe_error[:300],
+                )
             await asyncio.sleep(0.4)
         gateway_log(
             logging.ERROR,
@@ -1730,8 +1764,12 @@ async def startup_event() -> None:
     try:
         from usage_tracking import install_usage_tracker
         install_usage_tracker()
-    except Exception:
-        pass
+    except Exception as exc:
+        gateway_log(
+            logging.WARNING,
+            "usage_tracker_install_failed",
+            error=str(exc)[:300],
+        )
 
     # OBJ-018: Drop any idempotency cache rows past their 24h TTL on
     # startup. Cheap insurance against an unbounded table if the drain
@@ -1944,6 +1982,12 @@ async def _probe_supabase_readiness() -> str:
             return f"error:{probe.status_code}"
         return "ok"
     except Exception as exc:
+        gateway_log(
+            logging.DEBUG,
+            "supabase_readiness_probe_unreachable",
+            error_type=type(exc).__name__,
+            error=str(exc)[:300],
+        )
         return f"unreachable:{type(exc).__name__}"
 
 
@@ -2497,7 +2541,15 @@ async def bridge_media_signed_url(
                     continue
                 try:
                     row = await persistence.get_asset_by_rel_path(project_id, candidate)
-                except Exception:
+                except Exception as exc:
+                    gateway_log(
+                        logging.WARNING,
+                        "media_signed_url_db_lookup_failed",
+                        project_id=project_id,
+                        kind=kind_norm,
+                        candidate=candidate,
+                        error=str(exc)[:300],
+                    )
                     row = None
                 if row:
                     break
@@ -3292,6 +3344,18 @@ async def proxy_runtime_ws(project_id: str, websocket: WebSocket, socket_project
     except WebSocketDisconnect:
         return
     except Exception as exc:
+        # @AI_WARN: reason=str(exc)[:120] forwarded to the client leaks any
+        # exception text the upstream proxy chose to raise (see inspection
+        # report §4 "info-leak over WS close frame"). Keep a structured
+        # server-side log so we can correlate without trusting the client
+        # to surface it.
+        gateway_log(
+            logging.WARNING,
+            "proxy_runtime_ws_unhandled",
+            project_id=project_id,
+            error_type=type(exc).__name__,
+            error=str(exc)[:500],
+        )
         try:
             await websocket.close(code=1011, reason=str(exc)[:120])
         except RuntimeError:
