@@ -18,7 +18,10 @@ test('preproduction build keeps the workspace in a loading state until reference
   await page.goto('/');
 
   await expect(page.getByTestId('worker-overlay')).toBeVisible();
-  await expect(page.getByTestId('workflow-continue-button')).toBeDisabled();
+  // During generating_* states the Continue button is hidden (not just
+  // disabled) so the worker strip is the unambiguous surface for the
+  // in-flight run.
+  await expect(page.getByTestId('workflow-continue-button')).toHaveCount(0);
 });
 
 test('skeleton review enables continue for the phase 1 approval handoff', async ({ page }) => {
@@ -35,7 +38,7 @@ test('skeleton review enables continue for the phase 1 approval handoff', async 
   await expect(page.getByTestId('workflow-continue-button')).toBeEnabled();
   await page.getByTestId('workflow-continue-button').click();
 
-  await expect(page.getByTestId('workflow-continue-button')).toBeDisabled();
+  await expect(page.getByTestId('workflow-continue-button')).toHaveCount(0);
   await expect(page.getByTestId('worker-overlay')).toBeVisible();
 });
 
@@ -53,7 +56,7 @@ test('reference gate advances to frame generation from the top-bar continue butt
   await expect(page.getByTestId('workflow-continue-button')).toBeEnabled();
   await page.getByTestId('workflow-continue-button').click();
 
-  await expect(page.getByTestId('workflow-continue-button')).toBeDisabled();
+  await expect(page.getByTestId('workflow-continue-button')).toHaveCount(0);
   await expect(page.getByTestId('worker-overlay')).toBeVisible();
 });
 
@@ -102,6 +105,6 @@ test('timeline gate keeps media toggles working and advances to video generation
 
   await page.getByTestId('workflow-continue-button').click();
 
-  await expect(page.getByTestId('workflow-continue-button')).toBeDisabled();
+  await expect(page.getByTestId('workflow-continue-button')).toHaveCount(0);
   await expect(page.getByTestId('worker-overlay')).toBeVisible();
 });

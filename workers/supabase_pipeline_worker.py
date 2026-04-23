@@ -67,6 +67,14 @@ MAX_COMPLETED_ITEMS = int(os.getenv("SCREENWIRE_WORKER_CHECKPOINT_HISTORY") or "
 JOB_TIMEOUT_SECONDS = float(
     os.getenv("SCREENWIRE_WORKER_JOB_TIMEOUT_SECONDS") or str(30 * 60)
 )
+# In-process job concurrency. The claim RPC uses FOR UPDATE SKIP LOCKED so
+# multiple concurrent claims can't double-claim the same row, which means
+# a single worker container can safely dispatch N jobs in parallel. Cap
+# sized for Railway's default worker plan + upstream Replicate/xAI QPS;
+# raise when moving to bigger containers, lower when chasing rate-limit
+# 429s. Each in-flight job spawns a run_pipeline.py subprocess so RAM
+# and CPU scale linearly.
+MAX_CONCURRENT_JOBS = max(1, int(os.getenv("SCREENWIRE_WORKER_MAX_CONCURRENT_JOBS") or "4"))
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 LOGGER = configure_logging("screenwire-worker")
 
@@ -117,6 +125,7 @@ def _worker_health_payload() -> dict[str, Any]:
         "workerName": WORKER_NAME,
         "projectsRoot": str(PROJECTS_DIR),
         "pollIntervalSeconds": POLL_INTERVAL_SECONDS,
+        "maxConcurrentJobs": MAX_CONCURRENT_JOBS,
         "supabaseConfigured": get_supabase_persistence() is not None,
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
@@ -1131,6 +1140,7 @@ async def main() -> None:
         worker_name=WORKER_NAME,
         projects_root=str(PROJECTS_DIR),
         poll_interval_seconds=POLL_INTERVAL_SECONDS,
+        max_concurrent_jobs=MAX_CONCURRENT_JOBS,
         health_enabled=health_server is not None,
         health_port=_worker_health_port() if health_server is not None else None,
         replicate_configured=bool(replicate_token),
@@ -1138,15 +1148,88 @@ async def main() -> None:
         sidecar_url=str(os.getenv("SW_SERVER_URL") or f"http://127.0.0.1:{os.getenv('SW_PORT', '8000')}"),
     )
 
+    # Bounded in-process concurrency. The semaphore is acquired BEFORE the
+    # claim RPC so we never pull a job off the queue we don't have capacity
+    # to start — that would block the next worker behind us and negate the
+    # point of parallelism. The DB claim uses FOR UPDATE SKIP LOCKED so
+    # concurrent calls from this loop (and from sibling worker pods) all
+    # see disjoint rows.
+    slot_sem = asyncio.Semaphore(MAX_CONCURRENT_JOBS)
+    active_tasks: set[asyncio.Task[None]] = set()
+
+    async def _supervise_job(job: dict) -> None:
+        try:
+            await run_claimed_job(job)
+        except Exception as exc:
+            project_id = str(job.get("project_id") or "")
+            job_key = str(job.get("job_key") or job.get("id") or "")
+            if project_id and job_key:
+                # Retry the error-status write when Supabase is transiently
+                # 5xx-ing. Without this, a Cloudflare 502 on the PATCH would
+                # leave the job stuck as status=running and the claim RPC
+                # would re-issue it on the next poll — the 15-reclaims-in-60s
+                # hot loop seen on 2026-04-23.
+                for mark_attempt in range(1, WORKER_ERROR_MARK_RETRIES + 1):
+                    try:
+                        await persistence.update_pipeline_job(
+                            project_id=project_id,
+                            job_key=job_key,
+                            status="error",
+                            progress=100,
+                            message=f"Worker error: {exc}",
+                            active_phase=int(job.get("target_phase") or 0),
+                            target_phase=int(job.get("target_phase") or 0),
+                            worker_name=WORKER_NAME,
+                        )
+                        break
+                    except Exception as mark_exc:
+                        if mark_attempt >= WORKER_ERROR_MARK_RETRIES:
+                            log_exception(
+                                LOGGER,
+                                "worker_job_error_mark_failed",
+                                mark_exc,
+                                project_id=project_id,
+                                job_key=job_key,
+                                attempts=mark_attempt,
+                            )
+                            break
+                        await asyncio.sleep(0.5 * (2 ** (mark_attempt - 1)))
+            LOGGER.exception(
+                "Queued worker job failed",
+                extra={
+                    "event": "worker_job_exception",
+                    "project_id": project_id or None,
+                    "fields": {
+                        "job_key": job_key,
+                        "worker_name": WORKER_NAME,
+                    },
+                },
+            )
+            # Per-slot cooldown. Holds THIS task (and thus THIS slot)
+            # open so the claim loop doesn't immediately hand the same
+            # broken project back to the freed slot. With MAX_CONCURRENT_JOBS
+            # > 1 the other slots keep claiming normally, so a single
+            # persistently-broken project no longer starves the worker
+            # the way it did in the serial-loop world.
+            if WORKER_FAILURE_BACKOFF_SECONDS > 0:
+                await asyncio.sleep(WORKER_FAILURE_BACKOFF_SECONDS)
+
     try:
         while True:
             if not replicate_token or not xai_key:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue
-            job = await persistence.claim_pipeline_job(WORKER_NAME)
+            await slot_sem.acquire()
+            try:
+                job = await persistence.claim_pipeline_job(WORKER_NAME)
+            except Exception:
+                slot_sem.release()
+                raise
             if not job:
+                slot_sem.release()
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
+            in_flight = len(active_tasks) + 1
             log_event(
                 LOGGER,
                 logging.INFO,
@@ -1155,65 +1238,26 @@ async def main() -> None:
                 job_key=str(job.get("job_key") or ""),
                 project_id=str(job.get("project_id") or ""),
                 target_phase=int(job.get("target_phase") or 0),
+                in_flight=in_flight,
+                max_concurrent_jobs=MAX_CONCURRENT_JOBS,
             )
-            try:
-                await run_claimed_job(job)
-            except Exception as exc:
-                project_id = str(job.get("project_id") or "")
-                job_key = str(job.get("job_key") or job.get("id") or "")
-                if project_id and job_key:
-                    # Retry the error-status write when Supabase is
-                    # transiently 5xx-ing. Before this, a Cloudflare 502
-                    # on the PATCH would silently fail, the job would
-                    # stay `status=running`, and the claim RPC would
-                    # re-issue it on the next poll — giving us the 15
-                    # re-claims in 60s observed on 2026‑04‑23.
-                    for mark_attempt in range(1, WORKER_ERROR_MARK_RETRIES + 1):
-                        try:
-                            await persistence.update_pipeline_job(
-                                project_id=project_id,
-                                job_key=job_key,
-                                status="error",
-                                progress=100,
-                                message=f"Worker error: {exc}",
-                                active_phase=int(job.get("target_phase") or 0),
-                                target_phase=int(job.get("target_phase") or 0),
-                                worker_name=WORKER_NAME,
-                            )
-                            break
-                        except Exception as mark_exc:
-                            if mark_attempt >= WORKER_ERROR_MARK_RETRIES:
-                                log_exception(
-                                    LOGGER,
-                                    "worker_job_error_mark_failed",
-                                    mark_exc,
-                                    project_id=project_id,
-                                    job_key=job_key,
-                                    attempts=mark_attempt,
-                                )
-                                break
-                            await asyncio.sleep(0.5 * (2 ** (mark_attempt - 1)))
-                LOGGER.exception(
-                    "Queued worker job failed",
-                    extra={
-                        "event": "worker_job_exception",
-                        "project_id": project_id or None,
-                        "fields": {
-                            "job_key": job_key,
-                            "worker_name": WORKER_NAME,
-                        },
-                    },
-                )
-                # Cooldown before polling for the next job. Prevents a
-                # persistently-broken project (tree-sync race, missing
-                # RPC grant, corrupted payload) from hot-looping the
-                # worker and starving other projects.
-                if WORKER_FAILURE_BACKOFF_SECONDS > 0:
-                    await asyncio.sleep(WORKER_FAILURE_BACKOFF_SECONDS)
+            task = asyncio.create_task(_supervise_job(job))
+            active_tasks.add(task)
+
+            def _on_done(t: asyncio.Task[None]) -> None:
+                active_tasks.discard(t)
+                slot_sem.release()
+
+            task.add_done_callback(_on_done)
     finally:
         if health_server is not None:
             health_server.close()
             await health_server.wait_closed()
+        # Drain in-flight jobs on shutdown so Railway restarts don't leave
+        # orphaned "running" rows that only age out via the 5-min reclaim
+        # window baked into claim_screenwire_pipeline_job.
+        if active_tasks:
+            await asyncio.gather(*active_tasks, return_exceptions=True)
 
 
 if __name__ == "__main__":

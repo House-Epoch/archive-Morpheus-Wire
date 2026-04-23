@@ -79,6 +79,20 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
   const continueDisabled = showExportAction
     ? !exportUrl
     : !showProjectChrome || !currentProject || !continueGate || isContinuing;
+  // Hide the Continue button entirely while the pipeline is generating
+  // (assets / frames / video). It's non-actionable during that window —
+  // the worker strip already communicates "work in flight", and showing
+  // a disabled-but-visible Continue confused users who thought it was
+  // the thing to click to proceed. We keep it visible (disabled) only
+  // for onboarding / draft transitional states where a short no-gate
+  // pause is normal.
+  const showContinueAction =
+    showExportAction ||
+    (showProjectChrome && continueGate !== null) ||
+    (showProjectChrome &&
+      !['generating_assets', 'generating_frames', 'generating_video'].includes(
+        currentProject?.status ?? '',
+      ));
   const continueErrorLabel =
     continueError && continueError.length > 96 ? `${continueError.slice(0, 93)}...` : continueError;
 
@@ -200,42 +214,43 @@ export function Navigation({ viewer, onOpenTeamConsole }: NavigationProps) {
           ) : (
             <>
               <WorkerNavStrip />
-            
-            <button
-              className={`btn-accent nav-continue-btn ${showExportAction ? 'nav-export-btn' : ''}`.trim()}
-              type="button"
-              data-testid="workflow-continue-button"
-              disabled={continueDisabled}
-              aria-busy={isContinuing}
-              aria-label={showExportAction ? 'Export video' : 'Continue pipeline'}
-              title={
-                showExportAction
-                  ? exportUrl
-                    ? 'Export the current video output'
-                    : 'Export becomes available once a render output exists'
-                  : continueGate
-                  ? `Continue from ${
-                      continueGate === 'skeleton'
-                        ? 'skeleton review'
-                        : continueGate === 'references'
-                          ? 'reference review'
-                          : 'timeline review'
-                    }`
-                  : 'Continue becomes available when the next review gate is ready'
-              }
-              onClick={showExportAction ? handleExport : () => void handleContinue()}
-            >
-              {showExportAction ? (
-                'Export'
-              ) : isContinuing ? (
-                <>
-                  <Loader2 size={14} className="btn-spinner" />
-                  <span>Continuing…</span>
-                </>
-              ) : (
-                'Continue'
-              )}
-            </button>
+              {showContinueAction ? (
+                <button
+                  className={`btn-accent nav-continue-btn ${showExportAction ? 'nav-export-btn' : ''}`.trim()}
+                  type="button"
+                  data-testid="workflow-continue-button"
+                  disabled={continueDisabled}
+                  aria-busy={isContinuing}
+                  aria-label={showExportAction ? 'Export video' : 'Continue pipeline'}
+                  title={
+                    showExportAction
+                      ? exportUrl
+                        ? 'Export the current video output'
+                        : 'Export becomes available once a render output exists'
+                      : continueGate
+                        ? `Continue from ${
+                            continueGate === 'skeleton'
+                              ? 'skeleton review'
+                              : continueGate === 'references'
+                                ? 'reference review'
+                                : 'timeline review'
+                          }`
+                        : 'Continue becomes available when the next review gate is ready'
+                  }
+                  onClick={showExportAction ? handleExport : () => void handleContinue()}
+                >
+                  {showExportAction ? (
+                    'Export'
+                  ) : isContinuing ? (
+                    <>
+                      <Loader2 size={14} className="btn-spinner" />
+                      <span>Continuing…</span>
+                    </>
+                  ) : (
+                    'Continue'
+                  )}
+                </button>
+              ) : null}
             </>
           )}
         </div>
