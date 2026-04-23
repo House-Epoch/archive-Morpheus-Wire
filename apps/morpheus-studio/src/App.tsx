@@ -244,7 +244,7 @@ function StudioRuntime({
         if (
           !autoSelectedBackendRef.current
           && !userDismissedAutoSelect
-          && !currentProject
+          && !currentProjectId
           && currentView === 'home'
         ) {
           const activeProjectId = backendState?.currentProjectId || null;

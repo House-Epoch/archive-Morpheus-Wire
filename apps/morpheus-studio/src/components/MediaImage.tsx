@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ImgHTMLAttributes } from 'react';
+import { useMemo, useState, type ImgHTMLAttributes } from 'react';
 import { useInViewport } from '../hooks/useInViewport';
 
 /**
@@ -76,14 +76,14 @@ export function MediaImage({
   const [state, setState] = useState<'loading' | 'loaded' | 'error'>(() =>
     src ? 'loading' : 'error',
   );
-  const lastSrcRef = useRef<string | null | undefined>(src);
+  const [prevSrc, setPrevSrc] = useState(src);
   const [wrapperRef, hasEnteredViewport] = useInViewport<HTMLDivElement>({ eager });
 
-  useEffect(() => {
-    if (lastSrcRef.current === src) return;
-    lastSrcRef.current = src;
+  // Render-time state adjustment: reset loading state when src changes.
+  if (prevSrc !== src) {
+    setPrevSrc(src);
     setState(src ? 'loading' : 'error');
-  }, [src]);
+  }
 
   const overlayVisible = forceOverlay || !src || !hasEnteredViewport || state === 'loading';
 
