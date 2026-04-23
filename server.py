@@ -1329,6 +1329,12 @@ def _creative_concept_payload(project_id: str) -> dict[str, Any]:
 
 
 async def _workspace_snapshot_async(project_id: str) -> dict[str, Any]:
+    # Pull the latest coordination files from Supabase Storage before
+    # computing the snapshot so the WS loop + every workspace GET see
+    # the worker's most recent manifest / graph writes. Per-project TTL
+    # makes this safe to call on the 1 s / 5 s WS cadence — see
+    # _refresh_project_scaffold docstring for the rationale.
+    await _refresh_project_scaffold(project_id)
     snapshot = _workspace_snapshot(project_id)
     workers = await _project_workers_payload_async(project_id)
     snapshot["workers"] = workers
@@ -2628,6 +2634,63 @@ async def _spawn_video_preflight_repair_job() -> dict[str, Any]:
 
     job["task"] = asyncio.create_task(_watch())
     return job
+
+
+_SCAFFOLD_REFRESH_TTL_SECONDS = max(
+    0.5,
+    float(os.environ.get("SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS", "3") or 3),
+)
+_scaffold_refresh_state: dict[str, float] = {}
+_scaffold_refresh_lock = asyncio.Lock()
+
+
+async def _refresh_project_scaffold(project_id: str) -> None:
+    """Re-sync small coordination files from Supabase Storage so the
+    workspace snapshot reflects the worker's most recent manifest /
+    graph writes.
+
+    The web and worker services on Railway have no shared filesystem.
+    Without this refresh, `_ensure_project_dir_async` populates the web
+    pod's `project_dir` once at project-open via scaffold-only hydrate
+    and never re-syncs. Every `/api/projects/{id}/workspace` call then
+    returns the frozen snapshot, so frames the worker writes to
+    Supabase Storage never appear in the UI until the pod restarts.
+
+    Per-project 3 s TTL (tunable via SCREENWIRE_SCAFFOLD_REFRESH_TTL_SECONDS)
+    so a browser polling the workspace endpoint at 2 Hz does not slam
+    Supabase. Only scaffold-kind assets (project_manifest.json,
+    onboarding_config.json, graph_artifact, log_artifact, project_file)
+    are re-downloaded — bulk media stays on the CDN and is served via
+    signed URLs direct to the browser.
+
+    Failures are logged but swallowed: a stale snapshot is a better
+    fallback than a 500 on the workspace read.
+    """
+    if SINGLE_PROJECT_DIR is not None:
+        return
+    persistence = get_supabase_persistence(http_client)
+    if persistence is None:
+        return
+    now = time.monotonic()
+    async with _scaffold_refresh_lock:
+        last = _scaffold_refresh_state.get(project_id, 0.0)
+        if now - last < _SCAFFOLD_REFRESH_TTL_SECONDS:
+            return
+        _scaffold_refresh_state[project_id] = now
+    try:
+        await persistence.hydrate_project_tree(
+            project_id,
+            PROJECTS_ROOT,
+            scaffold_only=True,
+            force_refresh=True,
+        )
+    except Exception as exc:
+        logging.getLogger("ScaffoldRefresh").warning(
+            "Scaffold refresh failed for %s: %s",
+            project_id,
+            exc,
+            extra={"event": "scaffold_refresh_failed", "project_id": project_id},
+        )
 
 
 async def _ensure_pipeline_catchup(project_id: str) -> None:
