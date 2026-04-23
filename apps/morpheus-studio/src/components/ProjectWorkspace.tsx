@@ -10,12 +10,22 @@ import { MobileAgentChat } from './MobileAgentChat';
 import { MobileTimelineTray } from './MobileTimelineTray';
 import { MobileDetailView } from './MobileDetailView';
 import API from '../services/api';
+import { desktopService } from '../services/desktop';
 import type { WorkspaceSnapshot, WorkerStatus } from '../types';
 
 type WorkspaceLoadState = 'initial' | 'loading' | 'ready' | 'error';
 
 export function ProjectWorkspace() {
-  const { currentProject, mobileView, isTimelineTrayOpen, workers, hydrateWorkspace, setWorkers } = useMorpheusStore();
+  const {
+    currentProject,
+    mobileView,
+    isTimelineTrayOpen,
+    workers,
+    hydrateWorkspace,
+    setWorkers,
+    updateProjectStatus,
+    updateProjectProgress,
+  } = useMorpheusStore();
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
   const projectStatus = currentProject?.status ?? null;
@@ -142,11 +152,41 @@ export function ProjectWorkspace() {
       return;
     }
     console.error('Failed to hydrate workspace:', lastError);
+
+    // Fallback: the runtime sidecar couldn't hydrate the full workspace
+    // (commonly a cold-spawn or mid-phase Supabase hydrate stall), but
+    // the bridge projects list is served straight from Supabase and still
+    // reflects the live backend status/progress. Reconcile just those two
+    // fields so the Continue gate and progress bar don't stay frozen on
+    // the last successful snapshot.
+    try {
+      const bridgeList = await desktopService.listProjects({ limit: 100 });
+      // Non-initial (polling) refreshes don't register their controller in
+      // loadAbortRef, so a project switch won't abort this in-flight call.
+      // Re-check that the store's currentProject is still the same project
+      // we started fetching for — otherwise the stale status/progress from
+      // the bridge list would get written onto the newly-selected project.
+      const storeProjectId = useMorpheusStore.getState().currentProject?.id ?? null;
+      if (!controller.signal.aborted && storeProjectId === projectId) {
+        const liveProject = bridgeList.items.find((item) => item.id === projectId);
+        if (liveProject) {
+          if (liveProject.status) {
+            updateProjectStatus(liveProject.status);
+          }
+          if (typeof liveProject.progress === 'number') {
+            updateProjectProgress(liveProject.progress);
+          }
+        }
+      }
+    } catch (fallbackError) {
+      console.warn('Bridge projects fallback failed:', fallbackError);
+    }
+
     if (isInitialLoadForProject) {
       setLoadState('error');
       setLoadError(lastError instanceof Error ? lastError.message : 'Unknown error');
     }
-  }, [projectId, hydrateWorkspace]);
+  }, [projectId, hydrateWorkspace, updateProjectStatus, updateProjectProgress]);
 
   useEffect(() => {
     if (!projectId) return;
