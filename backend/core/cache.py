@@ -7,6 +7,8 @@ Provides in-memory caching with TTL support for:
 - Entity profiles
 - LLM response caching
 """
+import asyncio
+import functools
 import time
 import hashlib
 import json
@@ -203,25 +205,43 @@ def cached_story_context(story_id: str, ttl: float = 300.0):
     """
     Decorator to cache story context lookups.
 
+    Works transparently for both synchronous and async functions — async
+    functions need to be awaited before their result can be cached, otherwise
+    we would store an unawaited coroutine and return an already-exhausted one
+    on subsequent hits.
+
     Usage:
         @cached_story_context("story-123")
         def get_story_context():
             return expensive_lookup()
     """
     def decorator(func):
-        def wrapper(*args, **kwargs):
+        cache_name = f"story:{story_id}:{func.__name__}"
+
+        if asyncio.iscoroutinefunction(func):
+            @functools.wraps(func)
+            async def async_wrapper(*args, **kwargs):
+                cache = get_story_cache()
+                cached = cache.get(cache_name)
+                if cached is not None:
+                    logger.debug(f"Cache hit for {cache_name}")
+                    return cached
+                result = await func(*args, **kwargs)
+                cache.set(cache_name, result, ttl)
+                return result
+            return async_wrapper
+
+        @functools.wraps(func)
+        def sync_wrapper(*args, **kwargs):
             cache = get_story_cache()
-            key = f"story:{story_id}:{func.__name__}"
-
-            cached = cache.get(key)
+            cached = cache.get(cache_name)
             if cached is not None:
-                logger.debug(f"Cache hit for {key}")
+                logger.debug(f"Cache hit for {cache_name}")
                 return cached
-
             result = func(*args, **kwargs)
-            cache.set(key, result, ttl)
+            cache.set(cache_name, result, ttl)
             return result
-        return wrapper
+        return sync_wrapper
     return decorator
 
 
@@ -229,21 +249,37 @@ def cached_llm_response(func):
     """
     Decorator to cache LLM responses.
 
-    Caches based on the full prompt hash.
+    Caches based on the full prompt hash. Dispatches to an async wrapper for
+    coroutine functions so we cache the awaited result, not the coroutine
+    object itself (which would raise ``RuntimeError: cannot reuse already
+    awaited coroutine`` on the next cache hit).
     """
-    def wrapper(*args, **kwargs):
+    if asyncio.iscoroutinefunction(func):
+        @functools.wraps(func)
+        async def async_wrapper(*args, **kwargs):
+            cache = get_llm_cache()
+            key = f"llm:{cache_key(*args, **kwargs)}"
+            cached = cache.get(key)
+            if cached is not None:
+                logger.debug(f"LLM cache hit for {func.__name__}")
+                return cached
+            result = await func(*args, **kwargs)
+            cache.set(key, result)
+            return result
+        return async_wrapper
+
+    @functools.wraps(func)
+    def sync_wrapper(*args, **kwargs):
         cache = get_llm_cache()
         key = f"llm:{cache_key(*args, **kwargs)}"
-
         cached = cache.get(key)
         if cached is not None:
             logger.debug(f"LLM cache hit for {func.__name__}")
             return cached
-
         result = func(*args, **kwargs)
         cache.set(key, result)
         return result
-    return wrapper
+    return sync_wrapper
 
 
 def invalidate_story_cache(story_id: str) -> int:

@@ -286,17 +286,23 @@ async def batch_generate_events(
     for scene in scenes:
         try:
             # Check for existing events
-            if not request.regenerate_existing:
-                existing = supabase.table("morpheus_verbose_events").select("id").eq("scene_id", scene["id"]).execute()
-                if existing.data:
-                    results.append({
-                        "scene_id": scene["id"],
-                        "success": True,
-                        "skipped": True,
-                        "existing_events": len(existing.data)
-                    })
-                    successful += 1
-                    continue
+            existing = supabase.table("morpheus_verbose_events").select("id").eq("scene_id", scene["id"]).execute()
+            existing_count = len(existing.data or [])
+
+            if existing_count and not request.regenerate_existing:
+                results.append({
+                    "scene_id": scene["id"],
+                    "success": True,
+                    "skipped": True,
+                    "existing_events": existing_count
+                })
+                successful += 1
+                continue
+
+            # When regenerating, clear the previous events for this scene so
+            # repeated calls do not accumulate duplicates.
+            if existing_count and request.regenerate_existing:
+                supabase.table("morpheus_verbose_events").delete().eq("scene_id", scene["id"]).execute()
 
             # Generate events
             scene_data = {
