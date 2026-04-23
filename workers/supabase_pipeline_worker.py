@@ -55,6 +55,7 @@ JOB_TIMEOUT_SECONDS = float(
 WORKER_NAME = os.getenv("SCREENWIRE_WORKER_NAME") or f"{socket.gethostname()}:{os.getpid()}"
 LOGGER = configure_logging("screenwire-worker")
 
+import media_mirror
 from supabase_persistence import get_supabase_persistence, install_pipeline_event_sink
 from usage_tracking import (
     activate_usage_context,
@@ -62,6 +63,61 @@ from usage_tracking import (
     install_usage_tracker,
 )
 from workspace_api import pipeline_runtime_progress
+
+
+async def _mirror_media_to_user_bucket(
+    project_dir: Path,
+    owner_user_id: str | None,
+    project_id: str,
+    *,
+    phase: str,
+    job_key: str,
+) -> None:
+    """Push every mirrorable media artifact under `project_dir` into the
+    `user-media` bucket so the browser's signed-url endpoint can resolve
+    them without relying on the web gateway's local disk.
+
+    `supabase_persistence.sync_project_tree` persists assets into the
+    legacy `project-assets` bucket + `screenwire_project_assets` table,
+    but the studio UI reads via `bridge_media_signed_url` which signs
+    against `user-media` under an owner-prefixed key. Without this
+    companion sweep, Replicate-generated cast/location/prop/frame files
+    never reach the bucket the UI queries and every signed-url returns
+    404 "Media asset not found".
+    """
+    if not media_mirror.is_available():
+        return
+    if not owner_user_id:
+        return
+    try:
+        summary = await media_mirror.mirror_project_media(
+            owner_user_id,
+            project_id,
+            project_dir,
+        )
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "worker_user_media_mirror_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
+            phase=phase,
+        )
+        return
+    failed = summary.get("failed") or []
+    log_event(
+        LOGGER,
+        logging.INFO if not failed else logging.WARNING,
+        "worker_user_media_mirror",
+        project_id=project_id,
+        job_key=job_key,
+        phase=phase,
+        uploaded=int(summary.get("uploaded") or 0),
+        skipped=int(summary.get("skipped") or 0),
+        failed=len(failed),
+        bytes=int(summary.get("bytes") or 0),
+    )
 
 
 def _worker_health_enabled() -> bool:
@@ -526,9 +582,11 @@ async def run_claimed_job(job: dict) -> None:
     env.setdefault("SW_PORT", sidecar_port)
     env.setdefault("SW_SERVER_URL", f"http://127.0.0.1:{sidecar_port}")
     # Let the pipeline know the owner so media_mirror keys match the bucket RLS.
+    owner_user_id: str | None = None
     try:
         owner_candidate = project_dir.resolve().parent
         if owner_candidate != PROJECTS_DIR.resolve():
+            owner_user_id = owner_candidate.name
             env.setdefault("SCREENWIRE_OWNER_USER_ID", owner_candidate.name)
     except Exception:
         pass
@@ -628,6 +686,13 @@ async def run_claimed_job(job: dict) -> None:
                         job_key=job_key,
                         phase="timeout",
                     )
+                await _mirror_media_to_user_bucket(
+                    project_dir,
+                    owner_user_id,
+                    project_id,
+                    phase="timeout",
+                    job_key=job_key,
+                )
                 timeout_payload = progress_state.snapshot_payload(
                     target_phase=target_phase, cancel_requested=True
                 )
@@ -689,6 +754,13 @@ async def run_claimed_job(job: dict) -> None:
                         job_key=job_key,
                         phase="cancel",
                     )
+                await _mirror_media_to_user_bucket(
+                    project_dir,
+                    owner_user_id,
+                    project_id,
+                    phase="cancel",
+                    job_key=job_key,
+                )
                 cancel_payload = progress_state.snapshot_payload(
                     target_phase=target_phase, cancel_requested=True
                 )
@@ -766,12 +838,29 @@ async def run_claimed_job(job: dict) -> None:
                         active_phase=active_phase,
                     )
                     # Don't update last_sync_at on failure so we retry next tick.
+                await _mirror_media_to_user_bucket(
+                    project_dir,
+                    owner_user_id,
+                    project_id,
+                    phase=f"mid:{active_phase}",
+                    job_key=job_key,
+                )
             await asyncio.sleep(2)
 
         await wait_task
         await asyncio.gather(stdout_task, stderr_task)
 
         if proc.returncode == 0:
+            # Mirror to the user-media bucket BEFORE sync_project_tree runs
+            # with unlink_uploaded=True — otherwise media files would be
+            # deleted locally before mirror_project_media can read them.
+            await _mirror_media_to_user_bucket(
+                project_dir,
+                owner_user_id,
+                project_id,
+                phase="complete",
+                job_key=job_key,
+            )
             # unlink_uploaded=True keeps the worker's ephemeral disk bounded
             # — media files (4K frames, MP4 clips) get pushed to Supabase
             # Storage and then deleted locally, leaving only small JSONs
@@ -818,6 +907,13 @@ async def run_claimed_job(job: dict) -> None:
             # Don't unlink on failure — operator may need the partial output
             # for diagnosis.
             await persistence.sync_project_tree(project_dir, unlink_uploaded=False)
+            await _mirror_media_to_user_bucket(
+                project_dir,
+                owner_user_id,
+                project_id,
+                phase="error",
+                job_key=job_key,
+            )
             failure_payload = progress_state.snapshot_payload(target_phase=target_phase)
             await persistence.update_pipeline_job(
                 project_id=project_id,

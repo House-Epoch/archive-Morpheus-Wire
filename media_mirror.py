@@ -229,6 +229,92 @@ async def upload_media_file(
     }
 
 
+async def mirror_project_media(
+    owner_user_id: str,
+    project_id: str,
+    project_dir: Path,
+) -> dict[str, Any]:
+    """Walk project_dir and push every mirrorable media artifact to
+    user-media/{owner_user_id}/{project_id}/{kind}/{filename}.
+
+    Uploads in parallel (bounded by a semaphore) and returns a summary so
+    callers can log/metric the outcome without raising on single-file
+    failures. Safe to call repeatedly — `upload_media_file` does an upsert.
+
+    This is the companion to `upload_media_file`: whereas that function
+    mirrors one file at a time (the gateway's on-demand backfill path),
+    this one sweeps the entire project tree for the worker's post-phase
+    sync so the browser's signed-url requests resolve without needing
+    the worker's local disk to still hold the files.
+    """
+    if not is_available():
+        raise MediaMirrorUnavailable("Supabase Storage is not configured.")
+    if not owner_user_id or not project_id:
+        raise ValueError("owner_user_id and project_id are required")
+    if not project_dir.exists() or not project_dir.is_dir():
+        return {
+            "uploaded": 0,
+            "skipped": 0,
+            "failed": [],
+            "bytes": 0,
+            "bucket": USER_MEDIA_BUCKET,
+        }
+
+    import asyncio as _asyncio
+
+    uploaded = 0
+    skipped = 0
+    failed: list[str] = []
+    total_bytes = 0
+    semaphore = _asyncio.Semaphore(8)
+
+    async def _upload_one(abs_path: Path, kind: str) -> None:
+        nonlocal uploaded, skipped, total_bytes
+        async with semaphore:
+            try:
+                result = await upload_media_file(
+                    owner_user_id,
+                    project_id,
+                    kind,
+                    abs_path,
+                    filename=abs_path.name,
+                )
+                uploaded += 1
+                total_bytes += int(result.get("size") or 0)
+            except FileNotFoundError:
+                skipped += 1
+            except Exception as exc:  # pragma: no cover - network best-effort
+                try:
+                    rel = abs_path.relative_to(project_dir).as_posix()
+                except ValueError:
+                    rel = abs_path.name
+                failed.append(f"{rel}: {type(exc).__name__}: {exc}")
+
+    tasks: list[Any] = []
+    for path in sorted(project_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        try:
+            rel = path.relative_to(project_dir).as_posix()
+        except ValueError:
+            continue
+        kind = storage_kind_for_relative_path(rel)
+        if kind is None:
+            continue
+        tasks.append(_upload_one(path, kind))
+
+    if tasks:
+        await _asyncio.gather(*tasks)
+
+    return {
+        "uploaded": uploaded,
+        "skipped": skipped,
+        "failed": failed,
+        "bytes": total_bytes,
+        "bucket": USER_MEDIA_BUCKET,
+    }
+
+
 # Supabase Storage's image transformation gateway lives under
 # /storage/v1/render/image/sign/{bucket}/{path} and accepts width/height/
 # resize/quality/format query strings. We use it for thumbnails so the browser
