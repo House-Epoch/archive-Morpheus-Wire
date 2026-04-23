@@ -166,8 +166,8 @@ export function WorkerNavStrip() {
   // Stale-review-gate override — if the last worker status update is
   // >60 s old AND the project is parked at a *_review gate, the frozen
   // progress message is misleading (looks like a hang). Replace it with
-  // a clear call-to-action. Uses the same Date.now() + statusAsOf
-  // primitive already in staleBanner() — no new effects or subscriptions.
+  // a clear call-to-action. `now` comes from useNow() which ticks every
+  // 15 s so the staleness check stays live without manual polling.
   const _lastStatusTs = primaryWorker?.statusAsOf
     ? Date.parse(primaryWorker.statusAsOf)
     : null;
