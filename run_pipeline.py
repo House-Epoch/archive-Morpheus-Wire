@@ -1272,9 +1272,38 @@ def _run_phase_2_postprocessing(project_dir: Path) -> None:
          "--project-dir", str(project_dir), "--fix"],
         cwd=project_dir, label="graph_validate_video_direction")
     if validate_result.returncode != 0:
+        # Surface the validator's ERRORS block directly in the worker
+        # exception so it lands in screenwire_pipeline_events /
+        # worker_pipeline_stderr instead of only Railway logs. Without
+        # this, "Phase 2 video-direction validation failed" was the only
+        # signal reaching Supabase, making diagnosis from the UI/events
+        # stream impossible.
+        stdout_text = (validate_result.stdout or "").strip()
+        stderr_text = (validate_result.stderr or "").strip()
+        error_detail_lines: list[str] = []
+        if stdout_text:
+            in_errors_block = False
+            for raw_line in stdout_text.splitlines():
+                line = raw_line.rstrip()
+                if line.startswith("ERRORS:"):
+                    in_errors_block = True
+                    continue
+                if in_errors_block:
+                    if not line or (not line.startswith("  -") and not line.startswith("\t")):
+                        break
+                    error_detail_lines.append(line.strip().lstrip("-").strip())
+                    if len(error_detail_lines) >= 20:
+                        error_detail_lines.append("... (truncated)")
+                        break
+        detail_suffix = ""
+        if error_detail_lines:
+            detail_suffix = " Validator reported: " + " | ".join(error_detail_lines)
+        elif stderr_text:
+            detail_suffix = " Validator stderr tail: " + stderr_text[-500:]
         raise RuntimeError(
             "Phase 2 video-direction validation failed. Fix missing composition/directing payloads "
             "or split overlong dialogue before proceeding to Phase 3."
+            + detail_suffix
         )
 
     log_ok("Deterministic post-processing complete")

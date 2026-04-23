@@ -48,6 +48,33 @@ REQUIRED_DIRECTING_FIELDS = ("dramatic_purpose", "beat_turn", "camera_motivation
 REQUIRED_COMPOSITION_FIELDS = ("shot", "angle", "movement")
 HIGH_TENSION_MAX_POSE_RATIO = 0.40
 
+# Family → default dramatic purpose phrase. Used as a fallback when the
+# enricher failed to populate directing.dramatic_purpose so --fix can heal
+# the graph without another LLM round-trip. Phrasing is deliberately
+# 4+ chars so it passes the REQUIRED_DIRECTING_FIELDS length gate and
+# lines up with how the validator names these families elsewhere.
+_FAMILY_DEFAULT_DRAMATIC_PURPOSE = {
+    "D": "dialogue exchange",
+    "E": "establish setting",
+    "R": "narrative reveal",
+    "A": "action beat",
+    "C": "character portrait",
+    "T": "transition beat",
+    "S": "stylistic accent",
+    "M": "music cue",
+}
+
+# Fallback defaults for REQUIRED_COMPOSITION_FIELDS. These are deliberately
+# conservative ("medium / eye_level / static") so an auto-healed frame
+# still produces a shot a cinematographer would ship — not exciting, but
+# valid. The enricher should already be filling these; this is the
+# belt-and-braces path for when it partially fails.
+_COMPOSITION_DEFAULTS = {
+    "shot": "medium",
+    "angle": "eye_level",
+    "movement": "static",
+}
+
 
 def _is_high_tension_scene(scene) -> bool:
     title = (getattr(scene, "title", None) or "").lower()
@@ -219,6 +246,59 @@ def _infer_movement_path(graph, frame, primary_state) -> str | None:
     if movement in {"subtle_drift", "slow_push"}:
         return f"camera eases toward {actor} from the room into {screen_position}"
     return None
+
+
+def _infer_dramatic_purpose(frame) -> str:
+    """Pick a safe default for directing.dramatic_purpose.
+
+    Prefers the frame's cinematic_tag family, falls back to the narrative
+    beat, then to a generic "scene beat" phrase so the validator's length
+    gate still passes.
+    """
+    ct = getattr(frame, "cinematic_tag", None)
+    family = (getattr(ct, "family", None) or "").strip().upper()
+    default = _FAMILY_DEFAULT_DRAMATIC_PURPOSE.get(family)
+    if default:
+        return default
+    beat = (getattr(frame, "narrative_beat", None) or "").strip()
+    if beat and len(beat) >= 4:
+        return beat
+    return "scene beat"
+
+
+def _infer_beat_turn(frame) -> str:
+    """Pick a safe default for directing.beat_turn.
+
+    Uses action_summary if present (it describes what happens in the frame
+    in a single sentence), else source_text, else a family-derived phrase.
+    """
+    for candidate in (
+        getattr(frame, "action_summary", None),
+        getattr(frame, "source_text", None),
+    ):
+        text = (candidate or "").strip()
+        if text and len(text) >= 4:
+            # Keep it short so downstream prompt assembly doesn't blow
+            # token budgets with a whole paragraph.
+            return text[:160]
+    ct = getattr(frame, "cinematic_tag", None)
+    family = (getattr(ct, "family", None) or "").strip().upper()
+    return _FAMILY_DEFAULT_DRAMATIC_PURPOSE.get(family, "scene beat continues")
+
+
+def _infer_camera_motivation(frame) -> str:
+    """Pick a safe default for directing.camera_motivation.
+
+    Describes the framing intent using the already-populated composition
+    triple (shot, angle, movement) so the result explains *why* this frame
+    is shot the way it is. Falls through to a generic phrase if all three
+    are still missing.
+    """
+    comp = getattr(frame, "composition", None)
+    shot = ((getattr(comp, "shot", None) or "").strip() or "medium")
+    angle = ((getattr(comp, "angle", None) or "").strip() or "eye_level").replace("_", " ")
+    movement = ((getattr(comp, "movement", None) or "").strip() or "static")
+    return f"{shot} {angle} {movement} shot frames the beat for clarity"
 
 
 def _auto_diversify_high_tension_scene(graph, scene_id: str, frames: list) -> int:
@@ -463,9 +543,26 @@ def main():
                     "required before Phase 4 execution."
                 )
 
-        # Check action_summary
+        # Check action_summary. When --fix is set and we have a
+        # narrative_beat or source_text to fall back to, heal the
+        # missing summary rather than hard-fail the pipeline. Short
+        # summaries (< 10 chars) still count as broken; fill them in
+        # from the same fallbacks when available.
         if not frame.action_summary or len(frame.action_summary.strip()) < 10:
-            if frame.action_summary:
+            if args.fix:
+                fallback = (
+                    (getattr(frame, "narrative_beat", None) or "").strip()
+                    or (getattr(frame, "source_text", None) or "").strip()
+                )
+                if fallback and len(fallback) >= 10:
+                    frame.action_summary = fallback[:240]
+                    fixed += 1
+                    warnings.append(
+                        f"{frame_id}: action_summary auto-filled from narrative_beat/source_text"
+                    )
+                else:
+                    errors.append(f"{frame_id}: action_summary is missing")
+            elif frame.action_summary:
                 errors.append(f"{frame_id}: action_summary too short ({len(frame.action_summary)} chars): '{frame.action_summary}'")
             else:
                 errors.append(f"{frame_id}: action_summary is missing")
@@ -474,11 +571,31 @@ def main():
         if frame.is_dialogue and not frame.dialogue_ids:
             errors.append(f"{frame_id}: is_dialogue=True but no dialogue_ids linked")
 
-        # Check directorial intent block
+        # Check directorial intent block. The enricher is expected to
+        # populate these, but the xAI call occasionally returns a payload
+        # with one or two required fields null/empty. In --fix mode heal
+        # them deterministically from already-populated graph context so
+        # the pipeline can make forward progress instead of hard-gating
+        # Phase 3. Non-fix mode still surfaces the hole as an error so
+        # upstream breakage gets noticed.
         directing = frame.directing
+        _directing_inferers = {
+            "dramatic_purpose": lambda: _infer_dramatic_purpose(frame),
+            "beat_turn": lambda: _infer_beat_turn(frame),
+            "camera_motivation": lambda: _infer_camera_motivation(frame),
+        }
         for field_name in REQUIRED_DIRECTING_FIELDS:
             value = getattr(directing, field_name, None)
             if not value or len(str(value).strip()) < 4:
+                if args.fix:
+                    healed = _directing_inferers[field_name]()
+                    if healed and len(str(healed).strip()) >= 4:
+                        setattr(directing, field_name, healed)
+                        fixed += 1
+                        warnings.append(
+                            f"{frame_id}: directing.{field_name} auto-filled from graph context"
+                        )
+                        continue
                 errors.append(f"{frame_id}: directing.{field_name} is missing")
 
         visible_cast = [
@@ -486,7 +603,25 @@ def main():
             if getattr(getattr(cs, "frame_role", None), "value", getattr(cs, "frame_role", None)) != "referenced"
         ]
         if visible_cast and not getattr(directing, "pov_owner", None):
-            errors.append(f"{frame_id}: directing.pov_owner is missing for character-driven frame")
+            if args.fix:
+                # Default the POV owner to the primary visible subject if
+                # the enricher left it blank. Matches how prompt assembly
+                # picks POV when the block is fully populated.
+                primary_state = next(
+                    (cs for cs in visible_cast if _frame_role_value(cs) == "subject"),
+                    visible_cast[0],
+                )
+                inferred_pov = _display_cast_name(graph, primary_state.cast_id)
+                if inferred_pov:
+                    directing.pov_owner = inferred_pov
+                    fixed += 1
+                    warnings.append(
+                        f"{frame_id}: directing.pov_owner auto-filled from primary visible subject"
+                    )
+                else:
+                    errors.append(f"{frame_id}: directing.pov_owner is missing for character-driven frame")
+            else:
+                errors.append(f"{frame_id}: directing.pov_owner is missing for character-driven frame")
         if len(visible_cast) >= 2 and not getattr(directing, "power_dynamic", None):
             if args.fix:
                 directing.power_dynamic = _infer_power_dynamic(graph, visible_cast)
@@ -503,10 +638,24 @@ def main():
             else:
                 warnings.append(f"{frame_id}: reaction frame missing directing.reaction_target")
 
+        # Composition fields (shot/angle/movement) are the other half of
+        # the Phase 3 hard-gate. Heal missing slots with conservative
+        # defaults so we ship a valid-but-plain frame rather than halting
+        # the whole pipeline. The enricher still owns the creative call;
+        # this only kicks in when its payload is partially empty.
         comp = frame.composition
         for field_name in REQUIRED_COMPOSITION_FIELDS:
             value = getattr(comp, field_name, None)
             if not value or len(str(value).strip()) < 3:
+                if args.fix:
+                    default_val = _COMPOSITION_DEFAULTS.get(field_name)
+                    if default_val:
+                        setattr(comp, field_name, default_val)
+                        fixed += 1
+                        warnings.append(
+                            f"{frame_id}: composition.{field_name} auto-filled with default '{default_val}'"
+                        )
+                        continue
                 errors.append(f"{frame_id}: composition.{field_name} is missing")
         if comp.movement and comp.movement not in ("static", "Static"):
             if not getattr(directing, "movement_path", None):
