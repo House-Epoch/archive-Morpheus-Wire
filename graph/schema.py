@@ -536,6 +536,10 @@ class CastNode(BaseModel):
     composite_path: Optional[str] = None
     composite_status: Optional[str] = None
 
+    # Storage (populated by supabase_persistence after unlink-after-sync)
+    storage_object_path: Optional[str] = None  # e.g. "proj-abc/cast/composites/char_ref.png"
+    storage_bucket: Optional[str] = None        # e.g. "project-assets"
+
     # State variant tracking
     state_variants: dict[str, CastStateVariant] = Field(default_factory=dict)
 
@@ -772,6 +776,10 @@ class LocationNode(BaseModel):
     primary_image_path: Optional[str] = None
     image_status: Optional[str] = None
 
+    # Storage (populated by supabase_persistence after unlink-after-sync)
+    storage_object_path: Optional[str] = None  # e.g. "proj-abc/locations/primary/loc_id.png"
+    storage_bucket: Optional[str] = None        # e.g. "project-assets"
+
     provenance: Provenance = Field(default_factory=Provenance)
 
 
@@ -797,6 +805,10 @@ class PropNode(BaseModel):
 
     # Generation tracking
     image_path: Optional[str] = None
+
+    # Storage (populated by supabase_persistence after unlink-after-sync)
+    storage_object_path: Optional[str] = None  # e.g. "proj-abc/props/generated/prop_id.png"
+    storage_bucket: Optional[str] = None        # e.g. "project-assets"
 
     provenance: Provenance = Field(default_factory=Provenance)
 

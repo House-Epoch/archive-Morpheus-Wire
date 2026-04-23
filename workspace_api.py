@@ -1944,6 +1944,39 @@ def _resolve_frame_image_rel(
     return None
 
 
+def _resolve_entity_image_rel(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    declared: str | None = None,
+    *,
+    storage_object_path: str | None = None,
+) -> str | None:
+    """Return the project-relative image path for a cast/location/prop entity, or None.
+
+    Mirrors _resolve_frame_image_rel for entity card images.
+
+    Resolution order:
+    1. `declared` path or standard candidates — if the file exists locally.
+    2. `declared` unconditional fallback — non-None declared path even when the
+       file is absent (server will sign-redirect via Supabase Storage).
+    3. `storage_object_path` fallback — when the local file is gone and the
+       declared path was never set, but the entity image was uploaded to Supabase
+       Storage. Returns the canonical rel-path (first candidate) so the
+       file-serving endpoint can sign-redirect to Storage.
+    """
+    candidates = _entity_path_candidates(entity_type, entity_id)
+    result = _resolve_existing_rel_path(project_dir, candidates, declared)
+    if result is not None:
+        return result
+    # Local file absent and no declared path. If we know the entity image reached
+    # Supabase Storage, return the canonical rel-path so _project_file_url builds
+    # a URL the server's _project_file_response can sign-redirect to Storage.
+    if storage_object_path:
+        return candidates[0]
+    return None
+
+
 def _build_expanded_frame(project_dir: Path, source_frame: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
     rel_image = override.get("imageRel") or _relative_image_path_from_url(source_frame.get("imageUrl"))
     rel_video = override.get("videoRel") or _relative_image_path_from_url(source_frame.get("videoUrl"))
@@ -2115,10 +2148,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         if not cast_id:
             continue
         graph_item = graph_cast.get(cast_id, {})
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("cast", cast_id),
+            "cast",
+            cast_id,
             item.get("compositePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -2137,10 +2172,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
     for cast_id, graph_item in graph_cast.items():
         if ("cast", cast_id) in seen_ids:
             continue
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("cast", cast_id),
+            "cast",
+            cast_id,
             graph_item.get("composite_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -2162,10 +2199,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         if not location_id:
             continue
         graph_item = graph_locations.get(location_id, {})
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("location", location_id),
+            "location",
+            location_id,
             item.get("primaryImagePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -2184,10 +2223,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
     for location_id, graph_item in graph_locations.items():
         if ("location", location_id) in seen_ids:
             continue
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("location", location_id),
+            "location",
+            location_id,
             graph_item.get("primary_image_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -2209,10 +2250,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         if not prop_id:
             continue
         graph_item = graph_props.get(prop_id, {})
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("prop", prop_id),
+            "prop",
+            prop_id,
             item.get("imagePath"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {
@@ -2231,10 +2274,12 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
     for prop_id, graph_item in graph_props.items():
         if ("prop", prop_id) in seen_ids:
             continue
-        rel_path = _resolve_existing_rel_path(
+        rel_path = _resolve_entity_image_rel(
             project_dir,
-            _entity_path_candidates("prop", prop_id),
+            "prop",
+            prop_id,
             graph_item.get("image_path"),
+            storage_object_path=graph_item.get("storage_object_path"),
         )
         entities.append(
             {

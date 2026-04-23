@@ -812,6 +812,100 @@ class SupabasePersistence:
                 error=str(exc),
             )
 
+    @staticmethod
+    def _patch_entity_storage_path(
+        project_dir: Path,
+        asset_kind: str,
+        rel: str,
+        asset_row: dict[str, Any],
+    ) -> None:
+        """Persist Supabase Storage keys into the entity node in narrative_graph.json after unlink.
+
+        Mirrors _patch_frame_storage_path for cast/location/prop entity nodes so
+        that the web pod (which never downloads media bytes) can still resolve
+        imageUrl for entity cards via signed-URL redirect.
+
+        Only patches the canonical composite image — skips JSON metadata, prompts,
+        and any files that don't land in the entity's primary image subfolder.
+        """
+        _SUBFOLDER_GATES: dict[str, str] = {
+            "cast_asset": "cast/composites/",
+            "location_asset": "locations/primary/",
+            "prop_asset": "props/generated/",
+        }
+        _REGISTRY_KEYS: dict[str, str] = {
+            "cast_asset": "cast",
+            "location_asset": "locations",
+            "prop_asset": "props",
+        }
+
+        if asset_kind not in _SUBFOLDER_GATES:
+            return
+        if not rel.startswith(_SUBFOLDER_GATES[asset_kind]):
+            # Not the canonical image subfolder — skip JSON metadata, etc.
+            return
+
+        graph_path = project_dir / "graph" / "narrative_graph.json"
+        if not graph_path.exists():
+            return
+
+        storage_object_path = str(asset_row.get("storage_object_path") or "").strip()
+        storage_bucket = str(asset_row.get("storage_bucket") or "").strip()
+        if not storage_object_path:
+            return
+
+        # Derive entity_id from the file stem.
+        entity_id = Path(rel).stem
+        if asset_kind == "cast_asset" and entity_id.endswith("_ref"):
+            entity_id = entity_id[:-4]
+
+        registry_key = _REGISTRY_KEYS[asset_kind]
+
+        try:
+            raw = json.loads(graph_path.read_text(encoding="utf-8"))
+            registry = raw.get(registry_key)
+            if not isinstance(registry, dict) or entity_id not in registry:
+                log_event(
+                    LOGGER,
+                    logging.DEBUG,
+                    "patch_entity_storage_path_entity_not_found",
+                    asset_kind=asset_kind,
+                    registry_key=registry_key,
+                    entity_id=entity_id,
+                )
+                return
+            node = registry[entity_id]
+            if not isinstance(node, dict):
+                return
+            node["storage_object_path"] = storage_object_path
+            node["storage_bucket"] = storage_bucket
+
+            # Atomic write: write to a sibling temp file then rename.
+            fd, tmp_path = tempfile.mkstemp(
+                dir=str(graph_path.parent), suffix=".tmp", prefix="graph_"
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(raw, fh, indent=2)
+                    fh.write("\n")
+                os.replace(tmp_path, str(graph_path))
+            except Exception:
+                try:
+                    Path(tmp_path).unlink(missing_ok=True)
+                except OSError:
+                    pass
+                raise
+        except Exception as exc:
+            log_event(
+                LOGGER,
+                logging.DEBUG,
+                "patch_entity_storage_path_failed",
+                asset_kind=asset_kind,
+                rel=rel,
+                entity_id=entity_id,
+                error=str(exc),
+            )
+
     async def sync_project_tree(
         self,
         project_dir: Path,
@@ -855,10 +949,12 @@ class SupabasePersistence:
                     freed_bytes += size
                     # Write the Supabase Storage keys back to the on-disk graph
                     # so the web pod can build signed-URL redirects without the
-                    # local file.  Only implemented for frame_image / video_clip
-                    # because those are the kinds the timeline UI reads directly.
+                    # local file.  Covers frame timeline images, video clips, and
+                    # entity card images (cast/location/prop).
                     if asset_kind in ("frame_image", "video_clip"):
                         self._patch_frame_storage_path(project_dir, asset_kind, rel, asset_row)
+                    elif asset_kind in ("cast_asset", "location_asset", "prop_asset"):
+                        self._patch_entity_storage_path(project_dir, asset_kind, rel, asset_row)
                 except OSError as exc:
                     log_event(
                         LOGGER,
