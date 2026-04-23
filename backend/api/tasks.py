@@ -96,6 +96,9 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
                     length_tier=length_tier
                 )
                 for event in events:
+                    # emotional_point_id is NOT NULL in the schema; generate a
+                    # stable identifier matching the pattern used by the
+                    # batch/verbose_events endpoints.
                     supabase.table("morpheus_verbose_events").insert({
                         "story_id": story_id,
                         "scene_id": scene["id"],
@@ -103,8 +106,10 @@ async def execute_task(task: dict, story_id: str, user_id: str, supabase) -> dic
                         "summary": event.get("summary", ""),
                         "beat_type": event.get("beat_type", "rising"),
                         "primary_entity": event.get("primary_entity", ""),
+                        "emotional_point_id": f"generated_{scene['id']}_{events_created}",
                         "color_vector_valence": event.get("emotional_valence", 0),
-                        "color_vector_arousal": event.get("emotional_arousal", 0.5)
+                        "color_vector_arousal": event.get("emotional_arousal", 0.5),
+                        "display_color": event.get("display_color", "#808080"),
                     }).execute()
                     events_created += 1
 
