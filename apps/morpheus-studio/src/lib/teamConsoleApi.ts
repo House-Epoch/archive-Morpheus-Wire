@@ -146,11 +146,15 @@ async function request<T>(
     } catch {
       detail = null;
     }
+    const rawDetail =
+      detail != null && typeof detail === 'object' && 'detail' in detail
+        ? (detail as Record<string, unknown>).detail
+        : undefined;
     const detailMessage =
       typeof detail === 'string'
         ? detail
-        : detail != null && typeof detail === 'object' && 'detail' in detail
-          ? String((detail as Record<string, unknown>).detail)
+        : rawDetail != null
+          ? String(rawDetail)
           : response.statusText;
     const error: Error & { status?: number; detail?: unknown } = Object.assign(
       new Error(`Team Console API ${response.status}: ${detailMessage}`),
