@@ -300,7 +300,29 @@ async def fetch_access_grants(email: str) -> list[dict[str, Any]]:
     return [grant for grant in grants if is_grant_active(grant)]
 
 
+class SupabaseAuthTransientError(RuntimeError):
+    """Supabase GoTrue was unreachable or returned 5xx/429.
+
+    Distinct from a genuine auth rejection (401/403). The caller should
+    translate this into a 503 Retry-After so the client retries instead
+    of treating a transient Supabase blip as an auth failure. Before this
+    distinction existed, a single Cloudflare 502 between the gateway and
+    Supabase would 401 every `/bridge/*` request for the whole blip
+    window — which is the polling-401-flood symptom seen on 2026‑04‑23.
+    """
+
+
 async def fetch_supabase_user(access_token: str | None) -> dict[str, Any] | None:
+    """Resolve the Supabase user for `access_token`.
+
+    Returns:
+        dict  — user payload (authenticated)
+        None  — no token OR Supabase returned a genuine 401/403
+
+    Raises:
+        SupabaseAuthTransientError — Supabase network/5xx/429. Caller
+            should surface 503, not 401.
+    """
     if not auth_enabled() or not access_token:
         return None
 
@@ -308,14 +330,46 @@ async def fetch_supabase_user(access_token: str | None) -> dict[str, Any] | None
         "apikey": SUPABASE_ANON_KEY,
         "Authorization": f"Bearer {access_token}",
     }
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        response = await client.get(f"{SUPABASE_URL}/auth/v1/user", headers=headers)
+    url = f"{SUPABASE_URL}/auth/v1/user"
 
-    if response.status_code >= 400:
+    max_attempts = 3
+    last_transient: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                response = await client.get(url, headers=headers)
+        except (httpx.TransportError, httpx.TimeoutException) as exc:
+            last_transient = exc
+            if attempt < max_attempts:
+                await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
+                continue
+            raise SupabaseAuthTransientError(f"transport: {exc}") from exc
+
+        status = response.status_code
+        if 200 <= status < 300:
+            try:
+                payload = response.json()
+            except ValueError:
+                return None
+            return payload if isinstance(payload, dict) else None
+        if status in (401, 403):
+            # Genuine auth rejection — token is invalid/expired. Do not
+            # retry; the caller should 401 the upstream request so the
+            # client can refresh and re-issue.
+            return None
+        if status == 429 or 500 <= status < 600:
+            last_transient = RuntimeError(f"auth endpoint {status}")
+            if attempt < max_attempts:
+                await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
+                continue
+            raise SupabaseAuthTransientError(f"status={status}")
+        # Any other 4xx (e.g. 400 bad request) — treat as client error,
+        # don't retry, don't raise transient. Caller returns 401.
         return None
 
-    payload = response.json()
-    return payload if isinstance(payload, dict) else None
+    if last_transient is not None:
+        raise SupabaseAuthTransientError(str(last_transient)) from last_transient
+    return None
 
 
 async def supabase_admin_has_user(email: str) -> bool:
@@ -979,7 +1033,25 @@ async def require_authenticated_user(request: Request | WebSocket) -> dict[str, 
         resolved: dict[str, Any] = {"id": "local-dev", "email": "dev@local"}
     else:
         token = bearer_token_from_request(request)
-        user = await fetch_supabase_user(token)
+        try:
+            user = await fetch_supabase_user(token)
+        except SupabaseAuthTransientError as exc:
+            # Supabase GoTrue is temporarily unreachable (5xx/timeout).
+            # Returning 401 here would force the client to treat a
+            # backend outage as a bad-token event — which, on 2026‑04‑23,
+            # surfaced as a 95% 401 rate on /bridge/* while Supabase was
+            # Cloudflare-502'ing. 503 with Retry-After keeps the session
+            # state intact and lets the client poll through the blip.
+            gateway_log(
+                logging.WARNING,
+                "supabase_auth_transient",
+                error=str(exc),
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Authentication backend temporarily unavailable. Please retry.",
+                headers={"Retry-After": "2"},
+            ) from exc
         if not user or not user.get("id"):
             raise HTTPException(status_code=401, detail="Authentication required.")
         resolved = user

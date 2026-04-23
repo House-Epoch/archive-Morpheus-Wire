@@ -31,6 +31,21 @@ from runtime_logging import configure_logging, log_event, log_exception  # noqa:
 
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 POLL_INTERVAL_SECONDS = float(os.getenv("SCREENWIRE_WORKER_POLL_SECONDS", "2"))
+# Back off after a job raises so the same broken job can't hot-loop the
+# worker. Before this, a persistently-failing job (e.g. a tree-sync race
+# that leaves `onboarding_config.json` missing on disk) would be
+# re-claimed every ~2s and burn the worker's Replicate/xAI budgets
+# without making progress — 15 retries in 60s on the 2026‑04‑23 incident.
+WORKER_FAILURE_BACKOFF_SECONDS = float(
+    os.getenv("SCREENWIRE_WORKER_FAILURE_BACKOFF_SECONDS") or "10"
+)
+# How many times to retry the terminal `update_pipeline_job(status=error)`
+# write when Supabase is transiently 5xx-ing. If the error-status write
+# silently fails, the claim RPC can re-issue the same job, producing the
+# exact retry loop we're guarding against.
+WORKER_ERROR_MARK_RETRIES = int(
+    os.getenv("SCREENWIRE_WORKER_ERROR_MARK_RETRIES") or "3"
+)
 # Push partial work to Supabase Storage on this cadence so a worker crash never
 # loses more than ~30s of generated assets. The previous behaviour (sync only
 # on terminal status) meant a crash mid-phase 3 forced regeneration of every
@@ -942,16 +957,37 @@ async def main() -> None:
                 project_id = str(job.get("project_id") or "")
                 job_key = str(job.get("job_key") or job.get("id") or "")
                 if project_id and job_key:
-                    await persistence.update_pipeline_job(
-                        project_id=project_id,
-                        job_key=job_key,
-                        status="error",
-                        progress=100,
-                        message=f"Worker error: {exc}",
-                        active_phase=int(job.get("target_phase") or 0),
-                        target_phase=int(job.get("target_phase") or 0),
-                        worker_name=WORKER_NAME,
-                    )
+                    # Retry the error-status write when Supabase is
+                    # transiently 5xx-ing. Before this, a Cloudflare 502
+                    # on the PATCH would silently fail, the job would
+                    # stay `status=running`, and the claim RPC would
+                    # re-issue it on the next poll — giving us the 15
+                    # re-claims in 60s observed on 2026‑04‑23.
+                    for mark_attempt in range(1, WORKER_ERROR_MARK_RETRIES + 1):
+                        try:
+                            await persistence.update_pipeline_job(
+                                project_id=project_id,
+                                job_key=job_key,
+                                status="error",
+                                progress=100,
+                                message=f"Worker error: {exc}",
+                                active_phase=int(job.get("target_phase") or 0),
+                                target_phase=int(job.get("target_phase") or 0),
+                                worker_name=WORKER_NAME,
+                            )
+                            break
+                        except Exception as mark_exc:
+                            if mark_attempt >= WORKER_ERROR_MARK_RETRIES:
+                                log_exception(
+                                    LOGGER,
+                                    "worker_job_error_mark_failed",
+                                    mark_exc,
+                                    project_id=project_id,
+                                    job_key=job_key,
+                                    attempts=mark_attempt,
+                                )
+                                break
+                            await asyncio.sleep(0.5 * (2 ** (mark_attempt - 1)))
                 LOGGER.exception(
                     "Queued worker job failed",
                     extra={
@@ -963,6 +999,12 @@ async def main() -> None:
                         },
                     },
                 )
+                # Cooldown before polling for the next job. Prevents a
+                # persistently-broken project (tree-sync race, missing
+                # RPC grant, corrupted payload) from hot-looping the
+                # worker and starving other projects.
+                if WORKER_FAILURE_BACKOFF_SECONDS > 0:
+                    await asyncio.sleep(WORKER_FAILURE_BACKOFF_SECONDS)
     finally:
         if health_server is not None:
             health_server.close()
