@@ -11,7 +11,7 @@ import { AccessPortal } from './components/AccessPortal';
 import { AuthActionPage } from './components/AuthActionPage';
 import { InvitationPage } from './components/InvitationPage';
 import { TeamConsoleWorkspace } from './components/TeamConsoleWorkspace';
-import { desktopService, setApiAccessToken, setBridgeAccessToken } from './services';
+import { desktopService, setApiAccessToken, setAuthRefreshHandler, setBridgeAccessToken } from './services';
 import {
   AUTH_ACTION_PATH,
   AUTH_CONFIRM_PATH,
@@ -364,6 +364,34 @@ function App() {
     setBridgeAccessToken(accessToken);
     setApiAccessToken(accessToken);
   }, [session?.access_token]);
+
+  // Install a token-refresh bridge for the HTTP clients. When fetchApi /
+  // bridgeFetch see a 401 they invoke this to pull a fresh session from
+  // Supabase and retry the request once — without it, a tab that races
+  // past token expiry polls /bridge/* forever returning 401 (the 95%
+  // failure rate observed on 2026‑04‑23). refreshSession() also reseeds
+  // the cached session in the Supabase client, which in turn fires
+  // onAuthStateChange → setSession → setApiAccessToken propagation.
+  useEffect(() => {
+    if (!supabaseClient) {
+      setAuthRefreshHandler(null);
+      return;
+    }
+    setAuthRefreshHandler(async () => {
+      try {
+        const { data, error } = await supabaseClient.auth.refreshSession();
+        if (error) {
+          return null;
+        }
+        return data.session?.access_token ?? null;
+      } catch {
+        return null;
+      }
+    });
+    return () => {
+      setAuthRefreshHandler(null);
+    };
+  }, [supabaseClient]);
   const [bootstrap, setBootstrap] = useState<AuthBootstrapPayload | null>(null);
   const [email, setEmail] = useState('');
   const [lookup, setLookup] = useState<AuthEmailLookup | null>(null);

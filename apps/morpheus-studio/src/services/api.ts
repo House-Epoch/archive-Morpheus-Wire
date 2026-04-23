@@ -206,6 +206,45 @@ export function setApiAccessToken(token: string | null): void {
   apiAccessToken = token && token.trim() ? token.trim() : null;
 }
 
+// Token-refresh bridge. App.tsx installs a handler that calls
+// `supabaseClient.auth.refreshSession()` and returns the next access
+// token (or null if refresh failed / the user is signed out). fetchApi
+// and desktop's bridgeFetch use it to recover from a one-shot 401 —
+// previously every 401 surfaced as a user-visible error and triggered
+// the tab to poll forever on a stale token, producing the 95% 401 rate
+// observed on /bridge/* during the 2026‑04‑23 incident.
+type AuthRefreshHandler = () => Promise<string | null>;
+let authRefreshHandler: AuthRefreshHandler | null = null;
+// Dedupe concurrent refresh requests so 10 in-flight 401s trigger one
+// Supabase refresh round-trip instead of ten.
+let authRefreshInFlight: Promise<string | null> | null = null;
+
+export function setAuthRefreshHandler(handler: AuthRefreshHandler | null): void {
+  authRefreshHandler = handler;
+}
+
+export async function refreshApiAccessToken(): Promise<string | null> {
+  if (!authRefreshHandler) {
+    return null;
+  }
+  if (authRefreshInFlight) {
+    return authRefreshInFlight;
+  }
+  const attempt = (async () => {
+    try {
+      return await authRefreshHandler!();
+    } catch {
+      return null;
+    }
+  })();
+  authRefreshInFlight = attempt;
+  try {
+    return await attempt;
+  } finally {
+    authRefreshInFlight = null;
+  }
+}
+
 type ResolvableMediaKind = 'covers' | 'cast' | 'locations' | 'props' | 'frames' | 'clips' | 'exports';
 
 function isMirrorableMediaFilename(filename: string): boolean {
@@ -476,6 +515,31 @@ async function fetchApi<T>(
   const projectId = endpointProjectId;
 
   if (!response.ok) {
+    // 503 Service Unavailable — the gateway returns this when Supabase
+    // GoTrue is transiently 5xx'ing (distinct from a bad token, which
+    // is 401). Wait briefly and retry with the same token before the
+    // rebind/refresh paths kick in, since a Cloudflare blip against
+    // Supabase shouldn't force a full auth re-negotiation.
+    if (allowRebind && response.status === 503) {
+      const retryAfter = response.headers.get('retry-after');
+      const waitMs = Math.min(Math.max(Number(retryAfter) || 0, 0.5) * 1000, 3000);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      return fetchApi<T>(endpoint, options, false);
+    }
+    // 401 Unauthorized — the token is either expired or the gateway
+    // couldn't validate it. The Supabase client has autoRefreshToken
+    // on its own timer, but that timer doesn't help when the tab was
+    // suspended or a request beats the scheduled refresh. Pull a fresh
+    // session and retry once before surfacing the error — without this,
+    // every expired-token request on /bridge/* surfaces as a user error
+    // and the tab polls forever on the stale token.
+    if (allowRebind && response.status === 401) {
+      const fresh = await refreshApiAccessToken();
+      if (fresh) {
+        apiAccessToken = fresh;
+        return fetchApi<T>(endpoint, options, false);
+      }
+    }
     if (
       allowRebind &&
       projectId &&

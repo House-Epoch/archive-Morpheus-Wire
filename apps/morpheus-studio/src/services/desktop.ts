@@ -1,5 +1,5 @@
 import type { Project } from '../types';
-import { configureBackendBase } from './api';
+import { configureBackendBase, refreshApiAccessToken } from './api';
 import type {
   DesktopBackendState,
   DesktopCreateProjectRequest,
@@ -51,7 +51,7 @@ export function withBridgeAccessToken(url: string | null | undefined): string | 
   return url;
 }
 
-async function bridgeFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function bridgeFetch<T>(path: string, options: RequestInit = {}, allowRetry = true): Promise<T> {
   const authHeaders: Record<string, string> = bridgeAccessToken
     ? { Authorization: `Bearer ${bridgeAccessToken}` }
     : {};
@@ -65,6 +65,27 @@ async function bridgeFetch<T>(path: string, options: RequestInit = {}): Promise<
   });
 
   if (!response.ok) {
+    // 503 — gateway is signalling a transient Supabase/auth blip
+    // (with Retry-After). Pause briefly and retry once with the same
+    // token; a Cloudflare 502 against Supabase shouldn't take /bridge/*
+    // down from the user's perspective.
+    if (allowRetry && response.status === 503) {
+      const retryAfter = response.headers.get('retry-after');
+      const waitMs = Math.min(Math.max(Number(retryAfter) || 0, 0.5) * 1000, 3000);
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      return bridgeFetch<T>(path, options, false);
+    }
+    // 401 — token is stale. Try refreshing once before surfacing the
+    // error. Without this, a tab whose session just tipped past
+    // expiry polls /bridge/projects forever returning 401 until the
+    // user manually reloads (the 95% 401 rate observed on 2026‑04‑23).
+    if (allowRetry && response.status === 401) {
+      const fresh = await refreshApiAccessToken();
+      if (fresh) {
+        bridgeAccessToken = fresh;
+        return bridgeFetch<T>(path, options, false);
+      }
+    }
     let detail = `HTTP ${response.status}`;
     try {
       const payload = await response.json();
