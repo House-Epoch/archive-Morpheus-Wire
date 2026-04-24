@@ -1805,7 +1805,30 @@ async def _run_claimed_job_body(
             # concurrent hydration (web pod or next worker tick) reads the composed
             # state instead of racing with the pending T=0 snapshot.
             await persistence.upsert_graph_snapshot(project_dir, reason="worker_complete")
-            sync_result = await persistence.sync_project_tree(project_dir, unlink_uploaded=True)
+            # Heartbeat during the fan-out upload so claim_screenwire_pipeline_job
+            # can't reclaim this job mid-sync. Before this fix, serial uploads
+            # of 400+ files exceeded the 5-minute reclaim window, the RPC
+            # re-claimed the job, and a fresh pipeline spawned in parallel —
+            # the exact symptom behind "graph keeps looping" on prod.
+            async def _sync_heartbeat(snapshot: dict[str, int]) -> None:
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="running",
+                    progress=99,
+                    message=(
+                        f"Syncing project tree to Supabase ({snapshot.get('synced', 0)}"
+                        f"/{snapshot.get('total', 0)} files)"
+                    ),
+                    active_phase=target_phase,
+                    target_phase=target_phase,
+                    worker_name=WORKER_NAME,
+                )
+            sync_result = await persistence.sync_project_tree(
+                project_dir,
+                unlink_uploaded=True,
+                heartbeat=_sync_heartbeat,
+            )
             final_payload = progress_state.snapshot_payload(target_phase=target_phase)
             # Success resets the breaker. If we left a stale count, the NEXT
             # queued run would trip quarantine on a job that's now healthy.
@@ -1851,7 +1874,24 @@ async def _run_claimed_job_body(
         else:
             # Don't unlink on failure — operator may need the partial output
             # for diagnosis.
-            await persistence.sync_project_tree(project_dir, unlink_uploaded=False)
+            async def _failure_sync_heartbeat(snapshot: dict[str, int]) -> None:
+                await persistence.update_pipeline_job(
+                    project_id=project_id,
+                    job_key=job_key,
+                    status="running",
+                    message=(
+                        "Uploading partial output after pipeline failure "
+                        f"({snapshot.get('synced', 0)}/{snapshot.get('total', 0)} files)"
+                    ),
+                    active_phase=active_phase,
+                    target_phase=target_phase,
+                    worker_name=WORKER_NAME,
+                )
+            await persistence.sync_project_tree(
+                project_dir,
+                unlink_uploaded=False,
+                heartbeat=_failure_sync_heartbeat,
+            )
             failure_payload = progress_state.snapshot_payload(target_phase=target_phase)
             # Circuit breaker bookkeeping. Compute a signature over the last
             # few stderr lines; if it matches the previous failure we keep

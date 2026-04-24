@@ -9,10 +9,11 @@ import os
 import re
 import tempfile
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
 import httpx
@@ -1273,6 +1274,9 @@ class SupabasePersistence:
         project_dir: Path,
         *,
         unlink_uploaded: bool = False,
+        concurrency: int | None = None,
+        heartbeat: Callable[[dict[str, int]], Awaitable[None]] | None = None,
+        heartbeat_interval_seconds: float = 45.0,
     ) -> dict[str, int]:
         """Walk project_dir, push every persistable file to Supabase.
 
@@ -1284,53 +1288,134 @@ class SupabasePersistence:
         quota during a long phase-5 video sweep. Deleting-after-sync keeps
         the local footprint bounded to "files in-flight right now" rather
         than "files produced this run".
+
+        Uploads fan out through an asyncio.Semaphore bounded by `concurrency`
+        (defaults to MORPHEUSWIRE_SYNC_CONCURRENCY or 16) so the tree finishes
+        in tens of seconds instead of minutes. Sequential uploads were a
+        live bug on Railway: 400+ files × ~200 ms each overran the 5-minute
+        claim_screenwire_pipeline_job reclaim window, so the RPC reclaimed
+        the job mid-sync and a fresh subprocess ran the pipeline again.
+
+        Pass `heartbeat` to receive an interim progress dict every
+        `heartbeat_interval_seconds` while the walk is in flight. Workers
+        use this to bump `screenwire_pipeline_jobs.updated_at` so the
+        reclaim window can't fire while the tree is draining.
         """
         await self.ensure_project(project_dir, include_graph_snapshot=True)
-        synced = 0
-        skipped = 0
-        unlinked = 0
-        freed_bytes = 0
+
+        if concurrency is None:
+            concurrency = max(
+                1, int(os.environ.get("MORPHEUSWIRE_SYNC_CONCURRENCY", "16"))
+            )
+
+        stats = {"synced": 0, "skipped": 0, "unlinked": 0, "freed_bytes": 0}
+        stats_lock = asyncio.Lock()
+        semaphore = asyncio.Semaphore(concurrency)
+
+        paths_to_sync: list[tuple[Path, str]] = []
         for path in sorted(project_dir.rglob("*")):
             if not path.is_file():
                 continue
             rel = path.relative_to(project_dir).as_posix()
             if not should_persist_rel_path(rel):
-                skipped += 1
+                stats["skipped"] += 1
                 continue
+            paths_to_sync.append((path, rel))
+
+        # Upsert the narrative graph snapshot first — the hydrate path on
+        # the web pod reads it eagerly, and we don't want the heavy file
+        # uploads to delay it by the life of the fan-out.
+        for _path, rel in paths_to_sync:
             if rel == "graph/narrative_graph.json":
                 await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
-            asset_row = await self.ensure_asset_synced(project_dir, rel, local_path=path)
-            synced += 1
+                break
 
-            asset_kind = guess_asset_kind(rel)
-            if unlink_uploaded and asset_kind in self._UNLINK_AFTER_SYNC_KINDS:
-                try:
-                    size = path.stat().st_size
-                    path.unlink(missing_ok=True)
-                    unlinked += 1
-                    freed_bytes += size
-                    # Write the Supabase Storage keys back to the on-disk graph
-                    # so the web pod can build signed-URL redirects without the
-                    # local file.  Covers frame timeline images, video clips, and
-                    # entity card images (cast/location/prop).
-                    if asset_kind in ("frame_image", "video_clip"):
-                        self._patch_frame_storage_path(project_dir, asset_kind, rel, asset_row)
-                    elif asset_kind in ("cast_asset", "location_asset", "prop_asset"):
-                        self._patch_entity_storage_path(project_dir, asset_kind, rel, asset_row)
-                except OSError as exc:
-                    log_event(
-                        LOGGER,
-                        logging.DEBUG,
-                        "sync_project_tree_unlink_failed",
-                        rel=rel,
-                        error=str(exc),
-                    )
-        return {
-            "synced": synced,
-            "skipped": skipped,
-            "unlinked": unlinked,
-            "freed_bytes": freed_bytes,
-        }
+        async def upload_one(path: Path, rel: str) -> None:
+            async with semaphore:
+                asset_row = await self.ensure_asset_synced(
+                    project_dir, rel, local_path=path
+                )
+                asset_kind = guess_asset_kind(rel)
+                local_unlinked = 0
+                local_freed = 0
+                if unlink_uploaded and asset_kind in self._UNLINK_AFTER_SYNC_KINDS:
+                    try:
+                        size = path.stat().st_size
+                        path.unlink(missing_ok=True)
+                        local_unlinked = 1
+                        local_freed = size
+                        if asset_kind in ("frame_image", "video_clip"):
+                            self._patch_frame_storage_path(
+                                project_dir, asset_kind, rel, asset_row
+                            )
+                        elif asset_kind in (
+                            "cast_asset",
+                            "location_asset",
+                            "prop_asset",
+                        ):
+                            self._patch_entity_storage_path(
+                                project_dir, asset_kind, rel, asset_row
+                            )
+                    except OSError as exc:
+                        log_event(
+                            LOGGER,
+                            logging.DEBUG,
+                            "sync_project_tree_unlink_failed",
+                            rel=rel,
+                            error=str(exc),
+                        )
+                async with stats_lock:
+                    stats["synced"] += 1
+                    stats["unlinked"] += local_unlinked
+                    stats["freed_bytes"] += local_freed
+
+        upload_tasks = [
+            asyncio.create_task(upload_one(path, rel))
+            for path, rel in paths_to_sync
+        ]
+        gather_task = asyncio.gather(*upload_tasks, return_exceptions=False)
+
+        if heartbeat is None:
+            await gather_task
+        else:
+            heartbeat_stop = asyncio.Event()
+
+            async def _heartbeat_loop() -> None:
+                while not heartbeat_stop.is_set():
+                    try:
+                        await asyncio.wait_for(
+                            heartbeat_stop.wait(),
+                            timeout=heartbeat_interval_seconds,
+                        )
+                        return
+                    except asyncio.TimeoutError:
+                        pass
+                    snapshot = {
+                        "synced": stats["synced"],
+                        "skipped": stats["skipped"],
+                        "unlinked": stats["unlinked"],
+                        "freed_bytes": stats["freed_bytes"],
+                        "total": len(paths_to_sync),
+                    }
+                    try:
+                        await heartbeat(snapshot)
+                    except Exception as exc:
+                        log_event(
+                            LOGGER,
+                            logging.DEBUG,
+                            "sync_project_tree_heartbeat_failed",
+                            error=str(exc),
+                        )
+
+            hb_task = asyncio.create_task(_heartbeat_loop())
+            try:
+                await gather_task
+            finally:
+                heartbeat_stop.set()
+                with suppress(Exception):
+                    await hb_task
+
+        return dict(stats)
 
     # Asset kinds that the web backend reads synchronously and therefore
     # need to exist on local disk. Everything else stays on Supabase
