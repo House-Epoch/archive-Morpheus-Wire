@@ -2141,7 +2141,10 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
 
     persistence = get_supabase_persistence(http_client)
     if persistence is None:
-        return local_workers
+        raise HTTPException(
+            status_code=503,
+            detail="Pipeline queue is not configured; worker status is unavailable.",
+        )
 
     try:
         rows = await persistence.list_pipeline_jobs(project_id, include_terminal=True)
@@ -2153,7 +2156,10 @@ async def _project_workers_payload_async(project_id: str) -> list[dict[str, Any]
             level=logging.WARNING,
             project_id=project_id,
         )
-        return local_workers
+        raise HTTPException(
+            status_code=503,
+            detail="Pipeline queue status is temporarily unavailable.",
+        ) from exc
 
     # Queue-position lookup. The worker claim RPC orders by created_at ASC
     # and claims one job at a time, so a job's position is:
@@ -2624,10 +2630,10 @@ def _running_cancellable_jobs() -> list[dict[str, Any]]:
     ]
 
 
-async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]]:
+async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
     persistence = get_supabase_persistence(http_client)
     if persistence is None:
-        return []
+        return None
     try:
         return await persistence.list_pipeline_jobs(project_id, include_terminal=False)
     except Exception as exc:
@@ -2638,7 +2644,7 @@ async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]]:
             level=logging.WARNING,
             project_id=project_id,
         )
-        return []
+        return None
 
 
 async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | None:
@@ -3114,6 +3120,13 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
 
     if _queue_execution_enabled():
         active_jobs = await _active_queue_jobs(project_id)
+        if active_jobs is None:
+            log(
+                "PipelineCatchup",
+                "Skipped catch-up because queue state is unavailable",
+                project_id=project_id,
+            )
+            return
     else:
         active_jobs = [
             job

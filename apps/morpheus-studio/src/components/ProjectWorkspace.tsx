@@ -9,6 +9,7 @@ import { WorkerOverlay } from './WorkerOverlay';
 import { MobileAgentChat } from './MobileAgentChat';
 import { MobileTimelineTray } from './MobileTimelineTray';
 import { MobileDetailView } from './MobileDetailView';
+import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { desktopService } from '../services/desktop';
 import type { ProjectStatus, WorkspaceSnapshot, WorkerStatus } from '../types';
@@ -158,7 +159,7 @@ export function ProjectWorkspace() {
           const [snapshot, workerState] = await Promise.race([
             Promise.all([
               API.workspace.get(projectId),
-              API.workers.getStatus(projectId).catch(() => []),
+              API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
             ]),
             attemptDeadline,
           ]);

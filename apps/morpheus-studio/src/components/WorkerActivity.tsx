@@ -13,7 +13,7 @@ import {
   Square,
 } from 'lucide-react';
 import { useMorpheusStore } from '../store';
-import { getWorkerDisplayState } from './workerActivityState';
+import { getWorkerDisplayState, workerStatusUnavailable } from './workerActivityState';
 import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { desktopService } from '../services/desktop';
@@ -98,7 +98,7 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
     try {
       const [snapshot, workerState] = await Promise.all([
         API.workspace.get(projectId),
-        API.workers.getStatus(projectId).catch(() => []),
+        API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
       ]);
       hydrateWorkspace({ ...snapshot, workers: workerState });
       setWorkers(workerState);
@@ -335,7 +335,7 @@ function WorkerRetryButton({
       try {
         const [snapshot, workerState] = await Promise.all([
           API.workspace.get(projectId),
-          API.workers.getStatus(projectId).catch(() => []),
+          API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
         ]);
         hydrateWorkspace({ ...snapshot, workers: workerState });
         setWorkers(workerState);

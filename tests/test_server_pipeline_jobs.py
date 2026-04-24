@@ -839,6 +839,62 @@ def test_ensure_pipeline_catchup_does_not_duplicate_remote_queue_jobs(
     assert spawn_calls == []
 
 
+def test_ensure_pipeline_catchup_skips_when_queue_state_is_unavailable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    class _FailingPersistence:
+        async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
+            raise RuntimeError("supabase unavailable")
+
+    spawn_calls: list[tuple[str, int]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FailingPersistence())
+    monkeypatch.setattr(server, "_next_pipeline_target", lambda *_args, **_kwargs: ("preproduction_build", 3))
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+
+    asyncio.run(server._ensure_pipeline_catchup(tmp_path.name))
+
+    assert spawn_calls == []
+
+
+def test_worker_status_route_fails_closed_when_queue_status_is_unavailable(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    class _FailingPersistence:
+        async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
+            raise RuntimeError("supabase unavailable")
+
+    async def _no_catchup(_project_id: str) -> None:
+        return None
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FailingPersistence())
+    monkeypatch.setattr(server, "_ensure_pipeline_catchup", _no_catchup)
+    server.ui_pipeline_jobs["frame_generation"] = {
+        "id": "frame_generation",
+        "name": "Frame Generation",
+        "status": "running",
+        "progress": 42,
+        "message": "Local fallback that must not leak into queue mode",
+        "targetPhase": 4,
+    }
+
+    client = TestClient(server.app)
+    response = client.get(f"/api/projects/{tmp_path.name}/workers")
+
+    assert response.status_code == 503
+    assert "queue status" in response.json()["detail"]
+
+
 def test_ensure_pipeline_catchup_does_not_retry_failed_remote_queue_jobs(
     tmp_path: Path, monkeypatch
 ) -> None:

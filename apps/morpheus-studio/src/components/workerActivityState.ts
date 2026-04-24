@@ -36,6 +36,27 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
   return workerMap[status] ? [workerMap[status]] : [];
 }
 
+export function workerStatusUnavailable(error: unknown): WorkerStatus[] {
+  const detail = error instanceof Error && error.message.trim()
+    ? error.message.trim()
+    : 'Pipeline queue status is unavailable.';
+  return [
+    {
+      id: 'pipeline-queue-status',
+      name: 'Pipeline Queue',
+      status: 'error',
+      progress: 0,
+      message: 'Pipeline queue status unavailable',
+      subProgress: {
+        kind: 'failure',
+        retryable: false,
+        lastFailureMessage: detail,
+      },
+      statusAsOf: new Date().toISOString(),
+    },
+  ];
+}
+
 export function getWorkerDisplayState(currentProject: Project | null, workers: WorkerStatus[]) {
   const displayWorkers = workers.length
     ? workers
