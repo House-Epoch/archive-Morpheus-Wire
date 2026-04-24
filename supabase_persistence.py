@@ -338,6 +338,19 @@ class SupabasePersistence:
             await self._http_client.aclose()
             self._http_client = None
 
+    # Retry config for transient Supabase failures. The prod incident the
+    # user surfaced in their log dump included
+    #   `GET /rest/v1/screenwire_project_assets -> 502 <!DOCTYPE ...`
+    # — PostgREST in front of the Cloudflare edge occasionally returns
+    # 502/503/504 while the pool is cold or the pooler is rotating
+    # connections. The caller doesn't want to see that: it's not a real
+    # failure, it's a blip. Retry in-process with exponential backoff +
+    # jitter so transient edge blips don't bubble up as "queue_enqueue_failed"
+    # etc. 4xx is not retried (it's a correctness error, not transient).
+    _RETRY_STATUS = (502, 503, 504)
+    _RETRY_MAX_ATTEMPTS = 3
+    _RETRY_BASE_DELAY_SECONDS = 0.5
+
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         debug_fields = _request_debug_fields(dict(kwargs))
         log_event(
@@ -348,34 +361,108 @@ class SupabasePersistence:
             path=path,
             **debug_fields,
         )
-        try:
-            response = await self.client.request(method, f"{self.settings.url}{path}", **kwargs)
-        except httpx.HTTPError as exc:
-            log_exception(
-                LOGGER,
-                "supabase_request_transport_failed",
-                exc,
-                method=method,
-                path=path,
-                **debug_fields,
-            )
-            raise RuntimeError(f"Supabase request transport failed: {method} {path}: {exc}") from exc
-        try:
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            details = response.text.strip()
+
+        last_transport_exc: Exception | None = None
+        last_status_exc: httpx.HTTPStatusError | None = None
+        last_details: str = ""
+        last_response: httpx.Response | None = None
+
+        for attempt in range(1, self._RETRY_MAX_ATTEMPTS + 1):
+            try:
+                response = await self.client.request(
+                    method, f"{self.settings.url}{path}", **kwargs
+                )
+            except httpx.HTTPError as exc:
+                last_transport_exc = exc
+                if attempt >= self._RETRY_MAX_ATTEMPTS:
+                    log_exception(
+                        LOGGER,
+                        "supabase_request_transport_failed",
+                        exc,
+                        method=method,
+                        path=path,
+                        attempts=attempt,
+                        **debug_fields,
+                    )
+                    raise RuntimeError(
+                        f"Supabase request transport failed: {method} {path}: {exc}"
+                    ) from exc
+                # Retry transport-level errors (DNS blip, TCP reset,
+                # SSL handshake stall) with the same backoff as 5xx.
+                await self._sleep_with_backoff(attempt)
+                continue
+
+            last_response = response
+            if response.status_code in self._RETRY_STATUS and attempt < self._RETRY_MAX_ATTEMPTS:
+                log_event(
+                    LOGGER,
+                    logging.WARNING,
+                    "supabase_request_retry",
+                    method=method,
+                    path=path,
+                    status_code=response.status_code,
+                    attempt=attempt,
+                    next_attempt_in_seconds=round(
+                        self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1)), 2
+                    ),
+                    **debug_fields,
+                )
+                await self._sleep_with_backoff(attempt)
+                continue
+
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                last_status_exc = exc
+                last_details = response.text.strip()
+                log_exception(
+                    LOGGER,
+                    "supabase_request_failed",
+                    exc,
+                    method=method,
+                    path=path,
+                    status_code=response.status_code,
+                    attempts=attempt,
+                    response_preview=_preview_text(last_details),
+                    **debug_fields,
+                )
+                raise RuntimeError(
+                    f"Supabase request failed: {method} {path} -> {response.status_code} {last_details}"
+                ) from exc
+            return response
+
+        # Retry loop exhausted on transient 5xx — raise the last response's
+        # status error so callers still see a RuntimeError shape.
+        if last_response is not None:
+            details = last_response.text.strip()
             log_exception(
                 LOGGER,
                 "supabase_request_failed",
-                exc,
+                RuntimeError(f"{last_response.status_code}"),
                 method=method,
                 path=path,
-                status_code=response.status_code,
+                status_code=last_response.status_code,
+                attempts=self._RETRY_MAX_ATTEMPTS,
                 response_preview=_preview_text(details),
                 **debug_fields,
             )
-            raise RuntimeError(f"Supabase request failed: {method} {path} -> {response.status_code} {details}") from exc
-        return response
+            raise RuntimeError(
+                f"Supabase request failed after {self._RETRY_MAX_ATTEMPTS} attempts: "
+                f"{method} {path} -> {last_response.status_code} {details}"
+            )
+        if last_transport_exc is not None:
+            raise RuntimeError(
+                f"Supabase request transport failed after {self._RETRY_MAX_ATTEMPTS} attempts: "
+                f"{method} {path}: {last_transport_exc}"
+            ) from last_transport_exc
+        raise RuntimeError(f"Supabase request failed: {method} {path}")
+
+    async def _sleep_with_backoff(self, attempt: int) -> None:
+        """Exponential backoff with equal-jitter. attempt is 1-indexed."""
+        import random
+        base = self._RETRY_BASE_DELAY_SECONDS * (2 ** (attempt - 1))
+        jitter = random.uniform(0, base / 2)
+        await asyncio.sleep(base + jitter)
 
     async def upsert_rows(self, table: str, payload: dict[str, Any] | list[dict[str, Any]], *, on_conflict: str) -> list[dict[str, Any]]:
         headers = self._headers({"Prefer": "resolution=merge-duplicates,return=representation"})
@@ -1959,6 +2046,50 @@ def schedule_graph_snapshot_sync(
                 "graph_snapshot_sync_failed",
                 extra={
                     "event": "graph_snapshot_sync_failed",
+                    "project_id": project_dir.name,
+                    "fields": {"reason": reason},
+                },
+            )
+
+    _fire_and_forget(_runner)
+
+
+def schedule_manifest_sync(
+    project_dir: Path,
+    *,
+    reason: str = "phase_transition",
+) -> None:
+    """Fire-and-forget upload of `project_manifest.json` to Supabase
+    Storage. Called from `advance_phase` / `mark_project_complete` so
+    phase completion lands on Storage immediately instead of waiting
+    for the worker's 30-second `sync_project_tree` pass.
+
+    This is the second half of the integrity pair with
+    `schedule_graph_snapshot_sync`: the graph has phase artifacts, the
+    manifest has phase status flags — a mid-phase crash that lost the
+    manifest but kept the graph used to leave production pods in a
+    rebuild loop because catchup read the stub manifest and saw every
+    phase as incomplete (see fix 74e696a). Syncing both together on
+    every transition keeps the two in step.
+
+    Safe from sync pipeline code and async web handlers.
+    """
+    persistence = get_supabase_persistence()
+    if persistence is None:
+        return
+
+    async def _runner() -> None:
+        try:
+            target = project_dir / "project_manifest.json"
+            if target.exists() and target.is_file():
+                await persistence.ensure_asset_synced(
+                    project_dir, "project_manifest.json", local_path=target
+                )
+        except Exception:
+            logging.getLogger("SupabasePersistence").exception(
+                "manifest_sync_failed",
+                extra={
+                    "event": "manifest_sync_failed",
                     "project_id": project_dir.name,
                     "fields": {"reason": reason},
                 },

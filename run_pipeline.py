@@ -678,6 +678,20 @@ def advance_phase(completed: int, next_phase: int, dry_run: bool) -> dict:
     manifest["status"] = f"phase_{completed}_complete"
     manifest["version"] = manifest.get("version", 1) + 1
     write_manifest(manifest)
+
+    # Integrity: push the updated manifest to Supabase Storage immediately.
+    # Without this, `_fs/project_manifest.json` only reached the cloud at
+    # the next worker `sync_project_tree` pass (up to 30 s later). A pod
+    # restart between advance_phase and that sync left the cloud copy at
+    # the pre-phase status, which is exactly the shape that pinned the
+    # web pod's phase-complete check to False on every cold open (see
+    # workspace_api.phase_completion_state fix 74e696a).
+    try:
+        from supabase_persistence import schedule_manifest_sync
+        schedule_manifest_sync(PROJECT_DIR, reason=f"phase_{completed}_complete")
+    except Exception:
+        pass
+
     log_ok(f"Manifest updated: phase_{completed} complete -> phase_{next_phase} ready")
     return manifest
 
@@ -705,6 +719,16 @@ def mark_project_complete(export_path: str,
     manifest["status"] = "complete"
     manifest["version"] = manifest.get("version", 1) + 1
     write_manifest(manifest)
+
+    # Sync the completed manifest to Supabase Storage before the export
+    # upload. The export is ~100 MB+ and can fail/timeout; we want the
+    # "project complete" signal on the cloud manifest BEFORE that happens
+    # so the UI can transition state even if the export push is retrying.
+    try:
+        from supabase_persistence import schedule_manifest_sync
+        schedule_manifest_sync(PROJECT_DIR, reason="project_complete")
+    except Exception:
+        pass
 
     try:
         from supabase_persistence import get_supabase_persistence
