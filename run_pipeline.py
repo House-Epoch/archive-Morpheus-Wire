@@ -665,6 +665,55 @@ def write_manifest(manifest: dict) -> None:
     os.replace(tmp_path, MANIFEST_PATH)
 
 
+def block_phase(phase_number: int, reason: str, details: dict | None, dry_run: bool) -> dict:
+    """Partial-checkpoint a phase that could not fully complete.
+
+    Writes `manifest.phases.phase_N.status = "blocked"` plus
+    ``blockedReason`` and (optionally) ``blockedDetails`` so:
+      - the web workspace snapshot can render a "Phase N blocked: <reason>"
+        banner instead of a silent re-run spinner.
+      - ``phase_completion_state`` and ``_next_pipeline_target`` treat the
+        phase as terminal-but-not-complete (no auto catch-up re-queue).
+      - ``_phase_reuse_status`` on resume can pick up the completed refs /
+        artifacts without regenerating them from scratch.
+
+    This replaces the prior behavior where a phase-3 reference gate failure
+    raised RuntimeError before ``advance_phase(3, 4)``, leaving
+    `phase_3.status` at "ready" on disk and letting the server's
+    PipelineCatchup re-queue the whole preproduction build every few
+    minutes (Phase-3 loop, 2026-04-24).
+    """
+    if dry_run:
+        log(f"[DRY-RUN] Would block phase_{phase_number}: {reason}", YELLOW)
+        return {}
+
+    manifest = read_manifest()
+
+    phase_data = manifest.get("phases", {}).get(f"phase_{phase_number}", {}) or {}
+    phase_data["status"] = "blocked"
+    phase_data["blockedReason"] = reason
+    phase_data["blockedAt"] = datetime.now(timezone.utc).isoformat()
+    if details:
+        phase_data["blockedDetails"] = details
+    # Clear any stale "completedAt" the previous successful run may have
+    # written if this is a re-heal attempt that newly discovered the block.
+    phase_data.pop("completedAt", None)
+    manifest.setdefault("phases", {})[f"phase_{phase_number}"] = phase_data
+
+    manifest["status"] = f"phase_{phase_number}_blocked"
+    manifest["version"] = manifest.get("version", 1) + 1
+    write_manifest(manifest)
+
+    try:
+        from supabase_persistence import schedule_manifest_sync
+        schedule_manifest_sync(PROJECT_DIR, reason=f"phase_{phase_number}_blocked")
+    except Exception:
+        pass
+
+    log_warn(f"Phase {phase_number} blocked: {reason}")
+    return manifest
+
+
 def advance_phase(completed: int, next_phase: int, dry_run: bool) -> dict:
     """Mark phase N complete and phase N+1 ready in the manifest.
 
@@ -677,10 +726,15 @@ def advance_phase(completed: int, next_phase: int, dry_run: bool) -> dict:
 
     manifest = read_manifest()
 
-    # Merge into existing phase data (preserve any fields the agent wrote)
-    phase_data = manifest.get("phases", {}).get(f"phase_{completed}", {})
+    # Merge into existing phase data (preserve any fields the agent wrote).
+    # A successful advance also clears any prior "blocked" state (reason,
+    # details, blockedAt) so a healed re-run reads as cleanly complete
+    # without phantom blocked markers lingering in the manifest.
+    phase_data = manifest.get("phases", {}).get(f"phase_{completed}", {}) or {}
     phase_data["status"] = "complete"
     phase_data["completedAt"] = datetime.now(timezone.utc).isoformat()
+    for stale_key in ("blockedReason", "blockedAt", "blockedDetails"):
+        phase_data.pop(stale_key, None)
     manifest.setdefault("phases", {})[f"phase_{completed}"] = phase_data
 
     if next_phase <= 6:
@@ -5064,36 +5118,64 @@ def phase_3_assets(dry_run: bool, phase_timers: dict) -> None:
             pass
 
     # Reference-asset completeness gate — block phase advance if images are missing.
+    # Phase-3 partial checkpoint (2026-04-24): if references are incomplete
+    # we write `manifest.phase_3.status = "blocked"` with a structured
+    # reason + counts via block_phase() rather than raising RuntimeError.
+    # The pipeline exits with a dedicated non-zero code the worker maps
+    # into `failure_cause=phase_3_references_blocked`. Without this, the
+    # manifest stayed at `phase_3.status="ready"` on disk and every
+    # workspace GET re-queued the preproduction_build job, forming the
+    # observed loop on projects interkno / e2e_test.
     if not dry_run:
         try:
             _m = json.loads(MANIFEST_PATH.read_text())
             _cast_items = _m.get("cast") or []
             _loc_items = _m.get("locations") or []
             _prop_items = _m.get("props") or []
-            _ref_ready = (
-                len([x for x in _cast_items if x.get("compositePath") or x.get("compositeStatus") == "complete"])
-                + len([x for x in _loc_items if x.get("primaryImagePath") or x.get("imagePath") or x.get("imageStatus") == "complete"])
-                + len([x for x in _prop_items if x.get("imagePath") or x.get("imageStatus") == "complete"])
-            )
+            _cast_ready = len([x for x in _cast_items if x.get("compositePath") or x.get("compositeStatus") == "complete"])
+            _loc_ready = len([x for x in _loc_items if x.get("primaryImagePath") or x.get("imagePath") or x.get("imageStatus") == "complete"])
+            _prop_ready = len([x for x in _prop_items if x.get("imagePath") or x.get("imageStatus") == "complete"])
+            _ref_ready = _cast_ready + _loc_ready + _prop_ready
             _ref_expected = len(_cast_items) + len(_loc_items) + len(_prop_items)
             if _ref_expected > 0 and _ref_ready < _ref_expected:
+                blocked_details = {
+                    "reference_ready": _ref_ready,
+                    "reference_expected": _ref_expected,
+                    "cast_ready": _cast_ready,
+                    "cast_expected": len(_cast_items),
+                    "locations_ready": _loc_ready,
+                    "locations_expected": len(_loc_items),
+                    "props_ready": _prop_ready,
+                    "props_expected": len(_prop_items),
+                }
                 emit_event(
                     PROJECT_DIR,
-                    event="worker_phase_failed",
+                    event="worker_phase_blocked",
                     level="ERROR",
                     run_id=PIPELINE_RUN_ID,
                     phase="phase_3",
                     details={
                         "reason": "reference_assets_incomplete",
-                        "reference_ready": _ref_ready,
-                        "reference_expected": _ref_expected,
+                        **blocked_details,
                     },
                 )
-                raise RuntimeError(
-                    f"Phase 3 gate: {_ref_ready}/{_ref_expected} reference assets complete"
-                    " — aborting before phase advance"
+                block_phase(
+                    3,
+                    "reference_assets_incomplete",
+                    blocked_details,
+                    dry_run,
                 )
-        except RuntimeError:
+                log_warn(
+                    f"Phase 3 checkpointed as blocked: "
+                    f"{_ref_ready}/{_ref_expected} references complete. "
+                    "Operator must heal references and re-run; "
+                    "pipeline will NOT auto-advance to Phase 4."
+                )
+                # Exit 42 — worker maps this into
+                # failure_cause=phase_3_references_blocked so the UI
+                # surfaces an actionable banner instead of a retry loop.
+                sys.exit(42)
+        except SystemExit:
             raise
         except Exception as _gate_err:
             log_warn(f"Reference asset gate check failed unexpectedly: {_gate_err}")

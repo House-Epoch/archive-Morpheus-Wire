@@ -721,11 +721,22 @@ _PYDANTIC_HEADER_RE = re.compile(
 _PYDANTIC_TYPE_SUFFIX_RE = re.compile(r"\s*\[type=[^\]]*\]\s*$")
 
 
+# Phase-3 partial checkpoint (2026-04-24): run_pipeline.py exits 42 when
+# Phase 3's reference-asset gate detects a partial checkpoint and writes
+# `manifest.phase_3.status='blocked'` via block_phase(). The worker MUST
+# treat this as a terminal, classified failure (not "unknown") so the UI
+# surfaces an actionable banner and the retry behavior matches an
+# explicit clear-failure + retry rather than the previous infinite
+# catch-up loop.
+_PHASE_3_REFERENCES_BLOCKED_EXIT_CODE = 42
+
+
 def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
     """Classify a subprocess failure into a closed failure-bucket vocabulary.
 
-    Returns one of ``pydantic_validation`` | ``replicate_api`` | ``xai_api`` |
-    ``oom`` | ``disk_full`` | ``supabase_timeout`` | ``unknown``.
+    Returns one of ``phase_3_references_blocked`` | ``pydantic_validation``
+    | ``replicate_api`` | ``xai_api`` | ``oom`` | ``disk_full`` |
+    ``supabase_timeout`` | ``unknown``.
 
     ``stderr_tail`` is the last N stderr lines captured by
     ``_stream_subprocess_output``; only the final 40 are considered so a
@@ -733,6 +744,13 @@ def _classify_failure_cause(stderr_tail: list[str], return_code: int) -> str:
     cause of death. The match is case-insensitive substring on the joined
     tail. Precedence is the declaration order above.
     """
+    # The phase-3 blocked exit happens via sys.exit(42) in run_pipeline.py
+    # right after block_phase() writes the manifest. It's deterministic,
+    # not a subprocess crash — classify first so pydantic/replicate regex
+    # markers on the preceding stderr can't hijack it.
+    if return_code == _PHASE_3_REFERENCES_BLOCKED_EXIT_CODE:
+        return "phase_3_references_blocked"
+
     tail = list(stderr_tail[-40:]) if stderr_tail else []
     non_empty = [line for line in tail if line.strip()]
     joined = "\n".join(tail).lower()
@@ -1453,8 +1471,39 @@ async def _run_claimed_job_body(
     )
     missing_paths = [path.relative_to(project_dir).as_posix() for path in required_paths if not path.exists()]
     if missing_paths:
+        # Phase-3 loop fix D (2026-04-24): surface a structured
+        # `worker_hydrate_incomplete` pipeline event AND pre-stamp the
+        # payload.failure_cause so the downstream dead-letter path
+        # classifies this deterministically instead of letting the
+        # subprocess fail at a downstream step with a confusing
+        # "pydantic_validation" or "unknown" cause.
+        try:
+            await persistence.append_pipeline_event(
+                project_id=project_id,
+                event="worker_hydrate_incomplete",
+                level="error",
+                job_key=job_key,
+                message=(
+                    "Hydrate incomplete before subprocess launch: "
+                    + ", ".join(missing_paths)
+                ),
+                details={
+                    "missing_paths": missing_paths,
+                    "target_phase": target_phase,
+                    "worker_name": WORKER_NAME,
+                    "project_dir": str(project_dir),
+                },
+            )
+        except Exception as exc:  # pragma: no cover - observability only
+            log_exception(
+                LOGGER,
+                "worker_hydrate_incomplete_event_failed",
+                exc,
+                project_id=project_id,
+                job_key=job_key,
+            )
         raise RuntimeError(
-            "Hydrated project tree is incomplete for queued execution; missing "
+            "worker_hydrate_incomplete: hydrated project tree is missing "
             + ", ".join(missing_paths)
             + ". Ensure the web runtime syncs the project tree before queueing the job."
         )
@@ -2091,6 +2140,32 @@ async def main() -> None:
         except Exception as exc:
             project_id = str(job.get("project_id") or "")
             job_key = str(job.get("job_key") or job.get("id") or "")
+            # Phase-3 loop fix D (2026-04-24): classify pre-subprocess
+            # hydrate failures with a dedicated failure_cause so the UI
+            # and SQL audit trails can distinguish them from generic
+            # worker exceptions, and the retry UX surfaces a specific
+            # "project tree sync missing" banner.
+            supervisor_failure_cause = "worker_exception"
+            if "worker_hydrate_incomplete" in str(exc):
+                supervisor_failure_cause = "worker_hydrate_incomplete"
+            # Preserve existing payload keys (correlation_id, phaseNumbers,
+            # prior_failure_cause, dead_lettered context, trace ids, etc.)
+            # so supervisor-level failure metadata enriches rather than
+            # clobbers the trace/debug context set upstream when the job
+            # was enqueued. update_pipeline_job() replaces the `payload`
+            # column wholesale, so the merge must happen here.
+            existing_payload = job.get("payload")
+            supervisor_payload: dict[str, Any] = (
+                dict(existing_payload) if isinstance(existing_payload, dict) else {}
+            )
+            supervisor_payload.update(
+                {
+                    "failure_cause": supervisor_failure_cause,
+                    "exception_type": type(exc).__name__,
+                    "exception_message": str(exc)[:500],
+                    "last_worker_host": WORKER_NAME,
+                }
+            )
             if project_id and job_key:
                 # Retry the error-status write when Supabase is transiently
                 # 5xx-ing. Without this, a Cloudflare 502 on the PATCH would
@@ -2107,6 +2182,7 @@ async def main() -> None:
                             message=f"Worker error: {exc}",
                             active_phase=int(job.get("target_phase") or 0),
                             target_phase=int(job.get("target_phase") or 0),
+                            payload=supervisor_payload,
                             worker_name=WORKER_NAME,
                         )
                         break
@@ -2147,10 +2223,10 @@ async def main() -> None:
                         event="worker_job_failed",
                         level="error",
                         job_key=job_key,
-                        error_type="worker_exception",
+                        error_type=supervisor_failure_cause,
                         message=f"Worker supervisor error: {exc}",
                         details={
-                            "failure_cause": "worker_exception",
+                            "failure_cause": supervisor_failure_cause,
                             "exception_type": type(exc).__name__,
                             "target_phase": int(job.get("target_phase") or 0),
                             "worker_name": WORKER_NAME,

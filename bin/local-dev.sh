@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# ---------------------------------------------------------------------------
+# bin/local-dev.sh — local-dev parity script (Phase-3 loop fix E, 2026-04-24)
+# ---------------------------------------------------------------------------
+# Mirrors the Railway 2-role split exactly so the queue/worker code paths
+# get real coverage when you test locally. Without this, developers who
+# launched `python3 server.py` alone ran with worker_role=web and never
+# exercised the worker container's claim RPC / reclaim policy / dead-letter
+# path — the exact code surface the Phase-3 loop lived in.
+#
+# Processes started (one role per terminal pane):
+#   1. server.py sidecar  (port 8000)
+#   2. supabase_pipeline_worker.py
+#   3. web_gateway.py     (port ${WEB_PORT:-3000})
+#
+# All three inherit the same /data scaffolding (/data/projects, /data/logs,
+# /data/tmp) that start-service.sh sets up on Railway. Override with
+# SCREENWIRE_LOCAL_DATA_DIR if you want to keep state outside /data (useful
+# on systems where /data is root-owned).
+#
+# Usage:
+#   bin/local-dev.sh            # starts all three, blocks until Ctrl-C
+#   bin/local-dev.sh web        # server.py sidecar only
+#   bin/local-dev.sh worker     # worker only (requires sidecar running)
+#   bin/local-dev.sh gateway    # web_gateway.py only
+#
+# Environment (loaded from .env.local if present, then the shell env):
+#   SCREENWIRE_SUPABASE_URL / SCREENWIRE_SUPABASE_ANON_KEY / ...
+#   SCREENWIRE_LOCAL_DATA_DIR (default: /data)
+#   SW_PORT    (default: 8000 — server.py sidecar)
+#   WEB_PORT   (default: 3000 — web_gateway.py)
+# ---------------------------------------------------------------------------
+set -euo pipefail
+
+MODE="${1:-all}"
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${REPO_ROOT}"
+
+# Load .env.local if present so developers can stash Supabase creds out-of-git.
+if [[ -f .env.local ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env.local
+  set +a
+fi
+
+DATA_DIR="${SCREENWIRE_LOCAL_DATA_DIR:-/data}"
+
+export PYTHONUNBUFFERED=1
+export PYTHONDONTWRITEBYTECODE=1
+export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-${DATA_DIR}/projects}"
+export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-${DATA_DIR}/logs}"
+export TMPDIR="${TMPDIR:-${DATA_DIR}/tmp}"
+export TMP="${TMP:-${DATA_DIR}/tmp}"
+export TEMP="${TEMP:-${DATA_DIR}/tmp}"
+export SW_PORT="${SW_PORT:-8000}"
+export WEB_PORT="${WEB_PORT:-3000}"
+export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
+
+ensure_data_dir() {
+  # Create the scaffold if we can; fall back to a writable alternative if /data
+  # is root-owned on this machine. Matches Railway's mkdir -p call in
+  # start-service.sh so local tests hit the same filesystem layout.
+  local subdir
+  for subdir in projects logs tmp; do
+    if ! mkdir -p "${DATA_DIR}/${subdir}" 2>/dev/null; then
+      echo "[local-dev] Cannot mkdir ${DATA_DIR}/${subdir} — falling back to ${HOME}/.morpheuse-local-data"
+      DATA_DIR="${HOME}/.morpheuse-local-data"
+      export SCREENWIRE_LOCAL_DATA_DIR="${DATA_DIR}"
+      export SCREENWIRE_PROJECTS_ROOT="${DATA_DIR}/projects"
+      export SCREENWIRE_LOG_DIR="${DATA_DIR}/logs"
+      export TMPDIR="${DATA_DIR}/tmp"
+      # Unconditional assignment on the fallback branch. Earlier exports at
+      # file top set TMP/TEMP to /data/tmp via `${TMP:-…}`, which means
+      # they're now non-empty — so a second `${TMP:-…}` here would be a
+      # no-op and leave TMP pointing at the unwritable /data/tmp path.
+      # Explicit reassignment guarantees child processes (Python tempfile,
+      # etc.) see the writable fallback.
+      export TMP="${DATA_DIR}/tmp"
+      export TEMP="${DATA_DIR}/tmp"
+      mkdir -p "${DATA_DIR}/projects" "${DATA_DIR}/logs" "${DATA_DIR}/tmp"
+      break
+    fi
+  done
+}
+
+activate_venv() {
+  if [[ -d venv ]]; then
+    # shellcheck disable=SC1091
+    source venv/bin/activate
+  fi
+}
+
+check_supabase_env() {
+  local missing=0
+  local var
+  for var in SCREENWIRE_SUPABASE_URL SCREENWIRE_SUPABASE_ANON_KEY; do
+    if [[ -z "${!var:-}" ]]; then
+      echo "[local-dev] WARNING: ${var} is not set — Supabase calls will fail"
+      missing=1
+    fi
+  done
+  if [[ "${missing}" -eq 1 ]]; then
+    echo "[local-dev] Tip: drop Supabase creds into .env.local and re-run."
+  fi
+}
+
+spawn_sidecar() {
+  echo "[local-dev] Starting server.py sidecar on :${SW_PORT} (SCREENWIRE_SERVICE_ROLE=web)"
+  SCREENWIRE_SERVICE_ROLE=web python3 server.py &
+  SIDECAR_PID=$!
+}
+
+spawn_worker() {
+  echo "[local-dev] Starting supabase_pipeline_worker.py (SCREENWIRE_SERVICE_ROLE=worker)"
+  # The worker also runs server.py under Railway; mirror that here only if
+  # the sidecar has already been started by this script. When running
+  # `bin/local-dev.sh worker` standalone we assume the dev is pointing
+  # SW_SERVER_URL at another running sidecar.
+  SCREENWIRE_SERVICE_ROLE=worker python3 workers/supabase_pipeline_worker.py &
+  WORKER_PID=$!
+}
+
+spawn_gateway() {
+  echo "[local-dev] Starting web_gateway.py on :${WEB_PORT}"
+  PORT="${WEB_PORT}" python3 web_gateway.py &
+  GATEWAY_PID=$!
+}
+
+cleanup() {
+  echo "[local-dev] Shutting down child processes"
+  [[ -n "${GATEWAY_PID:-}" ]] && kill "${GATEWAY_PID}" 2>/dev/null || true
+  [[ -n "${WORKER_PID:-}" ]]  && kill "${WORKER_PID}"  2>/dev/null || true
+  [[ -n "${SIDECAR_PID:-}" ]] && kill "${SIDECAR_PID}" 2>/dev/null || true
+}
+
+trap cleanup EXIT INT TERM
+
+ensure_data_dir
+activate_venv
+check_supabase_env
+
+case "${MODE}" in
+  web|sidecar)
+    spawn_sidecar
+    wait "${SIDECAR_PID}"
+    ;;
+  worker)
+    spawn_worker
+    wait "${WORKER_PID}"
+    ;;
+  gateway)
+    spawn_gateway
+    wait "${GATEWAY_PID}"
+    ;;
+  all|"")
+    spawn_sidecar
+    # Give the sidecar a beat to bind :${SW_PORT} before the worker tries
+    # to hit /internal/generate-image during its first claim.
+    sleep 1
+    spawn_worker
+    spawn_gateway
+    echo "[local-dev] All three roles up: sidecar=${SW_PORT} worker=(worker) gateway=${WEB_PORT}"
+    echo "[local-dev] Tail Supabase pipeline_events for queue activity, or open http://127.0.0.1:${WEB_PORT}"
+    wait
+    ;;
+  *)
+    echo "Usage: $0 [all|web|worker|gateway]" >&2
+    exit 64
+    ;;
+esac

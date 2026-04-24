@@ -14,6 +14,66 @@ After major code changes or architectural decisions, refresh the mandatory repo 
 5. **MEDIA_DELIVERY.md** — how images/videos are served, Supabase Storage CDN + transform knobs, performance technique catalog, and the path to retiring the Railway volume (read before touching asset-serving code or the volume mount)
 6. **CONCURRENCY_ROADMAP.md** — multi-user / concurrent-request hardening plan. Audit of current posture vs industry standard, eight tracked initiatives `OBJ-014`..`OBJ-021` (gunicorn workers, submit-disable sweep, BroadcastChannel, TanStack Query, Idempotency-Key, writer lease, retire polling, circuit breakers). Read before working on anything in the concurrency / UX-smoothness bucket.
 
+## Phase-3 Loop & Dead-letter Recovery (2026-04-24)
+
+Three code paths reinforce each other to form the previously-observed
+"Phase 3 refuses to end and restarts in a loop" symptom. **Fix is live as
+of 2026-04-24** — if you see a project stuck with repeated
+`worker_job_dead_lettered` events, the operator recovery is:
+
+1. **Inspect**: Read the most recent `screenwire_pipeline_jobs` row for
+   the project.
+   - `payload.dead_lettered = true` with `failure_cause = 'attempts_exhausted'`
+     ⇒ the reclaim cap was hit (WORKER_MAX_ATTEMPTS=5).
+   - `payload.failure_cause = 'phase_3_references_blocked'` ⇒ the new
+     Phase-3 partial checkpoint fired (`manifest.phase_3.status = 'blocked'`
+     on disk + in Supabase Storage). Reference assets are incomplete and
+     need to be healed **before** retrying.
+   - `payload.failure_cause = 'worker_hydrate_incomplete'` ⇒ the
+     pre-flight hydrate check found `project_manifest.json` or
+     `source_files/onboarding_config.json` missing after the retry pass.
+     The logical-path rehydrate in `supabase_persistence.hydrate_project_tree`
+     could not recover — verify `screenwire_project_assets` has valid
+     rows for both paths.
+
+2. **Clear**: `POST /api/projects/{project_id}/workers/{worker_id}/clear-failure`.
+   This is a mandatory explicit step — the old behavior where /retry
+   silently re-queued dead-lettered rows is **blocked by a 409** now.
+   Clear-failure resets `attempt_count=0`, wipes `payload.dead_lettered`,
+   stamps `payload.prior_failure_cause` for audit, and logs a
+   `worker_job_failure_cleared` pipeline event.
+
+3. **Retry**: `POST /api/projects/{project_id}/workers/{worker_id}/retry`.
+   With the row cleared, the spawn path now runs the normal enqueue
+   upsert with `attempt_count=0` + `next_eligible_at=null`, and the
+   hardened claim RPC (migration `20260424093054_phase3_claim_rpc_dead_lettered_guard.sql`)
+   enforces the cap on queued rows in addition to the reclaim branch.
+
+**Manifest schema note**: `manifest.phases.phase_N.status` now has a
+fourth value `'blocked'` (alongside `queued`, `ready`, `running`,
+`complete`). A blocked phase is terminal-but-not-advanceable — see
+`server._phase_blocked()` / `_next_pipeline_target()` — and stores a
+`blockedReason` + `blockedDetails` dict for UI display. `advance_phase`
+clears these keys on healed re-run.
+
+## Local-Dev Parity (bin/local-dev.sh)
+
+Railway runs two services from the same Dockerfile, differentiated by
+`SCREENWIRE_SERVICE_ROLE={web,worker}`. Running `python3 server.py`
+alone locally bypasses the queue/claim-RPC/reclaim code paths — the
+exact surface the Phase-3 loop lived in. Use `bin/local-dev.sh` instead:
+
+```bash
+bin/local-dev.sh              # sidecar + worker + gateway (mirrors Railway)
+bin/local-dev.sh web          # server.py sidecar only (:8000)
+bin/local-dev.sh worker       # supabase_pipeline_worker.py only
+bin/local-dev.sh gateway      # web_gateway.py only (:3000)
+```
+
+`/data` scaffolding is created automatically, with a `$HOME`-based
+fallback if `/data` is root-owned. Supabase credentials are loaded from
+`.env.local` if present. See `bin/local-dev.sh` for the full contract.
+
 ## Active Pipeline (high level)
 
 ```

@@ -279,6 +279,52 @@ gets killed at 30 min instead of blocking the worker forever.
 
 ---
 
+### OBJ-022 — Phase-3 loop guardrails (shipped 2026-04-24)
+**Why:** On 2026-04-24, three live projects (`interknotted_*`,
+`e2e_test_*`, `test_spa*`) entered an infinite dead-letter / re-queue
+loop on Phase 3. Root cause was three reinforcing bugs across the
+queue, worker, and runtime layers — not a concurrency issue per se,
+but the failure mode lived in the same claim-RPC + reclaim-policy
+surface `OBJ-014`..`OBJ-017` hardened.
+
+**Shipped (follow-on to M5 Reclaim Hardening, migration
+`20260424014518_pipeline_job_reclaim_hardening.sql`):**
+
+- **Fix A** — `server._spawn_pipeline_phase_job` now (i) refuses to
+  re-queue rows where `payload.dead_lettered=true` with a 409 pointing
+  operators at `POST /clear-failure`, and (ii) resets
+  `attempt_count=0` + `next_eligible_at=null` on every fresh enqueue.
+  New `POST /api/projects/{id}/workers/{worker_id}/clear-failure`
+  endpoint is the required path back to runnable.
+- **Fix B** — `run_pipeline.block_phase()` writes a partial checkpoint
+  (`manifest.phases.phase_N.status='blocked'` + `blockedReason` +
+  `blockedDetails`) instead of raising `RuntimeError`. Pipeline exits
+  42 → worker classifies as `failure_cause='phase_3_references_blocked'`.
+  `server._next_pipeline_target()` treats blocked phases as terminal so
+  catch-up does not re-queue.
+- **Fix C** — Phase 2 completion heuristic in `workspace_api` now
+  requires every frame to carry a non-empty `cinematic_tag.tag` (was
+  previously "any graph content"). Prevents premature Phase-3 spawn
+  against unenriched frames.
+- **Fix D** — `supabase_persistence.hydrate_project_tree` asserts
+  required scaffolds and retries via logical_path before emitting
+  `worker_hydrate_incomplete`. Worker pre-flight surfaces
+  `failure_cause='worker_hydrate_incomplete'` on the `status='error'`
+  payload so the dead-letter path is deterministic.
+- **Fix E** — `bin/local-dev.sh` mirrors Railway's 3-role split
+  (sidecar + worker + gateway) so developers exercise the queue/claim
+  code paths locally. Previously `python3 server.py` alone ran
+  `worker_role=web` and never hit the surface this loop lived in.
+- **Migration** — `20260424093054_phase3_claim_rpc_dead_lettered_guard.sql`
+  hardens the claim RPC to skip rows where
+  `payload->>'dead_lettered' = 'true'` and enforces the attempt-count
+  cap on `status='queued'` rows (not just the reclaim branch).
+
+**Docs:** `AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter
+Recovery" + `OBSERVABILITY.md` §1.2.
+
+---
+
 ## Implementation sequence
 
 Suggested order to maximize incremental value:

@@ -133,6 +133,72 @@ discarded on insert — don't assume a week-old error is still queryable.
 
 ---
 
+## 1.2 Phase-3 loop + dead-letter recovery vocabulary (2026-04-24)
+
+Dedicated failure-cause + event vocabulary was added to close the
+infinite-loop class of bug observed on `interknotted_*` between 08:59
+and 09:11 UTC on 2026-04-24. When triaging a "Phase 3 stuck / restart
+loop" ticket, grep these events first:
+
+| Event | Emitted by | Meaning |
+|---|---|---|
+| `worker_job_dead_lettered` | `supabase_pipeline_worker._enforce_reclaim_policy_on_claim` | Worker's reclaim cap fired (`attempt_count >= WORKER_MAX_ATTEMPTS=5`). The job row now carries `payload.dead_lettered=true` and `payload.failure_cause='attempts_exhausted'`. |
+| `worker_phase_blocked` (via `details.failure_cause='phase_3_references_blocked'`) | `run_pipeline.block_phase` → worker classifier | Phase 3's reference-asset gate partial-checkpointed the run. `manifest.phases.phase_3.status='blocked'` with a `blockedReason` + `blockedDetails.reference_ready`/`reference_expected`. **UI must not auto-retry.** |
+| `worker_hydrate_incomplete` | `supabase_persistence.hydrate_project_tree` + `supabase_pipeline_worker` pre-flight | Required scaffold (`project_manifest.json`, `source_files/onboarding_config.json`) failed to download, survived a logical-path retry, and was surfaced before the subprocess launched. The job is marked `status='error'` with `payload.failure_cause='worker_hydrate_incomplete'`. |
+| `worker_job_failure_cleared` | `server.clear_worker_failure` endpoint | Operator called `POST /clear-failure`. Row now has `attempt_count=0`, `payload.dead_lettered` removed, and `payload.prior_failure_cause` stamped for audit. `/retry` is unblocked. |
+
+### Failure-cause vocabulary — closed set
+
+`payload.failure_cause` is a classified, closed vocabulary (see
+`workers/supabase_pipeline_worker._classify_failure_cause`). Anything
+outside this set should be treated as a bug:
+
+- `attempts_exhausted` — reclaim-cap dead-letter (baseline).
+- `phase_3_references_blocked` — Phase-3 partial checkpoint (exit 42).
+- `worker_hydrate_incomplete` — pre-subprocess scaffold hydrate failed.
+- `worker_exception` — supervisor-level crash (fallback bucket).
+- `replicate_api`, `xai_api`, `pydantic_validation`, `subprocess_timeout`, `unknown` — pre-existing subprocess classifiers.
+
+### Quick SQL for a Phase-3 loop incident
+
+```sql
+-- All Phase-3-loop-related events for a project, last 24h
+select created_at, event, level, details->>'failure_cause' as failure_cause, message
+from screenwire_pipeline_events
+where project_id = '<project_id>'
+  and created_at >= now() - interval '24 hours'
+  and (
+    event in ('worker_job_dead_lettered', 'worker_hydrate_incomplete', 'worker_job_failure_cleared')
+    or (details->>'failure_cause') in (
+      'phase_3_references_blocked',
+      'worker_hydrate_incomplete',
+      'attempts_exhausted'
+    )
+  )
+order by created_at asc;
+
+-- Is this project currently blocked (needs /clear-failure)?
+select job_key, status, attempt_count,
+       payload->>'dead_lettered' as dead_lettered,
+       payload->>'failure_cause' as failure_cause,
+       payload->>'dead_lettered_at' as dead_lettered_at
+from screenwire_pipeline_jobs
+where project_id = '<project_id>'
+order by updated_at desc;
+```
+
+### Operator recovery path
+
+See `AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter
+Recovery" for the inspect → `POST /clear-failure` → `POST /retry`
+sequence. The claim-RPC migration
+`supabase/migrations/20260424093054_phase3_claim_rpc_dead_lettered_guard.sql`
+enforces the `payload.dead_lettered=true` guard at the database so a
+buggy client cannot re-claim a dead-lettered row by flipping status
+alone.
+
+---
+
 ## 1.3 Cross-Service Tracing Protocol (Pillar 1.3)
 
 > **The database row is an index card, not the full novel.** Every

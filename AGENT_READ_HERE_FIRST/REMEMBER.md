@@ -236,3 +236,15 @@ Pipeline exits 87 on any unresolved ERROR-severity validation issue in Phase 2C.
 6. Supabase upload stall — network/rate limit, increase timeout or reduce concurrency
 
 **On-call operators:** Read the runbook before your shift and complete the three tabletop exercises (5 min each) to practice the workflow.
+
+## Phase-3 Loop, Partial Checkpoints, and Clear-Failure Workflow (2026-04-24)
+
+**Context:** On 2026-04-24 multiple projects (`interknotted_*`, `e2e_test_*`, `test_spa*`) entered an infinite dead-letter → re-queue → dead-letter loop on Phase 3. Root cause was three independent bugs reinforcing each other across the queue, worker, and runtime layers. The Phase-3 loop guardrails bundle ships a canonical fix:
+
+- **New manifest status value: `'blocked'`.** Phase partial-checkpoints a state that is terminal (pipeline does NOT auto-advance) but NOT complete (catch-up does NOT re-queue). Used today for Phase 3's reference-asset gate and pattern-ready for any future phase that needs "pause, operator, fix this, then `/clear-failure` + `/retry`" semantics. Do NOT treat `status='blocked'` like `status='error'` — it is a structured checkpoint, not a crash.
+- **Dead-letter rows are terminal without `POST /clear-failure`.** The old flow where `/retry` silently flipped `status='error'` → `'queued'` on a dead-lettered row is now a **409**. Always: (1) inspect `payload.failure_cause`, (2) heal the underlying condition, (3) `POST /clear-failure` to reset `attempt_count=0` + wipe `dead_lettered`, (4) `POST /retry`. The claim-RPC migration `20260424093054_phase3_claim_rpc_dead_lettered_guard.sql` enforces this at the database so a buggy client cannot bypass it.
+- **Phase 2 completion requires enrichment, not just frames.** `workspace_api.phase_completion_state()` now requires every frame in `narrative_graph.json` to carry a non-empty `cinematic_tag.tag`. Previously the phase flipped complete as soon as the parser wrote frames, before Phase 2d enrichment — causing UI/worker to leap to Phase 3 against unenriched frames.
+- **Pre-flight hydrate asserts required scaffolds.** `supabase_persistence.hydrate_project_tree` now asserts `project_manifest.json` + `source_files/onboarding_config.json` landed, retries any missing file by `logical_path`, and emits `worker_hydrate_incomplete` if still absent. The worker pre-flight raises a classified `failure_cause='worker_hydrate_incomplete'` error before the subprocess launches — no more "Phase 3 dying at a downstream step from a silently-missing config".
+- **Use `bin/local-dev.sh` to reproduce queue/claim bugs locally.** Running `python3 server.py` alone does NOT exercise the worker's claim-RPC / reclaim / dead-letter surface. The script mirrors Railway's 3-role split (sidecar + worker + gateway) so local testing gives the same coverage as the deployed environment.
+
+**Operator recovery playbook:** `AGENT_READ_HERE_FIRST/README.md` §"Phase-3 Loop & Dead-letter Recovery". SQL + event vocabulary: `AGENT_READ_HERE_FIRST/OBSERVABILITY.md` §1.2. Roadmap cross-reference: `CONCURRENCY_ROADMAP.md` `OBJ-022`.
