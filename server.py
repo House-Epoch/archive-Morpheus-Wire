@@ -1577,6 +1577,9 @@ async def _sync_project_asset_if_needed(project_dir: Path, rel_path: str | Path)
         )
 
 
+_MEDIA_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
+
+
 async def _project_file_response(project_dir: Path, requested_path: str):
     normalized = Path(requested_path).as_posix().lstrip("./")
     target = (project_dir / normalized).resolve()
@@ -1584,19 +1587,31 @@ async def _project_file_response(project_dir: Path, requested_path: str):
         raise HTTPException(status_code=403, detail="Requested path escapes project root")
 
     persistence = get_supabase_persistence(http_client)
+    is_media = Path(normalized).suffix.lower() in _MEDIA_SUFFIXES
     if persistence is not None and should_persist_rel_path(normalized):
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(project_dir, normalized)
             return RedirectResponse(signed_url, status_code=307)
-        except FileNotFoundError as exc:
-            log_exception_with_context(
-                "SupabasePersistence",
-                "signed_url_asset_not_in_storage",
-                exc,
-                level=logging.WARNING,
-                project_id=project_dir.name,
-                asset_path=normalized,
-            )
+        except FileNotFoundError:
+            # Asset not in Supabase yet. If the local file exists, sync it
+            # to Supabase first so subsequent requests hit the cloud path.
+            if is_media and target.exists() and target.is_file():
+                try:
+                    await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
+                    signed_url = await persistence.get_signed_url_for_rel_path(project_dir, normalized)
+                    return RedirectResponse(signed_url, status_code=307)
+                except Exception as sync_exc:
+                    log_exception_with_context(
+                        "SupabasePersistence",
+                        "project_file_sync_then_sign_failed",
+                        sync_exc,
+                        level=logging.WARNING,
+                        project_id=project_dir.name,
+                        asset_path=normalized,
+                    )
+                    raise HTTPException(status_code=502, detail="Storage sync failed for media asset")
+            if is_media:
+                raise HTTPException(status_code=404, detail="Media asset not found in storage")
         except Exception as exc:
             log_exception_with_context(
                 "SupabasePersistence",
@@ -1606,6 +1621,8 @@ async def _project_file_response(project_dir: Path, requested_path: str):
                 project_id=project_dir.name,
                 asset_path=normalized,
             )
+            if is_media:
+                raise HTTPException(status_code=502, detail="Storage sign failed for media asset")
 
     if not target.exists() or not target.is_file():
         logging.getLogger(__name__).warning(
@@ -1614,6 +1631,20 @@ async def _project_file_response(project_dir: Path, requested_path: str):
             normalized,
         )
         raise HTTPException(status_code=404, detail="Project file not found")
+
+    if persistence is not None and is_media:
+        # Media file exists on disk but Supabase path was not attempted
+        # (should_persist_rel_path returned False). Block local serving so
+        # local dev never silently bypasses cloud storage for media.
+        logging.getLogger(__name__).warning(
+            "project_file_local_fallback_blocked project_id=%s rel_path=%s",
+            project_dir.name,
+            normalized,
+        )
+        raise HTTPException(
+            status_code=404,
+            detail="Media asset must be served from cloud storage",
+        )
 
     return FileResponse(
         target,

@@ -3714,19 +3714,27 @@ async def bridge_project_cover(project_id: str, request: Request):
     user = await require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
     project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
-    cover_path = project_dir / "reports" / "project_cover.png"
-    if cover_path.exists():
-        return FileResponse(
-            cover_path,
-            headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
-        )
 
-    # Post-volume-detach path: the web pod never hydrates bulk media
-    # anymore, so the cover PNG lives exclusively on Supabase Storage.
-    # Issue a 307 redirect to a freshly signed CDN URL so the browser
-    # fetches direct from Supabase instead of failing with a 404.
+    # Cloud-first: always resolve the cover from Supabase Storage so
+    # local dev matches the Railway web deployment exactly. The browser
+    # follows the 307 redirect to the Supabase CDN signed URL.
     persistence = get_supabase_persistence(None)
     if persistence is not None:
+        cover_path = project_dir / "reports" / "project_cover.png"
+        if cover_path.exists():
+            try:
+                await persistence.ensure_asset_synced(
+                    project_dir,
+                    "reports/project_cover.png",
+                    local_path=cover_path,
+                )
+            except Exception as exc:
+                gateway_log(
+                    logging.WARNING,
+                    "bridge_cover_sync_before_sign_failed",
+                    project_id=project_id,
+                    error=str(exc),
+                )
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(
                 project_dir,
@@ -3738,7 +3746,6 @@ async def bridge_project_cover(project_id: str, request: Request):
                 headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
             )
         except FileNotFoundError:
-            # No asset row — genuinely absent. Fall through to 404.
             pass
         except Exception as exc:
             gateway_log(
@@ -3746,6 +3753,15 @@ async def bridge_project_cover(project_id: str, request: Request):
                 "bridge_cover_signed_url_failed",
                 project_id=project_id,
                 error=str(exc),
+            )
+    else:
+        # Supabase not configured — serve directly from disk (dev-only
+        # fallback when running without any cloud backend).
+        cover_path = project_dir / "reports" / "project_cover.png"
+        if cover_path.exists():
+            return FileResponse(
+                cover_path,
+                headers={"Cache-Control": _COVER_REDIRECT_CACHE_CONTROL},
             )
     raise HTTPException(status_code=404, detail="Project cover not found.")
 
