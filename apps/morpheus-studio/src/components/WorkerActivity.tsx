@@ -306,14 +306,9 @@ export function WorkerNavStrip() {
 
 /**
  * graph_state_persistence 2026-04-23 Fix 1 — inline Retry CTA rendered
- * next to the failure badge. Wires to the same
- * `API.workers.cancelAll` + workspace rehydrate flow used by
- * `WorkerStopButton` (tier 2 cancel) so we do not hard-code a new
- * backend endpoint — when the user clicks Retry we clear any stuck
- * job row and reload the workspace, which re-queues the catch-up on
- * the next snapshot pass via `_ensure_pipeline_catchup`. If a
- * dedicated retry endpoint lands later, swap the body of `handleRetry`
- * to call it.
+ * next to the failure badge. Retries go through the backend so the
+ * failed queue row is explicitly re-queued instead of relying on
+ * polling-side auto-catchup to silently revive the job.
  */
 function WorkerRetryButton({
   workerId,
@@ -325,7 +320,7 @@ function WorkerRetryButton({
   const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
   const [isRetrying, setIsRetrying] = useState(false);
 
-  if (!currentProject) {
+  if (!currentProject || !workerId) {
     return null;
   }
 
@@ -333,24 +328,22 @@ function WorkerRetryButton({
     setIsRetrying(true);
     const projectId = currentProject.id;
     try {
-      try {
-        await API.workers.cancelAll(projectId);
-      } catch (error) {
-        console.warn('Retry cancel step failed; falling back to bridge:', error);
-        try {
-          await desktopService.cancelProjectJobsViaBridge(projectId);
-        } catch (bridgeError) {
-          console.error('Retry bridge cancel fallback failed:', bridgeError);
-        }
-      }
-      const [snapshot, workerState] = await Promise.all([
-        API.workspace.get(projectId),
-        API.workers.getStatus(projectId).catch(() => []),
-      ]);
-      hydrateWorkspace({ ...snapshot, workers: workerState });
-      setWorkers(workerState);
+      await API.workers.retry(projectId, workerId);
+    } catch (error) {
+      console.error('Worker retry failed:', error);
     } finally {
-      setIsRetrying(false);
+      try {
+        const [snapshot, workerState] = await Promise.all([
+          API.workspace.get(projectId),
+          API.workers.getStatus(projectId).catch(() => []),
+        ]);
+        hydrateWorkspace({ ...snapshot, workers: workerState });
+        setWorkers(workerState);
+      } catch (refreshError) {
+        console.error('Post-retry workspace refresh failed:', refreshError);
+      } finally {
+        setIsRetrying(false);
+      }
     }
   };
 
@@ -361,7 +354,7 @@ function WorkerRetryButton({
       onClick={() => void handleRetry()}
       disabled={isRetrying}
       data-testid="nav-worker-retry-btn"
-      data-worker-id={workerId ?? undefined}
+      data-worker-id={workerId}
       aria-label={failureMessage ? `Retry failed build: ${failureMessage}` : 'Retry failed build'}
       title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed build'}
     >

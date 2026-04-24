@@ -816,6 +816,78 @@ def test_ensure_pipeline_catchup_does_not_duplicate_remote_queue_jobs(
     assert spawn_calls == []
 
 
+def test_ensure_pipeline_catchup_does_not_retry_failed_remote_queue_jobs(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    (tmp_path / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "projectName": "Failed Auto Catchup",
+                "phases": {
+                    "phase_0": {"status": "complete"},
+                    "phase_1": {"status": "complete"},
+                    "phase_2": {"status": "complete"},
+                    "phase_3": {"status": "complete"},
+                    "phase_4": {"status": "complete"},
+                    "phase_5": {"status": "complete"},
+                },
+                "frames": [
+                    {"frameId": "f_001", "generatedImagePath": "frames/composed/f_001_gen.png"},
+                    {"frameId": "f_002"},
+                ],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
+    workspace_state.parent.mkdir(parents=True, exist_ok=True)
+    workspace_state.write_text(
+        json.dumps(
+            {
+                "approvals": {
+                    "referencesApprovedAt": "2026-04-13T07:00:00Z",
+                    "timelineApprovedAt": "2026-04-13T07:05:00Z",
+                }
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    frame_path = tmp_path / "frames" / "composed" / "f_001_gen.png"
+    frame_path.parent.mkdir(parents=True, exist_ok=True)
+    frame_path.write_bytes(b"png")
+
+    class _FakePersistence:
+        async def list_pipeline_jobs(self, _project_id: str, *, include_terminal: bool = True):
+            return []
+
+        async def get_pipeline_job(self, _project_id: str, job_key: str):
+            assert job_key == "frame_generation"
+            return {
+                "job_key": "frame_generation",
+                "status": "error",
+                "target_phase": 4,
+                "message": "Build failed while constructing the graph",
+            }
+
+    spawn_calls: list[tuple[str, int]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **_kwargs):
+        spawn_calls.append((job_name, target_phase))
+        return {}
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+
+    asyncio.run(server._ensure_pipeline_catchup(tmp_path.name))
+
+    assert spawn_calls == []
+
+
 def test_timeline_approval_starts_video_preflight_repair_when_direction_is_missing(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -880,6 +952,48 @@ def test_ui_route_audit_failures_do_not_break_chat_focus_route(tmp_path: Path, m
 
     assert response.status_code == 200
     assert response.json() == {"ok": True}
+
+
+def test_retry_worker_route_requeues_failed_queue_job(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "queue")
+    server = _load_server(monkeypatch, tmp_path)
+
+    class _FakePersistence:
+        async def get_pipeline_job(self, project_id: str, job_key: str):
+            assert project_id == tmp_path.name
+            assert job_key == "frame_generation"
+            return {
+                "project_id": project_id,
+                "job_key": job_key,
+                "status": "error",
+                "target_phase": 4,
+                "message": "Graph save failed",
+            }
+
+    spawn_calls: list[tuple[str, int, dict[str, object]]] = []
+
+    async def _fake_spawn(job_name: str, target_phase: int, **kwargs):
+        spawn_calls.append((job_name, target_phase, kwargs))
+        return {"id": job_name, "targetPhase": target_phase}
+
+    monkeypatch.setattr(server, "get_supabase_persistence", lambda *_args, **_kwargs: _FakePersistence())
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", _fake_spawn)
+    client = TestClient(server.app)
+
+    response = client.post(f"/api/projects/{tmp_path.name}/workers/frame_generation/retry")
+
+    assert response.status_code == 200
+    assert response.json() == {"id": "frame_generation", "targetPhase": 4}
+    assert spawn_calls == [
+        (
+            "frame_generation",
+            4,
+            {
+                "prelaunch": server._finalize_review_and_resume_phase4,
+                "prelaunch_message": "Applying review updates before frame generation...",
+            },
+        )
+    ]
 
 
 def test_set_project_concept_succeeds_when_sync_and_catchup_fail(tmp_path: Path, monkeypatch) -> None:

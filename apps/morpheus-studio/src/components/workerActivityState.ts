@@ -48,6 +48,7 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
     (worker) => worker.status === 'running' || worker.status === 'idle' || worker.status === 'queued',
   );
   const completedWorkers = displayWorkers.filter((worker) => worker.status === 'complete');
+  const errorWorkers = displayWorkers.filter((worker) => worker.status === 'error');
   // Prefer a running worker over a queued one when picking the primary —
   // that way if the user has two jobs, one in flight and one waiting, the
   // headline follows the one actually doing work. Falls back to the queued
@@ -120,12 +121,14 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
 
   const showAsActive =
     activeWorkers.length > 0 ||
+    errorWorkers.length > 0 ||
     ['generating_assets', 'generating_frames', 'generating_video'].includes(currentProject?.status ?? '');
 
   return {
     displayWorkers,
     activeWorkers,
     completedWorkers,
+    errorWorkers,
     primaryWorker,
     targetProgress,
     statusLabel,

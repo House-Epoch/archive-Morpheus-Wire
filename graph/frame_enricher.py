@@ -40,6 +40,7 @@ from .schema import (
     FrameEnvironment,
     FrameLighting,
     NarrativeGraph,
+    Provenance,
 )
 from .store import GraphStore
 
@@ -1139,6 +1140,37 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
         logger.warning("Frame enricher result references unknown frame %s — skipping", frame_id)
         return
 
+    provenance_source = next(
+        (
+            str(candidate).strip()
+            for candidate in (
+                getattr(frame, "source_text", ""),
+                result.get("action_summary"),
+                result.get("video_optimized_prompt_block"),
+                getattr(frame, "narrative_beat", ""),
+            )
+            if str(candidate or "").strip()
+        ),
+        f"(frame_enricher prop state for {frame_id})",
+    )
+
+    def _ensure_prop_state_provenance(state: object) -> None:
+        provenance = getattr(state, "provenance", None)
+        if provenance is None:
+            setattr(
+                state,
+                "provenance",
+                Provenance(
+                    source_prose_chunk=provenance_source,
+                    generated_by="frame_enricher",
+                ),
+            )
+            return
+        if not str(getattr(provenance, "source_prose_chunk", "") or "").strip():
+            provenance.source_prose_chunk = provenance_source
+        if not str(getattr(provenance, "generated_by", "") or "").strip():
+            provenance.generated_by = "frame_enricher"
+
     # ── Frame-level fields ─────────────────────────────────────────────────
     action_summary = _coerce_text_scalar(result.get("action_summary"))
     if action_summary:
@@ -1329,6 +1361,7 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
         if existing is None:
             existing = PropFrameState(prop_id=prop_id, frame_id=frame_id)
             graph.prop_frame_states[key] = existing
+        _ensure_prop_state_provenance(existing)
 
         # Scalar fields
         for field in (
@@ -1400,6 +1433,7 @@ def apply_frame_enrichment(graph: NarrativeGraph, result: dict) -> None:
             if existing is None:
                 existing = PropFrameState(prop_id=prop_id, frame_id=frame_id)
                 graph.prop_frame_states[key] = existing
+            _ensure_prop_state_provenance(existing)
             if existing.interacting_cast.get(cast_id) != relation:
                 existing.interacting_cast[cast_id] = str(relation)
 

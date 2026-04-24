@@ -1353,6 +1353,10 @@ export const WorkersAPI = {
   cancelAll: (projectId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
 
+  // POST /api/projects/:id/workers/:workerId/retry - Retry a failed worker
+  retry: (projectId: string, workerId: string): Promise<void> =>
+    fetchApi(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' }),
+
   // POST /api/workers/:workerId/cancel - Cancel specific worker
   cancel: (workerId: string): Promise<void> =>
     fetchApi(`/api/workers/${workerId}/cancel`, { method: 'POST' }),
