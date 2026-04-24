@@ -188,6 +188,8 @@ export function TimelineBar() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const scrollRafRef = useRef<number | null>(null);
+  const minimapRafRef = useRef<number | null>(null);
+  const minimapTargetIndexRef = useRef<number | null>(null);
   const [uploadTargetFrame, setUploadTargetFrame] = useState<string | null>(null);
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
   const resizeStateRef = useRef<ResizeState | null>(null);
@@ -309,6 +311,24 @@ export function TimelineBar() {
     }
   }, [setSelectedFrameId, timelineFrames]);
 
+  const scrollTimelineToIndex = useCallback((index: number, behavior: ScrollBehavior = 'auto') => {
+    const rail = timelineScrollRef.current;
+    const clampedIndex = Math.max(0, Math.min(timelineFrames.length - 1, index));
+    setTimelineWindowCenterIndex(clampedIndex);
+    if (!rail || timelineFrames.length === 0) {
+      return;
+    }
+    const node = rail.querySelector<HTMLElement>(`[data-timeline-index="${clampedIndex}"]`);
+    if (!node) {
+      return;
+    }
+    const targetLeft = node.offsetLeft + node.offsetWidth / 2 - rail.clientWidth / 2;
+    rail.scrollTo({
+      left: Math.max(0, Math.min(rail.scrollWidth - rail.clientWidth, targetLeft)),
+      behavior,
+    });
+  }, [timelineFrames.length]);
+
   const updateTimelineWindowFromScroll = useCallback(() => {
     const rail = timelineScrollRef.current;
     if (!rail || timelineFrames.length === 0) {
@@ -349,6 +369,10 @@ export function TimelineBar() {
         window.cancelAnimationFrame(scrollRafRef.current);
         scrollRafRef.current = null;
       }
+      if (minimapRafRef.current !== null) {
+        window.cancelAnimationFrame(minimapRafRef.current);
+        minimapRafRef.current = null;
+      }
     };
   }, []);
 
@@ -360,10 +384,76 @@ export function TimelineBar() {
     if (selectedTimelineIndex < 0) {
       return;
     }
-    const rail = timelineScrollRef.current;
-    const node = rail?.querySelector<HTMLElement>(`[data-timeline-index="${selectedTimelineIndex}"]`);
-    node?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
-  }, [selectedTimelineIndex]);
+    scrollTimelineToIndex(selectedTimelineIndex, 'smooth');
+  }, [scrollTimelineToIndex, selectedTimelineIndex]);
+
+  const handleMinimapPointerMove = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    if (timelineFrames.length === 0 || isTimelineCollapsed) {
+      return;
+    }
+    const track = event.currentTarget.querySelector<HTMLElement>('.timeline-minimap-track');
+    const rect = (track ?? event.currentTarget).getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const nextIndex = Math.round(ratio * (timelineFrames.length - 1));
+    if (minimapTargetIndexRef.current === nextIndex) {
+      return;
+    }
+    minimapTargetIndexRef.current = nextIndex;
+    if (minimapRafRef.current !== null) {
+      return;
+    }
+    minimapRafRef.current = window.requestAnimationFrame(() => {
+      minimapRafRef.current = null;
+      const targetIndex = minimapTargetIndexRef.current;
+      if (targetIndex !== null) {
+        scrollTimelineToIndex(targetIndex, 'auto');
+      }
+    });
+  }, [isTimelineCollapsed, scrollTimelineToIndex, timelineFrames.length]);
+
+  const handleMinimapPointerLeave = useCallback(() => {
+    minimapTargetIndexRef.current = null;
+  }, []);
+
+  const handleMinimapClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (timelineFrames.length === 0) {
+      return;
+    }
+    const track = event.currentTarget.querySelector<HTMLElement>('.timeline-minimap-track');
+    const rect = (track ?? event.currentTarget).getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const nextIndex = Math.round(ratio * (timelineFrames.length - 1));
+    const frame = timelineFrames[nextIndex];
+    if (frame) {
+      setTimelineSelection(frame.id);
+    }
+  }, [setTimelineSelection, timelineFrames]);
+
+  const handleMinimapKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '].includes(event.key) || timelineFrames.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    if (event.key === 'Home') {
+      scrollTimelineToIndex(0, 'smooth');
+      return;
+    }
+    if (event.key === 'End') {
+      scrollTimelineToIndex(timelineFrames.length - 1, 'smooth');
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      const frame = timelineFrames[timelineWindowCenter];
+      if (frame) {
+        setTimelineSelection(frame.id);
+      }
+      return;
+    }
+    scrollTimelineToIndex(
+      timelineWindowCenter + (event.key === 'ArrowRight' ? 1 : -1),
+      'smooth',
+    );
+  }, [scrollTimelineToIndex, setTimelineSelection, timelineFrames, timelineWindowCenter]);
 
   const openClipModal = useCallback((frameId: string) => {
     const frame = timelineFrames.find((item) => item.id === frameId);
@@ -1015,6 +1105,22 @@ export function TimelineBar() {
     );
   };
 
+  const minimapSelectedPercent = timelineFrames.length > 1 && selectedTimelineIndex >= 0
+    ? (selectedTimelineIndex / (timelineFrames.length - 1)) * 100
+    : 0;
+  const minimapWindowLeftPercent = timelineFrames.length > 0
+    ? (timelineMediaStart / timelineFrames.length) * 100
+    : 0;
+  const minimapWindowWidthPercent = timelineFrames.length > 0
+    ? ((timelineMediaEnd - timelineMediaStart + 1) / timelineFrames.length) * 100
+    : 0;
+  const minimapActiveFrame = timelineFrames[timelineWindowCenter];
+  const minimapStyle = {
+    '--timeline-minimap-selected': `${minimapSelectedPercent}%`,
+    '--timeline-minimap-window-left': `${minimapWindowLeftPercent}%`,
+    '--timeline-minimap-window-width': `${minimapWindowWidthPercent}%`,
+  } as CSSProperties;
+
   const clipModal = activeClipFrame?.videoUrl
     ? createPortal(
         <>
@@ -1169,7 +1275,54 @@ export function TimelineBar() {
           </button>
         </div>
 
-        <div className="timeline-bar-side timeline-bar-side-right" />
+        <div className="timeline-bar-side timeline-bar-side-right">
+          {timelineFrames.length > 0 ? (
+            <div
+              className={`timeline-minimap ${isTimelineCollapsed ? 'is-disabled' : ''}`}
+              role="slider"
+              tabIndex={0}
+              aria-label="Timeline minimap navigation"
+              aria-valuemin={1}
+              aria-valuemax={timelineFrames.length}
+              aria-valuenow={timelineWindowCenter + 1}
+              aria-valuetext={`Frame ${minimapActiveFrame?.sequence ?? timelineWindowCenter + 1}`}
+              title={isTimelineCollapsed ? 'Expand timeline to use hover navigation' : 'Hover to scroll timeline, click to select frame'}
+              style={minimapStyle}
+              onPointerMove={handleMinimapPointerMove}
+              onPointerLeave={handleMinimapPointerLeave}
+              onClick={handleMinimapClick}
+              onKeyDown={handleMinimapKeyDown}
+            >
+              <div className="timeline-minimap-track" aria-hidden="true">
+                <span className="timeline-minimap-window" />
+                {selectedTimelineIndex >= 0 ? (
+                  <span className="timeline-minimap-selected" />
+                ) : null}
+                {timelineFrames.map((frame, index) => {
+                  const timing = getFrameTiming(frame);
+                  const hasMedia = Boolean(frame.thumbnailUrl || frame.imageUrl || frame.videoUrl);
+                  const isSelected = selectedFrameId === frame.id;
+                  return (
+                    <span
+                      key={frame.id}
+                      className={[
+                        'timeline-minimap-segment',
+                        `status-${frame.status}`,
+                        hasMedia ? 'has-media' : 'is-empty',
+                        index >= timelineMediaStart && index <= timelineMediaEnd ? 'in-media-range' : '',
+                        isSelected ? 'is-selected' : '',
+                      ].filter(Boolean).join(' ')}
+                      style={{ flexGrow: Math.max(1, timing.duration) }}
+                    />
+                  );
+                })}
+              </div>
+              <span className="timeline-minimap-readout">
+                #{minimapActiveFrame?.sequence ?? 0}
+              </span>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {isTimelineCollapsed ? null : (
