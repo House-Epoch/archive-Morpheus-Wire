@@ -900,14 +900,43 @@ WORKER_RECLAIM_BASE_DELAY_SEC = max(
 WORKER_RECLAIM_MAX_DELAY_SEC = 300.0
 
 
-def _read_attempt_count(payload: Any) -> int:
-    """Return ``payload.attempt_count`` as a non-negative int.
+def _read_attempt_count(
+    payload: Any,
+    column_value: Any = None,
+) -> int:
+    """Return the row's attempt count as a non-negative int, preferring
+    the dedicated ``screenwire_pipeline_jobs.attempt_count`` column when
+    present.
 
-    Fail-open: any missing field, non-int, or non-dict payload yields 0 so the
-    row is treated as a fresh claim. JSONB reads must never block the claim
-    path; the goal of this helper is to surface obvious retry loops, not to
-    be a hard gate on Supabase shape.
+    Why two sources: an earlier iteration stored attempt_count in the
+    JSONB payload. The migration 20260424014518_pipeline_job_reclaim_hardening
+    added a dedicated int column AND taught the claim RPC to increment
+    it atomically per claim, but the worker gate was never updated to
+    read the column — so real row counters (e.g. 11 after 11 reclaims)
+    sat invisible to the cap check while the JSONB field stayed at its
+    initial null. Result: jobs that should have dead-lettered at the
+    5-attempt cap kept getting claimed forever, which matches the
+    production symptom on e2e_test_narrative (attempt_count column = 11,
+    payload.attempt_count = null, status = running, never quarantined).
+
+    Resolution order:
+      1. ``column_value`` — dedicated int column on the row (authoritative
+         since the RPC increments it on every claim).
+      2. ``payload.attempt_count`` — legacy JSONB field, kept for
+         backwards-compat with rows written before the column existed.
+      3. 0 — fail-open: treat as a fresh claim.
+
+    Fail-open: any missing / non-int / non-dict input yields 0. JSONB
+    reads must never block the claim path; the goal of this helper is to
+    surface obvious retry loops, not to be a hard gate on Supabase shape.
     """
+    if column_value is not None:
+        try:
+            value = int(column_value)
+            if value >= 0:
+                return value
+        except (TypeError, ValueError):
+            pass
     if not isinstance(payload, dict):
         return 0
     raw = payload.get("attempt_count")
@@ -1036,7 +1065,11 @@ async def _enforce_reclaim_policy_on_claim(
 
     raw_payload = job.get("payload") or {}
     payload = dict(raw_payload) if isinstance(raw_payload, dict) else {}
-    attempt_count = _read_attempt_count(payload)
+    # Prefer the dedicated screenwire_pipeline_jobs.attempt_count column
+    # (incremented atomically by the claim RPC) over the legacy JSONB
+    # payload field. See _read_attempt_count docstring for the
+    # rationale and the production symptom this fixes.
+    attempt_count = _read_attempt_count(payload, column_value=job.get("attempt_count"))
     last_claim_at = payload.get("last_claim_at")
     target_phase = int(job.get("target_phase") or 0)
 

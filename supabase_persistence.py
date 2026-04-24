@@ -1474,10 +1474,50 @@ class SupabasePersistence:
                                 except OSError:
                                     pass
 
-                await asyncio.gather(
+                # Partial-success tolerance. The previous
+                # `return_exceptions=False` meant one bad object (a 404
+                # from an asset row whose Storage bytes got garbage-
+                # collected, a transient 5xx that slipped past the
+                # _request retry envelope) would fail the whole
+                # hydrate — the caller surfaced that as
+                # `assets_hydrate_on_spawn_failed` on every project
+                # open. A scaffold set of 60-200 small JSONs does not
+                # need to be all-or-nothing: the UI can render from
+                # whatever landed, and the next TTL tick will re-pull
+                # the missing ones. Log each individual failure with
+                # structured fields so ops can spot systemic issues
+                # (e.g. a single asset row pointing at a deleted
+                # bucket object) without the noise of the aggregate
+                # warning.
+                results = await asyncio.gather(
                     *(_fetch(t, b, o, u) for t, b, o, u in pending),
-                    return_exceptions=False,
+                    return_exceptions=True,
                 )
+                failed_count = 0
+                for (t, b, o, _u), res in zip(pending, results):
+                    if isinstance(res, BaseException):
+                        failed_count += 1
+                        log_event(
+                            LOGGER,
+                            logging.WARNING,
+                            "hydrate_asset_failed",
+                            project_id=project_id,
+                            object_path=o,
+                            bucket=b,
+                            error_type=type(res).__name__,
+                            error=str(res)[:200],
+                        )
+                if failed_count:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "hydrate_partial_success",
+                        project_id=project_id,
+                        scaffold_only=scaffold_only,
+                        total=len(pending),
+                        failed=failed_count,
+                        succeeded=len(pending) - failed_count,
+                    )
             return project_dir
 
     async def claim_pipeline_job(self, worker_name: str) -> dict[str, Any] | None:
