@@ -149,7 +149,8 @@ function EntityFocusCard({
           <MediaImage
             src={entity.thumbnailUrl || entity.imageUrl}
             alt={entity.name}
-            loading="lazy"
+            eager
+            loading="eager"
             style={{ width: '100%', height: '100%' }}
           />
         ) : (

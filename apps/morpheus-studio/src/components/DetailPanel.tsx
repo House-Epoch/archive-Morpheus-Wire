@@ -785,6 +785,8 @@ export function DetailPanel() {
               src={entityImageUrl}
               alt={entity.name}
               className={isCastEntity ? 'entity-card-img-cast' : undefined}
+              eager
+              loading="eager"
             />
           ) : (
             <div 
