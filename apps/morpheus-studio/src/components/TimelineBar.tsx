@@ -371,8 +371,12 @@ export function TimelineBar() {
       return;
     }
 
-    const previousTimestamp = edgeScrollLastTimestampRef.current ?? timestamp;
+    const previousTimestamp = edgeScrollLastTimestampRef.current;
     edgeScrollLastTimestampRef.current = timestamp;
+    if (previousTimestamp === null) {
+      edgeScrollRafRef.current = window.requestAnimationFrame(runEdgeHoverScroll);
+      return;
+    }
     const elapsedSeconds = Math.min(0.05, Math.max(0, (timestamp - previousTimestamp) / 1000));
     const shapedIntensity = Math.pow(intensity, 1.35);
     const speed =
@@ -382,7 +386,10 @@ export function TimelineBar() {
     const maxScrollLeft = Math.max(0, rail.scrollWidth - rail.clientWidth);
     const nextScrollLeft = Math.max(0, Math.min(maxScrollLeft, rail.scrollLeft + delta));
 
-    if (nextScrollLeft === rail.scrollLeft && (nextScrollLeft === 0 || nextScrollLeft === maxScrollLeft)) {
+    const blockedAtBoundary =
+      (direction === 'left' && rail.scrollLeft <= 0 && nextScrollLeft <= 0) ||
+      (direction === 'right' && rail.scrollLeft >= maxScrollLeft && nextScrollLeft >= maxScrollLeft);
+    if (blockedAtBoundary) {
       edgeScrollRafRef.current = null;
       edgeScrollLastTimestampRef.current = null;
       return;
