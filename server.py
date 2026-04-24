@@ -4853,7 +4853,12 @@ async def retry_worker(project_id: str, worker_id: str):
             persistence = get_supabase_persistence(http_client)
             if persistence is None:
                 raise HTTPException(status_code=503, detail="Queue persistence is unavailable")
-            job = await persistence.get_pipeline_job(project_id, worker_id)
+            get_pipeline_job = getattr(persistence, "get_pipeline_job", None)
+            job = (
+                await get_pipeline_job(project_id, worker_id)
+                if get_pipeline_job is not None
+                else None
+            )
             if job is None:
                 raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
             raise HTTPException(
@@ -4873,14 +4878,20 @@ async def retry_worker(project_id: str, worker_id: str):
             **_pipeline_spawn_kwargs(worker_id, target_phase),
         )
 
-    phase_by_worker = {
-        "preproduction_build": 3,
-        "frame_generation": 4,
-        "video_generation": 5,
-    }
-    target_phase = phase_by_worker.get(worker_id)
-    if target_phase is None:
+    job = ui_pipeline_jobs.get(worker_id)
+    if job is None:
         raise HTTPException(status_code=404, detail=f"Worker '{worker_id}' not found")
+    if str(job.get("status") or "").strip().lower() != "error":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Worker '{worker_id}' is not in a retryable failed state",
+        )
+    target_phase = int(job.get("targetPhase") or 0)
+    if target_phase <= 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Worker '{worker_id}' does not have a retryable target phase",
+        )
     return await _spawn_pipeline_phase_job(
         worker_id,
         target_phase,

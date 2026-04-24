@@ -45,6 +45,7 @@ EXCLUDED_DIR_NAMES = {
     ".codex-runtime",
     ".git",
     ".idea",
+    ".playwright-cli",
     ".pytest_cache",
     ".qodo",
     ".venv",
@@ -54,6 +55,10 @@ EXCLUDED_DIR_NAMES = {
     "projects",
     "venv",
 }
+MANUAL_SECTION_BEGIN_MARKER = (
+    "<!-- BEGIN MANUALLY MAINTAINED SECTION — preserve across regenerations -->"
+)
+MANUAL_SECTION_END_MARKER = "<!-- END MANUALLY MAINTAINED SECTION -->"
 EXCLUDED_FILE_NAMES = {
     ".env",
 }
@@ -735,6 +740,30 @@ def render_dependency_report(root: Path, analysis: DependencyAnalysis) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def extract_manual_section(summary_path: Path) -> str | None:
+    """Return the manually maintained section of an existing summary, if present.
+
+    The section is delimited by ``MANUAL_SECTION_BEGIN_MARKER`` and
+    ``MANUAL_SECTION_END_MARKER``. Returns ``None`` when the file is missing or
+    the markers cannot be found, so callers can fall back to an auto-only
+    summary without crashing first-time regenerations.
+    """
+    if not summary_path.exists():
+        return None
+    try:
+        existing = summary_path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    begin_index = existing.find(MANUAL_SECTION_BEGIN_MARKER)
+    if begin_index == -1:
+        return None
+    end_index = existing.find(MANUAL_SECTION_END_MARKER, begin_index)
+    if end_index == -1:
+        return None
+    end_index += len(MANUAL_SECTION_END_MARKER)
+    return existing[begin_index:end_index].strip()
+
+
 def render_architecture_summary(
     root: Path,
     files: list[FileEntry],
@@ -744,6 +773,7 @@ def render_architecture_summary(
     generated_file_names: Iterable[str],
     snapshot_part_count: int,
     snapshot_max_bytes: int,
+    manual_section: str | None = None,
 ) -> str:
     top_level_counts = Counter(_top_level_directory(entry.relative_path) for entry in files)
     top_level_bytes = Counter()
@@ -753,22 +783,30 @@ def render_architecture_summary(
     largest_files = sorted(files, key=lambda entry: entry.size_bytes, reverse=True)[:20]
     archived_rel = [path.relative_to(root).as_posix() for path in archived_paths]
 
-    lines = [
-        "# Architecture Summary",
-        "",
-        f"- Generated at: `{iso_now()}`",
-        f"- Repo root: `{root}`",
-        f"- Output directory: `{output_dir.relative_to(root).as_posix()}`",
-        f"- Generated artifacts: `{', '.join(generated_file_names)}`",
-        f"- Files scanned: `{len(files)}`",
-        f"- Python modules indexed: `{len(analysis.modules)}`",
-        f"- Internal dependency edges: `{len(analysis.internal_edges)}`",
-        f"- Repo snapshot parts: `{snapshot_part_count}`",
-        f"- Repo snapshot max part size: `{snapshot_max_bytes}` bytes",
-        "",
-        "## Top-Level Directory Coverage",
-        "",
-    ]
+    lines: list[str] = ["# Architecture Summary", ""]
+    if manual_section:
+        lines.extend([manual_section, "", "---", ""])
+    inventory_heading = (
+        "## Auto-Generated Repo Inventory" if manual_section else None
+    )
+    if inventory_heading:
+        lines.extend([inventory_heading, ""])
+    lines.extend(
+        [
+            f"- Generated at: `{iso_now()}`",
+            f"- Repo root: `{root}`",
+            f"- Output directory: `{output_dir.relative_to(root).as_posix()}`",
+            f"- Generated artifacts: `{', '.join(generated_file_names)}`",
+            f"- Files scanned: `{len(files)}`",
+            f"- Python modules indexed: `{len(analysis.modules)}`",
+            f"- Internal dependency edges: `{len(analysis.internal_edges)}`",
+            f"- Repo snapshot parts: `{snapshot_part_count}`",
+            f"- Repo snapshot max part size: `{snapshot_max_bytes}` bytes",
+            "",
+            "## Top-Level Directory Coverage",
+            "",
+        ]
+    )
 
     for name, count in top_level_counts.most_common():
         lines.append(f"- `{name}`: `{count}` files, `{top_level_bytes[name]}` bytes")
@@ -864,6 +902,7 @@ def build_reports(
     compat_report_path: Path | None = None,
 ) -> dict[str, object]:
     output_dir.mkdir(parents=True, exist_ok=True)
+    manual_section = extract_manual_section(output_dir / "00_architecture_summary.md")
     archived_paths = archive_existing_outputs(output_dir, archive_dir)
     files = collect_repo_files(root, output_dir=output_dir)
     analysis = analyze_python_dependencies(root, output_dir=output_dir)
@@ -900,6 +939,7 @@ def build_reports(
         generated_file_names,
         len(snapshot_parts),
         snapshot_max_bytes,
+        manual_section=manual_section,
     )
     write_outputs(output_dir, rendered)
     compat_target = compat_report_path or (root / DEFAULT_COMPAT_REPORT_PATH)
