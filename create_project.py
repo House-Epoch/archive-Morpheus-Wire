@@ -27,7 +27,10 @@ from screenwire_contracts import (
 )
 
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parent)).resolve()
-load_dotenv(APP_DIR / ".env")
+if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+    load_dotenv(APP_DIR / ".env")
+    load_dotenv(APP_DIR / ".env.local", override=True)
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 PROJECTS_DIR = Path(os.getenv("SCREENWIRE_PROJECTS_ROOT", APP_DIR / "projects")).resolve()
 TEMPLATE_DIR = Path(os.getenv("SCREENWIRE_TEMPLATE_ROOT", PROJECTS_DIR / "_template")).resolve()
 

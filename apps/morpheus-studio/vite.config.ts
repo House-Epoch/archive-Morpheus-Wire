@@ -12,6 +12,26 @@ const APP_COMMIT = (
   || "dev"
 ).slice(0, 12);
 
+// Backend gateway used by the Vite dev server proxy. In production the
+// gateway serves both the bundled HTML and the API under one origin, so
+// relative `fetch('/auth/config')` calls "just work". Locally the Vite
+// dev server is on :5173 while the gateway is on :8000, so any relative
+// API path needs to be proxied through — otherwise the frontend gets the
+// index.html for its API calls.
+const GATEWAY_URL = process.env.VITE_API_URL || 'http://localhost:8000';
+const GATEWAY_WS_URL = GATEWAY_URL.replace(/^http/i, 'ws');
+const PROXY_PATHS = [
+  '/auth',
+  '/bridge',
+  '/runtime',
+  '/api',
+  '/ws',
+  '/team-console',
+  '/healthz',
+  '/readyz',
+  '/ops',
+];
+
 // https://vite.dev/config/
 export default defineConfig({
   base: process.env.MORPHEUS_VITE_BASE ?? '/',
@@ -30,5 +50,19 @@ export default defineConfig({
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
+  },
+  server: {
+    host: '0.0.0.0',
+    port: 5173,
+    proxy: Object.fromEntries(
+      PROXY_PATHS.map((prefix) => [
+        prefix,
+        {
+          target: prefix === '/ws' ? GATEWAY_WS_URL : GATEWAY_URL,
+          changeOrigin: true,
+          ws: prefix === '/ws',
+        },
+      ]),
+    ),
   },
 });

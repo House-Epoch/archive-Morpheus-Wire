@@ -18,8 +18,23 @@ import httpx
 import uvicorn
 import websockets
 
-import media_mirror
+# Load .env / .env.local BEFORE importing any local module that reads env vars
+# at module scope (media_mirror reads SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
+# at import time to decide is_available()). On Railway these are preset in the
+# shell, but locally they only materialize after load_dotenv runs.
+#
+# Guard with MORPHEUSWIRE_DOTENV_LOADED so subprocesses (server.py sidecars,
+# run_pipeline.py workers) inherit the parent's env verbatim instead of
+# re-overriding values the parent deliberately mutated per-call (e.g.
+# SCREENWIRE_PROJECTS_ROOT pointing at the per-owner project subtree).
 from dotenv import load_dotenv
+_APP_DIR_FOR_ENV = Path(__file__).resolve().parent
+if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+    load_dotenv(_APP_DIR_FOR_ENV / ".env")
+    load_dotenv(_APP_DIR_FOR_ENV / ".env.local", override=True)
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
+import media_mirror
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
@@ -52,8 +67,10 @@ from alerts import (
 )
 
 
-APP_DIR = Path(__file__).resolve().parent
-load_dotenv(APP_DIR / ".env")
+APP_DIR = _APP_DIR_FOR_ENV
+# .env / .env.local are already loaded above — before `import media_mirror`
+# so that module-level env reads (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+# see the real values on local dev.
 LOGGER = configure_logging("screenwire-gateway")
 
 # Pillar 3.1 — Server-owned trace context. Configure OpenTelemetry FIRST so
@@ -781,6 +798,26 @@ def read_json_if_exists(path: Path, fallback: Any) -> Any:
         # OSError: race between exists() and read_text (file vanished / perm).
         # ValueError: json.JSONDecodeError on corrupt manifest.
         return fallback
+
+
+def _should_force_cloud_scaffold() -> bool:
+    """Whether to re-pull project scaffold files from Supabase Storage on every
+    /bridge/projects/{id}/select.
+
+    The product is designed web-first: Supabase Storage is the source of truth
+    for every project's manifest/graph/onboarding scaffold, and the on-disk
+    project tree is a per-request cache. Defaulting this to ON in every
+    environment makes local hosts behave identically to a cold Railway pod —
+    the local server is a thin optional router (for extensions/mods) and does
+    not act as authoritative storage.
+
+    Override with ``MORPHEUSWIRE_CLOUD_FIRST_SCAFFOLD=0`` to keep the legacy
+    behaviour (rehydrate only when the local manifest is missing).
+    """
+    raw = os.getenv("MORPHEUSWIRE_CLOUD_FIRST_SCAFFOLD")
+    if raw is None:
+        return True
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def slugify_project_id(name: str) -> str:
@@ -2834,23 +2871,18 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
     owner_user_id = str(user.get("id") or "")
     project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
     manifest_path = project_dir / "project_manifest.json"
-    if not manifest_path.exists():
-        # Proper fix (replaces the previous 409 "not on this replica" guard):
-        # if the Volume is cold, pull the entire project tree from Supabase
-        # Storage under user-media/{user_id}/{project_id}/_fs/. That mirror is
-        # populated on create and after each pipeline phase, so cold replicas
-        # self-heal without user intervention.
+    manifest_missing = not manifest_path.exists()
+    force_cloud_refresh = _should_force_cloud_scaffold()
+    if manifest_missing or force_cloud_refresh:
+        # Web-first semantics: Supabase Storage is the source of truth. We
+        # always refresh the scaffold (manifest, graph, onboarding, workspace
+        # state) on project open so the local server matches a cold Railway
+        # pod — disk is a per-request cache, not authoritative. The media
+        # payloads themselves (frame PNGs, video clips) stay in Storage and
+        # are loaded by the UI via signed CDN URLs.
         if media_mirror.is_available():
             try:
                 project_dir.mkdir(parents=True, exist_ok=True)
-                # scaffold_only=True pulls only the small coordination
-                # files the web backend reads synchronously (manifest,
-                # onboarding, graph, workspace state). Frame PNGs and
-                # video clips stay on Supabase Storage; the UI loads
-                # them via signed URLs direct from the CDN. This keeps
-                # the web pod's disk usage ~500 KB per project instead
-                # of multi-GB, and is what enables retiring the Railway
-                # volume on web.
                 result = await media_mirror.download_project_tree(
                     owner_user_id,
                     project_id,
@@ -2867,37 +2899,48 @@ async def bridge_select_project(project_id: str, request: Request) -> dict[str, 
                     failed=len(result["failed"]),
                     bytes=result["bytes"],
                     scaffold_only=True,
+                    forced=force_cloud_refresh,
+                    manifest_missing=manifest_missing,
                 )
             except media_mirror.MediaMirrorUnavailable as exc:
                 cid = current_correlation_id()
                 gateway_log(
-                    logging.ERROR,
+                    logging.ERROR if manifest_missing else logging.WARNING,
                     "mirror_rehydrate_unavailable",
                     project_id=project_id,
                     error_type=type(exc).__name__,
                     error=str(exc)[:500],
                     correlation_id=cid,
+                    forced=force_cloud_refresh,
+                    manifest_missing=manifest_missing,
                 )
-                raise HTTPException(
-                    status_code=503,
-                    detail="Storage rehydration unavailable.",
-                    headers={"x-correlation-id": cid},
-                )
+                # Only hard-fail when the manifest is actually missing.
+                # On force-refresh the existing on-disk copy is good enough
+                # to serve the session — log the miss and degrade gracefully.
+                if manifest_missing:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Storage rehydration unavailable.",
+                        headers={"x-correlation-id": cid},
+                    )
             except Exception as exc:
                 cid = current_correlation_id()
                 gateway_log(
-                    logging.ERROR,
+                    logging.ERROR if manifest_missing else logging.WARNING,
                     "mirror_rehydrate_failed",
                     project_id=project_id,
                     error_type=type(exc).__name__,
                     error=str(exc)[:500],
                     correlation_id=cid,
+                    forced=force_cloud_refresh,
+                    manifest_missing=manifest_missing,
                 )
-                raise HTTPException(
-                    status_code=502,
-                    detail="Storage rehydration failed.",
-                    headers={"x-correlation-id": cid},
-                )
+                if manifest_missing:
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Storage rehydration failed.",
+                        headers={"x-correlation-id": cid},
+                    )
         if not manifest_path.exists():
             # Rehydration came back empty — Storage has no mirror for this
             # project. Could be a brand new project that hasn't yet finished

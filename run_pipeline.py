@@ -30,7 +30,12 @@ from typing import Any
 
 from dotenv import load_dotenv
 APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parent)).resolve()
-load_dotenv(APP_DIR / ".env")
+# Skip dotenv loading when a parent process already handled it — otherwise
+# override=True would clobber per-spawn overrides like SCREENWIRE_PROJECTS_ROOT.
+if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+    load_dotenv(APP_DIR / ".env")
+    load_dotenv(APP_DIR / ".env.local", override=True)
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
 from graph.feature_flags import ENABLE_STORYBOARD_GUIDANCE
 from media.ffmpeg_runner import run_ffmpeg, run_ffprobe

@@ -6,6 +6,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "apps/morpheus-studio", "run", "dev:web"],
       "port": 5173
+    },
+    {
+      "name": "gateway",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["web_gateway.py"],
+      "port": 8000
     }
   ]
 }

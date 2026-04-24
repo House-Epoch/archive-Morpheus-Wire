@@ -113,7 +113,15 @@ from handlers import (
 # ---------------------------------------------------------------------------
 
 APP_DIR = Path(__file__).resolve().parent
-load_dotenv(APP_DIR / ".env")
+# Only load .env(.local) when the parent process hasn't already done it.
+# The gateway spawns this sidecar with a fully-populated env (including
+# per-request overrides like SCREENWIRE_PROJECTS_ROOT pointing at the
+# owner-scoped subtree), and a second override=True load here would
+# clobber those overrides back to the repo-wide defaults.
+if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+    load_dotenv(APP_DIR / ".env")
+    load_dotenv(APP_DIR / ".env.local", override=True)
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
 LOGGER = configure_logging("screenwire-web")
 
@@ -3683,6 +3691,13 @@ async def _spawn_pipeline_phase_job(
     ):
         return existing
 
+    # Bind persistence into the local-execution scope so the nested _watch()
+    # closure can call sync_project_tree() before/after/on-failure without a
+    # NameError. The queue branch above has its own `persistence` local; this
+    # one covers the local-subprocess path. Returns None when Supabase isn't
+    # configured, so every consumer below must null-check.
+    persistence = get_supabase_persistence(http_client)
+
     dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
     if dirty_preproduction_phase is not None:
         rewind_manifest_phases(
@@ -3730,16 +3745,17 @@ async def _spawn_pipeline_phase_job(
             # fallback path leaves workers stranded with missing manifest /
             # onboarding_config files (graph_state_persistence 2026-04-23).
             try:
-                sync_result = await persistence.sync_project_tree(project_dir)
-                log(
-                    "UIJob",
-                    "Synced project tree before local execution",
-                    project_id=project_id,
-                    job_name=job_name,
-                    target_phase=target_phase,
-                    synced=sync_result.get("synced", 0),
-                    skipped=sync_result.get("skipped", 0),
-                )
+                if persistence is not None:
+                    sync_result = await persistence.sync_project_tree(project_dir)
+                    log(
+                        "UIJob",
+                        "Synced project tree before local execution",
+                        project_id=project_id,
+                        job_name=job_name,
+                        target_phase=target_phase,
+                        synced=sync_result.get("synced", 0),
+                        skipped=sync_result.get("skipped", 0),
+                    )
             except Exception as sync_exc:
                 log_exception_with_context(
                     "UIJob",
@@ -3756,6 +3772,13 @@ async def _spawn_pipeline_phase_job(
             child_env["SCREENWIRE_SKIP_SERVER_BOOT"] = "1"
             child_env["SW_SERVER_URL"] = f"http://127.0.0.1:{current_port}"
             child_env["SCREENWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
+            # Force UTF-8 stdout/stderr so the subprocess can print Unicode
+            # glyphs (arrows, emojis, box-drawing chars used in banners) even
+            # when the host console is cp1252 (Windows default). Without this
+            # the pipeline crashes in run_pipeline.log_header on a Unicode
+            # character the console codec can't encode.
+            child_env.setdefault("PYTHONIOENCODING", "utf-8")
+            child_env.setdefault("PYTHONUTF8", "1")
             log("UIJob", "Launching local pipeline job", project_id=project_id, job_name=job_name, target_phase=target_phase, command=cmd)
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
