@@ -22,6 +22,6 @@ def dispatch_alert(
     # Real implementation would POST to webhook here.
 
 
-def register_circuit_breaker_alerts() -> None:
+def register_circuit_breaker_alerts(breaker: Any = None, *, service_origin: str = "web") -> None:
     """Register circuit-breaker alert hooks. No-op in stub."""
     pass
