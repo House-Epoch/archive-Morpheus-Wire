@@ -367,6 +367,9 @@ def test_project_scoped_file_route_serves_assets_for_active_project(tmp_path: Pa
     asset_path.parent.mkdir(parents=True, exist_ok=True)
     asset_path.write_bytes(b"\x89PNG\r\n\x1a\n")
 
+    # Disable Supabase persistence so the file endpoint serves from disk.
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
     server = _load_server(monkeypatch, tmp_path)
     client = TestClient(server.app)
 
@@ -401,6 +404,7 @@ def test_normalize_video_request_duration_rounds_up_to_whole_seconds(tmp_path: P
 
 
 def test_spawn_pipeline_job_preserves_invalidations_created_after_start(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "local")
     (tmp_path / "project_manifest.json").write_text(
         json.dumps(
             {
@@ -647,6 +651,7 @@ def test_cancel_ui_pipeline_job_clears_timeline_approval_and_removes_worker(
 
 
 def test_cancel_project_workers_route_stops_running_video_generation(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("SCREENWIRE_EXECUTION_MODE", "local")
     workspace_state = tmp_path / "logs" / "ui_workspace_state.json"
     workspace_state.parent.mkdir(parents=True, exist_ok=True)
     workspace_state.write_text(

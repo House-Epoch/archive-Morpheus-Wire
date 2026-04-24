@@ -86,6 +86,8 @@ def test_bridge_media_signed_url_backfills_missing_storage_object(tmp_path: Path
     monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
     monkeypatch.setattr(web_gateway.media_mirror, "create_signed_url", fake_create_signed_url)
     monkeypatch.setattr(web_gateway.media_mirror, "upload_media_file", fake_upload_media_file)
+    # Skip DB-first branch so the test exercises the user-media backfill path.
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _: None)
 
     result = asyncio.run(
         web_gateway.bridge_media_signed_url(
@@ -153,6 +155,8 @@ def test_bridge_media_signed_url_forwards_thumbnail_transform(tmp_path: Path, mo
     monkeypatch.setattr(web_gateway, "require_authenticated_user", fake_require_authenticated_user)
     monkeypatch.setattr(web_gateway, "resolve_authorized_project_dir", fake_resolve_authorized_project_dir)
     monkeypatch.setattr(web_gateway.media_mirror, "create_signed_url", fake_create_signed_url)
+    # Skip DB-first branch so the test exercises the user-media transform path.
+    monkeypatch.setattr(web_gateway, "get_supabase_persistence", lambda _: None)
 
     result = asyncio.run(
         web_gateway.bridge_media_signed_url(
