@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 //   • a 3D toroidal ribbon at centre (echo "slinky" layers, pose-triggered
 //     light sweep at the M/W poses, variable phase speed)
 //   • a rotating headline that cycles title / snippet / tip items
-//   • an ambient progress line + latency ticker
+//   • an ambient progress line + short user-facing status note
 //
 // The ribbon + light sweep is driven by an imperative rAF loop that mutates
 // path `d` attrs and gradient coords directly, matching the original HTML's
@@ -17,8 +17,8 @@ interface LoadingScreenProps {
   // the access boot flow to display auth progress ("Verifying whitelist…")
   // while the rest of the cycle continues after the first dwell.
   message?: string;
-  // Visible latency / build marker. Defaults to the production host so the
-  // screen looks grounded even in dev.
+  // Visible host marker. Defaults to the production host so the screen looks
+  // grounded even in dev.
   hostLabel?: string;
   // Total expected duration in seconds for the ambient progress line. The
   // line fills to 100 % over this window. 34 s matches the loader's original
@@ -34,42 +34,42 @@ interface HeadlineItem {
 }
 
 const HEADLINE_DEFAULT: HeadlineItem[] = [
-  { kind: 'title', text: 'Dream. <em>Connect.</em> Build.' },
-  { kind: 'snippet', kicker: 'Upload', text: 'Drop in a <em>script</em>, treatment, outline, or reference pack.' },
+  { kind: 'title', text: 'Dream it. <em>Prompt it.</em> See it.' },
+  { kind: 'snippet', kicker: 'Start', text: 'Bring a <em>script</em>, outline, pitch, reference image, or one clear scene.' },
   {
     kind: 'tip',
-    kicker: 'Step 01',
-    text: 'Morpheus ingests pages, dialogue, scene headings, and visual references before it draws.',
+    kicker: 'Your first pass',
+    text: 'You will see the story shape, cast, locations, and visual direction before anything is locked.',
   },
-  { kind: 'snippet', kicker: 'Extract', text: 'The agent reads the material end to end and builds a structured brief.' },
+  { kind: 'snippet', kicker: 'Reference', text: 'Use your own images to steer faces, places, wardrobe, mood, and texture.' },
   {
     kind: 'tip',
-    kicker: 'Step 02',
-    text: 'Cast, locations, scenes, and beats become a production map you can audit.',
+    kicker: 'Trust your eye',
+    text: 'Approve what feels right. Regenerate what misses the dream before it becomes the board.',
   },
-  { kind: 'snippet', kicker: 'Reference', text: 'Characters and settings render as a reference pack for approval.' },
+  { kind: 'snippet', kicker: 'Storyboard', text: 'Watch the idea become frames you can scan, reorder, and refine.' },
   {
     kind: 'tip',
-    kicker: 'Step 03',
-    text: 'Approve the takes that match your vision; regenerate what does not.',
+    kicker: 'Creative control',
+    text: 'Every panel stays editable: composition, action, mood, and continuity are still yours to guide.',
   },
-  { kind: 'snippet', kicker: 'Storyboard', text: 'Approved references become shot-by-shot boards: framing, action, mood.' },
+  { kind: 'snippet', kicker: 'Timeline', text: 'Move from moments to pacing. See how the story breathes before the final render.' },
   {
     kind: 'tip',
-    kicker: 'Step 04',
-    text: 'Reorder panels and re-render any frame in place without leaving the studio.',
+    kicker: 'Prompt naturally',
+    text: 'If something feels off, say it plainly: closer, warmer, stranger, quieter, more grounded.',
   },
-  { kind: 'snippet', kicker: 'Timeline', text: 'Panels land on a timeline with pacing and story beats preserved.' },
+  { kind: 'snippet', kicker: 'Review', text: 'Nothing has to be perfect on the first pass. Follow the strongest image and tune from there.' },
   {
     kind: 'tip',
-    kicker: 'Step 05',
-    text: 'Trim, rearrange, and preview the cut while the build keeps its context.',
+    kicker: 'Make it yours',
+    text: 'Keep the script faithful, push the look further, or let the dream logic open the world.',
   },
   { kind: 'title', text: 'Bring a <em>script</em>. Leave with a production.' },
   {
     kind: 'tip',
-    kicker: 'Export',
-    text: 'Render the final video, a PDF lookbook for the pitch, or hand the project to production untouched.',
+    kicker: 'When it clicks',
+    text: 'Share a film, a pitch lookbook, or a production handoff when the cut feels ready.',
   },
   {
     kind: 'tip',
@@ -137,7 +137,6 @@ export function LoadingScreen({
 
   const [hlIdx, setHlIdx] = useState(0);
   const [progress, setProgress] = useState(0);
-  const [latencyMs, setLatencyMs] = useState(38);
 
   const ribbonBaseRef = useRef<SVGPathElement | null>(null);
   const ribbonTraceRef = useRef<SVGPathElement | null>(null);
@@ -255,9 +254,7 @@ export function LoadingScreen({
     return () => window.clearTimeout(timer);
   }, [hlIdx, headline]);
 
-  // Ambient progress + latency ticker. The progress line fills over
-  // totalDurationSeconds then caps at 100 %; latency is a cosmetic wiggle so
-  // the "lat XXms" pill feels alive while the real network work lands.
+  // Ambient progress. The line fills over totalDurationSeconds then caps at 100 %.
   useEffect(() => {
     const start = performance.now();
     let raf = 0;
@@ -265,7 +262,6 @@ export function LoadingScreen({
       const elapsed = (now - start) / 1000;
       const pct = Math.min(1, elapsed / totalDurationSeconds);
       setProgress(pct);
-      setLatencyMs(32 + Math.round(Math.sin(elapsed * 2) * 6 + Math.random() * 3));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -432,9 +428,9 @@ export function LoadingScreen({
           <div className="mw-loader-bottom-note">Dream · Connect · Build</div>
           <div className="mw-loader-bottom-right">
             <span>
-              <span className="mw-loader-bottom-dot" /> lat {latencyMs}ms
+              <span className="mw-loader-bottom-dot" /> Guided build
             </span>
-            <span>v4.2.11</span>
+            <span>Private beta</span>
           </div>
         </footer>
       </div>
