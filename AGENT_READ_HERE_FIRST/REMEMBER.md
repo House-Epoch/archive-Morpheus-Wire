@@ -208,3 +208,31 @@ All Grok calls that benefit from prompt cache reuse (scene mapper, frame enriche
 - First arg is a stable namespace string (`"scene-mapper"`, `"frame-enricher"`, `"grok-tagger"`).
 - Subsequent args are stable inputs (project_id, content hash, taxonomy text). The output is `sha256(namespace + parts).hexdigest()[:32]`.
 - Same inputs ⇒ same cache key ⇒ Grok prompt cache hit. Use sparingly for per-frame variants (the cache key should bucket calls that genuinely share long prompt prefixes).
+
+## Phase 2C Hard Halt Policy (2026-04-23)
+
+Pipeline exits 87 on any unresolved ERROR-severity validation issue in Phase 2C. This is NOT a soft warning—it blocks Phase 3+ until the graph is fixed. **Never set `MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft` in production.** Soft mode exists only for legacy tests and degraded-data recovery runs. Operator runbook: `docs/runbooks/observability_debugging.md` (section: Phase 2C Continuity Halt).
+
+## Observability & Operator Debugging (2026-04-23)
+
+**Canonical reference:** `docs/runbooks/observability_debugging.md` — comprehensive operator guide for live incident debugging.
+
+**New OTel-based workflow (Wave 2):**
+- **Server-owned correlation IDs** — no longer trust `x-correlation-id` client headers. Gateway mints a fresh UUID4 at request entry.
+- **W3C traceparent propagation** — trace IDs and span IDs flow across the web → worker boundary via environment variables and job payloads.
+- **Worker Overlay UI badge** — every failure card's `correlation_id` badge is a deep-link to Grafana/Datadog, auto-filtering by `correlation_id + trace_id`.
+- **Distributed trace view** — click "View Trace" to jump to Jaeger/Tempo and see the full span chain across services.
+- **Target time-to-root-cause: 15 seconds** (down from 60 with the old grep drill).
+
+**Deprecated (as of 2026-04-23):**
+- **SSH + `railway logs | grep <cid>`** is no longer canonical for normal pipeline errors. Only use the grep drill for boot-stage failures (container crash loops, import errors during startup). When the structured sink is online, use the OTel workflow and UI badge.
+
+**Six failure scenarios in the runbook:**
+1. Replicate 429 rate limit — handler retry + backoff, check Replicate quota
+2. xAI timeout — circuit breaker trip, auto-recover in 30s, check xAI status page
+3. Phase 2C continuity halt (exit 87) — design validation failure, fix the input, don't retry
+4. Preflight score block (exit 88) — input quality gate, escalate if threshold is wrong
+5. FFmpeg concat failure — frame codec/duration mismatch, check individual frame generation
+6. Supabase upload stall — network/rate limit, increase timeout or reduce concurrency
+
+**On-call operators:** Read the runbook before your shift and complete the three tabletop exercises (5 min each) to practice the workflow.

@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -34,15 +34,45 @@ from graph.api import (
 )
 from runtime_logging import configure_logging, log_event
 from supabase_persistence import (
+    SCREENWIRE_PIPELINE_EVENTS_TABLE,
+    SCREENWIRE_PIPELINE_JOBS_TABLE,
     get_supabase_persistence,
     install_pipeline_event_sink,
 )
 from workspace_api import phase_completion_state, pipeline_runtime_progress
 
+# Pillar 2.2B — application-level webhook alert dispatcher. All imports
+# from alerts.py are safe even when MORPHEUSWIRE_ALERTS_WEBHOOK_URL is
+# unset; dispatch_alert() no-ops silently in that case.
+from alerts import (
+    dispatch_alert,
+    register_circuit_breaker_alerts,
+    stalled_sweep_interval_seconds,
+    stalled_threshold_minutes,
+)
+
 
 APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR / ".env")
 LOGGER = configure_logging("screenwire-gateway")
+
+# Pillar 3.1 — Server-owned trace context. Configure OpenTelemetry FIRST so
+# the CorrelationLogFilter installed below can stamp trace_id/span_id from
+# the active span on every record. configure_otel() is idempotent and
+# tolerates missing OTel packages (logs a warning, returns False), which
+# keeps local dev / minimal-deps containers booting.
+try:
+    from observability.otel_setup import configure_otel as _configure_otel
+    _service_version = (
+        os.getenv("RAILWAY_GIT_COMMIT_SHA")
+        or os.getenv("MORPHEUSWIRE_GATEWAY_VERSION")
+        or "dev"
+    )
+    _configure_otel("morpheuswire-gateway", _service_version)
+except Exception as _otel_exc:  # pragma: no cover - defensive boot guard
+    logging.getLogger("gateway").warning(
+        "otel_configure_failed error=%s", _otel_exc
+    )
 
 # Pillar 1.3 — Cross-service correlation tracing. Stamp every stdout record
 # with [cid=<uuid>] whenever a request has bound a correlation_id via the
@@ -1739,7 +1769,237 @@ class RuntimeHandle:
 
 
 runtime_manager = RuntimeManager()
+
+
+# ----------------------------------------------------------------------
+# Pillar 2.4C / graph-stall Fix 5 — stalled-project sweep.
+#
+# Every N seconds (default 300) we query screenwire_pipeline_jobs for
+# rows where status='running' and updated_at is older than
+# MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN (default 10 minutes). For
+# each stalled row we also look at the most recent pipeline_events row
+# for that project; if it's level='error', the pipeline is stuck after
+# having failed and will not self-recover — fire an alert.
+#
+# Fail-open at every layer: Supabase unreachable → log WARNING and
+# schedule next pass. Alert dispatch → already fail-open internally.
+# ----------------------------------------------------------------------
+
+
+async def _fetch_stalled_running_jobs(threshold_minutes: int) -> list[dict[str, Any]]:
+    """Return ``screenwire_pipeline_jobs`` rows that have been in
+    ``status='running'`` for longer than ``threshold_minutes``. Silently
+    returns ``[]`` on any Supabase failure."""
+    persistence = get_supabase_persistence(None)
+    if persistence is None:
+        return []
+    cutoff = (
+        datetime.now(timezone.utc) - timedelta(minutes=max(1, int(threshold_minutes)))
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        return await persistence.select_rows(
+            SCREENWIRE_PIPELINE_JOBS_TABLE,
+            filters={
+                "status": "eq.running",
+                "updated_at": f"lt.{cutoff}",
+                "order": "updated_at.asc",
+                "limit": "100",
+            },
+            columns=(
+                "id,project_id,job_key,status,updated_at,created_at,"
+                "correlation_id,failure_cause,worker_id"
+            ),
+        )
+    except Exception as exc:  # pragma: no cover - best-effort
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_fetch_failed",
+            error=str(exc)[:300],
+        )
+        return []
+
+
+async def _latest_error_event_for_project(project_id: str) -> dict[str, Any] | None:
+    """Return the newest ``screenwire_pipeline_events`` row for the
+    project. Caller inspects ``level`` to decide whether the project is
+    stuck-after-error (the sweep's target condition)."""
+    persistence = get_supabase_persistence(None)
+    if persistence is None or not project_id:
+        return None
+    try:
+        rows = await persistence.select_rows(
+            SCREENWIRE_PIPELINE_EVENTS_TABLE,
+            filters={
+                "project_id": f"eq.{project_id}",
+                "order": "created_at.desc",
+                "limit": "1",
+            },
+            columns="level,event,message,created_at,details",
+        )
+    except Exception as exc:  # pragma: no cover - best-effort
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_event_lookup_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+        return None
+    return rows[0] if rows else None
+
+
+def _age_minutes(iso_timestamp: str | None) -> float | None:
+    if not iso_timestamp:
+        return None
+    try:
+        # PostgREST returns ISO 8601 with ``+00:00`` or a trailing ``Z``.
+        normalised = iso_timestamp.replace("Z", "+00:00")
+        then = datetime.fromisoformat(normalised)
+        if then.tzinfo is None:
+            then = then.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+    delta = datetime.now(timezone.utc) - then
+    return round(delta.total_seconds() / 60.0, 1)
+
+
+async def _run_stalled_project_sweep_once() -> int:
+    """Execute a single pass. Returns the number of alerts fired (mostly
+    useful for tests / metrics)."""
+    threshold_min = stalled_threshold_minutes()
+    jobs = await _fetch_stalled_running_jobs(threshold_min)
+    if not jobs:
+        return 0
+    alerts_fired = 0
+    for job in jobs:
+        project_id = str(job.get("project_id") or "").strip()
+        if not project_id:
+            continue
+        job_key = str(job.get("job_key") or "unknown")
+        latest_event = await _latest_error_event_for_project(project_id)
+        if not latest_event:
+            continue
+        level = str(latest_event.get("level") or "").lower()
+        if level != "error":
+            # Project is running and the last event is info/debug — it's
+            # still making progress, skip it.
+            continue
+        last_age = _age_minutes(str(job.get("updated_at") or ""))
+        row_cid = str(job.get("correlation_id") or "") or None
+        failure_cause = str(job.get("failure_cause") or latest_event.get("event") or "unknown")
+
+        # Rebind the correlation_id of the stalled row so the alert's
+        # auto-stamp carries it — operators grep Railway with that one ID
+        # to jump straight to the stuck job's history (OBSERVABILITY §1.3).
+        tokens = bind_correlation_id(row_cid, "web")
+        try:
+            await dispatch_alert(
+                "ERROR",
+                "stalled_project",
+                service_origin="web",
+                project_id=project_id,
+                job_key=job_key,
+                failure_cause=failure_cause,
+                last_event_age_minutes=last_age,
+                worker_id=job.get("worker_id"),
+                last_event=str(latest_event.get("event") or ""),
+                message=(
+                    f"Project {project_id} job={job_key} running >"
+                    f" {threshold_min}m after last event level=error"
+                ),
+                dedupe_key=f"stalled:{project_id}:{job_key}",
+            )
+        finally:
+            reset_correlation_id(tokens)
+        alerts_fired += 1
+    if alerts_fired:
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_alerts_fired",
+            count=alerts_fired,
+            threshold_minutes=threshold_min,
+        )
+    return alerts_fired
+
+
+async def _stalled_project_sweep_loop() -> None:
+    """Background task — sleep, sweep, repeat. Never dies; every
+    exception is swallowed and the next pass proceeds on cadence."""
+    interval = stalled_sweep_interval_seconds()
+    gateway_log(
+        logging.INFO,
+        "stalled_sweep_started",
+        interval_seconds=interval,
+        threshold_minutes=stalled_threshold_minutes(),
+    )
+    while True:
+        try:
+            await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            gateway_log(logging.INFO, "stalled_sweep_cancelled")
+            raise
+        try:
+            await _run_stalled_project_sweep_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # pragma: no cover - loop must never die
+            gateway_log(
+                logging.WARNING,
+                "stalled_sweep_pass_failed",
+                error=str(exc)[:300],
+            )
+
+
+def _attach_alerts_to_registered_breakers() -> int:
+    """Attach alert listeners to every breaker currently in the
+    process-wide registry. Safe to call once at startup; no-op if the
+    registry is empty (gateway-level code paths don't yet create
+    breakers at import time — the hook is in place so any future
+    gateway breaker trip flows through the alert channel).
+
+    Returns the count of breakers wired (useful for the startup log).
+    """
+    try:
+        import circuit_breaker as _cb_module
+    except Exception as exc:  # pragma: no cover - defensive
+        gateway_log(
+            logging.WARNING,
+            "alerts_breaker_registry_import_failed",
+            error=str(exc)[:200],
+        )
+        return 0
+    registry = getattr(_cb_module, "_registry", None)
+    if not isinstance(registry, dict) or not registry:
+        return 0
+    wired = 0
+    for breaker in list(registry.values()):
+        try:
+            register_circuit_breaker_alerts(breaker, service_origin="web")
+            wired += 1
+        except Exception as exc:  # pragma: no cover - fail-open
+            gateway_log(
+                logging.WARNING,
+                "alerts_breaker_listener_attach_failed",
+                breaker=getattr(breaker, "name", "<unknown>"),
+                error=str(exc)[:200],
+            )
+    return wired
+
+
 app = FastAPI(title="ScreenWire Web Gateway", version="0.1.0")
+
+# Pillar 3.1 — Wrap every FastAPI route in an OTel span so the active
+# span context (and therefore traceparent / trace_id / span_id) is
+# populated for the duration of the request. The instrumentor is a soft
+# dependency: when the package is missing we just skip wiring rather
+# than crash the gateway boot.
+try:
+    from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    FastAPIInstrumentor.instrument_app(app)
+except Exception as _otel_instr_exc:  # pragma: no cover - optional dep
+    logging.getLogger("gateway").warning(
+        "otel_fastapi_instrument_failed error=%s", _otel_instr_exc,
+    )
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -1777,26 +2037,34 @@ except Exception as _tc_exc:  # pragma: no cover - defensive import guard
     )
 
 
-# Pillar 1.3 — Cross-service correlation tracing middleware.
-# Mirrors server.py::ui_route_audit_middleware: honour an inbound
-# x-correlation-id header (so a gateway invoked from another gateway or
-# a retried request keeps the same trace ID) or mint a fresh UUID4. Bind
-# it via contextvars for the duration of the request so `gateway_log`
-# lines and the sidecar-forwarding headers all carry the same ID. Echo
-# the ID on the response so the browser / curl / support can quote it.
+# Pillar 1.3 + Pillar 3.1 — Cross-service correlation tracing middleware.
+#
+# Trust policy (Pillar 3.1, 2026-04-24): the gateway ALWAYS mints the
+# authoritative ``correlation_id`` server-side. The inbound
+# ``X-Correlation-ID`` / ``X-Screenwire-Correlation-ID`` header is read
+# ONLY for logging / debugging — it travels through ``trace_fields()``
+# as ``client_cid_claim`` so on-call can correlate "what the browser
+# thought the ID was" with the server-owned value, but it never
+# overrides the authoritative ID. ``bind_correlation_id`` enforces this
+# trust policy at the helper layer; the middleware passes the claim
+# through so the helper records it. See AGENT_READ_HERE_FIRST/
+# OBSERVABILITY.md "Server-owned trace IDs".
 @app.middleware("http")
 async def correlation_middleware(request: Request, call_next):
-    inbound_cid = (
+    client_claim = (
         request.headers.get("x-correlation-id")
         or request.headers.get("x-screenwire-correlation-id")
-        or new_correlation_id()
+        or ""
     )
-    correlation_tokens = bind_correlation_id(inbound_cid, "gateway")
+    # Pass the claim through so bind_correlation_id can stamp it as
+    # client_cid_claim while STILL minting an authoritative server cid.
+    correlation_tokens = bind_correlation_id(client_claim, "gateway")
     cid = current_correlation_id()
     try:
         response = await call_next(request)
     finally:
         reset_correlation_id(correlation_tokens)
+    # Echo only the server-owned authoritative cid back to the client.
     response.headers["x-correlation-id"] = cid
     return response
 
@@ -1909,11 +2177,63 @@ async def startup_event() -> None:
                 error=str(exc),
             )
 
+    # Pillar 2.2B — attach alert listeners to every circuit breaker in
+    # the process-wide registry. No-op if none exist (gateway imports
+    # don't yet create breakers at boot); leaves the hook in place so
+    # any future gateway-level breaker open transition flows through
+    # the alert channel without touching circuit_breaker.py.
+    try:
+        wired = _attach_alerts_to_registered_breakers()
+        gateway_log(
+            logging.INFO,
+            "alerts_breaker_listeners_wired",
+            count=wired,
+        )
+    except Exception as exc:  # pragma: no cover - fail-open
+        gateway_log(
+            logging.WARNING,
+            "alerts_breaker_listener_wiring_failed",
+            error=str(exc)[:300],
+        )
+
+    # Pillar 2.4C / Fix 5 — launch the stalled-project sweep as a
+    # background task. Stored on app.state so it isn't GC'd; cancelled
+    # in the shutdown hook below. Does NOT block startup: the first
+    # pass happens after one sleep interval.
+    try:
+        task = asyncio.create_task(
+            _stalled_project_sweep_loop(),
+            name="morpheuswire_stalled_project_sweep",
+        )
+        app.state.stalled_sweep_task = task
+    except Exception as exc:  # pragma: no cover - fail-open
+        gateway_log(
+            logging.WARNING,
+            "stalled_sweep_scheduler_failed",
+            error=str(exc)[:300],
+        )
+
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
     global http_client
     gateway_log(logging.INFO, "gateway_shutdown")
+    # Cancel the stalled-project sweep before tearing down the HTTP
+    # client so any in-flight Supabase request is aborted cleanly.
+    sweep_task = getattr(app.state, "stalled_sweep_task", None)
+    if sweep_task is not None:
+        sweep_task.cancel()
+        try:
+            await sweep_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:  # noqa: bare-except-ok — shutdown best-effort; a failing sweep task must not prevent gateway shutdown.
+            gateway_log(
+                logging.WARNING,
+                "stalled_sweep_shutdown_exception",
+                error=str(exc)[:300],
+            )
+        app.state.stalled_sweep_task = None
     await runtime_manager.stop()
     if http_client is not None:
         await http_client.aclose()

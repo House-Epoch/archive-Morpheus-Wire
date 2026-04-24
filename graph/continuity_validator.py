@@ -51,6 +51,7 @@ if __package__:
         SceneNode,
         StagingBeat,
         canonical_edge_id,
+        Provenance,
     )
 else:
     # Direct CLI execution: add repo root to path
@@ -68,6 +69,7 @@ else:
         SceneNode,
         StagingBeat,
         canonical_edge_id,
+        Provenance,
     )
 
 
@@ -770,6 +772,10 @@ def _make_edge(source_id: str, edge_type: EdgeType, target_id: str) -> GraphEdge
         target_id=target_id,
         edge_type=edge_type,
         evidence=["auto_fixed_by_validator"],
+        provenance=Provenance(
+            source_prose_chunk=f"(continuity_validator auto_fix {source_id} -> {target_id})",
+            generated_by="continuity_validator",
+        ),
     )
 
 

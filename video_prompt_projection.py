@@ -256,12 +256,20 @@ def generate_video_prompt_projection(project_dir: Path) -> tuple[Path, Path]:
 
 
 def main() -> None:
+    import logging as _logging
+
     parser = argparse.ArgumentParser(description="Generate video prompt projection reports.")
     parser.add_argument("--project-dir", required=True, help="Project directory")
     args = parser.parse_args()
     md_path, json_path = generate_video_prompt_projection(Path(args.project_dir))
-    print(md_path)
-    print(json_path)
+    _log = _logging.getLogger("video_prompt_projection")
+    _log.info(
+        "projection_generated",
+        extra={
+            "event": "projection_generated",
+            "fields": {"md_path": str(md_path), "json_path": str(json_path)},
+        },
+    )
 
 
 if __name__ == "__main__":

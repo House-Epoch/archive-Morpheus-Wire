@@ -1075,6 +1075,7 @@ def test_retry_worker_route_requeues_errored_local_worker(
     assert spawn_calls[0][1] == 4
 
 
+
 def test_set_project_concept_succeeds_when_sync_and_catchup_fail(tmp_path: Path, monkeypatch) -> None:
     server = _load_server(monkeypatch, tmp_path)
     client = TestClient(server.app)

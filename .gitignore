@@ -29,8 +29,8 @@ dispatch/
 # Prompt verifier outputs (runtime generated)
 prompt_composition_verifier_*.md
 
-# Generated architecture archives
-docs/Architecture/0_archived/
+# Docs (local-only; snapshots, archives, inspections, runbooks)
+docs/
 
 # IDE
 .idea/

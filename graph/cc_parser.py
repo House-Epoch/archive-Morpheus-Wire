@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from media.ffmpeg_runner import run_ffprobe
 from .api import get_frame_cast_state_models
 from .schema import (
     NarrativeGraph,
@@ -1349,9 +1350,8 @@ def adjust_dialogue_segments_from_real_durations(
             if not clip_path.exists():
                 real_durations = []
                 break
-            probe = subprocess.run(
+            probe = run_ffprobe(
                 [
-                    "ffprobe",
                     "-v",
                     "error",
                     "-show_entries",
@@ -1360,8 +1360,7 @@ def adjust_dialogue_segments_from_real_durations(
                     "default=noprint_wrappers=1:nokey=1",
                     str(clip_path),
                 ],
-                capture_output=True,
-                text=True,
+                step_label="ffprobe duration",
                 timeout=10,
             )
             try:

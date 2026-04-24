@@ -140,9 +140,18 @@ class PromptPairCategory(str, Enum):
 
 
 class IssueSeverity(str, Enum):
-    """Severity of a prompt pair issue."""
-    WARNING = "WARNING"   # logged; pipeline continues
-    ERROR = "ERROR"       # blocks pipeline
+    """Severity of a prompt pair issue.
+
+    Ordering (ascending): WARNING < ERROR < CRITICAL.
+    - WARNING  — logged; pipeline continues without intervention.
+    - ERROR    — blocks pipeline; triggers the Phase 2C circuit breaker after
+                 MAX_FIX_PASSES exhausted (see run_pipeline.py).
+    - CRITICAL — unrecoverable; reserved for future use where even a soft-mode
+                 fallback is not permitted (e.g. data-corruption detected).
+    """
+    WARNING  = "WARNING"   # logged; pipeline continues
+    ERROR    = "ERROR"     # blocks pipeline after repair passes
+    CRITICAL = "CRITICAL"  # unrecoverable; hard halt always
 
 
 # ─── Issue Model ──────────────────────────────────────────────────────────────

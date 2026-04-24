@@ -34,7 +34,7 @@ from .api import (
     get_frame_prop_state_models,
 )
 from .feature_flags import ENABLE_STORYBOARD_GUIDANCE
-from .schema import CastBible, CastFrameRole, CastFrameState, CharacterSheet, NarrativeGraph, PoseState
+from .schema import CastBible, CastFrameRole, CastFrameState, CharacterSheet, NarrativeGraph, PoseState, Provenance
 from .store import GraphStore
 from telemetry import current_run_id
 
@@ -703,6 +703,10 @@ class ReferenceImageCollector:
                     frame_id=frame_id,
                     frame_role=CastFrameRole.SUBJECT,
                     active_state_tag="base",
+                    provenance=Provenance(
+                        source_prose_chunk=f"(reference_collector inferred {cast_id}@{frame_id})",
+                        generated_by="reference_collector",
+                    ),
                 )
                 for cast_id in inferred_cast_ids[:_CAST_MAX]
             ]

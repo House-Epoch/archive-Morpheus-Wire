@@ -210,13 +210,37 @@ worker ──(bind_correlation_id / ContextVar)──▶ log_event → pipeline_
 worker ──(SCREENWIRE_CORRELATION_ID env)──▶ run_pipeline.py subprocess ──▶ stdout [cid=...]
 ```
 
-### Operator navigation guide — 4000-char row → Railway stdout in 60s
+### One-click debugging workflow — 15 seconds to root cause
 
-You just pulled a `pipeline_events` row in the UI (or in the SQL editor)
-and the `details` JSONB shows `_truncated: true`. You need the full
-stack trace. Here is the drill:
+Wave 2 shipped server-owned correlation IDs, W3C traceparent
+propagation, and the Worker Overlay deep-link. The new drill:
 
-1. **Pull the `correlation_id` from the row's `details`.**
+1. **Click the failure card in the Worker Overlay UI.** Recent Failures
+   strip (`WorkerOverlay.tsx`) shows live pipeline_events rows. Each row
+   has a `correlation_id` badge with a deep-link to Grafana or Datadog.
+   No manual ID hunting — click the badge.
+
+2. **Auto-filtered dashboard opens (correlation_id + trace_id).** The
+   badge link is a scoped Grafana/Datadog dashboard query that filters
+   logs to your specific correlation_id (server-owned) AND the active
+   OTel trace_id (from `CorrelationLogFilter`). Both services' events
+   appear in one view with unified timestamps.
+
+3. **For cross-service trace, click "View Trace".** If the `service_origin`
+   is `web` but the failure signature (job hung, subprocess return code
+   non-zero) points at the worker, the dashboard highlights the traced
+   span chain. Click "View Trace" → Jaeger/Tempo jumps to the full
+   distributed trace using the `traceparent` (W3C propagation):
+   ```
+   web [correlation_id X, trace_id A, span_id A1]
+     ↓ payload.correlation_id + OTEL_TRACE_PARENT
+   worker [correlation_id X, trace_id A, span_id A2]
+   ```
+   All three spans linked by the same trace_id. No timestamp guessing.
+
+4. **If the trace is missing (pre-OTel job), fallback to SQL.** Some jobs
+   were queued before the OTel wiring landed. The dashboard falls back
+   to a Supabase query keyed on `correlation_id` alone:
    ```sql
    select created_at, event, level, error_type, message,
           details->>'correlation_id' as cid,
@@ -228,44 +252,44 @@ stack trace. Here is the drill:
     order by created_at desc
     limit 5;
    ```
-   Grab the `cid` value from the row you care about.
-2. **Pick the Railway service by `origin`.** `web` → the `web` service's
-   stdout. `worker` → the `worker` service's stdout.
-3. **Grep the raw logs.** The structured stdout formatter emits JSON per
-   line, and every line emitted during a bound request carries
-   `[cid=<id>]` in the `message` field plus a top-level
-   `correlation_id`. Any of these work:
-   ```bash
-   # Dashboard: Railway → service → Deployments → View Logs → search box
-   <paste the cid>
+   The `cid` value is now server-owned and stable across the entire
+   session lifecycle (browser → gateway → job payload → worker → subprocess env).
 
-   # CLI (if you have the Railway CLI installed):
+**Target time budget:** 15 seconds from "I see a failure card in the UI"
+to "I'm reading the exact line of Python that raised it" via the trace
+visualization. The trace walks the exact call stack across services.
+
+### DEPRECATED-2026-04-23: Manual grep operator guide (replaced by OTel workflow)
+
+The pre-Wave-2 five-step grep drill is archived below for historical
+reference. **SSH + grep is no longer the canonical path** — use the
+one-click workflow and Grafana/Datadog dashboard instead. The old
+method still works for boot-stage failures where the trace sink isn't
+online yet, but for normal pipeline errors the OTel trace is faster and
+more reliable.
+
+**Old drill (60-second target, now obsolete):**
+
+1. Pull the `correlation_id` from the SQL query (same as step 4 above).
+2. Pick the Railway service by `origin` (`web` or `worker`).
+3. Grep the raw logs using the CID:
+   ```bash
    railway logs -s web    | grep <cid>
    railway logs -s worker | grep <cid>
-
-   # Need more context? Pull a chunk and pipe through jq to read the
-   # message/event/exception cleanly:
-   railway logs -s worker -n 5000 | grep <cid> | \
-     jq -r '[.ts,.level,.event,.message] | @tsv'
    ```
-4. **Cross-service correlation.** If the `origin` was `web` but the
-   failure signature points at the worker (job stalled, subprocess
-   return code non-zero), grep both services with the same ID —
-   that's the whole point of making it cross-service. No messy
-   timestamp alignment, no guessing which service touched the job
-   first.
-5. **Narrow to the exception line.** The traceback lives in the
-   `exception` field of the JSON record emitted by
-   `runtime_logging.StructuredFormatter`:
+4. Cross-service correlation: grep both services with the same ID.
+5. Narrow to the exception line:
    ```bash
    railway logs -s worker -n 5000 | grep <cid> | \
      jq -r 'select(.exception) | .exception'
    ```
 
-**Target time budget:** 60 seconds from "I see a failure card in the
-UI" to "I'm reading the exact line of Python that raised it." If the
-drill takes longer, the row is missing its `correlation_id` — open an
-issue, that's a bug in the injection wrapper.
+**When to still use this:** Boot-stage failures, container crash loops,
+pre-sink import errors. The structured sink isn't online yet, so raw
+Railway logs are the only source. The trace sink comes up after imports
+complete; if your error happens during `import observability`, the
+correlation_id is stamped into the JSON but OTel isn't initialized yet.
+SSH + grep for those edge cases; everywhere else, use the UI badge link.
 
 ### Retry hygiene — keep the trace intact
 
@@ -288,6 +312,231 @@ should cache it per user action and forward it on retry.
 - [ ] Worker stdout lines during an active job are prefixed with
       `[cid=<id>] …`; lines during idle poll are NOT (ContextVar is
       empty between jobs — that's deliberate, not a bug).
+
+---
+
+## 1.3.1 Server-owned trace IDs (Pillar 3.1)
+
+> **Trust boundary, formalised.** Before 2026-04-24 a non-empty client
+> `X-Correlation-ID` header was used verbatim as the authoritative trace
+> ID. That made the header a trust boundary — a buggy or malicious
+> client could collide IDs with a privileged session, smuggle arbitrary
+> strings into the JSONB `details` column, or poison logs. The new
+> contract: **the gateway owns the trace ID; the client header is a
+> claim, never the source of truth.**
+
+### What changed
+
+| Surface | Before | After (Pillar 3.1) |
+|---|---|---|
+| `bind_correlation_id(client_value, "gateway")` | Used `client_value` verbatim if non-empty | Always mints a fresh server-side UUID4. Client value is recorded in `client_cid_claim_var` for debugging only. |
+| `web_gateway.py` middleware | Read `x-correlation-id` header → bound it as authoritative cid | Reads header → passes as CLAIM to `bind_correlation_id`; the helper mints a server-owned UUID4 and ignores the claim. |
+| `trace_fields()` | 3 keys: `correlation_id`, `service_origin`, `timestamp_utc` | Adds `traceparent` (W3C) and `client_cid_claim` (the original header value, never used as authoritative). |
+| `CorrelationLogFilter` | Stamped `record.correlation_id` only | Also stamps `record.trace_id` and `record.span_id` from the active OpenTelemetry span. |
+| Worker re-bind from job payload | `bind_correlation_id(payload_cid, "worker")` (would now be rejected!) | `bind_correlation_id(payload_cid, "worker", trusted=True)` — the kwarg is the server-internal escape hatch documenting that the value originated from a trusted Supabase write. |
+| Subprocess env propagation | `SCREENWIRE_CORRELATION_ID` only | Also forwards `OTEL_TRACE_PARENT` so `run_pipeline.py` can rejoin the OTel trace tree. |
+
+### OpenTelemetry plumbing
+
+- `observability/otel_setup.py` exposes `configure_otel(service_name,
+  service_version)` and `get_traceparent()`. Both are import-safe even
+  when the optional `opentelemetry-*` packages are missing — the
+  configure call returns `False` and the rest of the codebase keeps
+  working with empty traceparent values.
+- `web_gateway.py` calls `configure_otel("morpheuswire-gateway",
+  RAILWAY_GIT_COMMIT_SHA or "dev")` immediately after `configure_logging`
+  and before `install_correlation_log_filter`, so log records emitted
+  during the very first request already carry trace_id / span_id.
+- The FastAPI app is wrapped via `FastAPIInstrumentor.instrument_app(app)`
+  so every route inherits an OTel span for the duration of the request.
+- The exporter target follows the standard env var
+  `OTEL_EXPORTER_OTLP_ENDPOINT`. When unset we still install the
+  TracerProvider so the in-process trace context exists for log
+  stamping; spans simply don't ship anywhere.
+
+### Legacy-test escape hatch
+
+Set `MORPHEUSWIRE_TRUST_CLIENT_CORRELATION_ID=1` in the environment to
+re-enable the pre-3.1 "trust the client header" behaviour. This is for
+end-to-end test fixtures only; it must NEVER be set in production.
+The constant `graph.api.TRUST_CLIENT_CORRELATION_ID` reflects the env
+flag at module import time.
+
+### Propagation chain (server-owned)
+
+```
+browser ──(x-correlation-id header = CLAIM only)──▶ gateway
+gateway ──(bind_correlation_id) mints UUID4 ──▶ correlation_id_var
+                                            ─▶ client_cid_claim_var (for logging)
+gateway ──(FastAPIInstrumentor span)──▶ active OTel span ──▶ traceparent
+gateway ──(payload.correlation_id = server-owned)──▶ screenwire_pipeline_jobs
+worker  ──(bind_correlation_id(..., trusted=True))──▶ ContextVar re-bound
+worker  ──(SCREENWIRE_CORRELATION_ID + OTEL_TRACE_PARENT env)──▶ run_pipeline.py subprocess
+```
+
+### Phase-1 session-trace cache
+
+`runtime/trace_cache.py` ships a tiny SQLite-backed cache
+(`session_id → trace_id, traceparent`) at `runtime/trace_cache.db`.
+Public API: `record_session_trace`, `lookup_session_trace`,
+`purge_session`, `purge_expired`. **Best-effort only** — never gate a
+critical path on a hit. Session-scoped TTL defaults to 1 hour.
+
+### Phase-2 Redis upgrade path
+
+The session-trace cache and the OTel span exporter both have shared-state
+ambitions that SQLite cannot serve once we run multiple gateway replicas.
+The follow-up infra ticket will:
+
+1. Provision Redis (Railway add-on or external) and expose
+   `MORPHEUSWIRE_REDIS_URL`.
+2. Swap `runtime/trace_cache.py`'s SQLite implementation for a
+   `redis-py` client. The public API
+   (`record_session_trace` / `lookup_session_trace` / etc.) stays
+   identical so callers don't change.
+3. Stand up an OTel collector that the gateway and worker both export
+   to via `OTEL_EXPORTER_OTLP_ENDPOINT`. Once it's live, the existing
+   exporter wiring in `observability.otel_setup` will start shipping
+   spans automatically — no code change required.
+
+Until that ticket lands, in-process spans + the local SQLite cache are
+sufficient for single-instance Railway deployments and for the operator
+drill described in §1.3.
+
+---
+
+## 1.4 Application-level webhook alerts (Pillar 2.2B)
+
+Critical events reach the team within seconds by posting directly from
+the Python runtime to a Slack/Discord/PagerDuty webhook — no email
+digest, no Railway dashboard poll, no Gmail filter delay. The alert
+pipeline is a **parallel** signal to the structured `pipeline_events`
+sink: every alert-firing site still writes its normal event row (for
+SQL post-mortems), and **additionally** posts a one-line Slack-style
+message so on-call sees the incident in real time.
+
+### The dispatcher — `alerts.dispatch_alert`
+
+```python
+from alerts import dispatch_alert
+
+await dispatch_alert(
+    "ERROR",                       # level: CRITICAL / ERROR / WARNING / INFO
+    "circuit_breaker_open",        # alert_type — stable machine identifier
+    service_origin="web",          # or "worker"
+    breaker_name="xai.chat",
+    message="xAI returning 5xx at 12 req/min",
+    dedupe_key="circuit_breaker_open:xai.chat",
+)
+```
+
+**Fail-open at every layer** (mirrors `bin/start-service.sh`):
+
+| Failure mode | Behaviour |
+|---|---|
+| `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` unset | silent skip, DEBUG log |
+| DNS failure / TCP reset | WARNING log, swallowed |
+| 5s timeout | WARNING log, swallowed |
+| Non-2xx response | WARNING log with status + body prefix |
+| Generic exception in format / dedupe | WARNING log, swallowed |
+
+A broken alert path **MUST NEVER** break the code path that fired it.
+Every caller (circuit breaker listener, tierguard, stalled-project
+sweep, worker failure hook) can `await dispatch_alert(...)` without a
+`try/except` and trust the contract.
+
+### Auto-stamped fields on every alert
+
+| Field | Source |
+|---|---|
+| `correlation_id` | `graph.api.current_correlation_id()` — the active ContextVar |
+| `service_origin` | kwarg, default `"web"` |
+| `timestamp_utc` | ISO 8601 UTC at dispatch time |
+| `host` | `socket.gethostname()` — which Railway replica fired |
+| `level` / `alert_type` | caller args |
+
+Operators jumping from a Slack ping back to the full trace follow the
+§1.3 drill: grep Railway stdout for the `correlation_id` value shown
+in the alert.
+
+### Dedupe contract
+
+`(alert_type, dedupe_key)` is cached in-process with a TTL of
+`MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC` (default **900s / 15 minutes**).
+Within that window, a second call with the same key is suppressed; a
+new key (different team, different project, different breaker) always
+fires. Pass `dedupe_key=None` to skip dedupe entirely (used by
+`worker_job_failed` where every distinct failure should be visible).
+
+Cross-replica: dedupe is **per-process**. Two Railway workers firing
+the same alert within the same window will both post. That's
+intentional — a split-brain dedupe needs shared storage and the cost
+isn't worth the noise reduction for this signal.
+
+### Env knobs
+
+```bash
+MORPHEUSWIRE_ALERTS_WEBHOOK_URL=https://hooks.slack.com/services/T.../B.../...
+MORPHEUSWIRE_ALERTS_DEDUPE_TTL_SEC=900
+MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC=300
+MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN=10
+```
+
+Hot-swap: the URL is re-read on every `dispatch_alert` call, so a
+deploy-time env change takes effect without a restart.
+
+### Integration sites
+
+| Site | File | Alert type | Level |
+|---|---|---|---|
+| Gateway circuit-breaker `on_open` | `web_gateway.py` startup hook attaches `register_circuit_breaker_alerts` to every breaker in the process-wide registry | `circuit_breaker_open` | ERROR |
+| Tierguard quota block | `tier_guard.py:check_team_quota` — when `allowed=False` | `tierguard_trip` | ERROR |
+| Tierguard threshold crossing | `tier_guard.py:_maybe_emit_threshold_alert` — when usage ≥ `alert_threshold_percent` | `tierguard_threshold_crossed` | WARNING / ERROR |
+| Stalled-project sweep | `web_gateway.py:_run_stalled_project_sweep_once` — running jobs > threshold_min with latest event level=error | `stalled_project` | ERROR |
+| Worker job failed (wave 4) | `workers/supabase_pipeline_worker.py` — same event shape as the pipeline_events emit | `worker_job_failed` | ERROR |
+
+### Pillar 2.4C — stalled-project sweep (Fix 5)
+
+Background task launched from `web_gateway.py` startup. Every
+`MORPHEUSWIRE_ALERTS_STALLED_SWEEP_INTERVAL_SEC` seconds (default 300):
+
+1. Query `screenwire_pipeline_jobs` for rows with
+   `status='running'` and `updated_at` older than
+   `MORPHEUSWIRE_ALERTS_STALLED_THRESHOLD_MIN` (default 10 min).
+2. For each, read the latest `screenwire_pipeline_events` row for the
+   project. If `level='error'`, the pipeline is stuck after failing
+   and will not self-recover → fire `stalled_project` alert.
+3. Dedupe by `stalled:{project_id}:{job_key}` with the default 15-min
+   TTL so the same stuck project does not alert every sweep.
+
+Failure modes are all fail-open: Supabase unreachable → WARNING log,
+next pass proceeds on cadence. The loop lives until the FastAPI
+shutdown hook cancels `app.state.stalled_sweep_task`.
+
+### Verification checklist
+
+- [ ] With `MORPHEUSWIRE_ALERTS_WEBHOOK_URL` unset, a forced circuit
+      breaker open produces no webhook call and no exception.
+- [ ] With the URL pointed at Slack, a forced breaker open posts a
+      `circuit_breaker_open` message within 5 seconds.
+- [ ] Two tierguard trips for the same `(team_id, reason)` within 15
+      minutes produce one Slack post, not two.
+- [ ] A stalled job (status=running, updated_at > 10 min ago, last
+      event level=error) produces exactly one `stalled_project` alert
+      per 15 minutes until it resolves.
+- [ ] The alert's `correlation_id` field matches a value present in
+      Railway stdout for the same time window.
+
+### Adding a new alert site
+
+1. `from alerts import dispatch_alert` at module top.
+2. At the trip site, `await dispatch_alert(level, alert_type, ...)` —
+   **do not** wrap in `try/except`; the dispatcher is fail-open by
+   contract.
+3. Pick a stable `alert_type` string (machine-readable, snake_case).
+4. Pick a `dedupe_key` that identifies the specific incident (team id,
+   project id, breaker name — not the timestamp).
+5. Add the site to the **Integration sites** table above.
 
 ---
 
@@ -479,6 +728,99 @@ routes every WARNING+ `runtime_logging.log_event` call to
 - New checks: `git grep -n "except Exception:" -A 3` and ensure either
   `log_exception` or `log_event` appears in the next 3 lines, OR a
   comment justifies the silent swallow.
+
+---
+
+---
+
+## 9. Centralized log aggregation (Task 3.2 — Pillar 3.2)
+
+> **SSH + `grep` is now DEPRECATED for correlation-ID pivots.**  The
+> deep-link badge in the Worker Overlay (see §9.3) takes operators
+> directly to the right log line in under 5 seconds.  Use the badge
+> first; fall back to `railway logs | grep <cid>` only when the
+> aggregator is not yet configured.
+
+### 9.1 MORPHEUSWIRE_LOG_AGGREGATOR env var
+
+Set this in Railway (or locally in `.env`) to route structured JSON log
+records to an external aggregator alongside the Railway stdout stream.
+Supported values:
+
+| Value | Behaviour |
+|---|---|
+| `stdout` (default / unset) | No-op passthrough.  Records reach Railway stdout via the existing `StreamHandler`; nothing additional is shipped. |
+| `loki` | Batch-ships JSON log lines (every 2 s, up to 100 per batch) to the Loki HTTP push endpoint.  Reads `LOKI_PUSH_URL`; falls back to `OTEL_EXPORTER_OTLP_ENDPOINT` when unset. |
+| `datadog` | Batch-ships JSON log objects to `DATADOG_INGEST_URL` with `DD-API-KEY` header from `DD_API_KEY`. |
+
+Implementation: `observability/log_shipper.py` — `configure_log_shipping()`.
+Wired into `runtime_logging.configure_logging()` automatically when the env
+var is set; no other call sites needed.
+
+**Fail-open guarantee**: If the aggregator endpoint is unreachable, times
+out, or returns an error, the batch is discarded silently.  The worker
+**never crashes** due to a shipper failure.  Railway stdout already holds
+a copy of every record.
+
+### 9.2 Correlation ID promotion in StructuredFormatter
+
+`runtime_logging.StructuredFormatter` (Task 3.2) now promotes three
+attributes stamped by `CorrelationLogFilter` (`graph/api.py`) to **top-level
+JSON keys** in every log line:
+
+| Key | Source | Example |
+|---|---|---|
+| `correlation_id` | `record.correlation_id` (set by `CorrelationLogFilter`) | `"a1b2c3d4…"` |
+| `trace_id` | `record.trace_id` (OTel span, set by `CorrelationLogFilter`) | `"0a1b2c…"` |
+| `span_id` | `record.span_id` (OTel span, set by `CorrelationLogFilter`) | `"f0e1d2…"` |
+
+These keys are **NOT** inside the `fields` dict.  Log aggregators (Loki
+label matchers, Datadog facets, Grafana Explore) can index them directly
+without JSON path queries.
+
+To verify from Railway stdout:
+```bash
+railway logs -s worker -n 1000 | grep '"correlation_id"' | head -5 | jq '.correlation_id'
+```
+
+### 9.3 Worker Overlay deep-link badge
+
+Every failure row in the **Recent Failures** panel
+(`WorkerOverlay.tsx:RecentFailuresPanel`) now renders:
+
+- **CID badge** — clickable `cid:<first-8-chars>` link.  Opens a new tab
+  to the configured log aggregator URL with `{cid}` substituted by the
+  full `correlation_id`.
+- **trace pill** — non-clickable `trace:<first-8-chars>` label shown when
+  `trace_id` is present.
+
+The deep-link URL template is set at build time via the Vite define:
+
+```bash
+MORPHEUSWIRE_LOG_DEEPLINK_TEMPLATE='https://grafana.internal/explore?cid={cid}'
+```
+
+Set this in Railway build env (not runtime env — it is stamped at build
+time).  Default fallback: `https://grafana.internal/explore?cid={cid}`.
+
+The server also promotes `correlation_id` and `trace_id` to **top-level
+fields** in the `/api/projects/{id}/events` response (pulled from
+`details` JSONB) so the UI can render the badge without parsing nested JSON.
+
+### 9.4 getEventDetail API
+
+`WorkersAPI.getEventDetail(projectId, eventId)` in `services/api.ts` fetches
+`GET /api/projects/{project_id}/events/{event_id}` — returns the full event
+row including the untruncated `details` JSONB.  Use this when the failure
+card summary is insufficient and you need the complete trace bundle.
+
+### 9.5 What SSH + grep still covers (edge cases)
+
+- Boot-stage crashes before the structured sink is online.
+- Raw `run_pipeline.py` subprocess stdout that predates OTel instrumentation.
+- Situations where the aggregator is not yet configured.
+
+In all other cases, the CID badge + Grafana Explore is faster.
 
 ---
 

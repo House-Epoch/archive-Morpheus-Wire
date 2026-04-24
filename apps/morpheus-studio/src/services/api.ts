@@ -1320,6 +1320,10 @@ export interface PipelineEvent {
   error_type: string | null;
   details: Record<string, unknown>;
   created_at: string;
+  /** Promoted from details JSONB by the server (Task 3.2). Used for deep-link badges. */
+  correlation_id?: string | null;
+  /** OTel trace_id from CorrelationLogFilter, promoted alongside correlation_id. */
+  trace_id?: string | null;
 }
 
 export interface PipelineEventsResponse {
@@ -1348,6 +1352,11 @@ export const WorkersAPI = {
     const suffix = query.toString() ? `?${query.toString()}` : '';
     return fetchApi(`/api/projects/${projectId}/events${suffix}`);
   },
+
+  // GET /api/projects/:id/events/:eventId - Full event row including complete
+  // details JSONB. Used by the Worker Overlay failure inspector (Task 3.2).
+  getEventDetail: (projectId: string, eventId: string): Promise<PipelineEvent> =>
+    fetchApi(`/api/projects/${projectId}/events/${eventId}`),
 
   // POST /api/projects/:id/workers/cancel - Cancel all workers
   cancelAll: (projectId: string): Promise<void> =>

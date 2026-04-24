@@ -33,6 +33,7 @@ APP_DIR = Path(os.getenv("SCREENWIRE_APP_ROOT", Path(__file__).resolve().parent)
 load_dotenv(APP_DIR / ".env")
 
 from graph.feature_flags import ENABLE_STORYBOARD_GUIDANCE
+from media.ffmpeg_runner import run_ffmpeg, run_ffprobe
 from llm.xai_client import (
     DEFAULT_REASONING_MODEL,
     DEFAULT_STAGE1_REASONING_MODEL,
@@ -141,6 +142,17 @@ SERVER_POLL_INTERVAL = 1   # seconds between /health polls
 DEFAULT_MODEL = DEFAULT_REASONING_MODEL
 AUDIT_PHASE2 = False  # Set to True via --audit flag to spawn graph auditor agent after Step 2c
 REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 2a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
+
+# Exit code emitted when the Phase 2C circuit breaker fires a hard halt.
+# Distinct from generic failure (1) so orchestrators / CI can identify
+# continuity-validation halts without parsing stdout.
+EXIT_CODE_CONTINUITY_HALTED  = 87
+# Emitted when the Phase 2/3 preflight gate fires: continuity score is below
+# MORPHEUSWIRE_CONTINUITY_SCORE_THRESHOLD (default 95.0).  Distinct from
+# EXIT_CODE_CONTINUITY_HALTED (87 — ERROR-severity unresolved issues after
+# all re-enrichment passes) so orchestrators can tell the two halt modes apart
+# without parsing stdout.
+EXIT_CODE_PREFLIGHT_BLOCKED  = 88
 FRAME_GEN_CONCURRENCY = 10
 VIDEO_GEN_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_CONCURRENCY", "2")))
 VIDEO_REFINE_CONCURRENCY = max(1, int(os.getenv("SCREENWIRE_VIDEO_REFINE_CONCURRENCY", "5")))
@@ -175,6 +187,13 @@ PHASE_NAMES = {
 # ---------------------------------------------------------------------------
 # Colours & Logging
 # ---------------------------------------------------------------------------
+
+# Structured logger for critical error diagnostics that land in the
+# aggregator alongside normal structured output.  Interactive / colored
+# progress lines (log(), log_header(), etc.) stay as plain print() calls
+# because they are dev-only interactive output, not log aggregator targets.
+import logging as _logging
+_PIPELINE_LOGGER = _logging.getLogger("run_pipeline")
 
 RESET  = "\033[0m"
 BOLD   = "\033[1m"
@@ -355,7 +374,7 @@ def _stream_subprocess(
                     while True:
                         try:
                             chunk = os.read(stream.fileno(), 8192)
-                        except OSError:
+                        except (OSError, ValueError):
                             break
                         if not chunk:
                             break
@@ -491,7 +510,10 @@ def wait_for_server(dry_run: bool) -> None:
     if server_log_path.exists():
         tail = server_log_path.read_text()[-2000:]
         if tail:
-            print(f"\n--- server.log tail ---\n{tail}\n--- END ---\n", flush=True)
+            _PIPELINE_LOGGER.error(
+                "server_startup_failed_log_tail tail=%s", tail,
+                extra={"event": "server_startup_timeout", "fields": {"log_tail": tail[:2000]}},
+            )
 
     fail(f"Server did not come up within {SERVER_START_TIMEOUT}s")
 
@@ -1535,15 +1557,25 @@ def check_agent_result(agent_id: str, result: subprocess.CompletedProcess,
     if result.returncode != 0:
         log_err(f"Agent '{agent_id}' failed (exit={result.returncode})")
         if result.stderr:
-            print(f"\n--- STDERR ---\n{result.stderr[-4000:]}\n--- END ---\n",
-                  flush=True)
+            _PIPELINE_LOGGER.error(
+                "agent_stderr agent_id=%s", agent_id,
+                extra={
+                    "event": "agent_stderr_dump",
+                    "fields": {"agent_id": agent_id, "stderr": result.stderr[-4000:]},
+                },
+            )
         # Try to dump the last 50 lines of events.jsonl if available
         events_path = PROJECT_DIR / "logs" / agent_id / "events.jsonl"
         if events_path.exists():
             lines = events_path.read_text().splitlines()
             tail = "\n".join(lines[-50:])
-            print(f"\n--- events.jsonl (last 50) ---\n{tail}\n--- END ---\n",
-                  flush=True)
+            _PIPELINE_LOGGER.error(
+                "agent_events_tail agent_id=%s", agent_id,
+                extra={
+                    "event": "agent_events_jsonl_tail",
+                    "fields": {"agent_id": agent_id, "events_tail": tail},
+                },
+            )
         log_warn(f"Agent '{agent_id}' failed — continuing pipeline (no timeout/failure halt).")
 
 
@@ -3974,12 +4006,48 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             break
 
         if unresolved_issues:
+            # ── Phase 2C circuit breaker ──────────────────────────────────
+            # Check the halt mode.  MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR:
+            #   'soft' → backwards-compat log_warn and continue (legacy path)
+            #   anything else (default) → 'hard' halt: quarantine + sys.exit(87)
+            _halt_mode = os.getenv("MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR", "hard").strip().lower()
             log_warn(
-                f"Continuity validation: {len(unresolved_issues)} unresolved error(s) after "
-                f"{MAX_FIX_PASSES} pass(es) — proceeding with warnings"
+                f"Continuity validation: {len(unresolved_issues)} unresolved ERROR(s) after "
+                f"{MAX_FIX_PASSES} pass(es)"
             )
             for e in unresolved_issues[:10]:
-                log_warn(f"  [UNRESOLVED] {e['check_name']}: {e['message']}")
+                log_warn(f"  [UNRESOLVED] {e.get('check_name', '?')}: {e.get('message', '?')}")
+
+            if _halt_mode == "soft":
+                # @AI_REASONING: soft mode is a backwards-compat escape hatch for
+                # operators who need to let a degraded pipeline through (e.g. demo
+                # runs).  Default is 'hard'; 'soft' must be explicitly opted-in via env.
+                log_warn(
+                    "MORPHEUSWIRE_CONTINUITY_HALT_ON_ERROR=soft — proceeding with warnings "
+                    "(hard halt suppressed; this is a backwards-compat fallback)"
+                )
+            else:
+                # Hard halt: quarantine the job and exit with a distinct code so
+                # orchestrators can identify continuity-validation failures without
+                # parsing stdout.
+                log_err(
+                    f"Phase 2C hard halt: {len(unresolved_issues)} ERROR-grade continuity "
+                    f"issue(s) not resolved — quarantining job and aborting pipeline."
+                )
+                try:
+                    from graph.continuity_quarantine import quarantine_job as _quarantine_job
+                    _project_id_quar = str(PROJECT_DIR.name) if PROJECT_DIR else ""
+                    _team_id_quar = os.getenv("MORPHEUSWIRE_TEAM_ID", "") or ""
+                    _graph_snap_quar = PROJECT_DIR / "narrative_graph.json" if PROJECT_DIR else Path("narrative_graph.json")
+                    _quarantine_job(
+                        project_id=_project_id_quar,
+                        team_id=_team_id_quar,
+                        unresolved_issues=unresolved_issues,
+                        graph_snapshot_path=_graph_snap_quar,
+                    )
+                except Exception as _qe:
+                    log_warn(f"quarantine_job raised {_qe!r} — proceeding with sys.exit anyway")
+                sys.exit(EXIT_CODE_CONTINUITY_HALTED)
         else:
             log_ok(f"Continuity validation resolved in {t2c.elapsed_str()}")
 
@@ -4057,6 +4125,42 @@ def phase_2_morpheus(dry_run: bool, phase_timers: dict) -> None:
             _run_phase_2_postprocessing(PROJECT_DIR)
             if not run_quality_gate(2, base):
                 log_warn("Phase 2 quality gate still failing after retry — proceeding with warnings")
+
+    # ── Preflight gate — continuity score + Phase 3 cost estimate ────────────
+    # Runs AFTER all Phase 2 validation passes and BEFORE any Phase 3/4/5
+    # work begins.  No Replicate / xAI calls happen here.  If the gate blocks,
+    # no external API calls are made — exit 88 fires immediately.
+    log_header("  PREFLIGHT GATE — Continuity Score + Phase 3 Cost Estimate")
+    if not dry_run:
+        from graph.preflight_gate import run_preflight as _run_preflight
+        from graph.store import GraphStore as _PreflightGraphStore
+        _pf_store = _PreflightGraphStore(PROJECT_DIR)
+        _pf_graph = _pf_store.load()
+        # `issues` is the full issue list from the last 2C validate_continuity pass.
+        # It is always defined here when dry_run=False (2C block ran above).
+        _pf_result = _run_preflight(
+            project_id=str(PROJECT_DIR.name) if PROJECT_DIR else "",
+            team_id=os.getenv("MORPHEUSWIRE_TEAM_ID", "") or "",
+            graph=_pf_graph,
+            validation_issues=issues,  # noqa: F821 — set by 2C block above
+            project_dir=PROJECT_DIR,
+        )
+        if not _pf_result.allowed:
+            log_err(
+                f"Preflight gate BLOCKED (score {_pf_result.score:.4f} < threshold) — "
+                f"aborting before Phase 3.  Reason: {_pf_result.reason}"
+            )
+            sys.exit(EXIT_CODE_PREFLIGHT_BLOCKED)
+        log_ok(
+            f"Preflight gate PASSED — score {_pf_result.score:.4f}/100, "
+            f"estimated Phase 3 cost ${_pf_result.cost_estimate.total_usd:.4f}"
+        )
+    else:
+        log(
+            "[DRY-RUN] Would run preflight gate "
+            "(continuity score check + Phase 3 cost estimation)",
+            YELLOW,
+        )
 
     advance_phase(2, 3, dry_run)
     log_ok(f"Phase 2 complete in {timer.elapsed_str()}")
@@ -5350,47 +5454,49 @@ def phase_5_video(dry_run: bool, phase_timers: dict) -> None:
             if item is None:  # poison pill
                 gen_queue.task_done()
                 break
-            idx, fid, image_path, video_prompt, dialogue_text, dur, out_path = item
-            log(f"  [{idx}/{total}] {fid} ({dur}s) → generating clip")
-            result = _generate_video_clip(fid, image_path, video_prompt, dur, out_path, dialogue_text, dry_run)
-            done = 0
-            generated_ok = 0
-            generated_skipped = 0
-            generated_failed = 0
-            status = "complete"
-            color = CYAN
-            with stats_lock:
-                if result is None:
-                    stats["gen_skipped"] += 1
-                    if out_path.exists():
-                        video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
-                    status = "skipped"
-                    color = YELLOW
-                elif result.returncode == 0:
-                    stats["generated"] += 1
-                    if out_path.exists():
-                        video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
-                else:
-                    stats["gen_failed"] += 1
-                    status = f"failed (exit={result.returncode})"
-                    color = RED
-                    log_err(f"  {fid} clip generation failed (exit={result.returncode})")
-                done = stats["generated"] + stats["gen_skipped"] + stats["gen_failed"]
-                generated_ok = stats["generated"]
-                generated_skipped = stats["gen_skipped"]
-                generated_failed = stats["gen_failed"]
-            eta_suffix = _progress_eta_suffix(
-                started_at=gen_started_at,
-                completed=done,
-                total=max(total_generation_items, 1),
-            )
-            live_log(
-                f"  [Video {done}/{max(total_generation_items, 1)}] {fid} {status} "
-                f"({generated_ok} generated, {generated_skipped} skipped, "
-                f"{generated_failed} failed{eta_suffix})",
-                color=color,
-            )
-            gen_queue.task_done()
+            try:
+                idx, fid, image_path, video_prompt, dialogue_text, dur, out_path = item
+                log(f"  [{idx}/{total}] {fid} ({dur}s) → generating clip")
+                result = _generate_video_clip(fid, image_path, video_prompt, dur, out_path, dialogue_text, dry_run)
+                done = 0
+                generated_ok = 0
+                generated_skipped = 0
+                generated_failed = 0
+                status = "complete"
+                color = CYAN
+                with stats_lock:
+                    if result is None:
+                        stats["gen_skipped"] += 1
+                        if out_path.exists():
+                            video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
+                        status = "skipped"
+                        color = YELLOW
+                    elif result.returncode == 0:
+                        stats["generated"] += 1
+                        if out_path.exists():
+                            video_updates[fid] = project_relative_path(base, out_path) or str(out_path)
+                    else:
+                        stats["gen_failed"] += 1
+                        status = f"failed (exit={result.returncode})"
+                        color = RED
+                        log_err(f"  {fid} clip generation failed (exit={result.returncode})")
+                    done = stats["generated"] + stats["gen_skipped"] + stats["gen_failed"]
+                    generated_ok = stats["generated"]
+                    generated_skipped = stats["gen_skipped"]
+                    generated_failed = stats["gen_failed"]
+                eta_suffix = _progress_eta_suffix(
+                    started_at=gen_started_at,
+                    completed=done,
+                    total=max(total_generation_items, 1),
+                )
+                live_log(
+                    f"  [Video {done}/{max(total_generation_items, 1)}] {fid} {status} "
+                    f"({generated_ok} generated, {generated_skipped} skipped, "
+                    f"{generated_failed} failed{eta_suffix})",
+                    color=color,
+                )
+            finally:
+                gen_queue.task_done()
 
     # Start generator workers — they consume from queue as items arrive
     gen_workers = []
@@ -5593,17 +5699,17 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
         # Probe whether clip has an audio stream
         has_audio = False
         if not dry_run:
-            probe = subprocess.run(
-                ["ffprobe", "-v", "error", "-select_streams", "a",
+            probe = run_ffprobe(
+                ["-v", "error", "-select_streams", "a",
                  "-show_entries", "stream=codec_type", "-of", "csv=p=0",
                  str(clip)],
-                capture_output=True, text=True)
+                step_label=f"ffprobe audio-check {clip.name}")
             has_audio = "audio" in probe.stdout
 
         if has_audio or dry_run:
             # Normal normalize -- clip already has audio
-            _run_cmd([
-                "ffmpeg", "-y",
+            run_ffmpeg([
+                "-y",
                 "-i", str(clip),
                 "-c:v", "libx264", "-preset", "fast", "-crf", "18",
                 "-r", "24", "-video_track_timescale", "24000",
@@ -5616,8 +5722,8 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
         else:
             # Clip has NO audio -- generate silent audio track to match video duration
             log(f"  (no audio in {clip.name} -- adding silent track)", YELLOW)
-            _run_cmd([
-                "ffmpeg", "-y",
+            run_ffmpeg([
+                "-y",
                 "-i", str(clip),
                 "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                 "-c:v", "libx264", "-preset", "fast", "-crf", "18",
@@ -5664,8 +5770,8 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
     # Step 4 -- Stitch with -c copy
     # ------------------------------------------------------------------
     log("Step 4 -- Stitching clips via ffmpeg concat ...")
-    _run_cmd([
-        "ffmpeg", "-y",
+    run_ffmpeg([
+        "-y",
         "-f", "concat", "-safe", "0",
         "-i", str(concat_list),
         "-c", "copy",
@@ -5678,8 +5784,8 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
     # Step 5 -- Audio loudnorm
     # ------------------------------------------------------------------
     log("Step 5 -- Normalizing audio to -16 LUFS ...")
-    _run_cmd([
-        "ffmpeg", "-y",
+    run_ffmpeg([
+        "-y",
         "-i", str(draft_path),
         "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
         "-c:v", "copy",
@@ -5693,8 +5799,8 @@ def phase_6_export(dry_run: bool, phase_timers: dict) -> str:
     # ------------------------------------------------------------------
     log("Step 6 -- Verifying export with ffprobe ...")
     if not dry_run:
-        probe_result = _run_cmd([
-            "ffprobe", "-v", "error",
+        probe_result = run_ffprobe([
+            "-v", "error",
             "-show_entries", "format=duration,size,bit_rate",
             "-show_entries", "stream=codec_name,width,height,r_frame_rate,sample_rate",
             "-of", "json",

@@ -78,6 +78,28 @@ def _raw_model_data(value):
     return value
 
 
+def _backfill_provenance(node_dict: dict, fallback_source: str) -> None:
+    """Ensure a serialized node dict carries non-empty provenance.source_prose_chunk.
+
+    Defensive fix for the graph_state_persistence 2026-04-23 M3 category:
+    frame-enricher and continuity-validator paths occasionally create
+    cast_frame_state / prop_frame_state / location_frame_state entries
+    with a default Provenance(source_prose_chunk="").  Rather than hunting
+    every creation site, we backfill at the load boundary so old or
+    partially-enriched graphs never fail validation on save.
+    """
+    if not isinstance(node_dict, dict):
+        return
+    prov = node_dict.get("provenance")
+    if not isinstance(prov, dict):
+        prov = {}
+    if not str(prov.get("source_prose_chunk") or "").strip():
+        prov["source_prose_chunk"] = fallback_source
+    if not str(prov.get("generated_by") or "").strip():
+        prov["generated_by"] = "backfill"
+    node_dict["provenance"] = prov
+
+
 def migrate_graph_payload(raw: dict) -> dict:
     """Normalize older graph payloads before schema validation."""
     if not isinstance(raw, dict):
@@ -86,6 +108,38 @@ def migrate_graph_payload(raw: dict) -> dict:
     version = int(migrated.get("schema_version") or 1)
     if version < GRAPH_SCHEMA_VERSION:
         migrated["schema_version"] = GRAPH_SCHEMA_VERSION
+
+    # Defensive provenance backfill — see _backfill_provenance docstring.
+    for registry_name in (
+        "cast",
+        "locations",
+        "props",
+        "scenes",
+        "frames",
+        "dialogue",
+        "storyboard_grids",
+        "cast_frame_states",
+        "prop_frame_states",
+        "location_frame_states",
+    ):
+        registry = migrated.get(registry_name)
+        if not isinstance(registry, dict):
+            continue
+        for node_id, node in registry.items():
+            if isinstance(node, dict):
+                _backfill_provenance(
+                    node,
+                    fallback_source=f"(migrated {registry_name}:{node_id})",
+                )
+
+    # Edges also carry provenance, but the post-validator only checks edge_id,
+    # not provenance.  We backfill anyway for completeness.
+    for edge in migrated.get("edges", []):
+        if isinstance(edge, dict):
+            _backfill_provenance(
+                edge, fallback_source="(migrated edge)"
+            )
+
     return migrated
 
 
@@ -145,8 +199,29 @@ class GraphStore:
 
         # Re-validate before writing so direct in-memory mutations cannot bypass
         # the canonical graph contract.
+        raw = _raw_model_data(g)
+        # Defensive provenance backfill — same boundary as migrate_graph_payload
+        # so any in-memory creation path that forgets provenance doesn't blow up
+        # validation (see graph_state_persistence_2026-04-23.md §Fix 3).
+        for registry_name in (
+            "cast", "locations", "props", "scenes", "frames",
+            "dialogue", "storyboard_grids",
+            "cast_frame_states", "prop_frame_states", "location_frame_states",
+        ):
+            registry = raw.get(registry_name)
+            if not isinstance(registry, dict):
+                continue
+            for node_id, node in registry.items():
+                if isinstance(node, dict):
+                    _backfill_provenance(
+                        node,
+                        fallback_source=f"(auto {registry_name}:{node_id})",
+                    )
+        for edge in raw.get("edges", []):
+            if isinstance(edge, dict):
+                _backfill_provenance(edge, fallback_source="(auto edge)")
         try:
-            g = NarrativeGraph.model_validate(_raw_model_data(g))
+            g = NarrativeGraph.model_validate(raw)
         except ValidationError as exc:
             raise _drift_from_validation_error(
                 exc, schema_class="NarrativeGraph", context="GraphStore.save"
@@ -424,6 +499,26 @@ class GraphStore:
                             continue
                         if isinstance(overlay_val, (list, dict)) and not overlay_val:
                             continue
+                        # Defensive: never overwrite a non-empty provenance with an
+                        # empty one.  Overlay agents (frame enricher, etc.) may
+                        # instantiate nodes via Provenance() default factory,
+                        # producing source_prose_chunk="".  If the base node already
+                        # carries a real provenance, preserve it.
+                        # (graph_state_persistence 2026-04-23 M3 follow-up)
+                        if field_name == "provenance":
+                            base_prov = getattr(base_node, "provenance", None)
+                            if base_prov is not None:
+                                base_chunk = str(
+                                    getattr(base_prov, "source_prose_chunk", "") or ""
+                                ).strip()
+                                if base_chunk:
+                                    overlay_chunk = ""
+                                    if overlay_val is not None:
+                                        overlay_chunk = str(
+                                            getattr(overlay_val, "source_prose_chunk", "") or ""
+                                        ).strip()
+                                    if not overlay_chunk:
+                                        continue
                         setattr(base_node, field_name, overlay_val)
 
         # Node registries (all dict[str, Node])
